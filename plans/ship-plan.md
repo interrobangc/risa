@@ -4,12 +4,24 @@
 
 ## Status
 
-| Slice | Wave | State | Merge into `prd/ship` |
-| ----- | ---- | ----- | --------------------- |
-| 1     | 1    | —     | —                     |
-| 2     | 2    | —     | —                     |
-| 4     | 2    | —     | —                     |
-| 3     | 3    | —     | —                     |
+**From the user:** nothing yet beyond the start (run-through, 2026-11-28).
+
+**Landing mode:** run everything through (started run-through, 2026-11-28): start every ready slice, land each green wave, ask only real questions.
+
+**Now (2026-11-28):** wave 1 landed in main through PR 47 (`f0bb832`). **Wave 2 merged:** slice 2 as `d6456cd` (opus; hook keys out of `risa.json`, `release` kept in `paths.tooling`), slice 4 as `d4d9c3b` (opus). `risa tier` proposes unit (`risa.json`, a file no rule covers); the wave's run `risa ci run unit --wait` is out. Worktrees `ship-2` and `ship-4` stay until it is green. Next: PR (`risa pr ship`), Codex review, land, report, `risa status-trim ship`, `risa rm ship-2`/`ship-4`, then rotate for wave 3 (slice 3, opus).
+
+**Open issue, the hooks in `risa.json`:** the linked install (v0.2.3, `008e6ff`) predates slice 1 and refuses `hooks.ship*` as unknown keys, so with them in this repo's `risa.json` every `risa` command here fails (seen in `ship-2`). Decision: slices 2 and 3 land without the four hook keys; they go into `risa.json` as a last small change once a release containing `f0bb832` or later is installed and `~/.local/bin/risa` links to it (the release and relink aren't ours). The backlog session agrees with the order (and against any window on the checkout's `bin/risa`); v0.2.4 isn't cut, it is asking the user and will message this session when it is installed and linked. Slice 3's brief needs the same: no `hooks.shipSmoke`/`hooks.shipNotify` in `risa.json` until then.
+
+**Gate on this machine:** the local full check can't go green: RISA-1076 (this session sets `CLAUDE_CONFIG_DIR`: dispatch, drain, usage tests fail) and, with it unset, load timeouts (RISA-1096). Wave 1's gate was `ci.yml` on the PR, agreed with the backlog session; its one failure was RISA-1085 (`loops/check-run.test.mjs` on pull-request runs), known, and `risa land` at tier none landed on Codex's clean verdict. Do the same until those land.
+
+**For slices 2 and 3:** facts are stored per phase as raw `key=value` lines keeping repeats; the report's resume line uses `tool.prd`; `--from` needs every earlier phase passed; `loops/config.mjs` exports `isVersion`; a lock naming no pid is refused, never taken over. Codex's open finding is RISA-1097 (`fixes-bug`: a killed runner leaves its hook alive and its lock takeable).
+
+| Slice | Wave | State                     | Merge into `prd/ship` |
+| ----- | ---- | ------------------------- | --------------------- |
+| 1     | 1    | merged                    | `bde2083`             |
+| 2     | 2    | merged (fix `98ee143` in) | `d6456cd`             |
+| 4     | 2    | merged                    | `d4d9c3b`             |
+| 3     | 3    | —                         | —                     |
 
 **Backlog:** claim RISA-1053 as slice 1 starts; it is `done` after slice 3 lands (slice 4 may land after it).
 
