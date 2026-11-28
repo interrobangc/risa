@@ -10,11 +10,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                     | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------------- | ------------------------------ |
-| 57    | 14   | RISA-1096 | opus  | started (worktree, agent) | —                              |
-| 58    | 14   | RISA-1101 | opus  | started (worktree, agent) | —                              |
-| 59    | 14   | RISA-1105 | opus  | started (worktree, agent) | —                              |
+| Slice | Wave | Item      | Model | State                              | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ---------------------------------- | ------------------------------ |
+| 57    | 14   | RISA-1096 | opus  | started (worktree, agent)          | —                              |
+| 58    | 14   | RISA-1101 | opus  | started (worktree, agent)          | —                              |
+| 59    | 14   | RISA-1105 | opus  | handed off (c34a1ec; check passed) | —                              |
 
 Wave 14 (2026-11-28): synced with main first (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`, `loops/dispatch-restart.test.mjs`, `loops/dispatch-code.test.mjs`. RISA-1101 and RISA-1105 join this wave on the backlog session's advice (their test files sit under cross-machine-messages' hot prefix `loops/dispatch`, which that plan doesn't name; `loops/dispatch.mjs` stays untouched, `loops/dispatch-fixture.mjs` takes an added option only). Waiting, triaged: RISA-1095 (waits until cross-machine-messages lands; ship has landed).
 
