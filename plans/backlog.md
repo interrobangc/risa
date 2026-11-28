@@ -706,6 +706,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (prd/ship): Seen by prd-ship at wave 3's gate, 2026-11-28; rerun requested. Also: risa ci blame answered 'verdict: unknown (could not fetch dev)' in this repo, which has no dev branch.
+- 2026-11-28 (prd/cross-machine-messages): Seen again on prd/cross-machine-messages PR #56 (run 46203354671, ec55bc5): the same test, ENOENT on the fixture's .dispatch.log; the run before it on f65d752 (the same dispatch code) passed. Rerun, not fixed here.
 
 ### RISA-1102 · plan · Risa on hosts other than macOS and iTerm2: tabs (another terminal or tmux), notifications and autostart (systemd user units) behind loops/host.mjs (cut from RISA-1017 by the risa-next-5 planner)
 
