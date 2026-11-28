@@ -10,10 +10,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State                | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------------------- | ------------------------------ |
+| 57    | 14   | RISA-1096 | opus  | written, not started | —                              |
 
-No slice in flight (idle hand-over). Waiting, triaged: RISA-1096 (tests time out at load 37-40 even with the load-aware limits: write it as slice 57, the next wave) and RISA-1095 (waits until ship and cross-machine-messages land).
+Wave 14 (2026-11-28): synced with main first (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`. Waiting, triaged: RISA-1101 and RISA-1105 (flaky tests in `loops/dispatch-restart.test.mjs` and `loops/dispatch-code.test.mjs`, under cross-machine-messages' hot prefix `loops/dispatch`: asked the backlog session whether they may join this wave) and RISA-1095 (waits until cross-machine-messages lands; ship has landed).
 
 **Wave 13 landed** 2026-11-28 in main as 149e822 through PR #48: slices 54, 55, 56, opus (RISA-1076, RISA-1085, RISA-1069). Synced with main (b23f2a9) first: the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) moved to `loops/dispatch-home.test.mjs` and `pin.mjs` joined the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests); Codex clean on ba6596c. Report filed; to-test/2026-11-28-1620-fixes-tooling.md; slice worktrees removed. Slice 56's own check failed only in untouched files at load 29-39 (RISA-1096's ground).
 
@@ -609,3 +610,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none
 **Acceptance criteria:**
 
 - The same test names pass before and after (`pnpm exec vitest run loops/dispatch` lists every old test once); no new file is over about 400 lines (say so in the hand-off where a single group is longer); `pnpm check` passes.
+
+## Slice 57: The tests hold up at a load of 30 to 40
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/test-limits.test.mjs
+
+**Build (RISA-1096):** with the load-aware limits (`loops/test-limits.mjs`, `loadScale` in `loops/check-budget.mjs`: the load against 15, capped at 3 times) a full check at load 33-40 on 16 cores still had 15-21 failures, nearly all timeouts, in files that pass alone (land-unsynced, recover-down, recover-unattended, rotate, rotate-into, rotate-standing, stack, ask, dispatch-deaths, notices and others; rotate tests ran 45-77 s against a limit near 50 s). The tests slow down faster than the limits grow, and the run itself adds to the load. Measure first (a run of two or three of those files beside a CPU burner, such as `yes > /dev/null` on enough cores to hold the 1-minute load near 35, with `RISA_LOAD_GATE=off`), then choose and say why in the hand-off: fewer Vitest workers as the load rises (`vitest.config.mjs`, from the same `testLoad()` reading, so a busy machine's run stops adding to its own load), a steeper or higher scale for the test limits alone (leave the check budget's own scale as it is), or both. Keep today's limits and worker count at a load of 15 or under. Don't change the load gate's wait or threshold (`loops/load-gate.mjs`, `load_gate_wait`): if the measurements say the full check should wait longer there instead, say so in the hand-off. Keep the header comments in `vitest.config.mjs` and `loops/test-limits.mjs` true.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/test-limits.test.mjs`): what the config computes for a load of 38 (through `RISA_TEST_LOAD`, not the machine's load) differs from a load of 10 as chosen (fewer workers, higher limits, or both), and a load of 15 or under gives today's values.
+- The files measured pass beside the burner at a 1-minute load near 35, the numbers before and after noted in the hand-off.
