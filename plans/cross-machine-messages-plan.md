@@ -4,14 +4,20 @@
 
 ## Status
 
-| Slice | Wave | State | Merge into `prd/cross-machine-messages` |
-| ----- | ---- | ----- | --------------------------------------- |
-| 1     | 1    | —     | —                                       |
-| 2     | 2    | —     | —                                       |
-| 3     | 2    | —     | —                                       |
-| 4     | 2    | —     | —                                       |
-| 5     | 3    | —     | —                                       |
-| 6     | 3    | —     | —                                       |
+**From the user:** nothing said to an orchestrator yet (the PRD's _Decisions_ quote the user on delivery speed).
+
+**Landing mode: run everything through** (started run-through, 2026-11-28): start every ready slice, land each green wave, ask only real questions.
+
+**Now (2026-11-28):** wave 1 under way. Slice 1 started (worktree `.loops/cross-machine-messages-1`, agent on opus). RISA-1055 claimed.
+
+| Slice | Wave | State          | Merge into `prd/cross-machine-messages` |
+| ----- | ---- | -------------- | --------------------------------------- |
+| 1     | 1    | started (opus) | —                                       |
+| 2     | 2    | —              | —                                       |
+| 3     | 2    | —              | —                                       |
+| 4     | 2    | —              | —                                       |
+| 5     | 3    | —              | —                                       |
+| 6     | 3    | —              | —                                       |
 
 **Backlog:** claim RISA-1055 when slice 1 starts; `done` after slices 5 and 6 merge. The follow-up item for ship's cross-machine sender (`fixes-tooling`, after `ship` lands) is filed by the planner at landing.
 
