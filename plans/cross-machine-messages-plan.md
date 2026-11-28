@@ -16,14 +16,14 @@
 
 **For slice 6 (slice 3's hand-off):** `message-pickup.mjs` doesn't import `dispatch.mjs` (no cycle); `liveHolder(join(main, ".loops/.messages-watch.lock"))` tells whether a watcher is live; start one detached with `node <tool>/loops/message-pickup.mjs watch --main <main>`; pass no stray `RISA_MESSAGES_DIR` down; only one process may pick up at a time. **For slice 5 (slice 2's):** the routing peers are renamed to their inbox stem in `message.mjs` (`storeNameOf`); `peersOf` is unchanged and slice 5 may move the renaming into `peers.mjs`; `routeFor` reads `storeProjects: null` as "no store"; `risa messages --wait` has no timeout of its own.
 
-| Slice | Wave | State          | Merge into `prd/cross-machine-messages` |
-| ----- | ---- | -------------- | --------------------------------------- |
-| 1     | 1    | merged (opus)  | 9238ee8                                 |
-| 2     | 2    | merged (opus)  | db3cd2d                                 |
-| 3     | 2    | merged (opus)  | 04d9dcc                                 |
-| 4     | 2    | merged (opus)  | bda159d                                 |
-| 5     | 3    | working (opus) | —                                       |
-| 6     | 3    | working (opus) | —                                       |
+| Slice | Wave | State                                                           | Merge into `prd/cross-machine-messages` |
+| ----- | ---- | --------------------------------------------------------------- | --------------------------------------- |
+| 1     | 1    | merged (opus)                                                   | 9238ee8                                 |
+| 2     | 2    | merged (opus)                                                   | db3cd2d                                 |
+| 3     | 2    | merged (opus)                                                   | 04d9dcc                                 |
+| 4     | 2    | merged (opus)                                                   | bda159d                                 |
+| 5     | 3    | working (opus)                                                  | —                                       |
+| 6     | 3    | handed off 2f72ffc (opus), not merged: waits for 5 (plan order) | —                                       |
 
 **Backlog:** claim RISA-1055 when slice 1 starts; `done` after slices 5 and 6 merge. The follow-up item for ship's cross-machine sender (`fixes-tooling`, after `ship` lands) is filed by the planner at landing.
 
