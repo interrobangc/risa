@@ -13,8 +13,10 @@
 | Slice | Wave | Item      | Model | State                     | Merge into `prd/fixes-tooling` |
 | ----- | ---- | --------- | ----- | ------------------------- | ------------------------------ |
 | 57    | 14   | RISA-1096 | opus  | started (worktree, agent) | —                              |
+| 58    | 14   | RISA-1101 | opus  | started (worktree, agent) | —                              |
+| 59    | 14   | RISA-1105 | opus  | started (worktree, agent) | —                              |
 
-Wave 14 (2026-11-28): synced with main first (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`. Waiting, triaged: RISA-1101 and RISA-1105 (flaky tests in `loops/dispatch-restart.test.mjs` and `loops/dispatch-code.test.mjs`, under cross-machine-messages' hot prefix `loops/dispatch`: asked the backlog session whether they may join this wave) and RISA-1095 (waits until cross-machine-messages lands; ship has landed).
+Wave 14 (2026-11-28): synced with main first (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`, `loops/dispatch-restart.test.mjs`, `loops/dispatch-code.test.mjs`. RISA-1101 and RISA-1105 join this wave on the backlog session's advice (their test files sit under cross-machine-messages' hot prefix `loops/dispatch`, which that plan doesn't name; `loops/dispatch.mjs` stays untouched, `loops/dispatch-fixture.mjs` takes an added option only). Waiting, triaged: RISA-1095 (waits until cross-machine-messages lands; ship has landed).
 
 **Wave 13 landed** 2026-11-28 in main as 149e822 through PR #48: slices 54, 55, 56, opus (RISA-1076, RISA-1085, RISA-1069). Synced with main (b23f2a9) first: the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) moved to `loops/dispatch-home.test.mjs` and `pin.mjs` joined the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests); Codex clean on ba6596c. Report filed; to-test/2026-11-28-1620-fixes-tooling.md; slice worktrees removed. Slice 56's own check failed only in untouched files at load 29-39 (RISA-1096's ground).
 
@@ -621,3 +623,23 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/test-limits.test.mjs`): what the config computes for a load of 38 (through `RISA_TEST_LOAD`, not the machine's load) differs from a load of 10 as chosen (fewer workers, higher limits, or both), and a load of 15 or under gives today's values.
 - The files measured pass beside the burner at a 1-minute load near 35, the numbers before and after noted in the hand-off.
+
+## Slice 58: dispatch-restart's SIGKILL test no longer flakes
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-restart.test.mjs
+
+**Build (RISA-1101):** `loops/dispatch-restart.test.mjs` "the dispatcher logs why it exits (RISA-1037) > a SIGKILLed one leaves its lock and no mark: status reads dead" failed once in CI (run 46193680735 on prd/ship, 73d2ebbf, a branch that touched no tooling; read which assertion failed with `gh run view 46193680735 --log-failed`). Find the race before changing anything: what the group's `start()` waits for before it returns (a kill before the dispatcher has written its lock, its state or its "started" line leaves no lock for status to call dead), and whether a tick in flight when the KILL arrives can leave a child that writes the state or the log afterwards. Fix the cause in the test (wait for what the assertions need, never a fixed sleep), and look for the same shape in the group's other tests. Don't edit `loops/dispatch.mjs` (cross-machine-messages' hot file): if the dispatcher itself is wrong, say so in the hand-off. A change to `loops/dispatch-fixture.mjs` is an added option only, changing nothing for the other dispatch tests that share it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-restart.test.mjs`): the test passes 20 runs in a row beside a CPU burner (`yes > /dev/null` on several cores, stopped afterwards), its assertions still checking the lock left, no stop mark, and status reading dead; the cause and the count noted in the hand-off.
+
+## Slice 59: dispatch-code's re-exec test waits for the log before reading it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-code.test.mjs
+
+**Build (RISA-1105):** `loops/dispatch-code.test.mjs` "re-exec on new code (B-809) > a landing on the main checkout re-execs the running dispatcher between ticks" failed in CI with ENOENT on the fixture's `.dispatch.log` (run 46198798378, PR #54). Its first wait is `until(() => existsSync(join(loops, ".dispatch.json")) && /started \(pid/.test(logText()))`: the state file can exist before the log does, and `logText()` then throws out of `until` instead of reading as not yet. Confirm that from the run's log, then make the wait hold until the log exists (in the test, or by an added option on the log reader if it lives in `loops/dispatch-fixture.mjs`: changing nothing for the other dispatch tests that share it). Fix the same read-before-it-exists shape in the file's other waits. Don't edit `loops/dispatch.mjs` (cross-machine-messages' hot file) or `loops/dispatch-restart.test.mjs` (slice 58's).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-code.test.mjs`): no wait in the file reads the log before it exists; the file passes 20 runs in a row beside a CPU burner (stopped afterwards), the count noted in the hand-off.
