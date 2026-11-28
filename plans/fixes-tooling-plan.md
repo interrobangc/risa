@@ -36,6 +36,7 @@ Wave 14 (2026-11-28): synced with main first (fc4a149). Hot files: `loops/test-l
 
 **For the next session:**
 
+- **Wave 15 is RISA-1093** (relayed by the backlog session 2026-11-28 as the user's word, not quoted to me: it moves from fixes-test into fixes-tooling and takes the next wave; check `risa backlog show RISA-1093` reads prd=fixes-tooling first). Switch the ~20 `loops/` entry points guarded by `pathToFileURL(process.argv[1]).href` to `isMain` from `loops/is-main.mjs`. Over 12 files: two slices at least. `loops/dispatch.mjs` is hot for cross-machine-messages (its slice 6 edits it): a slice of its own, or after PR #54 lands, agreed with Capt Janeway · prd-cross-machine-messages (risa) first. Caretook's B-1069 waits on it in a release tag: tell the backlog session when it is in main.
 - **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
