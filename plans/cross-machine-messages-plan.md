@@ -17,7 +17,7 @@
 | Slice | Wave | State                                                               | Merge into `prd/cross-machine-messages` |
 | ----- | ---- | ------------------------------------------------------------------- | --------------------------------------- |
 | 1     | 1    | merged (opus)                                                       | 9238ee8                                 |
-| 2     | 2    | started (opus)                                                      | —                                       |
+| 2     | 2    | merged (opus)                                                       | db3cd2d                                 |
 | 3     | 2    | started (opus)                                                      | —                                       |
 | 4     | 2    | handed off f9c7d7e (opus), slice check passed; merges after 2 and 3 | —                                       |
 | 5     | 3    | —                                                                   | —                                       |
