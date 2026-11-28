@@ -55,7 +55,11 @@
     "datastoreSeed": "true"
   },
   "hooks": {
-    "check": "sh -c 'pnpm check' --"
+    "check": "sh -c 'pnpm check' --",
+    "shipCheck": "node release/ship.mjs check",
+    "ship": "node release/ship.mjs ship",
+    "shipSmoke": "node release/ship.mjs smoke",
+    "shipNotify": "node release/ship.mjs notify"
   },
   "testProjects": {
     "tooling": ["core:unit", "tooling:unit"],
