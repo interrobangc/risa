@@ -172,6 +172,27 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     expect(size()).toBe(at);
   });
 
+  it("one printing past the cap comes back failed, its group gone before it could go on", async () => {
+    const marker = join(dir, "marker");
+    const script = `echo $$ > ${pgidFile()}; head -c 2000000 /dev/zero; sleep 0.5; echo late > ${marker}`;
+    const r = run("sh", ["-c", script]);
+    expect(r).toMatchObject({ ok: false, code: null, err: "output passed 1 MiB (killed)", timedOut: false });
+    expect(r.out.length).toBeLessThanOrEqual(1024 * 1024);
+    await new Promise((res) => setTimeout(res, 1000));
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("one whose wrapper is killed from outside has its group killed by run()", async () => {
+    const marker = join(dir, "marker");
+    // The shell's parent is the wrapper: it kills it, then would go on.
+    const script = `echo $$ > ${pgidFile()}; kill -9 $PPID; sleep 0.5; echo late > ${marker}`;
+    const r = run("sh", ["-c", script]);
+    expect(r.ok).toBe(false);
+    expect(r.code).toBe(null);
+    await new Promise((res) => setTimeout(res, 1000));
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("one that ends in time returns its output and exit code as before", () => {
     expect(run("sh", ["-c", "echo out; echo err >&2; exit 3"])).toEqual({
       ok: false,
