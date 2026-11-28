@@ -14,14 +14,14 @@
 
 **For later slices (slice 1's hand-off):** `listMessages` returns undone messages, delivered or not: the hook and `--wait` filter on `!deliveredAt`. `createMessage`'s `storeId` check is a scan before the create, safe only while the pickup is its one writer with store ids. `createMessage` refuses empty text and text over 2000 characters.
 
-| Slice | Wave | State         | Merge into `prd/cross-machine-messages` |
-| ----- | ---- | ------------- | --------------------------------------- |
-| 1     | 1    | merged (opus) | 9238ee8                                 |
-| 2     | 2    | —             | —                                       |
-| 3     | 2    | —             | —                                       |
-| 4     | 2    | —             | —                                       |
-| 5     | 3    | —             | —                                       |
-| 6     | 3    | —             | —                                       |
+| Slice | Wave | State                                                               | Merge into `prd/cross-machine-messages` |
+| ----- | ---- | ------------------------------------------------------------------- | --------------------------------------- |
+| 1     | 1    | merged (opus)                                                       | 9238ee8                                 |
+| 2     | 2    | started (opus)                                                      | —                                       |
+| 3     | 2    | started (opus)                                                      | —                                       |
+| 4     | 2    | handed off f9c7d7e (opus), slice check passed; merges after 2 and 3 | —                                       |
+| 5     | 3    | —                                                                   | —                                       |
+| 6     | 3    | —                                                                   | —                                       |
 
 **Backlog:** claim RISA-1055 when slice 1 starts; `done` after slices 5 and 6 merge. The follow-up item for ship's cross-machine sender (`fixes-tooling`, after `ship` lands) is filed by the planner at landing.
 
