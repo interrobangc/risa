@@ -10,18 +10,20 @@
 
 **Now (2026-11-28):** wave 1: slice 1 handed off (e2b9464, slice check passed) and merged (9238ee8); PR #54 open. **Wave 1 is not landed: main's CI is red** since 284d251 (fixes-bug's RISA-1098 test, `loops/dispatch-lock.test.mjs` "one whose wrapper is killed from outside has its group killed by run()", fails on every CI run since, main's included); the backlog session (Adm Cartwright) answered: fixes-bug is fixing it as RISA-1104 (its slice 34, landing with its wave 9) and it will message when main is green; the `dispatch-code` flake below is filed as RISA-1105; a background loop also wakes this session when main's latest run is green. Then: `risa sync`, `risa pr` (CI reruns), land wave 1 with `--no-review` (**Codex is out of credits**: `risa review` exited 4; say so in the landing report). PR run 46198798378 also failed `loops/dispatch-code.test.mjs` "re-exec on new code" once (ENOENT on `.dispatch.log`): taken as a flake. The local full check at load 33 had 19 timeouts in untouched files (noted on RISA-1096). Slice 1's worktree stays until the wave is green.
 
-**Wave 2 started meanwhile** (it needs only slice 1 on this branch): slices 2, 3 and 4, each in `.loops/cross-machine-messages-<n>`, agents on opus.
+**Wave 2: slices 2, 3 and 4 all handed off (slice checks passed) and merged** (table below); the wave gate hasn't run yet. Tier: ask `risa tier`; if none, the gate is the PR's CI run of `pnpm check` (the local full check times out under load, RISA-1096). Waves 1 and 2 can land together once main is green. Wave 3 (slices 5 and 6) not started: this session is past the soft context limit, so it rotates at the wave boundary.
+
+**For slice 6 (slice 3's hand-off):** `message-pickup.mjs` doesn't import `dispatch.mjs` (no cycle); `liveHolder(join(main, ".loops/.messages-watch.lock"))` tells whether a watcher is live; start one detached with `node <tool>/loops/message-pickup.mjs watch --main <main>`; pass no stray `RISA_MESSAGES_DIR` down; only one process may pick up at a time. **For slice 5 (slice 2's):** the routing peers are renamed to their inbox stem in `message.mjs` (`storeNameOf`); `peersOf` is unchanged and slice 5 may move the renaming into `peers.mjs`; `routeFor` reads `storeProjects: null` as "no store". **Slice 4:** `context.mjs`'s old `runHook` tail moved into `sizeReminder(...)`; a size-step error no longer blocks delivery.
 
 **For later slices (slice 1's hand-off):** `listMessages` returns undone messages, delivered or not: the hook and `--wait` filter on `!deliveredAt`. `createMessage`'s `storeId` check is a scan before the create, safe only while the pickup is its one writer with store ids. `createMessage` refuses empty text and text over 2000 characters.
 
-| Slice | Wave | State                                                               | Merge into `prd/cross-machine-messages` |
-| ----- | ---- | ------------------------------------------------------------------- | --------------------------------------- |
-| 1     | 1    | merged (opus)                                                       | 9238ee8                                 |
-| 2     | 2    | merged (opus)                                                       | db3cd2d                                 |
-| 3     | 2    | started (opus)                                                      | —                                       |
-| 4     | 2    | handed off f9c7d7e (opus), slice check passed; merges after 2 and 3 | —                                       |
-| 5     | 3    | —                                                                   | —                                       |
-| 6     | 3    | —                                                                   | —                                       |
+| Slice | Wave | State         | Merge into `prd/cross-machine-messages` |
+| ----- | ---- | ------------- | --------------------------------------- |
+| 1     | 1    | merged (opus) | 9238ee8                                 |
+| 2     | 2    | merged (opus) | db3cd2d                                 |
+| 3     | 2    | merged (opus) | 04d9dcc                                 |
+| 4     | 2    | merged (opus) | bda159d                                 |
+| 5     | 3    | —             | —                                       |
+| 6     | 3    | —             | —                                       |
 
 **Backlog:** claim RISA-1055 when slice 1 starts; `done` after slices 5 and 6 merge. The follow-up item for ship's cross-machine sender (`fixes-tooling`, after `ship` lands) is filed by the planner at landing.
 
