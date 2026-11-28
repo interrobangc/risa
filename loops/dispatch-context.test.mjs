@@ -333,6 +333,17 @@ describe("a command under the session", () => {
     expect(runsPrdCommand("pnpm test:tooling")).toBe(false);
   });
 
+  it("doesn't count the message waiter, but counts the other message commands", () => {
+    expect(runsPrdCommand("zsh -c pnpm prd messages --wait")).toBe(false);
+    expect(runsPrdCommand("node /opt/pnpm.cjs prd messages --wait")).toBe(false);
+    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages --wait")).toBe(false);
+    expect(runsPrdCommand("zsh -c pnpm prd messages --wait; pnpm prd land x")).toBe(true);
+    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages")).toBe(true);
+    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages --json")).toBe(true);
+    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages --done m1")).toBe(true);
+    expect(runsPrdCommand('zsh -c pnpm prd message sample-peer "hi"')).toBe(true);
+  });
+
   it("counts pnpm backlog commands", () => {
     expect(runsPrdCommand("zsh -c pnpm backlog set B-1 status=triaged")).toBe(true);
     expect(runsPrdCommand("node /opt/pnpm.cjs backlog ingest")).toBe(true);
@@ -350,6 +361,18 @@ describe("a command under the session", () => {
     expect(commandUnder(100, table)).toBe(true);
     table.delete(102);
     expect(commandUnder(100, table)).toBe(false);
+  });
+
+  it("never holds a rotation for the message waiter (`risa messages --wait` runs prd.sh)", () => {
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [101, { ppid: 100, args: "zsh -c risa messages --wait" }],
+      [102, { ppid: 101, args: "bash /m/risa/loops/prd.sh messages --wait" }],
+      [103, { ppid: 102, args: "node /m/risa/loops/message.mjs messages --wait" }],
+    ]);
+    expect(commandUnder(100, table)).toBe(false);
+    table.set(104, { ppid: 100, args: "bash /m/risa/loops/prd.sh messages --done m1" });
+    expect(commandUnder(100, table)).toBe(true);
   });
 });
 
