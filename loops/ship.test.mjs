@@ -16,9 +16,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
+import { groupAlive } from "./run-group.mjs";
 import { nextPhases, PHASES, reportText, takeLock } from "./ship.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -158,6 +160,7 @@ describe("prd ship", () => {
     STUB_LOG: log,
     STUB_FAIL: "",
     STUB_PEEK: "",
+    STUB_SLEEP: "",
     STUB_PEEK_OUT: join(root, "peek.json"),
     ...extra,
   });
@@ -193,6 +196,7 @@ describe("prd ship", () => {
         'echo "fact_$hook=$1"',
         'if [[ $STUB_PEEK == "$hook" ]]; then cp "$RISA_SHIPS_DIR/$1.json" "$STUB_PEEK_OUT"; fi',
         'if [[ $STUB_FAIL == "$hook" ]]; then echo "$hook broke" >&2; exit 4; fi',
+        'if [[ $STUB_SLEEP == "$hook" ]]; then sleep 30; fi',
         "",
       ].join("\n"),
     );
@@ -307,6 +311,92 @@ describe("prd ship", () => {
     }
     const dead = spawnSync("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
     writeFileSync(join(ships, ".lock"), `${dead} 1.2.3\n`);
+    const r = ship(["1.2.4"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(calls()).toHaveLength(4);
+    expect(existsSync(join(ships, ".lock"))).toBe(false);
+  });
+
+  const alive = (/** @type {number} */ pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (/** @type {() => any} */ fn, ms = 10_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await delay(20)) {
+      const v = fn();
+      if (v) return v;
+    }
+    throw new Error("timed out waiting");
+  };
+
+  for (const signal of /** @type {const} */ (["SIGTERM", "SIGKILL"]))
+    it(`a runner killed with ${signal} mid-hook leaves a lock refused until the hook is gone`, async () => {
+      // Its own group, so the test can end every process it started.
+      const first = spawn("bash", [join(HERE, "prd.sh"), "ship", "1.2.3"], {
+        cwd: repo,
+        env: env({ STUB_SLEEP: "ship" }),
+        stdio: "ignore",
+        detached: true,
+      });
+      const pgid = /** @type {number} */ (first.pid);
+      try {
+        const lockFile = join(ships, ".lock");
+        // The ship hook (it sleeps) has started: the lock names it, not shipCheck's.
+        await until(() => calls().includes("ship 1.2.3 1.2.3"));
+        const m = await until(() => {
+          const text = existsSync(lockFile) ? readFileSync(lockFile, "utf8") : "";
+          return /^(\d+) 1\.2\.3 hook=(\d+)\n$/.exec(text);
+        });
+        const [runner, hook] = [Number(m[1]), Number(m[2])];
+        process.kill(runner, signal);
+        await until(() => !alive(runner));
+        expect(alive(hook)).toBe(true);
+        for (const v of ["1.2.3", "1.2.4"]) {
+          const r = ship([v]);
+          expect(r.status).toBe(2);
+          expect(r.stderr).toContain(`a hook of the ship of 1.2.3 is still running (pid ${hook};`);
+        }
+        expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3"]);
+        process.kill(-pgid, "SIGKILL");
+        await until(() => !groupAlive(pgid));
+        const r = ship(["1.2.3"]);
+        expect(r.status, r.stderr).toBe(0);
+        expect(calls().slice(2)).toEqual([
+          "ship 1.2.3 1.2.3",
+          "shipSmoke 1.2.3 1.2.3",
+          "shipNotify 1.2.3 1.2.3",
+        ]);
+        expect(existsSync(lockFile)).toBe(false);
+      } finally {
+        if (groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
+      }
+    }, 30_000);
+
+  it("names the hook in the lock while it runs and clears it after", () => {
+    const peek = join(root, "peek-lock");
+    writeFileSync(
+      join(root, "peek-lock.sh"),
+      `cp "$RISA_SHIPS_DIR/.lock" ${JSON.stringify(peek)}; echo "$PPID $$" >> ${JSON.stringify(peek)}\n`,
+    );
+    const raw = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
+    raw.hooks.shipSmoke = `bash ${join(root, "peek-lock.sh")}`;
+    writeFileSync(join(repo, "risa.json"), JSON.stringify(raw, null, 2));
+    const r = ship(["1.2.3"]);
+    expect(r.status, r.stderr).toBe(0);
+    const [lock, pids] = readFileSync(peek, "utf8").split("\n");
+    const [, hookPid] = /** @type {RegExpExecArray} */ (/^\d+ 1\.2\.3 hook=(\d+)$/.exec(lock));
+    // The lock names the hook's shell: the hook script itself, or its parent.
+    expect(pids.split(" ")).toContain(hookPid);
+    expect(existsSync(join(ships, ".lock"))).toBe(false);
+  });
+
+  it("takes over a dead ship's lock whose hook is gone too", () => {
+    const dead = () => spawnSync("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
+    writeFileSync(join(ships, ".lock"), `${dead()} 1.2.3 hook=${dead()}\n`);
     const r = ship(["1.2.4"]);
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toHaveLength(4);
