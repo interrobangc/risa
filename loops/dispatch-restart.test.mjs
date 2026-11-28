@@ -33,6 +33,7 @@ const MODULES = [
   "keep-alive.mjs",
   "session-requests.mjs",
   "notices.mjs",
+  "messages.mjs",
   "asks.mjs",
   "ask.mjs",
   "skeptics.mjs",

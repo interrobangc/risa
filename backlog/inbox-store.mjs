@@ -184,6 +184,22 @@ export function storeFor(repo, { env = process.env } = {}) {
         .sort();
     },
     /**
+     * The remote branch's head as the remote has it now (`git ls-remote`: no fetch, no
+     * objects), making the clone when there is none: its sha, "" for a remote with no
+     * branch, null when the remote can't be reached (or the clone can't be made). The message watcher polls it.
+     * @returns {string | null}
+     */
+    head() {
+      try {
+        ensure();
+      } catch {
+        return null;
+      }
+      const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
+      if (heads === null) return null;
+      return heads.split(/\s+/)[0] ?? "";
+    },
+    /**
      * Applies EDIT to the tip's copy of FILE (null: no file yet) and pushes the result
      * as one commit changing only that file. Returns the commit, or null when the edit
      * changed nothing. Throws a StoreError when the store can't be fetched or after
