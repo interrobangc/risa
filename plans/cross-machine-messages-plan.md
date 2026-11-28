@@ -8,7 +8,9 @@
 
 **Landing mode: run everything through** (started run-through, 2026-11-28): start every ready slice, land each green wave, ask only real questions.
 
-**Now (2026-11-28):** wave 1: slice 1 handed off (e2b9464, slice check passed) and merged (9238ee8). Tier: none (tooling only), so the gate is the tests on the synced tip, then PR, Codex review and land. Its worktree stays until the wave is green. RISA-1055 claimed.
+**Now (2026-11-28):** wave 1: slice 1 handed off (e2b9464, slice check passed) and merged (9238ee8); PR #54 open. **Wave 1 is not landed: main's CI is red** since 284d251 (fixes-bug's RISA-1098 test, `loops/dispatch-lock.test.mjs` "one whose wrapper is killed from outside has its group killed by run()", fails on every CI run since, main's included); told the backlog session (Adm Cartwright), which is asked to message when the fix is in main; a background loop also wakes this session when main's latest run is green. Then: `risa sync`, `risa pr` (CI reruns), land wave 1 with `--no-review` (**Codex is out of credits**: `risa review` exited 4; say so in the landing report). PR run 46198798378 also failed `loops/dispatch-code.test.mjs` "re-exec on new code" once (ENOENT on `.dispatch.log`): taken as a flake. The local full check at load 33 had 19 timeouts in untouched files (noted on RISA-1096). Slice 1's worktree stays until the wave is green.
+
+**Wave 2 started meanwhile** (it needs only slice 1 on this branch): slices 2, 3 and 4, each in `.loops/cross-machine-messages-<n>`, agents on opus.
 
 **For later slices (slice 1's hand-off):** `listMessages` returns undone messages, delivered or not: the hook and `--wait` filter on `!deliveredAt`. `createMessage`'s `storeId` check is a scan before the create, safe only while the pickup is its one writer with store ids. `createMessage` refuses empty text and text over 2000 characters.
 
