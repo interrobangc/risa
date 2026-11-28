@@ -73,7 +73,21 @@ export function compareVersions(/** @type {string} */ a, /** @type {string} */ b
   if (ra === rb) return 0;
   if (!ra) return 1;
   if (!rb) return -1;
-  return ra < rb ? -1 : 1;
+  return comparePre(ra.split("."), rb.split("."));
+}
+
+/** Semver's pre-release order: identifier by identifier, numbers as numbers and below words, a shorter list below. */
+function comparePre(/** @type {string[]} */ a, /** @type {string[]} */ b) {
+  const numeric = (/** @type {string} */ s) => /^\d+$/.test(s);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const [x, y] = [a[i], b[i]];
+    if (x === y) continue;
+    if (numeric(x) && numeric(y)) return Number(x) - Number(y);
+    if (numeric(x)) return -1;
+    if (numeric(y)) return 1;
+    return x < y ? -1 : 1;
+  }
+  return a.length - b.length;
 }
 
 /**
