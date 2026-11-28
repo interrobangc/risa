@@ -15,7 +15,10 @@
 //                     `## v<version>` under a new empty one, commits
 //                     `chore(release): v<version>`, pushes HEAD to main (no force),
 //                     then makes the annotated tag and pushes it. A tag already on
-//                     origin whose commit's package.json has the version is done.
+//                     origin whose commit's package.json has the version is done. A
+//                     retry finds a release commit already pushed (pushedRelease: under
+//                     backlog-only commits at most) and tags it, committing nothing;
+//                     one under a code commit is refused.
 //                     Prints tag=v<version> and commit=<sha>.
 //   smoke <version>   installs the tag at $HOME/.risa/releases/v<version> (git worktree
 //                     add --detach, as the README does; one already at the tag is
@@ -164,18 +167,24 @@ const fetchTrunk = () =>
 const originTags = () =>
   parseTags(must(["ls-remote", "--tags", "origin", "refs/tags/v*"], "reading origin's tags"));
 
-/** The newest commit of REF (first parents) that changes more than the backlog's files. */
-export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
-  const shas = must(["log", "--first-parent", `-n${BASE_DEPTH}`, "--format=%H", ref], `reading ${ref}`, cwd)
+/** REF's last BASE_DEPTH commits, newest first (first parents). */
+const firstParents = (/** @type {string} */ ref, cwd = process.cwd()) =>
+  must(["log", "--first-parent", `-n${BASE_DEPTH}`, "--format=%H", ref], `reading ${ref}`, cwd)
     .split("\n")
     .filter(Boolean);
-  for (const sha of shas) {
-    const parent = git(["rev-parse", "--verify", "-q", `${sha}^`], cwd);
-    const files = parent.ok
-      ? must(["diff", "--name-only", parent.out, sha], `reading ${sha}`, cwd)
-      : must(["ls-tree", "-r", "--name-only", sha], `reading ${sha}`, cwd);
-    if (!backlogOnly(files.split("\n").filter(Boolean))) return sha;
-  }
+
+/** Whether SHA changes only the backlog's files (against its first parent). */
+const backlogOnlyAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
+  const parent = git(["rev-parse", "--verify", "-q", `${sha}^`], cwd);
+  const files = parent.ok
+    ? must(["diff", "--name-only", parent.out, sha], `reading ${sha}`, cwd)
+    : must(["ls-tree", "-r", "--name-only", sha], `reading ${sha}`, cwd);
+  return backlogOnly(files.split("\n").filter(Boolean));
+};
+
+/** The newest commit of REF (first parents) that changes more than the backlog's files. */
+export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
+  for (const sha of firstParents(ref, cwd)) if (!backlogOnlyAt(sha, cwd)) return sha;
   return refuse(`no commit in ${ref}'s last ${BASE_DEPTH} changes more than ${BACKLOG_PREFIX}`);
 }
 
@@ -232,6 +241,32 @@ const versionAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
   }
 };
 
+/** Whether SHA is VERSION's release commit: its subject, and package.json at the version. */
+const isRelease = (/** @type {string} */ sha, /** @type {string} */ version, cwd = process.cwd()) =>
+  git(["log", "-1", "--format=%s", sha], cwd).out === subjectOf(version) && versionAt(sha, cwd) === version;
+
+/**
+ * VERSION's release commit already pushed to REF (a retry, RISA-1099): walking REF's
+ * first parents from its tip over backlog-only commits, the release commit when one is
+ * reached. A commit that isn't backlog-only ends the walk: when the release is further
+ * down, main moved past it with code and the ship refuses; else there is none (null).
+ */
+export function pushedRelease(/** @type {string} */ version, ref = `origin/${TRUNK}`, cwd = process.cwd()) {
+  const shas = firstParents(ref, cwd);
+  for (const [i, sha] of shas.entries()) {
+    if (isRelease(sha, version, cwd)) return sha;
+    if (backlogOnlyAt(sha, cwd)) continue;
+    const release = shas.slice(i + 1).find((s) => isRelease(s, version, cwd));
+    if (release)
+      refuse(
+        `${TRUNK} moved past v${version}'s release commit ${release.slice(0, 8)} with code ` +
+          `(${sha.slice(0, 8)}): ship a new version instead`,
+      );
+    return null;
+  }
+  return null;
+}
+
 /** The ship verb. */
 export function ship(/** @type {string} */ version) {
   const tag = `v${version}`;
@@ -250,6 +285,7 @@ export function ship(/** @type {string} */ version) {
   }
   requireAbove(version, tags);
   const tip = must(["rev-parse", `origin/${TRUNK}`], `reading origin/${TRUNK}`);
+  const released = pushedRelease(version, tip);
   const dir = mkdtempSync(join(tmpdir(), "risa-ship-"));
   const cleanup = () => {
     git(["worktree", "remove", "--force", dir]);
@@ -263,11 +299,10 @@ export function ship(/** @type {string} */ version) {
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   try {
-    must(["worktree", "add", "-q", "--detach", dir, tip], "making the release worktree");
-    const resumed =
-      git(["log", "-1", "--format=%s", "HEAD"], dir).out === subjectOf(version) &&
-      versionAt("HEAD", dir) === version;
-    if (resumed) say(`origin/${TRUNK} is already the release commit: tagging it`);
+    must(["worktree", "add", "-q", "--detach", dir, released ?? tip], "making the release worktree");
+    if (released === tip) say(`origin/${TRUNK} is already the release commit: tagging it`);
+    else if (released)
+      say(`origin/${TRUNK} has the release commit ${released.slice(0, 8)} under backlog commits: tagging it`);
     else {
       requireCi(releaseBase("HEAD", dir));
       const pkg = join(dir, "package.json");
@@ -285,7 +320,9 @@ export function ship(/** @type {string} */ version) {
     const commit = must(["rev-parse", "HEAD"], "reading the release commit", dir);
     const local = git(["rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`], dir);
     if (local.ok && local.out !== commit)
-      refuse(`a local tag ${tag} is at ${local.out.slice(0, 8)}, not the release commit`);
+      refuse(
+        `a local tag ${tag} is at ${local.out.slice(0, 8)}, not the release commit ${commit.slice(0, 8)}`,
+      );
     if (!local.ok) must(["tag", "-a", tag, "-m", tag, commit], `making ${tag}`, dir);
     must(["push", "-q", "origin", `refs/tags/${tag}`], `pushing ${tag}`, dir);
     say(`tag=${tag}`);
