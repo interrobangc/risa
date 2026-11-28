@@ -10,20 +10,20 @@
 
 **Now (2026-11-28): waves 1 and 2 landed in main as 522c6bf** (PR #54, tier none, `--no-review`: Codex is out of credits, `risa review` exits 4; report a89; to-test `2026-11-28-1821-cross-machine-messages.md`). Slices 1 to 4's worktrees are removed. Nothing in flight, no CI run out. No doc fold: the plan keeps role docs unchanged (module headers and `prd.sh`'s help carry it).
 
-**Next: wave 3, slices 5 and 6 at once, on opus.** Sync first (`risa sync`). Then land, `risa backlog done RISA-1055`, and `risa rm cross-machine-messages` (the last wave).
+**Wave 3 in flight (2026-11-28, resumed after an interruption; sync was a skip): slices 5 and 6 started, worktrees `cross-machine-messages-5` and `-6`, one opus agent each, the watch running.** Next: merge in plan order, the PR's CI as the gate, land, `risa backlog done RISA-1055`, and `risa rm cross-machine-messages` (the last wave).
 
 **Gate notes:** tier is none, and the local full check times out under load (RISA-1096), so the gate used was the PR's CI run of `pnpm check` (`risa pr`, then `gh pr checks <n> --watch`); `risa land` refuses until the PR's head is the local tip, so push every _Status_ commit first. Slice checks run only the slice's own test file: **the dispatch tests build temp repos from copied file lists** (`loops/dispatch-fixture.mjs`, `dispatch-context.test.mjs`, `dispatch-restart.test.mjs`), so a new import in a copied module (slice 6: `dispatch.mjs` importing `message-pickup.mjs`) needs its file in those lists, or a lazy import; tell slice 6 to run the dispatch test files by hand. Wave 2's fix (7924726) added `"messages.mjs"` to those three lists; fixes-tooling (Capt Terrell) is editing `dispatch-restart.test.mjs`, `dispatch-code.test.mjs` and maybe `dispatch-fixture.mjs` for RISA-1101 and RISA-1105: keep that entry on a conflict. The backlog session is "Adm Cartwright · backlog (risa)".
 
 **For slice 6 (slice 3's hand-off):** `message-pickup.mjs` doesn't import `dispatch.mjs` (no cycle); `liveHolder(join(main, ".loops/.messages-watch.lock"))` tells whether a watcher is live; start one detached with `node <tool>/loops/message-pickup.mjs watch --main <main>`; pass no stray `RISA_MESSAGES_DIR` down; only one process may pick up at a time. **For slice 5 (slice 2's):** the routing peers are renamed to their inbox stem in `message.mjs` (`storeNameOf`); `peersOf` is unchanged and slice 5 may move the renaming into `peers.mjs`; `routeFor` reads `storeProjects: null` as "no store"; `risa messages --wait` has no timeout of its own.
 
-| Slice | Wave | State         | Merge into `prd/cross-machine-messages` |
-| ----- | ---- | ------------- | --------------------------------------- |
-| 1     | 1    | merged (opus) | 9238ee8                                 |
-| 2     | 2    | merged (opus) | db3cd2d                                 |
-| 3     | 2    | merged (opus) | 04d9dcc                                 |
-| 4     | 2    | merged (opus) | bda159d                                 |
-| 5     | 3    | —             | —                                       |
-| 6     | 3    | —             | —                                       |
+| Slice | Wave | State          | Merge into `prd/cross-machine-messages` |
+| ----- | ---- | -------------- | --------------------------------------- |
+| 1     | 1    | merged (opus)  | 9238ee8                                 |
+| 2     | 2    | merged (opus)  | db3cd2d                                 |
+| 3     | 2    | merged (opus)  | 04d9dcc                                 |
+| 4     | 2    | merged (opus)  | bda159d                                 |
+| 5     | 3    | working (opus) | —                                       |
+| 6     | 3    | working (opus) | —                                       |
 
 **Backlog:** claim RISA-1055 when slice 1 starts; `done` after slices 5 and 6 merge. The follow-up item for ship's cross-machine sender (`fixes-tooling`, after `ship` lands) is filed by the planner at landing.
 
