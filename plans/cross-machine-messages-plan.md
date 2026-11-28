@@ -8,16 +8,18 @@
 
 **Landing mode: run everything through** (started run-through, 2026-11-28): start every ready slice, land each green wave, ask only real questions.
 
-**Now (2026-11-28):** wave 1 under way. Slice 1 started (worktree `.loops/cross-machine-messages-1`, agent on opus). RISA-1055 claimed.
+**Now (2026-11-28):** wave 1: slice 1 handed off (e2b9464, slice check passed) and merged (9238ee8). Tier: none (tooling only), so the gate is the tests on the synced tip, then PR, Codex review and land. Its worktree stays until the wave is green. RISA-1055 claimed.
 
-| Slice | Wave | State          | Merge into `prd/cross-machine-messages` |
-| ----- | ---- | -------------- | --------------------------------------- |
-| 1     | 1    | started (opus) | —                                       |
-| 2     | 2    | —              | —                                       |
-| 3     | 2    | —              | —                                       |
-| 4     | 2    | —              | —                                       |
-| 5     | 3    | —              | —                                       |
-| 6     | 3    | —              | —                                       |
+**For later slices (slice 1's hand-off):** `listMessages` returns undone messages, delivered or not: the hook and `--wait` filter on `!deliveredAt`. `createMessage`'s `storeId` check is a scan before the create, safe only while the pickup is its one writer with store ids. `createMessage` refuses empty text and text over 2000 characters.
+
+| Slice | Wave | State         | Merge into `prd/cross-machine-messages` |
+| ----- | ---- | ------------- | --------------------------------------- |
+| 1     | 1    | merged (opus) | 9238ee8                                 |
+| 2     | 2    | —             | —                                       |
+| 3     | 2    | —             | —                                       |
+| 4     | 2    | —             | —                                       |
+| 5     | 3    | —             | —                                       |
+| 6     | 3    | —             | —                                       |
 
 **Backlog:** claim RISA-1055 when slice 1 starts; `done` after slices 5 and 6 merge. The follow-up item for ship's cross-machine sender (`fixes-tooling`, after `ship` lands) is filed by the planner at landing.
 
