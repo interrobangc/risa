@@ -118,6 +118,12 @@ describe("the helpers", () => {
     expect(compareVersions("0.3.0-rc.1", "0.3.0")).toBeLessThan(0);
     expect(highestTag(["v0.9.0", "v0.10.0", "v0.2.0"])).toBe("v0.10.0");
     expect(highestTag([])).toBeNull();
+    expect(compareVersions("0.3.0-rc.10", "0.3.0-rc.9")).toBeGreaterThan(0);
+    expect(compareVersions("0.3.0-rc.1", "0.3.0-rc.1.1")).toBeLessThan(0);
+    expect(compareVersions("0.3.0-1", "0.3.0-alpha")).toBeLessThan(0);
+    expect(compareVersions("0.3.0-alpha", "0.3.0-beta")).toBeLessThan(0);
+    expect(compareVersions("v0.3.0-rc.2", "0.3.0-rc.2")).toBe(0);
+    expect(highestTag(["v0.3.0-rc.9", "v0.3.0-rc.10"])).toBe("v0.3.0-rc.10");
     const tags = parseTags(
       "a1\trefs/tags/v0.1.0\nb2\trefs/tags/v0.2.0\nc3\trefs/tags/v0.2.0^{}\nd4\trefs/tags/vnext\n",
     );
@@ -269,6 +275,85 @@ describe("ship", () => {
     const r = hook("ship", "0.3.0");
     expect(r.status).toBe(1);
     expect(r.err).toMatch(/v0\.3\.0 is on origin at \w+, whose package\.json says 0\.2\.0/);
+  });
+
+  describe("a retry after the tag push failed (RISA-1099)", () => {
+    /** Ships 0.2.1 with origin refusing tags, so the release commit lands on main and its tag doesn't. */
+    const failTagPush = () => {
+      green(git("rev-parse", "HEAD"));
+      const hookFile = join(origin, "hooks", "pre-receive");
+      writeFileSync(
+        hookFile,
+        '#!/bin/sh\nwhile read o n ref; do case "$ref" in refs/tags/*) echo "no tags" >&2; exit 1;; esac; done\n',
+      );
+      chmodSync(hookFile, 0o755);
+      const r = hook("ship", "0.2.1");
+      rmSync(hookFile);
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/pushing v0\.2\.1/);
+      expect(bare("tag", "--list", "v0.2.1")).toBe("");
+      git("pull", "-q", "--ff-only", "origin", "main");
+      return bare("rev-parse", "main");
+    };
+    const onTop = (/** @type {Record<string, string>} */ files, /** @type {string} */ msg) => {
+      commit(files, msg);
+      git("push", "-q", "origin", "main");
+      return bare("rev-parse", "main");
+    };
+    const headings = () => (bare("show", "main:CHANGELOG.md").match(/^## v0\.2\.1$/gm) ?? []).length;
+
+    for (const keepTag of [false, true])
+      it(`tags the release commit under a backlog commit${keepTag ? ", reusing the failed try's local tag" : ""}`, () => {
+        const release = failTagPush();
+        if (!keepTag) git("tag", "-d", "v0.2.1");
+        else expect(git("rev-parse", "v0.2.1^{commit}")).toBe(release);
+        const tip = onTop(
+          { "plans/backlog.md": "# Backlog\n\n- RISA-2: an item\n" },
+          "docs(backlog): an item",
+        );
+        const r = hook("ship", "0.2.1");
+        expect(r.err).toBe("");
+        expect(r.status).toBe(0);
+        expect(r.out).toMatch(`tag=v0.2.1\ncommit=${release}\n`);
+        expect(bare("rev-parse", "v0.2.1^{commit}")).toBe(release);
+        expect(bare("rev-parse", "main")).toBe(tip);
+        expect(headings()).toBe(1);
+      });
+
+    it("refuses a release commit under a code commit, changing nothing", () => {
+      failTagPush();
+      git("tag", "-d", "v0.2.1");
+      const tip = onTop({ "src/a.mjs": "3\n" }, "feat: after the release");
+      green(tip);
+      const r = hook("ship", "0.2.1");
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(
+        /main moved past v0\.2\.1's release commit \w+ with code \(\w+\): ship a new version/,
+      );
+      expect(bare("rev-parse", "main")).toBe(tip);
+      expect(bare("tag", "--list", "v0.2.1")).toBe("");
+      expect(git("tag", "--list", "v0.2.1")).toBe("");
+    });
+
+    it("tags a release commit still at the tip", () => {
+      const release = failTagPush();
+      const r = hook("ship", "0.2.1");
+      expect(r.status).toBe(0);
+      expect(r.out).toMatch(/already the release commit/);
+      expect(bare("rev-parse", "v0.2.1^{commit}")).toBe(release);
+      expect(bare("rev-parse", "main")).toBe(release);
+      expect(headings()).toBe(1);
+    });
+
+    it("refuses a local tag left at another commit, naming both", () => {
+      const release = failTagPush();
+      git("tag", "-d", "v0.2.1");
+      git("tag", "-a", "v0.2.1", "-m", "v0.2.1", "HEAD~1");
+      const r = hook("ship", "0.2.1");
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(`not the release commit ${release.slice(0, 8)}`);
+      expect(bare("tag", "--list", "v0.2.1")).toBe("");
+    });
   });
 
   it("refuses usage it can't read", () => {
