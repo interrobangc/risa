@@ -8,37 +8,38 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
+| Slice | Wave | Item            | Model  | State   | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ------- | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged  | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged  | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged  | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged  | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged  | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged  | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged  | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged  | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged  | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged  | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged  | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged  | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged  | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged  | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged  | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged  | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged  | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged  | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged  | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged  | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged  | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged  | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged  | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged  | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged  | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged  | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged  | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged  | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged  | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | written |                            |
 
 **Wave 1** (slices 1–5, RISA-241/980/991/1001): landed 2026-11-28 in main as 3598122 (PR #13, tier none). RISA-985 closed at triage (a489eef already fixed it).
 
@@ -54,7 +55,7 @@
 
 **Wave 7** (slices 26–29, RISA-1089/1090/1091/1094): landed 2026-11-28 in main as bfa6d6d (PR #49, tier unit, run 46191929759; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-28-1639-fixes-bug.md`; report filed. Codex's P2 became RISA-1098. `risa init` still writes no `AGENTS.md` (it prints the step).
 
-**For the next session:** no slice in flight; wave 8 is yours. Waiting, triaged: RISA-1097 (ship's lock; `loops/ship` is hot while the ship topic runs, so check `risa backlog prd list` before slicing it) and RISA-1098 (a timed-out dispatcher command's descendants keep running; `loops/dispatch.mjs` `run()`). First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list` and `risa sync`. Spawning slice agents with a pointer to a saved `risa prompt slice` file worked well.
+**Wave 8** (slice 30, RISA-1098): written 2026-11-28 after a resume (no landing cut off, nothing in flight; `risa sync` needed no merge). Waiting for a later wave, all three in ship's hot files (`loops/ship`, `release/`), which exist only on prd/ship until it lands: RISA-1097, RISA-1099, RISA-1100.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -354,3 +355,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test: with a backlog command stubbed to hang past a short limit, the tick ends with a line naming the command and the timeout, starts and closes nothing, and a SIGTERM sent meanwhile stops the dispatcher within a few seconds; a backlog command that answers in time behaves as before.
+
+## Slice 30: A dispatcher command that times out takes its descendants with it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1098):** a follow-up of slice 29 (Codex P2 on PR #49). `run()` (`loops/dispatch.mjs`, around line 740) bounds a command with `spawnSync`'s `timeout` and `killSignal: "SIGKILL"`, which kills only the direct child: a shell under it (an install, a stack hook) keeps running, so after `new.sh`'s setup timeout (`SETUP_TIMEOUT_MS`) the dispatcher's undo removes the worktree while a descendant may still be writing into it. Run each bounded command in its own process group and, on a timeout, end the whole group before `run()` returns, so the caller's failure path and cleanup start with nothing of that command alive. `spawnSync` has no documented `detached`, so pick a way that stays correct and synchronous for the callers (for example a small wrapper process that starts the command in a new group, enforces the limit and kills the group, or a group kill by the child's pid after the timeout if the child can be made a group leader); say in the hand-off which and why, and what happens to a descendant that moved itself to another group or session (out of reach: say so, don't chase it). `run()`'s result shape (`ok`, `code`, `out`, `err`, `timedOut`) and the lines slice 29's tests read stay as they are; a command that ends in time behaves as before, its output and exit code unchanged, and a dispatcher that gets SIGTERM still stops. Give the file's other bounded calls on the tick path (`worktreesOf`'s `execFileSync`, the pickup and setup calls that pass their own timeout) the same treatment where they go through `run()`, and say in the hand-off which don't and why. No new dependency. Don't edit `loops/config.mjs` or `loops/prd.sh` (hot for ship).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-lock.test.mjs`, beside slice 29's): a command stubbed as a shell that starts a child which keeps writing to a file, run past a short limit, comes back `timedOut` and the file stops growing (the grandchild is gone) by the time `run()`'s caller acts; a command that ends in time returns its output and exit code as before; the test kills any stray process it started when it ends.
