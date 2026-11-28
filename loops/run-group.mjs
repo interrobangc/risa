@@ -8,6 +8,10 @@
 //   this waits until none of it is left, ends stderr with TIMED_OUT or OVERFLOW and exits
 //   124 or 125, so the caller's failure path starts with nothing of the command alive.
 // - A TERM, INT or HUP sent here takes the group with it too.
+// - CMD starts only once the group's line is out (RISA-1104): a gate shell (GATE) waits on a
+//   pipe this process writes after that line, then execs CMD in its place (same pid, same
+//   group). One that killed this process at once used to win the race on Linux (dash starts
+//   fast), so run() never learned the group; now a wrapper that dies first runs nothing.
 // A descendant that moved itself to another group or session is out of reach.
 import { spawn } from "node:child_process";
 import { realpathSync, writeSync } from "node:fs";
@@ -19,6 +23,13 @@ export const TIMED_OUT = "run-group: timed out, process group killed";
 export const OVERFLOW = "run-group: output past its cap, process group killed";
 /** The first stderr line: the command's group, for run() to kill if this dies first. */
 export const PGID_LINE = /^run-group: pgid (\d+)\n/;
+/**
+ * The gate CMD runs behind: it reads a go line on fd 3 (EOF, the wrapper gone, runs nothing),
+ * closes it, and execs CMD ARGS; a CMD not found reads as spawn's ENOENT did, exit 127.
+ */
+export const GATE =
+  'read -r _ <&3 || exit 1; exec 3<&-; command -v "$1" >/dev/null 2>&1 || ' +
+  '{ echo "$1: spawn $1 ENOENT" >&2; exit 127; }; exec "$@"';
 /** The longest the wait for a killed group to be gone may take. */
 const GONE_WAIT_MS = 2000;
 
@@ -63,8 +74,22 @@ const writeAll = (/** @type {number} */ fd, /** @type {Buffer} */ buf) => {
 // Run as a script (its path may come through a link), never when imported for its names.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const [ms, cap, cmd, ...args] = process.argv.slice(2);
-  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true });
-  if (child.pid) writeSync(2, `run-group: pgid ${child.pid}\n`);
+  const child = spawn("/bin/sh", ["-c", GATE, "run-group", cmd, ...args], {
+    stdio: ["ignore", "pipe", "pipe", "pipe"],
+    detached: true,
+  });
+  /** Lets the gate exec CMD: only once run() can find its group. */
+  const gate = /** @type {import("node:stream").Writable} */ (child.stdio[3]);
+  gate.on("error", () => {}); // the gate gone already (killed): nothing left to release
+  const release = () => gate.end("go\n");
+  // RISA_RUN_GROUP_REPORT_DELAY_MS (tests only) holds the report back, widening the race.
+  const delay = Number(process.env.RISA_RUN_GROUP_REPORT_DELAY_MS) || 0;
+  const report = () => {
+    if (ending) return;
+    writeSync(2, `run-group: pgid ${child.pid}\n`);
+    release();
+  };
+  if (child.pid) setTimeout(report, delay);
   let ending = false;
   const end = (/** @type {() => void} */ fn) => {
     if (ending) return;
