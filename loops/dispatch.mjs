@@ -107,6 +107,14 @@
 // pin.mjs's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
 //
+// The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
+// of the long-running loop, after the home step and paused or not, starts one detached
+// when this machine holds the home and none is live (.loops/.messages-watch.lock's
+// pid), and stops a live one when the home is away or unknown (watcherAction). --once,
+// --dry-run (it prints what it would do) and RISA_MESSAGES_WATCH=off start none. The
+// loop's start (and each re-exec's) stops a live one, so the next tick starts it on the
+// current code.
+//
 // Files, in the main checkout's .loops: .dispatch.lock (the running
 // instance's pid; a lock whose pid is gone is taken over), .dispatch.json (the
 // state: paused and why, reopen counts, the open reopen asks, the last tidy and pickup,
@@ -131,7 +139,7 @@
 // tick start, plan, reopen, resume, keep alive and open requested sessions for nothing,
 // with a line each tick and one report; the inbox kind stays closed unless this repo
 // keeps it and the `inbox` home is this machine's. A project without `inbox` is untouched.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -1958,6 +1966,56 @@ function finishStep(
   return !!c;
 }
 
+// ---- the message watcher ---------------------------------------------------------
+
+/** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
+export const WATCH_LOCK = ".messages-watch.lock";
+
+/**
+ * What the dispatcher does with the message watcher: start one when this machine holds
+ * the project's home and none is live, stop the live one when it doesn't, else nothing.
+ * @param {{ holds: boolean, alive: boolean }} facts
+ * @returns {"start" | "stop" | "none"}
+ */
+export const watcherAction = ({ holds, alive }) =>
+  holds && !alive ? "start" : !holds && alive ? "stop" : "none";
+
+/** @typedef {{ spawn: (main: string, env: NodeJS.ProcessEnv) => number | undefined, kill: (pid: number) => void }} Watcher */
+
+/**
+ * The real watcher, for the long-running loop alone: `message-pickup.mjs watch` started
+ * detached by path (never imported here), without RISA_MESSAGES_DIR (the mailbox is the
+ * main checkout's own); stopped with TERM.
+ * @type {Watcher}
+ */
+export const realWatcher = {
+  spawn: (main, env) => {
+    const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
+    const child = spawn(process.execPath, [join(HERE, "message-pickup.mjs"), "watch", "--main", main], {
+      cwd: main,
+      detached: true,
+      stdio: "ignore",
+      env: rest,
+    });
+    child.on("error", () => {});
+    child.unref();
+    return child.pid;
+  },
+  kill: (pid) => process.kill(pid, "SIGTERM"),
+};
+
+/** Stops a live watcher (the loop's start and each re-exec's): the next tick starts one on the current code. */
+export function stopWatcher(/** @type {ReturnType<typeof pathsOf>} */ p, kill = realWatcher.kill) {
+  const live = lockHolder(join(p.loops, WATCH_LOCK));
+  if (!live) return null;
+  try {
+    kill(live);
+  } catch {
+    /* gone already */
+  }
+  return live;
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /**
@@ -1972,6 +2030,7 @@ export function tick(
     say = (/** @type {string} */ l) => console.log(l),
     every = 60,
     home = homeModule,
+    watcher = /** @type {Watcher | null} */ (null),
   } = {},
 ) {
   const lines = [];
@@ -2095,6 +2154,8 @@ export function tick(
   let homeBlocked = null;
   /** @type {string | null} */
   let homeInbox = null;
+  /** Whether this machine holds the project's home (null: no home step ran). @type {boolean | null} */
+  let holds = null;
   if (home)
     try {
       const h = home.homeTick({
@@ -2126,13 +2187,34 @@ export function tick(
         homeLines.push(...h.lines);
         homeBlocked = h.blocked;
         homeInbox = h.inboxWhy;
+        holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
       homeBlocked = `the home couldn't be read (${e instanceof Error ? e.message : String(e)})`;
       homeInbox = homeBlocked;
       homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
+      holds = false;
     }
+  // The message watcher (message-pickup.mjs), after the home step and paused or not: a
+  // message is not work. Only the long-running loop passes a real one; a dry run prints.
+  if (home && holds !== null) {
+    const live = lockHolder(join(p.loops, WATCH_LOCK));
+    const a = watcherAction({ holds: holds && env.RISA_MESSAGES_WATCH !== "off", alive: live !== null });
+    try {
+      if (a !== "none" && dryRun)
+        homeLines.push(`messages: would ${a} the watcher${live ? ` (pid ${live})` : ""}`);
+      else if (a === "start" && watcher) {
+        const pid = watcher.spawn(p.main, env);
+        homeLines.push(`messages: started the watcher${pid ? ` (pid ${pid})` : ""}`);
+      } else if (a === "stop" && watcher && live) {
+        watcher.kill(live);
+        homeLines.push(`messages: stopped the watcher (pid ${live}): this machine doesn't hold the home`);
+      }
+    } catch (e) {
+      homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
+    }
+  }
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(facts);
   // A resume takes the tick's action: the pick's waits a tick.
@@ -2827,6 +2909,10 @@ async function main() {
         : "started (";
     const pin = pinWarningAt(OWN_ROOT);
     log(startLines(`${what}pid ${process.pid}, every ${o.every}s)`, pin), nowOf());
+    // A live watcher runs the old code: stopped, the next tick starts it on this one.
+    const stopped = stopWatcher(p);
+    if (stopped)
+      log([`messages: stopped the watcher (pid ${stopped}): the next tick starts it on this code`], nowOf());
     if (pin) console.log(pin);
     console.log(
       `Dispatcher ${reexeced ? `re-exec'd on new code ${CODE_AT_START}` : "running"} (pid ${process.pid}, every ${o.every}s). --pause, --resume, --stop from any shell.`,
@@ -2858,7 +2944,12 @@ async function main() {
       const home = await refreshHome();
       const now = nowOf();
       const quiet = [];
-      const t = tick(p, { say: (l) => quiet.push(l), every: o.every, home });
+      const t = tick(p, {
+        say: (l) => quiet.push(l),
+        every: o.every,
+        home,
+        watcher: o.once ? null : realWatcher,
+      });
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);
