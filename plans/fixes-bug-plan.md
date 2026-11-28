@@ -40,7 +40,7 @@
 | 28    | 7    | RISA-1091       | opus   | merged    | 24c2145                    |
 | 29    | 7    | RISA-1094       | opus   | merged    | d56c7f4                    |
 | 30    | 8    | RISA-1098       | opus   | merged    | 97aa3ca, f53eb6e           |
-| 31    | 9    | RISA-1097       | opus   | in flight |                            |
+| 31    | 9    | RISA-1097       | opus   | merged    | 8c50bda                    |
 | 32    | 9    | RISA-1100       | opus   | merged    | cb5dbc2                    |
 | 33    | 9    | RISA-1099       | opus   | in flight |                            |
 
