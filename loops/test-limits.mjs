@@ -12,8 +12,14 @@
 //
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a
 // script's wait knob), whose fixed clock the Vitest limits don't reach.
+//
+// testWorkers is the Vitest worker count for the same load (RISA-1096): Vitest's
+// own (the cores less one) at a load of 15 or under, divided by the scale above
+// it, so a busy machine's run stops adding to its own load. Beside a full check
+// at a load of 33-40 the tests slowed far faster than the limits grew, and its
+// fifteen workers, each running git by the dozen, were most of that load.
 import { readFileSync } from "node:fs";
-import { loadavg } from "node:os";
+import { availableParallelism, loadavg } from "node:os";
 import { loadScale } from "./check-budget.mjs";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 10_000 });
@@ -63,4 +69,17 @@ export function testLimits({ load = null } = {}) {
  */
 export function scaledWait(ms, { load = testLoad() } = {}) {
   return Math.round(ms * loadScale(load));
+}
+
+/**
+ * The Vitest worker count for the load: null (Vitest's own, the cores less one)
+ * at a load of 15 or under or unread; above it that count divided by the
+ * limits' scale, at least 2.
+ * @param {{ load?: number | null, cores?: number }} [facts]
+ * @returns {number | null}
+ */
+export function testWorkers({ load = null, cores = availableParallelism() } = {}) {
+  const scale = loadScale(load);
+  if (scale <= 1) return null;
+  return Math.max(2, Math.round(Math.max(1, cores - 1) / scale));
 }

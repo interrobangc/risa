@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadScale } from "./check-budget.mjs";
-import { BASE, peakLoad, scaledWait, testLimits, testLoad } from "./test-limits.mjs";
+import { BASE, peakLoad, scaledWait, testLimits, testLoad, testWorkers } from "./test-limits.mjs";
 
 const CONFIG = new URL("../vitest.config.mjs", import.meta.url).href;
 const root = mkdtempSync(join(tmpdir(), "risa-test-limits-"));
@@ -25,6 +25,21 @@ describe("testLimits", () => {
     expect(testLimits({ load: 35 }).testTimeout).toBeGreaterThan(testLimits({ load: 20 }).testTimeout);
     expect(testLimits({ load: 200 })).toEqual({ testTimeout: 60_000, hookTimeout: 30_000, scale: 3 });
     for (const load of [10, 20, 35, 90]) expect(testLimits({ load }).scale).toBe(loadScale(load));
+  });
+});
+
+// RISA-1096: a full check at a load of 33-40 timed out files that pass alone; its own workers were most of that load.
+describe("testWorkers", () => {
+  it("leaves Vitest's own count at a load of 15 or under or unread", () => {
+    for (const load of [null, undefined, 0, 4, 10, 15]) expect(testWorkers({ load, cores: 16 })).toBeNull();
+  });
+
+  it("divides the cores less one by the limits' scale above it, at least 2", () => {
+    expect(testWorkers({ load: 30, cores: 16 })).toBe(8);
+    expect(testWorkers({ load: 38, cores: 16 })).toBe(6);
+    expect(testWorkers({ load: 200, cores: 16 })).toBe(5);
+    expect(testWorkers({ load: 38, cores: 2 })).toBe(2);
+    expect(testWorkers({ load: 20, cores: 16 })).toBeLessThan(15);
   });
 });
 
@@ -110,20 +125,23 @@ describe("scaledWait", () => {
 
 describe("vitest.config.mjs", () => {
   // In its own node, as vitest loads it: the config computes its limits once, on load.
-  const limits = (load, more = {}) => {
+  const config = (load, more = {}) => {
     const r = spawnSync(
       process.execPath,
       [
         "--input-type=module",
         "-e",
         `const { default: c } = await import(${JSON.stringify(CONFIG)});
-         console.log(JSON.stringify(c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout])));`,
+         console.log(JSON.stringify({ workers: c.test.maxWorkers ?? null,
+           projects: c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout]) }));`,
       ],
       { encoding: "utf8", env: { ...process.env, RISA_TEST_LOAD: load, ...more } },
     );
     expect(r.status, r.stderr).toBe(0);
     return JSON.parse(r.stdout);
   };
+  const limits = (load, more) => config(load, more).projects;
+  const workers = (load) => config(load).workers;
 
   it("gives every project today's limits at a low load and raised ones at a high load", () => {
     expect(limits("4")).toEqual([
@@ -136,6 +154,17 @@ describe("vitest.config.mjs", () => {
       ["tooling:unit", 40_000, 20_000],
       ["tooling:browser", 40_000, 20_000],
     ]);
+  });
+
+  // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.
+  it("runs fewer workers at a load of 38 than at 10, and Vitest's own count at 15 or under", () => {
+    const cores = availableParallelism();
+    expect(workers("10")).toBeNull();
+    expect(workers("15")).toBeNull();
+    expect(workers("38")).toBe(testWorkers({ load: 38, cores }));
+    if (cores > 3) expect(workers("38")).toBeLessThan(cores - 1);
+    expect(limits("38")[0]).toEqual(["core:unit", 50_667, 25_333]);
+    expect(limits("10")[0]).toEqual(["core:unit", 20_000, 10_000]);
   });
 
   it("raises them at a 1-minute load of 50 on the machine even while the 5-minute is low", () => {
