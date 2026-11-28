@@ -10,13 +10,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 54    | 13   | RISA-1076 | opus  | merged | 8533d43                        |
-| 55    | 13   | RISA-1085 | opus  | merged | 99e0432                        |
-| 56    | 13   | RISA-1069 | opus  | merged | dcc597a                        |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 13 (2026-11-28): slices 54, 55, 56, each agent on opus, all merged. Synced with main (b23f2a9): the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) now live in `loops/dispatch-home.test.mjs` and `pin.mjs` is in the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests). Next: PR, Codex, land, then rotate (past the soft context limit). Waiting: RISA-1095 (until ship and cross-machine-messages land).
+No slice in flight (idle hand-over). Waiting, triaged: RISA-1096 (tests time out at load 37-40 even with the load-aware limits: write it as slice 57, the next wave) and RISA-1095 (waits until ship and cross-machine-messages land).
+
+**Wave 13 landed** 2026-11-28 in main as 149e822 through PR #48: slices 54, 55, 56, opus (RISA-1076, RISA-1085, RISA-1069). Synced with main (b23f2a9) first: the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) moved to `loops/dispatch-home.test.mjs` and `pin.mjs` joined the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests); Codex clean on ba6596c. Report filed; to-test/2026-11-28-1620-fixes-tooling.md; slice worktrees removed. Slice 56's own check failed only in untouched files at load 29-39 (RISA-1096's ground).
 
 **Wave 12 landed** 2026-11-28 in main as c49040a through PR #37: slice 53, opus (RISA-1073; merged twice, a9eb9ec and 68950ed: its steps test passed only on a slice branch). Synced with main (b60d88c) first; tooling only, tier none; `env -u CLAUDE_CONFIG_DIR pnpm test` green on 68950ed; Codex clean on 466ed83. Report filed (a65); to-test/2026-11-28-1254-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
 
