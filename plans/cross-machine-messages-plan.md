@@ -8,18 +8,20 @@
 
 **Landing mode: run everything through** (started run-through, 2026-11-28): start every ready slice, land each green wave, ask only real questions.
 
-**Now (2026-11-28):** wave 1: slice 1 handed off (e2b9464, slice check passed) and merged (9238ee8); PR #54 open. **Wave 1 is not landed: main's CI is red** since 284d251 (fixes-bug's RISA-1098 test, `loops/dispatch-lock.test.mjs` "one whose wrapper is killed from outside has its group killed by run()", fails on every CI run since, main's included); told the backlog session (Adm Cartwright), which is asked to message when the fix is in main; a background loop also wakes this session when main's latest run is green. Then: `risa sync`, `risa pr` (CI reruns), land wave 1 with `--no-review` (**Codex is out of credits**: `risa review` exited 4; say so in the landing report). PR run 46198798378 also failed `loops/dispatch-code.test.mjs` "re-exec on new code" once (ENOENT on `.dispatch.log`): taken as a flake. The local full check at load 33 had 19 timeouts in untouched files (noted on RISA-1096). Slice 1's worktree stays until the wave is green.
+**Now (2026-11-28):** wave 1: slice 1 handed off (e2b9464, slice check passed) and merged (9238ee8); PR #54 open. **Wave 1 is not landed: main's CI is red** since 284d251 (fixes-bug's RISA-1098 test, `loops/dispatch-lock.test.mjs` "one whose wrapper is killed from outside has its group killed by run()", fails on every CI run since, main's included); the backlog session (Adm Cartwright) answered: fixes-bug is fixing it as RISA-1104 (its slice 34, landing with its wave 9) and it will message when main is green; the `dispatch-code` flake below is filed as RISA-1105; a background loop also wakes this session when main's latest run is green. Then: `risa sync`, `risa pr` (CI reruns), land wave 1 with `--no-review` (**Codex is out of credits**: `risa review` exited 4; say so in the landing report). PR run 46198798378 also failed `loops/dispatch-code.test.mjs` "re-exec on new code" once (ENOENT on `.dispatch.log`): taken as a flake. The local full check at load 33 had 19 timeouts in untouched files (noted on RISA-1096). Slice 1's worktree stays until the wave is green.
 
-**Wave 2 started meanwhile** (it needs only slice 1 on this branch): slices 2, 3 and 4, each in `.loops/cross-machine-messages-<n>`, agents on opus.
+**Wave 2: slices 2, 3 and 4 all handed off (slice checks passed) and merged** (table below); **the wave's CI run (46199897223, tip 01617cb) failed 117 tests: a fix is in flight in slice 4's worktree** (its agent, sent 2026-11-28): `context.mjs` now imports `./messages.mjs`, which the dispatch tests' temp repos (`loops/dispatch-fixture.mjs`'s copied file list, fixes-tooling's hot file) don't hold, so `ERR_MODULE_NOT_FOUND`; the fix is one list entry per copy list, or a lazy import in slice 4's region. When it hands off: merge slice 4 again, `risa pr`, read the CI run. No rotation until then. Tier: ask `risa tier`; if none, the gate is the PR's CI run of `pnpm check` (the local full check times out under load, RISA-1096). Waves 1 and 2 can land together once main is green. Wave 3 (slices 5 and 6) not started: this session is past the soft context limit, so it rotates at the wave boundary.
+
+**For slice 6 (slice 3's hand-off):** `message-pickup.mjs` doesn't import `dispatch.mjs` (no cycle); `liveHolder(join(main, ".loops/.messages-watch.lock"))` tells whether a watcher is live; start one detached with `node <tool>/loops/message-pickup.mjs watch --main <main>`; pass no stray `RISA_MESSAGES_DIR` down; only one process may pick up at a time. **For slice 5 (slice 2's):** the routing peers are renamed to their inbox stem in `message.mjs` (`storeNameOf`); `peersOf` is unchanged and slice 5 may move the renaming into `peers.mjs`; `routeFor` reads `storeProjects: null` as "no store". **Slice 4:** `context.mjs`'s old `runHook` tail moved into `sizeReminder(...)`; a size-step error no longer blocks delivery.
 
 **For later slices (slice 1's hand-off):** `listMessages` returns undone messages, delivered or not: the hook and `--wait` filter on `!deliveredAt`. `createMessage`'s `storeId` check is a scan before the create, safe only while the pickup is its one writer with store ids. `createMessage` refuses empty text and text over 2000 characters.
 
 | Slice | Wave | State         | Merge into `prd/cross-machine-messages` |
 | ----- | ---- | ------------- | --------------------------------------- |
 | 1     | 1    | merged (opus) | 9238ee8                                 |
-| 2     | 2    | —             | —                                       |
-| 3     | 2    | —             | —                                       |
-| 4     | 2    | —             | —                                       |
+| 2     | 2    | merged (opus) | db3cd2d                                 |
+| 3     | 2    | merged (opus) | 04d9dcc                                 |
+| 4     | 2    | merged (opus) | bda159d                                 |
 | 5     | 3    | —             | —                                       |
 | 6     | 3    | —             | —                                       |
 
