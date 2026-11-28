@@ -5,9 +5,13 @@
 //
 //   runHook(name, args, { env })   { status, ok, out, err }: status 127 when the
 //                                  config sets no such hook
+//   startHook(name, args, { env, onStart })   the same, as a promise, the hook in a child
+//                                  whose pid onStart gets before the hook's command runs
+//                                  (it waits for a line on stdin first: a caller that dies
+//                                  before onStart returns leaves the hook unrun, exit 125)
 //   fact(key, out)                 a key's value, the last when there are several
 //   factList(key, out)             every value of a repeated key (volume=, orphan=)
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { loadConfig } from "./config.mjs";
 
 /**
@@ -20,6 +24,20 @@ function projectTop(/** @type {string} */ root) {
   return main || root;
 }
 
+/** Hook NAME's command and the folder it runs in, or null when the config sets none. */
+function hookCommand(/** @type {string} */ name, /** @type {NodeJS.ProcessEnv} */ env) {
+  const { config, root } = loadConfig({ env });
+  const cmd = config.hooks?.[name];
+  return typeof cmd === "string" && cmd ? { cmd, cwd: projectTop(root) } : null;
+}
+
+const noHook = (/** @type {string} */ name) => ({
+  status: 127,
+  ok: false,
+  out: "",
+  err: `no hooks.${name} in the config`,
+});
+
 /**
  * @param {string} name the hook (stackReady, testDb…)
  * @param {string[]} [args]
@@ -27,18 +45,55 @@ function projectTop(/** @type {string} */ root) {
  * @returns {{ status: number, ok: boolean, out: string, err: string }}
  */
 export function runHook(name, args = [], { env = process.env } = {}) {
-  const { config, root } = loadConfig({ env });
-  const cmd = config.hooks?.[name];
-  if (typeof cmd !== "string" || !cmd)
-    return { status: 127, ok: false, out: "", err: `no hooks.${name} in the config` };
-  const r = spawnSync("bash", ["-c", `${cmd} "$@"`, name, ...args], {
-    cwd: projectTop(root),
+  const hook = hookCommand(name, env);
+  if (!hook) return noHook(name);
+  const r = spawnSync("bash", ["-c", `${hook.cmd} "$@"`, name, ...args], {
+    cwd: hook.cwd,
     encoding: "utf8",
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const status = r.status ?? 1;
   return { status, ok: status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+}
+
+/**
+ * runHook as a promise, for a caller that must know the hook's pid while it runs
+ * (ship.mjs's lock). The hook's shell reads one line from stdin before the command
+ * runs; ONSTART gets the pid, then the line is sent.
+ * @param {string} name
+ * @param {string[]} [args]
+ * @param {{ env?: NodeJS.ProcessEnv, onStart?: (pid: number) => void }} [opts]
+ * @returns {Promise<{ status: number, ok: boolean, out: string, err: string }>}
+ */
+export function startHook(name, args = [], { env = process.env, onStart = () => {} } = {}) {
+  const hook = hookCommand(name, env);
+  if (!hook) return Promise.resolve(noHook(name));
+  const script = `IFS= read -r _ || exit 125; exec 0</dev/null; ${hook.cmd} "$@"`;
+  const child = spawn("bash", ["-c", script, name, ...args], {
+    cwd: hook.cwd,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  return new Promise((resolve) => {
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.stdin.on("error", () => {});
+    child.on("error", (e) => resolve({ status: 127, ok: false, out: "", err: e.message }));
+    child.on("close", (code) => {
+      const status = code ?? 1;
+      resolve({ status, ok: status === 0, out: out.trim(), err: err.trim() });
+    });
+    try {
+      if (child.pid) onStart(child.pid);
+    } catch (e) {
+      child.stdin.destroy(); // the hook's shell reads no line and exits 125, unrun
+      throw e;
+    }
+    child.stdin.end("\n");
+  });
 }
 
 /** Every value of KEY in a hook's key=value lines, in order. */

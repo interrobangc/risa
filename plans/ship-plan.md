@@ -4,12 +4,26 @@
 
 ## Status
 
-| Slice | Wave | State | Merge into `prd/ship` |
-| ----- | ---- | ----- | --------------------- |
-| 1     | 1    | —     | —                     |
-| 2     | 2    | —     | —                     |
-| 4     | 2    | —     | —                     |
-| 3     | 3    | —     | —                     |
+**From the user:** nothing yet beyond the start (run-through, 2026-11-28).
+
+**Landing mode:** run everything through (started run-through, 2026-11-28): start every ready slice, land each green wave, ask only real questions.
+
+**Now (2026-11-28):** wave 3 landed in main as `0be2f82` through PR 51 (tier unit, run 46194264468 green on `73d2ebb`; a first run failed only on a flaky `loops/dispatch-restart.test.mjs` case, filed as RISA-1101; Codex clean; an unsynced tip, so `risa sync` first). Report filed, to-test `to-test/2026-11-28-1706-ship.md`; worktree `ship-3` removed. Slice 3 merged as `03c8855` (opus). All four verbs are in `release/ship.mjs`; no slice is left. **What remains, the last wave:** the four `hooks.ship*` keys in `risa.json` (`shipCheck`, `ship`, `shipSmoke`, `shipNotify`, each `node release/ship.mjs <verb>`; see slice 2's first commit for the two it had), blocked on the release below. Do it on `prd/ship` directly (a config edit, no slice), check `risa project-check`, gate by CI, land, mark RISA-1053 `risa backlog done`, then `risa rm ship`. **A fresh session:** check `readlink ~/.local/bin/risa`; while it is still v0.2.3, ask the backlog session (ListAgents, `backlog (risa)`) where the release stands, set a background loop on the link, and wait. Before the first real ship: RISA-1099.
+
+**Last wave (2026-11-28):** v0.2.4 (`115ec7f`, all of ship) is installed and linked, so the four `hooks.ship*` keys went into `risa.json` on `prd/ship` (`804f15f`, no slice) after a sync (`8ebf737`). Gate: tier unit, run 46195371633 green on `804f15f`; Codex clean on PR 53. RISA-1053 is done. This landing is the plan's last: nothing remains. Before the first real ship: RISA-1099. The first ship is the user's word (`risa ship <version>`).
+
+**Closed issue, the hooks in `risa.json`:** the linked install (v0.2.3, `008e6ff`) predates slice 1 and refuses `hooks.ship*` as unknown keys, so with them in this repo's `risa.json` every `risa` command here fails (seen in `ship-2`). Decision: slices 2 and 3 land without the four hook keys; they go into `risa.json` as a last small change once a release containing `f0bb832` or later is installed and `~/.local/bin/risa` links to it (the release and relink aren't ours). The backlog session agrees with the order (and against any window on the checkout's `bin/risa`); v0.2.4 isn't cut, it is asking the user and will message this session when it is installed and linked. Slice 3's brief needs the same: no `hooks.shipSmoke`/`hooks.shipNotify` in `risa.json` until then.
+
+**Gate on this machine:** the local full check can't go green: RISA-1076 (this session sets `CLAUDE_CONFIG_DIR`: dispatch, drain, usage tests fail) and, with it unset, load timeouts (RISA-1096). Wave 1's gate was `ci.yml` on the PR, agreed with the backlog session; its one failure was RISA-1085 (`loops/check-run.test.mjs` on pull-request runs), known, and `risa land` at tier none landed on Codex's clean verdict. Do the same until those land.
+
+**For slices 2 and 3:** facts are stored per phase as raw `key=value` lines keeping repeats; the report's resume line uses `tool.prd`; `--from` needs every earlier phase passed; `loops/config.mjs` exports `isVersion`; a lock naming no pid is refused, never taken over. Codex's open finding is RISA-1097 (`fixes-bug`: a killed runner leaves its hook alive and its lock takeable).
+
+| Slice | Wave | State                     | Merge into `prd/ship` |
+| ----- | ---- | ------------------------- | --------------------- |
+| 1     | 1    | merged                    | `bde2083`             |
+| 2     | 2    | merged (fix `98ee143` in) | `d6456cd`             |
+| 4     | 2    | merged                    | `d4d9c3b`             |
+| 3     | 3    | merged, landed            | `03c8855`             |
 
 **Backlog:** claim RISA-1053 as slice 1 starts; it is `done` after slice 3 lands (slice 4 may land after it).
 

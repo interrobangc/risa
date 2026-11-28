@@ -190,6 +190,7 @@ import { doneFlags, landedTopics } from "./landed.mjs";
 import { briefProblem } from "./rotate.mjs";
 import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
+import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import {
   canOpenTabs,
@@ -225,6 +226,14 @@ export const TIDY_EVERY_MS = 6 * 3600_000;
 export const PICKUP_EVERY_S = 300;
 /** The longest a pickup may take before the tick gives up on it (a hung fetch). */
 export const PICKUP_TIMEOUT_MS = 120_000;
+/**
+ * The longest any other command a tick runs may take (RISA-1094): past it the command is
+ * killed and the call reads as failed, so a hung one ends the tick rather than hold it, and a
+ * stop with it, for good. RISA_DISPATCH_RUN_SECS overrides it (the tests' short limit).
+ */
+export const RUN_TIMEOUT_MS = 120_000;
+/** The worktree command's own limit: it installs, and may start and migrate a stack. */
+export const SETUP_TIMEOUT_MS = 30 * 60_000;
 /** A reopened session live this long has recovered: its reopen count is dropped. */
 export const REOPEN_RESET_MS = 30 * 60_000;
 /** The one-shot helper that pushes the dispatcher's own asks. */
@@ -720,9 +729,69 @@ const nowOf = (env = process.env) => {
   return Date.now();
 };
 
-const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
-  return { ok: r.status === 0, code: r.status, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+/** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
+const runLimit = (env = process.env) =>
+  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
+
+/** The wrapper run() starts each command under: its own process group, its limit kept. */
+const RUN_GROUP = join(HERE, "run-group.mjs");
+/** How long past a command's limit the wrapper itself may take before it is killed too. */
+const RUN_GROUP_GRACE_MS = 10_000;
+/** The most a command may print on stdout or on stderr (spawnSync's old default buffer). */
+export const RUN_OUTPUT_CAP = 1024 * 1024;
+
+/** Kills group PGID and waits (at most 2 s) until none of it is left. */
+const killGroupSync = (/** @type {number} */ pgid) => {
+  killGroupNow(pgid);
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (const until = Date.now() + 2000; groupAlive(pgid) && Date.now() < until;) Atomics.wait(nap, 0, 0, 10);
+};
+
+/**
+ * CMD ARGS, bounded (RISA-1094): one past its limit (opts.timeout, else runLimit) is killed
+ * (SIGKILL, so one that ignores TERM goes too) and reads as failed, code null, its err the
+ * limit; a caller's failure path handles it as any other failure, never as empty output.
+ * It runs under run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
+ * the shells and installs under it too, and they are gone before this returns; one that ends
+ * in time comes back as before, its output and exit code (or signal) its own. Output past
+ * RUN_OUTPUT_CAP on either stream is killed the same way and reads as failed, never as
+ * complete. A wrapper that died without ending the group (killed from outside, or past the
+ * grace) has the group killed here, by the pgid its first stderr line names.
+ */
+export const run = (
+  /** @type {string} */ cmd,
+  /** @type {string[]} */ args,
+  /** @type {Omit<import("node:child_process").SpawnSyncOptions, "stdio">} */ opts = {},
+) => {
+  const timeout = opts.timeout ?? runLimit();
+  const r = spawnSync(process.execPath, [RUN_GROUP, String(timeout), String(RUN_OUTPUT_CAP), cmd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    killSignal: "SIGKILL",
+    // Room past the cap for the wrapper's own lines: the wrapper's cap is always reached first.
+    maxBuffer: RUN_OUTPUT_CAP + 64 * 1024,
+    ...opts,
+    timeout: timeout + RUN_GROUP_GRACE_MS,
+  });
+  const out = String(r.stdout ?? "").trim();
+  const raw = String(r.stderr ?? "");
+  const pgid = Number(PGID_LINE.exec(raw)?.[1] ?? 0);
+  const err = raw.replace(PGID_LINE, "").trim();
+  // The wrapper didn't end on its own terms: whatever is left of the group goes now.
+  if (pgid && r.status === null) killGroupSync(pgid);
+  const code = /** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code;
+  if (code === "ETIMEDOUT" || (r.status === 124 && err.endsWith(TIMED_OUT)))
+    return { ok: false, code: null, out, err: `timed out after ${timeout / 1000}s (killed)`, timedOut: true };
+  if (code === "ENOBUFS" || (r.status === 125 && err.endsWith(OVERFLOW)))
+    return {
+      ok: false,
+      code: null,
+      out,
+      err: `output passed ${RUN_OUTPUT_CAP / 1024 / 1024} MiB (killed)`,
+      timedOut: false,
+    };
+  if (r.error) return { ok: false, code: null, out, err: `${r.error.message} (killed)`, timedOut: false };
+  return { ok: r.status === 0, code: r.status, out, err, timedOut: false };
 };
 
 const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
@@ -735,6 +804,8 @@ export function worktreesOf(/** @type {string} */ main) {
   let dir = "";
   for (const l of execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
+    timeout: runLimit(),
+    killSignal: "SIGKILL",
   }).split("\n")) {
     if (l.startsWith("worktree ")) dir = l.slice(9);
     else if (l.startsWith("branch ") && dirname(dir) === loops)
@@ -749,7 +820,11 @@ const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) 
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
   const listed = backlog(p.main, ["prd", "list", "--json"]);
-  if (!listed.ok) throw new Error(`${toolCmd.backlog} prd list failed: ${listed.err || listed.out}`);
+  // A timeout too: never read as an empty registry, which could start or close work.
+  if (!listed.ok)
+    throw new Error(
+      `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
+    );
   const rows = JSON.parse(listed.out);
   const records = readRecords(p.sessions).map(({ name, record }) => {
     // When it went rotating: the record's own time if it has one, else the file's mtime (the
@@ -2225,7 +2300,9 @@ export function tick(
       cwd: p.main,
     });
   const result = (/** @type {{ ok: boolean, code: number | null, out: string, err: string }} */ r) =>
-    r.ok ? r.out.split("\n").pop() || "ok" : `failed (exit ${r.code}): ${(r.err || r.out).split("\n").pop()}`;
+    r.ok
+      ? r.out.split("\n").pop() || "ok"
+      : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;
   /** An opener that exited non-zero: the tab never opened (no death, no count; a later tick retries). */
   const neverOpened = (/** @type {{ ok: boolean, code: number | null, out: string, err: string }} */ r) =>
     `its tab never opened, not counted as a death (${result(r)}); a later tick retries`;
@@ -2338,7 +2415,10 @@ export function tick(
         return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
       };
       if (fresh) {
-        const made = run("bash", [join(bin, "new.sh"), kind, topic], { cwd: p.main });
+        const made = run("bash", [join(bin, "new.sh"), kind, topic], {
+          cwd: p.main,
+          timeout: SETUP_TIMEOUT_MS,
+        });
         // A new.sh that failed after making the worktree: it goes (forced: it
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
