@@ -10,13 +10,10 @@
 //
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
 // over the facts the send gathers: this machine's name, the homes file (fetched), the
-// machine config's peers (each by its store name: its inbox file's stem, else its
-// config's name) and the store's project names. A local send writes the peer's main
+// machine config's peers (peers.mjs's with a checkout here, each by its store name) and the store's project names. A local send writes the peer's main
 // checkout's mailbox, never RISA_MESSAGES_DIR (which names this project's own only);
 // a store send appends to `<project>.messages.json` through the store module. --wait
 // polls every second (RISA_MESSAGES_POLL_MS overrides).
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { age } from "./asks.mjs";
@@ -35,7 +32,7 @@ import {
   ownMailbox,
   storeFileFor,
 } from "./messages.mjs";
-import { peersOf } from "./peers.mjs";
+import { peersOf, storeNameOf } from "./peers.mjs";
 
 /** The store's poll for --wait, in ms. */
 export const POLL_MS = 1000;
@@ -86,20 +83,7 @@ export function routeFor(project, { self, machine, homes, peers, storeProjects }
 
 // ---- gathering ---------------------------------------------------------------
 
-const real = (/** @type {string} */ p) => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
-  }
-};
 const stem = (/** @type {string} */ file) => file.replace(/\.md$/, "");
-
-/** A config's store name: its inbox file's stem, else its name. @param {Record<string, any>} config */
-export const storeNameOf = (config) => {
-  const s = inboxStore(config);
-  return s ? stem(s.file) : config.name;
-};
 
 /**
  * The store this project uses: its own config's `inbox` repo, else the machine's
@@ -125,11 +109,9 @@ function gather(main, env) {
   const store = repo ? storeFor(repo, { env }) : null;
   const homes = store ? homesOf(store.read(HOMES_FILE)) : {};
   const names = store ? store.files({ fetch: false }).map(stem) : null;
-  const inboxed = storeProjects({ env });
-  const peers = peersOf(main, env).map((p) => {
-    const sp = inboxed.find((s) => real(s.main) === real(p.main));
-    return { name: sp ? stem(sp.file) : p.name, main: p.main, inbox: !!sp };
-  });
+  const peers = peersOf(main, env).flatMap((p) =>
+    p.main ? [{ name: p.name, main: p.main, inbox: p.store }] : [],
+  );
   const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
   return { self, machine, homes, peers, storeProjects: storeNames, store };
 }
