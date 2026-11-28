@@ -118,6 +118,12 @@ describe("the helpers", () => {
     expect(compareVersions("0.3.0-rc.1", "0.3.0")).toBeLessThan(0);
     expect(highestTag(["v0.9.0", "v0.10.0", "v0.2.0"])).toBe("v0.10.0");
     expect(highestTag([])).toBeNull();
+    expect(compareVersions("0.3.0-rc.10", "0.3.0-rc.9")).toBeGreaterThan(0);
+    expect(compareVersions("0.3.0-rc.1", "0.3.0-rc.1.1")).toBeLessThan(0);
+    expect(compareVersions("0.3.0-1", "0.3.0-alpha")).toBeLessThan(0);
+    expect(compareVersions("0.3.0-alpha", "0.3.0-beta")).toBeLessThan(0);
+    expect(compareVersions("v0.3.0-rc.2", "0.3.0-rc.2")).toBe(0);
+    expect(highestTag(["v0.3.0-rc.9", "v0.3.0-rc.10"])).toBe("v0.3.0-rc.10");
     const tags = parseTags(
       "a1\trefs/tags/v0.1.0\nb2\trefs/tags/v0.2.0\nc3\trefs/tags/v0.2.0^{}\nd4\trefs/tags/vnext\n",
     );
