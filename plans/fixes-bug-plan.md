@@ -8,38 +8,41 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
+| Slice | Wave | Item            | Model  | State       | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ----------- | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged      | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged      | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged      | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged      | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged      | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged      | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged      | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged      | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged      | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged      | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged      | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged      | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged      | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged      | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged      | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged      | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged      | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged      | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged      | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged      | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged      | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged      | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged      | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged      | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged      | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged      | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged      | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged      | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged      | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged      | 97aa3ca, f53eb6e           |
+| 31    | 9    | RISA-1097       | opus   | to start    |                            |
+| 32    | 9    | RISA-1100       | opus   | to start    |                            |
+| 33    | 9    | RISA-1099       | opus   | waits on 32 |                            |
 
 **Wave 1** (slices 1–5, RISA-241/980/991/1001): landed 2026-11-28 in main as 3598122 (PR #13, tier none). RISA-985 closed at triage (a489eef already fixed it).
 
@@ -57,7 +60,7 @@
 
 **Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none, full local check green on ee4cd37; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-28-1737-fixes-bug.md`; report a84 filed. Codex's one P2 (output overflow left the group alive) was fixed in the wave (14ff16b); Codex then ran out of credits, so the final tip landed with `--no-review`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
 
-**For the next session:** no slice in flight; wave 9 is yours. Waiting, triaged: RISA-1097 (`loops/ship.mjs`), RISA-1099 and RISA-1100 (both `release/ship.mjs`: one after the other, or one agent's two slices blocked in order). The ship topic is done, so its hot files are free; confirm with `risa backlog prd list`. First `risa backlog ingest`, `risa backlog list` and `risa sync`. `risa pr` refuses when main has moved: sync and check right before it, and only reply to Codex or ask `--again` after the push went through. The backlog session is `Adm Cartwright · backlog (risa)`.
+**Wave 9** (slices 31–33, RISA-1097/1100/1099), started 2026-11-28 after a resume (git and _Status_ agreed: nothing in flight). Synced: no merge needed. Hot files set: `loops/ship`, `loops/hooks.mjs`, `loops/run-group.mjs`, `release/`. Slices 31 and 32 run together; 33 starts once 32 is merged. `risa pr` refuses when main has moved: sync and check right before it, and only reply to Codex or ask `--again` after the push went through. The backlog session is `Adm Cartwright · backlog (risa)`.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -367,3 +370,33 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/dispatch-lock.test.mjs`, beside slice 29's): a command stubbed as a shell that starts a child which keeps writing to a file, run past a short limit, comes back `timedOut` and the file stops growing (the grandchild is gone) by the time `run()`'s caller acts; a command that ends in time returns its output and exit code as before; the test kills any stray process it started when it ends.
+
+## Slice 31: A ship's lock outlives a killed runner while its hook still runs
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: loops/ship.test.mjs
+
+**Build (RISA-1097):** `risa ship` (`loops/ship.mjs`) runs each phase's hook through `runHook` (`loops/hooks.mjs`), a `spawnSync` that forwards no signal. A runner killed with SIGTERM while a hook runs dies and leaves the hook alive; `takeLock` then reads the lock's pid as dead and lets a second ship take the lock over, so two ships' hooks can run at once. Close it so that a second ship never takes the lock while a hook of the first is alive. Pick the simpler way that stays correct and say which in the hand-off and why: either the lock records what the running hook can be found by (its pid or process group, written before the hook starts and cleared after it) and `takeLock`'s dead-holder takeover also requires that to be gone, refusing with a line that says a hook of the earlier ship is still running (naming its pid); or the runner, on SIGTERM and SIGINT, ends the hook (its whole group) and waits for it before it exits and gives up the lock. A runner killed with SIGKILL can run no handler, so the takeover check must hold for that case whichever way is chosen. `loops/run-group.mjs` (RISA-1098) already runs a command in its own process group for the dispatcher: reuse it if it fits, rather than a second copy. The lock's present rules stay: an empty or unparsable lock is held, never dead; `.lock.takeover` still lets only one taker win; a lock written by an earlier release (no hook field) reads as before. A change to `runHook` must leave its other callers' behaviour as it is (grep for them). If `loops/docs/ship.md` states the lock rule, bring it in line in the same words, within its budget and with no `##` heading changed. No new dependency.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/ship.test.mjs`, in a throwaway project in the OS temp dir): a ship whose hook sleeps, with its runner killed (SIGTERM, and SIGKILL), leaves a state in which a second ship is refused while the hook is alive, with a line naming the running hook; once the hook is gone the second ship takes the lock over as before; a ship that isn't killed takes and releases the lock as before; a lock in the old shape with a dead pid is still taken over. Each test ends any process it started.
+
+## Slice 32: Pre-release versions compare identifier by identifier
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1100):** `compareVersions` (`release/ship.mjs`) compares the pre-release suffix as one string, so `0.3.0-rc.10` sorts below `0.3.0-rc.9`; `highestTag`, the not-above check in the release check, and `notify`'s comparison with a project's pin all use it. Compare pre-releases as semver does: split on `.`, numeric identifiers compared as numbers, a numeric one below an alphanumeric one, alphanumeric ones by string order, and when all shared identifiers are equal the shorter list is lower; a version with no pre-release stays above the same version with one. A leading `v` on either side is ignored as today. Keep to `compareVersions` and its tests: `ship()` is slice 33's.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): `0.3.0-rc.10` is above `0.3.0-rc.9`; `0.3.0-rc.1` below `0.3.0-rc.1.1`; `0.3.0-1` below `0.3.0-alpha`; `0.3.0-alpha` below `0.3.0-beta`; `0.3.0-rc.1` below `0.3.0`; `highestTag` over `v0.3.0-rc.9` and `v0.3.0-rc.10` returns the latter; today's cases for plain versions pass unchanged.
+
+## Slice 33: A retried ship tags the release commit already on main
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 32 · Check: release/ship.test.mjs
+
+**Build (RISA-1099):** `ship()` (`release/ship.mjs`, Risa's own ship hook) decides whether the release commit already exists by looking at the tip alone (its subject is `chore(release): v<version>` and `package.json` has the version). When the release commit was pushed to main but the tag push failed, and a backlog-only commit then landed on main, a retry sees an ordinary tip, makes a second `chore(release)` commit with a duplicate changelog heading and pushes it, then refuses on the local tag. On a retry, look for the pushed release commit of this version beneath the tip: walking back from `origin/main`'s tip over commits that are backlog-only (the file's own `backlogOnly` rule, as `releaseBase` reads them), a commit with the release subject whose `package.json` carries the version is the release; tag that commit (not the tip) and push the tag, with no second commit and no changelog edit. A local tag left by the failed try that already points at that commit is reused, not refused; one that points anywhere else is refused as today, naming both commits. Any commit that isn't backlog-only between the release commit and the tip stops the walk: then refuse with a line saying main moved past the release with code, and what to do (ship a new version), changing nothing. A first ship, and a retry with the release commit at the tip, behave as before. Say in the hand-off how far the walk goes and what ends it.
+
+**Acceptance criteria:**
+
+- Unit tests (`release/ship.test.mjs`, a throwaway repo with a bare origin in the OS temp dir): release commit pushed, tag push failed, one backlog-only commit on top: the retry pushes a tag on the release commit, makes no new commit, and the changelog has one heading for the version; the same with the failed try's local tag still present; a code commit on top: the retry refuses, pushes nothing and commits nothing; a first ship and a tip-is-release retry pass as before.
