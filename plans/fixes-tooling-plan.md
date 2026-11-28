@@ -10,9 +10,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------- | ------------------------------ |
-| 57    | 14   | RISA-1096 | opus  | written, not started | —                              |
+| Slice | Wave | Item      | Model | State                     | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------------- | ------------------------------ |
+| 57    | 14   | RISA-1096 | opus  | started (worktree, agent) | —                              |
 
 Wave 14 (2026-11-28): synced with main first (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`. Waiting, triaged: RISA-1101 and RISA-1105 (flaky tests in `loops/dispatch-restart.test.mjs` and `loops/dispatch-code.test.mjs`, under cross-machine-messages' hot prefix `loops/dispatch`: asked the backlog session whether they may join this wave) and RISA-1095 (waits until cross-machine-messages lands; ship has landed).
 
