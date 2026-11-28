@@ -107,6 +107,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1103 | bug | triaged | fixes-bug |  | risa ship notify (release/ship.mjs): the report to an older-pinned project says only to set risaVersion; once risa-next-5's pin refuses an uninstalled release, it should say to run risa install <version> first |
 | RISA-1104 | bug | live | fixes-bug | prd/fixes-bug | Main's CI is red since 284d251: loops/dispatch-lock.test.mjs 'a bounded command's descendants (RISA-1098) > one whose wrapper is killed from outside has its group killed by run()' fails on Linux every run (the late marker is written: the group outlives its SIGKILLed wrapper), though it passes on macOS |
 | RISA-1105 | bug | in-progress | fixes-tooling | prd/fixes-tooling | Flaky test: loops/dispatch-code.test.mjs 're-exec on new code (B-809) > a landing on the main checkout re-execs the running dispatcher between ticks' failed in CI with ENOENT on the fixture's .dispatch.log, on prd/cross-machine-messages PR #54 (run 46198798378), a branch that adds only loops/messages.mjs, its test and the plan; main's runs since 284d251 passed it |
+| RISA-1106 | bug | triaged | fixes-bug |  | peersOf misses a project whose config is the folder form (.risa/config.json): it reads only risa.json for the asking project and for each machine config repo, so the store's peers vanish from the backlog prompt |
+| RISA-1107 | bug | triaged | fixes-bug |  | The dispatcher keeps a stale message watcher when a project's inbox config changes or is removed while it runs: the watcher read inbox.repo and inbox.file at its start, and tick skips the watcher step for a project without inbox |
 
 ## Items
 
@@ -741,3 +743,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): Seen by prd-cross-machine-messages at wave 1's gate, 2026-11-28. Triaged to fixes-tooling: a flaky test (a check, not app behaviour). Kin of RISA-1101 (flaky dispatch-restart test).
+
+### RISA-1106 · bug · peersOf misses a project whose config is the folder form (.risa/config.json): it reads only risa.json for the asking project and for each machine config repo, so the store's peers vanish from the backlog prompt
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-28 (prd/cross-machine-messages): From Codex on PR #56 (cross-machine-messages, loops/peers.mjs:66, thread PRRT_kwDOV9ctaM69JKfN). peersOf loads join(path, CONFIG_NAME); with .risa/config.json the asking project's ownConfig stays null, storeProjects() finds no store and the remote peers disappear. Fix: locate each config with configIn() (loops/config.mjs) before choosing the store and excluding its own name; a test with a folder-form asking project.
+
+### RISA-1107 · bug · The dispatcher keeps a stale message watcher when a project's inbox config changes or is removed while it runs: the watcher read inbox.repo and inbox.file at its start, and tick skips the watcher step for a project without inbox
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-28 (prd/cross-machine-messages): From Codex on PR #56 (cross-machine-messages, loops/dispatch.mjs:2203, thread PRRT_kwDOV9ctaM69JKfQ). tick's watcher step runs only when home is set and compares held/alive only; message-pickup.mjs reads its config once. A changed inbox.repo or inbox.file leaves the watcher polling the old store until the dispatcher restarts or re-execs (which stops it); a removed inbox leaves it running until the dispatcher's lock goes. Fix: stop a live watcher when the project has no inbox, and restart it when the effective inbox config differs from the one it started with (record it beside the lock).
