@@ -39,7 +39,7 @@
 | 27    | 7    | RISA-1090       | opus   | merged  | 210789d                    |
 | 28    | 7    | RISA-1091       | opus   | merged  | 24c2145                    |
 | 29    | 7    | RISA-1094       | opus   | merged  | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | written |                            |
+| 30    | 8    | RISA-1098       | opus   | started |                            |
 
 **Wave 1** (slices 1–5, RISA-241/980/991/1001): landed 2026-11-28 in main as 3598122 (PR #13, tier none). RISA-985 closed at triage (a489eef already fixed it).
 
