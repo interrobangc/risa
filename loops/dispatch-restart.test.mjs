@@ -42,6 +42,7 @@ const MODULES = [
   "flavor.mjs",
   "session-names.mjs",
   "load-gate.mjs",
+  "run-group.mjs",
   "rotate.mjs",
   "open-session.mjs",
   "host.mjs",

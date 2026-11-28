@@ -1,11 +1,20 @@
 // The dispatcher's lock, pause, resume and stop, taking over a stale lock
 // (B-454), and tidy: dispatch.mjs on dispatch-fixture.mjs's throwaway repo.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { TAKEOVER_STALE_MS, TIDY_EVERY_MS, lockHolder, takeLock } from "./dispatch.mjs";
+import { TAKEOVER_STALE_MS, TIDY_EVERY_MS, lockHolder, run, takeLock } from "./dispatch.mjs";
 import {
   main,
   loops,
@@ -133,6 +142,72 @@ describe("a backlog command that hangs (RISA-1094)", () => {
     setRows([{ topic: "a", state: "planned" }]);
     expect(ok(["--once"], { RISA_DISPATCH_RUN_SECS: "5" })).toContain("start a");
     expect(calls("new")).toEqual(["prd a"]);
+  });
+});
+
+describe("a bounded command's descendants (RISA-1098)", () => {
+  /** @type {string} */ let dir;
+  const pgidFile = () => join(dir, "pgid");
+  const grew = () => join(dir, "grew");
+  beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "dispatch-run-"))));
+  // Whatever the test started goes with it, whether run() killed it or not.
+  afterEach(() => {
+    try {
+      process.kill(-Number(readFileSync(pgidFile(), "utf8")), "SIGKILL");
+    } catch {
+      /* gone, or never started */
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const size = () => statSync(grew()).size;
+
+  it("one past its limit comes back timed out with its grandchild gone", async () => {
+    // A shell (its group's leader) whose child keeps writing, its stdio away from run()'s pipes.
+    const script = `echo $$ > ${pgidFile()}; (while :; do echo x >> ${grew()}; sleep 0.05; done) >/dev/null 2>&1 & sleep 60`;
+    const r = run("sh", ["-c", script], { timeout: 1000 });
+    expect(r).toEqual({ ok: false, code: null, out: "", err: "timed out after 1s (killed)", timedOut: true });
+    const at = size();
+    expect(at).toBeGreaterThan(0);
+    await new Promise((res) => setTimeout(res, 400));
+    expect(size()).toBe(at);
+  });
+
+  it("one printing past the cap comes back failed, its group gone before it could go on", async () => {
+    const marker = join(dir, "marker");
+    const script = `echo $$ > ${pgidFile()}; head -c 2000000 /dev/zero; sleep 0.5; echo late > ${marker}`;
+    const r = run("sh", ["-c", script]);
+    expect(r).toMatchObject({ ok: false, code: null, err: "output passed 1 MiB (killed)", timedOut: false });
+    expect(r.out.length).toBeLessThanOrEqual(1024 * 1024);
+    await new Promise((res) => setTimeout(res, 1000));
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("one whose wrapper is killed from outside has its group killed by run()", async () => {
+    const marker = join(dir, "marker");
+    // The shell's parent is the wrapper: it kills it, then would go on.
+    const script = `echo $$ > ${pgidFile()}; kill -9 $PPID; sleep 0.5; echo late > ${marker}`;
+    const r = run("sh", ["-c", script]);
+    expect(r.ok).toBe(false);
+    expect(r.code).toBe(null);
+    await new Promise((res) => setTimeout(res, 1000));
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("one that ends in time returns its output and exit code as before", () => {
+    expect(run("sh", ["-c", "echo out; echo err >&2; exit 3"])).toEqual({
+      ok: false,
+      code: 3,
+      out: "out",
+      err: "err",
+      timedOut: false,
+    });
+    expect(run("sh", ["-c", "echo fine"])).toEqual({
+      ok: true,
+      code: 0,
+      out: "fine",
+      err: "",
+      timedOut: false,
+    });
   });
 });
 

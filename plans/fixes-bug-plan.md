@@ -39,6 +39,7 @@
 | 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
 | 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
 | 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
 
 **Wave 1** (slices 1–5, RISA-241/980/991/1001): landed 2026-11-28 in main as 3598122 (PR #13, tier none). RISA-985 closed at triage (a489eef already fixed it).
 
@@ -52,7 +53,9 @@
 
 **Wave 6** (slices 16–25, RISA-1050/1077/1078/1079/1080/1081/1083/1084/1086/1087): landed 2026-11-28 in main as 790a082 (PR #43, tier unit, run 46183871215, Codex clean; unsynced tip, main's 5 commits shared no file); to-test file `to-test/2026-11-28-1506-fixes-bug.md`; report a73 filed. Slice 22 needed one fix after the first CI run (inbox prompt tests; its size limit is now 2200 characters). Caretook's backlog session (Adm Marcus) told 790a082 has RISA-1050 and that the warning reads only `risaVersion` in risa.json.
 
-**Wave 7** (slices 26–29, RISA-1089/1090/1091/1094), started 2026-11-28 after syncing main: 26, 27 and 29 run at once, each on opus in `.loops/fixes-bug-<n>`; 28 starts once 27 is merged (both edit `initFiles`). RISA-1097 (ship's lock) waits for a later wave: `loops/ship` is hot for the running ship topic. Hot files set: loops/setup, loops/second-repo.test.mjs, loops/dispatch. Risa's backlog session was `Adm Satie · backlog (risa)` at the last hand-over. All four merged; CI green on f83bdb70 (tier unit, run 46191929759); PR opened, Codex review out.
+**Wave 7** (slices 26–29, RISA-1089/1090/1091/1094): landed 2026-11-28 in main as bfa6d6d (PR #49, tier unit, run 46191929759; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-28-1639-fixes-bug.md`; report filed. Codex's P2 became RISA-1098. `risa init` still writes no `AGENTS.md` (it prints the step).
+
+**Wave 8** (slice 30, RISA-1098): slice 30 handed off (quick check passed on f2992eb) and merged as 97aa3ca; `risa tier` says none, so the gate was the local `risa check`: green on e03f9e0, then main moved (ship landed), `risa sync` merged it (58cee5d) and the check is green there too (2772 tests). PR #52 open. Codex round 1: one P2 (thread PRRT_kwDOV9ctaM69IfvH, loops/dispatch.mjs:759): an output overflow (ENOBUFS, 1 MiB) kills only the wrapper and leaves the command's group alive and unbounded; verified real and a regression of this slice, so slice 30's agent fixed it (14ff16b: the wrapper owns the 1 MiB output cap and kills the group; `run()` kills the group when the wrapper dies), merged as f53eb6e. Next: full `risa check` on f53eb6e, push (`risa pr fixes-bug`), reply on the thread with the fixing commit, `risa review fixes-bug --again`, land when clean.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -352,3 +355,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test: with a backlog command stubbed to hang past a short limit, the tick ends with a line naming the command and the timeout, starts and closes nothing, and a SIGTERM sent meanwhile stops the dispatcher within a few seconds; a backlog command that answers in time behaves as before.
+
+## Slice 30: A dispatcher command that times out takes its descendants with it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1098):** a follow-up of slice 29 (Codex P2 on PR #49). `run()` (`loops/dispatch.mjs`, around line 740) bounds a command with `spawnSync`'s `timeout` and `killSignal: "SIGKILL"`, which kills only the direct child: a shell under it (an install, a stack hook) keeps running, so after `new.sh`'s setup timeout (`SETUP_TIMEOUT_MS`) the dispatcher's undo removes the worktree while a descendant may still be writing into it. Run each bounded command in its own process group and, on a timeout, end the whole group before `run()` returns, so the caller's failure path and cleanup start with nothing of that command alive. `spawnSync` has no documented `detached`, so pick a way that stays correct and synchronous for the callers (for example a small wrapper process that starts the command in a new group, enforces the limit and kills the group, or a group kill by the child's pid after the timeout if the child can be made a group leader); say in the hand-off which and why, and what happens to a descendant that moved itself to another group or session (out of reach: say so, don't chase it). `run()`'s result shape (`ok`, `code`, `out`, `err`, `timedOut`) and the lines slice 29's tests read stay as they are; a command that ends in time behaves as before, its output and exit code unchanged, and a dispatcher that gets SIGTERM still stops. Give the file's other bounded calls on the tick path (`worktreesOf`'s `execFileSync`, the pickup and setup calls that pass their own timeout) the same treatment where they go through `run()`, and say in the hand-off which don't and why. No new dependency. Don't edit `loops/config.mjs` or `loops/prd.sh` (hot for ship).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-lock.test.mjs`, beside slice 29's): a command stubbed as a shell that starts a child which keeps writing to a file, run past a short limit, comes back `timedOut` and the file stops growing (the grandchild is gone) by the time `run()`'s caller acts; a command that ends in time returns its output and exit code as before; the test kills any stray process it started when it ends.

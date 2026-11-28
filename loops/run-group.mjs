@@ -1,0 +1,124 @@
+// node run-group.mjs MS CAP CMD [ARGS...]: dispatch.mjs's run() (RISA-1098). CMD runs in a
+// process group of its own (a new session: node's `detached`); this process passes its stdout
+// and stderr on, after a first stderr line naming the group (PGID_LINE), so run() can kill
+// the group itself when this process dies without doing so (killed from outside).
+// - It ending in time (its output closed) ends this process the same way: its exit code, or
+//   its signal. A process it left running, its output elsewhere, is left alone, as before.
+// - Past MS, or past CAP bytes on stdout or on stderr, the whole group is killed (SIGKILL);
+//   this waits until none of it is left, ends stderr with TIMED_OUT or OVERFLOW and exits
+//   124 or 125, so the caller's failure path starts with nothing of the command alive.
+// - A TERM, INT or HUP sent here takes the group with it too.
+// A descendant that moved itself to another group or session is out of reach.
+import { spawn } from "node:child_process";
+import { realpathSync, writeSync } from "node:fs";
+import { constants } from "node:os";
+
+/** The line a timeout ends stderr with; run() reads it (with exit 124) as timed out. */
+export const TIMED_OUT = "run-group: timed out, process group killed";
+/** The line an output past the cap ends stderr with; run() reads it (with exit 125). */
+export const OVERFLOW = "run-group: output past its cap, process group killed";
+/** The first stderr line: the command's group, for run() to kill if this dies first. */
+export const PGID_LINE = /^run-group: pgid (\d+)\n/;
+/** The longest the wait for a killed group to be gone may take. */
+const GONE_WAIT_MS = 2000;
+
+/** Whether any process of group PGID is left. @param {number} pgid */
+export const groupAlive = (pgid) => {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+  }
+};
+
+/** Sends group PGID a SIGKILL, if any of it is left. @param {number} pgid */
+export const killGroupNow = (pgid) => {
+  try {
+    process.kill(-pgid, "SIGKILL");
+  } catch {
+    /* already gone */
+  }
+};
+
+/** Kills group PGID, then calls DONE once it is gone (or the wait's cap is reached). */
+const killGroup = (/** @type {number} */ pgid, /** @type {() => void} */ done) => {
+  killGroupNow(pgid);
+  const until = Date.now() + GONE_WAIT_MS;
+  const poll = () => (!groupAlive(pgid) || Date.now() > until ? done() : setTimeout(poll, 10));
+  poll();
+};
+
+/** Writes all of BUF to FD, synchronously (a full pipe is waited on). */
+const writeAll = (/** @type {number} */ fd, /** @type {Buffer} */ buf) => {
+  let off = 0;
+  while (off < buf.length)
+    try {
+      off += writeSync(fd, buf, off);
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EAGAIN") return;
+    }
+};
+
+// Run as a script (its path may come through a link), never when imported for its names.
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  const [ms, cap, cmd, ...args] = process.argv.slice(2);
+  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true });
+  if (child.pid) writeSync(2, `run-group: pgid ${child.pid}\n`);
+  let ending = false;
+  const end = (/** @type {() => void} */ fn) => {
+    if (ending) return;
+    ending = true;
+    clearTimeout(timer);
+    fn();
+  };
+  /** Kills the group, then ends stderr with LINE and exits CODE. */
+  const killed = (/** @type {string} */ line, /** @type {number} */ code) =>
+    end(() => {
+      const exit = () => {
+        writeSync(2, `\n${line}\n`);
+        process.exit(code);
+      };
+      if (child.pid) killGroup(child.pid, exit);
+      else exit();
+    });
+  const timer = setTimeout(() => killed(TIMED_OUT, 124), Number(ms));
+  // Each stream passed on up to the cap; past it the command goes, so run() never overflows.
+  for (const [stream, fd] of /** @type {const} */ ([
+    [child.stdout, 1],
+    [child.stderr, 2],
+  ])) {
+    let seen = 0;
+    stream.on("data", (/** @type {Buffer} */ chunk) => {
+      if (ending) return;
+      const room = Number(cap) - seen;
+      seen += chunk.length;
+      writeAll(fd, room >= chunk.length ? chunk : chunk.subarray(0, Math.max(0, room)));
+      if (seen > Number(cap)) killed(OVERFLOW, 125);
+    });
+  }
+  child.on("error", (e) =>
+    end(() => {
+      writeSync(2, `${cmd}: ${e.message}\n`);
+      process.exit(127);
+    }),
+  );
+  // Close, not exit: all its output is passed on first.
+  child.on("close", (code, signal) =>
+    end(() => {
+      if (signal) {
+        // Die of the same signal, so the caller reads it as before; one node ignores falls through.
+        for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.removeAllListeners(s);
+        process.kill(process.pid, signal);
+        process.exit(128 + (constants.signals[signal] ?? 0));
+      }
+      process.exit(code ?? 1);
+    }),
+  );
+  for (const s of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"]))
+    process.on(s, () =>
+      end(() =>
+        child.pid ? killGroup(child.pid, () => process.exit(128 + constants.signals[s])) : process.exit(1),
+      ),
+    );
+}
