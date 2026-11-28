@@ -190,6 +190,7 @@ import { doneFlags, landedTopics } from "./landed.mjs";
 import { briefProblem } from "./rotate.mjs";
 import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
+import { TIMED_OUT } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import {
   canOpenTabs,
@@ -732,28 +733,41 @@ const nowOf = (env = process.env) => {
 const runLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
 
+/** The wrapper run() starts each command under: its own process group, its limit kept. */
+const RUN_GROUP = join(HERE, "run-group.mjs");
+/** How long past a command's limit the wrapper itself may take before it is killed too. */
+const RUN_GROUP_GRACE_MS = 10_000;
+
 /**
  * CMD ARGS, bounded (RISA-1094): one past its limit (opts.timeout, else runLimit) is killed
  * (SIGKILL, so one that ignores TERM goes too) and reads as failed, code null, its err the
  * limit; a caller's failure path handles it as any other failure, never as empty output.
+ * It runs under run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
+ * the shells and installs under it too, and they are gone before this returns; one that ends
+ * in time comes back as before, its output and exit code (or signal) its own. Only the
+ * wrapper hanging past the grace (never seen) leaves the group to the old direct kill.
  */
-const run = (
+export const run = (
   /** @type {string} */ cmd,
   /** @type {string[]} */ args,
-  /** @type {import("node:child_process").SpawnSyncOptions} */ opts = {},
+  /** @type {Omit<import("node:child_process").SpawnSyncOptions, "stdio">} */ opts = {},
 ) => {
   const timeout = opts.timeout ?? runLimit();
-  const r = spawnSync(cmd, args, {
+  const r = spawnSync(process.execPath, [RUN_GROUP, String(timeout), cmd, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     killSignal: "SIGKILL",
     ...opts,
-    timeout,
+    timeout: timeout + RUN_GROUP_GRACE_MS,
   });
   const out = String(r.stdout ?? "").trim();
-  if (/** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ETIMEDOUT")
+  const err = String(r.stderr ?? "").trim();
+  const timedOut =
+    /** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ETIMEDOUT" ||
+    (r.status === 124 && err.endsWith(TIMED_OUT));
+  if (timedOut)
     return { ok: false, code: null, out, err: `timed out after ${timeout / 1000}s (killed)`, timedOut: true };
-  return { ok: r.status === 0, code: r.status, out, err: String(r.stderr ?? "").trim(), timedOut: false };
+  return { ok: r.status === 0, code: r.status, out, err, timedOut: false };
 };
 
 const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
