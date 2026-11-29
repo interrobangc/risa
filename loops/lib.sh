@@ -470,12 +470,25 @@ main_install() {
   return 1
 }
 
-# propose_tier BASE TIP [DECLARED] → three lines from check-plan.mjs: the tier this
-# diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
-# ok | below | refused for the declared tier.
+# propose_tier BASE TIP [DECLARED] [BRANCH] → three lines from check-plan.mjs: the tier
+# this diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
+# ok | below | refused for the declared tier. The branch (BRANCH, else TIP when it names
+# one) gets the wave cap (check-plan.mjs --branch); a prd/ branch whose registry row is
+# standing, or whose rows can't be read, proposes as today (--standing).
 propose_tier() {
+  local branch=${4:-} rows wave=()
+  [[ -n $branch ]] || ! git -C "$main" show-ref --verify --quiet "refs/heads/$2" || branch=$2
+  if [[ -n $branch ]]; then
+    wave=(--branch "$branch")
+    if [[ $branch == "$prd_prefix"* ]] && { ! rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) ||
+      node -e 'let rows; try { rows = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(0); }
+        process.exit(rows.find((r) => r.topic === process.argv[1])?.flags?.includes("standing") ? 0 : 1)' \
+        "${branch#"$prd_prefix"}" <<<"$rows"; }; then
+      wave+=(--standing)
+    fi
+  fi
   node "$loops_lib_dir/check-plan.mjs" --propose --repo "$main" --base "$1" --head "$2" \
-    ${3:+--declared "$3"}
+    ${3:+--declared "$3"} "${wave[@]}"
 }
 
 # ci_verdict BRANCH TIER BASE → one line for reports: the CI verdict at TIER or

@@ -154,7 +154,8 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
   const landed = facts.landed ?? {};
   const whyOf = (/** @type {import("./dispatch-pick.mjs").Pick} */ p) =>
     p.reasons.find((r) => r.topic === topic)?.why ?? p.why ?? "not started";
-  // Alone, with a lane free: what keeps the pick from starting it, whatever else waits.
+  // Alone, with a lane free: what keeps the pick from starting it, whatever else waits. The
+  // fixes minimum is left out here (a running lane is no start): the test below weighs it.
   const solo = pick({
     rows: rows.map((r) =>
       r.topic === topic
@@ -166,7 +167,7 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
     worktrees,
     asks,
     landed,
-    caps: { ...caps, prds: Infinity },
+    caps: { ...caps, prds: Infinity, fixesMin: 0 },
   });
   if (!(solo.action === "start" && solo.topic === topic)) return `nothing it could start: ${whyOf(solo)}`;
   // Short of the fixes minimum: the pick prefers another topic, which the lane it frees would start.

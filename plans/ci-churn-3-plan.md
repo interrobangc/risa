@@ -6,10 +6,14 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
+
+**Now (2026-11-29):** wave 1 green (unit, run 46306345895); PR #143; Codex out of credits, landing wave 1 with --no-review. Docs at landing: slice 6 carries them (plan). Next: rotate; the fresh session starts wave 2 (slice 3, opus).
+
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | planned |                             |
-| 2     | 1    | planned |                             |
+| 1     | 1    | merged  | eb69a3f5                    |
+| 2     | 1    | merged  | 67538e90                    |
 | 3     | 2    | planned |                             |
 | 4     | 3    | planned |                             |
 | 5     | 4    | planned |                             |

@@ -1,7 +1,8 @@
 // The project config: .risa/config.json (the folder form) or risa.json at the root of
 // the repo the tooling works on. Everything a repo tells the tooling about itself is in
 // that one file: its name,
-// what the tool's commands are called, its paths, branches, commands and hooks.
+// what the tool's commands are called, its paths, branches, commands, hooks and
+// landing (land.batchWindow: batched landings, land-batch.mjs).
 // This module is the only code that knows where the file lives. Node code calls
 // loadConfig(); bash reads it through lib.sh's config_get, which runs `dump`
 // here once per process and answers every later question from that copy.
@@ -89,6 +90,10 @@ const TYPES = {
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
   count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
+  minutes: {
+    ok: (v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 120,
+    want: "whole minutes from 1 to 120",
+  },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
@@ -230,6 +235,8 @@ export const SHAPE = [
   // file there (default <name>.md). With it set, the inbox is the store's, not paths.inbox.
   ["inbox.repo", "text?"],
   ["inbox.file", "path?"],
+  // Landings: the minutes a batch window stays open (none: every landing runs its own CI, as before).
+  ["land.batchWindow", "minutes?"],
 ];
 
 /** A problem with the config: `problems` has one line per field. */
@@ -609,6 +616,17 @@ export function backlogIds(config = loadConfig().config) {
     num: (id) => Number(normalize(id).slice(prefix.length)),
     normalize,
   };
+}
+
+/**
+ * The minutes a landing batch's window stays open (`land.batchWindow`), or null when
+ * the project doesn't batch.
+ * @param {Record<string, any>} [config] a valid config (default: this repo's)
+ * @returns {number | null}
+ */
+export function batchWindow(config = loadConfig().config) {
+  const minutes = config.land?.batchWindow;
+  return typeof minutes === "number" ? minutes : null;
 }
 
 /**
