@@ -14,14 +14,14 @@
 | ----- | ---- | ----------------------------------------------------------------------------------- | -------------------------------- |
 | 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits) | 23a33718                         |
 | 2     | 2    | merged (check green; worktree kept until wave green)                                | c80746b2                         |
-| 3     | 2    | started (worktree self-recovery-6-3, opus agent spawned)                            | —                                |
+| 3     | 2    | merged (check green; worktree kept until wave green)                                | c649ef2a                         |
 | 4     | 3    | pending                                                                             | —                                |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
-**Next:** wave 2 running (slices 2 and 3, opus). Boundary checks done 2026-11-29: ingest nothing new, no new self-recovery-6 items (RISA-1202 is self-recovery-7), no hot-file clash; `risa sync` needed no merge. Then: merge 2, 3 in order, `risa ci run <tier>`, PR, review, land, rotate.
+**Next:** wave 2 merged; CI `unit` run on the tip out (no rotation until its verdict). Boundary checks done 2026-11-29: ingest nothing new, no new self-recovery-6 items (RISA-1202 is self-recovery-7), no hot-file clash; `risa sync` needed no merge. Then: merge 2, 3 in order, `risa ci run <tier>`, PR, review, land, rotate.
 
-**Notes:** slice 2: `loops/docs/recovery.md`'s Jobs line doesn't name `--then` yet (slice 4 or the landing docs fold it in); while a follow-up runs the job already reads done/failed, so `stop` doesn't end the follow-up. Slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
+**Notes:** slice 3 also edited `loops/prompt.test.mjs` (4 assertions, 2 new cases) and trimmed `loops/docs/loop.md` to fit its budget; the green-wave bullet still names `risa wait check`, and `ci run`/`review --wait` bullets are unwrapped (the shared wait rule covers them). Slice 2: `loops/docs/recovery.md`'s Jobs line doesn't name `--then` yet (slice 4 or the landing docs fold it in); while a follow-up runs the job already reads done/failed, so `stop` doesn't end the follow-up. Slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
 
 ## Architectural decisions
 
