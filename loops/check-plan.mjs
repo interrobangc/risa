@@ -37,6 +37,11 @@
 //                   for (optional: none, no harness)
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
 //                   core's own folders: a change only to tooling asks for no tier
+// A file's tier is the first that answers: Markdown (none), a package.json's scripts
+// (none), the suite's rules, byPath, the browser harness, tooling (none), else the
+// suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
+// product (Risa itself) names those folders there to ask for a tier, and Markdown in
+// them still asks for none.
 //   reachesCode     [{ match, why }]: what reaches a branch's code without an import,
 //                   beyond the suite's list (dev-brought.mjs: a dev sync's risk)
 // A `match` is a regular expression's source (`flags` its flags); a path is a file

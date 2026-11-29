@@ -13,14 +13,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
-| 74    | 18   | RISA-1171 | opus  | merged with its fix | d5a1dba, 32fd00e               |
-| 75    | 18   | RISA-1173 | opus  | merged              | fc85ebb                        |
-| 76    | 18   | RISA-1175 | opus  | merged              | a2c508f                        |
-| 77    | 18   | RISA-1176 | opus  | merged              | 40b67e5                        |
+| Slice | Wave | Item      | Model | State                        | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ---------------------------- | ------------------------------ |
+| 78    | 19   | RISA-1181 | opus  | merged; CI unit gate running | 5682317                        |
 
-**Wave 18** (2026-11-29, slices 74 to 77, all opus): four triaged flakes and the Check `none (…)` fix, written, worktrees made and one opus agent spawned per slice this session; all four merged (items done); CI unit green on 5b58c6c (run 46247562652); slice worktrees removed; synced main (d9f5a7a, one conflict in loops/ask.mjs: kept main's desktop-notification wording and slice 74's shared limit); full `pnpm test` green on the synced tip (165 files, 3267 tests). PR #95 open; Codex out of credits (review exit 4), so landing with `--no-review`. Docs: the planner doc's Check line names its three forms (file, command, `none (…)`). Slice 75 found the test, not the code: no race in `with_backlog_lock`; the one CI overlap (run 46239189440) stays unexplained, now caught by the test. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+Wave 19 in flight (orchestrator on opus). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says). Hot files: loops/check-plan, risa-tiers.json.
+
+**Wave 18 landed** 2026-11-29 in main as b2500a3 through PR #95: slices 74 to 77, all opus (RISA-1171 with a fix, RISA-1173, RISA-1175, RISA-1176; merges d5a1dba and 32fd00e, fc85ebb, a2c508f, 40b67e5). CI unit green on 5b58c6c (run 46247562652); synced main (d9f5a7a, an ask.mjs conflict: kept both sides); full `pnpm test` green on the synced tip. Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0442-fixes-tooling.md; slice worktrees removed. Docs: the planner doc's Check line names its three forms. Slice 75: no race in `with_backlog_lock`, the test now catches an unguarded takeover; run 46239189440's overlap stays unexplained. Takes effect with the next release tag.
 
 **Wave 17 landed** 2026-11-28 in main as e7d5031 through PR #73: slices 69 to 73, all opus (RISA-1112; RISA-1127 with RISA-1145; RISA-1128; RISA-1138; RISA-1143; merges 9de5cc2, 0ac5b02, 3b8e843, aa713ae, 45c2115). Synced main in mid-wave (494dbc6, `--force`: slice 72's test came with fixes-perf); landed on an unsynced tip (main's 2 commits shared no file). CI unit green on 0c739d2 (run 46225613201); Codex clean. Report filed; to-test/2026-11-28-2346-fixes-tooling.md; slice worktrees removed. Docs: slice 70 folded its sentence into loops/docs/ship.md. Moved out on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c). Takes effect with the next release tag.
 
@@ -826,3 +825,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit tests: `slice-fields.test.mjs`, a Check of `none (Markdown only: pnpm docs:budget)` gives an empty check list, a Check of `pnpm docs:budget` and one of a test file still parse as today; `check-hook.test.mjs`, a slice whose Check is `none (…)` runs the hook, not an eval.
+
+## Slice 78: A change to Risa's own code asks for the unit tier, not none
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-plan.test.mjs
+
+**Build (RISA-1181):** `fileProposal` in `loops/check-plan.mjs` proposes `none` for any file under the tooling folders (the core's `loops` and `backlog`, plus `paths.tooling`), so in Risa's own repo, where that tooling is the product, a wave of code lands on a local macOS `pnpm test` only and Linux-only failures reach main (central-backlog waves 2 to 4: fleet tests failed on Linux CI because Linux git won't guess an identity under a temp HOME). A project's tier data (`paths.tierData`, `risa-tiers.json` here) may name tooling paths that still ask for a tier; make Risa's own data ask for `unit` for a non-Markdown change under `loops/`, `backlog/`, `bin/`, `ci/` and `release/` (reuse the existing `byPath` rules if they already express it, which run before the tooling check; add a key only if they can't). Markdown stays `none`. A project with no such data keeps today's proposal. Say in `check-plan.mjs`'s header which rule wins.
+
+**Acceptance criteria:**
+
+- Unit tests in `check-plan.test.mjs`: with Risa's tier data, a diff touching `loops/fleet.mjs` proposes `unit`, a diff touching only `loops/docs/*.md` still proposes `none`; a project whose data names no such path still proposes `none` for a tooling-only diff.
+- `risa tier` on a branch that changes a `loops/*.mjs` file in this repo prints `unit` (check by hand in the slice worktree and say so in the hand-off).
