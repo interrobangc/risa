@@ -14,7 +14,7 @@
 
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | merged      | 74575ea0, fix 43412f76           |
+| 1     | 1    | merged      | 74575ea0, fix 43412f76, b4fd8726 |
 | 2     | 2    | not started |                                  |
 | 3     | 3    | not started |                                  |
 | 4     | 3    | not started |                                  |
