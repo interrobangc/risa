@@ -49,20 +49,19 @@
 | 37    | 12   | RISA-1111       | opus   | merged | 2183949                    |
 | 38    | 12   | RISA-1139       | opus   | merged | 400cfcf                    |
 | 39    | 12   | RISA-1113       | opus   | merged | eb09a4c                    |
+| 40    | 13   | RISA-1156       | opus   | merged | 74186a4                    |
+| 41    | 13   | RISA-1157       | opus   | merged | cd891af                    |
+| 42    | 13   | RISA-1151       | opus   | merged | 5b70e6b                    |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none); to-test file `to-test/2026-11-28-1737-fixes-bug.md`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
+Waves 8–11 (slices 30–36) landed 2026-11-28 (PRs #52, #55, #58, #59); their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
-**Wave 9** (slices 31–34, RISA-1097/1100/1099/1104): landed 2026-11-28 in main as b4b57d6 (PR #55, tier unit, run 46200075368; Codex out of credits, so `--no-review`; unsynced tip, main's 2 commits shared no file); to-test file `to-test/2026-11-28-1814-fixes-bug.md`; report filed. RISA-1104 fixed wave 8's Linux-only failure of `loops/dispatch-lock.test.mjs` (landed at tier none on a macOS check).
+**Wave 12** (slices 37–39, RISA-1111/1139/1113): landed 2026-11-29 in main as decd02f (PR #75, tier unit, run 46226953319; Codex clean on 47ca3e5 after two findings filed as RISA-1156/1157; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-0007-fixes-bug.md`; report filed. Follow-up for a later topic: the inbox and backlog prompts, `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (hot for usage-aware-drain now).
 
-**Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
+**Wave 13** (slices 40–42, RISA-1156/1157/1151), merged 2026-11-29 (74186a4, cd891af, 5b70e6b; all opus); sync skipped (main shared no file). Gate, in flight: `risa ci run unit --wait`.
 
-**Wave 11** (slice 36, RISA-1108): landed 2026-11-28 in main as 8e5daed (PR #59, tier unit, run 46207369768; Codex clean on f2fb4ef); to-test file `to-test/2026-11-28-1946-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen (a `backlog/*.mjs` change). `storeProjects` locates each repo's config with `configIn()` (either form).
-
-**Wave 12** (slices 37–39, RISA-1111/1139/1113): merged; CI unit green on 4d4574c (run 46226953319); sync needed no merge; slice worktrees removed; PR and Codex review next. Follow-ups from slice 38: the inbox and backlog prompts (`loops/prompts/inbox.sh`, `backlog.sh`), `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (all hot or another topic's).
-
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) and RISA-1151 (`loops/host.mjs`) wait while usage-aware-drain (running) holds those prefixes; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -464,3 +463,33 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`ci/blame.test.mjs` for the rule; `ci/ci.test.mjs` or the ci test beside the caller, with a fake board and backlog, and a throwaway git repo for ancestry): a notice whose item's commit is on the tip and whose job passed is withdrawn; one whose commit isn't on the tip, whose item has no commit, or whose job didn't run (a narrowed run of other files) stays; a notice worded with `dev` clears as well; a failing board read withdraws nothing and warns.
+
+## Slice 40: A quarantined test that was skipped doesn't clear its brake notice
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1156):** `clearsBrakeNotice` (`ci/blame.mjs`, its `ranAndPassed`) reads a test on the verdict's `quarantineList` with no `quarantined` result as passed, so a notice on a quarantined test that never ran is withdrawn (`ci/verdict.fixtures/dev-quarantined-skipped.json`: `quarantined` empty, `quarantineList` naming `scripts/loops/a.test.mjs: one`). For a listed test, require an explicit passing result, as `splitFailures` does; a listed test with no result keeps its notice. Touch only `ci/blame.mjs` and its test (and a fixture if one is needed); slice 41 works in `ci/ci-status.mjs` beside it.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs`): a notice on a quarantined test that was skipped stays; one on a quarantined test with a passing result clears; an unlisted test that passed clears as before.
+
+## Slice 41: ci status retries a brake-notice sweep that failed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci.test.mjs
+
+**Build (RISA-1157):** `ci/ci-status.mjs` runs `clearFixedNotices` only when a trunk verdict is first read (inside the `if (!v …)` branch, after `cache.write`), so a sweep whose backlog or board read failed then is never retried while the verdict stays cached. Track the sweep apart from the verdict cache: record a sweep as done for a run and attempt only when it read the board and backlog (a failed read leaves it to retry on the next `ci status`), and run it for a cached trunk verdict whose sweep isn't done. `clearFixedNotices` (`ci/ci-blame.mjs`) may return whether its reads succeeded; keep its warning. Don't edit `ci/blame.mjs` (slice 40).
+
+**Acceptance criteria:**
+
+- Unit test (`ci/ci.test.mjs` or the test beside `ci/ci-status.mjs`, fake board and backlog): a first `ci status` whose board read fails warns and withdraws nothing; a second with the verdict cached and the board readable withdraws the fixed notice; a third doesn't sweep again.
+
+## Slice 42: RISA_CLAUDE_CONFIG_DIR naming ~/.claude leaves CLAUDE_CONFIG_DIR unset
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/host.test.mjs
+
+**Build (RISA-1151):** `claudeConfigDir` (`loops/host.mjs`) returns the `RISA_CLAUDE_CONFIG_DIR` folder as given, so one naming `~/.claude` (or `$HOME/.claude/`) exports `CLAUDE_CONFIG_DIR=~/.claude`, while a machine-config pin or account naming the same folder gives `dir: null` (Claude Code's default, the variable unset) through `accountKey`. Run the override's folder through `accountKey` too, so every source treats the default folder alike; keep the refusal of a path that isn't absolute. Check the callers of `claudeConfigDir` and `claudeChoiceFor` that read `dir` for an override (the usage and context readings) still find the default folder when `dir` is null. Touch only `loops/host.mjs` and its test.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): `RISA_CLAUDE_CONFIG_DIR` naming `~/.claude`, `$HOME/.claude` or `$HOME/.claude/` gives `dir: null` from `RISA_CLAUDE_CONFIG_DIR`, and the env built from it has no `CLAUDE_CONFIG_DIR`; another folder is kept as before; a relative path still throws.
