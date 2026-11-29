@@ -25,8 +25,13 @@
 //       one (the leader, or the next when the leader is gone), else the outcome
 //       once written: `land <stamp>` or `fallback <why>`
 //   node land-batch.mjs leave <branch>            drops it from the queue; left=1|0
-//   node land-batch.mjs outcome <stamp> [branch]  the outcome as key=value lines
-//       (with a branch, that member's: outcome=, why=); exit 1 when none is written
+//   node land-batch.mjs eligible <branch> tip=… path=… [force=1 fixes=1 unsynced=1 throwaway=1]
+//       eligible=1 (exit 0) when the config sets land.batchWindow and the landing may
+//       join (eligible), else eligible=0 and exit 1 (land.sh's fork)
+//   node land-batch.mjs outcome <stamp> [branch]  the outcome as key=value lines (stamp,
+//       sha, run, tier, kind, ranTier, sync, flakes, merged=<branches, space-separated>,
+//       member=…; with a branch, that member's: outcome=, why=, note=); exit 1 when
+//       none is written
 //
 // The leader's verbs (land-batch.sh lead): its state is <dir>/<stamp>.lead.json (the
 // batch's file: { stamp, state, base, members, dropped, sha, tier, merged, setAside,
@@ -60,7 +65,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  *   pid?: number, joinedAt: string }} Member
  * @typedef {{ stamp: string, opensAt: string, closesAt: string, members: Member[] }} Window
  * @typedef {{ windows: Window[], fallen: string[] }} Queue
- * @typedef {{ branch: string, tip?: string, outcome: "land"|"fallback", why?: string }} MemberOutcome
+ * @typedef {{ branch: string, tip?: string, outcome: "land"|"fallback", why?: string, note?: string }} MemberOutcome
  * @typedef {{ stamp: string, sha?: string, run?: string, tier?: string, kind?: string, ranTier?: string,
  *   pending?: boolean, merged?: string[], members: MemberOutcome[], [k: string]: unknown }} Outcome
  * @typedef {{ branch: string, tip?: string, why: string, with?: string }} Dropped
@@ -510,6 +515,28 @@ async function main() {
       return { queue: next, result: had };
     });
     console.log(`left=${left ? 1 : 0}`);
+  } else if (cmd === "eligible") {
+    const [branch, ...pairs] = rest;
+    const f = fieldsOf(pairs);
+    const { config } = loadConfig();
+    const on = (/** @type {string|undefined} */ v) => Boolean(v) && v !== "0";
+    const ok =
+      batchWindow(config) !== null &&
+      eligible(
+        {
+          branch,
+          tip: f.tip,
+          path: f.path,
+          force: on(f.force),
+          fixes: on(f.fixes),
+          unsynced: on(f.unsynced),
+          throwaway: on(f.throwaway),
+        },
+        readQueue(dir),
+        config.branches?.prefixes?.prd ?? "prd/",
+      );
+    console.log(`eligible=${ok ? 1 : 0}`);
+    process.exit(ok ? 0 : 1);
   } else if (cmd === "outcome") {
     const [stamp, branch] = rest;
     if (!stamp) throw new Error("outcome <stamp> [branch]");
@@ -517,10 +544,12 @@ async function main() {
     if (!o) process.exit(1);
     if (branch) {
       const m = /** @type {NonNullable<ReturnType<typeof outcomeFor>>} */ (outcomeFor(o, branch));
-      console.log(`outcome=${m.outcome}\nwhy=${m.outcome === "fallback" ? m.why : ""}`);
+      const note = (o.members ?? []).find((x) => x.branch === branch)?.note;
+      console.log(`outcome=${m.outcome}\nwhy=${m.outcome === "fallback" ? m.why : ""}\nnote=${note ?? ""}`);
     } else {
-      for (const k of /** @type {const} */ (["stamp", "sha", "run", "tier"]))
+      for (const k of ["stamp", "sha", "run", "tier", "kind", "ranTier", "sync", "flakes"])
         if (o[k] !== undefined) console.log(`${k}=${o[k]}`);
+      if (o.merged) console.log(`merged=${o.merged.join(" ")}`);
       for (const m of o.members ?? [])
         console.log(`member=${m.branch} ${m.outcome}${m.why ? ` ${m.why}` : ""}`);
     }
