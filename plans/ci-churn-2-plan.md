@@ -14,13 +14,13 @@ Wave 1 (slices 1, 2, 3): landed in main as b500acf7 via PR #140, 2026-11-29 (CI 
 
 Wave 2 (slices 4, 5): started 2026-11-29 after `risa sync` (no merge needed: main shared no file); worktrees `ci-churn-2-4`, `ci-churn-2-5`, agents on opus. Slice 5 got slice 1/2 hand-off notes (`afterRerun` null with no rerun; quarantine names are the report's full name; `parseQuarantine` and `backlogIds`; hermetic id prefix `B`). Both merged; slice 4's `propose_tier` takes the branch as a 4th argument (3rd is DECLARED) and touched `loops/prd.sh` (one line; `staging-ship`'s hot file, held). Wave CI run next. RISA-1119 `done` at the last landing.
 
-| Slice | Wave | State   | Merge into `prd/ci-churn-2` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | merged  | 0b83cd0b                    |
-| 2     | 1    | merged  | 0e29ceef                    |
-| 3     | 1    | merged  | d9365b63                    |
-| 4     | 2    | merged  | 5a159618                    |
-| 5     | 2    | merged  | f6941a50                    |
+| Slice | Wave | State  | Merge into `prd/ci-churn-2` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | merged | 0b83cd0b                    |
+| 2     | 1    | merged | 0e29ceef                    |
+| 3     | 1    | merged | d9365b63                    |
+| 4     | 2    | merged | 5a159618                    |
+| 5     | 2    | merged | f6941a50                    |
 
 ## Architectural decisions
 
