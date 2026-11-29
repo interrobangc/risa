@@ -10,7 +10,7 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 1 merged; CI unit run 46267543178 on 72322a8 red: dispatch-context and dispatch-restart tests copy module lists missing `on-demand.mjs`; fix sent to slice 1. Worktrees for 1 and 4 kept until green.
+**Now:** wave 1 merged; CI unit run 46267543178 on 72322a8 red: dispatch-context and dispatch-restart tests copy module lists missing `on-demand.mjs`; slice 1's fix merged (85f5c09), CI unit rerun out. Worktrees for 1 and 4 kept until green.
 
 **For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
 
