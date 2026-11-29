@@ -70,7 +70,7 @@ Someone who has never seen Risa reads one README, installs a release with a clon
 ### Docs for outsiders
 
 - README: what Risa is and what it runs; requirements (macOS and iTerm2 today, with `risa-next-5-2` named for others; Claude Code, `gh`, git 2.28+, Node 24); install (the clone, the link, the check; then `risa install`); the machine config; a first project (`risa init` with its flags, the machine config line, `risa config check`, a first item and `risa plan`); versions and pins; the role docs (`risa doc <role>`); license. _Layout_ and _Develop_ stay, at the end.
-- `LICENSE` and `package.json`'s `license` per a86. CHANGELOG _Unreleased_ names the pin's behaviour change and `risa install`.
+- `LICENSE` (MIT) and `package.json`'s `license` (a86). CHANGELOG _Unreleased_ names the pin's behaviour change and `risa install`.
 
 ## Testing decisions
 
@@ -91,4 +91,4 @@ Someone who has never seen Risa reads one README, installs a release with a clon
 
 - After this lands, Caretook's backlog session should hear (through `risa message`, once cross-machine-messages lands, or the user) that its pinned release must be installed on its machine before it takes this one.
 - Ship's notify report says "set risaVersion to X"; once the pin refuses, it should also say to install the release first. That edit is `release/ship.mjs` (fixes-bug's hot file), so it is RISA-1103 (`fixes-bug`), not a slice here.
-- a85 and a86 are filed; the plan is written to the recommendations and is revised before landing if an answer differs.
+- a85 took its recommendation by default (no answer in 30 minutes; the user can still veto it under "decided for you"); a86 the user answered: MIT.
