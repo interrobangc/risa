@@ -34,7 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "./keep-alive.mjs";
@@ -405,7 +405,7 @@ async function cli(/** @type {string[]} */ argv) {
   );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   cli(process.argv.slice(2)).catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(e instanceof RequestError ? 2 : 1);

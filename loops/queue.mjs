@@ -10,7 +10,8 @@
 import { toolCmd } from "./config.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { lockHolder, mainCheckout, pathsOf, readState } from "./dispatch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -78,4 +79,4 @@ function main() {
   console.log(queueLine(topic, { pid: lockHolder(p.lock), paused: readState(p.state).paused, moved }));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (isMain(import.meta.url)) main();

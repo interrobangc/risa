@@ -1,6 +1,9 @@
 // The slice brief (what a slice prompt embeds of its plan and PRD), through
 // its exports and its command line. The prompt itself: prompt.test.mjs.
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "./config.mjs";
 import { citations, citedParts, sliceBrief, sliceSection, squeezeTables } from "./slice-brief.mjs";
@@ -154,5 +157,19 @@ describe("sliceBrief and the command line", () => {
 
   it("squeezes only table rows", () => {
     expect(squeezeTables("a  b\n|  a   |  ------ |")).toBe("a  b\n| a | --- |");
+  });
+});
+
+describe("the command run through a symlink", () => {
+  it("prints its usage instead of exiting silently", () => {
+    const dir = mkdtempSync(join(tmpdir(), "slice-brief-"));
+    try {
+      const link = join(dir, "slice-brief.mjs");
+      symlinkSync(CLI, link);
+      const r = spawnSync(process.execPath, [link], { encoding: "utf8" });
+      expect(r.stdout + r.stderr).toMatch(/usage/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -17,7 +17,7 @@
 //       takeLock: atomic, a dead holder's taken over). Exit 0 when <pid> holds
 //       it; else prints the live holder's pid and exits 75.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /**
  * What a `down` stops now: stacks with a running container, dev servers that
@@ -116,4 +116,4 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();
+if (isMain(import.meta.url)) await main();
