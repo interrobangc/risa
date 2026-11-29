@@ -14,7 +14,7 @@
 | 2     | 2    | landed  | 01df32c                          |
 | 3     | 3    | landed  | 77f6fd1                          |
 | 4     | 4    | landed  | c0c3c72                          |
-| 5     | 5    | planned | —                                |
+| 5     | 5    | started | —                                |
 | 6     | 6    | planned | —                                |
 | 7     | 6    | planned | —                                |
 
@@ -28,7 +28,7 @@
 
 **Wave 4 (2026-11-29, new session):** wave 3 confirmed in main as 69027e3; no cut-off landing. Ingest found nothing new for this topic; sync: no merge needed. Slice 4 started: worktree `.loops/central-backlog-4`, agent spawned on opus; watch running. Handed off 845307b (quick check passed, 16/16), merged c0c3c72. Tier none: `pnpm test` on the merged tip. Slice 4's notes: answered asks drop out of the digest (`listAsks`), so a late reply to a user-answered ask is refused as "the digest lists no ask"; `fleetOf` returns `answers`; `dispatch.mjs` `loadFleet()` adds `answersStep`; an `AskError` "is busy" is left unmarked for the next tick. `pnpm test` on c0c3c72: 3 load flakes at load ~28 (ask, recover-down, recover-unattended; noted on RISA-1171), all green alone. Sync merged main (8ba45a5); `pnpm test` there green (3259). PR #93; Codex out of credits (exit 4), landing `--no-review`, tier none. RISA-1159 marked done. Docs at landing: none folded (the fleet docs come with slices 6 and 7). Slice 4 worktree removed. **Landed** in main as 203f7d1 through PR #93 (`--no-review`: Codex out of credits), tier none, on an unsynced tip (main's 1 commit shared no file); report filed.
 
-**Next (wave 5):** slice 5 (ranks and the ledger), blocked by 4 only: ready. Start it at the next session (sync first).
+**Wave 5 (2026-11-29, new session):** no cut-off landing; git matches _Status_. Ingest found nothing new for this topic; sync: no merge needed. Slice 5 started: worktree `.loops/central-backlog-5`, agent spawned on opus (a first spawn went out without its brief, did nothing and was stopped; respawned with the full prompt); watch running.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 
