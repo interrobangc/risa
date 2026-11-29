@@ -35,6 +35,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `queue-tender` | — | `asks-relay` | — | — |
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 | `fixes-ui` | standing | — | — | — |
+| `asks-relay-2` | — | `asks-relay` | — | — |
 
 ## Summary
 
