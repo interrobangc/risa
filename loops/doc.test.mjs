@@ -258,15 +258,17 @@ describe("the fixture project's roles", () => {
     );
   });
 
-  it("the fixture's skeptic-pass addition ends the generic skeptic pass; its own heading follows the doc", () => {
+  it("the fixture's skeptic-pass and what-to-ask additions end the generic sections; its title follows the doc", () => {
     const text = roleDoc("planner", { config, root });
     expect(roleDoc("planner", { config, root, section: "The skeptic pass" })).toMatch(
       /\*\*A second send-back\*\*[\s\S]*A skeptic reads the plan and its items cold before anything lands\.\n$/,
     );
     expect(text.match(/^## The skeptic pass$/gm)).toHaveLength(1);
-    expect(text).toMatch(
-      /\n# The fixture project's planner additions\n\n## What to ask\n[\s\S]*recommendation\.\n$/,
+    expect(text.match(/^## What to ask$/gm)).toHaveLength(1);
+    expect(roleDoc("planner", { config, root, section: "What to ask" })).toMatch(
+      /^## What to ask\n\nOnly what is costly[\s\S]*\*\*Unattended\*\* runs take the recommendation\.\n$/,
     );
+    expect(text).toMatch(/\n# The fixture project's planner additions\n$/);
   });
 
   it("the loop doc's rules-across-PRDs reference names the config's tool.prd", () => {
