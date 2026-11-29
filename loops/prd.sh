@@ -159,10 +159,15 @@ ${prd_cmd} <command>
     ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
                               PushNotification line); the same desktop notification and hook
     ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
-                              applies a due default and says so
+                              applies a due default and says so; 76: no go-between relayed it in
+                              \$RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
     asks --done <id>          dismiss one (a read report, a question no longer needed)
+    asks --go-between         live or none: whether the main backlog session relays questions
+    asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
+    asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
+    asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)
 

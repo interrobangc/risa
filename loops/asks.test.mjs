@@ -25,9 +25,14 @@ import {
   formatAsks,
   formatAsksShort,
   getAsk,
+  goBetweenLive,
   isListed,
   listAsks,
+  markAskerPush,
+  markRelayed,
   rankAsks,
+  relayOverdue,
+  relayPlan,
   settleAsk,
   settleDue,
   shorten,
@@ -646,5 +651,67 @@ describe("blocks and ranking", () => {
       "a1  question  x  5m ago, prd-x, blocks now (holds a slot)",
       "a2  question  demo  5m ago, prd-demo, blocks no",
     ]);
+  });
+});
+
+describe("the go-between's relay (asks-relay)", () => {
+  const T = Date.parse("2026-11-29T10:00:00Z");
+  const min = 60_000;
+
+  it("goBetweenLive: only a live record named backlog of kind backlog", () => {
+    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: true }] })).toBe(true);
+    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: false }] })).toBe(false);
+    expect(goBetweenLive({ sessions: [{ name: "backlog-triage", kind: "backlog", live: true }] })).toBe(
+      false,
+    );
+    expect(goBetweenLive({})).toBe(false);
+  });
+
+  it("relayOverdue: a go-between's question, unrelayed and unpushed, relayMin past filing", () => {
+    const a = question({ push: "go-between", now: T });
+    expect(relayOverdue(a, T + 9 * min, 10)).toBe(false);
+    expect(relayOverdue(a, T + 10 * min, 10)).toBe(true);
+    expect(relayOverdue({ ...a, relayedAt: "x" }, T + 20 * min, 10)).toBe(false);
+    expect(relayOverdue({ ...a, pushedAt: "x" }, T + 20 * min, 10)).toBe(false);
+    expect(relayOverdue({ ...a, push: undefined }, T + 20 * min, 10)).toBe(false);
+    expect(relayOverdue({ ...a, answeredAt: "x" }, T + 20 * min, 10)).toBe(false);
+  });
+
+  it("relayPlan: unrelayed questions ranked, push for blocked-now go-between ones while the user is away; reports after", () => {
+    const now = question({ push: "go-between", now: T });
+    const soon = question({ push: "go-between", blocks: "soon", now: T });
+    const pushed = question({ push: "go-between", now: T });
+    markRelayed(dir, question({ push: "go-between", now: T }).id, { now: T });
+    const asker = question({ now: T });
+    report();
+    const all = listAsks(dir).map((a) => (a.id === pushed.id ? { ...a, pushedAt: "x" } : a));
+    const plan = relayPlan(all, {}, T + min, { label: () => "Captain Sisko · " });
+    expect(plan.questions.map((q) => [q.id, q.push])).toEqual([
+      [now.id, true],
+      [pushed.id, false],
+      [asker.id, false],
+      [soon.id, false],
+    ]);
+    expect(plan.questions[0].pushLine).toBe("Now send a PushNotification: Captain Sisko · demo: Land now?");
+    expect(plan.reports.map((r) => r.kind)).toEqual(["report"]);
+    const active = relayPlan(all, { promptAt: new Date(T).toISOString() }, T + min, { idleMin: 10 });
+    expect(active.questions.every((q) => !q.push)).toBe(true);
+    const idle = relayPlan(all, { promptAt: new Date(T).toISOString() }, T + 11 * min, { idleMin: 10 });
+    expect(idle.questions[0].push).toBe(true);
+  });
+
+  it("markRelayed sets relayedAt (and pushedAt), refuses a report; markAskerPush only while overdue", () => {
+    const a = question({ push: "go-between", now: T });
+    expect(markAskerPush(dir, a.id, { now: T + min, relayMin: 10 }).pushed).toBe(false);
+    const mine = markAskerPush(dir, a.id, { now: T + 10 * min, relayMin: 10 });
+    expect(mine.pushed).toBe(true);
+    expect(mine.ask).toMatchObject({ push: "asker", pushedAt: new Date(T + 10 * min).toISOString() });
+    expect(markAskerPush(dir, a.id, { now: T + 20 * min, relayMin: 10 }).pushed).toBe(false);
+    const b = question({ push: "go-between", now: T });
+    expect(markRelayed(dir, b.id, { pushed: true, now: T })).toMatchObject({
+      relayedAt: new Date(T).toISOString(),
+      pushedAt: new Date(T).toISOString(),
+    });
+    expect(() => markRelayed(dir, report().id)).toThrow(AskError);
   });
 });

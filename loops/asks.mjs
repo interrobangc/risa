@@ -42,6 +42,14 @@
 // (`holds a slot`), runs `ask --wait` on it (`its session waits on it`), or a registry
 // row is `after` its topic (`<topic> waits on it`); an asker whose record is no longer
 // live adds `its session has ended`. factsPaths finds those facts from the asks folder.
+//
+// The go-between (asks-relay): while the main backlog session (record `backlog`, kind
+// backlog) is live (goBetweenLive), a tab session's question is filed `push: "go-between"`:
+// the backlog session relays it to the user and decides the push (relayPlan: push only a
+// blocked-now one the user isn't there for, by the go-between's heartbeat `promptAt`), and
+// marks it `relayedAt` (markRelayed, and `pushedAt` when it pushed). A relay overdue
+// (relayOverdue: RELAY_MIN minutes, nobody relayed or pushed it) has the asker push it
+// itself: markAskerPush sets `push: "asker"` and `pushedAt`. Every write takes the lock.
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -149,12 +157,13 @@ export function validateAsk({
  * @param {string} dir
  * defaults: the question may take its recommendation after waitMin minutes unanswered.
  * skeptic: the verdict it went past. chose: the option a skeptic decided (files it settled).
- * push: "dispatcher" for a headless session's question (the dispatcher pushes it).
+ * push: "dispatcher" for a headless session's question (the dispatcher pushes it), "go-between"
+ * for one a live go-between relays.
  * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
- *   chose?: string | null, push?: "dispatcher" | null,
+ *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
  *   blocks?: "now" | "soon" | "no" | null, now?: number }} ask
  */
 export function createAsk(
@@ -551,6 +560,120 @@ export function markPushed(dir, id, at, { lockWaitMs } = {}) {
   return withAskLock(dir, id, () => save(dir, { ...mustGet(dir, id), pushedAt: nowIso(at) }), {
     waitMs: lockWaitMs,
   });
+}
+
+/** How long a go-between has to relay a question before its asker pushes it (RISA_ASK_RELAY_MIN). */
+export const RELAY_MIN = 10;
+/** How recently the user typed to the go-between to count as there (RISA_ASK_IDLE_MIN). */
+export const IDLE_MIN = 10;
+/** The line a filing prints in place of the push line while a go-between is live. */
+export const RELAY_LINE = "The backlog session relays it to the user: send no PushNotification.";
+
+/** Whether a go-between is live: the main backlog session's record (`backlog`, kind backlog). Pure. */
+export const goBetweenLive = (/** @type {AskFacts} */ facts = {}) =>
+  (facts.sessions ?? []).some((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
+
+/**
+ * Whether a question's relay is overdue: it awaits an answer, a go-between took it
+ * (`push: "go-between"`), nobody relayed or pushed it, and relayMin minutes have passed
+ * since it was filed. Pure.
+ */
+export const relayOverdue = (ask, now = Date.now(), relayMin = RELAY_MIN) =>
+  awaitsAnswer(ask) &&
+  ask.push === "go-between" &&
+  !ask.relayedAt &&
+  !ask.pushedAt &&
+  now - Date.parse(ask.askedAt) >= relayMin * 60_000;
+
+/**
+ * The go-between's list: the awaiting questions not yet relayed, ranked (rankAsks), each
+ * with `push` (true only when its urgency is now, a go-between took it with no push yet,
+ * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
+ * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
+ * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
+ * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
+ * @param {{ idleMin?: number, label?: (ask: any) => string }} [opts]
+ * @returns {{ questions: any[], reports: any[] }}
+ */
+export function relayPlan(asks, facts = {}, now = Date.now(), { idleMin = IDLE_MIN, label = () => "" } = {}) {
+  const prompt = Date.parse(facts.promptAt ?? "");
+  const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
+  const ranked = rankAsks(asks, facts);
+  const questions = ranked
+    .filter((a) => awaitsAnswer(a) && !a.relayedAt)
+    .map((a) => {
+      const push = a.urgency === "now" && a.push === "go-between" && !a.pushedAt && !active;
+      return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
+    });
+  const reports = ranked.filter((a) => a.kind === "report" && isListed(a));
+  return { questions, reports };
+}
+
+/** `asks --relay`'s text: each question in full with its urgency, reasons and push; then the reports' digest. */
+export function formatRelay({ questions, reports }, now = Date.now()) {
+  if (!questions.length && !reports.length) return "Nothing to relay.";
+  const parts = questions.map((a) => {
+    const why = a.reasons.length ? ` (${a.reasons.join("; ")})` : "";
+    const lines = [
+      `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}, blocks ${a.urgency}${why}, push ${a.push ? "yes" : "no"}`,
+    ];
+    if (a.defaults) lines[0] += `, ${countdown(a, now)}`;
+    for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
+    a.options.forEach((o, i) =>
+      lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
+    );
+    if (a.pushLine) lines.push(`    ${a.pushLine}`);
+    return lines.join("\n");
+  });
+  if (reports.length)
+    parts.push(
+      [
+        `REPORTS (${reports.length}; a digest, never pushed)`,
+        ...reports.map((r) => `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago: ${shorten(r.text, 160)}`),
+      ].join("\n"),
+    );
+  return parts.join("\n\n");
+}
+
+/**
+ * Mark a question relayed (`relayedAt`), under its lock, and pushed (`pushedAt`, through
+ * markPushed) when the go-between pushed it too; returns the ask. A report is refused.
+ * @param {string} dir @param {string} id @param {{ pushed?: boolean, now?: number, lockWaitMs?: number }} [opts]
+ */
+export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
+  const at = now ?? Date.now();
+  let ask = withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (a.kind !== "question") throw new AskError(`${id} is a report: there's nothing to relay`);
+      return save(dir, { ...a, relayedAt: a.relayedAt ?? nowIso(at) });
+    },
+    { waitMs: lockWaitMs },
+  );
+  if (pushed && !ask.pushedAt) ask = markPushed(dir, id, at, { lockWaitMs });
+  return ask;
+}
+
+/**
+ * The asker's own push after an overdue relay: under the lock, while the relay is still
+ * overdue, sets `push: "asker"` and `pushedAt`. Returns { pushed, ask } (pushed false
+ * when it was relayed, pushed or answered meanwhile).
+ * @param {string} dir @param {string} id @param {{ now?: number, relayMin?: number, lockWaitMs?: number }} [opts]
+ */
+export function markAskerPush(dir, id, { now, relayMin = RELAY_MIN, lockWaitMs } = {}) {
+  const at = now ?? Date.now();
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (!relayOverdue(a, at, relayMin)) return { pushed: false, ask: a };
+      return { pushed: true, ask: save(dir, { ...a, push: "asker", pushedAt: nowIso(at) }) };
+    },
+    { waitMs: lockWaitMs },
+  );
 }
 
 /** The push line `ask` prints for a question (after the session's LABEL): topic, text and any default's time. */
