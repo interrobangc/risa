@@ -114,6 +114,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1110 | bug | ready | fixes-tooling | prd/fixes-tooling | risa ci blame answers 'unknown (could not fetch dev)' in a repo whose trunk is main (seen on prd/fixes-tooling after run 46208747794): it should read the trunk from the repo's config |
 | RISA-1111 | bug | triaged | fixes-bug |  | ship notify can message a project that has a checkout on this machine when that repo's config doesn't load: gather's peers drop it, so if the store knows it, notifyElsewhere (release/ship.mjs) sends it a message as well as skipping its local report |
 | RISA-1112 | bug | triaged | fixes-tooling |  | ci/blame.mjs's notices and filed items still say dev for the trunk ('CI: … fails on dev', 'Fails on dev too', 'dev brake …' and the BRAKE_NOTICE regex that parses it), and ci-gate.mjs's 'dev sync' messages: in a repo whose trunk is main they misname it |
+| RISA-1113 | bug | triaged | fixes-bug |  | A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it |
+| RISA-1114 | change | triaged | fixes-perf |  | Roles load less at start: trim the docs and prompt each role reads when it opens (planners average 123k context, the highest cost per turn), so cache reads and rotations cost less |
+| RISA-1115 | change | triaged | fixes-perf |  | Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers |
+| RISA-1116 | change | triaged | fixes-perf |  | Models rule: send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend |
 
 ## Items
 
@@ -817,3 +821,39 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (prd/fixes-tooling): From fixes-tooling slice 65's hand-off (RISA-1110, 2026-11-28): left out of that slice; the brake notice's wording and its parser change together, and existing notices must still parse.
+
+### RISA-1113 · bug · A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Caretook's B-1071 notice outlived its fix (daed7796b) by about 4h while build was green on full runs containing it; tags-4 re-synced with --force and reran components three times.
+
+### RISA-1114 · change · Roles load less at start: trim the docs and prompt each role reads when it opens (planners average 123k context, the highest cost per turn), so cache reads and rotations cost less
+
+- status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Average context about 95k (planners 123k, $0.063 a turn); going to about 60k would save about $35 per $260. Pairs with RISA-1056 (per-role limits), which sets when to rotate; this item is about what each role loads.
+
+### RISA-1115 · change · Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers
+
+- status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Each new subagent and each rotation writes its whole prompt again: 35% of spend, half of it at the 1h price.
+
+### RISA-1116 · change · Models rule: send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend
+
+- status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. The orchestrator doc's Models rule sends anything with logic to Opus.
