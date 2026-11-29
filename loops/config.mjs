@@ -11,7 +11,8 @@
 //                               shape doesn't have or a config that doesn't load.
 //   node config.mjs dump        every set value, one `key=value` line each (a
 //                               list: key.0, key.1, …), for lib.sh
-//   node config.mjs check       loads it; prints each problem; exit 2 on any
+//   node config.mjs check       loads it; prints `config ok: <file>`, else each
+//                               problem and exit 2
 //   node config.mjs where [dir] the config file in DIR (default: the current
 //                               directory), for bash; exit 1 when it has none
 //
@@ -22,10 +23,11 @@
 //
 // Where it lives: RISA_CONFIG (a file, or a .risa folder: its config.json; tests
 // and sample projects set it), else the config of the checkout this file is in.
-// When the tool is installed as a package (under node_modules), that file is the
-// tool's own config, not the project's: then it's the config of the checkout the
-// current directory is in (a project importing the tool, or running it in CI with
-// no machine config), and the tool's own only outside one.
+// When the tool is installed as a package (under node_modules) or runs from a release
+// (a folder in $HOME/.risa/releases), that file is the tool's own config, not the
+// project's: then it's the config of the checkout the current directory is in (a
+// project importing the tool, running it in CI with no machine config, or a second
+// repo run from a release), and the tool's own only outside one.
 //
 // The shape is SHAPE below, one line per key, so two slices never edit the same
 // line. A key ending in `?` is optional: the slice that builds what reads it
@@ -388,10 +390,30 @@ const isDir = (path) => {
   }
 };
 
+/** PATH with its symlinks resolved, or as given when it doesn't exist. @param {string} path */
+const real = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
+/**
+ * Whether TOOLROOT is an installed copy of the tool, not a checkout being worked on:
+ * a package (under node_modules) or a release (a folder in HOME's .risa/releases).
+ * No pin.mjs here: it imports this module.
+ * @param {string} toolRoot @param {string | undefined} home
+ */
+const installed = (toolRoot, home) =>
+  resolve(toolRoot).split(sep).includes("node_modules") ||
+  (!!home && dirname(real(toolRoot)) === real(join(home, ".risa", "releases")));
+
 /**
  * Where the config is: RISA_CONFIG (a file, or a .risa folder: its config file),
  * else the config of the tool's own checkout (configIn; risa.json there when it has
- * none), unless the tool is an installed package: then CWD's checkout's when it has one.
+ * none), unless the tool is an installed package or a release (env's HOME): then
+ * CWD's checkout's when it has one.
  * @param {Record<string, string | undefined>} [env]
  * @param {string} [cwd]
  * @param {string} [toolRoot] the tool's own folder (tests pass one)
@@ -406,7 +428,7 @@ export function configPath(
     const named = resolve(env.RISA_CONFIG);
     return isDir(named) ? join(named, CONFIG_FILE) : named;
   }
-  if (resolve(toolRoot).split(sep).includes("node_modules")) {
+  if (installed(toolRoot, env.HOME)) {
     const root = checkoutRoot(cwd);
     const found = root && configIn(root);
     if (found) return found;
@@ -778,5 +800,5 @@ if (isMain()) {
       process.exit(1);
     }
     console.log(Array.isArray(got.value) ? got.value.join("\n") : got.value);
-  }
+  } else console.log(`config ok: ${loaded.path}`);
 }
