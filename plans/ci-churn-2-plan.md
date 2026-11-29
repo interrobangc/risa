@@ -14,7 +14,7 @@ Wave 1 (slices 1, 2, 3): worktrees made and agents spawned on opus, 2026-11-29 (
 
 | Slice | Wave | State                                       | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------------------------------------------- | --------------------------- |
-| 1     | 1    | working                                     |                             |
+| 1     | 1    | merged                                      | 0b83cd0b                    |
 | 2     | 1    | working                                     |                             |
 | 3     | 1    | handed off (653e4bbf), merges after 1 and 2 |                             |
 | 4     | 2    | planned                                     |                             |
