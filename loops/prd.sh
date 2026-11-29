@@ -211,6 +211,10 @@ ${prd_cmd} <command>
     fleet ready [<project>] [--json] [--no-fetch]   can each repo the machine config lists (or the one named)
                               run a start here: checkout, config, work switch, pinned release, a clean trunk
                               equal to origin's after a fetch; every reason when not; exit 1 when any can't
+    fleet machines [--json] [--no-fetch]   each machine's record: load, lanes, accounts' percents, tags,
+                              the projects it can't run and why; one not written for 60 minutes marked stale
+    fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
+                              a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
@@ -315,6 +319,13 @@ cmd_usage() {
 }
 if [[ $known_cmds == *" $cmd "* && $self_help != *" $cmd "* && (${1:-} == --help || ${1:-} == -h) ]]; then
   cmd_usage "$cmd"; exit 0
+fi
+# From a shell whose folder is gone (lib.sh's RISA_GONE_CWD: a worktree `rm` removed,
+# RISA-1200), only the commands that never act on the current worktree run; any
+# other would act on the folder lib.sh moved to instead, so it refuses in one line.
+gone_ok=" bye land rm status ls doc help end start plan hotfix ask asks answer notice notices message messages usage fleet open "
+if [[ -n ${RISA_GONE_CWD:-} && $gone_ok != *" $cmd "* ]]; then
+  die "$cmd: this shell's folder $RISA_GONE_CWD is gone (its worktree was removed): run it from the main checkout (cd $main)"
 fi
 # The commands that wrap new.sh and take a topic or name first refuse an
 # argument that starts with a dash and isn't one of their own flags, before any

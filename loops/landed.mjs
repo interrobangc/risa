@@ -18,7 +18,10 @@
 //     rm), `code` (anything else: the topic isn't finished).
 //   - landedTopics(repo, topics, trunk): for the dispatcher's guard, the topics
 //     whose last landing is in the trunk, with nothing but docs past it and no
-//     slice left in the branch's plan: { [topic]: { sha } }.
+//     slice left in the branch's plan: { [topic]: { sha } }. A plan with no
+//     slice table left (RISA-1197: a close-out that rewrote _Status_ and dropped
+//     it, or removed the plan) counts as finished once a landing brought code:
+//     a landing of the plan alone doesn't.
 //   - slicesLeft(planText): the slices the plan's _Status_ table still has to
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), or null when _Status_ has no slice table to read.
@@ -184,10 +187,28 @@ export function tailOf(repo, branch, trunk, topic, t = trunkFacts(repo, trunk)) 
 }
 
 /**
+ * Whether any landing of the branch brought the trunk something other than
+ * Markdown: its work, not just its plan.
+ * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
+ */
+function landedCode(repo, branch, t) {
+  const own = ownLine(repo, branch, t);
+  return t.merges.some(
+    (parts) =>
+      parts.slice(2).some((p) => own.has(p)) &&
+      lines(tryGit(repo, ["diff", "--name-only", "--no-renames", `${parts[0]}^1`, parts[0], "--"])).some(
+        (f) => !f.endsWith(".md"),
+      ),
+  );
+}
+
+/**
  * The topics the dispatcher must never start or reopen: a prd/ branch whose last
  * landing is in the trunk, nothing but docs past it, and no slice left in its
- * plan (the branch's copy). A topic with no branch, no landing or no _Status_
- * table isn't one. Never throws: an unreadable repo gives {}.
+ * plan (the branch's copy). With no slice table to read (a close-out dropped it,
+ * RISA-1197), a landing that brought code stands for the plan: a topic whose
+ * landings brought only Markdown (its plan) isn't one. A topic with no branch,
+ * no landing or a code tail isn't one. Never throws: an unreadable repo gives {}.
  * @param {string} repo @param {string[]} topics @param {string} [trunk]
  * @returns {Record<string, { sha: string }>}
  */
@@ -206,7 +227,7 @@ export function landedTopics(repo, topics, trunk) {
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
       const left = slicesLeft(tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "");
-      if (left && !left.length) out[topic] = { sha: tail.landing };
+      if (left ? !left.length : landedCode(repo, branch, t)) out[topic] = { sha: tail.landing };
     }
   } catch {
     /* the repo can't be read: no guard, as before */

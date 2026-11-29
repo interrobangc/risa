@@ -82,7 +82,6 @@
 // holding epoch seconds that `ask` files at and `asks` lists from, so a
 // countdown or an age reads from a fixed now; `--wait` keeps the real clock.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   AskError,
   DEFAULT_WAIT_MIN,
@@ -447,16 +446,28 @@ async function gatherFacts(dir) {
   /** @type {{ topic: string, after?: string[] }[]} */
   let rows = [];
   try {
-    const { parseRegistry } = await import("../backlog/registry.mjs");
-    const reg = parseRegistry(readFileSync(join(main, loadConfig().config.paths.backlog), "utf8"));
-    if (reg.format === "new")
-      rows = reg.rows
-        .filter((r) => !r.flags.includes("done"))
-        .map((r) => ({ topic: r.topic, after: r.after }));
+    rows = await openRows(main);
   } catch {
-    // No backlog file there: no rows.
+    // No backlog file there (or no backlog/ beside loops/): no rows.
   }
   return { sessions, rows, table };
+}
+
+/**
+ * MAIN's open registry rows (not done), each its topic and `after`, read through the
+ * backlog's home (the inbox store's copy with `inbox.planning`, else the main checkout's
+ * file); none for a missing backlog or an old-format one. Both modules load lazily (see
+ * gatherFacts).
+ * @param {string} main the project's main checkout
+ * @returns {Promise<{ topic: string, after?: string[] }[]>}
+ */
+async function openRows(main) {
+  const { parseRegistry } = await import("../backlog/registry.mjs");
+  const { backlogText } = await import("../backlog/backlog-home.mjs");
+  const text = backlogText(loadConfig().config, main);
+  const reg = text === null ? null : parseRegistry(text);
+  if (reg?.format !== "new") return [];
+  return reg.rows.filter((r) => !r.flags.includes("done")).map((r) => ({ topic: r.topic, after: r.after }));
 }
 
 async function asks(argv) {

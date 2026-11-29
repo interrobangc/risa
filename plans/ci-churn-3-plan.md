@@ -8,16 +8,16 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 landed in main as 05d8b4e8 (PR #143, unit run 46306345895, --no-review: Codex out of credits; report filed). Wave 2 started: `risa sync` needed no merge; slice 3 (opus) handed off c149267e, merged as 5328e331; wave 2 unit run 46308253996 green on 6b7810e0; slice 3 worktree removed; sync needed no merge; PR #146 opened, Codex review awaited. Backlog at the boundary: nothing new for ci-churn-3. Watch: `loops/land.sh` hot for staging-ship (held).
+**Now (2026-11-29):** wave 4 green (unit run 46313301051 on 9286b15d; sync needed no merge; slice worktrees removed), PR and review next (slice 5 bdb8b9a5; slice 6 3aa3a5fa, its fix a03a23af after being sent back to drop the risa.json key: installed v0.4.0 refuses `land: unknown key`, so turning batching on waits for a release that knows it; the backlog session agreed: the key is RISA-1203 (fixes-tooling), blocked on that tag; name RISA-1203 in the landing report): slices 5 and 6 started at once (worktrees ci-churn-3-5, ci-churn-3-6 off prd/ci-churn-3 at 7f51190d; agents on opus, slice 6 isn't marked sonnet). Wave-4 boundary: backlog ingest/list brought nothing new for ci-churn-3; `risa sync` needed no merge. Wave 3 landed in main as 2429207 (PR #149, --no-review: Codex out of credits). Wave 2: 96e1cc9f (PR #146); wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 5 edits only `resume_landing`. Slice 4's notes for 5: a batched record's first step is `batch` (field `batch=<stamp>`), and `decide` still reads it as pre-merge; `land_log_end` keeps the record when killed while waiting; tier `none` never batches; `land-batch.mjs eligible` and `outcome <stamp> <branch>` (with `note=`) are CLI verbs. Last wave: after it lands, docs fold (slice 6 does them), RISA-1118 `done`, then `risa rm ci-churn-3`.
 
-| Slice | Wave | State   | Merge into `prd/ci-churn-3` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | landed  | eb69a3f5                    |
-| 2     | 1    | landed  | 67538e90                    |
-| 3     | 2    | green   | 5328e331                    |
-| 4     | 3    | planned |                             |
-| 5     | 4    | planned |                             |
-| 6     | 4    | planned |                             |
+| Slice | Wave | State  | Merge into `prd/ci-churn-3` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | landed | eb69a3f5                    |
+| 2     | 1    | landed | 67538e90                    |
+| 3     | 2    | landed | 5328e331                    |
+| 4     | 3    | landed | 778162c8                    |
+| 5     | 4    | merged | bdb8b9a5                    |
+| 6     | 4    | fixing |                             |
 
 ## Architectural decisions
 

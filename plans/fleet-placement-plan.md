@@ -10,16 +10,30 @@
 
 **Models:** slices on opus (none marked sonnet).
 
-| Slice | Wave | State       | Merge into `prd/fleet-placement` |
-| ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | merged      | 74575ea0, fix 43412f76, b4fd8726 |
-| 2     | 2    | not started |                                  |
-| 3     | 3    | not started |                                  |
-| 4     | 3    | not started |                                  |
-| 5     | 4    | not started |                                  |
-| 6     | 5    | not started |                                  |
+| Slice | Wave | State   | Merge into `prd/fleet-placement` |
+| ----- | ---- | ------- | -------------------------------- |
+| 1     | 1    | landed  | 74575ea0, fix 43412f76, b4fd8726 |
+| 2     | 2    | landed  | dc6f59f8                         |
+| 3     | 3    | landed  | 54d588e5                         |
+| 4     | 3    | landed  | a3e3e1df                         |
+| 5     | 4    | landed  | 484ce5c0                         |
+| 6     | 5    | started |                                  |
 
-**Wave 1:** green on the synced tip (unit, run 46307471921, 62351c2d); PR #144 open, Codex review out.
+**Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
+
+**Wave 2:** landed in main through PR #147 as b14b06ab (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46309150936 green), report a246. Slice 2 worktree removed. Docs folded: machinery (the fleet bullet), inbox (the fleet's files).
+
+**Wave 3:** landed in main through PR #150 as 64e85d57 (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46311719543 green), to-test 2026-11-29-1631. Slice 3 and 4 worktrees removed. Docs folded: inbox (`fleet-claims.json`), machinery (fleet verbs, a start's account).
+
+**Wave 4:** landed in main through PR #152 as 82862e5 (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46313394807 green), report a254, to-test 2026-11-29-1648. Slice 5 worktree removed. Docs folded: machinery (a start's account: a dry one moves), by the slice.
+
+**Wave 5:** (2026-11-29) backlog ingested (nothing new), synced (up to date), slice 6 worktree made (`.loops/fleet-placement-6`) and agent spawned on opus; watch running.
+
+Slice 6 handed off (4ecdb66f, check passed) and merged as 89a8ffc4.
+
+CI unit run 46315031757 green on 74fd9295; slice 6 worktree removed; sync not needed; PR #155 open; Codex out of credits (no review). Docs folded: machinery (the fleet bullet: claims, offers, lane claims).
+
+Synced main (7c88594b, machinery doc conflict resolved), CI unit run 46316111535 green; landed in main through PR #155 as 829f9b8b (`--no-review`: Codex out of credits), to-test 2026-11-29-1715. **The PRD is done**; next is `fleet-placement-2`. Then the last landing and `risa rm fleet-placement`. Facts for it: `laneAccountsTick(p, …)` in `loops/dispatch.mjs` runs each tick after the machine-record step, before the pickup (put `laneStep` near it); it writes only this repo's own session records. `accountFactsOf` (private) gathers readings, drains, lanes per account, fleet records and this repo's live managed lanes. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 

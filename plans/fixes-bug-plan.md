@@ -31,6 +31,8 @@
 | 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
 | 62    | 23   | RISA-722  | opus  | merged | 4a33af7                    |
 | 63    | 24   | RISA-1192 | opus  | merged | 2a78b9d                    |
+| 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
+| 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -46,7 +48,9 @@ Waves 18–21 (slices 56–60, RISA-1178/1179/1183/1184/1186) landed 2026-11-29 
 
 **Wave 23** (slice 62, RISA-722): landed 2026-11-29 in main as 0f20141 through PR #124 (tier unit, run 46284602859 on 210d800a; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1139-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: no doc names `ci override`; the header comment in `ci/release-gate.mjs` records that an override stands against a run that doesn't pass.
 
-**Wave 24** (slice 63, RISA-1192, the fleet digest blanking ask text past 64 KB): worktree `.loops/fixes-bug-63` made, agent spawned on opus 2026-11-29; hot files set to loops/fleet-digest, loops/fleet.mjs, loops/fleet-brief. Sync at wave start skipped (main shares no file). Merged as 2a78b9d (one change shared with later readers: `digestText` writes each ask on one line, still valid JSON). Gate: `risa ci run unit --wait`.
+**Wave 24** (slice 63, RISA-1192): landed 2026-11-29 in main as ef39d01 through PR #130 (tier unit, run 46291724850 on d784df2; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 7 commits shared no file); to-test file `to-test/2026-11-29-1258-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: no doc describes the digest's cut; `loops/fleet-digest.mjs`'s header comment records the order. `digestText` now writes each ask on one line.
+
+**Wave 25** (slices 64, 65; RISA-1197, RISA-1200, both from caretook, which wants word when they ship): started 2026-11-29 after `risa sync`; worktrees `.loops/fixes-bug-64`, `-65` made, one opus agent each spawned. Both merged (766f014, ffbd458); wave CI gate `risa ci run unit --wait` running on the merged tip. Slice 65 added a small own region in `loops/prd.sh` (fleet-placement's hot file), plus `bin/risa` and `loops/lib.sh` (a removed-cwd guard). Follow-ups to file: `risa rm` refuses a no-table plan (rm-done) and needs a worktree for a docs tail. Hot files set: loops/landed.mjs, loops/dispatch-pick.mjs, loops/bye.mjs, loops/land.sh.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -692,3 +696,25 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/fleet-digest.test.mjs`): a digest with one question and about 300 long reports fits in 64 KB, the question keeps its full text, the newest reports keep text and the oldest carry the marker; a digest that fits is unchanged.
 - Unit test (`loops/fleet.test.mjs`): an ask carrying the marker prints the "text cut" line, never an empty text.
+
+## Slice 64: The dispatcher never restarts a topic its orchestrator closed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/landed.test.mjs loops/dispatch-pick.test.mjs
+
+**Build (RISA-1197):** Caretook's med-intervals landed every wave, then its orchestrator committed a docs-only close-out ("Topic closed" in _Status_) without `risa rm` or `flags+=done`. The row stayed `planned`, and the pick (`loops/dispatch-pick.mjs`) logged "start med-intervals: planned, and nothing stops it", reopening a session that idled 30+ minutes on a lane and blocked four `After=` topics. `landedTopics` (`loops/landed.mjs`) already passes over a docs-only tail, so first find out why this one slipped past. Reproduce it in a fixture: a prd/ branch landed in the trunk, one Markdown commit past it that rewrites _Status_ the way a close-out does (the slice table dropped, or every row merged with the header kept). Likely causes are `slicesLeft` returning null when the table is gone, or the landing not found. Fix it so that a topic whose plan shows every wave landed, or whose only unlanded commits are Markdown, reads as landed and is never started or reopened. A plan with no table but a landing and only a docs tail counts as finished. Keep `doneFlags`, a standing topic and a code tail as they are. Say the cause in the hand-off. Don't touch `loops/dispatch.mjs` (fleet-placement's hot file). If the fix needs it, say so in the hand-off rather than editing it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/landed.test.mjs`): a landed prd/ branch with a docs-only close-out commit (table dropped, and table kept) is in `landedTopics`; one with a code commit past its landing, or a slice still `todo`, isn't.
+- Unit test (`loops/dispatch-pick.test.mjs`): a planned row whose topic is in `facts.landed` isn't started ("landed … with no slice left").
+
+## Slice 65: risa bye and risa land handle an orchestrator whose worktree is gone
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/bye.test.mjs
+
+**Build (RISA-1200):** After `risa rm` removed a topic's worktree, the orchestrator's "bye" couldn't run `risa bye`: it said the session ends, then idled until the user closed the tab. `risa land <topic> --local` refused too, asking for `risa sync --force` and `risa check` inside the missing worktree, so a leftover docs commit had to be cherry-picked by hand. Make `risa bye` (`loops/bye.mjs` and whatever runs it) work from a PRD session whose worktree no longer exists. It takes the role and topic from the session and the verdict from the branch and the PRD registry rather than the worktree. A removed worktree with nothing left out is clean, so it ends the session. Where `risa land` (`loops/land.sh`) needs a worktree it doesn't have, it says so in one line naming what to run from the main checkout instead of a command inside the missing directory. When the only thing past the landing is a Markdown tail, it points at `risa rm <topic>`, which lands a docs tail. Keep land's other refusals unchanged. Say in the hand-off how bye finds the session's role with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/bye.test.mjs`): a prd session whose worktree was removed, with its branch merged and its row done, reads clean; one whose branch still has unlanded code lists it.
+- Unit test (land's test file, if land changes): `land <topic> --local` with no worktree prints the main-checkout hint, never a path inside the missing worktree.

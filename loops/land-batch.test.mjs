@@ -21,6 +21,7 @@ import {
   leaderOf,
   leave,
   outcomeFor,
+  resumeState,
   readQueue,
   recordOutcome,
   waitFor,
@@ -340,6 +341,36 @@ describe("the leader's rules", () => {
     const one = landedOutcome(lead, (sha) => sha === "2");
     expect(one?.members.map((x) => x.outcome)).toEqual(["fallback", "land", "fallback", "fallback"]);
     expect(landedOutcome(lead, () => false)).toBeNull();
+  });
+
+  it("resumeState: the outcome, else running while open or a member lives, else none", () => {
+    const now = Date.parse("2026-11-29T10:20:00Z");
+    const member = (branch, pid) => ({ branch, tip: "a".repeat(40), pid, joinedAt: "2026-11-29T10:15:00Z" });
+    const win = (closesAt, members) => ({
+      windows: [{ stamp: "S", opensAt: "2026-11-29T10:15:00Z", closesAt, members }],
+      fallen: [],
+    });
+    const live = (pid) => pid === 7;
+    const base = { outcome: null, lead: null, branch: "prd/a", stamp: "S", now, alive: live };
+    const landed = { stamp: "S", members: [{ branch: "prd/a", outcome: "land" }] };
+    const fell = { stamp: "S", members: [{ branch: "prd/a", outcome: "fallback", why: "w" }] };
+    const empty = { windows: [], fallen: [] };
+    expect(resumeState({ ...base, outcome: landed, queue: empty })).toBe("land");
+    expect(resumeState({ ...base, outcome: fell, queue: empty })).toBe("fallback");
+    const open = win("2026-11-29T10:30:00Z", [member("prd/a", 1)]);
+    expect(resumeState({ ...base, queue: open })).toBe("running");
+    const closed = (members) => win("2026-11-29T10:18:00Z", members);
+    expect(resumeState({ ...base, queue: closed([member("prd/a", 1), member("prd/b", 7)]) })).toBe("running");
+    expect(resumeState({ ...base, queue: closed([member("prd/a", 7), member("prd/b", 2)]) })).toBe("none");
+    const lead = { stamp: "S", state: "built", members: [member("prd/b", 7)], dropped: [] };
+    expect(resumeState({ ...base, queue: empty, lead })).toBe("running");
+    const pending = {
+      stamp: "S",
+      pending: true,
+      members: [{ branch: "prd/d", outcome: "fallback", why: "w" }],
+    };
+    expect(resumeState({ ...base, outcome: pending, queue: empty, lead })).toBe("running");
+    expect(resumeState({ ...base, outcome: pending, queue: empty })).toBe("none");
   });
 
   it("outcomeFor reads a pending outcome as none for a member it doesn't name", () => {

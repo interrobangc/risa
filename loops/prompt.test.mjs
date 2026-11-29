@@ -600,7 +600,9 @@ describe("slice in a subproject", () => {
     expect(r.out).toContain(
       "`npx biome format --write $(git diff --name-only --diff-filter=d feature/fixture-X)`",
     );
-    expect(r.out).toContain(`\`${risa} wait check\``);
+    expect(r.out).toContain(
+      `\`${risa} job run --label "slice check" -- ${risa} check --quick "slice hand-off"\``,
+    );
     expect(r.out).toContain('merge feature/fixture-X for a fix" feature/fixture-X`');
     expect(r.out).not.toContain("pnpm prd");
     expect(r.out).toContain("Side text.");
@@ -679,11 +681,45 @@ describe("sending failures back", () => {
 });
 
 describe("waiting on a check", () => {
-  it("orchestrator and slice prompts wait with pnpm prd wait check, never pgrep -f", () => {
-    for (const out of [ok("orchestrator", "T"), ok("slice", "T", "1")]) {
-      expect(out).toContain("`pnpm prd wait check`");
-      expect(out).toContain("never `pgrep -f`");
+  it("orchestrator and slice prompts run long work as jobs, never pgrep -f (RISA-913)", () => {
+    const orchestrator = ok("orchestrator", "T");
+    expect(orchestrator).toContain(
+      "runs as a job: `pnpm prd job run --label <what> -- <command>` with `run_in_background`",
+    );
+    expect(orchestrator).toContain("`pnpm prd job wait <id>` is its one wait from then on");
+    expect(orchestrator).toContain("never `pgrep -f`");
+    const slice = ok("slice", "T", "1");
+    expect(slice).toContain(
+      '`pnpm prd job run --label "slice check" -- pnpm prd check --quick "slice hand-off"`',
+    );
+    expect(slice).toContain(
+      "its one wait is `pnpm prd job wait <id>`, never `pnpm prd wait check` or `pgrep -f`",
+    );
+  });
+
+  it("a resumed orchestrator and a continued slice list their jobs first; a fresh one doesn't (RISA-913)", () => {
+    for (const out of [ok("orchestrator", "T", "--resume"), ok("orchestrator", "T", "--resume", "--auto")]) {
+      expect(out).toContain(
+        "**Jobs first:** run `pnpm prd job list --mine` before running any check or landing again.",
+      );
+      expect(out).toContain("`pnpm prd job show <id>`");
     }
+    expect(ok("slice", "T", "1", "--continue")).toContain(
+      "**Jobs first:** run `pnpm prd job list --mine` before running any check again.",
+    );
+    for (const out of [ok("orchestrator", "T"), ok("slice", "T", "1")])
+      expect(out).not.toContain("job list --mine");
+  });
+
+  it("the orchestrator prompt spawns no agent for a headless slice and restarts it through risa slice (RISA-913)", () => {
+    const out = ok("orchestrator", "T");
+    expect(out).toContain(
+      "When `pnpm prd slice` prints `started headless`, that slice runs in a session of its own: spawn no agent for it.",
+    );
+    expect(out).toContain(
+      "its nudge is a SendMessage to the name the watch prints, its restart `pnpm prd slice T <n> --restart`",
+    );
+    expect(out).toContain("**handoff:** read it with `pnpm prd watch T --handoff <n>`");
   });
 
   it("orchestrator and slice prompts carry the one-wait rule once and name no polling step (RISA-1117)", () => {
@@ -711,7 +747,7 @@ describe("waiting on a check", () => {
       );
     }
     for (const out of slices) {
-      expect(out).toContain("(`pnpm prd wait check` for a check, run again each time it exits 75)");
+      expect(out).toContain("(`pnpm prd job run`, then `pnpm prd job wait <id>`)");
       expect(out).toContain("After your hand-off, a turn woken by nothing new ends at once.");
     }
   });
@@ -1176,8 +1212,8 @@ describe("inbox", () => {
     );
     expect(text).not.toContain("pnpm backlog ingest");
     expect(text).not.toContain("pnpm prd");
-    // Its prd commands are its own hand-off and its bye.
-    expect(text.match(/ prd [a-z-]+/g)).toEqual([" prd rotate", " prd bye"]);
+    // Its prd commands are its jobs' re-attach (RISA-913), its own hand-off and its bye.
+    expect(text.match(/ prd [a-z-]+/g)).toEqual([" prd job", " prd rotate", " prd bye"]);
   });
 
   it("hands off to a fresh inbox session by the main checkout's path, with no brief", () => {
@@ -1209,8 +1245,9 @@ describe("inbox", () => {
 
   it("runs with no topic, refuses one, and stays short", () => {
     // Under a fixed size, the main checkout's path (a test's temporary one) counted as one word;
-    // 2200 since the hand-off took the backlog session's and the dispatcher's requests (RISA-1077).
-    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2200);
+    // 2200 since the hand-off took the backlog session's and the dispatcher's requests (RISA-1077);
+    // 2350 since a fresh session re-attaches to its jobs (RISA-913).
+    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2350);
     const r = prompt("inbox", "T");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("prompt: inbox takes no topic or options");
