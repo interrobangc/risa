@@ -17,7 +17,7 @@
 | ----- | ---- | -------------------- | ----- | ----------------------- | ------------------------------ |
 | 69    | 17   | RISA-1112            | opus  | working (agent spawned) | —                              |
 | 70    | 17   | RISA-1127, RISA-1145 | opus  | working (agent spawned) | —                              |
-| 71    | 17   | RISA-1128            | opus  | working (agent spawned) | —                              |
+| 71    | 17   | RISA-1128            | opus  | handed off c4280e9      | —                              |
 | 72    | 17   | RISA-1138            | opus  | working (agent spawned) | —                              |
 | 73    | 17   | RISA-1143            | opus  | working (agent spawned) | —                              |
 
