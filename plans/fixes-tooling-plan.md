@@ -6,6 +6,7 @@
 
 **From the user:**
 
+- 2026-11-29 (in this session, on slice 81 making the fixes minimum a hard gate): "i do not like the fixes gate of 3"
 - 2026-11-29 (relayed by the backlog session; asked whether to close out the idle fixes-tooling lane): "close it"
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
