@@ -55,6 +55,17 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$RISA_CONTEXT_HOOK\" ] && node \"$RISA_CONTEXT_HOOK\" hook 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "StopFailure": [
       {
         "hooks": [
