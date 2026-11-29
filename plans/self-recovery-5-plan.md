@@ -19,7 +19,9 @@
 | 5     | 3    | —      | —                                |
 | 6     | 4    | —      | —                                |
 
-**Wave 1:** slice 1 merged (42e34da2); first `unit` run failed (sessions.test.mjs kind list); fix merged (1d5980fc); gate green (run 46295914158, 270a4496); sync skipped (no shared files); PR #132; Codex out of credits, landing with --no-review. Docs: machinery.md points at headless.mjs's header, which slice 1 updated; nothing to fold. Dispatcher audit for self-recovery-6 noted on RISA-913.
+**Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
+
+**Next (fresh session):** wave 2: slices 2 and 3 at once, both opus; `risa backlog ingest`/`list` and `risa backlog prd list` first (hot files: asks-relay, fixes-tooling running). RISA-912 stays claimed until slice 6.
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
