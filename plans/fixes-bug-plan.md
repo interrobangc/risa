@@ -26,6 +26,7 @@
 | 56    | 18   | RISA-1178 | opus  | merged | 25331dd                    |
 | 57    | 18   | RISA-1179 | opus  | merged | bc309de                    |
 | 58    | 19   | RISA-1183 | opus  | merged | 85d100b                    |
+| 59    | 20   | RISA-1184 | opus  | merged | bbad3fd                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -33,17 +34,13 @@ Waves 8–12 (slices 30–39) landed 2026-11-28/29; their lines are in the histo
 
 Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
-**Wave 14** (slices 43–44, RISA-1103/1158): landed 2026-11-29 in main as 0cef4ae (PR #79, tier unit, run 46231349740, Codex clean on 657834c; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0107-fixes-bug.md`. Folded into `loops/docs/ship.md`: the cancelled-base rerun takes the tier data's highest tier.
-
-**Wave 15** (slices 45–48, RISA-1161/1162/1163/1165): landed 2026-11-29 in main through PR #81 (tier unit, run 46235207369, Codex clean on 5de0c4d after one P2 fixed: docs-headings reads the pending release's section; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0155-fixes-bug.md`. Slice worktrees removed. The ship doc (`loops/docs/ship.md`) and AGENTS.md's branch list were updated by slice 48.
-
-**Wave 16** (slices 49–54, RISA-1107/1124/1166/1167/1168/1125): landed 2026-11-29 in main as f5f03c5 through PR #86 (tier unit, run 46239779104 on 27dff758; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's two commits shared no file); to-test file `to-test/2026-11-29-0258-fixes-bug.md`. Slice worktrees removed. Folded into `loops/docs/machinery.md`: the stuck watch offers an idle standing topic "close it out". A CI red on the synced tip was main's `loops/backlog-lock.test.mjs` race (blame reproduced it on main), filed as RISA-1173 (fixes-tooling); its rerun was green. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code (launches are correct now).
-
-**Wave 17** (slice 55, RISA-1172): landed 2026-11-29 in main as 5a35757 through PR #96 (tier unit, run 46248456119 on 7c6fac08; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0447-fixes-bug.md`. Slice worktree removed. It waited on main's red fleet tests (RISA-1177, central-backlog's), fixed in main as 13a37f9.
+Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #96, all at tier unit (16 and 17 `--no-review`: Codex out of credits); their to-test files are in `to-test/`. Folded into `loops/docs/ship.md` and `loops/docs/machinery.md`. RISA-1173 (main's backlog-lock race) was filed from wave 16. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code.
 
 **Wave 18** (slices 56–57, RISA-1178/1179): landed 2026-11-29 in main as 2af0238 through PR #100 (tier unit, run 46250758489 on 059af5ee; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0515-fixes-bug.md`. Slice worktrees removed. Slice 56: `find_repo` (`loops/lib.sh`) outside any repo takes RISA_MAIN before the tool's own folder. Slice 57 documented `hooks.migrationsBehind` in `loops/docs/project-config.md`.
 
-**Wave 19** (slice 58, RISA-1183): started 2026-11-29 on opus (sync skipped: main shares no file). Hot files set to `loops/recover`. Handed off (check passed), merged as 85d100b. CI green at tier unit (run 46252064339 on c05ed438, after a format fix to _Status_); worktree removed; synced with main, CI on the synced tip next.
+**Wave 19** (slice 58, RISA-1183): landed 2026-11-29 in main as dcd2916 through PR #103 (tier unit, run 46252502521 on 50c2167f; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-0535-fixes-bug.md`. Slice worktree removed. Folded into `loops/docs/project-config.md`: recover's server restarts take the migrations check too.
+
+**Wave 20** (slice 59, RISA-1184): green at tier unit (run 46257761677 on ff1b13eb); PR #109; Codex out of credits, so landing `--no-review`. Slice worktree removed. Folded into `loops/docs/machinery.md` (side slices' scope and backlog notes).
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -637,3 +634,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/recover.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, recover's serve step doesn't start the server, prints the hook's line, and lists the server as not recovered; with the hook reporting current, or with no hook, the server starts as before.
+
+## Slice 59: A subproject slice's prompt names the side's topic as commit scope and notes items in the home's backlog
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt.test.mjs
+
+**Build (RISA-1184):** `loops/prompts/slice.sh` gives a slice whose `Repo:` names a side (cross.mjs) the side's worktree, branches and command, but its commit-scope line still says `feat($topic): …` and its backlog line still says plain `$backlog_cmd note …`. In the side's worktree the side's commit-msg hook expects the side's own topic (`cross.mjs names` prints it as `topic=`, `<home>-<topic>`), and a backlog command run there finds the side's backlog, not the home's, where the slice's items live. For a side slice only: take the scope from the `topic=` line `names` already prints (it is read into `side_names`), and write the backlog line so the note reaches the home's backlog (run from the home's integration worktree, `$here`, e.g. `(cd $here && … note …)`, or whatever the backlog command takes to name its repo). A home slice's prompt stays word for word as today (the golden prompt must not change).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt.test.mjs`, the cross fixture the existing `Repo:` tests use): a side slice's prompt names `feat(<home>-<topic>): …` as its scope and a backlog note line that runs against the home's backlog; a home slice's prompt keeps `feat(<topic>): …` and the plain note line.

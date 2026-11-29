@@ -30,7 +30,8 @@ stack=$(node "$fields_cli" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo 
 # subproject's pinned release), and the side's check, formatter and stack port.
 # A lookup that refuses prints its line and exits 1. No Repo: today's names.
 wt=$loops/$topic-$n slice_branch=$slice_prefix$topic/$n prd_branch=$prd_prefix$topic
-side_line="" side_config=""
+side_line="" side_config="" scope=$topic
+note_cmd="$backlog_cmd note ${backlog_id_prefix}<n> \"...\""
 cross_cli=$(dirname "$0")/cross.mjs
 repo=$(node "$cross_cli" repo "$n" <<<"$plan_text") || exit 1
 if [[ -n $repo && $repo != "$project_name" ]]; then
@@ -41,6 +42,11 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   wt=$(sed -n 's/^sliceWorktree=//p' <<<"$side_names")
   slice_branch=$(sed -n 's/^slice=//p' <<<"$side_names")
   prd_branch=$(sed -n 's/^prd=//p' <<<"$side_names")
+  # The side's commit-msg hook wants the side's topic as scope; the slice's
+  # items live in the home's backlog, which a command run in the side's
+  # worktree wouldn't find, so the note runs from the home's worktree.
+  scope=$(sed -n 's/^topic=//p' <<<"$side_names")
+  note_cmd="(cd $here && $note_cmd)"
   prd_cmd=$here/bin/risa
   side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config.mjs" get "$1" 2>/dev/null || true; }
   side_check=$(side_get commands.check)
@@ -100,8 +106,8 @@ $stack_line Delete any scratch scripts before you commit.
 - **Wait, never poll.** Wait on each background job with its one wait (\`$prd_cmd wait check\` for a check, run again each time it exits 75), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. After your hand-off, a turn woken by nothing new ends at once.
 - **Never end your turn before your hand-off is written:** a turn that ends while a check runs stops you with no hand-off.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion; long check output goes to a haiku helper too (your handbook's _Loop rules_).
-- Commit subjects are Conventional Commits with the topic as scope: \`feat($topic): …\`, \`fix($topic): …\`, \`test($topic): …\`. The commit-msg hook refuses anything else.
-- You may update your backlog items' notes (\`$backlog_cmd note ${backlog_id_prefix}<n> "..."\`). Don't claim, land or reassign items; your orchestrator does that.
+- Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`. The commit-msg hook refuses anything else.
+- You may update your backlog items' notes (\`$note_cmd\`). Don't claim, land or reassign items; your orchestrator does that.
 - **Your hand-off releases your stack:** run \`$prd_cmd stack down\` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
 - **A message of just 'bye'**: first the checks $(role_doc loop) names under _Bye_, then run \`$prd_cmd bye\` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
 - **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd check --quick "slice fix"\` on your own tests; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
