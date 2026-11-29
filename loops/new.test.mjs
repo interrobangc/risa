@@ -2,7 +2,9 @@
 // slice whose heading is only in the working tree's plan is refused, no branch made
 // (RISA-1015); once committed it starts, and a topic with no plan file starts as
 // before. prd.sh's <command> --help prints that command's usage and its new.sh
-// wrappers refuse an unknown flag, making nothing (RISA-1086). A throwaway repo with the stub stack hook and fake pnpm, lsof and nvm.
+// wrappers refuse an unknown flag, making nothing (RISA-1086). A new slice of a topic
+// flagged replan in the registry is refused, taking no slot; an unflagged topic, no
+// registry, or a resumed slice branch starts as before (RISA-998). A throwaway repo with the stub stack hook and fake pnpm, lsof and nvm.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -101,6 +103,11 @@ describe("new.sh slice and the committed plan", () => {
       (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
     ))
       copyFileSync(join(HERE, f), join(main, "loops", f));
+    // The backlog command, for the registry new.sh slice reads (lib.sh's backlog_run).
+    const backlogDir = join(HERE, "../backlog");
+    mkdirSync(join(main, "backlog"));
+    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
+      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));
@@ -109,6 +116,8 @@ describe("new.sh slice and the committed plan", () => {
     git(main, "commit", "-q", "-m", "chore: init");
     git(main, "branch", "prd/t");
     git(main, "branch", "prd/u");
+    git(main, "branch", "prd/r");
+    git(main, "branch", "prd/q");
     git(main, "checkout", "-q", "prd/t");
     mkdirSync(join(main, "db"), { recursive: true });
     mkdirSync(join(main, "web"), { recursive: true });
@@ -211,5 +220,72 @@ describe("new.sh slice and the committed plan", () => {
     expect(r.out).toContain("Start its planning session");
     expect(branch("plan/w-1")).not.toBe("");
     expect(existsSync(join(loops, "plan-w-1"))).toBe(true);
+  });
+  describe("a topic flagged replan (RISA-998)", () => {
+    const REFUSED =
+      "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
+    const registry = (rFlags) => `# Backlog tracker
+
+Intro.
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`r\` | ${rFlags} | — | — | a PRD to plan again |
+| \`q\` | — | — | — | a PRD |
+
+## Items
+`;
+    const leases = () =>
+      existsSync(env.RISA_LEASE_ROOT) ? readdirSync(env.RISA_LEASE_ROOT, { recursive: true }).sort() : [];
+    const putRegistry = (flags) => writeFileSync(join(main, "plans/backlog.md"), registry(flags));
+    afterAll(() => rmSync(join(main, "plans/backlog.md"), { force: true }));
+
+    it("refuses a new slice, making no worktree or branch and taking no slot", () => {
+      putRegistry("replan");
+      const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
+      for (const args of [
+        ["slice", "r", "1"],
+        ["--stack", "slice", "r", "1"],
+      ]) {
+        const r = newSh(...args);
+        expect(r.status, r.out).toBe(1);
+        expect(r.out).toContain(REFUSED);
+      }
+      expect(heads()).toBe(before.heads);
+      expect(loopsDirs()).toEqual(before.dirs);
+      expect(leases()).toEqual(before.leases);
+    });
+
+    it("resumes an existing slice branch of a flagged topic, as before", () => {
+      putRegistry("replan");
+      git(main, "branch", "slice/r/2", "prd/r");
+      const r = newSlice("r", 2);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toContain("refused");
+      expect(r.out).toContain("branch slice/r/2 exists: checking it out");
+      expect(existsSync(join(loops, "r-2"))).toBe(true);
+    });
+
+    it("starts a slice of an unflagged topic, as before", () => {
+      putRegistry("replan");
+      const r = newSlice("q", 1);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toContain("refused");
+      expect(existsSync(join(loops, "q-1"))).toBe(true);
+    });
+
+    it("starts a slice once the flag is cleared, or with no registry", () => {
+      putRegistry("—");
+      let r = newSlice("r", 3);
+      expect(r.status, r.out).toBe(0);
+      expect(existsSync(join(loops, "r-3"))).toBe(true);
+      rmSync(join(main, "plans/backlog.md"));
+      r = newSlice("r", 4);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toContain("refused");
+      expect(existsSync(join(loops, "r-4"))).toBe(true);
+    });
   });
 });
