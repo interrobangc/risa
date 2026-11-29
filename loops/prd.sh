@@ -704,7 +704,11 @@ case $cmd in
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
-  fleet) exec node "$bin/fleet.mjs" "$@" --main "$main" ;;
+  fleet)
+    # A --source fable write reads the skeptic store for its filed Fable decision.
+    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
+    exec node "$bin/fleet.mjs" "$@" --main "$main"
+    ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac
