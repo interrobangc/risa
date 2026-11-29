@@ -12,7 +12,10 @@ import { batchWindow, ConfigError, loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import {
   closeTakes,
+  dropTaken,
   eligible,
+  landedOutcome,
+  leadOutcome,
   emptyQueue,
   join as joinQueue,
   leaderOf,
@@ -270,5 +273,64 @@ describe("land.batchWindow", () => {
     expect(() => load({ batchWindow: value })).toThrow(
       /land\.batchWindow: must be whole minutes from 1 to 120/,
     );
+  });
+});
+
+describe("the leader's rules", () => {
+  const m = (branch, tip) => ({ branch, tip, joinedAt: "2026-03-02T10:00:00Z" });
+  const lead = {
+    stamp: "s",
+    state: "pushing",
+    sha: "c".repeat(40),
+    run: "42",
+    tier: "unit",
+    members: [m("prd/a", "1"), m("prd/b", "2"), m("prd/c", "3")],
+    dropped: [{ branch: "prd/d", tip: "4", why: "its tip moved" }],
+    merged: ["prd/a", "prd/b"],
+    setAside: [{ branch: "prd/c", why: "it conflicts with the batch so far", with: "prd/a" }],
+  };
+
+  it("dropTaken takes the dropped out of the window and keeps their tips as fallen back", () => {
+    let q = emptyQueue();
+    for (const b of ["prd/a", "prd/d"]) q = joinQueue(q, member(b, 1), T0, MIN).queue;
+    const next = dropTaken(q, q.windows[0].stamp, [{ branch: "prd/d", tip: TIP, why: "x" }]);
+    expect(next.windows[0].members.map((x) => x.branch)).toEqual(["prd/a"]);
+    expect(next.fallen).toEqual([`prd/d@${TIP}`]);
+  });
+
+  it("leadOutcome lands the merged, names the one a set-aside conflicts with, keeps a dropped why", () => {
+    const o = leadOutcome(lead, { land: true });
+    expect(o).toMatchObject({ sha: lead.sha, run: "42", tier: "unit", merged: ["prd/a", "prd/b"] });
+    expect(o.members).toEqual([
+      { branch: "prd/a", tip: "1", outcome: "land" },
+      { branch: "prd/b", tip: "2", outcome: "land" },
+      { branch: "prd/c", tip: "3", outcome: "fallback", why: "conflicts with prd/a" },
+      { branch: "prd/d", tip: "4", outcome: "fallback", why: "its tip moved" },
+    ]);
+    const f = leadOutcome(lead, { fallback: "the trunk moved" });
+    expect(f.sha).toBeUndefined();
+    expect(f.members.map((x) => x.why)).toEqual([
+      "the trunk moved",
+      "the trunk moved",
+      "conflicts with prd/a",
+      "its tip moved",
+    ]);
+  });
+
+  it("landedOutcome lands on the recorded sha or a member's tip on the trunk, else null", () => {
+    expect(landedOutcome(lead, (sha) => sha === lead.sha)?.members[0].outcome).toBe("land");
+    const one = landedOutcome(lead, (sha) => sha === "2");
+    expect(one?.members.map((x) => x.outcome)).toEqual(["fallback", "land", "fallback", "fallback"]);
+    expect(landedOutcome(lead, () => false)).toBeNull();
+  });
+
+  it("outcomeFor reads a pending outcome as none for a member it doesn't name", () => {
+    const pending = {
+      stamp: "s",
+      pending: true,
+      members: [{ branch: "prd/d", outcome: "fallback", why: "w" }],
+    };
+    expect(outcomeFor(pending, "prd/a")).toBeNull();
+    expect(outcomeFor(pending, "prd/d")).toEqual({ outcome: "fallback", why: "w" });
   });
 });
