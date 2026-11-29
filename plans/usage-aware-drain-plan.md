@@ -10,22 +10,22 @@
 
 **Landing mode: run everything through** (started run-through 2026-11-28): start every ready slice, land each green wave, ask only real questions.
 
-| Slice | Wave | State                             | Merge into `prd/usage-aware-drain` |
-| ----- | ---- | --------------------------------- | ---------------------------------- |
-| 1     | 1    | merged 2026-11-28 (opus, b4dc393) | bb36ab4                            |
-| 2     | 1    | merged 2026-11-28 (opus, 34267b6) | d2a97f0                            |
-| 3     | 2    | —                                 | —                                  |
-| 4     | 2    | —                                 | —                                  |
-| 5     | 3    | —                                 | —                                  |
-| 6     | 4    | —                                 | —                                  |
+**History:** earlier hand-offs and landed waves' rows are in [`plans/usage-aware-drain-history.md`](usage-aware-drain-history.md) (`risa status-trim`).
+
+| Slice | Wave | State                                             | Merge into `prd/usage-aware-drain` |
+| ----- | ---- | ------------------------------------------------- | ---------------------------------- |
+| 1     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, b4dc393) | bb36ab4                            |
+| 2     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, 34267b6) | d2a97f0                            |
+| 3     | 2    | —                                                 | —                                  |
+| 4     | 2    | —                                                 | —                                  |
+| 5     | 3    | —                                                 | —                                  |
+| 6     | 4    | —                                                 | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
 
-**Slice 2 hand-off (34267b6):** its three test files pass; its slice check failed on 3 tests in files it didn't touch (`ask.test.mjs`, `home.test.mjs`, `stack.test.mjs`, at load 18.5), which pass alone: the wave's CI run decides. For later slices: `loops/account.mjs` must never statically import `host.mjs` or a module that imports it (`usage.mjs`, `drain.mjs`, `context.mjs`): `host.mjs` requires `account.mjs`, so it loads them lazily. Merged, status already uses slice 1's `planOf` and `drainLineFor` (it takes the plan object, as slice 2 guessed); A repo pin naming folders only for other roles still pins this role to the default folder, so a swap doesn't move it.
-
 **Slice 1 hand-off (b4dc393):** slice check passed on its second run (the first timed out 18 tests at load 20). For later slices: `planOf` follows `RISA_CLAUDE_CONFIG` when set, so per-account plan tests leave it unset; it honors `env.HOME` only for a `~/` account, so tests stub the process `HOME`; slice 5 may swap `planOf`'s inline `claudeAccount` check for `accountKey`.
 
-**Now:** wave 1 merged (slices 1 and 2), PR https://github.com/interrobangc/risa/pull/60. Codex round 1, three findings: the dispatcher's drain judges by its environment's account (slice 5's build; replied, noted on RISA-1002, thread resolved); tests read the developer's real Claude plan (fixed, 1cd4ebd: `loops/test-env.mjs` `hermeticEnv` forces `RISA_CLAUDE_CONFIG` to a missing file, so a test reading a temp `.claude.json` through `process.env` deletes it first); account status showed the raw plan line (fixed, d15c524: `accountStatus` takes `planOf` and `drainSettings`, `rawPlanOf` is gone). Then main merged in (fixes-tooling's RISA-1093: entry points use `isMain` from `loops/is-main.mjs`, a test refuses the old guard; `account.mjs` moved to it). Next: the check on the synced tip, push, reply on the two threads, `review --again`, land, then end as _From the user_ says. Wave 2 is slices 3 and 4.
+**Now:** wave 1 (slices 1 and 2) landed in main as cdf5a9f (PR #60, tier none, Codex clean after one round; report filed; RISA-814 done). No slice in flight, no check, CI run or review out. This session ended with `risa bye` as _From the user_ says; the next session starts wave 2 (slices 3 and 4, both ready: after `risa sync`, `risa slice usage-aware-drain 3` and `4`, agents on opus). Codex round 1's dispatcher finding (the dispatcher's drain judges by its environment's account, not the current one) is slice 5's build: its hand-off must show a test (noted on RISA-1002). `loops/test-env.mjs` `hermeticEnv` forces `RISA_CLAUDE_CONFIG` to a missing file: a test that reads a temp `.claude.json` through `process.env` deletes that variable first.
 
 **For wave 2:** fixes-tooling's wave 16 (agreed) changes `loops/context.mjs`'s limit functions (RISA-1056) and adds an urgent branch in `hookDecision`, a record field `urgentOverAt` and one line in `runHook`; slice 4 adds its hand-off line beside them, keeping the `{ record, message }` shape. New entry points use `isMain`; a test fixture that copies loops modules by name lists `is-main.mjs` (and `account.mjs` where it copies `host.mjs` and sets `accounts`).
 
