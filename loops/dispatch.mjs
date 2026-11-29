@@ -1,22 +1,22 @@
 #!/usr/bin/env node
-// prd dispatch: the dispatcher. Started once in a terminal tab of its own
+// dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
 // (dispatch-pick.mjs) for one action and does it, then logs the action and
 // why it passed every other topic over.
 //
-//   prd dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
-//   prd dispatch --once                one tick, then exit
-//   prd dispatch --dry-run             one tick's pick, printed: writes and opens nothing
-//   prd dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
-//   prd dispatch --resume              undo --pause
-//   prd dispatch --stop                end the running dispatcher (TERM; waits
+//   dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
+//   dispatch --once                one tick, then exit
+//   dispatch --dry-run             one tick's pick, printed: writes and opens nothing
+//   dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
+//   dispatch --resume              undo --pause
+//   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
-//   prd dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
+//   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
 //                                           command (its current release) in a background tab, keeping
 //                                           its --every and keep-alive state; none running: starts one;
 //                                           no iTerm2: refuses before stopping anything
-//   prd dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
-//   prd dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
+//   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
+//   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain.mjs drainHolds)
 //
 // The actions:
@@ -35,9 +35,9 @@
 //   - session requests (session-requests.mjs), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
-//   - ask: a reopen question filed with `prd ask` (session "dispatch"),
+//   - ask: a reopen question filed with `ask` (session "dispatch"),
 //     then a one-shot helper session (haiku, Remote Control, in a background
-//     tab) whose prompt is "send this PushNotification, then prd end"; a
+//     tab) whose prompt is "send this PushNotification, then end"; a
 //     helper that can't start is ignored (the ask's own macOS notification and
 //     RISA_ASK_NOTIFY still fire). Its answer is acted on in a later tick:
 //     "reopen again" resets the count, "hold the topic" flags the row `hold`.
@@ -59,12 +59,12 @@
 // notification with no turn after it); RISA_STUCK_WATCH=off stops it.
 //
 // Every RISA_PICKUP_EVERY seconds (300; `off` never), on a tick that isn't
-// paused, it runs the pickup (`prd dev-sync`), so lines pushed to
+// paused, it runs the pickup (`dev-sync`), so lines pushed to
 // origin/dev reach the main checkout; a failed or refused one logs one line and
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (six hours), on a tick that does nothing else (and isn't
-// paused), it runs `prd tidy --yes`. Without iTerm2 it refuses to run (it
+// paused), it runs `tidy --yes`. Without iTerm2 it refuses to run (it
 // couldn't open sessions); --dry-run works anywhere.
 //
 // Each tick first takes the drain decision (drain.mjs) from the usage readings
@@ -123,7 +123,7 @@
 // pins at launch time (launchBin, pin.mjs's pinTarget), so a pin moved by this tick's
 // pickup, or a release whose code hashes the same as the last, still launches the
 // pinned session.sh (RISA-1125). Its start writes the hash, its folder and whether it follows the link into
-// .dispatch.json (`code`), and `prd status` says whether the running one's code is
+// .dispatch.json (`code`), and `status` says whether the running one's code is
 // current or stale against the same target. Its start (and each re-exec's) logs
 // pin.mjs's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
@@ -170,7 +170,7 @@
 // the last write's hashes and time).
 //
 // The answers (fleet-asks.mjs, loaded with it): while this machine holds the home, each
-// tick before the pick applies the answers given on other machines (`risa fleet answer`)
+// tick before the pick applies the answers given on other machines (`fleet answer`)
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
 //
@@ -276,9 +276,9 @@ import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./conf
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** How often an idle tick runs `prd tidy --yes`. */
+/** How often an idle tick runs `tidy --yes`. */
 export const TIDY_EVERY_MS = 6 * 3600_000;
-/** How often the pickup (`prd dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
+/** How often the pickup (`dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
 export const PICKUP_EVERY_S = 300;
 /** The longest a pickup may take before the tick gives up on it (a hung fetch). */
 export const PICKUP_TIMEOUT_MS = 120_000;
@@ -1542,7 +1542,7 @@ function requestStep(
       now,
     });
   } catch (e) {
-    // The requester reads it in `prd session requests`.
+    // The requester reads it in `session requests`.
     const noticeFailed = e instanceof Error ? e.message : String(e);
     out(`  its notice failed: ${noticeFailed}`);
     try {
@@ -2685,7 +2685,7 @@ export function tick(
   const now = facts.now;
 
   if (!dryRun) {
-    // The heartbeat (`risa status`'s last tick): every tick writes it, paused,
+    // The heartbeat (`status`'s last tick): every tick writes it, paused,
     // limited or not; the stuck watch keeps its own `stuck.lastTickAt`.
     updateState(p.state, (s) => void (s.lastTickAt = now));
     // Due defaults first, so a question whose session died still settles and
@@ -2990,7 +2990,7 @@ export function tick(
         ...choice.reasons,
       ],
     };
-  // A dry run names a hold's date and reason beside it (prd list's rows carry them; a bare hold prints as it was).
+  // A dry run names a hold's date and reason beside it (the list rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
       pickFacts.rows
