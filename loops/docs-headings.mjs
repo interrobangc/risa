@@ -3,7 +3,8 @@
 // section, so a release that adds, renames, removes or moves one says so. For each
 // loops/docs/*.md, its ## headings and its last section's heading against the newest
 // v* tag reachable from HEAD: each change needs a line under CHANGELOG.md's
-// `## Unreleased` heading naming the doc's file (`loop.md`) and the heading. No tag
+// `## Unreleased` heading (or the pending release's `## v<version>`: pendingLines) naming
+// the doc's file (`loop.md`) and the heading. No tag
 // (a shallow checkout, a new repo) passes. Run as a script it prints each change no
 // line names and exits 1.
 //   node loops/docs-headings.mjs
@@ -80,18 +81,46 @@ export function headingDiff(before, after) {
 }
 
 /**
- * The lines under CHANGELOG.md's `## Unreleased` heading (none without one).
+ * The lines of CHANGELOG.md's first ## section whose heading matches RE (none without one).
  * @param {string} root
+ * @param {RegExp} re
  */
-export function unreleasedLines(root) {
+const sectionLines = (root, re) => {
   const file = join(root, "CHANGELOG.md");
   if (!existsSync(file)) return [];
   const lines = readFileSync(file, "utf8").split("\n");
   const heads = headingsOf(lines);
-  const start = heads.findIndex((h) => h?.level === 2 && /^unreleased$/i.test(h.text));
+  const start = heads.findIndex((h) => h?.level === 2 && re.test(h.text));
   if (start < 0) return [];
   const end = heads.findIndex((h, i) => i > start && h !== undefined && h.level <= 2);
   return lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => l.trim());
+};
+
+/**
+ * The lines under CHANGELOG.md's `## Unreleased` heading (none without one).
+ * @param {string} root
+ */
+export const unreleasedLines = (root) => sectionLines(root, /^unreleased$/i);
+
+/**
+ * The pending release's lines (RISA-1165): those under `## v<version>` when <version>
+ * is package.json's and no v<version> tag is reachable from HEAD yet, as on a release
+ * bump commit before its tag; else none.
+ * @param {string} root
+ */
+export function pendingLines(root) {
+  let version;
+  try {
+    version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+  } catch {
+    return [];
+  }
+  if (typeof version !== "string" || !version) return [];
+  const tag = `v${version}`;
+  const r = git(root, "tag", "-l", tag, "--merged", "HEAD");
+  if (r.status !== 0 || r.stdout.trim()) return [];
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return sectionLines(root, new RegExp(`^${escaped}$`));
 }
 
 /**
@@ -108,7 +137,7 @@ export function unloggedHeadingChanges(root) {
   const names = [...new Set([...(tagged.status === 0 ? tagged.stdout.split("\n") : []), ...now])]
     .filter((f) => f.endsWith(".md"))
     .sort();
-  const logged = unreleasedLines(root);
+  const logged = [...unreleasedLines(root), ...pendingLines(root)];
   const out = [];
   for (const name of names) {
     const old = git(root, "show", `${tag}:${DOCS}/${name}`);
