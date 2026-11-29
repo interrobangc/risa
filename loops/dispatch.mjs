@@ -150,7 +150,7 @@
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
 //
-// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3):
+// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (1):
 // the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
@@ -968,7 +968,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       caps: {
         prds: prdCapOf(p.cap, env).cap,
         planners: positive(env.RISA_MAX_PLANNERS, 1),
-        fixesMin: positive(env.RISA_FIXES_MIN, 3),
+        fixesMin: positive(env.RISA_FIXES_MIN, 1),
       },
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
