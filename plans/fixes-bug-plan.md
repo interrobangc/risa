@@ -694,3 +694,25 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/fleet-digest.test.mjs`): a digest with one question and about 300 long reports fits in 64 KB, the question keeps its full text, the newest reports keep text and the oldest carry the marker; a digest that fits is unchanged.
 - Unit test (`loops/fleet.test.mjs`): an ask carrying the marker prints the "text cut" line, never an empty text.
+
+## Slice 64: The dispatcher never restarts a topic its orchestrator closed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/landed.test.mjs loops/dispatch-pick.test.mjs
+
+**Build (RISA-1197):** Caretook's med-intervals landed every wave, then its orchestrator committed a docs-only close-out ("Topic closed" in _Status_) without `risa rm` or `flags+=done`. The row stayed `planned`, and the pick (`loops/dispatch-pick.mjs`) logged "start med-intervals: planned, and nothing stops it", reopening a session that idled 30+ minutes on a lane and blocked four `After=` topics. `landedTopics` (`loops/landed.mjs`) already passes over a docs-only tail, so first find out why this one slipped past. Reproduce it in a fixture: a prd/ branch landed in the trunk, one Markdown commit past it that rewrites _Status_ the way a close-out does (the slice table dropped, or every row merged with the header kept). Likely causes are `slicesLeft` returning null when the table is gone, or the landing not found. Fix it so that a topic whose plan shows every wave landed, or whose only unlanded commits are Markdown, reads as landed and is never started or reopened. A plan with no table but a landing and only a docs tail counts as finished. Keep `doneFlags`, a standing topic and a code tail as they are. Say the cause in the hand-off. Don't touch `loops/dispatch.mjs` (fleet-placement's hot file). If the fix needs it, say so in the hand-off rather than editing it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/landed.test.mjs`): a landed prd/ branch with a docs-only close-out commit (table dropped, and table kept) is in `landedTopics`; one with a code commit past its landing, or a slice still `todo`, isn't.
+- Unit test (`loops/dispatch-pick.test.mjs`): a planned row whose topic is in `facts.landed` isn't started ("landed … with no slice left").
+
+## Slice 65: risa bye and risa land handle an orchestrator whose worktree is gone
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/bye.test.mjs
+
+**Build (RISA-1200):** After `risa rm` removed a topic's worktree, the orchestrator's "bye" couldn't run `risa bye`: it said the session ends, then idled until the user closed the tab. `risa land <topic> --local` refused too, asking for `risa sync --force` and `risa check` inside the missing worktree, so a leftover docs commit had to be cherry-picked by hand. Make `risa bye` (`loops/bye.mjs` and whatever runs it) work from a PRD session whose worktree no longer exists. It takes the role and topic from the session and the verdict from the branch and the PRD registry rather than the worktree. A removed worktree with nothing left out is clean, so it ends the session. Where `risa land` (`loops/land.sh`) needs a worktree it doesn't have, it says so in one line naming what to run from the main checkout instead of a command inside the missing directory. When the only thing past the landing is a Markdown tail, it points at `risa rm <topic>`, which lands a docs tail. Keep land's other refusals unchanged. Say in the hand-off how bye finds the session's role with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/bye.test.mjs`): a prd session whose worktree was removed, with its branch merged and its row done, reads clean; one whose branch still has unlanded code lists it.
+- Unit test (land's test file, if land changes): `land <topic> --local` with no worktree prints the main-checkout hint, never a path inside the missing worktree.
