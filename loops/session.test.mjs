@@ -140,6 +140,22 @@ describe("session.sh's project", () => {
   });
 });
 
+describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
+  it("finds its own folder, not CDPATH's match, and gets past sourcing lib.sh", () => {
+    // A decoy folder that also holds a loops/: CDPATH's match for `cd loops`.
+    const decoy = join(root, "decoy");
+    mkdirSync(join(decoy, "loops"), { recursive: true });
+    const r = spawnSync("bash", ["loops/session.sh", "inbox", "--", "a prompt"], {
+      cwd: tool,
+      encoding: "utf8",
+      env: { ...env, CDPATH: decoy },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(record(tool)).toMatchObject({ kind: "inbox", dir: tool, exit: 0 });
+  });
+});
+
 describe("session.sh's first record (RISA-1064)", () => {
   it("carries the persona its display name wears when stepped off its hash; one on its hash keeps none", () => {
     const name = "prd-harbor-docks";
