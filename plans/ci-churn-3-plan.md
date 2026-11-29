@@ -8,12 +8,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 running: slices 1 and 2 spawned on opus (real logic), worktrees `.loops/ci-churn-3-1` and `-2`. Backlog: only RISA-1118 belongs here (claimed). Anchors: only the slices' new files and keys, expected.
+**Now (2026-11-29):** wave 1 merged (slices 1, 2 on opus; worktrees kept until the verdict is green); wave gate CI run next.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | spawned |                             |
-| 2     | 1    | handed off de9acb82 (waits on 1, plan order) |                             |
+| 1     | 1    | merged  | eb69a3f5                    |
+| 2     | 1    | merged  | 67538e90                    |
 | 3     | 2    | planned |                             |
 | 4     | 3    | planned |                             |
 | 5     | 4    | planned |                             |
