@@ -10,12 +10,12 @@
 
 **Models:** slices on opus (all carry real logic or prompt wording to work out).
 
-| Slice | Wave | State   | Merge into `prd/self-recovery-6` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | merged; wave CI unit running | 23a33718 |
-| 2     | 2    | pending | —                                |
-| 3     | 2    | pending | —                                |
-| 4     | 3    | pending | —                                |
+| Slice | Wave | State                        | Merge into `prd/self-recovery-6` |
+| ----- | ---- | ---------------------------- | -------------------------------- |
+| 1     | 1    | merged; wave CI unit running | 23a33718                         |
+| 2     | 2    | pending                      | —                                |
+| 3     | 2    | pending                      | —                                |
+| 4     | 3    | pending                      | —                                |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
