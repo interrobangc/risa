@@ -904,6 +904,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/fixes-perf): Seen 2026-11-29 on prd/fixes-perf 97947d3 (wave 3 gate, tooling-only diff touching neither file); the first run's single failure was not captured, the rerun showed these two; both green alone.
+- 2026-11-29 (prd/fixes-nit): Seen again by fixes-nit wave 3, 2026-11-29 (load ~23-29): ask.test.mjs 'files a question' and recover-unattended 'a failed reopen keeps the intent' failed in the full check, with loops/recover-down.test.mjs 'recover clears the stale lock, reopens it in a background tab' (47s); all 64 pass rerun alone.
 
 ### RISA-1172 · bug · tmux tabs target the session by prefix: with no 'risa' session but a 'risa-x' one, has-session and new-window go into risa-x; target '=<session>' for an exact match (loops/host.mjs)
 
