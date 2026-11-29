@@ -14,7 +14,7 @@
 | ----- | ---- | ------------------------- | ---------------------------------- |
 | 1     | 1    | merged (hand-off ce05dc8) | a65187b                            |
 | 2     | 2    | started (agent on opus)   |                                    |
-| 4     | 2    | started (agent on opus)   |                                    |
+| 4     | 2    | handed off (12e9511)      |                                    |
 | 3     | 3    | —                         |                                    |
 
 **Wave 1:** landed in main as 756f960 through PR #118 (CI unit green, run 46276911219; Codex out of credits, so `--no-review`, said in report a190). Slice 1's worktree removed. Docs at landing: nothing folded yet; the hard kind's doc lines come with slice 3 (`loops/docs/inbox.md`).
