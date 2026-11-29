@@ -13,6 +13,7 @@ What runs `{{prd}}` (`loops/`).
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
 - **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
 - **The fleet,** at the project's home: each tick applies store answers to local asks, then the project's ranks and budget cap to the pick (none when unreadable or `RISA_FLEET_RANKS`/`_BUDGET=off`); writes the digest when due.
+- **Readiness:** `{{prd}} fleet ready [<project>]` says whether each configured repo can run a start here (checkout, config, work switch, pinned release, a clean trunk equal to origin), every reason when not. `{{prd}} ready` stays the land report.
 - **The stop mark:** `--stop`, `--restart` record `stopped` in `.loops/.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate

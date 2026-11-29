@@ -10,8 +10,6 @@
 
 **Models:** slices on opus (none marked sonnet).
 
-**Decided:** readiness is `risa fleet ready`, not `risa ready` (the land report keeps that name); ask a234, skeptic s77, decided for the user. Fix merged.
-
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
 | 1     | 1    | merged      | 74575ea0, fix 43412f76, b4fd8726 |
