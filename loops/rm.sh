@@ -22,16 +22,28 @@
 # finish (a fresh prd/ branch from dev counts as merged) leaves the row alone.
 # A prd/ or plan/ worktree's cost ledger (cost.mjs) is saved before anything goes.
 #
-#   loops/rm.sh <name> [--force] [--keep-branch] [--no-registry]
+# --replan (a prd/ worktree; rotate.sh's replan close, RISA-998): the topic goes
+# back to its planner, so its Markdown tail past the last landing (plan-only or
+# docs) is landed in dev with the same local merge a finished topic's docs tail
+# gets, though the topic isn't marked done: the branch is then merged and
+# deleted by the rule above (origin's too, when its tip is in dev). The merge
+# comes first, before any teardown: one that fails exits non-zero naming the
+# branch and git's reason, with the worktree and session record kept. A code
+# tail, a branch that never landed, a tail that won't merge cleanly or a main
+# checkout off dev refuses before anything is removed. The done check and its
+# done-path tail handling are unchanged: a topic it marks done is done.
+#
+#   loops/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1
+force="" keep="" registry=1 replan=""
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
+    --replan) replan=1 ;;
     --keep-branch) keep=1 ;;
     --no-registry) registry="" ;;
     *) echo "unknown option $a" >&2; exit 1 ;;
@@ -40,6 +52,11 @@ done
 dir=$loops/$name
 [[ -d $dir ]] || { echo "no worktree at $dir" >&2; exit 1; }
 branch=$(git -C "$dir" branch --show-current)
+if [[ -n $replan ]]; then
+  [[ $branch == "$prd_prefix"* ]] || die "rm --replan: $name is on ${branch:-no branch}, not a $prd_prefix branch"
+  [[ -n $registry ]] || die "rm --replan: not with --no-registry (it reads the registry's done check)"
+  [[ -z $keep ]] || die "rm --replan: not with --keep-branch (the merged branch goes)"
+fi
 
 if [[ -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
   echo "$dir has uncommitted changes (commit them, or pass --force)" >&2; exit 1
@@ -118,8 +135,43 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   else
     echo "Not marking $topic done: plans/$topic-plan.md has no _Status_ slice table to read"
   fi
+  # --replan: a topic not marked done lands its Markdown tail all the same (plan-only too: the
+  # _Status_ after the landing is what the replanner reads on the trunk). Decided before anything
+  # is removed, so a refusal leaves the worktree as it was.
+  replan_tail=""
+  if [[ -n $replan && -z $mark_done ]]; then
+    read -r raw_tail _ raw_n < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || raw_tail=""
+    case $raw_tail in
+      merged) ;;
+      empty | plan | docs)
+        replan_tail=$raw_tail tail_n=$raw_n
+        [[ $(git -C "$main" symbolic-ref --quiet --short HEAD 2>/dev/null) == "$(parent_of "$branch")" ]] ||
+          die "rm --replan: the main checkout isn't on $(parent_of "$branch") to land $branch's $raw_n commit(s) past its last landing; nothing was removed"
+        git -C "$main" merge-tree --write-tree "$(parent_of "$branch")" "$branch" >/dev/null 2>&1 ||
+          die "rm --replan: $branch's $raw_n commit(s) past its last landing don't merge cleanly into $(parent_of "$branch"); nothing was removed"
+        ;;
+      code) die "rm --replan: $branch has $raw_n commit(s) past its last landing in $(parent_of "$branch") that aren't Markdown only: land them first; nothing was removed" ;;
+      *) die "rm --replan: $branch hasn't landed in $(parent_of "$branch"); nothing was removed" ;;
+    esac
+  fi
   # The tail is landed or dropped only for a topic it now marks done.
   [[ -n $mark_done && $tail_kind != merged ]] || tail_kind=""
+fi
+
+# --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
+# local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
+# fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
+# refuses with git's reason while the worktree, its session record and the session are all still
+# here: rotate's replan close then leaves the session running, the latest _Status_ not lost.
+if [[ -n ${replan_tail:-} ]]; then
+  if merge_out=$(git -C "$main" merge --quiet --no-ff -m "docs(${branch#"$prd_prefix"}): the Markdown after its last landing, for a replan" "$branch" 2>&1); then
+    echo "Landed $branch's $tail_n commit(s) past its last landing in $(parent_of "$branch") as $(git -C "$main" rev-parse --short HEAD), for a replan (publish: git -C $main push origin $(parent_of "$branch"))"
+  else
+    git -C "$main" merge --abort 2>/dev/null || true
+    why=$(grep -m1 -E '^(error|fatal|CONFLICT)' <<<"$merge_out" || true)
+    [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$merge_out" | tail -n1 || true)
+    die "rm --replan: $branch's $tail_n commit(s) past its last landing didn't merge into $(parent_of "$branch") (${why:-git merge failed}); nothing was removed"
+  fi
 fi
 
 # A standing topic's wave set its row's hot files; with its worktree gone they go too.
@@ -162,13 +214,17 @@ slice_merged=false
 if [[ $branch == "$slice_prefix"* ]] && git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
   slice_merged=true
 fi
-# A config read from inside this worktree (its own risa.json, found or pinned)
+# A config read from inside this worktree (its own, either form, found or pinned)
 # goes with it: the steps after the removal (run log, backlog tool) load the
-# main checkout's instead (risa.json: config.mjs's CONFIG_NAME).
+# main checkout's instead (config.mjs where: its .risa/config.json or risa.json).
 if [[ -n ${RISA_CONFIG:-} ]]; then
   config_dir=$(cd "$(dirname "$RISA_CONFIG")" 2>/dev/null && pwd -P) || config_dir=""
   if [[ -n $config_dir && ($config_dir == "$real_dir" || $config_dir == "$real_dir"/*) ]]; then
-    export RISA_CONFIG=$main/risa.json RISA_CONFIG_FOUND=$main/risa.json
+    if main_config=$(node "$(dirname "$0")/config.mjs" where "$main"); then
+      export RISA_CONFIG=$main_config RISA_CONFIG_FOUND=$main_config
+    else
+      unset RISA_CONFIG RISA_CONFIG_FOUND
+    fi
   fi
 fi
 git -C "$main" worktree remove ${force:+--force} "$dir"

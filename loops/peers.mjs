@@ -1,26 +1,59 @@
-// A backlog session's peers (RISA-984): the other projects on this machine, each
-// repo in the machine config other than the one asked from, by its own project
-// config's `name`, with its main checkout and its backlog command (`tool.backlog`,
-// for the inbox fallback). None without a machine config. A repo whose config
-// won't load is left out with one warning line; so is every peer when the machine
-// config itself doesn't load (`machine.mjs check` names its problems).
+// A backlog session's peers (RISA-984): the other projects it can reach. First each
+// repo in the machine config other than the one asked from, with its main checkout and
+// its backlog command (`tool.backlog`, for the inbox fallback); then the inbox store's
+// projects no repo here is (its inbox files' stems and the homes file's names, `inbox`
+// itself left out), with no checkout. Each is named by its store name (its inbox
+// file's stem, else its config's name: the name `message` takes and homes.json keys),
+// with its home machine from the homes file (null: none yet, or no store) and whether
+// it is reached through the store (has `inbox`). The store is the asking repo's own
+// `inbox` repo, else the machine config's first repo's with one; it is read with no
+// fetch (the last fetched copy), so rendering a prompt never waits on the network.
+// None without a machine config. A repo whose config won't load is left out with one
+// warning line; so is every peer when the machine config itself doesn't load
+// (`machine.mjs check` names its problems); an unreadable homes file leaves every home
+// null, with one warning.
 //
-//   node peers.mjs --main <m>   one `<name>\t<main>\t<backlog>` line per peer; warnings
-//                               on stderr; exit 0 (2 on a usage error)
+//   node peers.mjs --main <m>   one `<name>\t<main>\t<backlog>\t<home>\t<store>` line per
+//                               peer, an empty field as `-` (bash's read merges runs of
+//                               tabs), <store> `store` or `-`; warnings on stderr; exit 0
+//                               (2 on a usage error)
 //
 // The backlog prompt (prompts/backlog.sh) renders its peer rule from these lines.
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, ConfigError, loadConfig } from "./config.mjs";
+import { StoreError, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig } from "./config.mjs";
+import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "./machine.mjs";
 
-/** @typedef {{ name: string, main: string, backlog: string }} Peer */
+/**
+ * @typedef {{ name: string, main: string | null, backlog: string | null,
+ *   home: string | null, store: boolean }} Peer
+ */
+
+const stem = (/** @type {string} */ file) => file.replace(/\.md$/, "");
 
 /**
- * The peers of the repo whose main checkout is MAIN, in the machine config's order.
+ * The config of the repo at DIR, in either form (configIn); with neither, risa.json's
+ * path, so the load's error says there is none (RISA-1106).
+ * @param {string} dir
+ * @param {Record<string, string | undefined>} env
+ */
+const configOf = (dir, env) => loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
+
+/** A config's store name: its inbox file's stem, else its name. @param {Record<string, any>} config */
+export const storeNameOf = (config) => {
+  const s = inboxStore(config);
+  return s ? stem(s.file) : config.name;
+};
+
+/**
+ * The peers of the repo whose main checkout is MAIN: the machine config's, in its
+ * order, then the store's others, sorted.
  * @param {string} main
- * @param {Record<string, string | undefined>} [env] where the machine config is (RISA_MACHINE_CONFIG)
+ * @param {Record<string, string | undefined>} [env] where the machine config is
+ *   (RISA_MACHINE_CONFIG) and the store's clones (RISA_INBOX_STORE)
  * @param {(line: string) => void} [warn] gets one line per repo left out
  * @returns {Peer[]}
  */
@@ -35,20 +68,59 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
   }
   if (!machine) return [];
   const own = repoEntry(machine, main);
-  /** @type {Peer[]} */
-  const peers = [];
+  /** @type {Record<string, any> | null} */
+  let ownConfig = null;
+  try {
+    ownConfig = configOf(own?.path ?? main, env);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+  }
+  /** @type {{ name: string, main: string, backlog: string, store: boolean }[]} */
+  const here = [];
   for (const repo of machine.repos) {
     if (repo === own) continue;
     try {
-      const { config } = loadConfig({ path: join(repo.path, CONFIG_NAME), env });
-      peers.push({ name: config.name, main: repo.path, backlog: config.tool.backlog });
+      const config = configOf(repo.path, env);
+      here.push({
+        name: storeNameOf(config),
+        main: repo.path,
+        backlog: config.tool.backlog,
+        store: !!inboxStore(config),
+      });
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       warn(`peers: ${repo.path} left out: its project config doesn't load (${e.problems.join("; ")})`);
     }
   }
+  const repo = (ownConfig && inboxStore(ownConfig)?.repo) ?? storeProjects({ env })[0]?.repo ?? null;
+  const store = repo ? storeFor(repo, { env }) : null;
+  /** @type {Record<string, { machine: string }> | null} */
+  let homes = {};
+  try {
+    if (store) homes = homesOf(store.read(HOMES_FILE, { fetch: false }));
+  } catch (e) {
+    if (!(e instanceof StoreError)) throw e;
+    warn(`peers: the inbox store's ${HOMES_FILE} can't be read, so no homes (${e.message})`);
+    homes = null;
+  }
+  const homeOf = (/** @type {string} */ name) => homes?.[name]?.machine ?? null;
+  /** @type {Peer[]} */
+  const peers = here.map((p) => ({ ...p, home: homeOf(p.name) }));
+  if (!store) return peers;
+  const taken = new Set([
+    ...here.map((p) => p.name),
+    ...(ownConfig ? [storeNameOf(ownConfig)] : []),
+    INBOX_HOME,
+  ]);
+  const names = new Set([...store.files({ fetch: false }).map(stem), ...Object.keys(homes ?? {})]);
+  for (const name of [...names].sort())
+    if (!taken.has(name)) peers.push({ name, main: null, backlog: null, home: homeOf(name), store: true });
   return peers;
 }
+
+/** A peer's CLI line: fixed columns, an empty field as `-`. @param {Peer} p */
+export const peerLine = (p) =>
+  [p.name, p.main, p.backlog, p.home, p.store ? "store" : null].map((f) => f || "-").join("\t");
 
 const isMain = () => {
   try {
@@ -65,5 +137,5 @@ if (isMain()) {
     console.error("usage: peers.mjs --main <main>");
     process.exit(2);
   }
-  for (const p of peersOf(main)) console.log(`${p.name}\t${p.main}\t${p.backlog}`);
+  for (const p of peersOf(main)) console.log(peerLine(p));
 }

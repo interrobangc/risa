@@ -14,7 +14,9 @@
 //   3. on "rotate it now", the rotation at the first tick with no `prd` or
 //      `backlog` command under the session (a backlog write commits in the
 //      main checkout). `ask --wait` doesn't count: it can wait for days, and the
-//      fresh session finds the answer in the asks queue. An orchestrator rotates
+//      fresh session finds the answer in the asks queue. Nor does the message
+//      waiter (`messages --wait`): the backlog session keeps it running for good,
+//      and the fresh one starts its own (the undelivered messages stay in the store). An orchestrator rotates
 //      mid-wave; a backlog session into a fresh one, with its brief only when it
 //      was written after the nudge's delivery; the inbox session into a fresh
 //      one, with no brief.
@@ -40,7 +42,7 @@ export const contextDefault = (/** @type {string | undefined} */ kind) =>
 
 /**
  * @typedef {{ pid: number, askId?: string, answer?: "rotate" | "leave", triedAt?: number,
- *   reported?: boolean }} ContextEntry
+ *   reported?: boolean, gated?: string }} ContextEntry
  * @typedef {{ name: string, pid: number, kind?: string, topic?: string, managed?: boolean,
  *   live: boolean, rotating?: boolean }} ContextSession
  * @typedef {{ type: "clear", session: string, askId: string | null }
@@ -48,10 +50,24 @@ export const contextDefault = (/** @type {string | undefined} */ kind) =>
  *   | { type: "ask", session: string, pid: number, topic: string, text: string, recommend: string }
  *   | { type: "answered", session: string, pid: number, answer: "rotate" | "leave", askId: string }
  *   | { type: "hold", session: string }
+ *   | { type: "gated", session: string, why: string }
  *   | { type: "rotate", session: string, pid: number, topic: string }
  *   | { type: "rotate-backlog", session: string, pid: number, topic: string, brief: boolean }
  *   | { type: "rotate-inbox", session: string, pid: number, topic: string }} ContextAction
  */
+
+/**
+ * What stops the automatic rotations here (RISA-1084): `project`, the project's home is
+ * another machine's (or unreadable); `inbox`, the inbox session's own gate (home.mjs's
+ * `inboxWhy`). Null or absent: none.
+ * @typedef {{ project?: string | null, inbox?: string | null }} RotationGates
+ */
+
+/** Why a session of KIND isn't rotated into a fresh one here, or null. The inbox session reads its own gate. */
+export const rotationGate = (
+  /** @type {string | undefined} */ kind,
+  /** @type {RotationGates} */ gates = {},
+) => (kind === "inbox" ? gates.inbox : gates.project) || null;
 
 /** What a context question's answer means; anything unclear leaves the session alone. */
 export function contextAnswer(/** @type {string | null | undefined} */ answer) {
@@ -75,7 +91,7 @@ const PRD_COMMAND =
 
 /** Whether a command line runs a `prd` or `backlog` command that a rotation must not cut. */
 export function runsPrdCommand(/** @type {string} */ args) {
-  return [...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !/^\s+ask\s+--wait\b/.test(m[1]));
+  return [...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !/^\s+(?:ask|messages)\s+--wait\b/.test(m[1]));
 }
 
 /**
@@ -103,8 +119,9 @@ export function commandUnder(pid, table) {
  * @param {{ sessions: ContextSession[], sizes?: Record<string, any>,
  *   entries?: Record<string, ContextEntry>, asks?: Record<string, any>, running?: Set<string>,
  *   briefs?: Record<string, number>, paused?: boolean, limit: number, inboxLimit?: number,
- *   waitMs: number, now: number }} facts `briefs`: a session's usable brief file, by when it was
- *   written (ms); `inboxLimit`: the inbox session's hard limit (its soft one), else `limit`
+ *   waitMs: number, now: number, gates?: RotationGates }} facts `briefs`: a session's usable brief
+ *   file, by when it was written (ms); `inboxLimit`: the inbox session's hard limit (its soft one),
+ *   else `limit`; `gates`: what stops a rotation on this machine (rotationGate)
  * @returns {ContextAction[]}
  */
 export function contextDecision({
@@ -119,6 +136,7 @@ export function contextDecision({
   inboxLimit = limit,
   waitMs,
   now,
+  gates = {},
 }) {
   // `limit` is the hard limit.
   if (paused) return [];
@@ -169,7 +187,9 @@ export function contextDecision({
 
     if (answer === "rotate") {
       if (e?.triedAt && now - e.triedAt < waitMs) continue;
-      if (running.has(session)) actions.push({ type: "hold", session });
+      const gated = rotationGate(s.kind, gates);
+      if (gated) actions.push({ type: "gated", session, why: gated });
+      else if (running.has(session)) actions.push({ type: "hold", session });
       else if (s.kind === "backlog") {
         const delivered = Date.parse(rec.nudgeDeliveredAt ?? "");
         const brief = briefs[session] !== undefined && briefs[session] > delivered;

@@ -1,23 +1,36 @@
 // Whose failure it is: pure, so `ci blame` and `ci file` (ci.mjs) and the
 // tests share it.
 //
-// A branch's failures are compared with a run on dev's tip. Failing there too is
-// dev's; passing there is the branch's; a test file dev doesn't have is the
-// branch's. A dev result that can't prove either (infra, cut short, a flake on
-// dev, a quarantined test that didn't pass there, a named test in a file dev
-// couldn't load) leaves the failure unknown: it is never assigned, and never green.
+// A branch's failures are compared with a run on the trunk's tip (the config's
+// branches.trunk; "dev" in names and fields). Failing there too is the trunk's;
+// passing there is the branch's; a test file the trunk doesn't have is the
+// branch's. A trunk result that can't prove either (infra, cut short, a flake on
+// the trunk, a quarantined test that didn't pass there, a named test in a file the
+// trunk couldn't load) leaves the failure unknown: it is never assigned, and never
+// green. The words a user reads name the trunk, passed in by the command (or read
+// from the config when a caller passes none), never read at import.
 import { dirname } from "node:path";
 
-import { backlogIds } from "../loops/config.mjs";
+import { backlogIds, branchKinds } from "../loops/config.mjs";
 import { findingKey, keyMark } from "./filing.mjs";
 import { isQuarantined } from "./ci-lists.mjs";
 import { ciFailureTopic } from "./release.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
-/** A dev-brake notice: its item and key. */
-const BRAKE_NOTICE = new RegExp(`^dev brake ${backlogIds().lookupPattern} \\[ci-key ([^\\]]+)\\]`);
+/** The config's trunk, read when called. */
+const configTrunk = () => branchKinds().trunk;
 
-/** The whole tier a failed check job needs on dev. */
+/**
+ * A trunk-brake notice: its item and key. It reads the trunk's name or dev: notices
+ * posted before the wording named the trunk say dev.
+ * @param {string} trunk
+ */
+const brakeNoticePattern = (trunk) => {
+  const names = [...new Set([trunk, "dev"])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^(?:${names.join("|")}) brake (${backlogIds().lookupPattern}) \\[ci-key ([^\\]]+)\\]`);
+};
+
+/** The whole tier a failed check job needs on the trunk. */
 const CHECK_JOB_TIER = /** @type {const} */ ({ static: "static", build: "full" });
 const MAX_TITLE = 120;
 const MAX_NOTICE = 200;
@@ -193,34 +206,163 @@ const title = (/** @type {string} */ text) => {
 };
 
 /**
- * One finding per dev failure, in the config's CI failure topic (release.mjs's ciFailureTopic).
+ * One finding per trunk failure, in the config's CI failure topic (release.mjs's ciFailureTopic).
  * @param {Placed[]} failures
- * @param {{ branch: string, url?: string, topic?: string }} from
+ * @param {{ branch: string, url?: string, topic?: string, trunk?: string }} from
  */
-export const devFindings = (failures, { branch, url, topic }) => {
+export const devFindings = (failures, { branch, url, topic, trunk }) => {
   if (!failures.length) return [];
   const prd = topic ?? ciFailureTopic();
+  const on = trunk ?? configTrunk();
   return failures.map((f) => ({
     key: f.key,
-    title: title(`CI: ${label(f)} fails on dev`),
+    title: title(`CI: ${label(f)} fails on ${on}`),
     prd,
-    note: `Fails on dev too${f.brake ? " (a brake)" : ""}; found by ${branch}${url ? ` in ${url}` : ""}.${messageNote(f)}`,
+    note: `Fails on ${on} too${f.brake ? " (a brake)" : ""}; found by ${branch}${url ? ` in ${url}` : ""}.${messageNote(f)}`,
     quarantine: null,
   }));
 };
 
 /**
- * The board's line for a dev brake.
+ * The board's line for a trunk brake.
  * @param {string} id
  * @param {Placed} f
+ * @param {string} [trunk] the config's when not given
  */
-export function brakeNotice(id, f) {
-  const text = `dev brake ${id} ${keyMark(f.key)}: ${label(f)}`.replace(/\s+/g, " ");
+export function brakeNotice(id, f, trunk = configTrunk()) {
+  const text = `${trunk} brake ${id} ${keyMark(f.key)}: ${label(f)}`.replace(/\s+/g, " ");
   return text.length > MAX_NOTICE ? `${text.slice(0, MAX_NOTICE - 1)}…` : text;
 }
 
-/** The key a dev-brake notice carries, or null for any other notice. */
-export const noticeKey = (/** @type {string} */ text) => BRAKE_NOTICE.exec(text)?.[1] ?? null;
+/**
+ * The key a trunk-brake notice carries (worded with the trunk's name or dev), or
+ * null for any other notice.
+ * @param {string} text
+ * @param {string} [trunk] the config's when not given
+ */
+export const noticeKey = (text, trunk = configTrunk()) => parseBrakeNotice(text, trunk)?.key ?? null;
+
+/**
+ * A trunk-brake notice's item (normalized), key and label (worded with the trunk's
+ * name or dev), or null for any other notice.
+ * @param {string} text
+ * @param {string} [trunk] the config's when not given
+ */
+export function parseBrakeNotice(text, trunk = configTrunk()) {
+  const m = brakeNoticePattern(trunk).exec(text);
+  if (!m) return null;
+  const label = text.slice(m[0].length).replace(/^: /, "");
+  return {
+    id: backlogIds().normalize(/** @type {string} */ (m[1])),
+    key: /** @type {string} */ (m[2]),
+    label,
+  };
+}
+
+/**
+ * The job or test file a notice names: a job from its key, a file from its label
+ * (the text before a test's name). Null when the label can't name it: cut short,
+ * or a whole file whose key isn't the label's.
+ * @param {{ key: string, label: string }} notice
+ * @returns {{ job: string } | { file: string } | null}
+ */
+function noticeTarget({ key, label }) {
+  if (key.startsWith("job-")) return { job: key.slice("job-".length) };
+  const at = label.indexOf(": ");
+  if (at > 0) return { file: label.slice(0, at) };
+  return label && findingKey({ file: label, name: null }) === key ? { file: label } : null;
+}
+
+/**
+ * Whether a notice's test is on the verdict's quarantine list and has no passing
+ * result there: skipped, or failed in the quarantine step (RISA-1156). The name
+ * comes from the list, matched by the notice's key, so a label cut short can't
+ * hide it.
+ * @param {any} v
+ * @param {string} file
+ * @param {string} key
+ */
+function quarantinedUnpassed(v, file, key) {
+  /** @type {{ file: string, name: string }[]} */ const list = Array.isArray(v.quarantineList)
+    ? v.quarantineList
+    : [];
+  return list.some((e) => {
+    if (findingKey({ file, name: e.name }) !== key || !isQuarantined([e], file, e.name)) return false;
+    const results = (v.quarantined ?? []).filter(
+      (/** @type {{ file?: string, name?: string }} */ t) => t.file === file && t.name === e.name,
+    );
+    return !results.length || results.some((/** @type {{ status?: string }} */ t) => t.status !== "passed");
+  });
+}
+
+/**
+ * Whether a verdict ran a job or test file and passed it: a narrowed run only its
+ * files, a whole run every job and file up to the tier it reached. A flake, a
+ * quarantined test that didn't pass (a listed test needs its own passing result),
+ * or a brake on it isn't a pass.
+ * @param {any} v
+ * @param {ReturnType<typeof verdictFailures>} fails
+ * @param {{ job: string } | { file: string }} target
+ * @param {string} key the notice's key
+ */
+function ranAndPassed(v, fails, target, key) {
+  const tiers = ciTiers();
+  const reached = v.ranTier ?? v.tier;
+  if (!tiers.isTier(reached) || v.notBuilt?.length) return false;
+  if ("job" in target) {
+    const { job } = target;
+    return (
+      !v.narrowed &&
+      tiers.jobsFor(reached).jobs.includes(job) &&
+      !fails.jobs.includes(job) &&
+      !(v.failed?.jobs ?? []).includes(job)
+    );
+  }
+  const { file } = target;
+  /** @type {string} */ let tier;
+  try {
+    tier = tiers.fileTier(file);
+  } catch {
+    return false;
+  }
+  const ran = v.narrowed
+    ? (v.narrowedFiles ?? []).includes(file)
+    : tiers.TIERS.indexOf(reached) >= tiers.TIERS.indexOf(tier);
+  const on = (/** @type {{ file?: string }} */ t) => t.file === file;
+  return (
+    ran &&
+    !fails.files.includes(file) &&
+    !fails.tests.some(on) &&
+    !(v.flaky ?? []).some(on) &&
+    !(v.quarantined ?? []).some(
+      (/** @type {{ file?: string, status?: string }} */ t) => on(t) && t.status !== "passed",
+    ) &&
+    !quarantinedUnpassed(v, file, key) &&
+    !(v.brake?.files ?? []).includes(file) &&
+    !(v.brake?.tests ?? []).some(on)
+  );
+}
+
+/**
+ * Whether a trunk verdict clears a live brake notice (RISA-1113): the notice's
+ * item has a commit, the verdict ran the notice's job or file and passed it, and
+ * the commit is on the tip the verdict ran (its target: a narrowed run's is the
+ * trunk's tip). A verdict that can't prove a pass (infra, partial, a proof run)
+ * clears nothing. `onTip` is asked last, and only then.
+ * @param {{ text: string }} notice
+ * @param {{ commit?: string | null, verdict: any, onTip: (commit: string, tip: string) => boolean, trunk?: string }} at
+ */
+export function clearsBrakeNotice(notice, { commit, verdict, onTip, trunk = configTrunk() }) {
+  const parsed = parseBrakeNotice(notice.text, trunk);
+  if (!parsed || !commit || !verdict || verdict.forcedFlake) return false;
+  if (!["green", "flake", "file", "brake"].includes(verdict.kind)) return false;
+  const fails = verdictFailures(verdict);
+  if (fails.partial) return false;
+  const target = noticeTarget(parsed);
+  if (!target || !ranAndPassed(verdict, fails, target, parsed.key)) return false;
+  const tip = verdict.target ?? verdict.commit;
+  return typeof tip === "string" && !!tip && onTip(commit, tip);
+}
 
 /**
  * Sort a verdict's flakes: a file the branch touched is the branch's and nothing

@@ -7,7 +7,7 @@
 //                                  one line per run; exit 0 none, 10 some (a crash's
 //                                  1 must not read as an answer), 5 GitHub unreadable
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../loops/is-main.mjs";
 import { branchKinds } from "../loops/config.mjs";
 import { gh } from "../loops/host.mjs";
 import { ciTiers } from "./tier-data.mjs";
@@ -80,7 +80,7 @@ export function isTopicRun(name, topic, prefixes = branchKinds().prefixes) {
 export const describeRun = (/** @type {Outstanding} */ r) =>
   `${r.ref} (${r.url ?? (r.run ? `run ${r.run}` : "no run started yet")})`;
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const command = (/** @type {string} */ bin, /** @type {string[]} */ args) => {
     const r = spawnSync(bin, args, {
       encoding: "utf8",

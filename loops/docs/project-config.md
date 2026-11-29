@@ -1,7 +1,13 @@
 # The project config and the core's line
 
-How a project tells the core its facts (the config and its hooks), and where the line between the two runs.
+A project's facts for the core (config, hooks), and the line between the two.
 
-**The slice's own check:** `commands.testFile` runs the test files appended to it (the project's own runner, e.g. its test runner's `run`; Risa's is in its `risa.json`). With it set, a slice whose plan names test files (`Check:`) gets a slice check of `commands.staticCheck` (typecheck, lint, format; else `commands.typecheck`) and those files, not the check hook. No `Check:` or no `testFile`: the hook. The full check stays at the wave's gate.
+**Where:** `.risa/config.json`, else `risa.json` (not both). In `.risa/`, unset `paths.tierData`, `checkPlanRules`, `brakeList` or `quarantine` is `tiers.json`, `check-plan.json`, `brake-list.txt` or `quarantine.txt` there.
 
-**A role's additions** (`roles.<role>.additions`) follow its generic doc, except a `## <Heading>` naming one of the doc's `##` headings: its body ends that section. A release that changes a doc's headings says so in `CHANGELOG.md`.
+**The slice's own check:** `commands.testFile` runs a plan's `Check:` files, after `commands.staticCheck` (else `typecheck`).
+
+**The pin:** run from a release, `risaVersion` runs `~/.risa/releases/v<pin>`, or refuses naming `risa install <pin>` (`ask`, `asks` run).
+
+**The inbox store:** an `inbox` group (`inbox.repo`, private; `inbox.file`, default `<name>.md`) replaces `paths.inbox`; its clone is `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
+
+**A role** (`roles.<role>`): its `additions` follow its generic doc, but a `## <Heading>` naming one of the doc's ends that one. `context.{soft,urgent,hard}`: a long-lived session's limits; `RISA_CONTEXT_*` beats them.

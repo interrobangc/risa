@@ -1,0 +1,463 @@
+// The digest (fleet-digest.mjs): the builder and the due rule as unit cases, the step
+// against a temp bare repo standing in for the inbox store, and the tick's call with a
+// stand-in home and a stand-in digest module, in this process (as dispatch-watcher.test.mjs
+// runs one). All projects, machines, items and charters are fictional.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import {
+  ASK_TEXT_CAP,
+  CHANGED_MS,
+  CHARTER_CAP,
+  DIGEST_MAX_BYTES,
+  HEARTBEAT_MS,
+  ITEM_TITLE_CAP,
+  URGENT_MS,
+  charterOf,
+  digestDue,
+  digestHashes,
+  digestOf,
+  digestStep,
+  digestText,
+  parseDigest,
+  statusFileFor,
+} from "./fleet-digest.mjs";
+import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+
+const NOW = Date.parse("2026-11-29T12:00:00Z");
+
+/** The tick's facts for a fictional project. */
+const facts = (/** @type {Record<string, any>} */ over = {}) => ({
+  rows: [
+    { topic: "flavor-3", state: "running", flags: [], after: [], waiting: 2 },
+    { topic: "pantry", state: "planned", flags: ["alone"], after: ["flavor-3"], waiting: 1 },
+    {
+      topic: "garnish",
+      state: "hold",
+      flags: ["hold"],
+      after: [],
+      waiting: 0,
+      held: { date: "2026-11-20", why: "waits on the menu" },
+    },
+    { topic: "old-menu", state: "done", flags: [], after: [], waiting: 0 },
+  ],
+  asks: [
+    {
+      id: "a7",
+      kind: "question",
+      topic: "pantry",
+      session: "prd-pantry",
+      text: "Which shelf takes the jars?",
+      options: ["top", "bottom"],
+      recommended: "top",
+      askedAt: "2026-11-29T11:50:00Z",
+      defaultAt: "2026-11-29T12:20:00Z",
+      answer: null,
+      answeredAt: null,
+    },
+    {
+      id: "a8",
+      kind: "question",
+      topic: "garnish",
+      session: "prd-garnish",
+      text: "Parsley or basil?",
+      options: ["parsley", "basil"],
+      recommended: "basil",
+      askedAt: "2026-11-29T10:00:00Z",
+      defaultAt: "2026-11-29T10:30:00Z",
+      answer: "basil",
+      answeredAt: "2026-11-29T10:30:00Z",
+      defaulted: true,
+    },
+  ],
+  paused: false,
+  drain: { state: "normal", why: "five-hour 40%" },
+  caps: { prds: 3, planners: 1, fixesMin: 3 },
+  ...over,
+});
+
+const items = [
+  { id: "SAMPLE-1", type: "feature", title: "Jars on the top shelf", status: "triaged", prd: "pantry" },
+  { id: "SAMPLE-2", type: "bug", title: "The basil wilts", status: "in-progress", prd: "garnish" },
+  { id: "SAMPLE-3", type: "chore", title: "Sweep the kitchen", status: "triaged", prd: "" },
+  { id: "SAMPLE-4", type: "chore", title: "Shipped long ago", status: "done", prd: "" },
+];
+
+const usage = {
+  known: true,
+  fiveHour: { percent: 40, resetsAt: NOW + 3_600_000, at: NOW },
+  sevenDay: { percent: 12, resetsAt: NOW + 86_400_000, at: NOW },
+  resetsAt: NOW + 3_600_000,
+};
+
+const input = (/** @type {Record<string, any>} */ over = {}) => ({
+  project: "sample",
+  machine: "mac-a",
+  account: "personal",
+  release: "0.9.1",
+  now: NOW,
+  facts: facts(),
+  choice: { action: "start", topic: "pantry", why: "a slot is free", reasons: [] },
+  usage,
+  items,
+  charter: "Ship the pantry before the holidays.",
+  ...over,
+});
+
+describe("digestOf", () => {
+  it("carries each part from the tick's facts", () => {
+    const d = digestOf(input());
+    expect(d).toMatchObject({
+      v: 1,
+      project: "sample",
+      machine: "mac-a",
+      account: "personal",
+      release: "0.9.1",
+      at: "2026-11-29T12:00:00.000Z",
+      dispatcher: { paused: false, drain: "normal", cap: 3 },
+      usage: { fiveHour: 40, sevenDay: 12, resetsAt: new Date(NOW + 3_600_000).toISOString() },
+      lanes: { running: ["flavor-3"], cap: 3 },
+      next: { action: "start", topic: "pantry", why: "a slot is free" },
+      charter: { text: "Ship the pantry before the holidays.", cut: false },
+      cut: [],
+    });
+    expect(d.rows.map((r) => r.topic)).toEqual(["flavor-3", "pantry", "garnish"]);
+    expect(d.rows[1]).toEqual({
+      topic: "pantry",
+      state: "planned",
+      flags: ["alone"],
+      after: ["flavor-3"],
+      waiting: 1,
+    });
+    expect(d.rows[2].held).toEqual({ date: "2026-11-20", why: "waits on the menu" });
+    expect(d.asks[0]).toEqual({
+      id: "a7",
+      kind: "question",
+      topic: "pantry",
+      session: "prd-pantry",
+      text: "Which shelf takes the jars?",
+      options: ["top", "bottom"],
+      recommended: "top",
+      askedAt: "2026-11-29T11:50:00Z",
+      defaultAt: "2026-11-29T12:20:00Z",
+      answer: null,
+    });
+    expect(d.asks[1].answer).toEqual({ text: "basil", at: "2026-11-29T10:30:00Z", defaulted: true });
+    expect(d.items.counts).toEqual({ triaged: 2, "in-progress": 1 });
+    expect(d.items.list).toEqual([
+      { id: "SAMPLE-1", type: "feature", status: "triaged", topic: "pantry", title: "Jars on the top shelf" },
+      { id: "SAMPLE-2", type: "bug", status: "in-progress", topic: "garnish", title: "The basil wilts" },
+      { id: "SAMPLE-3", type: "chore", status: "triaged", topic: null, title: "Sweep the kitchen" },
+    ]);
+  });
+
+  it("reads an unknown usage, no account, no release and no charter as such", () => {
+    const d = digestOf(input({ usage: { known: false }, account: null, release: null, charter: null }));
+    expect(d.usage).toBeNull();
+    expect(d.account).toBe("default");
+    expect(d.release).toBeNull();
+    expect(d.charter).toBeNull();
+  });
+
+  it("caps an ask's text and an item's title", () => {
+    const long = "x".repeat(1000);
+    const d = digestOf(
+      input({
+        facts: facts({ asks: [{ ...facts().asks[0], text: long }] }),
+        items: [{ ...items[0], title: long }],
+      }),
+    );
+    expect(d.asks[0].text.length).toBe(ASK_TEXT_CAP);
+    expect(d.items.list[0].title.length).toBe(ITEM_TITLE_CAP);
+    expect(d.cut).toEqual([]);
+  });
+
+  it("cuts a charter over the cap and marks it", () => {
+    const d = digestOf(input({ charter: "c".repeat(CHARTER_CAP + 50) }));
+    expect(d.charter).toEqual({ text: "c".repeat(CHARTER_CAP), cut: true });
+  });
+
+  it("a digest over 64 KB loses its item titles first, keeps the counts and names the cut", () => {
+    const many = Array.from({ length: 900 }, (_, i) => ({
+      id: `SAMPLE-${i + 10}`,
+      type: "chore",
+      title: `A long fictional chore about the pantry shelves, number ${i}, ${"y".repeat(60)}`,
+      status: "triaged",
+      prd: "pantry",
+    }));
+    const d = digestOf(input({ items: many }));
+    expect(Buffer.byteLength(digestText(d))).toBeLessThanOrEqual(DIGEST_MAX_BYTES);
+    expect(d.cut).toEqual(["items"]);
+    expect(d.items.counts).toEqual({ triaged: 900 });
+    expect(d.items.list.every((i) => !("title" in i))).toBe(true);
+    expect(d.asks[0].text).toBe("Which shelf takes the jars?");
+    expect(d.rows).toHaveLength(3);
+  });
+
+  it("then shortens the ask texts, never the rows or the charter", () => {
+    const asks = Array.from({ length: 120 }, (_, i) => ({
+      ...facts().asks[0],
+      id: `a${i + 10}`,
+      text: "z".repeat(300),
+    }));
+    const d = digestOf(input({ facts: facts({ asks }), charter: "c".repeat(CHARTER_CAP) }));
+    expect(d.cut).toEqual(["items", "asks"]);
+    expect(Buffer.byteLength(digestText(d))).toBeLessThanOrEqual(DIGEST_MAX_BYTES);
+    expect(d.asks[0].text.length).toBeLessThan(300);
+    expect(d.rows).toHaveLength(3);
+    expect(d.charter?.text.length).toBe(CHARTER_CAP);
+  });
+});
+
+describe("parseDigest", () => {
+  it("round-trips a digest", () => {
+    const d = digestOf(input());
+    expect(parseDigest(digestText(d), "sample.status.json")).toEqual(d);
+  });
+
+  it("refuses bad JSON and an unknown version, naming the file", () => {
+    expect(() => parseDigest("{ not json", "sample.status.json")).toThrow(/^sample\.status\.json: not JSON/);
+    expect(() => parseDigest("[1]", "sample.status.json")).toThrow(
+      /sample\.status\.json: must hold one JSON object/,
+    );
+    expect(() => parseDigest(JSON.stringify({ v: 2, project: "sample" }), "sample.status.json")).toThrow(
+      /sample\.status\.json: version 2/,
+    );
+  });
+
+  it("names a project's file", () => expect(statusFileFor("sample")).toBe("sample.status.json"));
+});
+
+describe("digestDue", () => {
+  const d = digestOf(input());
+  const written = { at: NOW, ...digestHashes(d) };
+  const later = (/** @type {number} */ ms) => NOW + ms;
+  const askChanged = digestOf(
+    input({ facts: facts({ asks: [{ ...facts().asks[0], text: "Which shelf now?" }] }) }),
+  );
+  const itemsChanged = digestOf(input({ items: items.slice(0, 2) }));
+
+  it("urgent: the urgent parts changed and a minute passed", () => {
+    expect(digestDue(undefined, d, NOW)).toBe("urgent");
+    expect(digestDue(written, askChanged, later(URGENT_MS))).toBe("urgent");
+    expect(digestDue(written, askChanged, later(URGENT_MS - 1))).toBeNull();
+  });
+
+  it("changed: anything but `at` changed and 5 minutes passed", () => {
+    expect(digestDue(written, itemsChanged, later(CHANGED_MS - 1))).toBeNull();
+    expect(digestDue(written, itemsChanged, later(CHANGED_MS))).toBe("changed");
+    // `at` alone is no change.
+    expect(digestDue(written, digestOf(input({ now: later(CHANGED_MS) })), later(CHANGED_MS))).toBeNull();
+  });
+
+  it("heartbeat: 30 minutes passed with nothing changed", () => {
+    expect(digestDue(written, d, later(HEARTBEAT_MS - 1))).toBeNull();
+    expect(digestDue(written, d, later(HEARTBEAT_MS))).toBe("heartbeat");
+  });
+});
+
+describe("digestStep against a temp bare store", () => {
+  /** @type {string} */ let root;
+  /** @type {string} */ let remote;
+  /** @type {ReturnType<typeof storeFor>} */ let store;
+  /** @type {ReturnType<typeof storeFor>} */ let reader;
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-digest-")));
+    remote = join(root, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
+    reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  /** One step at NOW+MS with the digest INPUT builds; how often build ran. */
+  const step = (/** @type {any} */ state, /** @type {number} */ ms, over = {}, opts = {}) => {
+    let built = 0;
+    const r = digestStep({
+      store,
+      project: "sample",
+      state,
+      build: () => (built++, digestOf(input({ now: NOW + ms, ...over }))),
+      now: NOW + ms,
+      ...opts,
+    });
+    return { ...r, built };
+  };
+  const stored = () =>
+    parseDigest(/** @type {string} */ (reader.read("sample.status.json")), "sample.status.json");
+
+  it("writes the file on the first step, then only when one is due", () => {
+    const first = step(undefined, 0);
+    expect(first.lines).toEqual([
+      expect.stringMatching(/^fleet: wrote sample\.status\.json \(urgent, \d+ bytes\)$/),
+    ]);
+    expect(first.state.at).toBe(NOW);
+    expect(stored().asks[0].text).toBe("Which shelf takes the jars?");
+
+    // A changed ask: not before a minute, and build isn't called before then.
+    const askOver = { facts: facts({ asks: [{ ...facts().asks[0], text: "Which shelf now?" }] }) };
+    const early = step(first.state, URGENT_MS - 1, askOver);
+    expect(early).toEqual({ lines: [], state: first.state, built: 0 });
+    const urgent = step(first.state, URGENT_MS, askOver);
+    expect(urgent.lines[0]).toMatch(/^fleet: wrote sample\.status\.json \(urgent/);
+    expect(stored().asks[0].text).toBe("Which shelf now?");
+
+    // A changed item count waits 5 minutes.
+    const itemsOver = { ...askOver, items: items.slice(0, 1) };
+    const quiet = step(urgent.state, URGENT_MS + 2 * 60_000, itemsOver);
+    expect(quiet.built).toBe(1);
+    expect(quiet.lines).toEqual([]);
+    expect(quiet.state).toBe(urgent.state);
+    expect(stored().items.counts).toEqual({ triaged: 2, "in-progress": 1 });
+    const changed = step(urgent.state, URGENT_MS + CHANGED_MS, itemsOver);
+    expect(changed.lines[0]).toMatch(/^fleet: wrote sample\.status\.json \(changed/);
+    expect(stored().items.counts).toEqual({ triaged: 1 });
+
+    // Nothing changed: written again at 30 minutes.
+    const base = URGENT_MS + CHANGED_MS;
+    expect(step(changed.state, base + HEARTBEAT_MS - 1, itemsOver).lines).toEqual([]);
+    const beat = step(changed.state, base + HEARTBEAT_MS, itemsOver);
+    expect(beat.lines[0]).toMatch(/^fleet: wrote sample\.status\.json \(heartbeat/);
+    expect(stored().at).toBe(new Date(NOW + base + HEARTBEAT_MS).toISOString());
+  });
+
+  it("a dry run writes nothing and prints one line", () => {
+    const head = reader.head();
+    const r = step(undefined, 0, { charter: "Dry run's charter." }, { dryRun: true });
+    expect(r.lines).toEqual([expect.stringMatching(/^fleet: would write sample\.status\.json \(urgent/)]);
+    expect(r.state).toEqual({});
+    expect(reader.head()).toBe(head);
+    expect(stored().charter?.text).not.toBe("Dry run's charter.");
+  });
+
+  it("an unreachable store returns one line and the old state", () => {
+    const gone = storeFor(join(root, "no-such-store.git"), {
+      env: { RISA_INBOX_STORE: join(root, "clones-gone") },
+    });
+    const old = { at: NOW - HEARTBEAT_MS, urgent: "u", all: "a" };
+    const r = digestStep({
+      store: gone,
+      project: "sample",
+      state: old,
+      build: () => digestOf(input()),
+      now: NOW,
+    });
+    expect(r.lines).toEqual([
+      expect.stringMatching(/^fleet: couldn't write sample\.status\.json \(.*\); tried again next due tick$/),
+    ]);
+    expect(r.state).toBe(old);
+  });
+});
+
+describe("charterOf", () => {
+  /** @type {string} */ let dir;
+  beforeEach(() => (dir = realpathSync(mkdtempSync(join(tmpdir(), "fleet-charter-")))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("reads charter.md beside the backlog file, else null", () => {
+    const config = { paths: { backlog: "work/backlog.md" } };
+    expect(charterOf(dir, config)).toBeNull();
+    mkdirSync(join(dir, "work"));
+    writeFileSync(join(dir, "work/charter.md"), "Feed the town.\n");
+    expect(charterOf(dir, config)).toBe("Feed the town.\n");
+  });
+});
+
+describe("the tick's digest step", () => {
+  useDispatchRepo();
+
+  /** A stand-in home.mjs: AWAY names the project's home elsewhere. */
+  const homeOf = ({ away = false } = {}) => ({
+    homeTick: () => ({
+      name: "fictional",
+      me: "mac-a",
+      away: away ? { fictional: "mac-b" } : {},
+      unknown: [],
+      lines: [],
+      blocked: away ? "fictional's home isn't here" : null,
+      inboxWhy: null,
+      state: {},
+    }),
+  });
+
+  /** A stand-in fleet-digest.mjs: records each step call and runs its build. */
+  const fleetOf = () => {
+    /** @type {any[]} */
+    const calls = [];
+    return {
+      calls,
+      targetOf: () => ({ store: { write: () => null }, project: "fictional" }),
+      charterOf: () => "The fictional charter.",
+      digestOf: (/** @type {any} */ i) => i,
+      digestStep: (/** @type {any} */ o) => {
+        calls.push({ ...o, built: o.build() });
+        return { lines: ["fleet: wrote fictional.status.json (urgent, 1 bytes)"], state: { at: o.now } };
+      },
+    };
+  };
+
+  /** @type {NodeJS.ProcessEnv} */
+  let saved;
+  /** @type {string} */
+  let cwd;
+  beforeEach(() => {
+    saved = { ...process.env };
+    Object.assign(process.env, fixtureEnv);
+    cwd = process.cwd();
+    process.chdir(main);
+  });
+  afterEach(() => {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+
+  const tickWith = async (/** @type {Record<string, any>} */ opts, extra = {}) => {
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const e = { ...fixtureEnv, ...extra };
+    // The backlog helper runs with the process's own env.
+    Object.assign(process.env, extra);
+    return tick(pathsOf(main, e), { env: e, say: () => {}, ...opts }).lines;
+  };
+
+  it("calls the step once with a build that returns the fixture's rows when the home is held", async () => {
+    setRows([{ topic: "flavor-3", state: "running" }]);
+    const itemsFile = join(rowsFile, "..", "items.json");
+    writeFileSync(itemsFile, JSON.stringify(items.slice(0, 1)));
+    const fleet = fleetOf();
+    const lines = await tickWith({ home: homeOf(), fleet }, { STUB_ITEMS: itemsFile });
+    expect(fleet.calls).toHaveLength(1);
+    const [c] = fleet.calls;
+    expect(c.project).toBe("fictional");
+    expect(c.dryRun).toBe(false);
+    expect(c.built.facts.rows.map((/** @type {any} */ r) => r.topic)).toEqual(["flavor-3"]);
+    expect(c.built).toMatchObject({
+      project: "fictional",
+      machine: "mac-a",
+      items: items.slice(0, 1),
+      charter: "The fictional charter.",
+    });
+    expect(lines).toContain("fleet: wrote fictional.status.json (urgent, 1 bytes)");
+  });
+
+  it("isn't called with the home away", async () => {
+    const fleet = fleetOf();
+    await tickWith({ home: homeOf({ away: true }), fleet });
+    expect(fleet.calls).toHaveLength(0);
+  });
+
+  it("a throw is one fleet: line", async () => {
+    const fleet = {
+      ...fleetOf(),
+      digestStep: () => {
+        throw new Error("the store refused");
+      },
+    };
+    const lines = await tickWith({ home: homeOf(), fleet });
+    expect(lines).toContain("fleet: the store refused");
+  });
+});

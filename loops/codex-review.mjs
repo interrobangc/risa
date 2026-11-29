@@ -47,7 +47,7 @@
 //     clean verdict may carry over dev merges.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
 export const CODEX_LOGIN = "chatgpt-codex-connector";
@@ -438,7 +438,7 @@ export function verdictText(v) {
   return lines.join("\n");
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const file = args.find((a) => !a.startsWith("--"));
   const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);

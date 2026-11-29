@@ -4,7 +4,9 @@
 // hermeticEnv's (test-env.mjs): RISA_CONFIG is the fixture project's
 // (config-fixture.mjs's FIXTURE_CONFIG: today's names, its own data files) unless
 // RISA_TEST_CONFIG names another, whatever the shell held; there is no machine config
-// (machine.mjs), never the machine's own ~/.risa; and a session's variables are gone.
+// (machine.mjs), never the machine's own ~/.risa; no Claude state file, never the
+// machine's own ~/.claude.json, so no test reads the developer's plan or trusted folders
+// (RISA_CLAUDE_CONFIG: a path that never exists); and a session's variables are gone.
 // A test that wants another config or a machine config sets its own.
 import { hermeticEnv } from "./test-env.mjs";
 

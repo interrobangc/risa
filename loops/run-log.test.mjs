@@ -15,7 +15,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendEvent, makeEvent, parseFields, topicOfBranch } from "./run-log.mjs";
+import {
+  appendEvent,
+  makeEvent,
+  noRotation,
+  parseFields,
+  rotateOutcomes,
+  topicOfBranch,
+} from "./run-log.mjs";
 import "./config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -81,6 +88,11 @@ describe("appendEvent", () => {
     expect(topicOfBranch("dev")).toBe("");
     expect(makeEvent("x", { topic: "given", branch: "prd/other" }).topic).toBe("given");
   });
+
+  it("names rotate's outcomes, failed and refused being no rotation (RISA-1168)", () => {
+    expect(rotateOutcomes).toEqual(["opened", "failed", "closed", "replan", "refused"]);
+    expect(rotateOutcomes.filter((o) => noRotation.has(o))).toEqual(["failed", "refused"]);
+  });
 });
 
 describe("run_log in lib.sh", () => {
@@ -88,7 +100,7 @@ describe("run_log in lib.sh", () => {
   beforeEach(() => {
     repo = join(root, "repo");
     mkdirSync(join(repo, "loops"), { recursive: true });
-    for (const f of ["lib.sh", "config.mjs", "run-log.mjs"])
+    for (const f of ["lib.sh", "config.mjs", "run-log.mjs", "is-main.mjs"])
       copyFileSync(join(HERE, f), join(repo, "loops", f));
     execFileSync("git", ["init", "-q", repo]);
   });

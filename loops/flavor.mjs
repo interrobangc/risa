@@ -14,8 +14,9 @@
 //   node flavor.mjs persona <role> <name>   `<rank>\t<name>`; nothing under none
 //   node flavor.mjs label <role> <name>     `<Rank> <Name>`; nothing under none
 //   node flavor.mjs line <role> <name>      the prompt's flavor line; nothing under none
-// Each takes the session's persona (sessionPersona): for the backlog role, <name> is
-// its drawn admiral (RISA_CAPTAIN), not a session name to hash.
+// Each takes the session's persona (captain.mjs's machinePersona): for the backlog
+// role, <name> is its drawn admiral (RISA_CAPTAIN), not a session name to hash; any
+// other role's steps past the names other live sessions on the machine wear.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -107,6 +108,205 @@ export const PACKS = Object.freeze({
       recovery: ranked("Doctor", ["McCoy", "Crusher", "Bashir", "Phlox", "Pulaski", "Culber"]),
     }),
   }),
+  galactica: Object.freeze({
+    address: "Admiral",
+    log: "ship's log",
+    // Names are callsigns where the crew has them.
+    short: Object.freeze({
+      Commander: "Cmdr",
+      Captain: "Capt",
+      Lieutenant: "Lt",
+      "Petty Officer": "PO",
+      Specialist: "Spc",
+      Colonel: "Col",
+      Major: "Maj",
+      Doctor: "Dr",
+    }),
+    roles: Object.freeze({
+      backlog: ranked("Commander", ["Adama", "Cain", "Fisk", "Garner"]),
+      prd: ranked("Captain", ["Starbuck", "Apollo", "Husker", "Bulldog"]),
+      slice: ranked("Lieutenant", [
+        "Helo",
+        "Athena",
+        "Kat",
+        "Racetrack",
+        "Hotdog",
+        "Narcho",
+        "Boomer",
+        "Crashdown",
+      ]),
+      inbox: Object.freeze([
+        ...ranked("Petty Officer", ["Dualla"]),
+        ...ranked("Lieutenant", ["Gaeta", "Hoshi"]),
+      ]),
+      hotfix: Object.freeze([
+        ...ranked("Chief", ["Tyrol"]),
+        ...ranked("Specialist", ["Cally", "Seelix", "Socinus"]),
+      ]),
+      plan: Object.freeze([...ranked("Colonel", ["Tigh"]), ...ranked("Major", ["Shaw"])]),
+      recovery: Object.freeze([...ranked("Doctor", ["Cottle", "Salik"]), ...ranked("Nurse", ["Ishay"])]),
+    }),
+  }),
+  rebel: Object.freeze({
+    address: "General",
+    log: "mission log",
+    short: Object.freeze({
+      Admiral: "Adm",
+      Captain: "Capt",
+      Lieutenant: "Lt",
+      General: "Gen",
+      Mechanic: "Mech",
+      "Medical Droid": "Med",
+    }),
+    roles: Object.freeze({
+      backlog: ranked("Admiral", ["Ackbar", "Holdo", "Raddus", "Statura"]),
+      prd: ranked("Captain", ["Antilles", "Andor", "Solo", "Syndulla"]),
+      slice: ranked("Lieutenant", [
+        "Darklighter",
+        "Porkins",
+        "Janson",
+        "Klivian",
+        "Celchu",
+        "Dameron",
+        "Wexley",
+      ]),
+      inbox: ranked("Droid", ["Threepio", "Artoo", "Chopper"]),
+      hotfix: ranked("Mechanic", ["Tico", "Wren", "Rook"]),
+      plan: ranked("General", ["Dodonna", "Madine", "Draven", "Rieekan"]),
+      recovery: ranked("Medical Droid", ["Twoonebee", "Effexseven"]),
+    }),
+  }),
+  jedi: Object.freeze({
+    address: "Grand Master",
+    log: "holocron",
+    short: Object.freeze({ Professor: "Prof" }),
+    roles: Object.freeze({
+      backlog: ranked("Master", ["Windu", "Kenobi", "Koon", "Mundi", "Unduli", "Fisto"]),
+      prd: ranked("Knight", ["Skywalker", "Tano", "Secura", "Kestis", "Offee"]),
+      slice: ranked("Padawan", ["Grogu", "Bridger", "Dume", "Ganodi", "Katooni", "Petro", "Zatt", "Gungi"]),
+      inbox: Object.freeze([...ranked("Archivist", ["Nu"]), ...ranked("Master", ["Sinube", "Vos"])]),
+      hotfix: Object.freeze([...ranked("Professor", ["Huyang"]), ...ranked("Master", ["Drallig"])]),
+      plan: ranked("Master", ["Yaddle", "Jinn", "Billaba", "Tiin"]),
+      recovery: ranked("Healer", ["Che", "Eerin"]),
+    }),
+  }),
+  empire: Object.freeze({
+    address: "Grand Moff",
+    log: "Imperial log",
+    short: Object.freeze({
+      "Grand Admiral": "GAdm",
+      Admiral: "Adm",
+      Captain: "Capt",
+      Lieutenant: "Lt",
+      Engineer: "Eng",
+      Director: "Dir",
+      Governor: "Gov",
+      Colonel: "Col",
+      Doctor: "Dr",
+    }),
+    roles: Object.freeze({
+      backlog: Object.freeze([
+        ...ranked("Grand Admiral", ["Thrawn"]),
+        ...ranked("Admiral", ["Piett", "Ozzel", "Motti", "Sloane", "Konstantine"]),
+      ]),
+      prd: ranked("Captain", ["Needa", "Pellaeon", "Phasma", "Peavey"]),
+      slice: ranked("Lieutenant", ["Versio", "Meeko", "Hask", "Vonreg", "Fel", "Mithel"]),
+      inbox: Object.freeze([...ranked("Agent", ["Kallus"]), ...ranked("Lieutenant", ["Mitaka", "Lyste"])]),
+      hotfix: ranked("Engineer", ["Erso", "Lemelisk", "Jerjerrod"]),
+      plan: Object.freeze([
+        ...ranked("Director", ["Krennic"]),
+        ...ranked("Moff", ["Gideon"]),
+        ...ranked("Governor", ["Pryce"]),
+        ...ranked("Colonel", ["Yularen"]),
+      ]),
+      recovery: ranked("Doctor", ["Pershing", "Evazan", "Aphra"]),
+    }),
+  }),
+  starwars: Object.freeze({
+    address: "General",
+    log: "mission log",
+    short: Object.freeze({ Admiral: "Adm", Lieutenant: "Lt", Mechanic: "Mech", "Medical Droid": "Med" }),
+    roles: Object.freeze({
+      backlog: ranked("Admiral", ["Ackbar", "Holdo", "Raddus", "Statura"]),
+      prd: ranked("Knight", ["Skywalker", "Tano", "Secura", "Kestis", "Offee"]),
+      slice: ranked("Lieutenant", [
+        "Darklighter",
+        "Porkins",
+        "Janson",
+        "Klivian",
+        "Celchu",
+        "Dameron",
+        "Wexley",
+      ]),
+      inbox: ranked("Droid", ["Threepio", "Artoo", "Chopper"]),
+      hotfix: ranked("Mechanic", ["Tico", "Wren", "Rook"]),
+      plan: ranked("Master", ["Yoda", "Windu", "Kenobi", "Jinn", "Yaddle"]),
+      recovery: Object.freeze([
+        ...ranked("Medical Droid", ["Twoonebee", "Effexseven"]),
+        ...ranked("Healer", ["Che"]),
+      ]),
+    }),
+  }),
+  dune: Object.freeze({
+    address: "Padishah Emperor",
+    log: "chronicle",
+    short: Object.freeze({ Doctor: "Dr", "Reverend Mother": "Rev" }),
+    roles: Object.freeze({
+      backlog: Object.freeze([
+        ...ranked("Duke", ["Leto", "Paulus"]),
+        ...ranked("Earl", ["Vernius"]),
+        ...ranked("Count", ["Fenring"]),
+        ...ranked("Baron", ["Harkonnen"]),
+      ]),
+      prd: Object.freeze([
+        ...ranked("Swordmaster", ["Idaho"]),
+        ...ranked("Warmaster", ["Halleck"]),
+        ...ranked("Naib", ["Stilgar"]),
+      ]),
+      slice: ranked("Pilot", ["Korba", "Otheym", "Farok", "Shishakli", "Turok", "Jamis"]),
+      inbox: Object.freeze([
+        ...ranked("Shadout", ["Mapes"]),
+        ...ranked("Messenger", ["Harah", "Kaleff", "Orari"]),
+      ]),
+      hotfix: ranked("Planetologist", ["Kynes", "Pardot"]),
+      plan: ranked("Mentat", ["Hawat", "Piter", "Hayt", "Teg"]),
+      recovery: Object.freeze([
+        ...ranked("Doctor", ["Yueh"]),
+        ...ranked("Sayyadina", ["Ramallo"]),
+        ...ranked("Reverend Mother", ["Mohiam"]),
+      ]),
+    }),
+  }),
+  "middle-earth": Object.freeze({
+    address: "White Wizard",
+    log: "Red Book",
+    short: Object.freeze({}),
+    roles: Object.freeze({
+      backlog: Object.freeze([
+        ...ranked("Wizard", ["Radagast", "Alatar", "Pallando"]),
+        ...ranked("Lord", ["Elrond", "Celeborn", "Glorfindel", "Cirdan"]),
+        ...ranked("Lady", ["Galadriel"]),
+      ]),
+      prd: Object.freeze([
+        ...ranked("King", ["Aragorn", "Theoden", "Eomer", "Thranduil"]),
+        ...ranked("Steward", ["Faramir", "Denethor"]),
+      ]),
+      slice: Object.freeze([
+        ...ranked("Ranger", ["Halbarad", "Damrod", "Mablung", "Anborn"]),
+        ...ranked("Rider", ["Eothain", "Hama", "Elfhelm", "Gamling"]),
+      ]),
+      inbox: Object.freeze([
+        ...ranked("Hobbit", ["Frodo", "Samwise", "Merry", "Pippin"]),
+        ...ranked("Messenger", ["Hirgon"]),
+      ]),
+      hotfix: ranked("Smith", ["Narvi", "Telchar", "Gimli", "Celebrimbor"]),
+      plan: Object.freeze([
+        ...ranked("Ent", ["Treebeard", "Quickbeam", "Leaflock", "Skinbark"]),
+        ...ranked("Loremaster", ["Erestor"]),
+      ]),
+      recovery: ranked("Healer", ["Ioreth", "Arwen", "Elladan", "Elrohir"]),
+    }),
+  }),
   none: Object.freeze({ address: "", roles: Object.freeze({}), short: Object.freeze({}) }),
 });
 
@@ -144,41 +344,61 @@ function hash(text) {
 }
 
 /**
- * The persona for a ROLE session named SESSIONNAME: the same entry of the role's
- * pool every time (a stable hash of the name); null under none or for a role
- * the pack doesn't name.
+ * The persona for a ROLE session named SESSIONNAME: the role's pool entry a stable
+ * hash of the name picks, or, when HELD (names other live sessions on the machine
+ * wear, RISA-1063: captain.mjs's machineHeld) has it, the next entry after it that
+ * HELD hasn't; the hashed one when HELD has them all. Null under none or for a
+ * role the pack doesn't name.
  * @param {string} role @param {string} sessionName
+ * @param {Iterable<string>} [held]
  * @returns {Persona | null}
  */
-export function personaFor(role, sessionName, flavor = DEFAULT_FLAVOR) {
+export function personaFor(role, sessionName, flavor = DEFAULT_FLAVOR, held = []) {
   const pool = poolOf(role, flavor);
   if (!pool.length) return null;
-  const p = pool[hash(String(sessionName)) % pool.length];
+  const start = hash(String(sessionName)) % pool.length;
+  const taken = new Set(held);
+  let p = pool[start];
+  for (let k = 0; k < pool.length; k++) {
+    const q = pool[(start + k) % pool.length];
+    if (!taken.has(q.name)) {
+      p = q;
+      break;
+    }
+  }
   return { rank: p.rank, name: p.name };
 }
 
 /**
  * The persona of a ROLE session named NAME: the backlog's NAME is its drawn admiral
- * (drawAdmiral; one word, not the bare `backlog`), worn with the pool's rank;
- * every other role's comes from personaFor. Null under none or for no persona.
+ * (drawAdmiral; one word, not the bare `backlog`), worn with its own pool entry's rank
+ * (a mixed-rank pool), or the pool's first rank for a name off the pool (an old captain's);
+ * every other role's comes from personaFor (stepping past HELD). Null under none or for no persona.
  * @param {string} role @param {string} name
+ * @param {Iterable<string>} [held]
  * @returns {Persona | null}
  */
-export function sessionPersona(role, name, flavor = DEFAULT_FLAVOR) {
-  if (role !== "backlog") return personaFor(role, name, flavor);
-  const rank = poolOf(role, flavor)[0]?.rank;
+export function sessionPersona(role, name, flavor = DEFAULT_FLAVOR, held = []) {
+  if (role !== "backlog") return personaFor(role, name, flavor, held);
+  const pool = poolOf(role, flavor);
+  const rank = (pool.find((p) => p.name === name) ?? pool[0])?.rank;
   return rank && /^[A-Za-z]+$/.test(name) && name !== "backlog" ? { rank, name } : null;
 }
 
 /**
  * The main backlog session's name for a new session: an admiral from the pack's
- * backlog pool, never LAST; under none (an empty pool), the bare `backlog`.
- * RANDOM is a source of numbers in [0, 1) (Math.random; tests pass a fixed one).
+ * backlog pool, never LAST, nor one HELD names (admirals other live sessions on the
+ * machine wear, RISA-1063) while one is free; under none (an empty pool), the bare
+ * `backlog`. RANDOM is a source of numbers in [0, 1) (Math.random; tests pass a fixed one).
  * @param {string | null | undefined} last
  * @param {() => number} [random]
+ * @param {Iterable<string>} [held]
  */
-export function drawAdmiral(last, random = Math.random, flavor = DEFAULT_FLAVOR) {
-  const pool = namesOf("backlog", flavor).filter((n) => n !== last);
+export function drawAdmiral(last, random = Math.random, flavor = DEFAULT_FLAVOR, held = []) {
+  const taken = new Set(held);
+  const all = namesOf("backlog", flavor).filter((n) => n !== last);
+  const free = all.filter((n) => !taken.has(n));
+  const pool = free.length ? free : all;
   if (!pool.length) return "backlog";
   const i = Math.floor(random() * pool.length);
   return pool[Math.min(Math.max(i, 0), pool.length - 1)];
@@ -248,16 +468,12 @@ if (isMain()) {
     console.error(`usage: flavor.mjs persona|label|line <role> <name>   (role: ${ROLES.join(", ")})`);
     process.exit(2);
   }
-  // Loaded here, not at the top, and without a top-level await: machine.mjs asks
-  // this module for FLAVORS, and an await here would hold its import forever.
-  import("./machine.mjs").then(({ loadMachineConfig }) => {
-    let flavor = DEFAULT_FLAVOR;
-    try {
-      flavor = flavorOf(loadMachineConfig());
-    } catch {
-      // A machine config that doesn't load: `machine.mjs check` reports it; the default here.
-    }
-    const persona = sessionPersona(/** @type {string} */ (role), name, flavor);
+  // Loaded here, not at the top, and without a top-level await: machine.mjs (which
+  // captain.mjs loads) asks this module for FLAVORS, and an await here would hold
+  // its import forever. machineFlavor: a config that doesn't load reads as the default.
+  import("./captain.mjs").then(({ machineFlavor, machinePersona }) => {
+    const flavor = machineFlavor();
+    const persona = machinePersona(/** @type {string} */ (role), name, flavor);
     const out =
       verb === "persona"
         ? persona && `${persona.rank}\t${persona.name}`

@@ -20,7 +20,7 @@
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), or null when _Status_ has no slice table to read.
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
-//     (its flags plus done, less hold), or why they write none: no row, a
+//     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (rotate.mjs re-exports both.)
 //   - itemsLeft(items): the ids of a topic's items that aren't finished (landed,
 //     staging, live or dropped), from `backlog list --all --prd <t> --json`.
@@ -36,7 +36,7 @@
 //                                      left (exit 1), or nothing (exit 0)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { branchKinds } from "./config.mjs";
 
 /** A State that means the slice has nothing left to run. */
@@ -83,7 +83,7 @@ export function doneFlags(rows, topic) {
   if (!row) return { skip: `the PRD table has no row ${topic}` };
   if (row.flags.includes("standing")) return { skip: `${topic} is standing: it never finishes` };
   if (row.flags.includes("done")) return { skip: `${topic} is already done` };
-  return { flags: [...row.flags.filter((f) => f !== "hold"), "done"] };
+  return { flags: [...row.flags.filter((f) => f !== "hold" && f !== "replan"), "done"] };
 }
 
 /** The backlog statuses that need no more work (backlog/format.mjs FINISHED). */
@@ -195,7 +195,7 @@ export function itemsLeft(items) {
   return items.filter((i) => !ITEM_FINISHED.includes(i.status)).map((i) => i.id);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === "tail" && args.length === 4) {
     const [repo, branch, trunk, topic] = /** @type {[string, string, string, string]} */ (args);

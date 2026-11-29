@@ -23,6 +23,9 @@
 //     that waits, a report already filed (a null decision, or its key in
 //     reported), and an act that failed at this tip (failedKey in reported).
 //     None while paused or draining.
+//   - idleOf(heartbeats, now, idleMs): the idle reading finishDecision waits on, shared
+//     with land-idle.mjs: the running call in any record, else the minutes since the
+//     last event; idle when no call runs and that event is at least the window old.
 //   - landedWithCode(repo, topics, trunk): the topics whose last landing is in
 //     the trunk and with code past it (landed.mjs's tailOf `code`): { [topic]:
 //     { sha } }. The caller leaves standing topics out, as for landedTopics.
@@ -51,7 +54,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
@@ -133,6 +137,19 @@ const lastEvent = (hb) =>
   );
 
 /**
+ * The idle reading of one session's heartbeat records (finishDecision's, and land-idle.mjs's):
+ * the running call in any of them, else how long since the last event. Idle: no call running
+ * and the last event at least IDLE_MS old.
+ * @param {Heartbeat[]} hb @param {number} now @param {number} idleMs
+ * @returns {{ call: { tool?: string, at?: string } | null, ago: number, minutes: number, idle: boolean }}
+ */
+export function idleOf(hb, now, idleMs) {
+  const call = hb.flatMap((r) => Object.values(r.running ?? {}))[0] ?? null;
+  const ago = now - lastEvent(hb);
+  return { call, ago, minutes: Math.max(0, Math.floor(ago / 60_000)), idle: !call && ago >= idleMs };
+}
+
+/**
  * @param {FinishFacts} facts
  * @returns {FinishDecision | null} null: a report already filed for this key
  */
@@ -162,11 +179,9 @@ export function finishDecision(facts) {
   for (const s of sessions) {
     const hb = s.heartbeats ?? [];
     if (!hb.length) continue; // a report reason, below
-    const call = hb.flatMap((r) => Object.values(r.running ?? {}))[0];
-    const ago = now - lastEvent(hb);
+    const { call, idle, minutes } = idleOf(hb, now, idleMs);
     if (call) waits.push(`${s.name} is running a call (${call.tool ?? "a tool"})`);
-    else if (ago < idleMs)
-      waits.push(`${s.name}'s last event was ${Math.max(0, Math.floor(ago / 60_000))} min ago`);
+    else if (!idle) waits.push(`${s.name}'s last event was ${minutes} min ago`);
   }
   if (waits.length) return { kind: "wait", topic, why: waits.join("; "), waits };
 
@@ -546,4 +561,4 @@ function main() {
   if (!did.ok) process.exit(1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (isMain(import.meta.url)) main();

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# check-hook.sh MODE BASE TOOLING [OWN_TEST_FILE…]: what one check runs, in the
-# current directory (the repo's root): the project's check, then the tool's own
-# tooling tests. prd.sh check runs it inside the check lease and check-run.sh
-# (the load gate, the log, the timings and limits); the check plan
+# check-hook.sh [--steps] MODE BASE TOOLING [OWN_TEST_FILE…]: what one check
+# runs, in the current directory (the repo's root): the project's check, then
+# the tool's own tooling tests. prd.sh check runs it inside the check lease and
+# check-run.sh (the load gate, the log, the timings and limits); the check plan
 # (check-plan.mjs) has decided MODE, TOOLING and the diff's own test files.
 #
 # The project's check is the config's `check` hook (hooks.check: a command, run
@@ -27,8 +27,13 @@
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
 # project's check without its tests: typecheck, lint, format; unset, commands.typecheck)
 # and then commands.testFile with those files appended (steps `static` and
-# `unit`). No such field or no testFile: the hook, as above. The full check
-# stays at the wave's gate.
+# `unit`). A Check field that isn't files (RISA-1143: an entry neither a file
+# in the checkout nor a test file's path, as `pnpm docs:budget`) is a command:
+# the unit step runs it, as written, from the checkout's top in testFile's place,
+# and a failure goes into `failed` as the command's text; the tooling step then
+# has no Check files to narrow to and runs as for a slice with none. No such
+# field or no testFile: the hook, as above. The full check stays at the wave's
+# gate.
 #
 # The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
@@ -37,11 +42,21 @@
 # others run nothing more), never the whole suite; and of those, none the `unit`
 # step already ran and passed (RISA-1021: --ran, check-tooling.mjs), so a Check
 # file that is also a tooling test (Risa's own repo) runs once.
+#
+# Its own steps' times (RISA-1073): `check` (the hook, whatever times it writes
+# of its own), `static` and `unit` go into the state's `times` as the tooling
+# step's do, so the check log tells which steps a run ran and the budget
+# (check-budget.mjs) learns from runs of the same steps. --steps runs nothing:
+# it prints the steps the check would run, comma-separated (`check` or
+# `static,unit`, then `,tooling` when TOOLING isn't 0), for prd.sh to hand
+# check-run.sh (RISA_CHECK_STEPS).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=lib.sh
 source "$here/lib.sh"
 
+plan_steps=0
+[[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
 mode=${1:?mode} base=${2:?base} tooling=${3:?tooling}; shift 3
 config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
@@ -60,27 +75,58 @@ slice_check() {
   [[ -n $files ]] && echo "$files"
 }
 top=$(git rev-parse --show-toplevel) || exit
+if ((plan_steps)); then
+  if slice_check > /dev/null; then steps=static,unit; else steps=check; fi
+  [[ $tooling == 0 ]] || steps+=,tooling
+  echo "$steps"
+  exit 0
+fi
+# timed NAME CMD…: run CMD, then add its seconds to the state's times as step NAME.
+timed() {
+  local name=$1 t0=$SECONDS code; shift
+  "$@"; code=$?
+  [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$((SECONDS - t0)) $name" >> "$RISA_CHECK_STATE/times"
+  return "$code"
+}
+in_top() ( cd "$top" && "$@" )
+static_check() {
+  if config_get commands.staticCheck > /dev/null 2>&1; then in_top run_project staticCheck; else in_top run_project typecheck; fi
+}
+# names_files ENTRY…: whether every entry is a file in the checkout or a test
+# file's path (a deleted or not yet written one): a Check field of files, not a
+# command (RISA-1143).
+names_files() {
+  local f
+  for f in "$@"; do
+    [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
+  done
+}
 if own=$(slice_check); then
-  IFS=', ' read -r -a own_files <<< "$own"
-  echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
+  IFS=', ' read -r -a entries <<< "$own"
   state=${RISA_CHECK_STATE:-}
   # step NAME: the step running, for check-run.sh's log.
   step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
-  step static
-  if config_get commands.staticCheck > /dev/null 2>&1; then
-    (cd "$top" && run_project staticCheck) || exit
+  if names_files "${entries[@]}"; then
+    own_files=("${entries[@]}")
+    echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
+    unit=(run_project testFile "${own_files[@]}")
+    failed=("${own_files[@]}")
   else
-    (cd "$top" && run_project typecheck) || exit
+    echo "The slice's Check field is a command, $own: the slice check runs the project's check without its tests, then that command."
+    unit=(eval "$own")
+    failed=("$own")
   fi
+  step static
+  timed static static_check || exit
   step unit
-  (cd "$top" && run_project testFile "${own_files[@]}") || {
+  timed unit in_top "${unit[@]}" || {
     code=$?
-    [[ -z $state ]] || printf '%s\n' "${own_files[@]}" >> "$state/failed"
+    [[ -z $state ]] || printf '%s\n' "${failed[@]}" >> "$state/failed"
     exit "$code"
   }
 else
   # lib.sh's run_hook: from the checkout's top, the arguments after the command.
-  run_hook check "$mode" "$base" "$@" || exit
+  timed check run_hook check "$mode" "$base" "$@" || exit
 fi
 [[ $tooling != 0 ]] || exit 0
 harness=()

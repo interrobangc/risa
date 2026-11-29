@@ -18,7 +18,9 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # which stays on the trunk), and loops, $main/.loops (every other worktree, and
 # the tool's state), for the repo DIR is in. With no DIR: the repo the current
 # directory is in when the machine config lists it, else the one this file is in,
-# as with no machine config. Listed, it finds the config too: the current
+# as with no machine config, unless this file is an installed release or package
+# and the current directory's checkout has a config (the one config.mjs's
+# configPath reads). Listed, it finds the config too: the current
 # checkout's risa.json, else the main checkout's (machine.mjs configFor), and
 # exports RISA_CONFIG and its mark RISA_CONFIG_FOUND as that path when RISA_CONFIG
 # is unset or equals the mark (a found one, inherited from the shell that started
@@ -35,6 +37,20 @@ find_repo() {
       1) ;;
       *) exit 2 ;;
     esac
+  fi
+  # Unlisted, from an installed copy (config.mjs's `installed`: a path under
+  # node_modules, or a folder in $HOME/.risa/releases): the checkout configPath takes
+  # the config from, the nearest folder up from here holding .git when it has one.
+  local tool releases at
+  if [[ -z $from ]]; then
+    tool=$(cd "$loops_lib_dir/.." && pwd -P)
+    releases=$(cd "${HOME:-}/.risa/releases" 2>/dev/null && pwd -P)
+  fi
+  if [[ -z $from ]] && [[ /$loops_lib_dir/ == */node_modules/* \
+    || (-n $releases && ${tool%/*} == "$releases") ]]; then
+    at=$PWD
+    while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
+    if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
   fi
   main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   loops=$main/.loops
@@ -164,13 +180,13 @@ has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 # project's config is in (on the trunk), even when the config is a worktree's
 # own, not the checkout the shell is in: a worktree made from an older branch may
 # not have the hook's script, and the tool lives outside the project (B-846,
-# RISA-972); the config's folder when it is in no checkout. ARGs that name a
-# worktree must be absolute.
+# RISA-972); the config's repo root (config.mjs dump's _root: a .risa folder's
+# parent) when it is in no checkout. ARGs that name a worktree must be absolute.
 stack_hook() {
-  local cfg top
-  cfg=$(config_get _path) || return 1
-  top=$(git -C "$(dirname "$cfg")" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') || top=""
-  hook_top=${top:-$(dirname "$cfg")} run_hook "$@"
+  local cfg_root top
+  cfg_root=$(config_get _root) || return 1
+  top=$(git -C "$cfg_root" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') || top=""
+  hook_top=${top:-$cfg_root} run_hook "$@"
 }
 
 # fact KEY [FACTS] → the value of KEY in a hook's key=value lines (FACTS, else

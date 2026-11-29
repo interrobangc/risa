@@ -9,6 +9,10 @@
 //       { "path": "/Users/me/git/app", "work": true },
 //       { "path": "/Users/me/git/risa", "work": false,
 //         "claudeConfigDir": { "orchestrator": "/Users/me/.claude-work" } }
+//     ],
+//     "accounts": [
+//       { "name": "main", "dir": "~/.claude" },
+//       { "name": "work", "dir": "/Users/me/.claude-work" }
 //     ]
 //   }
 //
@@ -18,6 +22,9 @@
 // absolute path, or one per role). Unknown keys are errors, so a typo can't hide.
 // `flavor` (optional, top level): the flavor pack the machine's sessions wear,
 // one of flavor.mjs's FLAVORS (`starfleet`, the default, or `none`).
+// `accounts` (optional, top level): the Claude accounts sessions may open on, at least
+// two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
+// absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -34,22 +41,25 @@
 // install's last step) and the Vitest global setup (test-global-setup.mjs) refuse an
 // older git with gitFloorLine's one line; risa's other commands don't check.
 //
-//   node machine.mjs check                  the git floor, then loads it; prints each
-//                                           problem; exit 2 on any
+//   node machine.mjs check                  the git floor, then loads it, then each
+//                                           backup account's links (account-links.mjs:
+//                                           missing links and skips are problems, unknown
+//                                           entries notes); prints each problem; exit 2 on any
 //   node machine.mjs repo --cwd <dir>       the main checkout of DIR's repo when the
 //                                           file lists it, then its project config's
 //                                           path (configFor: DIR's checkout's own
-//                                           risa.json, else the main checkout's);
-//                                           exit 1 when it doesn't
+//                                           config in either form, else the main
+//                                           checkout's); exit 1 when it doesn't; 2,
+//                                           one line, when a checkout has both forms
 //   node machine.mjs work --main <m> [--who <cmd>]   exit 0 when the switch is on;
 //                                           off: one line naming the switch and the
 //                                           variable on stderr, exit 3
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.mjs";
 import { FLAVORS } from "./flavor.mjs";
 
 /** The file's name, and its folder under the home: here and in lib.sh's machine_file. */
@@ -113,6 +123,34 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 const absPath = (v) => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
+const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
+const ACCOUNT_SHAPE = "{ name, dir }";
+
+/** The problems with the `accounts` value, one line per field. @param {unknown} v */
+function accountProblems(v) {
+  if (!Array.isArray(v) || v.length < 2)
+    return [`accounts: must be a list of at least two accounts (${ACCOUNT_SHAPE})`];
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  v.forEach((acct, i) => {
+    const at = `accounts.${i}`;
+    if (!isObject(acct)) return void problems.push(`${at}: must be an object (${ACCOUNT_SHAPE})`);
+    const a = /** @type {Record<string, unknown>} */ (acct);
+    for (const k of Object.keys(a))
+      if (!["name", "dir"].includes(k)) problems.push(`${at}.${k}: unknown key`);
+    if (typeof a.name !== "string" || !ACCOUNT_NAME.test(a.name))
+      problems.push(`${at}.name: must be a name of letters, digits, _ and -`);
+    else if (seen.has(a.name)) problems.push(`${at}.name: names ${a.name} twice`);
+    else seen.add(a.name);
+    const home = typeof a.dir === "string" && a.dir.startsWith("~/") && !/[\n\r\t]/.test(a.dir);
+    if (!home && !absPath(a.dir))
+      problems.push(`${at}.dir: must be an absolute path or ~/… (a Claude config folder)`);
+  });
+  return problems;
+}
+
 /**
  * The problems with a parsed machine config, one line per field; none when valid.
  * @param {unknown} raw what JSON.parse gave
@@ -123,9 +161,11 @@ export function machineProblems(raw) {
   const top = /** @type {Record<string, unknown>} */ (raw);
   /** @type {string[]} */
   const problems = [];
-  for (const k of Object.keys(top)) if (!["repos", "flavor"].includes(k)) problems.push(`${k}: unknown key`);
+  for (const k of Object.keys(top))
+    if (!["repos", "flavor", "accounts"].includes(k)) problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
+  if ("accounts" in top) problems.push(...accountProblems(top.accounts));
   if (!Array.isArray(top.repos)) {
     problems.push("repos: must be a list of repos ({ path, work?, claudeConfigDir? })");
     return problems;
@@ -172,7 +212,8 @@ export function machineConfigPath(env = process.env) {
 
 /**
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
- * @typedef {{ repos: MachineRepo[], path: string, flavor?: string }} Machine
+ * @typedef {{ name: string, dir: string }} MachineAccount
+ * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[] }} Machine
  */
 
 /**
@@ -201,8 +242,20 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
   }
   const problems = machineProblems(raw);
   if (problems.length) throw new MachineConfigError(problems.map((p) => `${file}: ${p}`));
-  return { repos: raw.repos, path: file, ...(raw.flavor ? { flavor: raw.flavor } : {}) };
+  return {
+    repos: raw.repos,
+    path: file,
+    ...(raw.flavor ? { flavor: raw.flavor } : {}),
+    ...(raw.accounts ? { accounts: raw.accounts } : {}),
+  };
 }
+
+/**
+ * The machine config's Claude accounts, the main one first; none without `accounts`.
+ * @param {Machine | null} machine
+ * @returns {MachineAccount[]}
+ */
+export const accountsOf = (machine) => machine?.accounts ?? [];
 
 /** A path with its symlinks resolved, when it exists. @param {string} p */
 const real = (p) => {
@@ -268,7 +321,7 @@ export const workOffLine = (who, sw) =>
   `${who}: the work switch is off (${sw.why}); ${WORK_VAR}=1 turns it on for one shell or session`;
 
 /** The main checkout of the repo DIR is in, or null outside one. @param {string} dir */
-function mainOf(dir) {
+export function mainOf(dir) {
   try {
     const out = execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
       encoding: "utf8",
@@ -281,14 +334,20 @@ function mainOf(dir) {
 }
 
 /**
- * The project config a checkout reads: its own risa.json when it has one (a
- * worktree's, so a branch's config change shows there), else the main checkout's.
- * @param {{ top: string, main: string, exists: (path: string) => boolean }} facts
- *   TOP, the checkout's root; MAIN, the repo's main checkout; EXISTS, whether a file is there
+ * The project config a checkout reads: its own when it has one, in either form (a
+ * worktree's, so a branch's config change shows there), else the main checkout's;
+ * with neither, the main checkout's risa.json (the path the loader then names).
+ * @param {{ top: string, main: string, exists?: (path: string) => boolean,
+ *   find?: (dir: string) => string | null }} facts TOP, the checkout's root; MAIN, the
+ *   repo's main checkout; FIND, a checkout's config (config.mjs configIn, which throws
+ *   a ConfigError on both forms); EXISTS, a test's stand-in for the disk, which sees
+ *   the risa.json form only
  */
-export function configFor({ top, main, exists }) {
-  const own = join(top, CONFIG_NAME);
-  return exists(own) ? own : join(main, CONFIG_NAME);
+export function configFor({ top, main, exists, find }) {
+  const own = (/** @type {string} */ dir) =>
+    exists?.(join(dir, CONFIG_NAME)) ? join(dir, CONFIG_NAME) : null;
+  const look = find ?? (exists ? own : configIn);
+  return look(top) ?? look(main) ?? join(main, CONFIG_NAME);
 }
 
 /** The root of the checkout DIR is in, or null outside one. @param {string} dir */
@@ -339,14 +398,28 @@ if (isMain()) {
       console.error(git);
       process.exit(2);
     }
-    loadOrExit();
+    const m = loadOrExit();
+    // A backup account's links (account-links.mjs, loaded here: it imports this module).
+    if (accountsOf(m).length)
+      void import("./account-links.mjs").then(({ linkProblems }) => {
+        const { problems, notes } = linkProblems(m);
+        for (const n of notes) console.log(`note: ${n}`);
+        for (const p of problems) console.error(p);
+        if (problems.length) process.exit(2);
+      });
   } else if (verb === "repo") {
     const cwd = opt("--cwd") ?? usage();
     const m = loadOrExit();
     const main = mainOf(cwd);
     const entry = main ? repoEntry(m, main) : null;
     if (!entry || !main) process.exit(1);
-    console.log(`${main}\n${configFor({ top: topOf(cwd) ?? main, main, exists: existsSync })}`);
+    try {
+      console.log(`${main}\n${configFor({ top: topOf(cwd) ?? main, main })}`);
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      process.stderr.write(`machine.mjs: ${e.problems.join("; ")}\n`);
+      process.exit(2);
+    }
   } else if (verb === "work") {
     const main = opt("--main") ?? usage();
     const m = loadOrExit();

@@ -11,6 +11,12 @@
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        review.sh, Codex's verdict once per PR and head: pr, head,
 //                state (clean, findings, out-of-credits), findings, carried
+//   rotate       rotate.sh, once per run when it knows the topic (or, with
+//                --self, the session): name, outcome (rotateOutcomes: opened,
+//                once the hand-off is confirmed; failed: the opener failed or
+//                --self saw no start; closed: the standing close, replan: the
+//                replan close; refused), midWave, reason (when given), line
+//                (a refusal's or failure's)
 //
 // Watching never hurts the work: a write that fails returns false (the CLI
 // exits 0 and prints nothing), so no command fails or waits on it.
@@ -27,6 +33,11 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { branchKinds } from "./config.mjs";
+import { isMain } from "./is-main.mjs";
+
+/** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */
+export const rotateOutcomes = ["opened", "failed", "closed", "replan", "refused"];
+export const noRotation = new Set(["failed", "refused"]);
 
 /** The topic of a branch: slice/<t>/<n>, prd/<t>, plan/<t> and hotfix/<t> give <t>; others none. */
 export function topicOfBranch(branch) {
@@ -106,7 +117,7 @@ export function parseFields(args) {
   return fields;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     if (args.shift() === "append") {

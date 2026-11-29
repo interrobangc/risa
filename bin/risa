@@ -5,6 +5,23 @@
 set -euo pipefail
 self=$(readlink -f "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
+# `risa install <version>` (loops/install.mjs) goes first, before anything loads a
+# config or follows a pin: it must run in a project whose pinned release is missing.
+if [[ ${1:-} == install ]]; then
+  exec node "$root/loops/install.mjs" "$@"
+fi
+# The pin (loops/pin.mjs target): run from a release in a project whose risaVersion
+# names another, the pinned release runs instead, or the refusal naming its install
+# line exits 2. Before --root, so the dispatcher's `risa --root` follows the pin.
+# It fails open: a folder without pin.mjs, or any failure but that exit 2, runs this code.
+pin_rc=0 pinned=""
+if [[ -f $root/loops/pin.mjs ]]; then
+  pinned=$(node "$root/loops/pin.mjs" target "${1:-}") || pin_rc=$?
+fi
+if ((pin_rc == 2)); then exit 2; fi
+if ((pin_rc == 0)) && [[ -n $pinned && -x $pinned/bin/risa ]]; then
+  exec "$pinned/bin/risa" "$@"
+fi
 # `risa --root`: the folder this command runs from, by the resolution above. A
 # dispatcher run from a release asks it between ticks where `risa` now points.
 if [[ ${1:-} == --root ]]; then
@@ -20,5 +37,10 @@ if [[ ${1:-} == backlog ]]; then
   source "$root/loops/backlog-config.sh"
   backlog_config "$root" || exit 2
   exec node "$root/backlog/backlog.mjs" "$@"
+fi
+# `risa init`, `risa config migrate` and `risa config check` run on a repo no config loads for yet
+# (loops/setup.mjs), so they go before prd.sh.
+if [[ ${1:-} == init || ${1:-} == config ]]; then
+  exec node "$root/loops/setup.mjs" "$@"
 fi
 exec bash "$root/loops/prd.sh" "$@"

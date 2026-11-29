@@ -1,18 +1,30 @@
 // The dispatcher, sessions and asks parts of `pnpm prd status` (status-extra.mjs),
 // from temporary folders: no real claude, tab, dispatcher or .loops.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
 import { codeHash, codeTarget } from "./dispatch.mjs";
 import { createRequest } from "./session-requests.mjs";
+import { scaledWait } from "./test-limits.mjs";
 import {
   againstUsual,
   dispatcherPart,
   gatherWorkers,
   lastEntry,
+  PARTS,
+  partText,
   prdArgs,
   prdCommands,
   statusParts,
@@ -581,5 +593,111 @@ describe("the workers part", () => {
       },
     }).stdout;
     expect(out).toMatch(/^lease check 1 +topic-3 +pnpm check \(slice\) +\d+s +usual - +held$/m);
+  });
+});
+
+describe("the bound on each part (RISA-1031)", () => {
+  let base, main, own, bin, pids;
+  const H_MS = 3600_000;
+  beforeAll(() => {
+    base = join(root, "bounded");
+    main = join(base, "main");
+    own = join(base, "sessions");
+    bin = join(base, "bin");
+    pids = join(base, "stub-pids");
+    for (const d of [join(main, ".loops"), own, bin]) mkdirSync(d, { recursive: true });
+    // A ps that never answers: the probe a dead dispatcher's leftover session record makes.
+    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 30\n`);
+    chmodSync(join(bin, "ps"), 0o755);
+  });
+  const env = (extra = {}) => ({
+    ...process.env,
+    RISA_SESSIONS_DIR: own,
+    RISA_ASKS_DIR: empty,
+    RISA_DISPATCH_MAIN: main,
+    RISA_REQUESTS_DIR: join(base, "requests"),
+    RISA_LEASE_ROOT: join(base, "lease"),
+    RISA_BROWSER_LEASES: join(base, "browser"),
+    RISA_RUN_LOG: join(base, "none.jsonl"),
+    RISA_CHECK_LOG: join(base, "none.log"),
+    ...extra,
+  });
+  const cli = (extra) => {
+    const t = Date.now();
+    const r = spawnSync("node", [join(HERE, "status-extra.mjs")], { encoding: "utf8", env: env(extra) });
+    return { ...r, ms: Date.now() - t };
+  };
+  /** A pid that was a process a moment ago and is gone now. */
+  const gonePid = () =>
+    spawnSync("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+
+  it("skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so", () => {
+    const dead = Number(gonePid());
+    const loops = join(main, ".loops");
+    writeFileSync(join(loops, ".dispatch.lock"), `${dead}\n`);
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({
+        code: { hash: "abc", pid: dead, at: new Date(Date.now() - H_MS).toISOString() },
+        lastTickAt: Date.now() - 3 * H_MS,
+      }),
+    );
+    writeFileSync(join(loops, ".dispatch.log"), "2026-11-21T08:59:00Z start alpha\n");
+    // The session it managed, never marked ended: its liveness probe runs ps.
+    writeFileSync(
+      join(own, "prd-alpha.json"),
+      JSON.stringify({
+        pid: dead,
+        kind: "prd",
+        managed: true,
+        started: new Date(Date.now() - 4 * H_MS).toISOString(),
+      }),
+    );
+    // The bound and the run's limit scale with the load (RISA-1138): at a load past
+    // 20 a 1 s bound killed the part before its ps had started.
+    const bound = Math.max(1, Math.round(scaledWait(1000) / 1000));
+    const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: String(bound) });
+    expect(r.status).toBe(0);
+    expect(r.ms).toBeLessThan(scaledWait(10_000));
+    expect(r.stdout).toMatch(
+      new RegExp(`^DISPATCHER: dead \\(pid ${dead} gone; last tick 3h ago, no clean stop\\)`),
+    );
+    expect(r.stdout).toContain("last: 2026-11-21T08:59:00Z start alpha");
+    expect(r.stdout).toContain(`status: sessions skipped after ${bound}s\n\n`);
+    expect(r.stdout).toContain(`status: workers skipped after ${bound}s\n\n`);
+    expect(r.stdout).not.toContain("SESSIONS");
+    // The stuck ps went with its part's process group: one that started before the
+    // bound wrote its pid first thing, and any that did is gone.
+    const started = existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").filter(Boolean) : [];
+    for (const pid of started.map(Number)) expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  it("prints every part as it would directly when nothing blocks", () => {
+    const loops = join(main, ".loops");
+    writeFileSync(join(loops, ".dispatch.lock"), `${process.pid}\n`);
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({
+        code: { hash: TOOL_HASH, pid: process.pid, at: new Date(Date.now() - H_MS).toISOString() },
+      }),
+    );
+    writeFileSync(
+      join(own, "prd-alpha.json"),
+      JSON.stringify({
+        pid: 1,
+        kind: "prd",
+        started: new Date(Date.now() - 4 * H_MS).toISOString(),
+        ended: new Date(Date.now() - H_MS).toISOString(),
+      }),
+    );
+    const r = cli();
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("skipped");
+    expect(r.stdout).toMatch(new RegExp(`^DISPATCHER: running \\(pid ${process.pid}\\), code current\n`));
+    expect(r.stdout).toMatch(/^prd-alpha +prd +ended +4h/m);
+    const direct = Object.keys(PARTS)
+      .map((name) => partText(name, env()))
+      .join("");
+    expect(r.stdout).toBe(direct);
   });
 });

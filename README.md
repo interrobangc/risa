@@ -1,14 +1,147 @@
 # Risa
 
-Risa runs Claude sessions in the repos a machine config names: an orchestrator per
-PRD, a loop per slice, planners, a backlog captain and an inbox. It keeps worktrees,
-leases and test stacks apart, and lands their work through a project's own checks.
+Risa runs [Claude Code](https://claude.com/claude-code) sessions on your repos and keeps
+them out of each other's way. You write down what you want in a repo's backlog; a planner
+session turns an item into a PRD and a plan of slices; an orchestrator session per PRD runs
+a loop session per slice, each in its own git worktree on its own branch, with its own
+leases and test stack; and their work lands on your trunk by pull request, through the
+repo's own checks. A backlog session triages what comes in, and an inbox takes ideas from
+your phone.
 
-Each repo has a `risa.json` (its trunk, branches, checks, hooks and test projects) and
-its own backlog and plans. The machine config, `~/.risa/machine.json`, lists the repos
-and says which ones may start work. In a worktree, risa reads that worktree's
-`risa.json` (else the main checkout's) unless `RISA_CONFIG` pins another; stack hooks
-and the backlog stay the main checkout's.
+Each repo keeps its own config (`.risa/config.json`: its trunk, branch prefixes, checks,
+hooks and test projects), backlog and plans. One file per machine, `~/.risa/machine.json`,
+lists the repos Risa works in there and which ones may start work.
+
+## Requirements
+
+- macOS with iTerm2: sessions open in iTerm2 tabs. Other hosts are the follow-on topic
+  `risa-next-5-2`.
+- [Claude Code](https://claude.com/claude-code), signed in.
+- The GitHub CLI, `gh`, signed in to the account that opens your pull requests.
+- git 2.28 or newer.
+- Node 24. Risa has no runtime dependencies, so there is nothing to `npm install`.
+
+## Install
+
+A release is a git tag, installed in its own folder under `~/.risa/releases/`. Set `v` to
+a release from the [tags](https://github.com/interrobangc/risa/tags), without its `v`,
+then clone it, link the command into `~/.local/bin` (on your `PATH`) and check the machine (the check
+refuses a git older than 2.28):
+
+```sh
+v=<x.y.z>
+git clone --depth 1 --branch "v$v" https://github.com/interrobangc/risa.git ~/.risa/releases/v$v
+ln -sf ~/.risa/releases/v$v/bin/risa ~/.local/bin/risa
+node ~/.risa/releases/v$v/loops/machine.mjs check
+```
+
+Later releases install with `risa install <version> [--from <url>]`: it clones the tag
+into `~/.risa/releases/v<version>` (from `--from`, else the running release's `origin`),
+reuses a folder already at that tag, runs the machine check there, and prints the folder
+(`install=`) and the line that links it (`link=`). It never relinks `~/.local/bin/risa`
+itself, so running sessions keep their release.
+
+## The machine config
+
+`~/.risa/machine.json` lists the repos Risa works in on this machine. `path` is each
+repo's main checkout (absolute); `work` says whether sessions may start work there:
+
+```json
+{
+  "repos": [
+    { "path": "/Users/me/git/app", "work": true },
+    { "path": "/Users/me/git/site", "work": false }
+  ]
+}
+```
+
+Unknown keys are errors, so a typo can't hide. With no machine config, every repo may
+start work. Optional keys: `flavor` (the sessions' voice: `starfleet`, the default, or
+`none`), a repo's `claudeConfigDir`, and `accounts` (below).
+
+## A first project
+
+In a repo with no config, `risa init --name <slug> [--trunk <branch>] [--check <command>]
+[--prefix <kind>=<prefix>]...` writes `.risa/config.json` (with a check hook running
+`--check`, and the branch prefixes each `--prefix` names, of `prd`, `slice`, `plan` and
+`hotfix`, over the defaults `prd/`, `slice/`, `plan/`, `hotfix/`), the folder's tier data
+and check plan rules, an empty backlog, inbox and archive under `plans/`, and, keeping any
+already there, the skeptic brief's docs (`docs/preferences.md`, `docs/planner.md`,
+`plans/fixes-rules.md`), then prints the steps it can't guess, the machine config line to
+add and the commit to make:
+
+```sh
+cd ~/git/app
+risa init --name app --trunk main --check "npm test" --prefix prd=feature/
+# add the repos line it prints to ~/.risa/machine.json, then make the commit it prints
+risa config check
+risa backlog add feature "Export a month of entries as CSV"
+risa plan export --open APP-1
+```
+
+`risa config check` checks the config of the repo you are in and names the file it
+checked (`config ok: <file>`). `risa backlog add <type> <title…>` files an item (types
+`bug`, `change`, `feature`, `plan`, `question`, `chore`) and prints its id (the
+config's `backlog.idPrefix`, from `--name`: `APP-1`);
+`risa plan <topic> --open [<id> …]` opens a planning session that writes the PRD and
+plan for those items in a docs-only worktree and lands them. A repo with a `risa.json`
+moves to the folder with `risa config migrate` (`--dry-run` first): it stages the moves
+and commits nothing.
+
+## Versions and pins
+
+A project picks the release it runs with `risaVersion` in its config (`"risaVersion":
+"0.3.0"`). Run from a release, `risa` in that project runs `~/.risa/releases/v<pin>`,
+whatever `~/.local/bin/risa` links to, so one machine can run projects on different
+releases. When the pinned release isn't installed, it refuses (exit 2):
+
+```text
+risa: this project pins v0.3.0 (risaVersion) but it isn't installed: risa install 0.3.0
+```
+
+Run the line it names, or bump the pin. `risa ask` and `risa asks` still run, so a
+project can hear about a new release. With no pin, or run from a checkout, `risa` runs
+the code it was started from. A release that breaks a project's config or commands says so
+in `CHANGELOG.md`.
+
+## The role docs
+
+Each session reads its role's doc: `risa doc <role> [section]` prints it (the roles:
+`backlog`, `hotfix`, `inbox`, `loop`, `machinery`, `orchestration`, `orchestrator`,
+`planner`, `project-config`, `recovery`, `ship`; `risa doc` with no role lists them).
+They live in `loops/docs/`; a project extends one with its config's
+`roles.<role>.additions`. `risa doc project-config` covers the config itself.
+
+## Accounts
+
+The machine config's `accounts` names the Claude accounts sessions may open on: at least
+two `{ "name", "dir" }`, each `dir` a Claude Code config folder (absolute or `~/…`;
+`~/.claude` is Claude Code's default), the first the main one. Sessions open on the current
+account's folder unless `RISA_CLAUDE_CONFIG_DIR` or the repo's own `claudeConfigDir` names
+another; `~/.risa/account.json` keeps which is current (missing: the first).
+`risa account` (`status`, `--json`) shows each account, the current one, its plan and
+usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
+
+To add a backup account, list it in `accounts`, sign in once with `CLAUDE_CONFIG_DIR` set
+to its folder (that makes the folder: setup refuses a missing one), then run
+`risa account setup <name>` (it links the main folder's shared settings, skills, commands
+and memory into the backup's; a real file there is reported, never replaced). `risa account swap [<name>] [--why <text>]` makes another account
+current (no name: the other one with the lowest usage reading); the current one is
+refused. Nothing is ended: new sessions and each rotation open on the new account, and
+each orchestrator, planner, backlog and inbox session still on the old one is told once,
+at its next tool call, how to hand off. The backlog session runs the swap on the user's
+word, from the phone too. `risa account use <name>` makes another account current with no
+swap step: running sessions stay where they are; it prints how to verify one new session's
+login and folder (`risa account status`, a fresh session's `/status`), and that sessions on
+different accounts can't message each other (rotate the backlog session with the inbox).
+
+The dispatcher swaps by itself when the current account's 5-hour or weekly window reaches
+the swap line, `RISA_USAGE_SWAP` (99%), and another account is usable: under its own drain
+line, no rate-limit stall, and not one an automatic swap left before its reset.
+
+## License
+
+[MIT](LICENSE).
 
 ## Layout
 
@@ -20,16 +153,6 @@ and the backlog stay the main checkout's.
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
 - `bin/risa`: the one command. `risa backlog …` is the backlog; any other
   `risa …` goes to `loops/prd.sh`
-
-## Install a release
-
-Risa needs git 2.28 or newer; the third step refuses an older one.
-
-```sh
-git -C ~/git/risa worktree add ~/.risa/releases/v0.1.0 v0.1.0   # or a clone at the tag
-ln -sf ~/.risa/releases/v0.1.0/bin/risa ~/.local/bin/risa
-node ~/.risa/releases/v0.1.0/loops/machine.mjs check
-```
 
 ## Develop
 

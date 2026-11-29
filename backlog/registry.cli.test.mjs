@@ -112,6 +112,13 @@ describe("backlog prd", () => {
       ["gamma", "to-write"],
       ["fixes-x", "to-write"],
     ]);
+    // open: triaged or in-progress items, for the pick's spent-row rule (RISA-1166).
+    expect(rows.map((r) => [r.topic, r.waiting, r.open])).toEqual([
+      ["alpha", 0, 0],
+      ["beta", 1, 1],
+      ["gamma", 1, 1],
+      ["fixes-x", 1, 1],
+    ]);
     const text = cli(prd, "prd", "list").split("\n");
     expect(text[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING\s+HOT FILES$/);
     expect(text[2]).toMatch(/^beta\s+running\s+—\s+—\s+1\s+—$/);

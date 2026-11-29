@@ -13,6 +13,8 @@ import {
   checkPlanRulesProblems,
   parseArgs,
   planBudget,
+  planRules,
+  workFiles,
 } from "./check-plan.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -707,15 +709,22 @@ describe("planBudget", () => {
     expect(buildFiles("**What to build:** `x.ts`")).toEqual(["x.ts"]);
   });
 
-  it("--plan prints the warnings and how it read the waves, and exits 0", () => {
+  it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
     const dir = mkdtempSync(join(tmpdir(), "check-plan-budget-"));
     try {
       const file = join(dir, "sample-plan.md");
       writeFileSync(file, overPlan);
       const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" });
-      expect(r.status).toBe(0);
-      expect(r.stderr.trim().split("\n")).toHaveLength(3);
-      expect(r.stdout).toBe("3 budget warning(s); waves from the slices' Blocked by chains\n");
+      expect(r.status).toBe(1);
+      // Outside a checkout the running topics can't be read: a note says so.
+      const lines = r.stderr.trim().split("\n");
+      expect(lines[0]).toMatch(/^note: the running topics' hot files weren't checked/);
+      expect(lines.slice(1)).toEqual([
+        "slice 1: Build names 6 files (budget: about 4): split it",
+        "slice 2: no Check field (its one test file)",
+        "slice 4: shares its Check file web/shared.test.js with slice 3 in one wave",
+      ]);
+      expect(r.stdout).toBe("3 to fix; waves from the slices' Blocked by chains\n");
       expect(spawnSync("node", [CLI, "--plan", join(dir, "none.md")]).status).toBe(2);
       expect(parseArgs(["--plan", file, "--mode", "slice"])).toEqual({
         ok: false,
@@ -723,6 +732,115 @@ describe("planBudget", () => {
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("planRules and --plan before the skeptic", () => {
+  const running = [{ topic: "beta", hot: ["web/hot/", "web/x"] }];
+  const noBlock = slice(1, " · Check: web/1.test.js");
+  const hot = slice(2, " · Blocked by: none · Check: web/2.test.js", ["`web/hot/h.js`", "`web/b.js`"]);
+  const over = slice(
+    3,
+    " · Blocked by: none · Check: web/3.test.js",
+    [1, 2, 3, 4, 5].map((i) => `\`web/g${i}.js\``),
+  );
+  const clean = slice(4, " · Blocked by: 3 · Check: web/4.test.js", ["`web/xy.js`"]);
+
+  it("flags a slice with no Blocked by and one naming a running topic's hot file", () => {
+    expect(planRules(budgetPlan([noBlock, hot, over, clean].join("\n")), { running })).toEqual([
+      { slice: 1, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" },
+      {
+        slice: 2,
+        text: "names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave",
+      },
+      // A hot entry is a path prefix: web/x covers web/xy.js.
+      { slice: 4, text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave" },
+    ]);
+    expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
+  });
+
+  it("doesn't count a hot file named only in a sentence keeping the slice out of it", () => {
+    const docsHot = [{ topic: "usage-aware-drain", hot: ["loops/docs"] }];
+    // fixes-perf's slice 3, its Build's last sentence as the plan has it.
+    const keepOut = slice(1, " · Blocked by: none · Check: web/1.test.js", [
+      "`loops/check-plan.mjs`",
+    ]).replace(
+      "change `loops/check-plan.mjs`.",
+      "change `loops/check-plan.mjs`. Leave `loops/docs/` alone (usage-aware-drain's hot files): the prompt carries the new step; say in the hand-off which line of `loops/docs/planner.md` should follow later.",
+    );
+    expect(planRules(budgetPlan(keepOut), { running: docsHot })).toEqual([]);
+    for (const words of ["Don't touch", "Stay out of", "keep out of", "It's OFF-LIMITS:"])
+      expect(
+        planRules(budgetPlan(keepOut.replace("Leave `loops/docs/` alone", `${words} \`loops/docs/\``)), {
+          running: docsHot,
+        }),
+      ).toEqual([]);
+    // A plain mention in the Build still counts.
+    const plain = slice(1, " · Blocked by: none · Check: web/1.test.js", ["`loops/docs/planner.md`"]);
+    expect(planRules(budgetPlan(plain), { running: docsHot })).toEqual([
+      {
+        slice: 1,
+        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave",
+      },
+    ]);
+    expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
+  });
+
+  it("drops only the keep-out clause's files, not the rest of its sentence (RISA-1136)", () => {
+    const build = (/** @type {string} */ text) =>
+      `## Slice 1: x\n\n**Build:** ${text}\n\n**Acceptance criteria:**\n\n- y\n`;
+    expect(workFiles(build("Edit `a.mjs` and leave `b/` alone."))).toEqual(["a.mjs"]);
+    expect(workFiles(build("Leave `b/` alone, then edit `a.mjs`."))).toEqual(["a.mjs"]);
+    expect(workFiles(build("Edit `a.mjs` but don't touch `b/` or `c.mjs`."))).toEqual(["a.mjs"]);
+    // A sentence that only keeps out still drops its files, a list's "and" included.
+    expect(workFiles(build("Leave `b/` and `c.mjs` alone."))).toEqual([]);
+    expect(workFiles(build("Leave the docs and `b/` alone: `c.mjs` follows later."))).toEqual([]);
+    expect(workFiles(build("Stay out of `b/`. Edit `a.mjs`."))).toEqual(["a.mjs"]);
+  });
+
+  it("--plan reads the running topics as prd list does: a line each and exit 1; a clean plan exits 0", () => {
+    const root = mkdtempSync(join(tmpdir(), "check-plan-rules-"));
+    const main = join(root, "main");
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        encoding: "utf8",
+      });
+    try {
+      mkdirSync(join(main, "work/plans"), { recursive: true });
+      // The sample's registry: beta runs (its topic/ worktree), gamma doesn't, and
+      // sample (the plan's own topic) runs but is never its own blocker.
+      writeFileSync(
+        join(main, "work/backlog.md"),
+        `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`beta\` | — | — | \`web/hot/\` | — |\n| \`gamma\` | — | — | \`web/b.js\` | — |\n| \`sample\` | — | — | \`web/\` | — |\n\n## Items\n`,
+      );
+      execFileSync("git", ["init", "-q", "-b", "main", main]);
+      git("add", ".");
+      git("commit", "-q", "-m", "init");
+      git("worktree", "add", "-q", "-b", "topic/beta", join(root, "beta"));
+      git("worktree", "add", "-q", "-b", "topic/sample", join(root, "sample"));
+      const env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG };
+      const file = join(main, "work/plans/sample-plan.md");
+      const run = () => spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", env });
+
+      writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.stderr.trim().split("\n")).toEqual([
+        "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
+        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave",
+        "slice 3: Build names 5 files (budget: about 4): split it",
+      ]);
+      expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
+
+      writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
+      expect(run()).toMatchObject({
+        status: 0,
+        stderr: "",
+        stdout: "plan ok; waves from the slices' Blocked by chains\n",
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

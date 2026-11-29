@@ -10,21 +10,25 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-bug-urgent` |
-| ----- | ---- | --------- | ----- | ------------------- | --------------------------------- |
-| 4     | 2    | RISA-1037 | opus  | merged (wave green) | 7db3bce                           |
-| 5     | 2    | RISA-1042 | opus  | merged (wave green) | 42321be                           |
-| 6     | 2    | RISA-1038 | opus  | merged (wave green) | 3fa8ed4                           |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug-urgent` |
+| ----- | ---- | --------- | ----- | ------ | --------------------------------- |
+| 10    | 4    | RISA-1150 | opus  | merged | 9dac0cf                           |
 
-**Wave 1 landed** 2026-11-28 in main as 232b823 through PR #25: slices 1 (RISA-1030, merge ff256da), 2 (RISA-1034, 61be90b), 3 (RISA-1033, 1f81567), all opus. Tooling only, tier none. Gate: full `risa check` on the synced tip; 25 tests in 16 files timed out at load ~27, and those 16 files reran green at load ~8 (533 tests). Codex: one P2 (browser wait misses a suite's earlier results), tracked as RISA-1042, thread resolved; clean on ca79cb4. Report filed; to-test/2026-11-28-0815-fixes-bug-urgent.md; slice worktrees removed.
+**Wave 4** (2026-11-29): slice 10 (RISA-1150, urgent for Caretook: blocks every Caretook landing; they want word when it's tagged). Hot: loops/prompt-render. Slice 10 handed off f14e1c2 (quick check green), merged 9dac0cf; synced main (3b47f8e). Tier none: `pnpm test` on the synced tip: 5 load timeouts (recover-down, recover-unattended, stack; load ~24), all 53 green on rerun at load 6. Slice worktree removed. Next: PR, Codex review, land. Note for Caretook: regenerate their golden once (`project-check.mjs --write-golden`) after moving to the release with this fix.
 
-**Wave 2 (session 2026-11-28):** self-recovery-2's PR #23 landed in main as 685c78c (self-recovery-2 is closing; it edits `loops/dispatch` and `loops/prd.sh` no more); synced with `--force`. Slice 5 merged; slices 4 and 6 working. Hot files: `loops/lease`, `loops/session`, `loops/lib.sh`, `loops/status-extra`, `loops/dispatch`, `loops/prd.sh`.
+**Wave 3 landed** 2026-11-28 in main as 768e134 through PR #71: slices 7 (RISA-1052, merge 1519884), 8 (RISA-1126, 7f5e323), 9 (RISA-1032, 61a2363), all opus. Tooling only, tier none; Codex clean on bcf4362 (carried to d4b787f). Gate: `pnpm test`, then `risa check` after a forced sync (v0.2.7's bump); load-sensitive tooling failures (timeouts, RISA-1138's bound test) all green on rerun. RISA-1137 moved to usage-aware-drain (backlog session's call). No docs fold: the one stale line, `loops/rotate.mjs:19-20` ("another fixes topic running"), is usage-aware-drain's hot prefix, noted on RISA-1032. Report filed; to-test/2026-11-28-2322-fixes-bug-urgent.md; slice worktrees removed; backlog session told (it holds a lane for RISA-1032's release).
 
-- **Slice 5 hand-off (ba3c5a0):** a browser wait whose results include a fail or timeout now exits 1 (was 0); the name file gains `from=<bytes>`. Fold into the wait docs at landing. Prettier can't parse `.sh`: the slice prompt's format line fails on shell files.
-- **Slice 6 hand-off (d103931):** `session.sh` `cd`s to `RISA_MAIN` to source `lib.sh` when `$PWD` is outside any repo (`find_repo` unchanged); `prd.sh inbox` passes `RISA_MAIN=$main`. Its slice check stopped on this plan's table format (fixed); the rest ran green by hand.
-- **Slice 4 hand-off (4f7ea96):** every exit marks `.dispatch.json` `stopped {pid, stoppedAt, why}` and logs once; SIGHUP and a lost lock are new exits; `--stop`/`--restart` say who; status reads the mark (`stopped (<why>, <age> ago)`, else `dead`). Fold into the machinery doc at landing.
-- **Wave 2 green** 2026-11-28: full `risa check` passed on 3d70a5e (115 files, 2518 tests); synced (up to date); slice worktrees 4–6 removed. Docs fold (waves 1 and 2) went into `prd.sh`'s help (`wait`, `dispatch`): the role docs' budgets have no room, and machinery.md lacks the sections the docs cite (RISA-1051, fixes-nit). Next: PR, Codex review, land.
-- **Wave 3:** RISA-1032 (two fixes topics may run at once when their hot files don't overlap; `loops/dispatch-pick.mjs` plus its test) waits for the next wave: write its slice then.
+**Wave 2 landed** 2026-11-28 in main as 204d649 through PR #26: slices 4 (RISA-1037, merge 7db3bce), 5 (RISA-1042, 42321be), 6 (RISA-1038, 3fa8ed4), all opus. Tooling only, tier none. Gate: full `risa check` green on 3d70a5e (2518 tests). Codex: one P2 (CDPATH order in `session.sh`), tracked as RISA-1052, thread replied and resolved; clean on e4db35c. Docs fold (waves 1 and 2) went into `prd.sh`'s `wait` and `dispatch` help: the role docs' budgets have no room, and machinery.md lacks the sections other docs cite (RISA-1051, fixes-nit). Report filed; to-test/2026-11-28-0915-fixes-bug-urgent.md; slice worktrees removed.
+
+**Wave 1 landed** 2026-11-28 in main as 232b823 through PR #25 (RISA-1030, RISA-1033, RISA-1034).
+
+**For the next session:** `risa backlog ingest`, `list`; write one slice per waiting item from slice 10 (`risa status-trim fixes-bug-urgent --next`), checking `risa backlog prd list` for hot-file overlap; none waiting means close out (`risa rm fixes-bug-urgent`).
+
+**Notes for any session:**
+
+- Write `Blocked by: none` plainly: any other text there makes the slice prompt drop its fields.
+- After a `sed` on the Status table, run `pnpm exec prettier --write` on the plan: a misaligned table fails every slice check's first step.
+- The slice prompt's prettier line fails on `.sh` files (no parser): a later tooling fix.
 - **`risa check` takes no label for a full run** (`--quick "<why>"` only).
 - **Under load (~16–27)** slice and full checks time out in the tooling tests. Rerun just the failed files through the check lease once the load drops.
 - RISA-1030's keep-alive (launchd or a watchdog) stays with self-recovery-3.
@@ -100,3 +104,43 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/session.test.mjs`, new if none): a session started from a directory outside any repo with `RISA_MAIN` naming a project resolves that project's main, its `claudeConfigDir`, and writes its record under that project's `.loops/.sessions`; without `RISA_MAIN` inside a repo, it resolves as now.
+
+## Slice 7: `session.sh` unsets CDPATH before it finds its own directory
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/session.test.mjs
+
+**Build (RISA-1052):** `loops/session.sh` resolves its own directory (`bin=$(cd "$(dirname "$0")" && pwd)`) before it sources `loops/lib.sh`, whose `unset CDPATH` then comes too late: with `CDPATH` set and a relative `$0`, `cd` prints the matched path, `bin` gets it twice and `source "$bin/lib.sh"` fails. Unset `CDPATH` at the top of `session.sh`, before that line (or resolve with `cd -- … >/dev/null`), and keep the rest as it is. Look for the same pattern in the other entry scripts that resolve their directory before sourcing `lib.sh` (`grep -n 'cd "$(dirname "$0")"' loops/*.sh bin/risa`) and fix those the same way, saying which in the hand-off; none of them in `loops/prd.sh` (a running topic's hot file): name it in the hand-off instead.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/session.test.mjs`): running `session.sh` by a relative path with `CDPATH` set to a directory that also holds a `loops/` gets past sourcing `lib.sh` (it reaches its usage line or its first real step) instead of failing on `lib.sh`.
+
+## Slice 8: A local message goes only to a peer whose backlog runs on this machine
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/message.test.mjs
+
+**Build (RISA-1126):** Caretook's backlog ran `risa message risa "…"` and got `sent m1 to risa (this machine)`, but no Risa backlog session ever saw it. `routeFor` in `loops/message.mjs` routes locally whenever the target is a machine-config peer with no `inbox` key, so it wrote the mailbox of a Risa checkout on Caretook's machine, which no backlog session reads (Risa's backlog runs on another machine). A rotation loses nothing: the mailbox is per project, and an undone message stays listed. Fix the route: local only when the peer's backlog runs on this machine: its homes entry names this machine, or, with no homes entry, its main checkout shows a backlog session (a backlog session record under its `.loops/.sessions`, live or ended, the session records' own reader; add that fact in `gather`, keeping `routeFor` pure). Otherwise the store when the project is known there, else refused with the reason (`<project>'s backlog doesn't run on this machine and there is no inbox store …`, naming the inbox key command as now). A peer whose home is elsewhere goes through the store even when it has a checkout here. Keep the send line as now for a local route. `release/ship.mjs`'s notify reads `gather` too: keep it working and its tests green.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/message.test.mjs`): `routeFor` sends a peer with no inbox key and no homes entry locally when its checkout has a backlog session record, refuses it (with the reason) when it has none and there is no store, and sends it through the store when there is one; a peer whose home is another machine goes through the store though it has a checkout here; a peer whose home is this machine stays local.
+
+## Slice 9: Two fixes topics may run at once when their hot files don't overlap
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-pick.test.mjs
+
+**Build (RISA-1032):** `startBlock` in `loops/dispatch-pick.mjs` refuses any standing topic while another standing one runs (`another fixes topic (…) is running`), so where one fixes topic keeps refilling, the others rarely or never get a lane. The user chose (2026-11-28) to let two run at once: drop that rule, so a standing topic is held only by the rules every topic has (a free slot, `alone`, hot files shared with a running topic, an open question, the waits). Keep the lane cap (`caps.prds`) and the `fixesMin` preference as they are. Edit only `startBlock` and the lines that compute `fixesRunning` (remove it if nothing else reads it), plus `loops/dispatch-pick.test.mjs`; `loops/dispatch*` is a running topic's hot prefix, and that topic doesn't touch this file: change nothing else under it. Say in the hand-off which docs line names the old rule (`grep -rn "another fixes topic" loops docs`) for the orchestrator to fold at landing.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-pick.test.mjs`): a planned standing topic starts while another standing topic runs when a slot is free and their hot files don't overlap; it's still blocked when their hot files overlap, when no slot is free, or when a running topic runs alone.
+
+## Slice 10: The prompt golden renders the same on every machine
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt-render.test.mjs
+
+**Build (RISA-1150):** `renderPrompts` in `loops/prompt-render.mjs` passes the caller's `HOME` to the shells, so a case that reads `~/.risa` (the inbox case: the machine config's repos and the inbox store clones) renders this machine's projects. Caretook wrote its golden on a machine with a store and CI (no `~/.risa`) renders `inbox (exit 1) … no inbox store: no repo in the machine config has an inbox group`, so `project-check.mjs` fails every Caretook landing. Make the render hermetic: the shells get a `HOME` inside the render's temp root (and no `RISA_INBOX_STORE` or other machine path from the caller unless `env` passes one, as `prompt-golden.test.mjs`'s inbox fixture does), so the same config renders the same text on any machine. Reproduce it first in a test (a config like Caretook's, rendered with `HOME` naming a dir whose `.risa/machine.json` lists a repo with an inbox group and with `HOME` naming an empty dir: today they differ). Keep the sample project's golden (`loops/sample-project/prompt-golden.txt`, a running topic's hot file) byte for byte unchanged; if it must change, only its inbox region, and say why in the hand-off. Edit only `loops/prompt-render.mjs` and its test (new if none); `project-check.mjs` only if it needs a line.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt-render.test.mjs`): the inbox case renders identically with `HOME` naming a machine config that lists an inbox-store repo and with `HOME` naming an empty dir; an `env` passed in (`RISA_INBOX_STORE`) still reaches the shells; `prompt-golden.test.mjs` stays green with the sample golden unchanged.

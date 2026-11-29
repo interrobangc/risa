@@ -5,5 +5,22 @@ Each release's changes a project may need to act on. A change to a generic role 
 ## Unreleased
 
 - `orchestrator.md` gains _Docs at landing_, the section the orchestrator prompt already cited: where a wave's decisions go, trimming, the docs budget, then `status-trim` (RISA-1130).
+
+## v0.3.0
+
+- **Breaking: the pin picks the release.** Run from a release, `risa` in a project whose config sets `risaVersion` runs `~/.risa/releases/v<pin>`, whatever `~/.local/bin/risa` links to; when that release isn't installed it refuses (exit 2) with `risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`. Before taking this release, a project pinning a release not installed on its machine runs `risa install <pin>` there or bumps its pin; `risa ask` and `risa asks` still run (RISA-1017).
+- `risa install <version> [--from <url>]` clones a release tag into `~/.risa/releases/v<version>`, runs the machine check there and prints `install=` and `link=` lines; it never relinks `~/.local/bin/risa` (RISA-1017).
+- `risa init --prefix <kind>=<prefix>` (repeatable; kinds `prd`, `slice`, `plan`, `hotfix`) sets `branches.prefixes`, and `risa config check` checks the current repo's config and prints `config ok: <file>`; run from a release, the loader reads the current repo's config, not Risa's own (RISA-1092).
+- Risa is MIT licensed (`LICENSE`), and the README is rewritten for someone new to it (RISA-1017).
+
+## v0.2.8
+
+## v0.2.7
+
+## v0.2.6
+
+## v0.2.5
+
+- A new generic doc, `ship.md` (`risa doc ship`), for `risa ship <version>`: the title _# Ship_ only, no `##` headings, so _Ship_ is its last section (RISA-1053).
 - New `##` sections others already pointed at: `machinery.md` gains _The dispatcher_, _The load gate_ and _Recorded sessions_; `orchestrator.md` gains _Rules across PRDs_ and _The check gate_ (RISA-1051).
 - Role additions can target a section: an additions `## <Heading>` that names one of the generic doc's `##` headings ends that section instead of following the doc; the rest still follow it (`project-config.md`, RISA-1049).

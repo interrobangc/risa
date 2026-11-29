@@ -13,7 +13,7 @@
     "docs": "loops/docs",
     "agentsDoc": "AGENTS.md",
     "preferences": "docs/preferences.md",
-    "tooling": ["bin"],
+    "tooling": ["bin", "release"],
     "tierData": "risa-tiers.json",
     "checkPlanRules": "risa-check-plan.json"
   },
@@ -49,16 +49,21 @@
     "toolingTests": "pnpm test",
     "log": "git log --oneline",
     "docBudget": "pnpm docs:budget",
-    "format": "pnpm exec prettier --write",
+    "format": "pnpm exec prettier --write --ignore-unknown",
     "datastoreStart": "true",
     "datastoreReset": "true",
     "datastoreSeed": "true"
   },
   "hooks": {
-    "check": "sh -c 'pnpm check' --"
+    "check": "sh -c 'pnpm check' --",
+    "shipCheck": "node release/ship.mjs check",
+    "ship": "node release/ship.mjs ship",
+    "shipSmoke": "node release/ship.mjs smoke",
+    "shipNotify": "node release/ship.mjs notify"
   },
   "testProjects": {
     "tooling": ["core:unit", "tooling:unit"],
     "browserHarness": "tooling:browser"
-  }
+  },
+  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git" }
 }

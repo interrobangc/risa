@@ -58,6 +58,9 @@ ${prd_cmd} <command>
                               (--model <m>: another model, this session only; a reopen or rotation is Opus),
                               Remote Control "inbox", opened in its own directory outside the repository (\$RISA_INBOX_DIR, default ~/.risa/inbox; created);
                               the dispatcher keeps it open once you have opened it by hand and trusted the folder
+    home [take <project|inbox>]   which machine is each project's home (and the inbox session's), from the
+                              inbox store's homes.json; take moves one here: another machine's dispatcher
+                              then leaves it alone within about five minutes (a project with inbox only)
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     hotfix <name> [--open] [--model <m>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from dev, for a fix
                               outside any PRD (reused if it exists); --open starts its session here
@@ -76,6 +79,10 @@ ${prd_cmd} <command>
                               (finished-looking live sessions, branches without a worktree, registry rows
                               that look done); --yes removes the safe
                               ones and files the ask list as one report (prompt tidy: the haiku brief)
+    ship <version> [--dry-run] [--from <phase>]   ship a version through the project's hooks, one phase each:
+                              check (hooks.shipCheck), ship (hooks.ship), smoke (shipSmoke), notify (shipNotify);
+                              a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
+                              from a phase; --dry-run runs only the checks; one report when it ends. Only on your word
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
@@ -116,6 +123,14 @@ ${prd_cmd} <command>
                               and weekly (a gateway's spend limit too) use and reset times, unknown when no
                               reading is newer than \$RISA_USAGE_STALE_MIN (15) min, and the sessions
                               stopped on a rate limit (.loops/.usage/<session>.json)
+    account [status] [--json]   the machine config's Claude accounts: each one's folder, plan and usage, which is
+                              current (sessions open on it unless their repo pins a folder; ~/.risa/account.json), the pins
+    account setup <name>      link backup account NAME's Claude folder to the main one's shared entries (settings,
+                              CLAUDE.md, skills, each project's memory, …); real files are skipped, never replaced
+    account use <name>        make NAME current with no swap step: running sessions stay where they are;
+                              prints how to verify one new session's login and folder
+    account swap [<name>] [--why <text>]   make another account current (no name: the other one with the
+                              lowest usage); sessions still on the old one are told how to hand off, none ended
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or
@@ -168,6 +183,19 @@ ${prd_cmd} <command>
                               check, sync, slice, browser, pr, ready and land print other sessions' live
                               notices first (stderr, five lines at most); status prints the count; a code
                               landing posts "landed …: sync at your next wave boundary" for six hours
+
+  Messages (to another project's backlog session, by name, wherever its home is)
+    message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
+                              or through the inbox store for its home machine; prints where it went; a project
+                              nothing knows (nor this one) is refused with the reason
+    messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
+    messages --done <id>      mark one done
+    messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
+                              (the main backlog session keeps it running in the background)
+
+  Fleet (every project's state, from the inbox store's digests)
+    fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
+                              asks and items; the family's usage: fleet help
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
@@ -247,6 +275,48 @@ USAGE
 }
 
 cmd=${1:-help}; (($#)) && shift
+
+# <command> --help (or -h) as the first argument prints that command's lines
+# from usage(), or the whole text when it has none, and exits 0 before the
+# command runs: nothing made or changed (RISA-1086). The commands whose scripts
+# answer --help themselves keep doing so.
+known_cmds=" status ls status-watch ready watch metrics land serve browser rm stack gc reclaim tidy finish cost ci
+  wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
+  open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
+  answer skeptic notice notices usage ship help "
+known_cmds+=" message messages fleet "
+self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
+# cmd_usage <command> → its lines from usage(): each entry that starts with the
+# command's name, and the indented lines that carry it on. None: the whole text.
+cmd_usage() {
+  local name=$1 out
+  case $name in ls) name=status ;; testdb) name=test-db ;; esac
+  out=$(usage | awk -v c="$name" '
+    { match($0, /^ */); ind = RLENGTH }
+    ind >= 2 && ind <= 4 && length($0) > ind { split(substr($0, ind + 1), w, " "); on = (w[1] == c) }
+    /^$/ { on = 0 }
+    on { print }')
+  if [[ -n $out ]]; then printf '%s\n' "$out"; else usage; fi
+}
+if [[ $known_cmds == *" $cmd "* && $self_help != *" $cmd "* && (${1:-} == --help || ${1:-} == -h) ]]; then
+  cmd_usage "$cmd"; exit 0
+fi
+# The commands that wrap new.sh and take a topic or name first refuse an
+# argument that starts with a dash and isn't one of their own flags, before any
+# worktree, branch or session (new.sh's topic rule stays the backstop).
+case $cmd in
+  plan | start | slice | hotfix)
+    skip=0
+    for a in "$@"; do
+      if ((skip)); then skip=0; continue; fi
+      case $cmd:$a in
+        plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
+        plan:--model | hotfix:--model) skip=1 ;;
+        *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
+      esac
+    done
+    ;;
+esac
 # The notice board (notice.mjs): other sessions' live notices on stderr, five
 # lines at most, before the commands that touch shared work. It never fails
 # the command (an unreadable board prints nothing).
@@ -299,6 +369,9 @@ case $cmd in
   reclaim) exec "$bin/reclaim.sh" "$@" ;;
   tidy) exec node "$bin/tidy-cli.mjs" "$@" ;;
   finish) exec node "$bin/finish.mjs" "$@" ;;
+  ship)
+    RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} RISA_SHIPS_DIR=${RISA_SHIPS_DIR:-$loops/.ships} \
+      exec node "$bin/ship.mjs" "$@" ;;
   cost) exec node "$bin/cost.mjs" report "$@" ;;
   ci) exec node "$bin/../ci/ci.mjs" "$@" ;;
   wait)
@@ -410,6 +483,23 @@ case $cmd in
     # --dir and --managed are the reopen's and rotation's (open-session.mjs,
     # rotate-into.sh): the recorded directory, and the dispatcher's record. They
     # pass no --model, so a reopen or rotation is always on inbox_model.
+    # With an inbox store (the config's inbox group) it is one session for every
+    # project on this machine: opened from the main checkout of the inbox keeper
+    # (home.mjs inbox-repo: the machine config's first repo with inbox whose work
+    # switch is on, the one whose dispatcher keeps it alive; none on: the first
+    # with inbox), so its record, name and prompt are the same whichever project
+    # runs this. RISA_INBOX_FROM marks the hop, so it is made once; an inherited
+    # RISA_SESSIONS_DIR (a session's, under the project it hops from) moves to the
+    # keeper's, so the record lands there (RISA-1072).
+    if [[ -z ${RISA_INBOX_FROM:-} ]] && config_get inbox.repo > /dev/null 2>&1; then
+      home=$(node "$loops_lib_dir/home.mjs" inbox-repo) ||
+        die "inbox: no repo in the machine config has an inbox group"
+      if [[ -n $home && $(cd "$home" 2> /dev/null && pwd -P) != "$(cd "$main" && pwd -P)" ]]; then
+        [[ -z ${RISA_SESSIONS_DIR:-} ]] || export RISA_SESSIONS_DIR=$home/.loops/.sessions
+        cd "$home" && RISA_INBOX_FROM=$main exec "$loops_lib_dir/prd.sh" inbox "$@"
+      fi
+    fi
+    unset RISA_INBOX_FROM
     model=$inbox_model dir=${RISA_INBOX_DIR:-$HOME/.risa/inbox} managed=()
     while (($#)); do
       case $1 in
@@ -441,6 +531,7 @@ case $cmd in
     cd "$dir" && RISA_MAIN=$main exec "$wrapper" inbox --kind inbox ${managed[@]+"${managed[@]}"} -- --model "$model" --remote-control inbox "$prompt_text"
     ;;
   slice) work_switch slice; exec "$bin/new.sh" slice "$@" ;;
+  home) exec node "$bin/home.mjs" "$@" ;;
   hotfix)
     name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [\"<the fix>\"]"}; shift; open=0 fix="" model=$agent_model
     while (($#)); do
@@ -471,7 +562,7 @@ case $cmd in
       echo "Worktree $topic already exists at $loops/$topic."
       echo
       echo "Open its orchestrator in a new terminal:"
-      echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
+      echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --model $agent_model --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
     else
       exec "$bin/new.sh" prd "$@"
     fi
@@ -527,9 +618,13 @@ case $cmd in
     # check-hook.sh runs it, then the tooling tests when the plan says so.
     echo "The $pmode check of the diff since ${base:0:7}${why:+ ($why)}."
     [[ $ptooling != 0 ]] && echo "The diff touches the tooling: the tooling tests join after the project's check."
+    # The steps it will run (check-hook.sh --steps) set the budget's samples
+    # (check-run.sh, RISA_CHECK_STEPS); none read, the budget takes any steps'.
     # shellcheck disable=SC2086
-    (cd "$dir" && use_node && "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
-      "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
+    (cd "$dir" && use_node &&
+      steps=$("$bin/check-hook.sh" --steps "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
+      RISA_CHECK_STEPS=$steps "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
+        "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
     if [[ $pmode == quick || $pmode == slice ]]; then
       echo "$(git -C "$dir" rev-parse HEAD) quick $base $why" > "$record"
       echo "quick check passed on $(git -C "$dir" rev-parse --short HEAD) ($(git -C "$dir" branch --show-current)): $why"
@@ -605,6 +700,9 @@ case $cmd in
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
+  account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
+  message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
+  fleet) exec node "$bin/fleet.mjs" "$@" --main "$main" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

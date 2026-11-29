@@ -29,8 +29,8 @@
 // (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
-// and only this line). Either kind also shows a macOS notification
-// (the host layer, host.mjs, when osascript is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
+// and only this line). Either kind also shows a desktop notification
+// (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2).
@@ -108,7 +108,7 @@ async function tell(ask) {
   const name = loadConfig().config.name;
   const project = name.replace(/^./, (c) => c.toUpperCase());
   const shown = await notify(`${project} ${ask.kind}: ${ask.topic}`, shorten(ask.text, 200));
-  if (shown && shown !== "ok") console.error(`warning: the macOS notification ${shown} (ignored)`);
+  if (shown && shown !== "ok") console.error(`warning: the desktop notification ${shown} (ignored)`);
   const hook = process.env.RISA_ASK_NOTIFY;
   if (hook) {
     const limit = Number(process.env.RISA_ASK_NOTIFY_TIMEOUT) || 10;

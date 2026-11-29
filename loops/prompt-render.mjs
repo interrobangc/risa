@@ -2,9 +2,13 @@
 // project config into one text: what the prompt goldens hold. A throwaway repo on
 // the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
-// line. The temp root and the test's pid are written as `<root>` and `<pid>`.
+// line. The temp root, the test's pid and this tool's install (where the copied
+// scripts' store CLI runs from: RISA_TOOL_DIR, never the throwaway repo, which has
+// no backlog/) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
+// `<root>/home`, empty, never the caller's.
 //
-//   renderPrompts(config)   the config's path → the rendered text
+//   renderPrompts(config, { cases, env })   the config's path → the rendered text:
+//     CASES, else the ones given; ENV added to the shells' (RISA_INBOX_STORE…)
 //
 // Its users: prompt-golden.test.mjs (the sample project, against its golden) and
 // project-check.mjs (the configured project, against the golden its config names:
@@ -13,8 +17,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
 import { makeRepo } from "./sample-project/repo.mjs";
+
+/** This tool's install: the folder above loops/. */
+const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
 const PLAN = `# Plan: T
 
@@ -86,19 +94,27 @@ export const CASES = [
 /**
  * Every case's output on the config at `config`, joined.
  * @param {string} config the config's path
+ * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} [opts]
  * @returns {string}
  */
-export function renderPrompts(config) {
-  // Only what git and the shells need: no tool knob or RISA_CONFIG from the caller.
-  // No machine config (RISA_MACHINE_CONFIG empty): the default flavor, whatever this
-  // machine names; the backlog's drawn admiral fixed (its flavor line).
+export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-render-")));
+  // Only what git and the shells need: no tool knob, RISA_CONFIG or machine path
+  // (RISA_INBOX_STORE…) from the caller, and a HOME of the render's own (RISA-1150):
+  // nothing under the caller's ~/.risa (the inbox store's clones) reaches a case, so
+  // one config renders one text on every machine. No machine config
+  // (RISA_MACHINE_CONFIG empty): the default flavor, whatever this machine names; the
+  // backlog's drawn admiral fixed (its flavor line).
+  const home = join(root, "home");
+  mkdirSync(home);
   const env = {
     PATH: process.env.PATH,
-    HOME: process.env.HOME,
+    HOME: home,
     RISA_MACHINE_CONFIG: "",
     RISA_CAPTAIN: "Nechayev",
+    RISA_TOOL_DIR: TOOL_DIR,
+    ...extra,
   };
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-render-")));
   try {
     const main = join(root, "main");
     const { paths, backlog } = loadConfig({ path: config }).config;
@@ -131,14 +147,17 @@ export function renderPrompts(config) {
           env,
         });
         const norm = (/** @type {string} */ s) =>
-          s.replaceAll(root, "<root>").replaceAll(`pid ${process.pid})`, "pid <pid>)");
+          s
+            .replaceAll(root, "<root>")
+            .replaceAll(TOOL_DIR, "<risa>")
+            .replaceAll(`pid ${process.pid})`, "pid <pid>)");
         const label = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
         return `===== ${label} (exit ${r.status})\n${norm(r.stdout)}----- stderr\n${norm(r.stderr)}`;
       } finally {
         rmSync(lock, { force: true });
       }
     };
-    return CASES.map(run).join("");
+    return cases.map(run).join("");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

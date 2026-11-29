@@ -4,25 +4,39 @@
 
 ## Status
 
+**From the user:**
+
+- 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
+- 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
+- 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
+- 2026-11-28 (relayed by the backlog session, Adm Hayes; about orchestrators running on Fable, the account default, which a rotation carries over; the user picked the option): "Restart on opus at wave end"
+
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                       | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | --------------------------- | ------------------------------ |
-| 48    | 9    | RISA-1026 | opus  | merged (handed off 172f024) | 46bbadb                        |
+| Slice | Wave | Item                 | Model | State  | Merge into `prd/fixes-tooling`             |
+| ----- | ---- | -------------------- | ----- | ------ | ------------------------------------------ |
+| 69    | 17   | RISA-1112            | opus  | merged | 9de5cc2                                    |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | merged | 0ac5b02                                    |
+| 71    | 17   | RISA-1128            | opus  | merged | 3b8e843 (conflict in anchors.mjs resolved) |
+| 72    | 17   | RISA-1138            | opus  | merged | aa713ae                                    |
+| 73    | 17   | RISA-1143            | opus  | merged | 45c2115                                    |
 
-Wave 9 green: slice 48 (RISA-1026) merged; tooling only, tier none; `pnpm test` green on fa6a59d (104 files, 2392 tests); PR and Codex review next. Wave 8's slices' merges: 45 6634dd6, 46 ff8fca0, 47 b7fd72e.
+Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
 
-**Wave 8 landed** 2026-11-28 in main as 845acf0 through PR #18: slices 45, 46, 47, opus (RISA-1020, RISA-1021, RISA-1022). Tooling only, tier none; `pnpm test` green after a docs-budget fix (104e013); Codex clean on c6043e7; landed on an unsynced tip (main's 5 new commits share no file). Report filed; to-test/2026-11-28-0515-fixes-tooling.md; slice worktrees removed. Docs folded: orchestrator.md (anchors exits 1 on a bad Model).
+**Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
 
-**Wave 7 landed** 2026-11-28 in main as f1240c7 through PR #17: slice 44, opus (RISA-1018). Tooling only, tier none; `pnpm test` green; Codex clean on 556deb0 (asked again after a docs commit); landed on an unsynced tip (main's 3 new commits share no file). Report filed; to-test/2026-11-28-0412-fixes-tooling.md; slice worktree removed.
+Waves 1 to 15: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 11 to 15 in brief: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
 **For the next session:**
 
-- **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029. After wave 9 lands, if nothing is triaged for fixes-tooling, close the topic out (`risa rm fixes-tooling`) to free the lane, as the backlog session asked.
+- **A new `loops/` module that entry points import** must join the test fixtures' copy lists (`loops/dispatch-fixture.mjs` and eleven test files list `is-main.mjs`): a slice's own Check file won't show the miss, the wave's CI run does.
+- **`loops/context.mjs` is usage-aware-drain's hot file:** their slice 4 edits `hookDecision` and `runHook` next; agree any edit there with their orchestrator first.
+- **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
+- **Dispatcher tests live in `loops/dispatch-*.test.mjs` by group** (slice 56): a sync that conflicts in `loops/dispatch.test.mjs` means main added tests there; move them to the group's file.
 - **Slice checks under load** often run out of budget; the CI run is the gate.
 - **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
 
@@ -514,3 +528,260 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none
 **Acceptance criteria:**
 
 - `loops/lease.test.mjs` passes 20 runs in a row under load (for example, alongside a CPU burner such as `yes > /dev/null` on several cores), and its assertions still check the wait line, the holder line and the done line.
+
+## Slice 49: CI fetches tags so docs:headings checks for real
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/workflow.test.mjs
+
+**Build (RISA-1054):** `.github/workflows/ci.yml`'s `actions/checkout` step is shallow and fetches no tags, so `loops/docs-headings.mjs`'s `unloggedHeadingChanges` finds no `v*` tag in CI and passes vacuously. Give the checkout step what the check needs (`fetch-depth: 0`, which brings the history `git show <tag>:…` reads and the tags; or `fetch-tags: true` with enough depth, if that suffices: say which and why in the hand-off). Keep the workflow's flow-style, line-based shape that `ci/workflow.test.mjs` reads.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/workflow.test.mjs`): the checkout step fetches the full history (or tags with what `git show <tag>:path` needs), so a shallow, tagless checkout fails the test.
+
+## Slice 50: Risa's format command ignores unknown files
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: none · Blocked by: none
+
+**Build (RISA-1062):** `risa.json`'s `commands.format` is `pnpm exec prettier --write`, so the slice brief's format step fails when the diff has a shell script. Make it `pnpm exec prettier --write --ignore-unknown`, as `loops/fixture-project/risa.json` already has. Change only that line.
+
+**Acceptance criteria:**
+
+- `pnpm exec prettier --write --ignore-unknown loops/lib.sh AGENTS.md` exits 0 and leaves `loops/lib.sh` unchanged; `pnpm check` passes.
+
+## Slice 51: recover.test.mjs splits along its describe groups
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none
+
+**Build (RISA-1066):** `loops/recover.test.mjs` (about 1,100 lines, five top-level `describe` groups) runs as one slow file. Split it as `land.test.mjs` was: move the shared throwaway repo, fakes (`FAKE_LSOF`, `FAKES`, the stub hook config) and helpers into `loops/recover-fixture.mjs` (a header comment saying what it sets up, a `useRecoverRepo()`-style hook like `land-fixture.mjs`'s `useLandRepo()`), and give each group or pair of groups its own file: `recover.test.mjs` (the dry run), `recover-down.test.mjs` (down and recover, with and without the dispatcher), `recover-down-stuck.test.mjs` (down when the dispatcher won't stop) and `recover-unattended.test.mjs` (the lock, the gated dispatcher, its intent, the migrate marker), or a grouping close to it. Move tests verbatim: no test added, dropped or weakened; only imports and the setup move. Each new file keeps a header comment saying what it covers.
+
+**Acceptance criteria:**
+
+- The same test names pass before and after (`pnpm exec vitest run loops/recover` lists every old test once); no new file is over about 400 lines; `pnpm check` passes.
+
+## Slice 52: rotate.test.mjs splits along its describe groups
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none
+
+**Build (RISA-1068):** `loops/rotate.test.mjs` (about 1,300 lines, six top-level `describe` groups) runs as one slow file. Split it as `land.test.mjs` was: the shared throwaway repo, stub claude, `plan()` and the other helpers into `loops/rotate-fixture.mjs` (a header comment saying what it sets up), and the groups into files such as `rotate.test.mjs` (the pure part, `pnpm prd rotate`, its standing-topic run), `rotate-into.test.mjs` (`rotate-into.sh`), `rotate-self.test.mjs` (`--self`, the inbox session) and `rm-done.test.mjs` (`pnpm prd rm` marks a finished PRD done), or a grouping close to it. Every new test file keeps the scaled waits (`import { BASE, scaledWait } from "./test-limits.mjs";` and its `vi.setConfig(…)` line, RISA-994), and `loops/test-limits.test.mjs`'s "scales %s's waits" list names each of them in place of `rotate.test.mjs` alone. Move tests verbatim: no test added, dropped or weakened.
+
+**Acceptance criteria:**
+
+- The same test names pass before and after (`pnpm exec vitest run loops/rotate loops/rm-done` lists every old test once); `loops/test-limits.test.mjs` passes naming each new file; no new file is over about 400 lines; `pnpm check` passes.
+
+## Slice 53: The slice check's budget allows for the steps it will run
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none
+
+**Build (RISA-1073):** `loops/check-budget.mjs` takes its budget from the last passing runs of the same mode and branch kind, whatever steps they ran, so a slice touching `loops/` (which adds the tooling step) gets a budget from slice runs without it (a 15 s median, 705 s at load ~21) and `loops/check-run.sh` stops it in the tooling step with nothing failed (exit 124). The check log records each run's step times (`check-times.mjs`, `stepTimes`): make the budget allow for the steps this check will run, for example by taking only samples that ran the same steps (falling back as now with too few), or by summing a per-step usual time; choose, and say why in the hand-off. `check-run.sh` passes what the budget needs (the steps it will run) to `check-budget.mjs`; keep its fallback when the budget script fails. Keep the header comment in `check-budget.mjs` true.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-budget.test.mjs`): fast slice runs without the tooling step and slower ones with it; a check that will run the tooling step gets a budget from the slower ones (or their step sums), one without it keeps the fast budget, and too few matching samples falls back as before.
+
+## Slice 54: The test environment clears CLAUDE_CONFIG_DIR
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/test-env.test.mjs
+
+**Build (RISA-1076):** with `CLAUDE_CONFIG_DIR` set in the shell (a session on a second Claude account), `loops/usage.test.mjs`, `loops/drain.test.mjs` and the drain tests in `loops/dispatch.test.mjs` see no usage reading and 10 fail; with it unset they pass. `hermeticEnv` in `loops/test-env.mjs` drops the session's `RISA_*` and `CLAUDE_CODE_*` variables but not this one: add it to the list it clears (`SESSION_VARS`), so no test inherits the session's config folder; a test that needs one sets its own. Confirm the cause first (run the three files with the variable set, before and after). If a test still fails with it cleared, the cause is elsewhere: say so in the hand-off rather than editing `loops/dispatch.test.mjs` (slice 56 moves it).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/test-env.test.mjs`): `hermeticEnv` drops an inherited `CLAUDE_CONFIG_DIR`.
+- `CLAUDE_CONFIG_DIR=/tmp/elsewhere pnpm exec vitest run loops/usage.test.mjs loops/drain.test.mjs` passes, noted in the hand-off.
+
+## Slice 55: check-run's tests pass on a detached checkout
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-run.test.mjs
+
+**Build (RISA-1085):** `loops/check-run.test.mjs` fails on GitHub's pull_request runs (run 46172609471 on PR #36: `expected '' not to be ''`): a PR run checks out a detached merge commit, so `git branch --show-current` is empty, and the test expects the logged branch not to be empty (`expect(runs[1].branch).not.toBe("")`); the budget test beside it reads the checkout's own branch for its samples and matches `on \w+ branches`. Make the tests independent of the checkout they run in: run the check in a throwaway repo on a named branch (as the file's slice-branch tests do), or assert what `loops/check-run.sh` really logs for a detached checkout; choose, and say why in the hand-off. If `check-run.sh` or `loops/check-budget.mjs` itself misbehaves on a detached checkout (an empty branch kind), say so in the hand-off and fix only what the test shows wrong.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-run.test.mjs`): the file passes in a detached checkout (`git checkout --detach` in a throwaway clone or worktree, noted in the hand-off) and on a named branch.
+
+## Slice 56: dispatch.test.mjs splits along its describe groups
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none
+
+**Build (RISA-1069):** `loops/dispatch.test.mjs` (about 2,400 lines, 17 top-level `describe` groups) runs as one slow file. Split it as `land.test.mjs`, `recover.test.mjs` and `rotate.test.mjs` were: move the shared throwaway repo, stubs and helpers into `loops/dispatch-fixture.mjs` (a header comment saying what it sets up, a `useDispatchRepo()`-style hook like `land-fixture.mjs`'s `useLandRepo()`), and give related groups a file each, for example `dispatch.test.mjs` (the pure parts, one tick per action, the load gate and rules), `dispatch-code.test.mjs` (the code check between ticks, re-exec), `dispatch-lock.test.mjs` (the lock, pause, resume, stop, stale lock, tidy), `dispatch-deaths.test.mjs` (deaths and the reopen ask, defaults on silence, the pickup), `dispatch-keep-alive.test.mjs` (the session-request, keep-alive and inbox ticks), `dispatch-stuck-tick.test.mjs` (the stuck decision and tick; `dispatch-stuck.test.mjs` exists already) and `dispatch-drain.test.mjs` (the drain), or a grouping close to it. Move tests verbatim: no test added, dropped or weakened; only imports and the setup move. Each new file keeps a header comment saying what it covers and any `vi.setConfig(…)` or scaled wait (`loops/test-limits.mjs`) the old file had; if `loops/test-limits.test.mjs` or another list names `dispatch.test.mjs`, name each new file there.
+
+**Acceptance criteria:**
+
+- The same test names pass before and after (`pnpm exec vitest run loops/dispatch` lists every old test once); no new file is over about 400 lines (say so in the hand-off where a single group is longer); `pnpm check` passes.
+
+## Slice 57: The tests hold up at a load of 30 to 40
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/test-limits.test.mjs
+
+**Build (RISA-1096):** with the load-aware limits (`loops/test-limits.mjs`, `loadScale` in `loops/check-budget.mjs`: the load against 15, capped at 3 times) a full check at load 33-40 on 16 cores still had 15-21 failures, nearly all timeouts, in files that pass alone (land-unsynced, recover-down, recover-unattended, rotate, rotate-into, rotate-standing, stack, ask, dispatch-deaths, notices and others; rotate tests ran 45-77 s against a limit near 50 s). The tests slow down faster than the limits grow, and the run itself adds to the load. Measure first (a run of two or three of those files beside a CPU burner, such as `yes > /dev/null` on enough cores to hold the 1-minute load near 35, with `RISA_LOAD_GATE=off`), then choose and say why in the hand-off: fewer Vitest workers as the load rises (`vitest.config.mjs`, from the same `testLoad()` reading, so a busy machine's run stops adding to its own load), a steeper or higher scale for the test limits alone (leave the check budget's own scale as it is), or both. Keep today's limits and worker count at a load of 15 or under. Don't change the load gate's wait or threshold (`loops/load-gate.mjs`, `load_gate_wait`): if the measurements say the full check should wait longer there instead, say so in the hand-off. Keep the header comments in `vitest.config.mjs` and `loops/test-limits.mjs` true.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/test-limits.test.mjs`): what the config computes for a load of 38 (through `RISA_TEST_LOAD`, not the machine's load) differs from a load of 10 as chosen (fewer workers, higher limits, or both), and a load of 15 or under gives today's values.
+- The files measured pass beside the burner at a 1-minute load near 35, the numbers before and after noted in the hand-off.
+
+## Slice 58: dispatch-restart's SIGKILL test no longer flakes
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-restart.test.mjs
+
+**Build (RISA-1101):** `loops/dispatch-restart.test.mjs` "the dispatcher logs why it exits (RISA-1037) > a SIGKILLed one leaves its lock and no mark: status reads dead" failed once in CI (run 46193680735 on prd/ship, 73d2ebbf, a branch that touched no tooling; read which assertion failed with `gh run view 46193680735 --log-failed`). Find the race before changing anything: what the group's `start()` waits for before it returns (a kill before the dispatcher has written its lock, its state or its "started" line leaves no lock for status to call dead), and whether a tick in flight when the KILL arrives can leave a child that writes the state or the log afterwards. Fix the cause in the test (wait for what the assertions need, never a fixed sleep), and look for the same shape in the group's other tests. Don't edit `loops/dispatch.mjs` (cross-machine-messages' hot file): if the dispatcher itself is wrong, say so in the hand-off. A change to `loops/dispatch-fixture.mjs` is an added option only, changing nothing for the other dispatch tests that share it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-restart.test.mjs`): the test passes 20 runs in a row beside a CPU burner (`yes > /dev/null` on several cores, stopped afterwards), its assertions still checking the lock left, no stop mark, and status reading dead; the cause and the count noted in the hand-off.
+
+## Slice 59: dispatch-code's re-exec test waits for the log before reading it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-code.test.mjs
+
+**Build (RISA-1105):** `loops/dispatch-code.test.mjs` "re-exec on new code (B-809) > a landing on the main checkout re-execs the running dispatcher between ticks" failed in CI with ENOENT on the fixture's `.dispatch.log` (run 46198798378, PR #54). Its first wait is `until(() => existsSync(join(loops, ".dispatch.json")) && /started \(pid/.test(logText()))`: the state file can exist before the log does, and `logText()` then throws out of `until` instead of reading as not yet. Confirm that from the run's log, then make the wait hold until the log exists (in the test, or by an added option on the log reader if it lives in `loops/dispatch-fixture.mjs`: changing nothing for the other dispatch tests that share it). Fix the same read-before-it-exists shape in the file's other waits. Don't edit `loops/dispatch.mjs` (cross-machine-messages' hot file) or `loops/dispatch-restart.test.mjs` (slice 58's).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-code.test.mjs`): no wait in the file reads the log before it exists; the file passes 20 runs in a row beside a CPU burner (stopped afterwards), the count noted in the hand-off.
+
+## Slice 60: Entry points use isMain (loops, anchors to land-skeptic)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/doc.test.mjs · Model: sonnet
+
+**Build (RISA-1093, first part):** an entry point guarded by `import.meta.url === pathToFileURL(process.argv[1] ?? "").href` (or `process.argv[1] === fileURLToPath(import.meta.url)`) does nothing, exit 0, when node is given a symlink to it. In each of these eleven files replace the guard's condition with `isMain(import.meta.url)` from `loops/is-main.mjs` (`import { isMain } from "./is-main.mjs";`), keeping the guarded statement or block exactly as it is, and drop the `pathToFileURL` or `fileURLToPath` import where nothing else in the file uses it: `loops/anchors.mjs`, `loops/autostart.mjs`, `loops/bye.mjs`, `loops/captain.mjs`, `loops/codex-review.mjs`, `loops/cost.mjs` (its guard also has `existsSync(process.argv[1] ?? "") &&`: `isMain` covers that, drop it), `loops/doc.mjs`, `loops/finish.mjs`, `loops/inventory-facts.mjs`, `loops/land-journal.mjs`, `loops/land-skeptic.mjs`. No other change to any of them, and no other file (slices 61 and 62 take the rest).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/doc.test.mjs`, one case, as `loops/is-main.test.mjs`'s last one does it): `loops/doc.mjs` run through a symlink in a temp folder prints the doc it is asked for, not nothing.
+- None of the eleven files compares `process.argv[1]` itself any more.
+
+## Slice 61: Entry points use isMain (loops, landed to slice-brief)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/slice-brief.test.mjs · Model: sonnet
+
+**Build (RISA-1093, second part):** as slice 60, for these eleven files: replace the guard's condition (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` from `loops/is-main.mjs` (`import { isMain } from "./is-main.mjs";`), keeping the guarded statement or block exactly as it is, and drop the `pathToFileURL` import where nothing else in the file uses it: `loops/landed.mjs`, `loops/load-gate.mjs`, `loops/message.mjs`, `loops/notice.mjs`, `loops/open-session.mjs`, `loops/planner-model.mjs`, `loops/queue.mjs`, `loops/recover-lib.mjs`, `loops/session-requests.mjs`, `loops/sessions.mjs`, `loops/slice-brief.mjs`. No other change to any of them, and no other file (slices 60 and 62 take the rest).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/slice-brief.test.mjs`, one case, as `loops/is-main.test.mjs`'s last one does it): `loops/slice-brief.mjs` run through a symlink in a temp folder with no arguments prints its usage, not nothing.
+- None of the eleven files compares `process.argv[1]` itself any more.
+
+## Slice 62: Entry points use isMain (the rest, ci, and a test that keeps it so)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 60, 61 · Check: loops/is-main-guards.test.mjs
+
+**Build (RISA-1093, third part):** as slices 60 and 61, switch the guard to `isMain(import.meta.url)` in `loops/slice-fields.mjs`, `loops/status-extra.mjs`, `loops/status-trim.mjs`, `loops/tidy-cli.mjs`, `loops/time-gate.mjs`, `loops/usage.mjs`, `loops/watch.mjs`, `loops/watchdog.mjs`, and in `ci/ci.mjs`, `ci/outstanding.mjs` and `ci/write-verdict.mjs` (importing the helper from the loops folder, as `ci/candidate.mjs` imports the config reader), dropping each import left unused. Then a new `loops/is-main-guards.test.mjs` that reads every non-test module under `loops/`, `ci/`, `backlog/` and `release/` and fails, naming the file, on a guard that compares `process.argv[1]` with `pathToFileURL(…)` or `fileURLToPath(import.meta.url)` directly (not the files that compare realpaths themselves, such as `loops/config.mjs`: leave those). Its one list of files still to switch is `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs` (usage-aware-drain's hot files: don't edit them; a later slice switches them and empties the list), and an entry in the list that no longer has the old guard fails too, so the list can't go stale.
+
+**Acceptance criteria:**
+
+- Unit test (a new `loops/is-main-guards.test.mjs`): passes on the tree; a fixture source with the old guard is reported; a listed file without it is reported.
+
+## Slice 63: Ship's notify tells projects on other machines through risa message
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: release/ship-smoke.test.mjs
+
+**Build (RISA-1095):** `notify` in `release/ship.mjs` files a report in each repo of this machine's config that pins a lower `risaVersion`, then prints the placeholder `elsewhere=cross-machine-messages (RISA-1055)`. Replace the placeholder: for each project the message store knows that has no checkout in this machine's config (the facts `loops/message.mjs`'s send gathers: the store's project names and homes, the machine config's peers; reuse its `send`, don't write a second route), send one message through `send` saying the release is out and how to take it (ship can't read their pin, so the text says "if this project pins a lower risaVersion"; keep it beside `releaseReport`). Print `elsewhere=<name>` for each one sent, `elsewhere=none` when there is no store or no such project; a refused or failed send prints why on stderr and fails the phase as a failed report does, after the others were tried. Never message this project itself or one already notified through its local checkout. Update `notify`'s lines in the file's header comment and, if it names the placeholder, `loops/docs/ship.md` (trim as much as you add). Don't edit `loops/message.mjs` beyond an export the notify verb needs (slice 61 changes its last lines).
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship-smoke.test.mjs`, its notify group): with a fixture store naming one project on another machine and one with a local checkout, notify sends one message to the first and files the local report for the second; with no store it prints `elsewhere=none` and exits 0; a failed send fails the phase.
+
+## Slice 64: The last five entry points use isMain
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 62 · Check: loops/is-main-guards.test.mjs · Model: sonnet
+
+**Build (RISA-1093, last part; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot files these are):** in `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs`, replace the entry-point guard's condition at the end of the file (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` and add `import { isMain } from "./is-main.mjs";` among the imports; drop the `pathToFileURL` import only where nothing else in the file uses it. Those two or three lines per file and nothing else in them: no reformatting, no other tidy (that topic merges over this). Then empty the list of files still to switch in slice 62's guards test (this slice's Check file), keeping the list and its stale-entry check for a later need.
+
+**Acceptance criteria:**
+
+- Unit test (slice 62's guards test, this slice's Check file): passes with its list empty; no module under the folders it reads has the old guard.
+- `git diff --stat` shows at most three changed lines in each of the five files.
+
+## Slice 65: risa ci blame and ci file read the trunk from the config
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci-file.test.mjs
+
+**Build (RISA-1110):** `splitAgainstDev` in `ci/ci-blame.mjs` and the flake diff in `ci/ci-file.mjs` fetch and read `origin/dev` by name, so in a repo whose trunk is `main` (Risa's own) blame answers "unknown (could not fetch dev)". Read the trunk from the project's config (`branches.trunk`, through `loops/config.mjs` as `ci/tier-data.mjs` does with `loadConfig`, or the branch forms' `trunk`), read once per command and passed through the `io` or request object the functions already take, never at import. Use it in the fetch, the `refs/remotes/origin/<trunk>` reads, the run requested on the trunk's tip (`branch:`) and the narrowed branch's name, and in the messages ("could not fetch main", "no origin/main", "blame: … against main …"). Keep the function and JSON field names (`splitAgainstDev`, `dev`, `devFailures`): other modules and tests read them; rename only words a user reads. Don't touch `ci/candidate.mjs` (staging-ship's, and dev-to-staging by design). Update the files' header comments where they say dev for the trunk.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/ci-file.test.mjs`, or the blame test beside it that already fakes `io.git`): with a config whose trunk is `main`, blame fetches `origin main` and reads `refs/remotes/origin/main`, and a failed fetch says "could not fetch main"; with trunk `dev` the old behaviour holds.
+
+## Slice 66: Orchestrators start on opus
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/open-session.test.mjs
+
+**Build (RISA-1109; the dispatch.mjs and prd.sh lines agreed with usage-aware-drain's orchestrator 2026-11-28):** every other role passes `--model` (planner, backlog, inbox and hotfix on opus); a PRD orchestrator starts with none, so it runs on the account default and a rotation carries that over. Pass `--model opus` (the same default constant the others use: `open-session.mjs`'s `DEFAULT_MODEL`, prd.sh's `agent_model`) on every orchestrator start: `sessionLine` in `loops/dispatch.mjs` (the `prd` branch only; one line, nothing else in that file), the fresh and rotate commands for kind `prd` in `loops/open-session.mjs` (`modelArg`: a recorded model if the record has one, else the default; a continue keeps `--model` too, so a reopened model-less orchestrator comes back on opus), `loops/rotate-into.sh`'s orchestrator args, and the printed hints in `loops/prd.sh` (the `prd-$topic` echo near the hotfix one) and `loops/new.sh`. Update the header comments that show those command lines (`open-session.mjs`'s top, `prompt.sh`'s example line). If a golden file (`loops/sample-project/prompt-golden.txt`) or a dispatch test pins the old line, update it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/open-session.test.mjs`): a `prd` worktree's fresh, continue and rotate commands carry `--model opus` with no record model, and the recorded model when there is one.
+- The dispatch test that reads `sessionLine` for a `prd` row (find it with `grep -l sessionLine loops/*.test.mjs`) expects `--model opus`; run it beside the Check file.
+
+## Slice 67: Per-role soft, urgent and hard context limits, overridable in risa.json
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/project-config.md · Tests: unit · Blocked by: none · Check: loops/context.test.mjs
+
+**Build (RISA-1056, its limits; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot file `loops/context.mjs` is):** today `limitOf`, `hardLimitOf` and `hardLimitFor` in `loops/context.mjs` give a soft and a hard limit per kind from env (`RISA_CONTEXT_LIMIT`, `RISA_CONTEXT_HARD_LIMIT`) and fixed defaults. Replace them with one function, `limitsFor(kind, { env, config })`, returning `{ soft, urgent, hard }` from one defaults table keyed by kind: `prd` (orchestrator) soft 120k, urgent 175k, hard 225k; `plan`, `inbox` and `backlog` soft 160k, urgent 200k, hard 225k, except as today: the inbox's hard equals its soft and a backlog session's hard is `null`. A project overrides any of the three per role in `risa.json` as `roles.<role>.context.{soft,urgent,hard}` (role names as the docs use them: `orchestrator` for kind `prd`, `planner` for `plan`, `backlog`, `inbox`); declare the keys in `loops/config.mjs`'s key list as positive integers and refuse urgent below soft or hard below urgent in its checks. Env stays the last word: `RISA_CONTEXT_LIMIT` sets every kind's soft, `RISA_CONTEXT_HARD_LIMIT` every kind's hard (still never below the soft), and a new `RISA_CONTEXT_URGENT_LIMIT` every kind's urgent; urgent is clamped between soft and hard. Read the config lazily and swallow a config that doesn't load (the hook must never fail: fall back to the defaults). Switch the callers to it: `loops/dispatch.mjs` (the two calls, one line each), `loops/rotate.mjs` (`contextHold`'s default, one line), `loops/status-extra.mjs`; keep the old exports as thin wrappers only if a test outside the Check file needs them. **Don't change `hookDecision`, `runHook` or the size record** (another topic edits them next); this slice only computes the limits and passes `soft`/`hard` in as today; `urgent` has no behaviour yet (a later slice). Update the header comment's limits paragraph and the env paragraph, and add the `roles.<role>.context` line to `loops/docs/project-config.md` (trim as much as you add).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/context.test.mjs`, a new group): the defaults per kind; a config override for one role leaves the others; env beats config; urgent clamped; a broken config falls back to the defaults.
+- Unit test (the config test file that checks `roles.*` keys): `roles.orchestrator.context.urgent` below its soft is refused.
+
+## Slice 68: Past the urgent context limit a session takes on no new work
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit · Blocked by: 67 · Check: loops/context.test.mjs
+
+**Build (RISA-1056, urgent's behaviour; decided by the ask skeptic (s44, ask a100, the user may veto it under "decided for you"); `hookDecision` agreed with usage-aware-drain's orchestrator 2026-11-28, whose slice 4 edits it next):** slice 67 gives each kind an `urgent` limit between soft and hard. Give it a behaviour in `hookDecision` (`loops/context.mjs`), passed in as a new `urgent` option beside `limit` and `hard` (`runHook` passes it from `limitsFor`; one line there). Past urgent and not past hard, the reminder comes at the crossing (a new `urgentOverAt` field in the record, cleared like `hardOverAt` when the size drops back) and every `remindMs`, as hard's does, and says: an orchestrator starts no new slice, and once the slices in flight are merged commits _Status_ and runs `rotate` (with none in flight it is a plain rotate, before the wave's CI run if need be); a planner hands over at its next commit (the hand-over `plannerHandOver` words); a backlog session hands off unasked at its next pause (`rotate --self` with a brief), not asking the user as at soft; the inbox's urgent equals its soft, so nothing changes there. Past hard, today's messages stand. Add the new reminder functions beside the others; **add a branch, don't restructure**: `hookDecision` keeps returning `{ record, message }` with the message a string or null, and the record keeps its fields (add `urgentOverAt` only). Update the header comment's limits paragraph, and the role docs in a region of their own: `loops/docs/orchestrator.md`'s _One session per wave_ bullet (one clause for past urgent), `loops/docs/backlog.md`'s soft-limit sentence (one clause), and `loops/docs/machinery.md`'s _The context watch_ (trim as much as you add in each).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/context.test.mjs`): for an orchestrator, planner and backlog session, a size between urgent and hard gives the urgent reminder at the crossing, none again within `remindMs`, and again after it; a size back under urgent clears `urgentOverAt`; between soft and urgent the soft reminders are unchanged; the inbox's messages are unchanged.
+
+## Slice 69: blame's notices and ci gate's messages name the trunk
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1112):** slice 65 made `ci/ci-blame.mjs` read the trunk from the config; the words users read in `ci/blame.mjs` still say dev: the notices and filed items ("CI: … fails on dev", "Fails on dev too", "dev brake …") and the `BRAKE_NOTICE` regex that parses a brake notice back. Read the trunk as slice 65 does (`branches.trunk` through `loops/config.mjs`, once per command, passed through the `io` or request object, never at import) and put it in those strings. The parser must read both the new wording and old notices that say dev (live notices exist): widen the regex to the trunk's name or `dev`, don't swap it. In `ci/ci-gate.mjs`, the "dev synced in since …" and "what dev brought" messages name the trunk the same way. Keep function and JSON field names (`dev`, `devFailures` and the like); rename only words a user reads, and the header comments where they say dev for the trunk. Don't touch `ci/candidate.mjs`.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs`): with trunk `main`, a filed brake notice says main and parses back; an old notice saying dev still parses; with trunk `dev` the wording is unchanged.
+
+## Slice 70: risa ship's check runs CI again on a base whose run was cancelled
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1127, RISA-1145):** `ciVerdict` in `release/ship.mjs` reads a cancelled newest run as a failure, and main's CI cancels in progress per ref, so a backlog push every few minutes cancels the base's run (and a rerun) before it ends (v0.2.6, v0.2.7; worked around by pushing the base to a ci/full ref). Make a cancelled newest run (only `cancelled`; a `failure` still refuses) mean "run it again on its own ref": `requireCi` then requests a run on that commit through `ci/ci-runs.mjs`'s `requestRun` (tier `full`, a branch of the form `release-v<version>`, its default wait), which pushes a `ci/` ref that no backlog push cancels, and passes on a green verdict, refusing with its link otherwise. Have `ciVerdict` return a distinct marker for the cancelled case (say `{ ok: false, cancelled: true, why }`) so it stays pure and tested; the request goes in `requireCi`, with `requestRun` reached through an injectable io so the test fakes it. Print one line when it starts the run (what and why). Add one sentence to `loops/docs/ship.md` where it describes the check (trim as much).
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): a cancelled newest run gives the cancelled marker, a failed one doesn't; with a faked `requestRun`, a cancelled base passes on a green verdict and refuses with the run's link on a red one; a success needs no request.
+
+## Slice 71: risa anchors counts a slice merged from the trunk's merge commits
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/anchors.test.mjs
+
+**Build (RISA-1128):** `mergedSlices` (`loops/slice-fields.mjs`, used by `loops/anchors.mjs`) knows a slice is merged only from a table row with a merge SHA or a merged state, in the plan or `plans/<topic>-history.md`. A plan whose rows were trimmed with no history file (plans/fixes-tooling-plan.md, slices 1 to 64) reads every slice as unmerged, so anchors checks and budget-warns them all. Also count a slice merged when the checked ref's history (the `base` anchors already reads) has a commit whose subject names it: the orchestrator's merge subject `<type>(<topic>): … (slice <n>, …)` or `(slice <n>)`, scoped to this topic. Read that once (`git log --format=%s <base>`, filtered in JS), pass the subjects in as text so `checkAnchors` and `mergedSlices` stay pure; a git failure falls back to today's tables. Don't change `risa status-trim`.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/anchors.test.mjs`): a slice with no table row but a merge subject `feat(<topic>): … (slice 3, RISA-9)` in the subjects is merged; the same subject for another topic isn't; tables still count as today.
+
+## Slice 72: status-extra's process bound test no longer flakes under load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/status-extra.test.mjs
+
+**Build (RISA-1138):** the RISA-1031 bound test in `loops/status-extra.test.mjs` (around the `expect(existsSync(pids))` assertion) fails at load 22 to 24, even alone: the stub ps hasn't written its pid file before the 1 s bound kills its part. Make the test wait for what it asserts: have the stub write its pid file first thing and let the test give the bound room under load (the load-scaled timeouts slices 17, 31 and 32 added: use that helper, not a bigger constant), or assert on the bound's outcome without needing the stub to have started. Change only the test unless the bound in `loops/status-extra.mjs` takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/status-extra.test.mjs`): the bound test passes ten runs in a row with the load raised (a busy loop on a few cores, or the load env the helper reads set to 30), and still fails if the bound stops killing the part.
+
+## Slice 73: A slice's Check field may name a command
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-hook.test.mjs
+
+**Build (RISA-1143):** `loops/check-hook.sh` splits the slice's Check field on commas and spaces into `own_files` and runs `commands.testFile` with them, so a docs-only slice whose Check is `pnpm docs:budget` fails its unit step ("failed: docs:budget,pnpm"). Tell the two apart: a Check field whose entries are all existing files (or test-file paths) works as today; one that is a command (doesn't name a file in the worktree, e.g. starts with `pnpm`) runs as one command in the unit step's place, via the same `timed unit` wrapper, and its failure is recorded under the command's text. The tooling step then has no own files to narrow to. Keep the change in `check-hook.sh` and its test; update its header comment.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-hook.test.mjs`): a Check of `pnpm docs:budget` runs that command and passes when it passes, fails with its text when it fails; a Check naming a test file still runs testFile with it.

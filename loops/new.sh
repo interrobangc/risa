@@ -16,7 +16,8 @@
 # A stacked worktree leases the lowest free slot (1-19); the stack hook
 # (stackUp) makes the stack for it: its env files, ports and data. A stackless
 # one gets the stack hook's stackless env (stackDown). If the branch already exists,
-# it's checked out instead (to resume after rm.sh). At most max_prds (lib.sh: the
+# it's checked out instead (to resume after rm.sh). A new slice of a topic flagged
+# `replan` in the registry is refused (RISA-998); a resumed one isn't. At most max_prds (lib.sh: the
 # stored `dispatch --cap`, else RISA_MAX_PRDS, else 4) PRD worktrees exist at once. Tear down with rm.sh <name>.
 # (start, slice, plan and hotfix wrap this.)
 set -euo pipefail
@@ -34,13 +35,29 @@ while [[ ${1:-} == --* ]]; do
   esac
 done
 kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
-[[ $topic =~ ^[a-z0-9-]+$ ]] || { echo "topic: lowercase, digits, dashes" >&2; exit 1; }
+# A topic (or hotfix name) starts with a lowercase letter or digit: `plan --help`
+# is refused here, before any worktree, branch or install (RISA-1070).
+[[ $topic =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+  echo "refused: topic \"$topic\": lowercase letters, digits and dashes, starting with a letter or digit" >&2
+  exit 1
+}
 case $kind in
   prd) name=$topic branch=$prd_prefix$topic base=${base:-$trunk} stack=${stack:-1}
     if [[ ! -e $loops/$name ]] && (($(prd_count) >= max_prds)); then
       echo "already $(prd_count) PRD worktrees (cap $max_prds; from $max_prds_from: ${prd_cmd} dispatch --cap <n> changes it)" >&2; exit 1
     fi ;;
   slice) n=${3:?slice number}; [[ $n =~ ^[0-9]+$ ]] || { echo "slice number: digits" >&2; exit 1; }
+    # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
+    # merge, the wave lands, and rotate's next hand-over closes it for the replan.
+    # The registry's rows answer it as they answer rotate's close (rotate.mjs
+    # replan-close); an unreadable registry never refuses, and resuming an existing
+    # slice branch is never refused.
+    if ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
+      rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
+      node "$(dirname "$0")/rotate.mjs" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
+      echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
+      exit 1
+    fi
     # The plan's Stack field (`doc planner "Slice fields"`) decides: a stack only
     # for Stack: yes, or --stack. Missing, or no plan: no stack.
     plan_ref=${base:-$prd_prefix$topic}:$(config_get paths.plans)/$topic-plan.md
@@ -161,5 +178,5 @@ fi
 if [[ $kind == prd ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"
-  echo "  cd $dir && $loops_lib_dir/session.sh prd-$topic -- --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
+  echo "  cd $dir && $loops_lib_dir/session.sh prd-$topic -- --model opus --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
 fi

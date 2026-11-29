@@ -6,7 +6,8 @@
 //
 //   node anchors.mjs <topic> [--base <ref>] [--repo <dir>] [--plans <dir>]
 //     For every slice not yet merged (its row in the plan's or history's
-//     tables has a merge SHA, or a State of merged, landed or done):
+//     tables has a merge SHA, or a State of merged, landed or done, or a
+//     commit subject on <ref> scoped to <topic> names it: `(slice 3, …)`):
 //       - each backticked repo path in its body exists on <ref> (default dev,
 //         else origin/dev): a word with a file extension (`slice-fields.mjs`;
 //         a bare name or a path's tail, `prompts/slice.sh`, matches any file it
@@ -21,16 +22,21 @@
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
 //     files, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
-//     Prints each miss and warning: exit 0 with or without misses (it never
-//     stops a PRD start), 1 on a fields error (after the anchor lines; the plan
-//     `check-plan --plan` refuses), 2 on a usage error.
+//     Prints only the misses (a slice's missing paths on one line, a file's
+//     missing symbols on one), the warnings (each text once, naming every slice
+//     it holds for) and one summary line, never a line per anchor found: exit 0
+//     with or without misses (it never stops a PRD start), 1 on a fields error
+//     (after the anchor lines; the plan `check-plan --plan` refuses), 2 on a
+//     usage error.
 //
-// Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors) take text and
-// a view of the base's files; the CLI reads the plan and asks git.
+// Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, warningLines,
+// missLines, summaryLine) take text and a view of the base's files; the CLI
+// reads the plan and asks git (the base's files and, once, its commit subjects;
+// a git failure leaves just the tables).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { FILE_EXT, lineAnchors, mergedSlices, sliceSections } from "./slice-fields.mjs";
 import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
 
@@ -118,13 +124,14 @@ export { mergedSlices };
 /**
  * Check every unmerged slice's anchors.
  *   base: { files: string[], read(path) → text | null, ignored(path) → boolean }
+ *   subjects, topic: the base's commit subjects and the plan's topic (mergedSlices)
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
  *     warnings: [{ slice, text }] }
  */
-export function checkAnchors({ planText, historyText = "", base }) {
+export function checkAnchors({ planText, historyText = "", subjects = "", topic = "", base }) {
   const files = new Set(base.files);
   const tops = new Set(base.files.map((f) => f.split("/")[0]));
-  const merged = mergedSlices([planText, historyText]);
+  const merged = mergedSlices([planText, historyText], { subjects, topic });
   /**
    * The base's files a path names: itself, or, short of the full path (a bare
    * name, `prompts/x.sh`), every file it ends; a directory exists with none.
@@ -167,6 +174,56 @@ export function checkAnchors({ planText, historyText = "", base }) {
   return { checked, misses, warnings };
 }
 
+/**
+ * The warnings as lines, each text once: the slices that share it on one line
+ * (`warning: slices 2, 3: no Check field …`), in first-seen order.
+ * @param {{ slice: number, text: string }[]} warnings
+ */
+export function warningLines(warnings) {
+  /** @type {Map<string, number[]>} */
+  const by = new Map();
+  for (const { slice, text } of warnings) {
+    const ns = by.get(text) ?? [];
+    if (!ns.includes(slice)) ns.push(slice);
+    by.set(text, ns);
+  }
+  return [...by].map(([text, ns]) => `warning: slice${ns.length > 1 ? "s" : ""} ${ns.join(", ")}: ${text}`);
+}
+
+/**
+ * The misses as lines, one per slice for its paths and one per file for its
+ * symbols: `slice 3: not on main: \`a.mjs\`, \`b.mjs\``,
+ * `slice 3: not in \`a.mjs\` on main: \`fn\``, in first-seen order.
+ * @param {{ slice: number, kind: "path" | "symbol", path: string, symbol?: string }[]} misses
+ * @param {string} ref
+ */
+export function missLines(misses, ref) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
+  for (const m of misses) {
+    const key =
+      m.kind === "path"
+        ? `slice ${m.slice}: not on ${ref}`
+        : `slice ${m.slice}: not in \`${m.path}\` on ${ref}`;
+    by.set(key, [...(by.get(key) ?? []), `\`${m.kind === "path" ? m.path : m.symbol}\``]);
+  }
+  return [...by].map(([key, names]) => `${key}: ${names.join(", ")}`);
+}
+
+/**
+ * The run's one summary line: the slices checked (a count), the misses, and,
+ * with budget warnings, where the waves were read from.
+ * @param {{ ref: string, checked: number[], misses: number, budget: { warnings: unknown[], wavesFrom: string } }} r
+ */
+export function summaryLine({ ref, checked, misses, budget }) {
+  const n = checked.length;
+  const slices = n ? `${n} unmerged slice${n > 1 ? "s" : ""}` : "no unmerged slices";
+  const from = budget.warnings.length ? `; budget ${budget.wavesFrom}` : "";
+  return misses
+    ? `${misses} anchor(s) missing on ${ref} (${slices}${from}): fix the plan before the first slice`
+    : `anchors ok on ${ref} (${slices}${from})`;
+}
+
 /** A view of `ref`'s files in `repo`, through git. */
 export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref) {
   const git = (/** @type {string[]} */ args) =>
@@ -189,6 +246,15 @@ export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref) {
       return spawnSync("git", ["-C", repo, "check-ignore", "-q", "--no-index", p]).status === 0;
     },
   };
+}
+
+/** `ref`'s commit subjects, one per line; "" when git fails. */
+export function gitSubjects(/** @type {string} */ repo, /** @type {string} */ ref) {
+  const r = spawnSync("git", ["-C", repo, "log", "--format=%s", ref], {
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  });
+  return r.status === 0 ? r.stdout : "";
 }
 
 function refExists(/** @type {string} */ repo, /** @type {string} */ ref) {
@@ -223,23 +289,12 @@ function main(/** @type {string[]} */ argv) {
   if (!refExists(repo, ref)) return die(`anchors: no ${ref} in ${repo}`, 2);
   const planText = readFileSync(planFile, "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
-  const r = checkAnchors({ planText, historyText, base: gitBase(repo, ref) });
-  const budget = planBudget(planText, { merged: mergedSlices([planText, historyText]) });
-  for (const w of [...r.warnings, ...budget.warnings])
-    process.stderr.write(`warning: slice ${w.slice}: ${w.text}\n`);
-  if (budget.warnings.length) process.stderr.write(`(budget: ${budget.wavesFrom})\n`);
-  for (const m of r.misses)
-    process.stdout.write(
-      m.kind === "path"
-        ? `slice ${m.slice}: \`${m.path}\` is not on ${ref}\n`
-        : `slice ${m.slice}: \`${m.symbol}\` is not in \`${m.path}\` on ${ref}\n`,
-    );
-  const slices = r.checked.length ? `slices ${r.checked.join(", ")}` : "no unmerged slices";
-  process.stdout.write(
-    r.misses.length
-      ? `${r.misses.length} anchor(s) missing on ${ref} (${slices}): fix the plan before the first slice\n`
-      : `anchors ok on ${ref} (${slices})\n`,
-  );
+  const subjects = gitSubjects(repo, ref);
+  const r = checkAnchors({ planText, historyText, subjects, topic, base: gitBase(repo, ref) });
+  const budget = planBudget(planText, { merged: mergedSlices([planText, historyText], { subjects, topic }) });
+  for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
+  for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);
+  process.stdout.write(`${summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget })}\n`);
   for (const e of budget.errors) process.stderr.write(`${fieldsErrorLine(e)}\n`);
   return budget.errors.length ? 1 : 0;
 }
@@ -249,5 +304,4 @@ function die(/** @type {string} */ msg, code = 2) {
   return code;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

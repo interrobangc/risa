@@ -1,0 +1,732 @@
+#!/usr/bin/env node
+// Risa's own ship steps (RISA-1053): the commands for risa.json's hooks.shipCheck,
+// hooks.ship, hooks.shipSmoke and hooks.shipNotify (wired in once an installed release
+// knows those keys). loops/ship.mjs owns the phases, the record and the report; this
+// file knows only Risa's release: its v* tags on origin, its package.json and
+// CHANGELOG.md, its release/ branches, and its CI. Run from the main checkout (the hook runner's cwd).
+//
+//   check <version>   fetches origin; refuses a v<version> tag already on origin, a
+//                     version not above origin's highest v* tag, and a release base
+//                     whose CI didn't pass (no run, a failed one, or one still running:
+//                     try again). A cancelled newest run (main's CI cancels in progress
+//                     per ref, RISA-1127) is run again on ci/<top tier>/release-v<version>,
+//                     which no push to main cancels: green passes. Prints tip=<sha>,
+//                     the release base.
+//   ship <version>    cuts release/v<version> (RISA-1165), so main keeps moving: at the
+//                     release base (checking its CI again), in a temporary worktree
+//                     (removed on every exit), sets package.json's version (that one
+//                     value), turns CHANGELOG.md's `## Unreleased` into `## v<version>`
+//                     under a new empty one, commits `chore(release): v<version>` and
+//                     pushes the branch. CI runs on that commit (requireReleaseCi: on
+//                     ci/<top tier>/release-v<version>, unless it passed already); red
+//                     tags nothing. Then the annotated tag on that same commit is made and
+//                     pushed, and the branch merges back into main (--no-ff, no force). A
+//                     merge-back that conflicts, or a push main refuses, leaves the tag:
+//                     it refuses with the branch and the command that finishes it. A tag
+//                     already on origin whose commit's package.json has the version is
+//                     done (the merge-back finished when main lacks it); a release branch
+//                     already on origin with the release commit is reused, committing
+//                     nothing. Prints tag=v<version>, commit=<sha> and merge=<sha>.
+//   smoke <version>   installs the tag at $HOME/.risa/releases/v<version> (git worktree
+//                     add --detach, as the README does; one already at the tag is
+//                     reused, one at another commit refused), then runs from it, here:
+//                     loops/machine.mjs check, bin/risa --root (it must print the
+//                     install), bin/risa doc planner and bin/risa backlog list, each to
+//                     exit 0 (their output kept off the facts). Prints install=<dir> and
+//                     link=<the ln line>; ~/.local/bin is never touched.
+//   notify <version>  each other repo in the machine config whose config's risaVersion
+//                     is below the version gets one report (topic risa-release) in its
+//                     own asks, filed by the install's bin/risa run from that repo
+//                     without the ship's STRIP_ENV (which would file it in Risa's).
+//                     Prints notified=<name> (<their version>) each. Then each project
+//                     the message store knows with no checkout in the machine config
+//                     (message.mjs's gather; never this one) gets one message through
+//                     its send: elsewhere=<name> each, elsewhere=none for no store or
+//                     none such. A failed report or send fails it, after the others.
+//                     A repo here whose config doesn't load is skipped (a line on
+//                     stderr), and so is the store project its config's name (read
+//                     unvalidated) names; with no name to read, one more line says
+//                     its store project may be messaged as well.
+//
+// The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
+// newest commit of origin/main that changes more than the backlog's files, plans/),
+// ciOn (CI's conclusion on a commit, through ci-runs.mjs's listRuns, filtered to
+// WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
+import { listRuns, requestRun } from "../ci/ci-runs.mjs";
+import { ciTiers } from "../ci/tier-data.mjs";
+import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
+import { StoreError } from "../backlog/inbox-store.mjs";
+import { isMain } from "../loops/is-main.mjs";
+import { MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
+import { gather, send } from "../loops/message.mjs";
+import { storeNameOf } from "../loops/peers.mjs";
+import { MessageError } from "../loops/messages.mjs";
+
+export const TRUNK = "main";
+/** The backlog's files: commits touching only these don't need CI to pass. */
+export const BACKLOG_PREFIX = "plans/";
+/** How far back origin/main is searched for the release base. */
+const BASE_DEPTH = 200;
+
+/** A version's parts: [major, minor, patch, pre] (pre "" for a release), or null. */
+const parts = (/** @type {string} */ v) => {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?$/.exec(v);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? ""] : null;
+};
+
+/** Below 0 when A is below B, 0 when equal, above 0 when above (a pre-release is below its release). */
+export function compareVersions(/** @type {string} */ a, /** @type {string} */ b) {
+  const [pa, pb] = [parts(a), parts(b)];
+  if (!pa || !pb) throw new Error(`not a version: ${pa ? b : a}`);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return Number(pa[i]) - Number(pb[i]);
+  const [ra, rb] = [String(pa[3]), String(pb[3])];
+  if (ra === rb) return 0;
+  if (!ra) return 1;
+  if (!rb) return -1;
+  return comparePre(ra.split("."), rb.split("."));
+}
+
+/** Semver's pre-release order: identifier by identifier, numbers as numbers and below words, a shorter list below. */
+function comparePre(/** @type {string[]} */ a, /** @type {string[]} */ b) {
+  const numeric = (/** @type {string} */ s) => /^\d+$/.test(s);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const [x, y] = [a[i], b[i]];
+    if (x === y) continue;
+    if (numeric(x) && numeric(y)) return Number(x) - Number(y);
+    if (numeric(x)) return -1;
+    if (numeric(y)) return 1;
+    return x < y ? -1 : 1;
+  }
+  return a.length - b.length;
+}
+
+/**
+ * Origin's v* tags from `git ls-remote --tags` output: tag → commit (an annotated
+ * tag's peeled commit).
+ * @returns {Map<string, string>}
+ */
+export function parseTags(/** @type {string} */ out) {
+  /** @type {Map<string, string>} */
+  const tags = new Map();
+  for (const line of out.split("\n")) {
+    const m = /^([0-9a-f]+)\s+refs\/tags\/(v[^\s^]+)(\^\{\})?$/.exec(line.trim());
+    if (!m || !parts(m[2])) continue;
+    if (m[3] || !tags.has(m[2])) tags.set(m[2], m[1]);
+  }
+  return tags;
+}
+
+/** The highest of TAGS' names, or null. */
+export function highestTag(/** @type {Iterable<string>} */ tags) {
+  let best = null;
+  for (const t of tags) if (!best || compareVersions(t, best) > 0) best = t;
+  return best;
+}
+
+/** Whether a commit's changed files are only the backlog's (an empty commit is too). */
+export const backlogOnly = (/** @type {string[]} */ files) =>
+  files.every((f) => f.startsWith(BACKLOG_PREFIX));
+
+/**
+ * CI's conclusion on a commit from its runs (WORKFLOW_NAME's already): ok, or why not.
+ * @param {import("../ci/ci-io.mjs").Run[] | null} runs
+ * @param {string} sha
+ * A cancelled newest run is marked (cancelled: true): requireCi runs it again.
+ * @returns {{ ok: true } | { ok: false, cancelled?: true, why: string }}
+ */
+export function ciVerdict(runs, sha) {
+  const short = sha.slice(0, 8);
+  if (!runs) return { ok: false, why: `GitHub can't be read (gh run list failed) for ${short}` };
+  if (!runs.length) return { ok: false, why: `no CI run on ${short}` };
+  if (runs.some((r) => r.status !== "completed"))
+    return { ok: false, why: `CI is still running on ${short}: try again when it finishes` };
+  const newest = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (newest.conclusion === "success") return { ok: true };
+  return {
+    ok: false,
+    ...(newest.conclusion === "cancelled" ? { cancelled: /** @type {const} */ (true) } : {}),
+    why: `CI didn't pass on ${short} (${newest.conclusion || "no conclusion"}${newest.url ? `: ${newest.url}` : ""})`,
+  };
+}
+
+const git = (/** @type {string[]} */ args, cwd = process.cwd()) => {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+};
+const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
+
+export class Refusal extends Error {}
+const refuse = (/** @type {string} */ why) => {
+  throw new Refusal(why);
+};
+const must = (/** @type {string[]} */ args, /** @type {string} */ what, cwd = process.cwd()) => {
+  const r = git(args, cwd);
+  if (!r.ok) refuse(`${what} failed: ${r.err || `git ${args.join(" ")}`}`);
+  return r.out;
+};
+
+/** Fetches origin's trunk into origin/<trunk>. */
+const fetchTrunk = (cwd = process.cwd()) =>
+  must(
+    ["fetch", "-q", "origin", `+refs/heads/${TRUNK}:refs/remotes/origin/${TRUNK}`],
+    `fetching origin's ${TRUNK}`,
+    cwd,
+  );
+
+/** Origin's v* tags (tag → commit). */
+const originTags = (cwd = process.cwd()) =>
+  parseTags(must(["ls-remote", "--tags", "origin", "refs/tags/v*"], "reading origin's tags", cwd));
+
+/** REF's last BASE_DEPTH commits, newest first (first parents). */
+const firstParents = (/** @type {string} */ ref, cwd = process.cwd()) =>
+  must(["log", "--first-parent", `-n${BASE_DEPTH}`, "--format=%H", ref], `reading ${ref}`, cwd)
+    .split("\n")
+    .filter(Boolean);
+
+/** Whether SHA changes only the backlog's files (against its first parent). */
+const backlogOnlyAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
+  const parent = git(["rev-parse", "--verify", "-q", `${sha}^`], cwd);
+  const files = parent.ok
+    ? must(["diff", "--name-only", parent.out, sha], `reading ${sha}`, cwd)
+    : must(["ls-tree", "-r", "--name-only", sha], `reading ${sha}`, cwd);
+  return backlogOnly(files.split("\n").filter(Boolean));
+};
+
+/** The newest commit of REF (first parents) that changes more than the backlog's files. */
+export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
+  for (const sha of firstParents(ref, cwd)) if (!backlogOnlyAt(sha, cwd)) return sha;
+  return refuse(`no commit in ${ref}'s last ${BASE_DEPTH} changes more than ${BACKLOG_PREFIX}`);
+}
+
+/** What requireCi reaches GitHub and the tier data through (the test fakes it). */
+const CI_DEPS = {
+  io: realIo,
+  listRuns,
+  requestRun,
+  /** The project's tiers, lowest first. @returns {readonly string[]} */
+  tiers: () => ciTiers().TIERS,
+};
+
+/** The ci/ ref's branch and tier VERSION's runs on request use: release-v<VERSION>, the highest tier. */
+const releaseRef = (/** @type {string} */ version, /** @type {typeof CI_DEPS} */ deps) => ({
+  branch: `release-v${version}`,
+  tier: /** @type {string} */ (deps.tiers().at(-1)),
+});
+
+/**
+ * Requests CI on SHA at ci/<tier>/release-v<VERSION> (releaseRef) and waits for its
+ * verdict: requestRun's exit code and the run's link (its verdict's run, else the last
+ * one requestRun logged).
+ */
+async function runOnReleaseRef(
+  /** @type {string} */ sha,
+  /** @type {string} */ version,
+  /** @type {typeof CI_DEPS} */ deps,
+) {
+  /** @type {string | undefined} */ let link;
+  const real = deps.io();
+  const io = {
+    ...real,
+    log: (/** @type {string} */ line) => {
+      if (/^https?:\/\//.test(line)) link = line;
+      real.log(line);
+    },
+  };
+  const code = await deps.requestRun(
+    {
+      ...releaseRef(version, deps),
+      sha,
+      waitMin: DEFAULT_WAIT_MIN,
+      onVerdict: (/** @type {any} */ _v, /** @type {any} */ run) => {
+        link = run?.url ?? link;
+      },
+    },
+    io,
+  );
+  return { code, link };
+}
+
+/**
+ * Refuses unless CI passed on SHA. A cancelled newest run is requested again on
+ * ci/<tier>/release-v<VERSION> at the tier data's highest tier (a ref no push to main
+ * cancels, RISA-1158), waiting for its verdict:
+ * green passes, anything else refuses with the run's link.
+ */
+export async function requireCi(
+  /** @type {string} */ sha,
+  /** @type {string} */ version,
+  /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
+) {
+  const v = ciVerdict(deps.listRuns(deps.io(), ["--commit", sha]), sha);
+  if (v.ok) return;
+  if (!v.cancelled) refuse(v.why);
+  const { branch, tier } = releaseRef(version, deps);
+  say(`CI's newest run on ${sha.slice(0, 8)} was cancelled: running it again as ${branch} (tier ${tier})`);
+  const { code, link } = await runOnReleaseRef(sha, version, deps);
+  if (code !== EXIT.green)
+    refuse(`CI's run again on ${sha.slice(0, 8)} didn't pass (exit ${code})${link ? `: ${link}` : ""}`);
+}
+
+/**
+ * Refuses unless CI passed on the release commit SHA (RISA-1165): one already green
+ * passes; else it is requested on releaseRef's ci/ ref, as requireCi's run again is, and
+ * anything but green refuses, so nothing is tagged.
+ */
+export async function requireReleaseCi(
+  /** @type {string} */ sha,
+  /** @type {string} */ version,
+  /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
+) {
+  const short = sha.slice(0, 8);
+  if (ciVerdict(deps.listRuns(deps.io(), ["--commit", sha]), sha).ok) {
+    say(`CI already passed on the release commit ${short}`);
+    return;
+  }
+  const { branch, tier } = releaseRef(version, deps);
+  say(`running CI on the release commit ${short} as ${branch} (tier ${tier})`);
+  const { code, link } = await runOnReleaseRef(sha, version, deps);
+  if (code !== EXIT.green)
+    refuse(
+      `CI didn't pass on the release commit ${short} (exit ${code})${link ? `: ${link}` : ""}: nothing is tagged`,
+    );
+}
+
+/** Refuses a version that isn't above origin's highest tag (TAGS without its own). */
+const requireAbove = (/** @type {string} */ version, /** @type {Map<string, string>} */ tags) => {
+  const highest = highestTag([...tags.keys()].filter((t) => t !== `v${version}`));
+  if (highest && compareVersions(version, highest) <= 0)
+    refuse(`${version} isn't above ${highest}, the highest tag on origin`);
+};
+
+/** The check verb. */
+export async function check(/** @type {string} */ version) {
+  fetchTrunk();
+  const tags = originTags();
+  if (tags.has(`v${version}`))
+    refuse(`v${version} is already tagged on origin (${tags.get(`v${version}`)?.slice(0, 8)})`);
+  requireAbove(version, tags);
+  const base = releaseBase();
+  await requireCi(base, version);
+  say(`tip=${base}`);
+}
+
+/** package.json's text with its version set to VERSION, no other byte changed. */
+export function bumpPackage(/** @type {string} */ text, /** @type {string} */ version) {
+  const re = /("version"\s*:\s*")([^"]*)(")/;
+  if (!re.test(text)) refuse("package.json has no version");
+  const next = text.replace(re, `$1${version}$3`);
+  if (JSON.parse(next).version !== version) refuse("package.json's first \"version\" isn't its own");
+  return next;
+}
+
+/** CHANGELOG.md's text with `## Unreleased` become `## v<version>` under a new empty one. */
+export function bumpChangelog(/** @type {string} */ text, /** @type {string} */ version) {
+  const re = /^## Unreleased[ \t]*$/m;
+  if (!re.test(text)) refuse("CHANGELOG.md has no `## Unreleased` heading");
+  return text.replace(re, `## Unreleased\n\n## v${version}`);
+}
+
+const subjectOf = (/** @type {string} */ version) => `chore(release): v${version}`;
+
+/** The package.json version at a commit, or null. */
+const versionAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
+  const r = git(["show", `${sha}:package.json`], cwd);
+  try {
+    return r.ok ? String(JSON.parse(r.out).version) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether SHA is VERSION's release commit: its subject, and package.json at the version. */
+const isRelease = (/** @type {string} */ sha, /** @type {string} */ version, cwd = process.cwd()) =>
+  git(["log", "-1", "--format=%s", sha], cwd).out === subjectOf(version) && versionAt(sha, cwd) === version;
+
+/** The branch VERSION is released from (RISA-1165). */
+export const releaseBranch = (/** @type {string} */ version) => `release/v${version}`;
+
+/** The refusal of a merge-back that didn't land: the tag stands; the one command that finishes it. */
+const unmerged = (/** @type {string} */ version, /** @type {string} */ why) =>
+  `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): ` +
+  `finish it on an up-to-date ${TRUNK} with git pull --no-ff origin ${releaseBranch(version)} && git push origin ${TRUNK}`;
+
+/**
+ * Merges the release commit COMMIT back into origin's trunk from the worktree DIR
+ * (--no-ff, pushed without force); nothing when the trunk has it already. A conflict
+ * or a refused push refuses with unmerged's line.
+ */
+function mergeBack(/** @type {string} */ commit, /** @type {string} */ version, /** @type {string} */ dir) {
+  const branch = releaseBranch(version);
+  fetchTrunk(dir);
+  const trunk = must(["rev-parse", `origin/${TRUNK}`], `reading origin/${TRUNK}`, dir);
+  if (git(["merge-base", "--is-ancestor", commit, trunk], dir).ok) {
+    say(`${TRUNK} has ${branch} already`);
+    return;
+  }
+  must(["checkout", "-q", "--detach", trunk], `checking out origin/${TRUNK}`, dir);
+  const merged = git(
+    ["merge", "-q", "--no-ff", "-m", `chore(release): merge ${branch} into ${TRUNK}`, commit],
+    dir,
+  );
+  if (!merged.ok) {
+    const files = git(["diff", "--name-only", "--diff-filter=U"], dir).out.split("\n").filter(Boolean);
+    git(["merge", "--abort"], dir);
+    refuse(
+      unmerged(
+        version,
+        files.length ? `a conflict in ${files.join(", ")}` : merged.err || "the merge failed",
+      ),
+    );
+  }
+  const pushed = git(["push", "-q", "origin", `HEAD:refs/heads/${TRUNK}`], dir);
+  if (!pushed.ok) refuse(unmerged(version, `origin refused the push: ${pushed.err || "no reason given"}`));
+  say(`merge=${must(["rev-parse", "HEAD"], "reading the merge", dir)}`);
+}
+
+/** Runs FN in a temporary worktree of CWD detached at AT, removed on every exit (a signal too). */
+async function inWorktree(
+  /** @type {string} */ cwd,
+  /** @type {string} */ at,
+  /** @type {(dir: string) => void | Promise<void>} */ fn,
+) {
+  const dir = mkdtempSync(join(tmpdir(), "risa-ship-"));
+  const cleanup = () => {
+    git(["worktree", "remove", "--force", dir], cwd);
+    rmSync(dir, { recursive: true, force: true });
+    git(["worktree", "prune"], cwd);
+  };
+  const onSignal = (/** @type {NodeJS.Signals} */ sig) => {
+    cleanup();
+    process.exit(sig === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  try {
+    must(["worktree", "add", "-q", "--detach", dir, at], "making the release worktree", cwd);
+    await fn(dir);
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    cleanup();
+  }
+}
+
+/** What ship reaches GitHub, the tier data and the checkout through (the test fakes it). */
+const SHIP_DEPS = { ...CI_DEPS, cwd: () => process.cwd() };
+
+/** The ship verb. */
+export async function ship(/** @type {string} */ version, /** @type {typeof SHIP_DEPS} */ deps = SHIP_DEPS) {
+  const cwd = deps.cwd();
+  const tag = `v${version}`;
+  const branch = releaseBranch(version);
+  fetchTrunk(cwd);
+  const tags = originTags(cwd);
+  const tagged = tags.get(tag);
+  if (tagged) {
+    must(["fetch", "-q", "origin", `refs/tags/${tag}`], `fetching ${tag}`, cwd);
+    const at = versionAt(tagged, cwd);
+    if (at !== version)
+      refuse(`${tag} is on origin at ${tagged.slice(0, 8)}, whose package.json says ${at ?? "nothing"}`);
+    say(`${tag} is already on origin`);
+    say(`tag=${tag}`);
+    say(`commit=${tagged}`);
+    if (git(["merge-base", "--is-ancestor", tagged, `origin/${TRUNK}`], cwd).ok) return;
+    await inWorktree(cwd, tagged, (dir) => mergeBack(tagged, version, dir));
+    return;
+  }
+  requireAbove(version, tags);
+  const remote = must(["ls-remote", "origin", `refs/heads/${branch}`], `reading origin's ${branch}`, cwd);
+  const pushed = remote.split(/\s/)[0] || null;
+  let base = pushed;
+  if (pushed) {
+    must(["fetch", "-q", "origin", `refs/heads/${branch}`], `fetching ${branch}`, cwd);
+    if (!isRelease(pushed, version, cwd))
+      refuse(
+        `${branch} is on origin at ${pushed.slice(0, 8)}, which isn't ${tag}'s release commit: ` +
+          `delete the branch or ship another version`,
+      );
+  } else {
+    base = releaseBase(`origin/${TRUNK}`, cwd);
+    await requireCi(base, version, deps);
+  }
+  await inWorktree(cwd, /** @type {string} */ (base), async (dir) => {
+    if (pushed)
+      say(`${branch} is already on origin with the release commit ${pushed.slice(0, 8)}: reusing it`);
+    else {
+      const pkg = join(dir, "package.json");
+      const log = join(dir, "CHANGELOG.md");
+      writeFileSync(pkg, bumpPackage(readFileSync(pkg, "utf8"), version));
+      writeFileSync(log, bumpChangelog(readFileSync(log, "utf8"), version));
+      must(["add", "package.json", "CHANGELOG.md"], "staging the release", dir);
+      must(["commit", "-q", "-m", subjectOf(version)], "committing the release", dir);
+      must(["push", "-q", "origin", `HEAD:refs/heads/${branch}`], `pushing ${branch}`, dir);
+    }
+    const commit = must(["rev-parse", "HEAD"], "reading the release commit", dir);
+    await requireReleaseCi(commit, version, deps);
+    const local = git(["rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`], dir);
+    if (local.ok && local.out !== commit)
+      refuse(
+        `a local tag ${tag} is at ${local.out.slice(0, 8)}, not the release commit ${commit.slice(0, 8)}`,
+      );
+    if (!local.ok) must(["tag", "-a", tag, "-m", tag, commit], `making ${tag}`, dir);
+    must(["push", "-q", "origin", `refs/tags/${tag}`], `pushing ${tag}`, dir);
+    say(`tag=${tag}`);
+    say(`commit=${commit}`);
+    mergeBack(commit, version, dir);
+  });
+}
+
+/** Where a version is installed: HOME/.risa/releases/v<version>. */
+export const installDir = (/** @type {string} */ version, home = process.env.HOME || homedir()) =>
+  join(home, ".risa", "releases", `v${version}`);
+
+/** A path with its symlinks resolved, when it exists. */
+const real = (/** @type {string} */ p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+/** A failed step's last lines of output, for its refusal. */
+const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ r) =>
+  `${r.stderr ?? ""}\n${r.stdout ?? ""}`.trim().split("\n").filter(Boolean).slice(-5).join(" | ");
+
+/** How long one smoke step may take. */
+const STEP_MS = 120_000;
+
+/** The smoke verb. */
+export function smoke(/** @type {string} */ version) {
+  const tag = `v${version}`;
+  const dir = installDir(version);
+  const tagRef = `refs/tags/${tag}^{commit}`;
+  if (!git(["rev-parse", "--verify", "-q", tagRef]).ok)
+    must(["fetch", "-q", "origin", `refs/tags/${tag}:refs/tags/${tag}`], `fetching ${tag}`);
+  const want = must(["rev-parse", "--verify", "-q", tagRef], `reading ${tag}`);
+  if (existsSync(dir)) {
+    const top = git(["rev-parse", "--show-toplevel"], dir);
+    if (!top.ok || real(top.out) !== real(dir)) refuse(`${dir} is there but isn't a checkout: move it aside`);
+    const at = must(["rev-parse", "HEAD"], `reading ${dir}`, dir);
+    if (at !== want)
+      refuse(`${dir} is at ${at.slice(0, 8)}, not ${tag} (${want.slice(0, 8)}): move it aside`);
+    say(`${dir} is already at ${tag}: reusing it`);
+  } else {
+    mkdirSync(dirname(dir), { recursive: true });
+    must(["worktree", "add", "-q", "--detach", dir, tag], `installing ${tag} at ${dir}`);
+  }
+  const risa = join(dir, "bin", "risa");
+  /** @type {[string, string, string[]][]} */
+  const steps = [
+    ["loops/machine.mjs check", process.execPath, [join(dir, "loops", "machine.mjs"), "check"]],
+    ["bin/risa --root", risa, ["--root"]],
+    ["bin/risa doc planner", risa, ["doc", "planner"]],
+    ["bin/risa backlog list", risa, ["backlog", "list"]],
+  ];
+  for (const [name, cmd, args] of steps) {
+    const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: STEP_MS });
+    if (r.status !== 0)
+      refuse(
+        `${tag}'s ${name} failed (${r.error ? r.error.message : `exit ${r.status ?? r.signal}`}): ${tail(r)}`,
+      );
+    if (name === "bin/risa --root" && real(r.stdout.trim()) !== real(dir))
+      refuse(`${tag}'s ${name} printed ${r.stdout.trim() || "nothing"}, not ${dir}`);
+  }
+  say(`install=${dir}`);
+  say(`link=ln -sf ${dir}/bin/risa ~/.local/bin/risa`);
+}
+
+/** The ship's variables a report filed in another repo must not inherit. */
+export const STRIP_ENV = [
+  "RISA_ASKS_DIR",
+  "RISA_SHIPS_DIR",
+  "RISA_SKEPTIC_DIR",
+  "RISA_NOTICES_DIR",
+  "RISA_CONFIG",
+  "RISA_CONFIG_FOUND",
+];
+/** The asks topic of a release's reports. */
+export const NOTIFY_TOPIC = "risa-release";
+
+/** The report a pinned project gets. */
+export const releaseReport = (
+  /** @type {string} */ version,
+  /** @type {string} */ theirs,
+  /** @type {string} */ dir,
+) =>
+  `Risa v${version} is out; this project pins ${theirs} (risaVersion). To take it: read ` +
+  `v${version} in ${dir}/CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
+  `${version} in the project config.`;
+
+/** The message a project on another machine gets (ship can't read its pin). */
+export const releaseMessage = (/** @type {string} */ version) =>
+  `Risa v${version} is out. If this project pins a lower risaVersion, to take it: read ` +
+  `v${version} in Risa's CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
+  `${version} in the project config.`;
+
+/** The errors a store read or a send refuses with. */
+const sendError = (/** @type {unknown} */ e) =>
+  e instanceof MessageError ||
+  e instanceof StoreError ||
+  e instanceof ConfigError ||
+  e instanceof MachineConfigError;
+
+/**
+ * Messages each project the store knows with no checkout in the machine config (nor
+ * this one), through message.mjs's send; pushes each failure's name to FAILED. SKIPPED
+ * names the checkouts here whose config doesn't load (gather's peers leave them out):
+ * their store projects have a checkout here too, so get no message (RISA-1111).
+ */
+function notifyElsewhere(
+  /** @type {string} */ version,
+  /** @type {string} */ main,
+  /** @type {string[]} */ failed,
+  /** @type {string[]} */ skipped = [],
+) {
+  let facts;
+  try {
+    facts = gather(main, process.env);
+  } catch (e) {
+    if (!sendError(e)) throw e;
+    process.stderr.write(
+      `ship notify: the message store can't be read: ${/** @type {Error} */ (e).message}\n`,
+    );
+    failed.push("the message store");
+    return;
+  }
+  const here = new Set([...facts.peers.map((p) => p.name), ...skipped]);
+  const away = (facts.storeProjects ?? []).filter((n) => n !== facts.self && !here.has(n)).sort();
+  if (!away.length) say("elsewhere=none");
+  for (const project of away) {
+    try {
+      send({ main, project, text: releaseMessage(version) });
+      say(`elsewhere=${project}`);
+    } catch (e) {
+      if (!sendError(e)) throw e;
+      process.stderr.write(`ship notify: messaging ${project} failed: ${/** @type {Error} */ (e).message}\n`);
+      failed.push(project);
+    }
+  }
+}
+
+/**
+ * The store name of the repo whose config is at PATH, read without validating it (as
+ * peers.mjs's storeNameOf derives it from a valid one); null when the file isn't JSON
+ * or gives no name.
+ * @param {string | null} path
+ * @returns {string | null}
+ */
+export function rawStoreName(path) {
+  if (!path) return null;
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const name = storeNameOf(raw);
+    return typeof name === "string" && name ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The notify verb. */
+export function notify(/** @type {string} */ version) {
+  const dir = installDir(version);
+  const risa = join(dir, "bin", "risa");
+  if (!existsSync(risa)) refuse(`no install at ${dir} (the smoke phase makes it)`);
+  let machine;
+  try {
+    machine = loadMachineConfig();
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    refuse(`the machine config doesn't load: ${e.problems.join("; ")}`);
+  }
+  const self = real(
+    must(["worktree", "list", "--porcelain"], "finding the main checkout")
+      .split("\n")[0]
+      .replace(/^worktree /, ""),
+  );
+  const env = { ...process.env };
+  for (const k of STRIP_ENV) delete env[k];
+  /** @type {string[]} */
+  const failed = [];
+  /** @type {string[]} the store names of the repos skipped here */
+  const skipped = [];
+  for (const repo of machine?.repos ?? []) {
+    if (real(repo.path) === self) continue;
+    let config;
+    /** @type {string | null} */
+    let path = null;
+    try {
+      path = configIn(repo.path);
+      if (!path) continue;
+      config = loadConfig({ path }).config;
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      process.stderr.write(`ship notify: ${repo.path} skipped: ${e.problems.join("; ")}\n`);
+      const name = rawStoreName(path);
+      if (name) skipped.push(name);
+      else
+        process.stderr.write(
+          `ship notify: ${repo.path}'s name can't be read, so a store project matching it may be messaged as well\n`,
+        );
+      continue;
+    }
+    const theirs = config.risaVersion;
+    if (!theirs || compareVersions(theirs, version) >= 0) continue;
+    const r = spawnSync(
+      risa,
+      ["ask", "--topic", NOTIFY_TOPIC, "--report", releaseReport(version, theirs, dir)],
+      {
+        cwd: repo.path,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: STEP_MS,
+      },
+    );
+    if (r.status === 0) say(`notified=${config.name} (${theirs})`);
+    else {
+      process.stderr.write(`ship notify: filing ${config.name}'s report failed: ${tail(r)}\n`);
+      failed.push(config.name);
+    }
+  }
+  notifyElsewhere(version, self, failed, skipped);
+  if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
+}
+
+const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version>";
+const VERBS = /** @type {Record<string, (v: string) => void | Promise<void>>} */ ({
+  check,
+  ship,
+  smoke,
+  notify,
+});
+
+if (isMain(import.meta.url)) {
+  const [verb, version, ...rest] = process.argv.slice(2);
+  const run = VERBS[verb ?? ""];
+  if (!run || !version || rest.length || !parts(version) || version.startsWith("v")) {
+    process.stderr.write(`ship: ${!run ? `no verb ${verb ?? ""}` : "which version (1.2.3)?"}\n${USAGE}\n`);
+    process.exit(2);
+  }
+  try {
+    await run(version);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    process.stderr.write(`ship ${verb}: ${e.message}\n`);
+    process.exit(1);
+  }
+}

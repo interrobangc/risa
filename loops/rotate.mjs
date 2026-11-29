@@ -20,7 +20,19 @@
 //     running, `hold`); or it has fewer than caps.fixesMin waiting and the pick
 //     would start another topic in its place. A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
-//     counts as it does in the dispatcher's.
+//     counts as it does in the dispatcher's. A row flagged `replan` is to be
+//     planned again, so the pick on the closed facts sees it as it sees a
+//     `to-write` one.
+//   - replanClose(rows, topic): whether TOPIC's hand-over after a landing
+//     closes it for a replan (RISA-998): its row is flagged `replan` and is
+//     neither `done` nor `hold`. rotate.sh then checks the trunk and the merge
+//     and runs rm.sh --replan; new.sh's refusal of a slice reads the same rows.
+//   - handoffOutcome({ record, pid, refusal }): whether `rotate --self`'s
+//     hand-off started (RISA-1082: the opener's "Opened … tab" only says a tab
+//     opened). Started: the record is marked rotating (rotate-into.sh's first
+//     step) or replaced (another pid: a fresh session already took it).
+//     Refused: rotate-into.sh left its refusal (refusalFile: "<pid>\t<reason>",
+//     for this pid). Else still waiting.
 //
 // CLI:
 //   node rotate.mjs clears-hot <topic>        stdin: the registry's `list
@@ -39,14 +51,24 @@
 //                                             hand-over closes the topic; exit 1
 //                                             to rotate; exit 2 when the facts
 //                                             can't be read (rotate as now)
+//   node rotate.mjs replan-close <topic>      stdin: the registry's `list --json`;
+//                                             exit 0 when the hand-over closes
+//                                             the topic for a replan; exit 1 not
+//   node rotate.mjs handoff-wait <name> <pid> <secs>
+//                                             waits up to SECS for the hand-off to
+//                                             start: exit 0 started; exit 1 refused,
+//                                             printing rotate-into's reason (the
+//                                             file is removed once read); exit 2
+//                                             no sign of it in time
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { branchKinds } from "./config.mjs";
-import { contextDirOf, hardLimitOf, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.mjs";
-import { defaultDir } from "./sessions.mjs";
+import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
 import { DEFAULT_CAPS, pick, worktreeKind } from "./dispatch-pick.mjs";
 
@@ -86,7 +108,7 @@ const DONE_WITH = /^(handed off|merged|landed|done|dropped|moved|split out|cut|s
  * @param {{ planText: string, slices: string[], record?: { size?: number, hardOverAt?: string } | null, hard?: number }} input
  *   `slices`: the topic's slice worktrees' numbers; `record`: the session's size record (context.mjs), when live
  */
-export function contextHold({ planText, slices, record = null, hard = hardLimitOf() }) {
+export function contextHold({ planText, slices, record = null, hard = limitsFor("prd").hard ?? 225_000 }) {
   if (record && (record.hardOverAt || (typeof record.size === "number" && record.size > hard))) return [];
   const states = new Map((sliceStates(planText) ?? []).map((r) => [r.slice, r.state]));
   return slices.filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
@@ -129,7 +151,7 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
     rows: rows.map((r) =>
       r.topic === topic
         ? ours
-        : r.state === "planned" || r.state === "to-write"
+        : r.state === "planned" || r.state === "to-write" || r.state === "replan"
           ? { ...r, state: "idle" }
           : r,
     ),
@@ -146,6 +168,58 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
   if (all.action === "start" && all.topic !== topic)
     return `${waiting} waiting, under ${min}, and ${all.topic} would start in its lane`;
   return null;
+}
+
+/**
+ * Whether TOPIC's hand-over after a landing closes it for a replan: flagged `replan`, not `done` or `hold`.
+ * @param {{ topic: string, flags?: string[] }[]} rows the registry (`list --json`)
+ * @param {string} topic
+ */
+export function replanClose(rows, topic) {
+  const flags = rows.find((r) => r.topic === topic)?.flags ?? [];
+  return flags.includes("replan") && !flags.includes("done") && !flags.includes("hold");
+}
+
+/** Where rotate-into.sh leaves why it refused NAME's hand-off, for `rotate --self` to read. */
+export const refusalFile = (/** @type {string} */ dir, /** @type {string} */ name) =>
+  join(dir, `${name}.refused`);
+
+/**
+ * Whether the hand-off of the session at PID has started, been refused, or not shown yet.
+ * @param {{ record: import("./sessions.mjs").SessionRecord | null, pid: number, refusal?: string | null }} facts
+ *   `refusal`: refusalFile's text, when there is one
+ * @returns {{ state: "started" | "refused" | "waiting", why?: string }}
+ */
+export function handoffOutcome({ record, pid, refusal = null }) {
+  if (record?.rotating === true) return { state: "started", why: "marked rotating" };
+  if (record?.pid && record.pid !== pid) return { state: "started", why: `replaced by pid ${record.pid}` };
+  const m = /^(\d+)\t(.*)$/s.exec(refusal ?? "");
+  if (m && Number(m[1]) === pid) return { state: "refused", why: m[2].trim() };
+  return { state: "waiting" };
+}
+
+/** Polls the record and the refusal file every STEP ms for up to SECS: handoffOutcome's last answer. */
+export async function waitHandoff(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+  /** @type {number} */ secs,
+  step = 200,
+) {
+  const file = refusalFile(dir, name);
+  const end = Date.now() + secs * 1000;
+  for (;;) {
+    let refusal = null;
+    try {
+      refusal = readFileSync(file, "utf8");
+    } catch {
+      /* none left */
+    }
+    const out = handoffOutcome({ record: readRecord(dir, name), pid, refusal });
+    if (out.state === "refused") rmSync(file, { force: true });
+    if (out.state !== "waiting" || Date.now() >= end) return out;
+    await new Promise((r) => setTimeout(r, step));
+  }
 }
 
 /** The ids of TOPIC's items in-progress under its prd/ branch (`backlog list`); throws when unreadable. */
@@ -171,7 +245,7 @@ export function claimedItems(/** @type {string} */ main, /** @type {string} */ t
     .map((/** @type {{ id: string }} */ i) => i.id);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, arg, ...more] = process.argv.slice(2);
   const read = (/** @type {string} */ f) => {
     try {
@@ -243,9 +317,27 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
         );
       break;
     }
+    case "replan-close": {
+      let rows = [];
+      try {
+        rows = JSON.parse(readFileSync(0, "utf8"));
+      } catch {
+        /* unreadable: no close */
+      }
+      process.exit(Array.isArray(rows) && replanClose(rows, arg ?? "") ? 0 : 1);
+      break;
+    }
+    case "handoff-wait": {
+      const [pid, secs] = more;
+      waitHandoff(defaultDir(), arg ?? "", Number(pid), Number(secs) || 0).then((out) => {
+        if (out.why) console.log(out.why);
+        process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
+      });
+      break;
+    }
     default:
       console.error(
-        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main>",
+        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
       );
       process.exit(2);
   }
