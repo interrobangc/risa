@@ -12,14 +12,14 @@
 
 **History:** earlier hand-offs and landed waves' rows are in [`plans/usage-aware-drain-history.md`](usage-aware-drain-history.md) (`risa status-trim`).
 
-| Slice | Wave | State                                                   | Merge into `prd/usage-aware-drain` |
-| ----- | ---- | ------------------------------------------------------- | ---------------------------------- |
-| 1     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, b4dc393)       | bb36ab4                            |
-| 2     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, 34267b6)       | d2a97f0                            |
-| 3     | 2    | started 2026-11-28 (opus), worktree usage-aware-drain-3 | —                                  |
-| 4     | 2    | started 2026-11-28 (opus), worktree usage-aware-drain-4 | —                                  |
-| 5     | 3    | —                                                       | —                                  |
-| 6     | 4    | —                                                       | —                                  |
+| Slice | Wave | State                                                                                  | Merge into `prd/usage-aware-drain` |
+| ----- | ---- | -------------------------------------------------------------------------------------- | ---------------------------------- |
+| 1     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, b4dc393)                                      | bb36ab4                            |
+| 2     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, 34267b6)                                      | d2a97f0                            |
+| 3     | 2    | merged 2026-11-28 (opus, df12c25); check: load timeouts only, in files it didn't touch | 052ab11                            |
+| 4     | 2    | started 2026-11-28 (opus), worktree usage-aware-drain-4                                | —                                  |
+| 5     | 3    | —                                                                                      | —                                  |
+| 6     | 4    | —                                                                                      | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
 
