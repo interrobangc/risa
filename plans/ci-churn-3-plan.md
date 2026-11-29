@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 3 landed in main as 2429207 (PR #149, unit run 46310329064, --no-review: Codex out of credits; landed on an unsynced tip, main's 12 commits shared no file; report filed, to-test/2026-11-29-1619-ci-churn-3.md). Docs at landing: none this wave (slice 6 folds them in). Next session: wave 4, slices 5 (opus) and 6 (sonnet if marked, else opus), both ready now (4 merged), run at once. Wave 2: 96e1cc9f (PR #146); wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 5 edits only `resume_landing`. Slice 4's notes for 5: a batched record's first step is `batch` (field `batch=<stamp>`), and `decide` still reads it as pre-merge; `land_log_end` keeps the record when killed while waiting; the notice and to-test 'landed as' name the candidate's sha; tier `none` never batches; `land-batch.mjs eligible` and `outcome <stamp> <branch>` (with `note=`) are CLI verbs now.
+**Now (2026-11-29):** wave 4 running (slice 5 handed off, merged as bdb8b9a5; slice 6 working): slices 5 and 6 started at once (worktrees ci-churn-3-5, ci-churn-3-6 off prd/ci-churn-3 at 7f51190d; agents on opus, slice 6 isn't marked sonnet). Wave-4 boundary: backlog ingest/list brought nothing new for ci-churn-3; `risa sync` needed no merge. Wave 3 landed in main as 2429207 (PR #149, --no-review: Codex out of credits). Wave 2: 96e1cc9f (PR #146); wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 5 edits only `resume_landing`. Slice 4's notes for 5: a batched record's first step is `batch` (field `batch=<stamp>`), and `decide` still reads it as pre-merge; `land_log_end` keeps the record when killed while waiting; tier `none` never batches; `land-batch.mjs eligible` and `outcome <stamp> <branch>` (with `note=`) are CLI verbs. Last wave: after it lands, docs fold (slice 6 does them), RISA-1118 `done`, then `risa rm ci-churn-3`.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
@@ -16,8 +16,8 @@
 | 2     | 1    | landed  | 67538e90                    |
 | 3     | 2    | landed  | 5328e331                    |
 | 4     | 3    | landed  | 778162c8                    |
-| 5     | 4    | planned |                             |
-| 6     | 4    | planned |                             |
+| 5     | 4    | merged  | bdb8b9a5                    |
+| 6     | 4    | running |                             |
 
 ## Architectural decisions
 
