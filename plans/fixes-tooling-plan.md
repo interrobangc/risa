@@ -16,7 +16,7 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
 | ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-No slice in flight (idle hand-over: this session rotated after wave 17, past its soft context limit). Waiting for fixes-tooling: none triaged; RISA-1134 is held for the user's product call by the backlog session (leave it out until it says).
+No slice in flight (2026-11-29: wave 18 not started). Waiting for fixes-tooling: RISA-1158 (ship's literal tier "full"), blocked: it edits release/ship.mjs, hot for fixes-bug while it works RISA-1103. Asked Capt Saru (fixes-bug) to say when that lands, and the backlog session (Adm Morrow) whether to wait or move the item to fixes-bug; a background wait watches for RISA-1103 done. RISA-1134 is held for the user's product call by the backlog session (leave it out until it says).
 
 **Wave 17 landed** 2026-11-28 in main as e7d5031 through PR #73: slices 69 to 73, all opus (RISA-1112; RISA-1127 with RISA-1145; RISA-1128; RISA-1138; RISA-1143; merges 9de5cc2, 0ac5b02, 3b8e843, aa713ae, 45c2115). Synced main in mid-wave (494dbc6, `--force`: slice 72's test came with fixes-perf); landed on an unsynced tip (main's 2 commits shared no file). CI unit green on 0c739d2 (run 46225613201); Codex clean. Report filed; to-test/2026-11-28-2346-fixes-tooling.md; slice worktrees removed. Docs: slice 70 folded its sentence into loops/docs/ship.md. Moved out on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c). Takes effect with the next release tag.
 
