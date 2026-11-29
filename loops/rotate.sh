@@ -30,7 +30,9 @@
 # (git merge-tree), rm.sh --replan lands the Markdown tail past the last
 # landing (the _Status_ after it, any docs) in the trunk with a local merge,
 # removes the worktree and deletes the merged prd/<topic> (origin's too, by
-# rm's rule); then the session ends. The trunk then holds every landed slice
+# rm's rule); then the session ends. rm lands that tail before it removes
+# anything, so a merge that fails there keeps the worktree, the record and the
+# session (RISA-1167). The trunk then holds every landed slice
 # and the latest _Status_; the next start branches fresh from it. Otherwise one
 # line says why the replan waits, and rotate goes on as usual. When rm marks the
 # topic done instead (every slice landed, every item done), done wins: the
@@ -274,7 +276,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
       out=$(cd "$main" && "$bin/rm.sh" "$topic" --replan) || rc=$?
       if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
         echo "Replan dropped: $topic is done."
-      else
+      elif ((rc == 0)); then
         echo "Closing $name for a replan: the dispatcher plans $topic again from the trunk."
       fi
       [[ -z $out ]] || echo "$out"

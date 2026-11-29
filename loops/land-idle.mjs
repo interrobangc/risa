@@ -223,13 +223,30 @@ export function gatherLandIdle(opts) {
       !slices &&
       !t.question
     )
-      try {
-        const ids = claimed(topic);
-        t.standingWhy = ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
-      } catch {
-        /* unreadable: something may be runnable */
-      }
+      t.standingWhy = standingIdleWhy(pickFacts, topic, { claimed });
     topics.push(t);
   }
   return { ...base, topics };
+}
+
+/**
+ * Why a standing topic sits idle, holding its lane, or null: no slice worktree of it,
+ * none of its items claimed, and standingClose's reason (nothing runnable). The test
+ * the land-idle backstop runs, shared with the stuck watch's ask (RISA-1124). Reads the
+ * backlog through CLAIMED; never throws (unreadable: something may be runnable).
+ * @param {import("./dispatch-pick.mjs").PickFacts & { rows?: any[], worktrees?: { branch: string }[] }} pickFacts
+ * @param {string} topic
+ * @param {{ claimed?: (topic: string) => string[], main?: string }} opts
+ * @returns {string | null}
+ */
+export function standingIdleWhy(pickFacts, topic, { claimed, main = "." } = {}) {
+  try {
+    if (!(pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags?.includes("standing")) return null;
+    const kinds = branchKinds();
+    if ((pickFacts.worktrees ?? []).some((w) => kinds.sliceOf(w.branch)?.topic === topic)) return null;
+    const ids = claimed ? claimed(topic) : claimedItems(main, topic);
+    return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
+  } catch {
+    return null;
+  }
 }

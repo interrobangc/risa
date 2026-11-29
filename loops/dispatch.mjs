@@ -54,7 +54,8 @@
 //
 // Each tick also catches a stuck managed, run-through orchestrator (dispatch-stuck.mjs):
 // one question per stall that never defaults ("rotate it now", the mid-wave
-// rotation, or "leave it"). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
+// rotation, or "leave it"; an idle standing topic's offers "close it out", a plain
+// rotate whose standing close removes it, RISA-1124). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
 // notification with no turn after it); RISA_STUCK_WATCH=off stops it.
 //
 // Every RISA_PICKUP_EVERY seconds (300; `off` never), on a tick that isn't
@@ -117,7 +118,11 @@
 // points to (`risa --root`: bin/risa's own resolution), so a new install moves it
 // (RISA-981). Changed, it logs one line and re-execs (process.execve: the same pid,
 // tab and lock) on the target's dispatch.mjs, so it never runs old code past one tick
-// (B-809). Its start writes the hash, its folder and whether it follows the link into
+// (B-809). Its launches don't wait for that: each start, plan, reopen, resume,
+// keep-alive, requested session and rotate runs the scripts of the release the project
+// pins at launch time (launchBin, pin.mjs's pinTarget), so a pin moved by this tick's
+// pickup, or a release whose code hashes the same as the last, still launches the
+// pinned session.sh (RISA-1125). Its start writes the hash, its folder and whether it follows the link into
 // .dispatch.json (`code`), and `prd status` says whether the running one's code is
 // current or stale against the same target. Its start (and each re-exec's) logs
 // pin.mjs's warning when the project pins another risa than the release it runs
@@ -126,7 +131,10 @@
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
 // when this machine holds the home and none is live (.loops/.messages-watch.lock's
-// pid), and stops a live one when the home is away or unknown (watcherAction). --once,
+// pid), and stops a live one when the home is away or unknown (watcherAction). Its
+// start records the inbox store it watches (.loops/.messages-watch.json): a live one
+// whose store changed since is restarted, and one whose project lost its `inbox` is
+// stopped (RISA-1107), since the watcher reads its config once. --once,
 // --dry-run (it prints what it would do) and RISA_MESSAGES_WATCH=off start none. The
 // loop's start (and each re-exec's) stops a live one, so the next tick starts it on the
 // current code.
@@ -181,7 +189,6 @@ import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
 import {
-  STUCK_OPTIONS,
   STUCK_SESSION,
   busyUnder,
   stuckClock,
@@ -217,7 +224,7 @@ import {
   landedWithCode,
 } from "./finish.mjs";
 import { doneFlags, landedTopics } from "./landed.mjs";
-import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "./land-idle.mjs";
+import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
 import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
@@ -236,7 +243,7 @@ import {
   roleOfKind,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
-import { pinWarningAt } from "./pin.mjs";
+import { pinTarget, pinWarningAt } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
 import { heldText } from "../backlog/registry.mjs";
 import {
@@ -391,6 +398,21 @@ export function codeHash(/** @type {string} */ root) {
 
 /** This dispatcher's own tool folder: a checkout or a release install. */
 const OWN_ROOT = join(HERE, "..");
+
+/**
+ * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
+ * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
+ * the project at MAIN pins now (pin.mjs pinTarget, bin/risa's reading of the pin) when
+ * this dispatcher runs from another release and the pinned one is installed, else its
+ * own (OWN's). The staleness check re-execs only between ticks, and only when the code
+ * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs
+ * files hash the same as the last, would otherwise launch the old release's session.sh.
+ * @param {{ main: string, env?: NodeJS.ProcessEnv, own?: string }} o
+ */
+export function launchBin({ main, env = process.env, own = OWN_ROOT }) {
+  const t = pinTarget({ toolRoot: own, env, cwd: main });
+  return t.kind === "run" ? join(t.root, "loops") : join(own, "loops");
+}
 
 /** The hash this dispatcher's code had when it started (read now, before any landing). */
 const CODE_AT_START = codeHash(OWN_ROOT);
@@ -1087,17 +1109,18 @@ function contextStep(
       // The main backlog session comes back as a new captain: its tab title and Remote Control name.
       const captain =
         a.type === "rotate-backlog" && a.session === CAPTAIN_SESSION ? nextCaptain(p.sessions) : null;
+      const bin = launchBin({ main: p.main, env });
       const r =
         a.type === "rotate"
-          ? run("bash", [join(HERE, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
+          ? run("bash", [join(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
               cwd: p.main,
             })
           : run(
               "bash",
               [
-                join(HERE, "open-session.sh"),
+                join(bin, "open-session.sh"),
                 "--command",
-                `cd ${sh(p.main)} && ${sh(join(HERE, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
+                `cd ${sh(p.main)} && ${sh(join(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
                   (captain ? ` --captain ${captain}` : ""),
                 "--title",
                 captain ?? a.session,
@@ -1230,6 +1253,8 @@ function stuckStep(
     notifiedMs,
     now,
     gates,
+    // An idle standing topic's question offers a close, not a mid-wave rotation (RISA-1124).
+    idleWhy: (topic) => standingIdleWhy(g.facts, topic, { main: p.main }),
   });
   if (dryRun) {
     for (const a of actions)
@@ -1281,7 +1306,7 @@ function stuckStep(
         const e = st.sessions?.[a.session];
         if (e) e.answer = a.answer;
       });
-      out(`stuck: ask ${a.askId} means ${a.answer === "rotate" ? "rotate" : "leave it"} for ${a.session}`);
+      out(`stuck: ask ${a.askId} means ${a.answer === "leave" ? "leave it" : a.answer} for ${a.session}`);
     } else if (a.type === "report") {
       const r = askTool(["ask", "--topic", "dispatch", "--report", a.text, "--session", STUCK_SESSION]);
       if (!r.ok) {
@@ -1300,7 +1325,7 @@ function stuckStep(
         a.text,
         "--session",
         STUCK_SESSION,
-        ...STUCK_OPTIONS.flatMap((o) => ["--option", o]),
+        ...a.options.flatMap((o) => ["--option", o]),
         "--waits",
       ]);
       const id = r.ok ? r.out.split("\n")[0].trim() : "";
@@ -1309,7 +1334,12 @@ function stuckStep(
         continue;
       }
       setStuck((st) => {
-        /** @type {any} */ (st.sessions)[a.session] = { pid: a.pid, since: a.since, askId: id };
+        /** @type {any} */ (st.sessions)[a.session] = {
+          pid: a.pid,
+          since: a.since,
+          askId: id,
+          ...(a.idle ? { idle: true } : {}),
+        };
       });
       out(`stuck: ${a.session} asked (${id})`);
       const push =
@@ -1330,16 +1360,22 @@ function stuckStep(
         { cwd: p.main },
       );
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
-    } else if (a.type === "rotate") {
-      const r = run("bash", [join(HERE, "rotate.sh"), a.topic, "--mid-wave", "--reason", "stuck"], {
-        cwd: p.main,
-      });
+    } else if (a.type === "rotate" || a.type === "close") {
+      // A close: plain rotate, whose standing close removes the idle topic (rm.sh) and ends it.
+      const mid = a.type === "rotate" ? ["--mid-wave"] : [];
+      const r = run(
+        "bash",
+        [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, ...mid, "--reason", "stuck"],
+        {
+          cwd: p.main,
+        },
+      );
       const reported = entries[a.session]?.reported === true;
       setStuck((st) => {
         const e = st.sessions?.[a.session];
         if (e) Object.assign(e, { triedAt: now, gated: undefined }, r.ok ? {} : { reported: true });
       });
-      if (r.ok) out(`stuck: ${a.session} rotating`);
+      if (r.ok) out(`stuck: ${a.session} ${a.type === "close" ? "closing" : "rotating"}`);
       else {
         out(`stuck: rotating ${a.session} was refused: ${lastLine(r)}`);
         if (!reported)
@@ -1441,10 +1477,11 @@ function requestStep(
   let opened = false;
   let why = d.why;
   if (d.action === "open") {
-    const line = requestLine({ request, main: p.main, wrapper: join(HERE, "session.sh"), sh });
+    const bin = launchBin({ main: p.main, env });
+    const line = requestLine({ request, main: p.main, wrapper: join(bin, "session.sh"), sh });
     const r = run(
       "bash",
-      [join(HERE, "open-session.sh"), "--command", line, "--title", request.session, "--background"],
+      [join(bin, "open-session.sh"), "--command", line, "--title", request.session, "--background"],
       { cwd: p.main },
     );
     opened = r.ok;
@@ -2194,9 +2231,13 @@ function resumeActs(
       }
       out(`resume: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     } else {
-      const r = run("bash", [join(HERE, "open-session.sh"), a.worktree, "--background", "--carry-on"], {
-        cwd: p.main,
-      });
+      const r = run(
+        "bash",
+        [join(launchBin({ main: p.main }), "open-session.sh"), a.worktree, "--background", "--carry-on"],
+        {
+          cwd: p.main,
+        },
+      );
       // Never counted. The claim goes once its tab opened; one that never did is retried.
       if (r.ok)
         updateState(p.state, (s) => {
@@ -2381,7 +2422,10 @@ function landIdleStep(
     }
     acted = true;
     if (a.type === "rotate") {
-      const r = run("bash", [join(HERE, "rotate.sh"), a.topic], { cwd: p.main, env });
+      const r = run("bash", [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic], {
+        cwd: p.main,
+        env,
+      });
       const first =
         (r.out || r.err).split("\n")[0]?.trim() || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`);
       if (!r.ok) {
@@ -2417,14 +2461,45 @@ function landIdleStep(
 /** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
 export const WATCH_LOCK = ".messages-watch.lock";
 
+/** Beside the lock: the inbox store (`{ repo, file }`) the live watcher was started on. */
+export const WATCH_INBOX = ".messages-watch.json";
+
 /**
  * What the dispatcher does with the message watcher: start one when this machine holds
- * the project's home and none is live, stop the live one when it doesn't, else nothing.
- * @param {{ holds: boolean, alive: boolean }} facts
- * @returns {"start" | "stop" | "none"}
+ * the project's home and none is live, stop the live one when it doesn't (or the project
+ * has no inbox: holds false), restart the live one when its inbox store changed since
+ * its start (RISA-1107), else nothing.
+ * @param {{ holds: boolean, alive: boolean, changed?: boolean }} facts
+ * @returns {"start" | "stop" | "restart" | "none"}
  */
-export const watcherAction = ({ holds, alive }) =>
-  holds && !alive ? "start" : !holds && alive ? "stop" : "none";
+export const watcherAction = ({ holds, alive, changed = false }) =>
+  holds && !alive ? "start" : !holds && alive ? "stop" : alive && changed ? "restart" : "none";
+
+/** An inbox store as the record keeps it: `{ repo, file }`, or null. @param {any} s */
+const inboxKey = (s) => (s ? JSON.stringify({ repo: s.repo, file: s.file }) : null);
+
+/** The inbox store the live watcher's record names (inboxKey), or null: none recorded or unreadable. */
+export function watchedInbox(/** @type {ReturnType<typeof pathsOf>} */ p) {
+  try {
+    return inboxKey(JSON.parse(readFileSync(join(p.loops, WATCH_INBOX), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/** Records the inbox store a watcher was started on (KEY: inboxKey's), or removes the record (null). */
+export function recordWatchedInbox(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {string | null} */ key,
+) {
+  const file = join(p.loops, WATCH_INBOX);
+  if (key !== null) return writeFileSync(file, `${key}\n`);
+  try {
+    unlinkSync(file);
+  } catch {
+    /* none */
+  }
+}
 
 /** @typedef {{ spawn: (main: string, env: NodeJS.ProcessEnv) => number | undefined, kill: (pid: number) => void }} Watcher */
 
@@ -2459,6 +2534,7 @@ export function stopWatcher(/** @type {ReturnType<typeof pathsOf>} */ p, kill = 
   } catch {
     /* gone already */
   }
+  recordWatchedInbox(p, null);
   return live;
 }
 
@@ -2676,18 +2752,59 @@ export function tick(
     }
   // The message watcher (message-pickup.mjs), after the home step and paused or not: a
   // message is not work. Only the long-running loop passes a real one; a dry run prints.
-  if (home && holds !== null) {
-    const live = lockHolder(join(p.loops, WATCH_LOCK));
-    const a = watcherAction({ holds: holds && env.RISA_MESSAGES_WATCH !== "off", alive: live !== null });
+  // A live one whose project has no inbox any more (no home step) is stopped, and one
+  // whose inbox store changed since its start (its record beside the lock) restarted.
+  const lockFile = join(p.loops, WATCH_LOCK);
+  const live = lockHolder(lockFile);
+  if ((home && holds !== null) || (holds === null && live && (watcher || dryRun))) {
+    /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
+    let inbox;
+    if (holds !== null)
+      try {
+        inbox = inboxKey(inboxStore(loadConfig({ env }).config));
+      } catch {
+        inbox = undefined;
+      }
+    const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off";
+    const changed = live !== null && inbox !== undefined && inbox !== watchedInbox(p);
+    const a = watcherAction({ holds: Boolean(holds) && on, alive: live !== null, changed });
+    const why =
+      holds === null
+        ? "the project has no inbox any more"
+        : env.RISA_MESSAGES_WATCH === "off"
+          ? "RISA_MESSAGES_WATCH is off"
+          : "this machine doesn't hold the home";
+    /** Starts one and records its inbox store; its pid. */
+    const start = () => {
+      const pid = watcher?.spawn(p.main, env);
+      recordWatchedInbox(p, inbox ?? null);
+      return pid;
+    };
     try {
       if (a !== "none" && dryRun)
         homeLines.push(`messages: would ${a} the watcher${live ? ` (pid ${live})` : ""}`);
       else if (a === "start" && watcher) {
-        const pid = watcher.spawn(p.main, env);
+        const pid = start();
         homeLines.push(`messages: started the watcher${pid ? ` (pid ${pid})` : ""}`);
       } else if (a === "stop" && watcher && live) {
         watcher.kill(live);
-        homeLines.push(`messages: stopped the watcher (pid ${live}): this machine doesn't hold the home`);
+        recordWatchedInbox(p, null);
+        homeLines.push(`messages: stopped the watcher (pid ${live}): ${why}`);
+      } else if (a === "restart" && watcher && live) {
+        watcher.kill(live);
+        recordWatchedInbox(p, null);
+        // The new one takes the lock only once the old one's exit frees it: wait a little.
+        for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
+        if (lockHolder(lockFile))
+          homeLines.push(
+            `messages: stopped the watcher (pid ${live}): its inbox store changed; the next tick starts one`,
+          );
+        else {
+          const pid = start();
+          homeLines.push(
+            `messages: restarted the watcher (pid ${live} -> ${pid ?? "?"}): its inbox store changed`,
+          );
+        }
       }
     } catch (e) {
       homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
@@ -2862,7 +2979,8 @@ export function tick(
     return { lines, action: choice.action, acted: false };
   }
 
-  const bin = HERE;
+  // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
+  const bin = launchBin({ main: p.main, env });
   const openTab = (/** @type {string} */ line, /** @type {string} */ title) =>
     run("bash", [join(bin, "open-session.sh"), "--command", line, "--title", title, "--background"], {
       cwd: p.main,

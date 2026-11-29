@@ -1169,6 +1169,15 @@ function registryFacts(items) {
   return { plans, worktrees, waiting };
 }
 
+/** Unfinished items (triaged or in-progress) per topic: the pick's spent-row rule reads them (RISA-1166). */
+const openItems = (/** @type {import("./format.mjs").Item[]} */ items) => {
+  const open = new Map();
+  for (const i of items)
+    if (i.prd && (i.status === "triaged" || i.status === "in-progress"))
+      open.set(i.prd, (open.get(i.prd) ?? 0) + 1);
+  return open;
+};
+
 /** The archive's PRD rows (none without an archive or its table). */
 const archivedRows = () => {
   const a = readArchive({ lenient: true });
@@ -1205,10 +1214,12 @@ function prd(pos, opts) {
       // An After naming an archived (done) topic is met: the dispatcher reads this list.
       const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows().map((r) => r.topic)));
       const facts = registryFacts(b.items);
+      const open = openItems(b.items);
       const out = rows.map((r) => ({
         ...r,
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
+        open: open.get(r.topic) ?? 0,
       }));
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.

@@ -853,6 +853,25 @@ describe("a spent row", () => {
     expect(whyOf(unspent, "w")).toMatch(/^the lookahead is full/);
   });
 
+  // RISA-1166: its worktree removed while its items were claimed.
+  it("isn't spent while an item is in progress: it can be picked", () => {
+    const claimed = row("a", "planned", { waiting: 0, open: 1 });
+    expect(spentRow(claimed)).toBe(false);
+    const p = go({ rows: [claimed] });
+    expect(p).toMatchObject({ action: "start", topic: "a" });
+    expect(whyOf(p, "a") ?? "").not.toMatch(/mark it done/);
+  });
+
+  it("is spent with every item done, its reason as before", () => {
+    const finished = row("a", "planned", { waiting: 0, open: 0 });
+    expect(spentRow(finished)).toBe(true);
+    const p = go({ rows: [finished] });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "a")).toBe(
+      "no waiting items left: mark it done (pnpm backlog prd set a flags+=done) or add items",
+    );
+  });
+
   it("a standing row with no waiting items is idle, as now", () => {
     const p = go({ rows: [row("fixes-ui", "idle", { flags: ["standing"] })] });
     expect(whyOf(p, "fixes-ui")).toBe("no waiting items");

@@ -2,11 +2,12 @@
 // process with a stand-in home and a fake watcher (nothing real is started). All
 // projects and machines are fictional.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { WATCH_LOCK, watcherAction } from "./dispatch.mjs";
-import { env, loops, main, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { WATCH_INBOX, WATCH_LOCK, watcherAction } from "./dispatch.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 describe("watcherAction", () => {
   it("starts one when the home is held and none is live, stops a live one when it isn't", () => {
@@ -14,6 +15,12 @@ describe("watcherAction", () => {
     expect(watcherAction({ holds: true, alive: true })).toBe("none");
     expect(watcherAction({ holds: false, alive: true })).toBe("stop");
     expect(watcherAction({ holds: false, alive: false })).toBe("none");
+  });
+
+  it("restarts a live one whose inbox store changed, and only a live one", () => {
+    expect(watcherAction({ holds: true, alive: true, changed: true })).toBe("restart");
+    expect(watcherAction({ holds: true, alive: false, changed: true })).toBe("start");
+    expect(watcherAction({ holds: false, alive: true, changed: true })).toBe("stop");
   });
 });
 
@@ -34,6 +41,17 @@ describe("the tick keeps the watcher alive", () => {
     }),
   });
 
+  /** The project's config: the fixture's with INBOX as its `inbox` group (null: none); its path. */
+  const configWith = (/** @type {Record<string, string> | null} */ inbox) => {
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    if (inbox) raw.inbox = inbox;
+    else delete raw.inbox;
+    const path = join(root, "watcher-risa.json");
+    writeFileSync(path, `${JSON.stringify(raw, null, 2)}\n`);
+    return path;
+  };
+  const STORE = { repo: "git@example.test:fictional/inbox.git", file: "fictional.md" };
+
   /** @type {{ spawned: string[], killed: number[], spawn: (m: string) => number, kill: (pid: number) => void }} */
   let watcher;
   /** @type {import("node:child_process").ChildProcess | null} */
@@ -51,8 +69,9 @@ describe("the tick keeps the watcher alive", () => {
       kill: (pid) => void watcher.killed.push(pid),
     };
     rmSync(join(loops, WATCH_LOCK), { force: true });
+    rmSync(join(loops, WATCH_INBOX), { force: true });
     saved = { ...process.env };
-    Object.assign(process.env, env);
+    Object.assign(process.env, env, { RISA_CONFIG: configWith(STORE) });
     cwd = process.cwd();
     process.chdir(main);
   });
@@ -63,6 +82,7 @@ describe("the tick keeps the watcher alive", () => {
     child?.kill("SIGKILL");
     child = null;
     rmSync(join(loops, WATCH_LOCK), { force: true });
+    rmSync(join(loops, WATCH_INBOX), { force: true });
   });
 
   /** A live watcher: a sleeping process whose pid is in the lock. */
@@ -76,7 +96,7 @@ describe("the tick keeps the watcher alive", () => {
   /** One tick in this process; its lines. */
   const tickWith = async (/** @type {Record<string, any>} */ opts, extra = {}) => {
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    const e = { ...env, ...extra };
+    const e = { ...env, RISA_CONFIG: process.env.RISA_CONFIG, ...extra };
     return tick(pathsOf(main, e), { env: e, say: () => {}, ...opts }).lines.join("\n");
   };
 
@@ -86,7 +106,10 @@ describe("the tick keeps the watcher alive", () => {
     expect(out).toContain("messages: started the watcher (pid 4242)");
   });
 
-  it("starts none when one is live", async () => {
+  it("starts none when one is live on the same inbox store", async () => {
+    await tickWith({ home: homeOf(), watcher });
+    expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
+    watcher.spawned = [];
     liveWatcher();
     const out = await tickWith({ home: homeOf(), watcher });
     expect(watcher.spawned).toEqual([]);
@@ -132,5 +155,69 @@ describe("the tick keeps the watcher alive", () => {
   it("a project without inbox (no home module) starts nothing", async () => {
     await tickWith({ home: null, watcher });
     expect(watcher.spawned).toEqual([]);
+  });
+
+  describe("a changed or removed inbox (RISA-1107)", () => {
+    /** A live watcher started on STORE, whose kill (as the real one's exit) frees the lock. */
+    const startedOnStore = async () => {
+      await tickWith({ home: homeOf(), watcher });
+      watcher.spawned = [];
+      const pid = liveWatcher();
+      watcher.kill = (k) => {
+        watcher.killed.push(k);
+        rmSync(join(loops, WATCH_LOCK), { force: true });
+      };
+      return pid;
+    };
+
+    for (const [field, value] of [
+      ["repo", "git@example.test:fictional/moved.git"],
+      ["file", "renamed.md"],
+    ])
+      it(`restarts a live one when inbox.${field} changes`, async () => {
+        const pid = await startedOnStore();
+        const moved = { ...STORE, [field]: value };
+        process.env.RISA_CONFIG = configWith(moved);
+        const out = await tickWith({ home: homeOf(), watcher });
+        expect(watcher.killed).toEqual([pid]);
+        expect(watcher.spawned).toEqual([main]);
+        expect(out).toContain(
+          `messages: restarted the watcher (pid ${pid} -> 4242): its inbox store changed`,
+        );
+        expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(moved);
+      });
+
+    it("stops a live one whose project lost its inbox", async () => {
+      const pid = await startedOnStore();
+      process.env.RISA_CONFIG = configWith(null);
+      // No inbox: the loop's refreshHome gives no home module.
+      const out = await tickWith({ home: null, watcher });
+      expect(watcher.killed).toEqual([pid]);
+      expect(watcher.spawned).toEqual([]);
+      expect(out).toContain(`messages: stopped the watcher (pid ${pid}): the project has no inbox any more`);
+      expect(existsSync(join(loops, WATCH_INBOX))).toBe(false);
+    });
+
+    it("leaves a live one alone when the config is unchanged", async () => {
+      await startedOnStore();
+      const out = await tickWith({ home: homeOf(), watcher });
+      expect(watcher.killed).toEqual([]);
+      expect(watcher.spawned).toEqual([]);
+      expect(out).not.toContain("messages:");
+    });
+
+    it("a dry run prints the restart and the stop, and acts on neither", async () => {
+      const pid = await startedOnStore();
+      process.env.RISA_CONFIG = configWith({ ...STORE, file: "renamed.md" });
+      expect(await tickWith({ home: homeOf(), watcher, dryRun: true })).toContain(
+        `messages: would restart the watcher (pid ${pid})`,
+      );
+      process.env.RISA_CONFIG = configWith(null);
+      expect(await tickWith({ home: null, watcher, dryRun: true })).toContain(
+        `messages: would stop the watcher (pid ${pid})`,
+      );
+      expect(watcher.killed).toEqual([]);
+      expect(watcher.spawned).toEqual([]);
+    });
   });
 });
