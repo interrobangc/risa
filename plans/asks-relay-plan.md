@@ -10,15 +10,15 @@
 
 **Now:** wave 1: slices 1 and 2 started 2026-11-29 (worktrees `.loops/asks-relay-1`, `-2`; agents spawned on opus). Anchors fixed (slice 2, 4 wording).
 
-| Slice | Wave | State   | Merge into `prd/asks-relay` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | working | —                           |
-| 2     | 1    | working | —                           |
-| 3     | 2    | —       | —                           |
-| 4     | 3    | —       | —                           |
-| 5     | 3    | —       | —                           |
-| 6     | 4    | —       | —                           |
-| 7     | 5    | —       | —                           |
+| Slice | Wave | State                | Merge into `prd/asks-relay` |
+| ----- | ---- | -------------------- | --------------------------- |
+| 1     | 1    | working              | —                           |
+| 2     | 1    | handed off (b155b95) | —                           |
+| 3     | 2    | —                    | —                           |
+| 4     | 3    | —                    | —                           |
+| 5     | 3    | —                    | —                           |
+| 6     | 4    | —                    | —                           |
+| 7     | 5    | —                    | —                           |
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 
