@@ -140,18 +140,18 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1134 | feature | triaged | fixes-tooling |  | A backlog rotation sends its new name only to peer sessions on the same machine; peers elsewhere reach the project through the store, which routes to the current session |
 | RISA-1135 | feature | triaged | fixes-tooling |  | The backlog prompt never routes a store-known project through Remote Control (ListAgents/SendMessage across machines): it stops working once the accounts split |
 | RISA-1136 | bug | live | fixes-perf | prd/fixes-perf | check-plan's hot-file rule (workFiles in loops/check-plan.mjs) drops every file in a sentence that also keeps the slice out of one ("Edit `a.mjs` and leave `b/` alone" loses a.mjs), so a hot work file there goes unflagged |
-| RISA-1137 | bug | triaged | usage-aware-drain |  | A machine-config claudeConfigDir naming ~/.claude exports CLAUDE_CONFIG_DIR=~/.claude, so Claude Code reads ~/.claude/.claude.json (no login, no trusted folders) and the session stalls at first-run setup; the pin skips accountKey's default-folder case |
+| RISA-1137 | bug | in-progress | usage-aware-drain | prd/usage-aware-drain | A machine-config claudeConfigDir naming ~/.claude exports CLAUDE_CONFIG_DIR=~/.claude, so Claude Code reads ~/.claude/.claude.json (no login, no trusted folders) and the session stalls at first-run setup; the pin skips accountKey's default-folder case |
 | RISA-1138 | bug | triaged | fixes-tooling |  | loops/status-extra.test.mjs's RISA-1031 bound test is load-sensitive: under load ~24 the stub ps hadn't written its pid file before the 1s bound killed its part, so 'expect(existsSync(pids))' failed; passes on rerun |
 | RISA-1139 | bug | triaged | fixes-bug |  | The messenger has no route between sessions of the same project (inbox to backlog): 'risa message <own project>' is refused, so once they're on different accounts they can't reach each other at all |
-| RISA-1140 | bug | triaged | usage-aware-drain |  | account swap: a hand-opened planner's hand-off line (account.mjs handOffLine 'plan') ends the session with no replacement; say how it reopens (plannerHandOver's plan --open) or leave a hand-opened planner running |
-| RISA-1141 | bug | triaged | usage-aware-drain |  | README Accounts: the new-account steps run risa account setup before the sign-in, but setup refuses a backup folder that isn't there; sign in first, or have setup make the folder |
+| RISA-1140 | bug | in-progress | usage-aware-drain | prd/usage-aware-drain | account swap: a hand-opened planner's hand-off line (account.mjs handOffLine 'plan') ends the session with no replacement; say how it reopens (plannerHandOver's plan --open) or leave a hand-opened planner running |
+| RISA-1141 | bug | in-progress | usage-aware-drain | prd/usage-aware-drain | README Accounts: the new-account steps run risa account setup before the sign-in, but setup refuses a backup folder that isn't there; sign in first, or have setup make the folder |
 | RISA-1142 | feature | triaged | fixes-tooling |  | An account switch command (risa account use <name>): sets the current account through the machine config's accounts, verifies one new session's login and folder, warns that running sessions stay put and that sessions on different accounts can't message each other, and suggests the rotation order (backlog with the inbox) |
 | RISA-1143 | bug | triaged | fixes-tooling |  | A slice's Check field naming a command (pnpm docs:budget) is read as a test file (commands.testFile), so risa check --quick fails its unit step for a docs-only slice |
 | RISA-1144 | change | triaged | fixes-perf |  | The hotfix prompt (loops/prompts/hotfix.sh) still says 'ci run <tier> --wait in the background' per command; fold it into the one-wait rule as RISA-1117 did for the orchestrator and slice prompts (its test pins the text) |
 | RISA-1145 | bug | triaged | fixes-tooling |  | risa ship's check refuses a release base whose CI run was cancelled: main's CI has cancel-in-progress, and backlog-only commits land on main every few minutes, so the base's run (and a rerun of it) is cancelled before it ends. Fix: ship (or its check) runs the base's CI on its own ci/ ref, or treats a cancelled base run as 'run it again', not a failure |
-| RISA-1146 | bug | triaged | usage-aware-drain |  | account swap: the swap hold doesn't reach resumePrep, so a ready managed session is reopened while old-account sessions still hand off (dispatch.mjs swapOf vs resumePrep's drain) |
-| RISA-1147 | bug | triaged | usage-aware-drain |  | account swap: sessions the limited stop ends on the old account during the swap's grace keep a limited mark and wait for the old account's reset instead of resuming on the new one |
-| RISA-1148 | bug | triaged | usage-aware-drain |  | account swap: with RISA_CLAUDE_CONFIG_DIR set in the dispatcher's environment, accountsNow judges the drain by the machine's current account, though claudeChoiceFor opens new sessions on the pinned folder |
+| RISA-1146 | bug | in-progress | usage-aware-drain | prd/usage-aware-drain | account swap: the swap hold doesn't reach resumePrep, so a ready managed session is reopened while old-account sessions still hand off (dispatch.mjs swapOf vs resumePrep's drain) |
+| RISA-1147 | bug | in-progress | usage-aware-drain | prd/usage-aware-drain | account swap: sessions the limited stop ends on the old account during the swap's grace keep a limited mark and wait for the old account's reset instead of resuming on the new one |
+| RISA-1148 | bug | in-progress | usage-aware-drain | prd/usage-aware-drain | account swap: with RISA_CLAUDE_CONFIG_DIR set in the dispatcher's environment, accountsNow judges the drain by the machine's current account, though claudeChoiceFor opens new sessions on the pinned folder |
 | RISA-1149 | feature | triaged | fixes-tooling |  | Private research storage in the inbox store: research and discussion notes kept as files in the private inbox repo (backlog/inbox-store.mjs), never in a project's repo; e.g. risa research <topic> [list\|show\|edit], readable by any project's sessions on any machine and named in hand-over briefs |
 
 ## Items
@@ -1094,9 +1094,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1137 · bug · A machine-config claudeConfigDir naming ~/.claude exports CLAUDE_CONFIG_DIR=~/.claude, so Claude Code reads ~/.claude/.claude.json (no login, no trusted folders) and the session stalls at first-run setup; the pin skips accountKey's default-folder case
 
-- status: triaged
+- status: in-progress
 - prd: usage-aware-drain
-- owner:
+- owner: prd/usage-aware-drain
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): 2026-11-28: the user's switch back to the work account; the restarted inbox session (pid 15631) sat at onboarding. host.mjs claudeConfigDir returns resolve(machine) without accountKey. Interim: drop the pin; the dispatcher's env leaves CLAUDE_CONFIG_DIR unset.
@@ -1123,18 +1123,18 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1140 · bug · account swap: a hand-opened planner's hand-off line (account.mjs handOffLine 'plan') ends the session with no replacement; say how it reopens (plannerHandOver's plan --open) or leave a hand-opened planner running
 
-- status: triaged
+- status: in-progress
 - prd: usage-aware-drain
-- owner:
+- owner: prd/usage-aware-drain
 - commit:
 
 - 2026-11-28 (prd/usage-aware-drain): PR #64 Codex P2 r4729766274
 
 ### RISA-1141 · bug · README Accounts: the new-account steps run risa account setup before the sign-in, but setup refuses a backup folder that isn't there; sign in first, or have setup make the folder
 
-- status: triaged
+- status: in-progress
 - prd: usage-aware-drain
-- owner:
+- owner: prd/usage-aware-drain
 - commit:
 
 - 2026-11-28 (prd/usage-aware-drain): PR #64 Codex P2 r4729766281
@@ -1177,27 +1177,27 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1146 · bug · account swap: the swap hold doesn't reach resumePrep, so a ready managed session is reopened while old-account sessions still hand off (dispatch.mjs swapOf vs resumePrep's drain)
 
-- status: triaged
+- status: in-progress
 - prd: usage-aware-drain
-- owner:
+- owner: prd/usage-aware-drain
 - commit:
 
 - 2026-11-28 (prd/usage-aware-drain): Codex PR #69 P2 (thread PRRT_kwDOV9ctaM69KlOQ): pass the swap-aware drain to the resume decision; wave 4.
 
 ### RISA-1147 · bug · account swap: sessions the limited stop ends on the old account during the swap's grace keep a limited mark and wait for the old account's reset instead of resuming on the new one
 
-- status: triaged
+- status: in-progress
 - prd: usage-aware-drain
-- owner:
+- owner: prd/usage-aware-drain
 - commit:
 
 - 2026-11-28 (prd/usage-aware-drain): Codex PR #69 P1 (thread PRRT_kwDOV9ctaM69KlOT): with a swap named, the limit path's marks on the old account become swap marks (or limitActions skips the old account); wave 4, beside slice 6's backup-draining rule.
 
 ### RISA-1148 · bug · account swap: with RISA_CLAUDE_CONFIG_DIR set in the dispatcher's environment, accountsNow judges the drain by the machine's current account, though claudeChoiceFor opens new sessions on the pinned folder
 
-- status: triaged
+- status: in-progress
 - prd: usage-aware-drain
-- owner:
+- owner: prd/usage-aware-drain
 - commit:
 
 - 2026-11-28 (prd/usage-aware-drain): Codex PR #69 P2 (thread PRRT_kwDOV9ctaM69KxrC, dispatch.mjs accountsNow): when the env pin is set, the drain account is claudeAccount(env); the swap state still reads. Wave 4.
