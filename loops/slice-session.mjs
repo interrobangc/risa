@@ -45,6 +45,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { headlessKinds, loadMachineConfig } from "./machine.mjs";
 import { isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
+import { handoffPath } from "./slice-handoff.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -88,12 +89,8 @@ export function configDirFor(records, topic, env) {
   return env.CLAUDE_CONFIG_DIR || undefined;
 }
 
-/** Where the slice's hand-off file is. Pure. */
-export const handoffPath = (
-  /** @type {string} */ main,
-  /** @type {string} */ topic,
-  /** @type {number | string} */ n,
-) => join(main, ".loops", ".handoffs", topic, `${n}.json`);
+/** Where the slice's hand-off file is (the hand-off writer's). Pure. */
+export { handoffPath };
 
 /** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
 export const isHeadless = (/** @type {Record<string, any> | null | undefined} */ record) =>

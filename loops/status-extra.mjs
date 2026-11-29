@@ -430,9 +430,12 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
   const loops = dirname(sessionsDir);
   /** @type {Map<number, string>} */
   const live = new Map();
-  for (const { name, record } of readRecords(sessionsDir))
-    if (record.pid && !record.ended && isLive(record, processOf(record.pid, now), now))
-      live.set(record.pid, name);
+  const records = readRecords(sessionsDir).map(({ name, record }) => ({
+    name,
+    record,
+    live: Boolean(record.pid && !record.ended && isLive(record, processOf(record.pid, now), now)),
+  }));
+  for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
   const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
   const browserRoot = env.RISA_BROWSER_LEASES || undefined;
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
@@ -444,6 +447,7 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
     browserRoot,
     processes: table,
     live: (session, pid) => live.get(pid) === session,
+    records,
     now,
   });
   const leases = readLeases(leaseRoot, { browserRoot }).filter((l) => l.live);
