@@ -9,8 +9,16 @@
 // that one ref, so it can be built in the main checkout while anything else runs there.
 // candidateTier and batchOutcome are pure: the tier one run needs, and what its gate
 // exit means for the batch.
+//
+//   node land-candidate.mjs build <stamp> base=<sha> [repo=<dir>]   (members' JSON on stdin)
+//       builds the candidate (repo: RISA_MAIN, else the current directory) and prints
+//       sha=, ref=, tier= (the merged members'), a merged=<branch> line per member merged
+//       and a setAside=<branch>\t<the merged one it conflicts with, or empty>\t<why> per
+//       one set aside; exit 2 when it can't be built
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { tierRank } from "./check-plan.mjs";
+import { isMain } from "./is-main.mjs";
 
 /** ci gate's exit codes (ci/gate.mjs's CODE), by the kind each one names. */
 const GATE_KIND = { 1: "brake", 2: "branch", 4: "infra", 5: "unknown", 6: "time" };
@@ -118,3 +126,47 @@ export function batchOutcome({ gateCode, merged }) {
   const kind = GATE_KIND[/** @type {keyof typeof GATE_KIND} */ (gateCode)] ?? `exit ${gateCode}`;
   return { outcome: "fallback", why: `the candidate's CI read ${kind}` };
 }
+
+/**
+ * The merged member a set-aside TIP conflicts with on its own (the first in join
+ * order), or null when it conflicts only with their sum.
+ * @param {string} repo
+ * @param {string} tip
+ * @param {Member[]} merged
+ */
+export function conflictsWith(repo, tip, merged) {
+  for (const m of merged)
+    if (git(repo, ["merge-tree", "--write-tree", "--name-only", "--no-messages", m.tip, tip]).code === 1)
+      return m.branch;
+  return null;
+}
+
+function main() {
+  const [cmd, stamp, ...pairs] = process.argv.slice(2);
+  const f = Object.fromEntries(pairs.map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]));
+  if (cmd !== "build" || !stamp || !f.base) {
+    console.error("land-candidate: build <stamp> base=<sha> [repo=<dir>] < members.json");
+    process.exit(2);
+  }
+  const repo = f.repo || process.env.RISA_MAIN || process.cwd();
+  /** @type {(Member & { tier?: string })[]} */
+  const members = JSON.parse(readFileSync(0, "utf8"));
+  const c = buildCandidate({ repo, base: f.base, members, stamp });
+  const merged = members.filter((m) => c.merged.includes(m.branch));
+  const tiers = merged.map((m) => m.tier ?? "").filter(Boolean);
+  console.log(`sha=${c.sha ?? ""}\nref=${c.ref ?? ""}\ntier=${tiers.length ? candidateTier(tiers) : ""}`);
+  for (const b of c.merged) console.log(`merged=${b}`);
+  for (const s of c.setAside) {
+    const tip = members.find((m) => m.branch === s.branch)?.tip ?? "";
+    const w = s.why.startsWith("it conflicts") ? (conflictsWith(repo, tip, merged) ?? "") : "";
+    console.log(`setAside=${s.branch}\t${w}\t${s.why}`);
+  }
+}
+
+if (isMain(import.meta.url))
+  try {
+    main();
+  } catch (e) {
+    console.error(`land-candidate: ${e instanceof Error ? e.message : e}`);
+    process.exit(2);
+  }

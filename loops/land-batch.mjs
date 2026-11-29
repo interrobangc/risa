@@ -27,13 +27,31 @@
 //   node land-batch.mjs leave <branch>            drops it from the queue; left=1|0
 //   node land-batch.mjs outcome <stamp> [branch]  the outcome as key=value lines
 //       (with a branch, that member's: outcome=, why=); exit 1 when none is written
-import { execFileSync } from "node:child_process";
+//
+// The leader's verbs (land-batch.sh lead): its state is <dir>/<stamp>.lead.json (the
+// batch's file: { stamp, state, base, members, dropped, sha, tier, merged, setAside,
+// run, kind, ranTier, flakes }), and until it settles, the members a close dropped
+// have their fallback in a pending outcome (`pending: true`, naming only them).
+//   take <stamp>            the closed window's members (closeTakes), the dropped ones
+//       left out of its window, kept as fallen back and given their fallback; prints
+//       members=<n> and dropped=<branch> <why> lines; exit 3 (waiting=…) when the
+//       window can't close yet
+//   members <stamp>         the members taken, as JSON (land-candidate.mjs build's input)
+//   built <stamp>           build's key=value lines on stdin, kept; prints sha=, tier=, merged=<n>
+//   note <stamp> key=value… fields set in the batch's file (state, sha, base, run, …)
+//   lead <stamp>            the batch's file as key=value lines (member=<branch> <tip> <pr>)
+//   settle <stamp> land | fallback <why> | gate <code>   the outcome, from the batch's file
+//   landed <stamp> <ref>    whether the batch's sha, or a member's tip, is on REF: then
+//       writes `land` for those (landed=1), else landed=0 and exit 1
+//   amend <stamp> [branch] key=value…   fields added to a written outcome (or a member's)
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withLock } from "../backlog/lock.mjs";
 import { batchWindow, loadConfig } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
+import { batchOutcome } from "./land-candidate.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -43,7 +61,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * @typedef {{ stamp: string, opensAt: string, closesAt: string, members: Member[] }} Window
  * @typedef {{ windows: Window[], fallen: string[] }} Queue
  * @typedef {{ branch: string, tip?: string, outcome: "land"|"fallback", why?: string }} MemberOutcome
- * @typedef {{ stamp: string, sha?: string, run?: string, tier?: string, members: MemberOutcome[] }} Outcome
+ * @typedef {{ stamp: string, sha?: string, run?: string, tier?: string, kind?: string, ranTier?: string,
+ *   pending?: boolean, merged?: string[], members: MemberOutcome[], [k: string]: unknown }} Outcome
+ * @typedef {{ branch: string, tip?: string, why: string, with?: string }} Dropped
+ * @typedef {{ stamp: string, state: string, members: Member[], dropped: Dropped[], base?: string,
+ *   sha?: string, tier?: string, merged?: string[], setAside?: Dropped[], run?: string, kind?: string,
+ *   ranTier?: string, flakes?: string }} Lead
  */
 
 /** How many fallen-back tips the queue keeps (the newest). */
@@ -200,6 +223,7 @@ export function leave(queue, branch) {
 export function outcomeFor(outcome, branch) {
   if (!outcome) return null;
   const m = (outcome.members ?? []).find((x) => x.branch === branch);
+  if (!m && outcome.pending) return null;
   if (!m) return { outcome: "fallback", why: `batch ${outcome.stamp}'s outcome doesn't name ${branch}` };
   if (m.outcome === "land") return { outcome: "land", stamp: outcome.stamp };
   return { outcome: "fallback", why: m.why || `batch ${outcome.stamp} fell back` };
@@ -219,6 +243,92 @@ export function recordOutcome(queue, outcome) {
     .map((m) => `${m.branch}@${m.tip}`);
   const fallen = [...q.fallen.filter((f) => !fell.includes(f)), ...fell].slice(-FALLEN_KEPT);
   return { windows: q.windows.filter((w) => w.stamp !== outcome.stamp), fallen };
+}
+
+/**
+ * The queue once a close took the window STAMP: the DROPPED members out of it, each
+ * tip kept as fallen back (it lands alone next time).
+ * @param {Queue} queue
+ * @param {string} stamp
+ * @param {Dropped[]} dropped
+ * @returns {Queue}
+ */
+export function dropTaken(queue, stamp, dropped) {
+  const q = whole(queue);
+  const out = new Set(dropped.map((d) => d.branch));
+  const fell = dropped.filter((d) => d.tip).map((d) => `${d.branch}@${d.tip}`);
+  return {
+    windows: q.windows.map((w) =>
+      w.stamp === stamp ? { ...w, members: w.members.filter((m) => !out.has(m.branch)) } : w,
+    ),
+    fallen: [...q.fallen.filter((f) => !fell.includes(f)), ...fell].slice(-FALLEN_KEPT),
+  };
+}
+
+/** A set-aside member's fallback: the member it conflicts with. @param {Dropped} s */
+const setAsideWhy = (s) =>
+  s.with
+    ? `conflicts with ${s.with}`
+    : s.why.startsWith("it conflicts")
+      ? "conflicts with the batch so far"
+      : s.why;
+
+/**
+ * The batch's outcome from its file. `land`: each merged member lands, a set-aside one
+ * falls back naming the one it conflicts with. `fallback`: every member taken falls
+ * back with WHY (a set-aside one with its own). A dropped one keeps its own why.
+ * @param {Lead} lead
+ * @param {{ land: true } | { fallback: string }} how
+ * @returns {Outcome}
+ */
+export function leadOutcome(lead, how) {
+  const tipOf = new Map(lead.members.map((m) => [m.branch, m.tip]));
+  const aside = new Map((lead.setAside ?? []).map((s) => [s.branch, s]));
+  const merged = new Set(lead.merged ?? []);
+  /** @type {MemberOutcome[]} */
+  const members = lead.members.map((m) => {
+    const s = aside.get(m.branch);
+    if (s) return { branch: m.branch, tip: m.tip, outcome: "fallback", why: setAsideWhy(s) };
+    if ("land" in how && merged.has(m.branch)) return { branch: m.branch, tip: m.tip, outcome: "land" };
+    const why = "fallback" in how ? how.fallback : "it wasn't in the candidate";
+    return { branch: m.branch, tip: tipOf.get(m.branch), outcome: "fallback", why };
+  });
+  for (const d of lead.dropped ?? [])
+    members.push({ branch: d.branch, tip: d.tip, outcome: "fallback", why: d.why });
+  /** @type {Outcome} */
+  const outcome = { stamp: lead.stamp, members };
+  if ("land" in how) {
+    Object.assign(outcome, {
+      sha: lead.sha,
+      run: lead.run,
+      tier: lead.tier,
+      kind: lead.kind,
+      ranTier: lead.ranTier,
+      merged: lead.merged ?? [],
+    });
+  }
+  return outcome;
+}
+
+/**
+ * The outcome once the batch's sha, or some merged member's tip, is on the trunk
+ * (ON says which commits are): those land, the rest fall back; null when none is.
+ * @param {Lead} lead
+ * @param {(sha: string) => boolean} on
+ * @returns {Outcome|null}
+ */
+export function landedOutcome(lead, on) {
+  if (lead.sha && on(lead.sha)) return leadOutcome(lead, { land: true });
+  const tips = new Map(lead.members.map((m) => [m.branch, m.tip]));
+  const there = (lead.merged ?? []).filter((b) => tips.get(b) && on(/** @type {string} */ (tips.get(b))));
+  if (!there.length) return null;
+  const o = leadOutcome({ ...lead, merged: there, sha: undefined }, { land: true });
+  o.members = o.members.map((m) =>
+    m.outcome === "fallback" && m.why === "it wasn't in the candidate"
+      ? { ...m, why: `the trunk holds ${there.join(", ")} but not the batch's candidate` }
+      : m,
+  );
+  return o;
 }
 
 // ---- files -----------------------------------------------------------------------
@@ -287,6 +397,19 @@ export function writeOutcome(dir, outcome) {
 
 /** The outcome of batch STAMP, or null. @param {string} dir @param {string} stamp @returns {Outcome|null} */
 export const readOutcome = (dir, stamp) => readJson(joinPath(dir, `${stamp}.json`));
+
+const leadFile = (/** @type {string} */ dir, /** @type {string} */ stamp) =>
+  joinPath(dir, `${stamp}.lead.json`);
+
+/** The batch's file (the leader's state), or null. @param {string} dir @param {string} stamp @returns {Lead|null} */
+export const readLead = (dir, stamp) => readJson(leadFile(dir, stamp));
+
+/** Write the batch's file. @param {string} dir @param {Lead} lead */
+export const writeLead = (dir, lead) => writeJson(leadFile(dir, lead.stamp), lead);
+
+/** Write a pending outcome: only the members a close dropped. @param {string} dir @param {Outcome} outcome */
+export const writePending = (dir, outcome) =>
+  writeJson(joinPath(dir, `${outcome.stamp}.json`), { ...outcome, pending: true });
 
 /** Whether PID is a live process. @param {number|undefined} pid */
 export function alive(pid) {
@@ -401,11 +524,148 @@ async function main() {
       for (const m of o.members ?? [])
         console.log(`member=${m.branch} ${m.outcome}${m.why ? ` ${m.why}` : ""}`);
     }
+  } else if (LEAD_VERBS[cmd]) {
+    await LEAD_VERBS[cmd](dir, rest);
   } else {
-    console.error("land-batch: join | wait | leave | outcome");
+    console.error(`land-batch: join | wait | leave | outcome | ${Object.keys(LEAD_VERBS).join(" | ")}`);
     process.exit(2);
   }
 }
+
+/** git in the main checkout: { code, out }. @param {string[]} args */
+function gitMain(args) {
+  const r = spawnSync("git", ["-C", mainCheckout(), ...args], { encoding: "utf8", stdio: "pipe" });
+  return { code: r.status ?? 1, out: (r.stdout ?? "").trim() };
+}
+
+/** The batch's file, or exit 2 naming it. @param {string} dir @param {string|undefined} stamp */
+function leadOrDie(dir, stamp) {
+  const lead = stamp ? readLead(dir, stamp) : null;
+  if (!lead) {
+    console.error(`land-batch: batch ${stamp ?? "?"} has no batch file in ${dir}`);
+    process.exit(2);
+  }
+  return lead;
+}
+
+/** @type {Record<string, (dir: string, args: string[]) => void | Promise<void>>} */
+const LEAD_VERBS = {
+  take(dir, [stamp]) {
+    if (!stamp) throw new Error("take <stamp>");
+    const tipOf = (/** @type {string} */ b) => {
+      const r = gitMain(["rev-parse", "--verify", "--quiet", `refs/heads/${b}`]);
+      return r.code === 0 ? r.out : null;
+    };
+    const taken = updateQueue(dir, (q) => {
+      const t = closeTakes(q, { alive, tipOf, stamp, now: Date.now() });
+      if (t.waiting) return { queue: q, result: t };
+      const w = q.windows.find((x) => x.stamp === stamp);
+      const dropped = t.dropped.map((d) => ({
+        ...d,
+        tip: w?.members.find((m) => m.branch === d.branch)?.tip,
+      }));
+      return { queue: dropTaken(q, stamp, dropped), result: { ...t, dropped } };
+    });
+    if (taken.waiting) {
+      console.log(`waiting=${taken.waiting}`);
+      process.exit(3);
+    }
+    /** @type {Lead} */
+    const lead = { stamp, state: "taken", members: taken.members, dropped: taken.dropped };
+    writeLead(dir, lead);
+    writePending(dir, leadOutcome({ ...lead, members: [] }, { fallback: "" }));
+    console.log(`members=${taken.members.length}`);
+    for (const d of taken.dropped) console.log(`dropped=${d.branch} ${d.why}`);
+  },
+  members(dir, [stamp]) {
+    console.log(JSON.stringify(leadOrDie(dir, stamp).members));
+  },
+  built(dir, [stamp]) {
+    const lead = leadOrDie(dir, stamp);
+    /** @type {string[]} */
+    const merged = [];
+    /** @type {Dropped[]} */
+    const setAside = [];
+    for (const line of readFileSync(0, "utf8").split("\n")) {
+      const i = line.indexOf("=");
+      if (i < 1) continue;
+      const [k, v] = [line.slice(0, i), line.slice(i + 1)];
+      if (k === "merged") merged.push(v);
+      else if (k === "setAside") {
+        const [branch, w, ...why] = v.split("\t");
+        setAside.push({ branch, why: why.join("\t"), ...(w ? { with: w } : {}) });
+      } else if (k === "sha" || k === "tier") lead[k] = v;
+    }
+    writeLead(dir, { ...lead, state: "built", merged, setAside });
+    console.log(`sha=${lead.sha ?? ""}\ntier=${lead.tier ?? ""}\nmerged=${merged.length}`);
+  },
+  note(dir, [stamp, ...pairs]) {
+    const lead = leadOrDie(dir, stamp);
+    writeLead(dir, { ...lead, ...fieldsOf(pairs) });
+  },
+  lead(dir, [stamp]) {
+    const lead = leadOrDie(dir, stamp);
+    for (const k of /** @type {const} */ ([
+      "state",
+      "base",
+      "sha",
+      "tier",
+      "run",
+      "kind",
+      "ranTier",
+      "flakes",
+    ]))
+      console.log(`${k}=${lead[k] ?? ""}`);
+    const prOf = new Map(lead.members.map((m) => [m.branch, m]));
+    for (const b of lead.merged ?? []) {
+      const m = prOf.get(b);
+      console.log(`member=${b} ${m?.tip ?? ""} ${m?.pr ?? ""}`);
+    }
+  },
+  settle(dir, [stamp, how, ...why]) {
+    const lead = leadOrDie(dir, stamp);
+    /** @type {Outcome} */
+    let outcome;
+    if (how === "land") outcome = leadOutcome(lead, { land: true });
+    else if (how === "gate") {
+      const r = batchOutcome({ gateCode: Number(why[0]), merged: lead.merged ?? [] });
+      outcome = leadOutcome(lead, r.outcome === "land" ? { land: true } : { fallback: r.why });
+    } else if (how === "fallback")
+      outcome = leadOutcome(lead, { fallback: why.join(" ") || "the batch fell back" });
+    else throw new Error("settle <stamp> land | fallback <why> | gate <code>");
+    writeOutcome(dir, outcome);
+    for (const m of outcome.members)
+      console.log(`member=${m.branch} ${m.outcome}${m.why ? ` ${m.why}` : ""}`);
+  },
+  landed(dir, [stamp, ref]) {
+    if (!stamp || !ref) throw new Error("landed <stamp> <ref>");
+    const written = readOutcome(dir, stamp);
+    if (written && !written.pending) {
+      const any = written.members.some((m) => m.outcome === "land");
+      console.log(`landed=${any ? 1 : 0}`);
+      process.exit(any ? 0 : 1);
+    }
+    const lead = readLead(dir, stamp);
+    const on = (/** @type {string} */ sha) => gitMain(["merge-base", "--is-ancestor", sha, ref]).code === 0;
+    const outcome = lead ? landedOutcome(lead, on) : null;
+    if (!outcome) {
+      console.log("landed=0");
+      process.exit(1);
+    }
+    writeOutcome(dir, outcome);
+    console.log("landed=1");
+  },
+  amend(dir, [stamp, ...rest]) {
+    const outcome = stamp ? readOutcome(dir, stamp) : null;
+    if (!outcome) throw new Error(`batch ${stamp ?? "?"} has no outcome to amend`);
+    const branch = rest[0] && !rest[0].includes("=") ? rest.shift() : undefined;
+    const f = fieldsOf(rest);
+    const next = branch
+      ? { ...outcome, members: outcome.members.map((m) => (m.branch === branch ? { ...m, ...f } : m)) }
+      : { ...outcome, ...f };
+    writeJson(joinPath(dir, `${stamp}.json`), next);
+  },
+};
 
 if (isMain(import.meta.url))
   main().catch((e) => {
