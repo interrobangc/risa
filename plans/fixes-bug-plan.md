@@ -2,6 +2,17 @@
 
 > Risa's standing fix topic for wrong behaviour or data. No PRD: this plan is the whole spec. One slice per backlog item, appended at each wave boundary; every slice reads [`plans/fixes-rules.md`](fixes-rules.md).
 
+## Slice 66: risa rm marks a no-table closed topic done and lands a docs tail without a worktree
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rm-done.test.mjs
+
+**Build (RISA-1205):** Wave 25 taught `landedTopics` (`loops/landed.mjs`) that a plan with no _Status_ slice table, whose code landed and whose only tail is Markdown, is finished (RISA-1197). `risa rm` (`loops/rm.sh`) still disagrees: its slices-left path refuses with "has no _Status_ slice table to read" (line ~185), so the topic is never marked done. It also refuses outright with "no worktree at $dir" (line ~65), so land's hint for a Markdown tail has to be `risa start <topic> && risa rm <topic>`. Make rm read a finished topic the way `landedTopics` does (reuse its logic rather than a second copy): no table, code landed and only a Markdown tail counts as done. With no worktree, rm lands the docs tail from the `prd/<topic>` branch itself and marks the row done, with no worktree to remove. A code tail, a `todo` slice, or a branch that never landed still refuses as now. Then make land's Markdown-tail hint (RISA-1200's, in `loops/land.sh`) say just `risa rm <topic>`. Say in the hand-off how rm lands the tail with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rm-done.test.mjs`): a landed topic whose plan has no slice table and only a Markdown commit past its landing is marked done; one with a code commit past its landing still refuses.
+- Unit test (`loops/rm-done.test.mjs`): with the worktree already removed, `risa rm <topic>` lands the Markdown tail into the trunk from the branch and marks the row done; with a code tail it refuses and names what to run.
+
 ## Status
 
 **From the user:** (none yet)
@@ -33,6 +44,7 @@
 | 63    | 24   | RISA-1192 | opus  | merged | 2a78b9d                    |
 | 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
 | 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
+| 66    | 26   | RISA-1205 | opus  | todo   |                            |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
