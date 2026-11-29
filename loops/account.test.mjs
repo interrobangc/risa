@@ -9,12 +9,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import {
   accountStatePath,
+  SWAP_PERCENT,
   accountStatus,
+  autoSwapDecision,
   currentAccount,
   handOffLine,
   readAccountState,
   statusText,
+  swapPercent,
   swapTarget,
+  usableTarget,
   writeAccountState,
 } from "./account.mjs";
 import { toolCmd } from "./config.mjs";
@@ -89,6 +93,63 @@ describe("the swap's target", () => {
     expect(swapTarget(three, three[0], reset, { now: NOW })).toEqual({ account: three[2] });
     // Never the current one, however low.
     expect(swapTarget(three, three[1], known, { now: NOW })).toEqual({ account: three[2] });
+  });
+});
+
+describe("the automatic swap", () => {
+  const NOW = Date.parse("2026-11-28T10:00:00Z");
+  const HOUR = 3_600_000;
+  const five = (/** @type {number} */ percent, resetsAt = NOW + HOUR) => ({
+    fiveHour: { percent, resetsAt, at: NOW },
+    sevenDay: null,
+  });
+  const facts = (/** @type {any} */ main, /** @type {any} */ work, state = null) => ({
+    accounts: ACCOUNTS,
+    current: ACCOUNTS[0],
+    drains: { main: { usage: main, line: 95 }, work: { usage: work, line: 95 } },
+    state,
+    now: NOW,
+    swapLine: SWAP_PERCENT,
+  });
+
+  it("swaps at 99% on the 5-hour or weekly window with a usable backup; not at 98%, or with the backup at its line", () => {
+    expect(SWAP_PERCENT).toBe(99);
+    expect(swapPercent({})).toBe(99);
+    expect(swapPercent({ RISA_USAGE_SWAP: "97" })).toBe(97);
+    expect(swapPercent({ RISA_USAGE_SWAP: "x" })).toBe(99);
+    expect(autoSwapDecision(facts(five(98), null))).toBeNull();
+    // An unknown backup is usable.
+    expect(autoSwapDecision(facts(five(99), null))).toEqual({
+      swap: ACCOUNTS[1],
+      why: "main's 5h window at 99%, at or over the swap line 99% (automatic)",
+      window: "5h",
+      percent: 99,
+      resetsAt: NOW + HOUR,
+    });
+    const weekly = { fiveHour: null, sevenDay: { percent: 99.4, resetsAt: NOW + 24 * HOUR, at: NOW } };
+    expect(autoSwapDecision(facts(weekly, five(10)))).toMatchObject({ window: "7d", percent: 99 });
+    // The backup at its own drain line: not usable.
+    expect(autoSwapDecision(facts(five(99), five(95)))).toBeNull();
+    expect(autoSwapDecision(facts(five(99), five(94)))).toMatchObject({ swap: ACCOUNTS[1] });
+    // A window past its reset no longer counts.
+    expect(autoSwapDecision(facts(five(99, NOW - 1), null))).toBeNull();
+    // Without two accounts: none.
+    expect(autoSwapDecision({ ...facts(five(99), null), accounts: [ACCOUNTS[0]] })).toBeNull();
+  });
+
+  it("never moves back to an account an automatic swap left before its reset; past it, it may", () => {
+    // work is current: an automatic swap left main, its reset an hour ahead.
+    const left = { account: "work", from: "main", auto: true, resetsAt: new Date(NOW + HOUR).toISOString() };
+    const onWork = (/** @type {any} */ state) => ({
+      ...facts(null, five(99), state),
+      current: ACCOUNTS[1],
+    });
+    expect(autoSwapDecision(onWork(left))).toBeNull();
+    expect(usableTarget(onWork(left))).toBeNull();
+    const past = { ...left, resetsAt: new Date(NOW - 1).toISOString() };
+    expect(autoSwapDecision(onWork(past))).toMatchObject({ swap: ACCOUNTS[0] });
+    // A swap by hand holds nothing back.
+    expect(autoSwapDecision(onWork({ ...left, auto: false }))).toMatchObject({ swap: ACCOUNTS[0] });
   });
 });
 

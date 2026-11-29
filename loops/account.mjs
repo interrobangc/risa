@@ -3,6 +3,11 @@
 // current. The host layer's folder choice (host.mjs claudeChoiceFor) takes the current
 // account's folder after a repo's own pin; with no `accounts` nothing here applies.
 //
+// The automatic swap (autoSwapDecision, pure; the dispatcher acts): the current account's
+// 5-hour or weekly window at RISA_USAGE_SWAP (99%) or more and a usable target (usableTarget:
+// under its own drain line or unknown, and not left by an automatic swap before its reset)
+// swaps, the state written with `auto: true` and the old account's reset as `resetsAt`.
+//
 // The current account: the state file ~/.risa/account.json (RISA_ACCOUNT_STATE; empty:
 // none) holds { account, from, at, why, auto }, written atomically (a temp file renamed
 // in). Missing, or naming an account no longer listed: the first account.
@@ -134,6 +139,93 @@ export function swapTarget(accounts, current, readings, { name = null, now }) {
     .map((a, i) => ({ a, i, p: readingPercent(readings[a.name], now) ?? 0 }))
     .sort((x, y) => x.p - y.p || x.i - y.i);
   return others.length ? { account: others[0].a } : { error: "no other account to swap to" };
+}
+
+/** The automatic swap's line: the current account's 5-hour or weekly window at this percent or more. */
+export const SWAP_PERCENT = 99;
+
+/** The swap line from ENV (RISA_USAGE_SWAP), else SWAP_PERCENT. */
+export function swapPercent(/** @type {Record<string, string | undefined>} */ env = process.env) {
+  const n = Number(env.RISA_USAGE_SWAP);
+  return env.RISA_USAGE_SWAP && Number.isFinite(n) && n > 0 ? n : SWAP_PERCENT;
+}
+
+/**
+ * @typedef {{ usage: any, line: number }} AccountDrain an account's merged reading (usage.mjs
+ *   mergeReadings, read through host.mjs accountKey) and its own drain line (drain.mjs drainSettings)
+ */
+
+/** A time the state file holds (an ISO string or ms), in ms; null when none. */
+const msOf = (/** @type {unknown} */ t) => {
+  const n = typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * The account an automatic swap may move to: swapTarget's rule (the other account with the
+ * lowest reading, one with none counting as unused) over the usable ones only: its reading
+ * under its own drain line, or unknown, and not the one an automatic swap left (STATE's
+ * `from`, `auto`) before that swap's `resetsAt`. Null when none is usable. Pure.
+ * @param {{ accounts: Account[], current: Account | null, drains: Record<string, AccountDrain | undefined>,
+ *   state: AccountState & { resetsAt?: string | number | null } | null, now: number }} facts
+ * @returns {Account | null}
+ */
+export function usableTarget({ accounts, current, drains, state, now }) {
+  const left = state?.auto && state.from ? state.from : null;
+  const leftUntil = left ? msOf(state?.resetsAt) : null;
+  const usable = accounts.filter((a) => {
+    if (a.name === current?.name) return false;
+    if (a.name === left && leftUntil !== null && now < leftUntil) return false;
+    const d = drains[a.name];
+    const p = readingPercent(d?.usage, now);
+    return p === null || !d || p < d.line;
+  });
+  const r = swapTarget(
+    usable,
+    current,
+    Object.fromEntries(usable.map((a) => [a.name, drains[a.name]?.usage])),
+    {
+      now,
+    },
+  );
+  return "account" in r ? r.account : null;
+}
+
+/**
+ * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
+ * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
+ * window (not yet reset), and a usable target (usableTarget): the swap, its `why` (the window
+ * and the percent), and the old account's reset (the latest of the windows over the line;
+ * null unknown), which keeps an automatic swap from moving back to it before then. Else null.
+ * @param {{ accounts: Account[], current: Account | null, drains: Record<string, AccountDrain | undefined>,
+ *   state: AccountState & { resetsAt?: string | number | null } | null, now: number, swapLine: number }} facts
+ * @returns {{ swap: Account, why: string, window: string, percent: number, resetsAt: number | null } | null}
+ */
+export function autoSwapDecision({ accounts, current, drains, state, now, swapLine }) {
+  if (!current || accounts.length < 2) return null;
+  const usage = drains[current.name]?.usage;
+  /** @type {[string, any][]} */
+  const windows = [
+    ["5h", usage?.fiveHour],
+    ["7d", usage?.sevenDay],
+  ];
+  const over = windows.filter(
+    ([, w]) =>
+      typeof w?.percent === "number" && w.percent >= swapLine && !(w.resetsAt != null && w.resetsAt <= now),
+  );
+  if (!over.length) return null;
+  const target = usableTarget({ accounts, current, drains, state, now });
+  if (!target) return null;
+  const [window, w] = over.reduce((a, b) => (b[1].percent > a[1].percent ? b : a));
+  const resets = over.map(([, x]) => x.resetsAt).filter((t) => typeof t === "number");
+  const percent = Math.round(w.percent);
+  return {
+    swap: target,
+    why: `${current.name}'s ${window} window at ${percent}%, at or over the swap line ${swapLine}% (automatic)`,
+    window,
+    percent,
+    resetsAt: resets.length ? Math.max(...resets) : null,
+  };
 }
 
 /**

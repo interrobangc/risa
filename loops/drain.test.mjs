@@ -85,6 +85,16 @@ describe("the drain decision", () => {
     expect(d.why).toMatch(/^7d 96%, at or over the drain line 95% \(until \d\d:\d\d\)$/);
   });
 
+  it("with a usable backup the stop line drains, not limits; overage still limits", () => {
+    expect(decide(usageOf({ fiveHour: { percent: 98 } }), { backup: true }).state).toBe("draining");
+    expect(decide(usageOf({ fiveHour: { percent: 98 } }), { backup: true }).why).toContain(
+      "a backup account usable",
+    );
+    expect(decide(usageOf({ fiveHour: { percent: 98 } })).state).toBe("limited");
+    expect(decide(usageOf({ fiveHour: { percent: 100 } }), { backup: true }).state).toBe("limited");
+    expect(decide(usageOf({ sevenDay: { percent: 99 } }), { backup: true }).state).toBe("draining");
+  });
+
   it("the spend window never drains: only the plan's", () => {
     expect(decide(usageOf({ spend: { percent: 99 } })).state).toBe("normal");
   });
@@ -407,6 +417,27 @@ describe("the limited tick's actions", () => {
     expect(act(mark(NOW - END_WAIT_MS, 11, "rate_limit"))).toEqual([
       { type: "end", session: "prd-a", pid: 11 },
     ]);
+    // A swap's mark on an old-account session it ended (RISA-1147) is its own too: no second end.
+    expect(act(mark(NOW - END_WAIT_MS, 11, SWAP_ERROR))).toEqual([
+      { type: "kill", session: "prd-a", pid: 11 },
+    ]);
+  });
+
+  it("sessionDrains: an account with a usable backup drains at the stop line; another account is limited", () => {
+    const at = (account, percent) => ({
+      session: `s-${account}`,
+      account,
+      windows: { fiveHour: { percent, at: iso(NOW - MIN), resetsAt: iso(NOW + 60 * MIN) } },
+    });
+    const readings = [at("/acct/a", 99), at("/acct/b", 99)];
+    const d = sessionDrains(readings, ["s-/acct/a", "s-/acct/b"], {
+      ...lines,
+      now: NOW,
+      staleMs: STALE,
+      backup: (a) => a === "/acct/a",
+    });
+    expect(d["s-/acct/a"].state).toBe("draining");
+    expect(d["s-/acct/b"].state).toBe("limited");
   });
 
   it("does nothing unless limited", () => {
