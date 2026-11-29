@@ -37,7 +37,9 @@
 //      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
 //      items: a gate, not a preference (RISA-1193: a lane started with one item
-//      held its slot). Two may run at once when rule 4 lets them (RISA-1032).
+//      held its slot). Except URGENT_FIXES (fixes-bug-urgent: a fix that runs
+//      before other work, docs/backlog.md), which starts with one. Two may run at
+//      once when rule 4 lets them (RISA-1032).
 //   6. A `to-write` topic with waiting items, or a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), may be `plan`ned, in row order, when every
@@ -77,6 +79,8 @@ export const DISPATCH_SESSION = "dispatch";
 export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
+/** The standing lane the fixes minimum never holds back: its fixes run before other work. */
+export const URGENT_FIXES = "fixes-bug-urgent";
 /** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, RISA_FIXES_MIN. */
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 3 };
 
@@ -319,7 +323,7 @@ export function pick(facts) {
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const short = (/** @type {PickRow} */ r) =>
-    flags(r).includes("standing") && (r.waiting ?? 0) < caps.fixesMin;
+    flags(r).includes("standing") && r.topic !== URGENT_FIXES && (r.waiting ?? 0) < caps.fixesMin;
   const strong = mayStart.filter((r) => !short(r));
   const startPick = strong[0] ?? null;
 
