@@ -145,13 +145,7 @@ export function pushBacklogAhead(o) {
   const git = (...args) => run(o.main, args).trim();
   const tracking = `refs/remotes/${o.remote}/${o.trunk}`;
   const local = `refs/heads/${o.trunk}`;
-  const isBacklogCommit = (sha) => {
-    const parents = git("rev-list", "--parents", "-n", "1", sha).split(" ").length - 1;
-    if (parents !== 1) return false;
-    if (!amend.parseMessage(run(o.main, ["log", "-1", "--format=%B", sha])).backlog) return false;
-    const files = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).split("\n").filter(Boolean);
-    return files.length > 0 && files.every((f) => o.backlogFiles.includes(f));
-  };
+  const isBacklogCommit = (sha) => isBacklogOnly(o.main, sha, o.backlogFiles);
   return o.withLock(() => {
     const here = git("rev-parse", local);
     const there = git("rev-parse", tracking);
@@ -170,6 +164,20 @@ export function pushBacklogAhead(o) {
     log(`pushed ${own.length} backlog commit(s) of ${o.trunk} first`);
     return "pushed";
   });
+}
+
+/**
+ * Whether SHA, in the checkout MAIN, is a backlog commit: one parent, the Backlog-Tool:
+ * trailer, and only BACKLOG_FILES changed.
+ * @param {string} main @param {string} sha @param {string[]} backlogFiles
+ */
+export function isBacklogOnly(main, sha, backlogFiles) {
+  const git = (...args) => run(main, args).trim();
+  const parents = git("rev-list", "--parents", "-n", "1", sha).split(" ").length - 1;
+  if (parents !== 1) return false;
+  if (!amend.parseMessage(run(main, ["log", "-1", "--format=%B", sha])).backlog) return false;
+  const files = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).split("\n").filter(Boolean);
+  return files.length > 0 && files.every((f) => backlogFiles.includes(f));
 }
 
 /** A file at a commit, or null. */
