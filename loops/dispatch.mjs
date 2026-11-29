@@ -77,6 +77,12 @@
 // claude at all: no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
+// With the machine config's `accounts`, the drain judges the current account (account.mjs,
+// the one new sessions open on), never the dispatcher's own environment's. After an account
+// swap (its state file, drain.mjs swapActions), a managed orchestrator or planner still on
+// the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
+// (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
+// the current account; backlog, inbox and hand-opened ones get one report per swap.
 //
 // Then, before the pick, the resume after a limit (resume.mjs): each managed orchestrator
 // or planner marked stalled whose reset has passed is claimed (its mark cleared), so the
@@ -156,6 +162,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { dismissAsk, getAsk, listAsks, settleDue } from "./asks.mjs";
@@ -174,6 +181,7 @@ import {
 } from "./dispatch-stuck.mjs";
 import {
   LIMITED_ERROR,
+  SWAP_ERROR,
   allowableTopic,
   drainDecision,
   drainSettings,
@@ -184,9 +192,11 @@ import {
   planOf,
   sessionDrains,
   stalledSessions,
+  swapActions,
+  swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { MACHINE_DIR, workSwitch } from "./machine.mjs";
+import { MACHINE_DIR, accountsOf, loadMachineConfig, workSwitch } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -203,6 +213,7 @@ import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import {
+  accountKey,
   canOpenTabs,
   claudeAccount,
   claudeBin,
@@ -210,6 +221,7 @@ import {
   claudeEnvPrefix,
   claudeName,
   itermApp,
+  roleOfKind,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinWarningAt } from "./pin.mjs";
@@ -1511,20 +1523,140 @@ function inboxReportStep(
 /** The `session` of the drain's own reports. */
 export const DRAIN_SESSION = "dispatch-usage";
 
-/** The drain decision from the usage readings (an unreadable one is unknown: never drains). */
+const requireHere = createRequire(import.meta.url);
+
+/**
+ * @typedef {{ account: string | null, swap: import("./drain.mjs").SwapState | null }} AccountsNow
+ *   account: the account the dispatcher judges by; swap: the state file's swap, while its
+ *   account is the current one
+ */
+
+/**
+ * The account the dispatcher's drain judges by: with the machine config's `accounts`, the
+ * current one (account.mjs currentAccountOf, through host.mjs accountKey), the one new
+ * sessions open on; else its own environment's (claudeAccount). And the swap the state file
+ * names, if any. account.mjs is loaded when first used (a copy of loops/ without it: none).
+ * @param {NodeJS.ProcessEnv} env @returns {AccountsNow}
+ */
+export function accountsNow(env) {
+  const own = { account: claudeAccount(env), swap: null };
+  let machine;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch {
+    return own;
+  }
+  const accounts = accountsOf(machine);
+  if (!accounts.length) return own;
+  /** @type {typeof import("./account.mjs")} */
+  let mod;
+  try {
+    mod = requireHere("./account.mjs");
+  } catch {
+    return own;
+  }
+  const state = mod.readAccountState(mod.accountStatePath(env));
+  const current = /** @type {import("./machine.mjs").MachineAccount} */ (mod.currentAccount(accounts, state));
+  const swap =
+    state && state.account === current.name && state.from && state.from !== state.account
+      ? { account: state.account, from: state.from, at: state.at ?? null }
+      : null;
+  return { account: accountKey(current.dir, env), swap };
+}
+
+/** The drain decision from ACCOUNT's usage readings (an unreadable one is unknown: never drains). */
 function drainOf(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {string | null} */ account = claudeAccount(env),
 ) {
   const now = g.facts.now;
-  return drainDecision(readUsage(p.usage, { now, env }), {
-    ...drainSettings(env, planOf(claudeAccount(env), env)),
+  return drainDecision(readUsage(p.usage, { now, env, account }), {
+    ...drainSettings(env, planOf(account, env)),
     now,
     staleMs: staleMsOf(env),
     sessions: g.records.map((r) => ({ live: r.live, startedMs: Date.parse(r.record.started ?? "") })),
     allow: readAllowance(p.allow),
   });
+}
+
+/**
+ * The swap step's decision (drain.mjs swapActions) while the state file names a swap (ACCT,
+ * accountsNow), from the sessions' readings and the process table (a landing under one); null
+ * with no swap. Its `table`: whether the process table was read (unread, nothing is ended).
+ */
+function swapOf(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {AccountsNow} */ acct,
+) {
+  if (!acct.swap || !p.usage) return null;
+  const now = g.facts.now;
+  const readings = readReadings(p.usage);
+  const sessions = g.records.map((r) => ({
+    name: r.name,
+    pid: r.record.pid ?? 0,
+    live: r.live,
+    managed: r.record.managed === true,
+    kind: r.record.kind,
+  }));
+  /** @type {Map<number, { ppid: number, args: string }> | null} */
+  let table = null;
+  try {
+    table = processTable();
+  } catch {
+    /* nothing ended below */
+  }
+  const journalPids = new Set(
+    listLandings(p.landing)
+      .map((r) => Number(r.pid))
+      .filter((n) => Number.isInteger(n) && n > 0),
+  );
+  const landing = new Set(
+    sessions.filter((s) => s.live && table && landingUnder(s.pid, table, journalPids)).map((s) => s.name),
+  );
+  /** @type {Record<string, any>} */
+  const stalls = {};
+  for (const r of readings) if (r?.stalled) stalls[String(r.session)] = r.stalled;
+  const prev = readState(p.state).swap;
+  /** @type {string[]} */
+  const reported = prev && prev.at === acct.swap.at ? (prev.reported ?? []) : [];
+  // Each live session's expected account: the one its own folder choice picks now (a repo's or
+  // role's pin first, host.mjs claudeChoiceFor), so a pinned session is never on the old one.
+  /** @type {Record<string, string | null>} */
+  const expected = {};
+  /** @type {Map<string, string | null>} */
+  const byRole = new Map();
+  for (const s of sessions) {
+    if (!s.live) continue;
+    const role = roleOfKind(s.kind ?? s.name.replace(/-.*$/, ""));
+    if (!byRole.has(role)) {
+      let key = acct.account;
+      try {
+        const choice = claudeChoiceFor({ main: p.main, role, env });
+        if (choice) key = accountKey(choice.dir, env);
+      } catch {
+        /* unreadable: the current account */
+      }
+      byRole.set(role, key);
+    }
+    expected[s.name] = /** @type {string | null} */ (byRole.get(role));
+  }
+  const step = swapActions({
+    sessions,
+    landing,
+    stalls,
+    readings,
+    current: acct.account,
+    expected,
+    swap: acct.swap,
+    reported,
+    now,
+    graceMs: swapGraceMs(env),
+  });
+  return { step, swap: acct.swap, reported, table: table !== null, stored: prev?.at === acct.swap.at };
 }
 
 /**
@@ -1538,7 +1670,8 @@ function drainStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {import("./drain.mjs").Drain} */ drain,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, account?: string | null,
+   *   swap?: ReturnType<typeof swapOf> }} */ { dryRun, env, out, account = claudeAccount(env), swap = null },
 ) {
   const now = g.facts.now;
   const prev = readState(p.state).drain ?? {};
@@ -1573,7 +1706,7 @@ function drainStep(
       ...drainSettings(env),
       now,
       staleMs: staleMsOf(env),
-      account: claudeAccount(env),
+      account,
       planOf: (a) => planOf(a, env),
       env,
     },
@@ -1641,7 +1774,7 @@ function drainStep(
               pid: a.pid,
               now,
               // A default-account session's null is kept: never the dispatcher's account.
-              account: sessionAccount(readings, a.session, claudeAccount(env)),
+              account: sessionAccount(readings, a.session, account),
             });
           } catch (e) {
             marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -1664,6 +1797,7 @@ function drainStep(
       }
     }
   }
+  if (swap) acted = swapStep(p, swap, { dryRun, now, out, report }) || acted;
   const allow = drain.allow ?? null;
   const allowChanged = (prev.allow ?? null) !== allow;
   if (
@@ -1691,6 +1825,85 @@ function drainStep(
         }`,
       );
   }
+  return acted;
+}
+
+/**
+ * The swap step's actions (swapOf's decision): each managed session still on the old account
+ * past the grace ended (marked stalled, error `swap`, with its old account, so the resume
+ * reopens it at once on the current one), one that ignores TERM killed, and one report
+ * naming the backlog, inbox and hand-opened ones. Returns whether it did anything.
+ */
+function swapStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {NonNullable<ReturnType<typeof swapOf>>} */ swap,
+  /** @type {{ dryRun: boolean, now: number, out: (l: string) => void, report: (text: string) => boolean }} */ {
+    dryRun,
+    now,
+    out,
+    report,
+  },
+) {
+  let acted = false;
+  let reported = swap.reported;
+  const ending = swap.step.actions.some((a) => a.type === "end" || a.type === "kill");
+  if (!swap.table && ending)
+    // A landing can't be told apart: none is ever stopped, so nothing is ended.
+    out("account swap: the process table can't be read, so nothing is ended this tick");
+  for (const a of swap.step.actions) {
+    if (a.type === "wait") {
+      out(`account swap: ${a.session} left running (${a.why})`);
+      continue;
+    }
+    if (!swap.table && a.type !== "report") continue;
+    if (dryRun) {
+      out(`account swap: would ${a.type} ${a.type === "report" ? a.sessions.join(", ") : a.session}`);
+      continue;
+    }
+    acted = true;
+    if (a.type === "report") {
+      if (report(a.text)) {
+        reported = [...reported, ...a.sessions];
+        out(
+          `account swap: reported ${a.sessions.join(", ")} (backlog, inbox or opened by hand: never ended)`,
+        );
+      }
+    } else if (a.type === "end") {
+      // Marked first: the resume finds it by its mark, and reopens it on the current account.
+      let marked = "marked swap";
+      try {
+        markStalled(/** @type {string} */ (p.usage), a.session, {
+          error: SWAP_ERROR,
+          resetsAt: now,
+          pid: a.pid,
+          now,
+          account: swap.step.old[a.session] ?? null,
+        });
+      } catch (e) {
+        marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      let sent = "TERM";
+      try {
+        process.kill(a.pid, "SIGTERM");
+      } catch (e) {
+        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
+      }
+      out(
+        `account swap: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked}): reopened on ${swap.swap.account}`,
+      );
+    } else {
+      try {
+        process.kill(a.pid, "SIGKILL");
+      } catch {
+        /* gone meanwhile */
+      }
+      out(`account swap: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
+    }
+  }
+  if (!dryRun && (!swap.stored || reported !== swap.reported))
+    updateState(p.state, (s) => {
+      s.swap = { at: swap.swap.at, reported };
+    });
   return acted;
 }
 
@@ -1806,7 +2019,11 @@ function resumePrep(
       });
     for (const x of d.claim) {
       clear(x.session);
-      out(`resume: claimed ${x.session} (stalled on a limit, ${x.claim.error}; its reset has passed)`);
+      out(
+        x.claim.error === SWAP_ERROR
+          ? `resume: claimed ${x.session} (ended by the account swap: resumed at once on the current account)`
+          : `resume: claimed ${x.session} (stalled on a limit, ${x.claim.error}; its reset has passed)`,
+      );
     }
     for (const x of d.drop) out(`resume: dropped ${x.session} (${x.why})`);
     for (const session of d.clear) clear(session);
@@ -2125,8 +2342,27 @@ export function tick(
   }
 
   // The drain decision (drain.mjs): near a limit nothing new opens; past it, nothing opens a claude.
-  const drain = drainOf(p, g, env);
+  // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
+  const acct = accountsNow(env);
+  const drain = drainOf(p, g, env, acct.account);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
+  // The account swap (drain.mjs swapActions): a managed session still on the old account holds
+  // the pick as draining (no start, plan or reopen; no allowance past it).
+  /** @type {ReturnType<typeof swapOf>} */
+  let swap = null;
+  /** @type {string | null} */
+  let swapError = null;
+  try {
+    swap = swapOf(p, g, env, acct);
+  } catch (e) {
+    swapError = `account swap: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  if (swap?.step.holding && drain.state !== "limited")
+    facts.drain = {
+      state: "draining",
+      why: drain.state === "normal" ? swap.step.why : `${drain.why}; ${swap.step.why}`,
+      allow: null,
+    };
   const limited = drain.state === "limited";
   // The resume after a limit: its claims before the pick, so the pick never counts them.
   /** @type {ReturnType<typeof resumePrep>} */
@@ -2299,7 +2535,8 @@ export function tick(
   // The drain's actions: beside the pick; a failure is one line.
   let watched = false;
   try {
-    watched = drainStep(p, g, drain, { dryRun, env, out });
+    if (swapError) out(swapError);
+    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap });
   } catch (e) {
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }

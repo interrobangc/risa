@@ -271,12 +271,15 @@ async function setupAccount(machine, name) {
 /**
  * `swap`'s lines: the move, and what follows it. Pure.
  * @param {Account} from @param {Account} to @param {string} why
+ * @param {{ graceMin?: number }} [opts] the dispatcher's grace (drain.mjs swapGraceMs), in minutes
  */
-export function swapText(from, to, why) {
+export function swapText(from, to, why, { graceMin = 15 } = {}) {
   return [
     `Swapped to ${to.name} (${to.dir}) from ${from.name}: ${why}.`,
     `New sessions, and each rotation, open on ${to.name}'s folder (a repo's own claudeConfigDir still wins).`,
-    `Each orchestrator, planner, backlog and inbox session still on ${from.name} is told at its next tool call, once, how to hand off; none is ended.`,
+    `Each orchestrator, planner, backlog and inbox session still on ${from.name} is told at its next tool call, once, how to hand off.`,
+    `While an orchestrator or planner the dispatcher started is still on ${from.name}, nothing new starts, is planned or reopens; one still there ${graceMin} minutes after the swap (RISA_SWAP_GRACE_MIN) is ended at a safe point (a landing first finishes) and reopened fresh on ${to.name}.`,
+    `A backlog, inbox or hand-opened session is never ended: one still on ${from.name} then is named in one report.`,
     "",
   ].join("\n");
 }
@@ -346,7 +349,8 @@ async function main() {
       why,
       auto: false,
     });
-    process.stdout.write(swapText(current, r.account, why));
+    const { swapGraceMs } = await import("./drain.mjs");
+    process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
     return;
   }
   const { planOf, drainSettings } = await import("./drain.mjs");
