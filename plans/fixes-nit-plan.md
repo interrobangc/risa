@@ -54,7 +54,7 @@ Touch no other file.
 - Unit test (`loops/open-session.test.mjs`): with no tab host, the printed line starts `No terminal tab here` and names both iTerm2 and tmux.
 - `loops/rotate-self.test.mjs` passes with the new prefix; no "Without iTerm2" left in `loops/rotate.sh` (grep).
 
-**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written. Item claimed, hot files set. Slice 14 started (worktree `.loops/fixes-nit-14`, opus: the plan names no Model).
+**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written. Item claimed, hot files set. Slice 14 started (worktree `.loops/fixes-nit-14`, opus: the plan names no Model). Handed off (121d099: cross.mjs, cross.test.mjs, rm.sh). Merged (75d39b6); RISA-1185 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on 56f8a306 (run 46257722077). Slice worktree removed. Sync skipped (main shares no file). PR #110; Codex out of credits (review exit 4): landing with `--no-review`. No serve hook. No decisions to fold into the docs (an internal tidy).
 
 ## Slice 14: cross.mjs names prints the side's trunk
 
