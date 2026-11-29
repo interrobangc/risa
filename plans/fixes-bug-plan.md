@@ -52,16 +52,20 @@
 | 40    | 13   | RISA-1156       | opus   | merged | 74186a4                    |
 | 41    | 13   | RISA-1157       | opus   | merged | cd891af                    |
 | 42    | 13   | RISA-1151       | opus   | merged | 5b70e6b                    |
+| 43    | 14   | RISA-1103       | opus   | merged | fc837e1                    |
+| 44    | 14   | RISA-1158       | opus   | merged | ea9e51a                    |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
 Waves 8–11 (slices 30–36) landed 2026-11-28 (PRs #52, #55, #58, #59); their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
-**Wave 12** (slices 37–39, RISA-1111/1139/1113): landed 2026-11-29 in main as decd02f (PR #75, tier unit, run 46226953319; Codex clean on 47ca3e5 after two findings filed as RISA-1156/1157; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-0007-fixes-bug.md`; report filed. Follow-up for a later topic: the inbox and backlog prompts, `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (hot for usage-aware-drain now).
+Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the history.
 
-**Wave 13** (slices 40–42, RISA-1156/1157/1151), merged 2026-11-29 (74186a4, cd891af, 5b70e6b; all opus); sync skipped (main shared no file). Gate, in flight: `risa ci run unit --wait`.
+**Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
 
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
+**Wave 14** (slice 43, RISA-1103; slice 44, RISA-1158, moved from fixes-tooling by the backlog session; both opus): synced main d4ddf7b (risa-next-5 landed); both merged (fc837e1, ea9e51a). Gate green: unit, run 46231349740 on 9c17ba4 (tier proposes none; unit for code, per the standing lesson). Sync: no merge needed. PR #79 open; Codex review out. Then land. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
+
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 now slice 43.
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -493,3 +497,24 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/host.test.mjs`): `RISA_CLAUDE_CONFIG_DIR` naming `~/.claude`, `$HOME/.claude` or `$HOME/.claude/` gives `dir: null` from `RISA_CLAUDE_CONFIG_DIR`, and the env built from it has no `CLAUDE_CONFIG_DIR`; another folder is kept as before; a relative path still throws.
+
+## Slice 43: ship notify tells an older-pinned project to install the release before pinning it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs release/ship-smoke.test.mjs
+
+**Build (RISA-1103):** since risa-next-5's pin (main d4ddf7b), a project whose `risaVersion` names a release that isn't installed is refused (`risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`). `releaseReport` (`release/ship.mjs`) still says only to read the CHANGELOG and set `risaVersion`, and `releaseMessage` says "install the tag". Make both name the step in order: read `v<version>` in the CHANGELOG, run `risa install <version>`, then set `risaVersion` to `<version>`. Keep both one line each and the same in shape. Update every test that pins the old text (`release/ship.test.mjs`, `release/ship-smoke.test.mjs`; grep the tree for `To take it`). Touch only `release/ship.mjs` and those tests.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): `releaseReport("0.3.0", "0.2.5", dir)` and `releaseMessage("0.3.0")` each name `risa install 0.3.0` before `set risaVersion to 0.3.0`, and neither says "install the tag".
+- `release/ship-smoke.test.mjs` still shows notify reaching an older-pinned project, with the new wording.
+
+## Slice 44: ship's rerun of a cancelled release base asks for the config's highest tier
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1158):** when CI's newest run on the release base was cancelled, `release/ship.mjs` (about line 233) reruns it with the literal `tier: "full"` and says "(tier full)". Risa's `risa-tiers.json` defines only `unit`, so `risa ship` crashes (`Error: unknown tier "full" (unit)` at `ci/tier-data.mjs` `ciRefName`; hit on v0.2.8). Take the highest tier from the project's tier data instead (the last entry of `tiers`, read through `ci/tier-data.mjs`, e.g. `ciTiers()`; reach it through `deps` if that keeps the test free of the real config), and name that tier in the line it prints. Slice 43 edits `releaseReport` and `releaseMessage` in the same file and their tests: stay out of them. Touch only that rerun in `release/ship.mjs` and a new test of its own.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`, a new describe block): with tier data `["unit"]`, a cancelled base reruns with `tier: "unit"` and the line says "(tier unit)"; with `["unit", "components", "full"]` it asks for `full`.
