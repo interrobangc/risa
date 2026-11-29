@@ -16,11 +16,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 81    | 22   | RISA-1193 | opus  | merged | a3e7f98d, fix 98623a94         |
+| Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---- | ----- | ----- | ------------------------------ |
+| No slice in flight (2026-11-29, hand-over after wave 22). **Next, wave 23:** RISA-1196 (a hung slice test run went unflagged: the watch should flag a slice whose commits and edits are stale even while a process lives, and the dispatch tests' `ok()` helper needs a hard spawn timeout) and RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), both triaged prd=fixes-tooling. Write one slice each (from 82), check hot files, then run the wave. |
 
-Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. The user overrode ask a232 (urgent exemption): no fixes minimum, default fixesMin 1, the gate kept for an explicit RISA_FIXES_MIN; the fix is with slice 81's agent, merged at 98623a94. CI unit green on f709c2e7 (run 46305144015); `risa sync` then merged main (175 files, dispatch and rotate among them), CI unit green on the synced tip 45d47fd6 (run 46305878566). PR #142 open; Codex out of credits, so landing `--no-review`. machinery.md has the fixes-lane rule (cf26e3d8). Hot files: loops/dispatch-pick, loops/land-idle.
+**Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
 
 **Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
@@ -43,6 +43,9 @@ Waves 1 to 18: in git history (`git log -p -- plans/fixes-tooling-plan.md`); wav
 - **Slice checks under load** often run out of budget; the CI run is the gate.
 - **The workflow's concurrency block is tested by `render` in `ci/workflow.test.mjs`**, which knows only contexts, string literals, `==`, `!=`, `&&`, `||` and `format`: other expression syntax there needs it extended.
 - **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
+
+| Slice | Item | State | Merge |
+| ----- | ---- | ----- | ----- |
 
 ## How to run this plan
 
