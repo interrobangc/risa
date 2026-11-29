@@ -10,6 +10,9 @@
 //     session's size record is past the hard limit. Each one cut off comes back
 //     as a --continue agent that reloads its base and reruns its check (B-877:
 //     a 166k mid-wave rotation ended five slices waiting on their hand-off checks).
+//     A slice in `slices` may be `{ slice, headless: true }`: one whose
+//     slice-<topic>-<n> record is live and headless runs as its own session, so
+//     the rotation never cuts it off and it is never held (RISA-912).
 //   - standingClose(facts, topic): why a standing topic's hand-over closes it
 //     (`rm`) instead of opening a fresh session, or null to rotate as now
 //     (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that
@@ -105,13 +108,18 @@ const DONE_WITH = /^(handed off|merged|landed|done|dropped|moved|split out|cut|s
 
 /**
  * The slices a mid-wave rotation for context would cut off at work, or [] past the hard limit.
- * @param {{ planText: string, slices: string[], record?: { size?: number, hardOverAt?: string } | null, hard?: number }} input
- *   `slices`: the topic's slice worktrees' numbers; `record`: the session's size record (context.mjs), when live
+ * @param {{ planText: string, slices: (string | { slice: string, headless?: boolean })[], record?: { size?: number, hardOverAt?: string } | null, hard?: number }} input
+ *   `slices`: the topic's slice worktrees' numbers, or `{ slice, headless }` (a headless one is never held);
+ *   `record`: the session's size record (context.mjs), when live
+ * @returns {string[]}
  */
 export function contextHold({ planText, slices, record = null, hard = limitsFor("prd").hard ?? 225_000 }) {
   if (record && (record.hardOverAt || (typeof record.size === "number" && record.size > hard))) return [];
   const states = new Map((sliceStates(planText) ?? []).map((r) => [r.slice, r.state]));
-  return slices.filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
+  return slices
+    .filter((s) => typeof s === "string" || !s.headless)
+    .map((s) => (typeof s === "string" ? s : s.slice))
+    .filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
 }
 
 /**
