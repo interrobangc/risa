@@ -18,7 +18,7 @@
 | 6     | 6    | planned | —                                |
 | 7     | 6    | planned | —                                |
 
-**Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): gate is `pnpm test` on the merged tip. Note: slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
+**Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): `pnpm test` green on the merged tip (3171 tests); sync: up to date. PR #82; Codex out of credits, landing with `--no-review`. Note: slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 
