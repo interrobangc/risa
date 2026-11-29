@@ -132,12 +132,12 @@ if [[ $branch == "$prd_prefix"* && -f $dir/plans/$home_topic-plan.md ]]; then
     side_names=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main") ||
       die "rm: couldn't read side $side's names ($side_main); nothing was removed"
     s_topic=$(sed -n 's/^topic=//p' <<<"$side_names") s_worktree=$(sed -n 's/^worktree=//p' <<<"$side_names")
-    s_prd=$(sed -n 's/^prd=//p' <<<"$side_names")
+    s_prd=$(sed -n 's/^prd=//p' <<<"$side_names") s_trunk=$(sed -n 's/^trunk=//p' <<<"$side_names")
     if ! node "$cross" marker --main "$side_main" --topic "$s_topic" >/dev/null 2>&1; then
       echo "Side $side: $s_topic was never started there (no marker); skipped"
       continue
     fi
-    s_trunk=$(RISA_CONFIG=$side_config RISA_CONFIG_FOUND=$side_config node "$loops_lib_dir/config.mjs" get branches.trunk) ||
+    [[ -n $s_trunk ]] ||
       die "rm: couldn't read side $side's trunk ($side_config); nothing was removed"
     if [[ -z $force ]] && git -C "$side_main" rev-parse --verify --quiet "refs/heads/$s_prd" >/dev/null &&
       ! git -C "$side_main" merge-base --is-ancestor "$s_prd" "$s_trunk" 2>/dev/null; then
