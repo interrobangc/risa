@@ -14,7 +14,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | --- | ----- | ----- | --------- | ------------- |
 | `fixes-bug-urgent` | standing | — | — | Urgent fixes in Risa's repo (wrong behaviour, tooling included) that go before other work: a broken release, a dead dispatcher, lost data. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `fixes-test` | standing | — | — | Test fixes: flakes, the test harness, timeouts under load, ranked apart from other fixes. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
-| `fixes-tooling` | standing | — | `loops/check-plan`, `risa-tiers.json` | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
+| `fixes-tooling` | standing | — | — | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
 | `fixes-perf` | standing | — | — | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `central-backlog` | done | `self-recovery-3` | `loops/fleet`, `loops/dispatch.mjs`, `backlog/inbox-store.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `loops/docs/inbox.md` | Replanned 2026-11-29 to the fleet-prioritization shape (plans/central-backlog-prd.md, skeptic s50 go): each home dispatcher writes a digest to the store, risa fleet shows every project, ranks and the user's preference ledger live in the store and are written only from the front door, dispatchers apply ranks as an overlay on the pick. Six slices, steps 1 to 3; steps 4 and 5 are central-backlog-2 and -3. Still on hold from the old design's send-backs: the backlog session lifts it (flags-=hold). |
 | `central-backlog-2` | — | `central-backlog` | — | Step 4 of the fleet build order: asks through the store, answered from the front door; project backlog sessions on demand. Cut from central-backlog's replan (2026-11-29). |
@@ -126,7 +126,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1178 | bug | ready | fixes-bug | prd/fixes-bug | Inbox hand-off with risa rotate --self: the fresh session didn't take over (from Caretook B-1045) |
 | RISA-1179 | bug | ready | fixes-bug | prd/fixes-bug | risa serve and browser checks run on a stack whose applied migrations are behind the repo's, so a missing column fails a check far from its cause: check the stack's migrations before serving or browsing (from Caretook B-954) |
 | RISA-1180 | change | dropped | fixes-perf |  | CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863) |
-| RISA-1181 | bug | ready | fixes-tooling | prd/fixes-tooling | Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main |
+| RISA-1181 | bug | live | fixes-tooling | prd/fixes-tooling | Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main |
 
 ## Items
 
@@ -997,7 +997,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1181 · bug · Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
 - commit: 5682317
