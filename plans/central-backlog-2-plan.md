@@ -10,7 +10,7 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 1 landed in main as 995543c (PR #112, CI unit run 46268544398, `--no-review`: Codex out of credits; report a182). Docs for waves 1-3 fold in at slice 6, as the plan's slice 6 says. **Next: wave 2** — slices 2 and 5, both ready (1 and 4 merged), on opus; `risa sync` first (fixes-nit holds dispatch.mjs; plan says sync before each wave). Gate: `risa ci run unit`. Slice 3 (wave 3) must handle the notes below.
+**Now:** wave 1 landed in main as 995543c (PR #112, CI unit run 46268544398, `--no-review`: Codex out of credits; report a182). Docs for waves 1-3 fold in at slice 6, as the plan's slice 6 says. **Wave 2 running** (2026-11-29, new session after interruption): `risa sync` skipped (no shared file), backlog ingest empty; slices 2 and 5 started (worktrees `.loops/central-backlog-2-2`, `-5`), agents on opus. Gate: `risa ci run unit`. Slice 3 (wave 3) must handle the notes below.
 
 **For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
 
@@ -18,8 +18,8 @@
 | ----- | ---- | ------- | ---------------------------------- |
 | 1     | 1    | merged  | 03d3d0d                            |
 | 4     | 1    | merged  | 253a9f1                            |
-| 2     | 2    | planned | —                                  |
-| 5     | 2    | planned | —                                  |
+| 2     | 2    | working | —                                  |
+| 5     | 2    | working | —                                  |
 | 3     | 3    | planned | —                                  |
 | 6     | 4    | planned | —                                  |
 
