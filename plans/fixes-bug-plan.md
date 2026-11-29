@@ -43,7 +43,7 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 18** (slices 56–57, RISA-1178/1179): landed 2026-11-29 in main as 2af0238 through PR #100 (tier unit, run 46250758489 on 059af5ee; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0515-fixes-bug.md`. Slice worktrees removed. Slice 56: `find_repo` (`loops/lib.sh`) outside any repo takes RISA_MAIN before the tool's own folder. Slice 57 documented `hooks.migrationsBehind` in `loops/docs/project-config.md`.
 
-**Wave 19** (slice 58, RISA-1183): started 2026-11-29 on opus (sync skipped: main shares no file). Hot files set to `loops/recover`.
+**Wave 19** (slice 58, RISA-1183): started 2026-11-29 on opus (sync skipped: main shares no file). Hot files set to `loops/recover`. Agent spawned on opus; watch running.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
