@@ -10,18 +10,18 @@
 
 **Models:** slices on opus (all carry real logic).
 
-| Slice | Wave | State  | Merge into `prd/self-recovery-5` |
-| ----- | ---- | ------ | -------------------------------- |
-| 1     | 1    | merged | 42e34da2                         |
-| 2     | 2    | —      | —                                |
-| 3     | 2    | —      | —                                |
-| 4     | 3    | —      | —                                |
-| 5     | 3    | —      | —                                |
-| 6     | 4    | —      | —                                |
+| Slice | Wave | State   | Merge into `prd/self-recovery-5` |
+| ----- | ---- | ------- | -------------------------------- |
+| 1     | 1    | merged  | 42e34da2                         |
+| 2     | 2    | working | —                                |
+| 3     | 2    | working | —                                |
+| 4     | 3    | —       | —                                |
+| 5     | 3    | —       | —                                |
+| 6     | 4    | —       | —                                |
 
 **Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
 
-**Next (fresh session):** wave 2: slices 2 and 3 at once, both opus; `risa backlog ingest`/`list` and `risa backlog prd list` first (hot files: asks-relay, fixes-tooling running). RISA-912 stays claimed until slice 6.
+**Wave 2 (session 2):** started 2026-11-29; sync skipped (no shared file); slices 2 and 3 worktrees made, one opus subagent each; watch running. Backlog boundary: nothing new for this topic; no hot-file clash (asks-relay, fixes-tooling).
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
