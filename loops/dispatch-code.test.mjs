@@ -31,6 +31,9 @@ import {
 
 useDispatchRepo();
 
+/** The log for a wait: empty until the dispatcher has written it (its state file can come first: RISA-1105). */
+const logSoFar = () => (existsSync(join(loops, ".dispatch.log")) ? logText() : "");
+
 describe("the code check between ticks (B-809)", () => {
   const STOP = new Error("stop");
   /** Runs the loop with a fake sleep that ends it after TICKS ticks; CODES are the main checkout's hashes. */
@@ -129,12 +132,12 @@ describe("re-exec on new code (B-809)", () => {
     });
     const exited = new Promise((r) => child.on("exit", (code) => r(code)));
     try {
-      await until(() => existsSync(join(loops, ".dispatch.json")) && /started \(pid/.test(logText()));
+      await until(() => existsSync(join(loops, ".dispatch.json")) && /started \(pid/.test(logSoFar()));
       const old = dstate().code;
       expect(old).toMatchObject({ hash: codeHash(main), pid: child.pid });
       expect(logText()).not.toContain("re-exec");
       writeFileSync(file, `${before}\n// a landing\n`);
-      await until(() => logText().includes("re-exec'd on new code"));
+      await until(() => logSoFar().includes("re-exec'd on new code"));
       const now = dstate().code;
       expect(now).toMatchObject({ hash: codeHash(main), pid: child.pid });
       expect(now.hash).not.toBe(old.hash);
