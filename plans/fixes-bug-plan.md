@@ -2,6 +2,17 @@
 
 > Risa's standing fix topic for wrong behaviour or data. No PRD: this plan is the whole spec. One slice per backlog item, appended at each wave boundary; every slice reads [`plans/fixes-rules.md`](fixes-rules.md).
 
+## Slice 66: risa rm marks a no-table closed topic done and lands a docs tail without a worktree
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rm-done.test.mjs
+
+**Build (RISA-1205):** Wave 25 taught `landedTopics` (`loops/landed.mjs`) that a plan with no _Status_ slice table, whose code landed and whose only tail is Markdown, is finished (RISA-1197). `risa rm` (`loops/rm.sh`) still disagrees: its slices-left path refuses with "has no _Status_ slice table to read" (line ~185), so the topic is never marked done. It also refuses outright with "no worktree at $dir" (line ~65), so land's hint for a Markdown tail has to be `risa start <topic> && risa rm <topic>`. Make rm read a finished topic the way `landedTopics` does (reuse its logic rather than a second copy): no table, code landed and only a Markdown tail counts as done. With no worktree, rm lands the docs tail from the `prd/<topic>` branch itself and marks the row done, with no worktree to remove. A code tail, a `todo` slice, or a branch that never landed still refuses as now. Then make land's Markdown-tail hint (RISA-1200's, in `loops/land.sh`) say just `risa rm <topic>`. Say in the hand-off how rm lands the tail with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rm-done.test.mjs`): a landed topic whose plan has no slice table and only a Markdown commit past its landing is marked done; one with a code commit past its landing still refuses.
+- Unit test (`loops/rm-done.test.mjs`): with the worktree already removed, `risa rm <topic>` lands the Markdown tail into the trunk from the branch and marks the row done; with a code tail it refuses and names what to run.
+
 ## Status
 
 **From the user:** (none yet)
@@ -33,6 +44,7 @@
 | 63    | 24   | RISA-1192 | opus  | merged | 2a78b9d                    |
 | 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
 | 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
+| 66    | 26   | RISA-1205 | opus  | merged | 5dffabaa                   |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -44,13 +56,11 @@ Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #
 
 Waves 18–21 (slices 56–60, RISA-1178/1179/1183/1184/1186) landed 2026-11-29 in main through PRs #100, #103, #109 and #116, all at tier unit and `--no-review` (Codex out of credits); to-test files in `to-test/`. Folded into `loops/docs/project-config.md`, `loops/docs/machinery.md` and `loops/docs/hotfix.md`. Filed RISA-1188 (fixes-tooling).
 
-**Wave 22** (slice 61, RISA-1187): landed 2026-11-29 in main as 201aee4 through PR #119 (tier unit, run 46277146442 on f23a0ab9; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 13 commits shared no file); to-test file `to-test/2026-11-29-1023-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: `loops/docs/machinery.md` is at its budget and session.sh's comment records the cleared variables.
+Waves 22–24 (slices 61–63, RISA-1187/722/1192) landed 2026-11-29 in main as 201aee4, 0f20141 and ef39d01 through PRs #119, #124 and #130, all at tier unit and `--no-review` (Codex out of credits); to-test files in `to-test/`; no doc folds (the code comments record them).
 
-**Wave 23** (slice 62, RISA-722): landed 2026-11-29 in main as 0f20141 through PR #124 (tier unit, run 46284602859 on 210d800a; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1139-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: no doc names `ci override`; the header comment in `ci/release-gate.mjs` records that an override stands against a run that doesn't pass.
+**Wave 25** (slices 64, 65; RISA-1197, RISA-1200): landed 2026-11-29 in main as 0b9c35d0 through PR #161 (tier unit, run 46320740514 on eb18fc56; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-1809-fixes-bug.md`; report filed. Slice worktrees removed. No doc fold: no doc describes bye's or land's gone-worktree handling or the landed guard's no-table case; the comments in `loops/lib.sh`, `loops/bye.mjs` and `loops/landed.mjs` record them. Both items came from caretook, which wants word when they ship: the backlog session (Adm Komack) was asked to tell it at the release tag carrying 0b9c35d0. Filed RISA-1205 (fixes-bug, triaged): `risa rm` refuses a plan with no slice table and needs a worktree to land a docs tail.
 
-**Wave 24** (slice 63, RISA-1192): landed 2026-11-29 in main as ef39d01 through PR #130 (tier unit, run 46291724850 on d784df2; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 7 commits shared no file); to-test file `to-test/2026-11-29-1258-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: no doc describes the digest's cut; `loops/fleet-digest.mjs`'s header comment records the order. `digestText` now writes each ask on one line.
-
-**Wave 25** (slices 64, 65; RISA-1197, RISA-1200, both from caretook, which wants word when they ship): started 2026-11-29 after `risa sync`; worktrees `.loops/fixes-bug-64`, `-65` made, one opus agent each spawned. Both merged (766f014, ffbd458); wave CI gate `risa ci run unit --wait` running on the merged tip. Slice 65 added a small own region in `loops/prd.sh` (fleet-placement's hot file), plus `bin/risa` and `loops/lib.sh` (a removed-cwd guard). Follow-ups to file: `risa rm` refuses a no-table plan (rm-done) and needs a worktree for a docs tail. Hot files set: loops/landed.mjs, loops/dispatch-pick.mjs, loops/bye.mjs, loops/land.sh.
+**Wave 26** (slice 66, RISA-1205): worktree `fixes-bug-66` made 2026-11-29, agent spawned on opus; handed off 5a0ea15d, merged as 5dffabaa; hot files set to loops/rm.sh, loops/rm-done.test.mjs, loops/land.sh, loops/landed.mjs. Next: `risa ci run unit --wait` (out), then land. Slice notes: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 

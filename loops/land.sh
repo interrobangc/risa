@@ -271,8 +271,8 @@ if [[ -z $resume ]]; then
   # drift_refusal [WHY] → today's refusal, with why it couldn't land unsynced.
   # With the branch's worktree gone (RISA-1200), it names what to run from the main
   # checkout instead of a command in the missing folder: a prd/ branch with only
-  # Markdown past its last landing, `rm`, which lands a docs tail (after `start`
-  # puts the worktree back); else the command that puts the worktree back.
+  # Markdown past its last landing, `rm`, which lands a docs tail from the branch
+  # with no worktree (RISA-1205); else the command that puts the worktree back.
   drift_refusal() {
     [[ ! -d $dir ]] || die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in $dir first"
     local back tail_kind=""
@@ -286,7 +286,7 @@ if [[ -z $resume ]]; then
     esac
     case $tail_kind in
       empty | plan | docs)
-        die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && $back && ${prd_cmd} rm $topic\`" ;;
+        die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
     esac
     die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in it, and land again"
   }
