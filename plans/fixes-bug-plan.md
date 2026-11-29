@@ -646,3 +646,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/prompt.test.mjs`, the cross fixture the existing `Repo:` tests use): a side slice's prompt names `feat(<home>-<topic>): …` as its scope and a backlog note line that runs against the home's backlog; a home slice's prompt keeps `feat(<topic>): …` and the plain note line.
+
+## Slice 60: risa open hotfix-<name> resumes the hotfix's own conversation, not a bare --continue
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/open-session.test.mjs
+
+**Build (RISA-1186):** `risa hotfix <name> --open` run from a backlog session starts the hotfix's Claude session (prd.sh `hotfix`, through `loops/session.sh`), and its saved conversation is a fork of the backlog session's, so the transcript isn't one `claude --continue` finds from the hotfix worktree: `risa open hotfix-<name>` (`loops/open-session.mjs`, the `continue` choice) then exits at once. The workaround is `session.sh … --resume <id>`. Record the Claude session id a session starts with (session.sh's record, or whatever the record already carries; read how `sessions.mjs` stores it) and, when one is recorded, continue with `--resume <id>` instead of `--continue`; with none recorded, keep today's `--continue` (or the fresh resume prompt when no conversation is saved). Find out in the code why `hasConversation` says yes while `--continue` finds none, and say in the hand-off what the choice keys on now. Keep prd and plan sessions' commands unchanged unless the same fault applies to them (say so if it does).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/open-session.test.mjs`): a hotfix whose record carries a session id opens with `--resume <id> --remote-control hotfix-<name>`; one with no recorded id opens as before (`--continue`, or fresh with no saved conversation).
