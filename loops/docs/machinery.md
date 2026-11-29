@@ -24,6 +24,6 @@ A `session.sh` session (prd, plan, backlog, inbox, hotfix, recovery) has `.loops
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe ones. Never dirty or unmerged work, the main checkout, sessions.
-- `rm.sh <name>` removes worktree, stack, test DB, slot, merged branch; refuses uncommitted work or leftover slice worktrees without `--force`. Rotate runs it for a spent standing topic.
-- **A cross-repo side** (`loops/cross.mjs`): worktrees `<home>-<topic>[-<n>]` on its prefixes, marker `.loops/.cross/<home>-<topic>.json`; the home's `rm` ends both.
+- `rm.sh <name>` removes worktree, stack, test DB, slot, merged branch; refuses dirty work or leftover slices without `--force`.
+- **A cross-repo side** (`loops/cross.mjs`): worktrees `<home>-<topic>[-<n>]`, marker `.loops/.cross/<home>-<topic>.json`; its slices commit as `<home>-<topic>` and note the home's backlog; the home's `rm` ends both.
 - **`{{prd}} cost [<topic>]`**: tokens by model per slice, from transcripts and the ledger (`.loops/.cost/`).
