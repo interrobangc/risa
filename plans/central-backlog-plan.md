@@ -10,15 +10,19 @@
 
 | Slice | Wave | State   | Merge into `prd/central-backlog` |
 | ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | merged  | 3eac23d                          |
-| 2     | 2    | planned | —                                |
-| 3     | 3    | planned | —                                |
+| 1     | 1    | landed  | 3eac23d                          |
+| 2     | 2    | landed  | 01df32c                          |
+| 3     | 3    | merged  | 77f6fd1                          |
 | 4     | 4    | planned | —                                |
 | 5     | 5    | planned | —                                |
 | 6     | 6    | planned | —                                |
 | 7     | 6    | planned | —                                |
 
-**Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): `pnpm test` green on the merged tip (3171 tests); sync: up to date. PR #82; Codex out of credits, landing with `--no-review`. Note: slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
+**Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): `pnpm test` green on the merged tip (3171 tests); sync: up to date. **Landed** in main through PR #82 (`--no-review`: Codex out of credits), tier none; report a147; worktree removed.
+
+**Wave 2 (2026-11-29, new session):** ingest found nothing new; sync: no merge needed. Slice 2 started: worktree `.loops/central-backlog-2`, agent spawned on opus; watch running. Handed off 491c5d9 (quick check passed), merged 77f6fd1. Tier none: `pnpm test` on the merged tip: two loaded runs each had one unrelated flake (recover-down-stuck, then land-unsynced; RISA-1175), both files green alone; sync: no merge needed. PR #89 opened; Codex out of credits (exit 4), landing `--no-review`. Docs at landing: none folded this wave, the plan puts the fleet docs in slices 6 and 7. Slice 3's notes: `writeBrief` also takes `main` and returns `ok`; `briefPrompt` takes `outside` and `problems` (not in the basis); an unparseable stored brief is written over; `RANKS_FILE`/`LEDGER_FILE` exported from `loops/fleet-brief.mjs`, already hashed into the basis. Handed off d49ee72 (quick check passed), merged 01df32c. Tier none; sync: no merge needed. `pnpm test` on the merged tip: first run 12 failed (load, another PRD's checks), rerun green (3182). **Landed** in main as 0b367fd through PR #84 (`--no-review`: Codex out of credits), tier none, on an unsynced tip (main's 2 commits shared no file); report a148; worktree removed.
+
+**Wave 3 (2026-11-29, new session):** ingest found nothing new; sync: no merge needed. Slice 3 started: worktree `.loops/central-backlog-3`, agent spawned on opus; watch running. Slice 2's notes for later slices: add a verb as a `VERBS` entry plus its `USAGE` lines; a first argument that isn't a verb is a project name; `--json` sends problems to stderr; the store lookup in `fleet.mjs` copies `message.mjs`'s (`storeRepoFor` isn't exported). Slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 

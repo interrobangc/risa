@@ -1,4 +1,4 @@
-// The dispatcher's pick: what `prd dispatch` does this tick, and why it
+// The dispatcher's pick: what `dispatch` does this tick, and why it
 // passed every other topic over. Pure: the facts in (the dispatcher gathers
 // them), one action and its reasons out. No hold: a topic whose plan just
 // landed is `planned` like any other and may start once its plan worktree is
@@ -19,7 +19,7 @@
 //      dispatcher's is normal): the resume takes it after that reset.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (drain.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
-//      while draining the allowance's topic (facts.drain.allow: `prd dispatch --allow`)
+//      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
 //      still may (drain.mjs drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done`, no running topic shares a hot-file prefix with it, no
@@ -29,8 +29,8 @@
 //      never starts from a plan being rewritten (a `replan` row's planner), and
 //      a planner's leftover worktree delays the start until `rm` or tidy
 //      removes it. A spent row (spentRow: planned, not standing, no prd/
-//      worktree, no waiting items: its work all landed but its row stayed
-//      planned, RISA-1040) is never started; its reason says to mark it done
+//      worktree, no unfinished items, triaged or claimed (RISA-1166): its work
+//      all landed but its row stayed planned, RISA-1040) is never started; its reason says to mark it done
 //      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
 //      items, or fewer when no other topic may start this tick. Two may run at
@@ -45,7 +45,7 @@
 //      planners running (a plan worktree whose row is `to-write` or still
 //      `replan`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
-//      one early stays possible by hand (`prd plan`).
+//      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order. `hold`, `done`, `idle` and spent
 //      rows are never picked.
 //   8. A landed topic (facts.landed, landed.mjs's landedTopics: its last
@@ -79,8 +79,9 @@ export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 3 };
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
- *   state: string, waiting?: number }} PickRow
- *   a `backlog prd list --json` row: state worked out, waiting items counted
+ *   state: string, waiting?: number, open?: number }} PickRow
+ *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
+ *   counted, and open ones (triaged or in-progress; none given: waiting)
  * @typedef {{ name: string, branch: string }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
@@ -129,13 +130,15 @@ export function hotCollision(a = [], b = []) {
 
 /**
  * Whether `row` is spent (RISA-1040): planned, not standing, no prd/<topic>
- * worktree, and no waiting items. Its work all landed but its row stayed
- * `planned`: it is never started and fills no lookahead (rules 4 and 6).
+ * worktree, and no unfinished items: none triaged and none claimed (RISA-1166:
+ * a worktree removed with its items in progress leaves them to restart). Its
+ * work all landed but its row stayed `planned`: it is never started and fills
+ * no lookahead (rules 4 and 6).
  * @param {PickRow} row @param {PickWorktree[]} [worktrees]
  */
 export function spentRow(row, worktrees = []) {
   if (row.state !== "planned" || (row.flags ?? []).includes("standing")) return false;
-  if ((row.waiting ?? 0) !== 0) return false;
+  if ((row.open ?? row.waiting ?? 0) !== 0) return false;
   return !worktrees.some((w) => {
     const k = worktreeKind(w.branch);
     return k?.kind === "prd" && k.topic === row.topic;
