@@ -28,6 +28,11 @@
 // One the skeptic decided is filed already settled (`chose`): its answer is the
 // option, `defaulted` is true so it lists and dismisses with the defaulted ones
 // under "decided for you", and it is never pushed.
+//
+// A question from a headless session (RISA-438) carries `push: "dispatcher"`: the
+// session can't push it, so the dispatcher's tick does (toPush: the open ones not yet
+// pushed, oldest first) and records `pushedAt` (markPushed, under the ask's lock) once
+// its helper started; until then each tick tries again.
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -129,10 +134,11 @@ export function validateAsk({
  * @param {string} dir
  * defaults: the question may take its recommendation after waitMin minutes unanswered.
  * skeptic: the verdict it went past. chose: the option a skeptic decided (files it settled).
+ * push: "dispatcher" for a headless session's question (the dispatcher pushes it).
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
- *   chose?: string | null,
+ *   chose?: string | null, push?: "dispatcher" | null,
  *   now?: number }} ask
  */
 export function createAsk(
@@ -148,6 +154,7 @@ export function createAsk(
     waitMin = DEFAULT_WAIT_MIN,
     skeptic = null,
     chose = null,
+    push = null,
     now,
   },
 ) {
@@ -168,6 +175,7 @@ export function createAsk(
     defaultAt: defaults ? nowIso(at + waitMin * 60_000) : null,
     askedAt: nowIso(at),
     ...(skeptic ? { skeptic } : {}),
+    ...(push ? { push } : {}),
   };
   const settled =
     valid.chose != null
@@ -422,6 +430,29 @@ export function settleDue(dir, { now } = {}) {
   }
   return settled;
 }
+
+/** The asks the dispatcher pushes now: open questions with `push: "dispatcher"` and no `pushedAt`, oldest first. */
+export const toPush = (/** @type {any[]} */ asks) =>
+  asks
+    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsAnswer(a))
+    .sort(
+      (x, y) =>
+        Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
+    );
+
+/** Record that the dispatcher pushed an ask (`pushedAt`), under its lock; returns the ask. */
+export function markPushed(dir, id, at, { lockWaitMs } = {}) {
+  return withAskLock(dir, id, () => save(dir, { ...mustGet(dir, id), pushedAt: nowIso(at) }), {
+    waitMs: lockWaitMs,
+  });
+}
+
+/** The push line `ask` prints for a question (after the session's LABEL): topic, text and any default's time. */
+export const pushText = (ask, label = "") =>
+  `${label}${ask.topic}: ${shorten(ask.text, 120)}` +
+  (ask.defaults
+    ? ` (takes "${shorten(ask.recommended, 40)}" at ${clock(ask.defaultAt)} unless answered)`
+    : "");
 
 /** Dismiss an ask (a read report, a question no longer needed); returns the ask. */
 export function dismissAsk(dir, id, { now, lockWaitMs } = {}) {
