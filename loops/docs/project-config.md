@@ -12,4 +12,4 @@ A project's facts for the core (config, hooks), and the line between the two.
 
 **A role** (`roles.<role>`): its `additions` follow its generic doc, but a `## <Heading>` naming one of the doc's ends that one. `context.{soft,urgent,hard}`: a long-lived session's limits; `RISA_CONTEXT_*` beats them.
 
-**Stale stacks:** `hooks.migrationsBehind <dir>` exits non-zero, with a line naming what's missing, when that checkout's stack trails the repo's migrations; `serve` and the browser checks then refuse, naming `commands.datastoreReset`.
+**Stale stacks:** `hooks.migrationsBehind <dir>` exits non-zero, with a line naming what's missing, when that checkout's stack trails the repo's migrations; `serve`, the browser checks and `risa recover`'s server restarts then refuse, naming `commands.datastoreReset`.
