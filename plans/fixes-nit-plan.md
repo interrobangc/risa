@@ -25,6 +25,7 @@
 | 11    | 4    | RISA-995 (6)   | sonnet | merged | cb4984f                    |
 | 12    | 4    | RISA-1164      | opus   | merged | f156314                    |
 | 13    | 5    | RISA-1182      | sonnet | merged | 81df8ca                    |
+| 14    | 6    | RISA-1185      | opus   | merged | 75d39b6                    |
 
 **Wave 1** (slices 1–7: RISA-995 loops/ and ci/, RISA-1019, RISA-1041, RISA-1051), 2026-11-28: landed in main as 6881ff5 through PR #29 (tier unit); to-test `to-test/2026-11-28-1017-fixes-nit.md`. Filed from it: RISA-1061, RISA-1062.
 
@@ -34,7 +35,7 @@
 
 **Wave 4** (slices 11–12: RISA-995's rest, RISA-1164), 2026-11-29: wave boundary: ingest empty. central-backlog and risa-next-5-2 done, so both waiting items are free (staging-ship and asks-relay, on hold, name loops/dispatch and loops/prd.sh hot: not running, so not blocking). Synced with `--force` (34d9ac5) for main's dispatch.mjs. Both slices touch dispatch.mjs's header, so 12 waits on 11. Items claimed, hot files set. Slice 11 started (worktree `.loops/fixes-nit-11`, sonnet). Handed off (0a961f7: dispatch.mjs comments only, 21 lines; `${toolCmd.backlog} prd list` left). Merged (cb4984f); RISA-995 done. Slice 12 started (worktree `.loops/fixes-nit-12`, opus). Handed off (b60f6ba: dispatch refusals name "a terminal tab (iTerm2, else tmux)" with host.mjs's `tabsHost().where`; recover.sh, prd.sh help, watchdog header, golden; tests dispatch, dispatch-restart, recover). Merged (f156314); RISA-1164 done. Filed RISA-1182 (rotate.sh's and open-session.sh's 'Without iTerm2'; loops/rotate hot for fixes-bug). Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on e9a526e9 (run 46251162987). Synced (919f97e: main moved), unit run on the synced tip out. Slice worktrees removed. PR #101; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main as 65d9b4c through PR #101 (tier unit, `--no-review`, unsynced tip: main's 2 commits shared no file); to-test `to-test/2026-11-29-0526-fixes-nit.md`. Report filed.
 
-**Wave 5** (slice 13: RISA-1182), 2026-11-29: wave boundary: ingest empty; fixes-bug idle (no hot files), so RISA-1182 is free (loops/rotate.sh, loops/open-session.sh: no running topic holds them). Slice 13 written (sonnet: wording spelled out). Item claimed, hot files set. Slice 13 started (worktree `.loops/fixes-nit-13`, sonnet). Main moved (usage-aware-drain, fixes-tooling, fixes-bug landed): sync once the wave is green. Handed off (6ecd909: 5 files, wording only). Merged (81df8ca); RISA-1182 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes) failed on 3e435e0f (run 46253445055): the plan's table unformatted; fixed; rerun **green** on f45054c (run 46253539419). Sync skipped (main shares no file). Slice worktree removed. PR #106; Codex out of credits (review exit 4): landing with `--no-review`. No serve hook. No decisions to fold into the docs (wording only).
+**Wave 5** (slice 13: RISA-1182), 2026-11-29: wave boundary: ingest empty; fixes-bug idle (no hot files), so RISA-1182 is free (loops/rotate.sh, loops/open-session.sh: no running topic holds them). Slice 13 written (sonnet: wording spelled out). Item claimed, hot files set. Slice 13 started (worktree `.loops/fixes-nit-13`, sonnet). Main moved (usage-aware-drain, fixes-tooling, fixes-bug landed): sync once the wave is green. Handed off (6ecd909: 5 files, wording only). Merged (81df8ca); RISA-1182 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes) failed on 3e435e0f (run 46253445055): the plan's table unformatted; fixed; rerun **green** on f45054c (run 46253539419). Sync skipped (main shares no file). Slice worktree removed. PR #106; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main as e46171e through PR #106 (tier unit, `--no-review`, unsynced tip: main's 6 commits shared no file); to-test `to-test/2026-11-29-0548-fixes-nit.md`. Report filed.
 
 ## Slice 13: The tab opener's and rotate's no-iTerm2 wording names tmux too
 
@@ -52,6 +53,19 @@ Touch no other file.
 
 - Unit test (`loops/open-session.test.mjs`): with no tab host, the printed line starts `No terminal tab here` and names both iTerm2 and tmux.
 - `loops/rotate-self.test.mjs` passes with the new prefix; no "Without iTerm2" left in `loops/rotate.sh` (grep).
+
+**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written. Item claimed, hot files set. Slice 14 started (worktree `.loops/fixes-nit-14`, opus: the plan names no Model). Handed off (121d099: cross.mjs, cross.test.mjs, rm.sh). Merged (75d39b6); RISA-1185 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on 56f8a306 (run 46257722077). Slice worktree removed. Sync skipped (main shares no file). PR #110; Codex out of credits (review exit 4): landing with `--no-review`. No serve hook. No decisions to fold into the docs (an internal tidy).
+
+## Slice 14: cross.mjs names prints the side's trunk
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/cross.test.mjs
+
+**Build (RISA-1185):** `loops/rm.sh` (~140) reads a side's trunk with a second Node call, `RISA_CONFIG=$side_config … config.mjs get branches.trunk`, right after `cross.mjs names` has loaded the same side config. Have `sideNames` (`loops/cross.mjs`) also return `trunk` (from `branchKinds(sideConfig).trunk`), and the CLI's `names` verb print it as a `trunk=` line after `prd=`. In `rm.sh`, read `s_trunk` from `$side_names` (`sed -n 's/^trunk=//p'`) beside `s_topic`/`s_prd`, and drop the `config.mjs get` call and its die; keep a die if the line comes back empty ("rm: couldn't read side $side's trunk …"). No other behaviour change. Update `loops/cross.test.mjs`'s `names` expectations (the sideNames test and the CLI's key=value test) for the new field. Touch no other file unless `loops/rm-cross.test.mjs` pins the old call.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/cross.test.mjs`): `sideNames` returns the side's own trunk, and `names` prints `trunk=<side trunk>` after `prd=`.
+- `loops/rm-cross.test.mjs` passes; no `config.mjs" get branches.trunk` left in `loops/rm.sh` (grep).
 
 ## How to run this plan
 
