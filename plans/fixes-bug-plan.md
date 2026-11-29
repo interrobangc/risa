@@ -22,6 +22,7 @@
 | 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
 | 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
 | 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -35,7 +36,7 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 16** (slices 49–54, RISA-1107/1124/1166/1167/1168/1125): landed 2026-11-29 in main as f5f03c5 through PR #86 (tier unit, run 46239779104 on 27dff758; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's two commits shared no file); to-test file `to-test/2026-11-29-0258-fixes-bug.md`. Slice worktrees removed. Folded into `loops/docs/machinery.md`: the stuck watch offers an idle standing topic "close it out". A CI red on the synced tip was main's `loops/backlog-lock.test.mjs` race (blame reproduced it on main), filed as RISA-1173 (fixes-tooling); its rerun was green. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code (launches are correct now).
 
-**For the next session:** no slice in flight (idle hand-over, rotated past the soft context limit after wave 16 landed). First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`; write wave 17 from any triaged fixes-bug items (none waiting at this hand-over).
+**Wave 17** (slice 55, RISA-1172, opus): slice 55 merged as a862813 (check passed on e2a3243). First unit gate (run 46245796320) was red only on main's fleet-test break (RISA-1177, central-backlog's), fixed in main as 13a37f9 (PR #94). `risa sync --force` merged main as 7c6fac0 (plain sync skipped it, but the gate tests our tip); unit gate green (run 46248456119 on 7c6fac08); PR #96 open, Codex review waiting. Tier proposes none; land at unit (standing lesson). Hot files loops/host.mjs, loops/host.test.mjs.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -589,3 +590,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 49 · Che
 **Acceptance criteria:**
 
 - Unit test (`loops/dispatch-requests.test.mjs` or the test nearest the cause): with a fake project pinned to a newer release than the one the dispatcher (or the cached path) came from, the launch command names the pinned release's `session.sh`; with the pin unchanged it is as before.
+
+## Slice 55: A tmux tab opens in the session named exactly, never one it prefixes
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/host.test.mjs
+
+**Build (RISA-1172):** `loops/host.mjs` opens a tmux tab with `has-session -t <session>` and then `new-window -t <session>:` (around line 317). tmux matches `-t` by prefix, so with no `risa` session but a `risa-x` one, both go into `risa-x`. Target the session exactly (`=<session>`) in both calls, and in any other tmux `-t` target in the file that names a session.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): the tmux commands the host runs to open a tab name the session as `=<session>` for `has-session` and `=<session>:` for `new-window`; a fake tmux that has only a `risa-x` session reports `risa` missing, so a new `risa` session is made rather than a window in `risa-x`.
