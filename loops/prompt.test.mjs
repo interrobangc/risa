@@ -151,6 +151,9 @@ beforeAll(() => {
     "slice-fields.mjs",
     "slice-brief.mjs",
     "is-main.mjs",
+    "cross.mjs",
+    "machine.mjs",
+    "flavor.mjs",
   ]) {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   }
@@ -486,6 +489,103 @@ describe("slice", () => {
     const r = prompt("slice", "T", "1", "--resume");
     expect(r.code).toBe(1);
     expect(r.err).toContain("--resume");
+  });
+});
+
+// A plan whose slice 2 is in a subproject (a side): its Repo names the side's
+// project, which a machine config lists beside the home (the fixture project).
+const X_PLAN = `# Plan: X
+
+### Slice 1: Home work
+
+Stack: no · Reads: none · Tests: unit
+
+Home text.
+
+### Slice 2: Side work
+
+Stack: no · Reads: none · Tests: unit · Repo: side
+
+Side text.
+
+### Slice 3: Elsewhere
+
+Stack: no · Reads: none · Tests: unit · Repo: nowhere
+
+Unlisted text.
+`;
+
+describe("slice in a subproject", () => {
+  let side, machineFile;
+  const xPrompt = (/** @type {string[]} */ ...args) => {
+    const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile },
+    });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+
+  beforeAll(() => {
+    writeFileSync(join(main, "plans/X-plan.md"), X_PLAN);
+    side = join(root, "side");
+    mkdirSync(side, { recursive: true });
+    const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const config = {
+      ...base,
+      name: "side",
+      branches: {
+        ...base.branches,
+        prefixes: { ...base.branches.prefixes, prd: "feature/", slice: "task/" },
+      },
+      commands: { ...base.commands, check: "npm run verify", format: "npx biome format --write" },
+    };
+    writeFileSync(join(side, "risa.json"), JSON.stringify(config, null, 2));
+    machineFile = join(root, "machine-x.json");
+    writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }, { path: side, work: true }] }));
+  });
+
+  it("names the side's worktree, branches, this topic's Risa and the side's formatter", () => {
+    const r = xPrompt("slice", "X", "2");
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    const risa = join(main, "bin/risa");
+    expect(r.out).toContain(
+      `- Your worktree is ${side}/.loops/fixture-X-2, on branch task/fixture-X/2 (from feature/fixture-X).`,
+    );
+    expect(r.out).toContain(
+      `- **This slice is in side, a subproject:** run every Risa command there as \`${risa}\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release).`,
+    );
+    expect(r.out).toContain(`Check with \`${risa} check --quick "slice hand-off"\``);
+    expect(r.out).toContain("never a bare `npm run verify`");
+    expect(r.out).toContain(
+      "`npx biome format --write $(git diff --name-only --diff-filter=d feature/fixture-X)`",
+    );
+    expect(r.out).toContain(`\`${risa} wait check\``);
+    expect(r.out).toContain('merge feature/fixture-X for a fix" feature/fixture-X`');
+    expect(r.out).not.toContain("pnpm prd");
+    expect(r.out).toContain("Side text.");
+    const cont = xPrompt("slice", "X", "2", "--continue").out;
+    expect(cont).toContain("`pnpm log --oneline feature/fixture-X..HEAD`");
+    expect(cont).toContain(`If everything is committed and \`${risa} check\``);
+  });
+
+  it("a home slice of the same plan names the home's worktree as today", () => {
+    const r = xPrompt("slice", "X", "1");
+    expect(r.err).toBe("");
+    expect(r.out).toContain(`- Your worktree is ${loops}/X-1, on branch slice/X/1 (from prd/X).`);
+    expect(r.out).not.toContain("a subproject");
+    expect(r.out).toContain('Check with `pnpm prd check --quick "slice hand-off"`');
+    expect(r.out).toContain("--diff-filter=d prd/X)");
+  });
+
+  it("an unlisted side prints the refusal and exits 1", () => {
+    const r = xPrompt("slice", "X", "3");
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toBe(
+      `slice: ${machineFile} lists no repo named "nowhere"; add its main checkout to "repos" there: { "path": "<nowhere's main checkout>", "work": true }\n`,
+    );
   });
 });
 
