@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** slices 1 (bb80276), 3 (f9e5e41), 2 (d38e4fd), 4 (74eb765, `feat!` with BREAKING CHANGE footer) merged. Next: `risa sync` (main has fixes-bug b4b57d6, cross-machine-messages 522c6bf), sync skipped (no shared files). Slice 5 handed off (0005c41, quick check passed); merged. Full checks: timeouts under load (load 15-29) plus one real fail, loops/dispatch-release.test.mjs:49 (linkedRoot null with the pin route), sent to slice 4 agent for a fix. Tier none: gate is `risa check` (full pnpm check) on the tip; land 1-4 when green, slice 5 after.
+**Now:** all five slices merged (1 bb80276, 3 f9e5e41, 2 d38e4fd, 4 74eb765 `feat!` with BREAKING CHANGE footer, 5 6198ad7). `risa sync` skipped (no shared files with main). Tier none: the gate is a full `risa check` on the tip. Full checks so far: timeouts under load (load 15-29) plus one real fail, `loops/dispatch-release.test.mjs:49` (linkedRoot null with the pin route), sent to the slice 4 agent for a fix. Then: merge the fix, full check, `risa pr`, `risa review`, land all five in one landing (the last), docs at landing, `risa rm`.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-5` |
 | ----- | ---- | ------- | ---------------------------- |
@@ -16,7 +16,7 @@
 | 3     | 1    | merged  | f9e5e41                      |
 | 2     | 2    | merged  | d38e4fd                      |
 | 4     | 2    | merged  | 74eb765                      |
-| 5     | 3    | handed  |                              |
+| 5     | 3    | merged  | 6198ad7                      |
 
 **Slice models:** all five opus (each is real logic or prose judgment).
 
