@@ -158,11 +158,13 @@ describe("the setting", () => {
     expect(planningStore(configWith({ repo: remote, planning: false })())).toBeNull();
     expect(planningStore(configWith({ repo: remote, planning: true })())).toEqual({
       repo: remote,
+      folder: "sample",
       backlog: "sample/backlog.md",
       archive: "sample/backlog-archive.md",
     });
     expect(planningStore(configWith({ repo: remote, file: "other.md", planning: true })())).toEqual({
       repo: remote,
+      folder: "other",
       backlog: "other/backlog.md",
       archive: "other/backlog-archive.md",
     });
