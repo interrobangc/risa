@@ -58,6 +58,14 @@ Blocked by: 2, later · Stack: no · Reads: none · Tests: unit
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/x.test.mjs
 
+## Slice 15: Check none with a note
+
+Stack: no · Reads: none · Tests: unit · Check: none (Markdown only: pnpm docs:budget)
+
+## Slice 16: Check a command
+
+Stack: no · Reads: none · Tests: unit · Check: pnpm docs:budget
+
 ## Slice 13: Sonnet
 
 Stack: no · Reads: none · Tests: unit · Check: loops/y.test.mjs · Model: Sonnet
@@ -138,6 +146,14 @@ describe("sliceFields", () => {
     expect(f).toMatchObject({ check: ["loops/x.test.mjs"], missing: [], warnings: [] });
     expect(f.given).toEqual(["stack", "reads", "tests", "blocked by", "check"]);
     expect(sliceFields(plan, 1)).toMatchObject({ check: [], given: ["stack", "reads", "tests"] });
+  });
+
+  it("reads a Check of none with a parenthesised note as no check, and commands and files as today (RISA-1176)", () => {
+    expect(sliceFields(plan, 15)).toMatchObject({ check: [], warnings: [] });
+    expect(sliceFields(plan, 16).check).toEqual(["pnpm docs:budget"]);
+    expect(sliceFields(plan, 10).check).toEqual(["loops/x.test.mjs"]);
+    const none = spawnSync("node", [CLI, "15", "--get", "check"], { input: plan, encoding: "utf8" });
+    expect([none.status, none.stdout, none.stderr]).toEqual([0, "\n", ""]);
   });
 
   it("knows Model: sonnet parses, no field reads opus, any other model is an error", () => {
