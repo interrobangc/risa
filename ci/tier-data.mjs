@@ -17,6 +17,9 @@
 //   refPrefix       what a requested run's ref starts with (`ci/`): `<prefix><tier>/<name>`
 //   trunkTier       optional: the tier a push run on the trunk runs and its verdict
 //                   records (one of tiers; default the first), given as TRUNK_TIER
+//   waveTier        optional: the wave cap (one of tiers), given as WAVE_TIER (null
+//                   when absent: no cap): a wave before its PRD's last proposes no
+//                   higher than it; the last proposes the PRD's whole diff
 //   gates           optional: the time gates' data (time-gate.mjs judges with it),
 //                   given as GATES with every default filled in; every field optional:
 //     quietLoadPerCore           a quiet machine's 5-minute load per core (1)
@@ -49,7 +52,7 @@ const KEYS = [
   "refPrefix",
 ];
 /** The keys a tier data file may leave out. */
-const OPTIONAL = ["gates", "trunkTier"];
+const OPTIONAL = ["gates", "trunkTier", "waveTier"];
 
 // The time gates' data.
 /** The built-in measures, and which is local (judged on load) when gates.local names none. */
@@ -268,8 +271,8 @@ export function tierDataProblems(data) {
     if (k in d && !(isText(d[k]) && !d[k].includes("*"))) problems.push(`${k}: must be a path`);
   if ("refPrefix" in d && !(typeof d.refPrefix === "string" && /^[\w.-]+(\/[\w.-]+)*\/$/.test(d.refPrefix)))
     problems.push("refPrefix: must be a ref prefix ending in a slash (`ci/`)");
-  if ("trunkTier" in d && !(isName(d.trunkTier) && isTier(d.trunkTier) && tiers))
-    problems.push("trunkTier: must be one of the tiers");
+  for (const k of ["trunkTier", "waveTier"])
+    if (k in d && !(isName(d[k]) && isTier(d[k]) && tiers)) problems.push(`${k}: must be one of the tiers`);
   problems.push(...gatesProblems(d.gates));
   return problems;
 }
@@ -323,6 +326,8 @@ export function tiersFrom(data, source = "the tier data") {
     isTier,
     /** The tier a push run on the trunk runs (trunkTier, else the first). */
     TRUNK_TIER: /** @type {string} */ (d.trunkTier ?? TIERS[0]),
+    /** The wave cap: the highest tier a wave before its PRD's last proposes, or null (none). */
+    WAVE_TIER: /** @type {string | null} */ (d.waveTier ?? null),
     /** The file list a narrowed run's throwaway commit adds, at the repo root. */
     NARROWED_FILE: /** @type {string} */ (d.narrowedFile),
     /** The marker of a proof run's throwaway commit: its check fails once. */
