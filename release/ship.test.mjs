@@ -23,6 +23,7 @@ import {
   compareVersions,
   highestTag,
   parseTags,
+  rawStoreName,
   requireCi,
 } from "./ship.mjs";
 
@@ -119,6 +120,29 @@ afterEach(() => {
 });
 
 describe("the helpers", () => {
+  it("reads a config's store name without validating it (RISA-1111)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ship-name-"));
+    const at = (/** @type {string} */ text) => {
+      const path = join(dir, `${Math.random().toString(36).slice(2)}.json`);
+      writeFileSync(path, text);
+      return path;
+    };
+    try {
+      expect(rawStoreName(at(JSON.stringify({ name: "sample-a", risaVersion: 7 })))).toBe("sample-a");
+      expect(
+        rawStoreName(at(JSON.stringify({ name: "sample-a", inbox: { repo: "r", file: "sample-b.md" } }))),
+      ).toBe("sample-b");
+      expect(rawStoreName(at(JSON.stringify({ name: "sample-a", inbox: { repo: "r" } })))).toBe("sample-a");
+      expect(rawStoreName(at("{ not json"))).toBeNull();
+      expect(rawStoreName(at("[]"))).toBeNull();
+      expect(rawStoreName(at(JSON.stringify({ risaVersion: "0.1.0" })))).toBeNull();
+      expect(rawStoreName(at(JSON.stringify({ name: "a", inbox: { file: 3 } })))).toBeNull();
+      expect(rawStoreName(null)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("compares versions and finds the highest tag", () => {
     expect(compareVersions("0.2.1", "v0.2.0")).toBeGreaterThan(0);
     expect(compareVersions("0.10.0", "0.9.9")).toBeGreaterThan(0);
