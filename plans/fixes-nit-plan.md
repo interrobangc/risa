@@ -10,21 +10,22 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item           | Model  | State  | Merge into `prd/fixes-nit` |
-| ----- | ---- | -------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-995 (1/4) | opus   | merged | 59126a9                    |
-| 2     | 1    | RISA-995 (2/4) | sonnet | merged | 7d4f33a                    |
-| 3     | 1    | RISA-995 (3/4) | sonnet | merged | fff7c65                    |
-| 4     | 1    | RISA-995 (4/4) | sonnet | merged | 04d7665                    |
-| 5     | 1    | RISA-1019      | sonnet | merged | c503711                    |
-| 6     | 1    | RISA-1041      | opus   | merged | fdfb876                    |
-| 7     | 1    | RISA-1051      | opus   | merged | 941a01a                    |
-| 8     | 2    | RISA-995 (5)   | opus   | merged | 4cfaf30                    |
-| 9     | 2    | RISA-1130      | opus   | merged | 0f7630a                    |
-| 10    | 3    | RISA-1174      | opus   | merged | 80c107b                    |
-| 11    | 4    | RISA-995 (6)   | sonnet | merged | cb4984f                    |
-| 12    | 4    | RISA-1164      | opus   | merged | f156314                    |
-| 13    | 5    | RISA-1182      | sonnet | merged | 81df8ca                    |
+| Slice | Wave | Item           | Model  | State   | Merge into `prd/fixes-nit` |
+| ----- | ---- | -------------- | ------ | ------- | -------------------------- |
+| 1     | 1    | RISA-995 (1/4) | opus   | merged  | 59126a9                    |
+| 2     | 1    | RISA-995 (2/4) | sonnet | merged  | 7d4f33a                    |
+| 3     | 1    | RISA-995 (3/4) | sonnet | merged  | fff7c65                    |
+| 4     | 1    | RISA-995 (4/4) | sonnet | merged  | 04d7665                    |
+| 5     | 1    | RISA-1019      | sonnet | merged  | c503711                    |
+| 6     | 1    | RISA-1041      | opus   | merged  | fdfb876                    |
+| 7     | 1    | RISA-1051      | opus   | merged  | 941a01a                    |
+| 8     | 2    | RISA-995 (5)   | opus   | merged  | 4cfaf30                    |
+| 9     | 2    | RISA-1130      | opus   | merged  | 0f7630a                    |
+| 10    | 3    | RISA-1174      | opus   | merged  | 80c107b                    |
+| 11    | 4    | RISA-995 (6)   | sonnet | merged  | cb4984f                    |
+| 12    | 4    | RISA-1164      | opus   | merged  | f156314                    |
+| 13    | 5    | RISA-1182      | sonnet | merged  | 81df8ca                    |
+| 14    | 6    | RISA-1185      | opus   | working |                            |
 
 **Wave 1** (slices 1–7: RISA-995 loops/ and ci/, RISA-1019, RISA-1041, RISA-1051), 2026-11-28: landed in main as 6881ff5 through PR #29 (tier unit); to-test `to-test/2026-11-28-1017-fixes-nit.md`. Filed from it: RISA-1061, RISA-1062.
 
@@ -53,7 +54,7 @@ Touch no other file.
 - Unit test (`loops/open-session.test.mjs`): with no tab host, the printed line starts `No terminal tab here` and names both iTerm2 and tmux.
 - `loops/rotate-self.test.mjs` passes with the new prefix; no "Without iTerm2" left in `loops/rotate.sh` (grep).
 
-**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written (sonnet: spelled out).
+**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written. Item claimed, hot files set. Slice 14 started (worktree `.loops/fixes-nit-14`, opus: the plan names no Model).
 
 ## Slice 14: cross.mjs names prints the side's trunk
 
