@@ -6,18 +6,20 @@
 
 **From the user:** none yet.
 
-**Landing mode:** not chosen yet.
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
 **Models:** slices on opus (all carry real logic or prompt wording to work out).
 
-| Slice | Wave | State   | Merge into `prd/self-recovery-6` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | pending | —                                |
-| 2     | 2    | pending | —                                |
-| 3     | 2    | pending | —                                |
-| 4     | 3    | pending | —                                |
+| Slice | Wave | State                                                                 | Merge into `prd/self-recovery-6` |
+| ----- | ---- | --------------------------------------------------------------------- | -------------------------------- |
+| 1     | 1    | landing (CI green run 46311471996; Codex out of credits: --no-review) | 23a33718                         |
+| 2     | 2    | pending                                                               | —                                |
+| 3     | 2    | pending                                                               | —                                |
+| 4     | 3    | pending                                                               | —                                |
 
-**Backlog:** RISA-913 claimed as slice 1 starts; `done` after 4.
+**Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
+
+**Notes:** slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
 
 ## Architectural decisions
 
@@ -44,7 +46,7 @@ Stack: no · Reads: plans/self-recovery-6-prd.md, plans/self-recovery-4-spike.md
 
 **Acceptance criteria:**
 
-- Unit test (new `loops/job.test.mjs`): `jobState` for each state, `lost` for a running record whose runner is gone and for a reused pid; `ownerOf` takes `RISA_SESSION_NAME`, else the worktree's name, else `main`. With a temp `RISA_JOBS_DIR`: `start -- bash -c "echo hi; exit 3"` prints an id at once; `wait <id>` prints `hi` and exits 3; the record reads `failed`, `exit: 3`. A job started by a child process that is then killed still finishes and writes its result (it outlives its starter). `SIGKILL` to a running job's runner makes `list --json` read `lost` and `wait` exit 1. `stop` on a `sleep 30` job ends it and its children within the grace and reads `stopped`. `wait --timeout 1` on a running job exits 75. `list --mine` shows only the caller's owner's jobs. `risa job list` through `bin/risa` runs `job.mjs`. The hand-off says whether the sample project's `risa serve` (the stack hook's server) outlives the shell that started it (a manual look, no test), for the PRD's `risa serve` row.
+- Unit test (new `loops/job.test.mjs`): `jobState` for each state, `lost` for a running record whose runner is gone and for a reused pid; `ownerOf` takes `RISA_SESSION_NAME`, else the worktree's name, else `main`. With a temp `RISA_JOBS_DIR`: `start -- bash -c "echo hi; exit 3"` prints an id at once; `wait <id>` prints `hi` and exits 3; the record reads `failed`, `exit: 3`. A job started by a child process that is then killed still finishes and writes its result (it outlives its starter). `SIGKILL` to a running job's runner makes `list --json` read `lost` and `wait` exit 1. `stop` on a `sleep 30` job ends it and its children within the grace and reads `stopped`. `wait --timeout 1` on a running job exits 75. `list --mine` shows only the caller's owner's jobs. `risa job list` through `bin/risa` runs the new runner. The hand-off says whether the sample project's `risa serve` (the stack hook's server) outlives the shell that started it (a manual look, no test), for the PRD's `risa serve` row.
 
 **Blocks:** 2, 3.
 
@@ -54,7 +56,7 @@ Stack: no · Reads: plans/self-recovery-6-prd.md · Tests: unit · Blocked by: 1
 
 **User stories:** US 4.
 
-**Build:** PRD _Implementation decisions_, _The follow-up_. `loops/job.mjs`: `start` and `run` take `--then "<cmd>"` (kept in the record as `then.cmd`); `supervise`, once the command ends and its result is written, runs it with `bash -c` in the job's cwd with `RISA_JOB_ID`, `RISA_JOB_EXIT` and `RISA_JOB_LOG` set, appending a line `--- then: <cmd>` and its output to the log, then writes `then.exit`; a `stopped` job runs none. `wait` returns once `then.exit` is written when the record has a `then`. `show` prints the follow-up and its exit. The header names it.
+**Build:** PRD _Implementation decisions_, _The follow-up_. `loops/job.mjs` (new in slice 1): `start` and `run` take `--then "<cmd>"` (kept in the record as `then.cmd`); `supervise`, once the command ends and its result is written, runs it with `bash -c` in the job's cwd with `RISA_JOB_ID`, `RISA_JOB_EXIT` and `RISA_JOB_LOG` set, appending a line `--- then: <cmd>` and its output to the log, then writes `then.exit`; a `stopped` job runs none. `wait` returns once `then.exit` is written when the record has a `then`. `show` prints the follow-up and its exit. The header names it.
 
 **Acceptance criteria:**
 
