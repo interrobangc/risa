@@ -19,7 +19,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `after-split` | done | — | `loops/test-setup.mjs`, `loops/test-env`, `loops/stack.test.mjs`, `loops/dispatch`, `loops/drain.test.mjs`, `loops/usage.test.mjs`, `loops/machine`, `loops/ls.sh`, `loops/docs`, `loops/docs-budget.mjs`, `loops/doc.test.mjs`, `package.json`, `vitest.config.mjs` | Fixes left by the split into Risa's own repo (B-543) |
 | `fixes-tooling` | standing | — | — | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
 | `fixes-perf` | standing | — | — | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
-| `central-backlog` | hold (2026-11-28: two skeptic send-backs (s47, retry): held for the user's call) | `risa-next-2` | `loops/central`, `loops/dispatch.mjs`, `loops/prompts/backlog.sh`, `loops/prd.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `README.md` | One backlog session for every project on its machine (RISA-794, rescoped from risa-next-3 by the user 2026-11-28). Backlog only; inbox is its own item. REPLAN (the user, 2026-11-29) to the fleet-prioritization shape: one front-door session reads per-project files in the private store: a digest (<project>.status.json, written by each home dispatcher every tick: open rows, state, lanes, asks, usage, pinned release; size-capped), a charter per project on its trunk (goals, deadlines, limits, account, machine; user-owned), a preference ledger (the user's cross-project preferences in their own words, dated) and ranks (order, hold, lanes per project, why, source user/opus/fable; only the front door writes; a model never overrides a user row). Ranks live in the store, not Risa's repo (the user, 2026-11-29, reversing 2026-11-25). Dispatchers apply ranks in code as an overlay on pick (loops/dispatch-pick.mjs). Opus decides most calls; Fable on checkable HARD triggers (charters conflict unsettled by the ledger, a call stops a running lane, two skeptic send-backs). Build order: 1 digest + risa fleet from any machine; 2 charters, ledger, ranks records; 3 dispatcher overlay; 4 asks through the store, project backlogs on demand; 5 Fable escalation. Reuse risa-next-3's command shape and rank table. Set flags+=replan once self-recovery-3 (RISA-998) lands. |
+| `central-backlog` | hold (2026-11-28: two skeptic send-backs (s47, retry): held for the user's call) | `self-recovery-3` | `loops/fleet`, `loops/dispatch.mjs`, `backlog/inbox-store.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `loops/docs/inbox.md` | Replanned 2026-11-29 to the fleet-prioritization shape (plans/central-backlog-prd.md, skeptic s50 go): each home dispatcher writes a digest to the store, risa fleet shows every project, ranks and the user's preference ledger live in the store and are written only from the front door, dispatchers apply ranks as an overlay on the pick. Six slices, steps 1 to 3; steps 4 and 5 are central-backlog-2 and -3. Still on hold from the old design's send-backs: the backlog session lifts it (flags-=hold). |
+| `central-backlog-2` | — | `central-backlog` | — | Step 4 of the fleet build order: asks through the store, answered from the front door; project backlog sessions on demand. Cut from central-backlog's replan (2026-11-29). |
+| `central-backlog-3` | — | `central-backlog-2` | — | Step 5 of the fleet build order: Fable takes the HARD calls on checkable triggers. Cut from central-backlog's replan (2026-11-29). |
 | `central-inbox` | — | `central-backlog` | — | One inbox session for every project on its machine (RISA-1123), after central-backlog. |
 | `risa-next` | done | — | `loops/flavor`, `loops/machine.mjs`, `loops/captain`, `loops/session.sh`, `loops/session-names`, `loops/ask.mjs`, `loops/prompt.sh`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/peers`, `loops/docs/backlog.md` | — |
 | `risa-next-2` | done | `risa-next` | `backlog/`, `loops/config`, `loops/docs/project-config.md`, `loops/docs/inbox.md`, `loops/prompts/inbox.sh`, `loops/prd.sh`, `loops/dispatch`, `loops/home` | — |
@@ -113,6 +115,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1156 | bug | live | fixes-bug | prd/fixes-bug | A trunk brake notice is withdrawn when its test is quarantined and skipped: clearsBrakeNotice (ci/blame.mjs ranAndPassed) treats a quarantineList entry with no quarantined result as a pass; require an explicit passing result for listed tests, as splitFailures does |
 | RISA-1157 | bug | live | fixes-bug | prd/fixes-bug | ci status skips the brake-notice sweep for a cached trunk verdict, so a sweep that failed on its first read (backlog or board unreadable) is never retried: ci/ci-status.mjs caches the verdict before clearFixedNotices; track the sweep apart from the verdict cache |
 | RISA-1158 | bug | triaged | fixes-tooling |  | ship's rerun of a cancelled release base (RISA-1145, release/ship.mjs:238) asks for tier "full", which Risa's risa-tiers.json doesn't define (its only tier is unit), so risa ship crashes: 'Error: unknown tier "full" (unit)' at ci/tier-data.mjs ciRefName. Use the config's highest tier, not a literal |
+| RISA-1159 | plan | triaged | central-backlog-2 |  | Fleet asks through the store: each project's asks answered from the front door, and project backlog sessions opened only on demand |
+| RISA-1160 | plan | triaged | central-backlog-3 |  | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
 
 ## Items
 
@@ -248,6 +252,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-25 (Robert Bo Davis): Decided by the user 2026-11-25: each project's plans stay in its own repo; Risa keeps its own plans plus the lighter cross-project prioritization plans in Risa's repo.
 - 2026-11-27 (the Risa move, B-543): Was B-794 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-28 (plan/risa-next-3): Planned in risa-next-3 (2026-11-28): plans/risa-next-3-prd.md, five slices; row held after two skeptic send-backs, landed on the user's word (a76).
+- 2026-11-29 (plan/central-backlog): Replanned 2026-11-29 (plan/central-backlog): plans/central-backlog-prd.md, six slices (digest, risa fleet, ranks and ledger, front-door prompt, dispatcher overlay, docs); steps 4 and 5 cut to central-backlog-2 and -3.
 
 ### RISA-820 · feature · Risa: cross-repo topics: a Risa topic can change a configured subproject's code (Caretook), each side passing its own repo's checks
 
@@ -766,3 +771,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (Robert Bo Davis): 2026-11-29: hit on v0.2.8 (report a133); worked around by pushing the base to ci/unit/release-v0.2.8
+
+### RISA-1159 · plan · Fleet asks through the store: each project's asks answered from the front door, and project backlog sessions opened only on demand
+
+- status: triaged
+- prd: central-backlog-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/central-backlog): Step 4 of the fleet-prioritization build order (the user, 2026-11-29), cut from central-backlog's replan (plans/central-backlog-prd.md, Out of scope). The digest already carries each project's open asks; this adds the answer path through the store (applied by the home dispatcher) and stops keeping a backlog session open per project.
+
+### RISA-1160 · plan · Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user
+
+- status: triaged
+- prd: central-backlog-3
+- owner:
+- commit:
+
+- 2026-11-29 (plan/central-backlog): Step 5 of the fleet-prioritization build order (the user, 2026-11-29), cut from central-backlog's replan. Triggers: two charters conflict and the ledger doesn't settle it; a call would stop a running lane; a skeptic sent a call back twice. Until this lands the front door asks the user. Fable's rows carry source fable and list under Decided for you.
