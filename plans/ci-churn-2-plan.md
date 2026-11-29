@@ -12,15 +12,15 @@ Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.js
 
 Wave 1 (slices 1, 2, 3): landed in main as b500acf7 via PR #140, 2026-11-29 (CI unit green, run 46303169953; Codex out of credits, `--no-review`; landed on an unsynced tip, main's 1 commit shared no file). Report filed; to-test/2026-11-29-1500-ci-churn-2.md. Docs: slice 3's tier-data header; no other doc for wave 1 (orchestrator sentence comes with slice 4).
 
-Wave 2 (slices 4, 5): started 2026-11-29 after `risa sync` (no merge needed: main shared no file); worktrees `ci-churn-2-4`, `ci-churn-2-5`, agents on opus. Slice 5 got slice 1/2 hand-off notes (`afterRerun` null with no rerun; quarantine names are the report's full name; `parseQuarantine` and `backlogIds`; hermetic id prefix `B`). RISA-1119 `done` at the last landing.
+Wave 2 (slices 4, 5): started 2026-11-29 after `risa sync` (no merge needed: main shared no file); worktrees `ci-churn-2-4`, `ci-churn-2-5`, agents on opus. Slice 5 got slice 1/2 hand-off notes (`afterRerun` null with no rerun; quarantine names are the report's full name; `parseQuarantine` and `backlogIds`; hermetic id prefix `B`). Both merged; slice 4's `propose_tier` takes the branch as a 4th argument (3rd is DECLARED) and touched `loops/prd.sh` (one line; `staging-ship`'s hot file, held). Wave CI run next. RISA-1119 `done` at the last landing.
 
-| Slice | Wave | State                               | Merge into `prd/ci-churn-2` |
-| ----- | ---- | ----------------------------------- | --------------------------- |
-| 1     | 1    | merged                              | 0b83cd0b                    |
-| 2     | 1    | merged                              | 0e29ceef                    |
-| 3     | 1    | merged                              | d9365b63                    |
-| 4     | 2    | working                             |                             |
-| 5     | 2    | handed off (89ebac30, check passed) |                             |
+| Slice | Wave | State   | Merge into `prd/ci-churn-2` |
+| ----- | ---- | ------- | --------------------------- |
+| 1     | 1    | merged  | 0b83cd0b                    |
+| 2     | 1    | merged  | 0e29ceef                    |
+| 3     | 1    | merged  | d9365b63                    |
+| 4     | 2    | working |                             |
+| 5     | 2    | merged  | f6941a50                    |
 
 ## Architectural decisions
 
