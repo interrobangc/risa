@@ -25,6 +25,9 @@
 //   - slicesLeft(planText): the slices the plan's _Status_ table still has to
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), or null when _Status_ has no slice table to read.
+//   - planLeft(repo, branch, trunk, planText): slicesLeft, but a plan with no
+//     slice table reads as finished ([]) once a landing of the branch brought
+//     code (RISA-1197), else null: what landedTopics and rm both read (RISA-1205).
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
 //     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (rotate.mjs re-exports both.)
@@ -34,8 +37,10 @@
 // CLI:
 //   node landed.mjs tail <repo> <branch> <trunk> <topic>
 //       → one line: <kind> <landing sha or -> <commits past it>
-//   node landed.mjs slices-left <plan file>   the slices left, one line, space-
-//       separated (empty: none); exit 2 when there is no table to read
+//   node landed.mjs slices-left <plan file> [<repo> <branch> <trunk>]   the
+//       slices left, one line, space-separated (empty: none); exit 2 when there
+//       is no table to read (with the branch: and no landing of it brought code,
+//       planLeft). A plan file of - reads stdin.
 //   node landed.mjs done-flags <topic>        stdin: `backlog prd list
 //       --json`; prints the flags to set (exit 0), or why not (exit 1)
 //   node landed.mjs items-left        stdin: the items' JSON; prints the ids
@@ -203,6 +208,17 @@ function landedCode(repo, branch, t) {
 }
 
 /**
+ * The slices the branch's plan still has to run, as slicesLeft reads them; with no
+ * slice table, [] (finished) once a landing of the branch brought code, else null.
+ * @param {string} repo @param {string} branch @param {string} trunk @param {string} planText
+ * @param {ReturnType<typeof trunkFacts>} [t]
+ * @returns {string[] | null}
+ */
+export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, trunk)) {
+  return slicesLeft(planText) ?? (landedCode(repo, branch, t) ? [] : null);
+}
+
+/**
  * The topics the dispatcher must never start or reopen: a prd/ branch whose last
  * landing is in the trunk, nothing but docs past it, and no slice left in its
  * plan (the branch's copy). With no slice table to read (a close-out dropped it,
@@ -226,8 +242,14 @@ export function landedTopics(repo, topics, trunk) {
       t ??= trunkFacts(repo, tr);
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
-      const left = slicesLeft(tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "");
-      if (left ? !left.length : landedCode(repo, branch, t)) out[topic] = { sha: tail.landing };
+      const left = planLeft(
+        repo,
+        branch,
+        tr,
+        tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "",
+        t,
+      );
+      if (left && !left.length) out[topic] = { sha: tail.landing };
     }
   } catch {
     /* the repo can't be read: no guard, as before */
@@ -249,11 +271,12 @@ if (isMain(import.meta.url)) {
   } else if (cmd === "slices-left") {
     let text = "";
     try {
-      text = readFileSync(args[0] ?? "", "utf8");
+      text = readFileSync(args[0] === "-" ? 0 : (args[0] ?? ""), "utf8");
     } catch {
       /* no plan: no table */
     }
-    const left = slicesLeft(text);
+    const [repo, branch, trunk] = args.slice(1);
+    const left = repo && branch && trunk ? planLeft(repo, branch, trunk, text) : slicesLeft(text);
     if (!left) process.exit(2);
     console.log(left.join(" "));
   } else if (cmd === "done-flags") {
@@ -271,7 +294,7 @@ if (isMain(import.meta.url)) {
     }
   } else {
     console.error(
-      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> | done-flags <topic> | items-left",
+      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | items-left",
     );
     process.exit(2);
   }
