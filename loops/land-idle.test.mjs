@@ -261,6 +261,56 @@ describe("gatherLandIdle", () => {
     expect(re).toMatchObject({ landedAt: null, session: null, question: true, standingWhy: null });
     expect(types(landIdleDecide(f, {}, NOW))).toEqual(["nudge"]);
   });
+
+  it("still flags a landing whose rotate failed, and drops it once one opened (RISA-1168)", () => {
+    const log = join(dir, "run-log-failed.jsonl");
+    const ev = (/** @type {object} */ e) => JSON.stringify(e);
+    const landing = ev({
+      time: ago(30),
+      kind: "land-end",
+      topic: "fixes",
+      branch: "prd/fixes",
+      landed: true,
+    });
+    const failed = ev({
+      time: ago(20),
+      kind: "rotate",
+      topic: "fixes",
+      name: "prd-fixes",
+      outcome: "failed",
+      line: "the hand-off did not start within 30s",
+    });
+    const record = { pid: 4242, kind: "prd", topic: "fixes", started: STARTED, managed: true };
+    const gather = () =>
+      gatherLandIdle({
+        main: dir,
+        env: {},
+        sessionsDir: join(dir, "sessions"),
+        runLog: log,
+        records: [{ name: "prd-fixes", record, live: true }],
+        pickFacts: /** @type {any} */ ({
+          rows: [{ topic: "fixes", state: "running", flags: ["standing"], waiting: 0 }],
+          worktrees: [],
+          asks: [],
+        }),
+        claimed: () => [],
+      });
+    writeFileSync(log, [landing, failed].join("\n"));
+    const [t] = gather().topics;
+    expect(t).toMatchObject({ landedAt: ago(30), rotatedAt: null, standingWhy: "no waiting items" });
+    expect(types(landIdleDecide(gather(), {}, NOW))).toEqual(["nudge"]);
+
+    writeFileSync(
+      log,
+      [
+        landing,
+        failed,
+        ev({ time: ago(15), kind: "rotate", topic: "fixes", name: "prd-fixes", outcome: "opened" }),
+      ].join("\n"),
+    );
+    expect(gather().topics[0]).toMatchObject({ rotatedAt: ago(15), standingWhy: null });
+    expect(landIdleDecide(gather(), {}, NOW).actions).toEqual([]);
+  });
 });
 
 // RISA-1124: the stuck watch's ask reads the same idle test.

@@ -39,6 +39,7 @@ import {
   run,
   liveSession,
   printedLine,
+  tabEnv,
   useRotateRepo,
 } from "./rotate-fixture.mjs";
 
@@ -238,6 +239,31 @@ describe("pnpm prd rotate", () => {
     // Nothing was ended or marked.
     expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
     expect(record("prd-w")).not.toHaveProperty("rotating");
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  });
+
+  it("logs opened once the opener has opened the tab, and failed, never opened, when it fails (RISA-1168)", async () => {
+    const { s, pid } = await liveSession();
+    const opens = runLog();
+    const r = run("prd.sh", ["rotate", "w"], { ...tabEnv, ...opens.env, FAKE_TAB: "none" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^Opened prd-w in a new background iTerm2 tab/m);
+    expect(opens.rotations()).toEqual([expect.objectContaining({ name: "prd-w", outcome: "opened" })]);
+
+    const fails = runLog();
+    const f = run("prd.sh", ["rotate", "w"], { ...tabEnv, ...fails.env, FAKE_TAB: "fail" });
+    expect(f.status).not.toBe(0);
+    expect(f.stdout).not.toContain("Opened");
+    expect(fails.rotations()).toEqual([
+      expect.objectContaining({
+        topic: "w",
+        name: "prd-w",
+        outcome: "failed",
+        line: "the opener failed (exit 1)",
+      }),
+    ]);
+    expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
     process.kill(pid, "SIGTERM");
     await s.done;
   });
