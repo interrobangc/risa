@@ -33,20 +33,20 @@
 
 ## Slice 1: The central module and `risa central`
 
-Stack: no · Reads: loops/peers.mjs, loops/home.mjs, loops/machine.mjs, backlog/inbox-store.mjs · Tests: integration · Blocked by: none · Check: loops/central.test.mjs
+Stack: no · Reads: loops/peers.mjs, loops/home.mjs, loops/machine.mjs, loops/pin.mjs, loops/sessions.mjs, backlog/inbox-store.mjs · Tests: integration · Blocked by: none · Check: loops/central.test.mjs
 
 **User stories:** US 2, 8, 9.
 
 **Build:** PRD _Implementation decisions_, _The central module_.
 
-- `loops/central.mjs` (new): `centralOf(main, env, warn)` returns `{ on, keeper, served, self }`. It loads the machine config (unloadable: off, one warning), each repo's project config the way the peers module's `configOf` does (unloadable: left out, one warning), and each repo's work switch with `RISA_WORK_SELF` stripped, as the home module's `inboxKeeper` does. It reads the homes file's last copy through the inbox store with no fetch, as the peers module reads it: a repo homed on another machine is left out, and one without `inbox` counts as here. It names each repo by `storeNameOf` and takes `backlog` and `prd` from `config.tool`.
+- `loops/central.mjs` (new): `centralOf(main, env, warn)` returns `{ on, keeper, served, self, left }`. It loads the machine config (unloadable: off, one warning), each repo's project config the way the peers module's `configOf` does (unloadable: left out, one warning), and each repo's work switch with `RISA_WORK_SELF` stripped, as the home module's `inboxKeeper` does. It reads the homes file's last copy through the inbox store with no fetch, as the peers module reads it: a repo homed on another machine is left out, and one without `inbox` counts as here. It leaves out a repo whose `risaVersion` is older than the keeper's running release (the pin module's `runningRelease` on the tool root, else `package.json`'s version; `major.minor.patch` compared). It marks `ownSession` from the repo's `.loops/.sessions/backlog.json` record being live, read the way the sessions module reads one. It names each repo by `storeNameOf` and takes `backlog` and `prd` from `config.tool`. Each repo left out goes into `left` with its reason.
 - The module's CLI (`--main <m> [--json]`): the PRD's text and JSON forms.
 - `loops/prd.sh`: a new `risa central` command that execs the module with `--main "$main"`, plus its help line.
 
 **Acceptance criteria:**
 
-- Integration test, a new `loops/central.test.mjs`: two work-on repos give `on`, the first as keeper, `self` true from its main and false from the other's. A work-off repo is not served. A repo homed on another machine (a temp store clone with a homes file) is not served, and one homed here is. One served repo, no machine config (`RISA_MACHINE_CONFIG` empty) and an unloadable machine config are all `on: false`. An unloadable repo config is left out with one warning.
-- Same file: the CLI prints the keeper line and one line per served project, `--json` round-trips the object, and a bad argument exits 2.
+- Integration test, a new `loops/central.test.mjs`: two work-on repos give `on`, the first as keeper, `self` true from its main and false from the other's. A work-off repo is not served. A repo homed on another machine (a temp store clone with a homes file) is not served, and one homed here is. One served repo, no machine config (`RISA_MACHINE_CONFIG` empty) and an unloadable machine config are all `on: false`. An unloadable repo config is left out with one warning. A repo pinning an older release than the keeper's running one is in `left`, one pinning the same or newer is served. A live `backlog` record in a served repo sets its `ownSession`.
+- Same file: the CLI prints the keeper line, one line per served project (`a peer for now` on one with its own session live) and one per repo left out, `--json` round-trips the object, and a bad argument exits 2.
 
 **Blocked by:** nothing. **Blocks:** 2, 3.
 
@@ -56,14 +56,20 @@ Stack: no · Reads: loops/keep-alive.mjs, loops/dispatch-fixture.mjs · Tests: i
 
 **User stories:** US 1, 3, 9.
 
-**Build:** PRD _Implementation decisions_, _The keep-alive_. In `loops/dispatch.mjs`'s tick, where `unready` is built for the keep-alive (beside `if (homeBlocked) unready.backlog = homeBlocked`), call `centralOf(p.main, env)` from slice 1's module. When `on && !self`, set `unready.backlog` to the PRD's reason. Add the "isn't running" suffix when `lockHolder` on the keeper's `.loops/.dispatch.lock` (via `pathsOf(keeper.main)`) has no live pid. A throw from `centralOf` logs one `keep-alive backlog:` line and leaves `unready` as it was. Nothing else in the tick changes.
+**Build:** PRD _Implementation decisions_, _The keep-alive_. In `loops/dispatch.mjs`'s tick, where `unready` is built for the keep-alive (beside `if (homeBlocked) unready.backlog = homeBlocked`), call `centralOf(p.main, env)` from slice 1's module.
+
+- **As the keeper** (`on && self`): write `central: { pid, serves, at }` into its own state with `updateState` (not on `--dry-run`). When it is no longer the keeper, remove the entry.
+- **Otherwise, with `on`:** read the keeper's state (`readState` on `pathsOf(keeper.main).state`) and its lock (`lockHolder` on the keeper's dispatch lock). Set `unready.backlog` to the PRD's `kept by …` reason only when the holder is live, equals `central.pid`, and `serves` names this project. Otherwise leave it unset and, on `--dry-run`, print the PRD's `keeps its own: …` line.
+- A throw logs one `keep-alive backlog:` line and leaves `unready` as it was. Nothing else in the tick changes.
 
 **Acceptance criteria:**
 
 - Integration test, a new `loops/dispatch-central.test.mjs`, on the dispatcher fixture repo plus a second repo made with `makeRepo` (`loops/sample-project/repo.mjs`), both in a temp machine config:
-  - The fixture repo as the second served repo: `--dry-run` prints `keep-alive backlog: kept by <first>'s dispatcher …` with the "isn't running" suffix, and `--once` opens no backlog session.
-  - With a live pid in the first repo's dispatch lock, the suffix is gone.
-  - The fixture repo as the keeper, or as the only repo: the backlog keep-alive opens as in `loops/dispatch-keep-alive.test.mjs`.
+  - The fixture repo as the keeper: `--once` writes `central` with both names into its state, and the backlog keep-alive opens as in `loops/dispatch-keep-alive.test.mjs`.
+  - The fixture repo as the second served repo:
+    - With a live pid in the first repo's dispatch lock and that pid in its state's `central`, naming the fixture project: `--dry-run` prints `keep-alive backlog: kept by <first>'s dispatcher …` and `--once` opens no backlog session.
+    - With no live lock holder, with a keeper state that has no `central` (an older release), or with one whose `serves` leaves the fixture project out: it opens its own, and `--dry-run` says which `keeps its own` reason applies.
+  - The only repo: unchanged.
 - `loops/dispatch-keep-alive.test.mjs` passes unchanged.
 
 **Blocked by:** 1. **Blocks:** 4.
@@ -76,7 +82,8 @@ Stack: no · Reads: loops/peers.test.mjs, loops/prompt-render.mjs · Tests: inte
 
 **Build:** PRD _Implementation decisions_, _The prompt_. In `loops/prompts/backlog.sh`, read `node "$(dirname "$0")/central.mjs" --main "$main" --json` (stderr dropped, failure means off), as the peer rule reads `peers.mjs`. When on and this checkout is the keeper:
 
-- a **Projects you serve** line with each served project's name, main checkout, and backlog and prd commands, plus the subshell rule and the read-its-instructions-first rule;
+- a **Projects you serve** line with each served project's name, main checkout, and backlog and prd commands, plus three rules: the subshell rule, the read-its-instructions-first rule, and the run-`risa central`-first rule (a project `a peer for now` is messaged, never written);
+- the commands named for a served project are only those `v0.2.5` has (PRD _The prompt_);
 - `first_line` runs `asks --short` in each served project;
 - the `--guide` lines take the PRD's per-project catch-up, triage, what-runs-next and planning rules;
 - `messages_line` names one `messages --wait` per served project;
@@ -89,7 +96,7 @@ When on and this checkout is served but isn't the keeper, add the one hand-opene
 
 - Integration test, a new `loops/central-prompt.test.mjs` (two `makeRepo` repos in a temp machine config, rendered with `prompt.sh backlog` and `--guide` as `loops/peers.test.mjs` renders its prompt case):
   - The keeper's prompt names both projects' main checkouts and commands, runs `asks --short` in both, and lists no served project among its peers.
-  - The keeper's guide carries the per-project rules.
+  - The keeper's guide carries the per-project rules and the peer-for-now rule.
   - The other repo's prompt has the hand-opened line.
   - A single-repo machine config renders byte-equal to the render with `RISA_MACHINE_CONFIG` empty.
 - `loops/prompt-golden.test.mjs` passes with `loops/sample-project/prompt-golden.txt` unchanged.
@@ -102,10 +109,10 @@ Stack: no · Reads: plans/central-backlog-prd.md · Tests: none · Blocked by: 2
 
 **User stories:** US 1, 2.
 
-**Build:**
+**Build:** the PRD's _Notes_ are the source.
 
 - `loops/docs/backlog.md`, _Deciding what's next_: one sentence saying that on a machine with several served projects one backlog session, the keeper's, serves them all (`{{prd}} central`), and orders each project's own table.
-- `loops/docs/machinery.md`, _The dispatcher_: append to the keep-alive bullet that only the keeper keeps the backlog session.
+- `loops/docs/machinery.md`, _The dispatcher_: append to the keep-alive bullet that another repo's dispatcher leaves the backlog session to a live keeper whose state names it, and keeps its own otherwise.
 - `README.md`: after the paragraph on the machine config, one sentence naming `risa central` and the move steps from the PRD's _Notes_.
 - Trim as much as you add, to stay in the docs budget.
 
