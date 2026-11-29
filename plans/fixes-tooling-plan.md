@@ -13,10 +13,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item               | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ------------------ | ----- | ------- | ------------------------------ |
+| 65    | 16   | RISA-1110          | opus  | started |                                |
+| 66    | 16   | RISA-1109          | opus  | started |                                |
+| 67    | 16   | RISA-1056 (limits) | opus  | started |                                |
 
-No slice in flight (idle hand-over; this session closed the topic's worktree with `risa rm` (`risa bye` refuses while it is out), not a rotation, on the user's word under _From the user_: the next orchestrator starts fresh on opus). Waiting, triaged: RISA-1056 (wave 16, below), RISA-1109, RISA-1110.
+**Wave 16** (2026-11-28, this session on opus): slices 65, 66, 67. The edits in usage-aware-drain's hot files were agreed with Capt Janeway: keep `hookDecision`'s message shape, `runHook` and the size record's read/write as they are (their slice 4 edits them). RISA-1056's _urgent_ behaviour (what crossing it does) is a later slice (68), once the question about it is settled. Hot files are set for the wave.
 
 **Wave 15 landed** 2026-11-28 in main as af94953 through PR #61: slices 60, 61, 64 on sonnet, 62, 63 on opus (RISA-1093, RISA-1095; merges d7ee519, e267922, c96873d, 84bcdde, ac8b29d, and the fix 2a38164). All 38 entry points use `isMain`; the five in usage-aware-drain's hot files went in with Capt Janeway's agreement (told at landing). The first gate failed (run 46208747794): twelve test fixtures copy loops modules by name and lacked `is-main.mjs`. CI unit green on b9df86a (run 46210658182); Codex clean on 2a8fb05; landed on an unsynced tip (main's 5 commits shared no file). Report filed; to-test/2026-11-28-2029-fixes-tooling.md; slice worktrees removed. The backlog session (Adm Hayes) was told at once and cuts the tag. No doc to fold: `loops/is-main-guards.test.mjs` holds the rule. Filed: RISA-1110 (`risa ci blame`: "could not fetch dev"), RISA-1111 (ship notify's edge, fixes-bug).
 
@@ -696,3 +699,35 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 62 · Che
 
 - Unit test (slice 62's guards test, this slice's Check file): passes with its list empty; no module under the folders it reads has the old guard.
 - `git diff --stat` shows at most three changed lines in each of the five files.
+
+## Slice 65: risa ci blame and ci file read the trunk from the config
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci-file.test.mjs
+
+**Build (RISA-1110):** `splitAgainstDev` in `ci/ci-blame.mjs` and the flake diff in `ci/ci-file.mjs` fetch and read `origin/dev` by name, so in a repo whose trunk is `main` (Risa's own) blame answers "unknown (could not fetch dev)". Read the trunk from the project's config (`branches.trunk`, through `loops/config.mjs` as `ci/tier-data.mjs` does with `loadConfig`, or the branch forms' `trunk`), read once per command and passed through the `io` or request object the functions already take, never at import. Use it in the fetch, the `refs/remotes/origin/<trunk>` reads, the run requested on the trunk's tip (`branch:`) and the narrowed branch's name, and in the messages ("could not fetch main", "no origin/main", "blame: … against main …"). Keep the function and JSON field names (`splitAgainstDev`, `dev`, `devFailures`): other modules and tests read them; rename only words a user reads. Don't touch `ci/candidate.mjs` (staging-ship's, and dev-to-staging by design). Update the files' header comments where they say dev for the trunk.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/ci-file.test.mjs`, or the blame test beside it that already fakes `io.git`): with a config whose trunk is `main`, blame fetches `origin main` and reads `refs/remotes/origin/main`, and a failed fetch says "could not fetch main"; with trunk `dev` the old behaviour holds.
+
+## Slice 66: Orchestrators start on opus
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/open-session.test.mjs
+
+**Build (RISA-1109; the dispatch.mjs and prd.sh lines agreed with usage-aware-drain's orchestrator 2026-11-28):** every other role passes `--model` (planner, backlog, inbox and hotfix on opus); a PRD orchestrator starts with none, so it runs on the account default and a rotation carries that over. Pass `--model opus` (the same default constant the others use: `open-session.mjs`'s `DEFAULT_MODEL`, prd.sh's `agent_model`) on every orchestrator start: `sessionLine` in `loops/dispatch.mjs` (the `prd` branch only; one line, nothing else in that file), the fresh and rotate commands for kind `prd` in `loops/open-session.mjs` (`modelArg`: a recorded model if the record has one, else the default; a continue keeps `--model` too, so a reopened model-less orchestrator comes back on opus), `loops/rotate-into.sh`'s orchestrator args, and the printed hints in `loops/prd.sh` (the `prd-$topic` echo near the hotfix one) and `loops/new.sh`. Update the header comments that show those command lines (`open-session.mjs`'s top, `prompt.sh`'s example line). If a golden file (`loops/sample-project/prompt-golden.txt`) or a dispatch test pins the old line, update it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/open-session.test.mjs`): a `prd` worktree's fresh, continue and rotate commands carry `--model opus` with no record model, and the recorded model when there is one.
+- The dispatch test that reads `sessionLine` for a `prd` row (find it with `grep -l sessionLine loops/*.test.mjs`) expects `--model opus`; run it beside the Check file.
+
+## Slice 67: Per-role soft, urgent and hard context limits, overridable in risa.json
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/project-config.md · Tests: unit · Blocked by: none · Check: loops/context.test.mjs
+
+**Build (RISA-1056, its limits; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot file `loops/context.mjs` is):** today `limitOf`, `hardLimitOf` and `hardLimitFor` in `loops/context.mjs` give a soft and a hard limit per kind from env (`RISA_CONTEXT_LIMIT`, `RISA_CONTEXT_HARD_LIMIT`) and fixed defaults. Replace them with one function, `limitsFor(kind, { env, config })`, returning `{ soft, urgent, hard }` from one defaults table keyed by kind: `prd` (orchestrator) soft 120k, urgent 175k, hard 225k; `plan`, `inbox` and `backlog` soft 160k, urgent 200k, hard 225k, except as today: the inbox's hard equals its soft and a backlog session's hard is `null`. A project overrides any of the three per role in `risa.json` as `roles.<role>.context.{soft,urgent,hard}` (role names as the docs use them: `orchestrator` for kind `prd`, `planner` for `plan`, `backlog`, `inbox`); declare the keys in `loops/config.mjs`'s key list as positive integers and refuse urgent below soft or hard below urgent in its checks. Env stays the last word: `RISA_CONTEXT_LIMIT` sets every kind's soft, `RISA_CONTEXT_HARD_LIMIT` every kind's hard (still never below the soft), and a new `RISA_CONTEXT_URGENT_LIMIT` every kind's urgent; urgent is clamped between soft and hard. Read the config lazily and swallow a config that doesn't load (the hook must never fail: fall back to the defaults). Switch the callers to it: `loops/dispatch.mjs` (the two calls, one line each), `loops/rotate.mjs` (`contextHold`'s default, one line), `loops/status-extra.mjs`; keep the old exports as thin wrappers only if a test outside the Check file needs them. **Don't change `hookDecision`, `runHook` or the size record** (another topic edits them next); this slice only computes the limits and passes `soft`/`hard` in as today; `urgent` has no behaviour yet (a later slice). Update the header comment's limits paragraph and the env paragraph, and add the `roles.<role>.context` line to `loops/docs/project-config.md` (trim as much as you add).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/context.test.mjs`, a new group): the defaults per kind; a config override for one role leaves the others; env beats config; urgent clamped; a broken config falls back to the defaults.
+- Unit test (the config test file that checks `roles.*` keys): `roles.orchestrator.context.urgent` below its soft is refused.
