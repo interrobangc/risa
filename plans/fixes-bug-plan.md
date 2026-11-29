@@ -63,9 +63,11 @@ Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the histor
 
 **Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
 
-**Wave 14** (slice 43, RISA-1103; slice 44, RISA-1158, moved from fixes-tooling by the backlog session; both opus): synced main d4ddf7b (risa-next-5 landed); both merged (fc837e1, ea9e51a). Gate green: unit, run 46231349740 on 9c17ba4 (tier proposes none; unit for code, per the standing lesson). Sync: no merge needed. PR #79 open; Codex review out. Then land. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
+**Wave 14** (slices 43–44, RISA-1103/1158): landed 2026-11-29 in main as 0cef4ae (PR #79, tier unit, run 46231349740, Codex clean on 657834c; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0107-fixes-bug.md`. Folded into `loops/docs/ship.md`: the cancelled-base rerun takes the tier data's highest tier.
 
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 now slice 43.
+**For the next session:** no slice in flight (idle hand-over); wave 15 is yours. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list` and `risa sync`. New triaged items for fixes-bug since wave 14 started: RISA-1161 (`loops/pin.mjs`), RISA-1162 (`loops/install.mjs`), RISA-1163 (`loops/lib.sh` find_repo), all freed by risa-next-5's landing (check hot files first); RISA-1165 (ship cuts a release branch) is a feature, not a small fix: ask the backlog session whether it belongs here.
+
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them. prd-self-recovery-3 promised to message when it lands.
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
