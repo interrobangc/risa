@@ -26,6 +26,7 @@ import {
 } from "./context.mjs";
 import { createMessage, listMessages } from "./messages.mjs";
 import { toolCmd } from "./config.mjs";
+import { handOffLine } from "./account.mjs";
 import { processOf } from "./sessions.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
@@ -820,6 +821,25 @@ describe("the account swap's hand-off line", () => {
     const line = told(hook({ transcript_path: transcript }, asWork));
     expect(line).toContain("moved from work to main");
     expect(line).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
+  });
+
+  it("tells a hand-opened planner it carries on, and a managed one its hand-off", () => {
+    const planner = (/** @type {string} */ name, /** @type {boolean} */ managed) =>
+      writeFileSync(
+        join(sessions, `${name}.json`),
+        JSON.stringify({ pid: PID, kind: "plan", topic: "t", managed, started: new Date().toISOString() }),
+      );
+    writeFileSync(transcript, assistant(1, 50_000));
+    swapTo("work", "2026-11-28T10:00:00.000Z");
+    planner("plan-t", false);
+    const byHand = told(hook({ transcript_path: transcript }, env({ RISA_SESSION_NAME: "plan-t" })));
+    expect(byHand).toContain("moved from main to work");
+    expect(byHand).toContain("Carry on here: nothing ends it");
+    expect(byHand).toContain(`\`${toolCmd.prd} plan t --open\``);
+    expect(byHand).not.toContain("Hand off now");
+    planner("plan-u", true);
+    const managed = told(hook({ transcript_path: transcript }, env({ RISA_SESSION_NAME: "plan-u" })));
+    expect(managed).toBe(handOffLine("plan", "t", "main", "work"));
   });
 
   it("tells a session on the current account, or with no accounts, nothing", () => {
