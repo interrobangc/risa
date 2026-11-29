@@ -115,12 +115,15 @@ describe("tabs in tmux", () => {
   beforeEach(() => {
     rmSync(sessions, { recursive: true, force: true });
     mkdirSync(sessions);
-    // tmux: its arguments joined by | on a line; has-session finds a session new-session made.
+    // tmux: its arguments joined by | on a line; has-session finds a session new-session
+    // made: by its exact name after "=", else by prefix, as tmux matches -t.
     stub(
       "tmux",
       `printf '%s|' "$@" >> "${log}"; echo >> "${log}"
 case $1 in
-  has-session) [ -f "${sessions}/$3" ]; exit ;;
+  has-session)
+    case $3 in =*) [ -f "${sessions}/\${3#=}" ]; exit ;; esac
+    for f in "${sessions}/$3"*; do [ -f "$f" ] && exit 0; done; exit 1 ;;
   new-session) touch "${sessions}/$4" ;;
 esac
 exit \${TMUX_FAIL:-0}`,
@@ -160,13 +163,19 @@ exit \${TMUX_FAIL:-0}`,
       code: 0,
     });
     expect(calls()).toEqual([
-      "has-session|-t|risa|",
+      "has-session|-t|=risa|",
       `new-session|-d|-s|risa|-n|prd-a|-e|PATH=${path}|exec claude|`,
-      "has-session|-t|risa|",
-      `new-window|-t|risa:|-n|prd-b|-e|PATH=${path}|exec claude b|`,
-      "has-session|-t|risa|",
-      `new-window|-d|-t|risa:|-n|prd-c|-e|PATH=${path}|exec claude c|`,
+      "has-session|-t|=risa|",
+      `new-window|-t|=risa:|-n|prd-b|-e|PATH=${path}|exec claude b|`,
+      "has-session|-t|=risa|",
+      `new-window|-d|-t|=risa:|-n|prd-c|-e|PATH=${path}|exec claude c|`,
     ]);
+  });
+
+  it("makes its own session beside one its name prefixes, never a window in that one", () => {
+    writeFileSync(join(sessions, "risa-x"), "");
+    expect(openTab({ line: "x", title: "t" }, noIterm())).toEqual({ ok: true, code: 0 });
+    expect(calls()).toEqual(["has-session|-t|=risa|", `new-session|-d|-s|risa|-n|t|-e|PATH=${env.PATH}|x|`]);
   });
 
   it("names the session from RISA_TMUX_SESSION, and passes tmux's failure on", () => {
