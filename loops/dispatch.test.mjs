@@ -318,11 +318,12 @@ describe("one tick per action", () => {
     expect(out).toContain("\n  k: on hold\n");
   });
 
-  it("refuses to run without iTerm2", () => {
+  it("refuses to run with no terminal tab, naming iTerm2 and tmux", () => {
     setRows([{ topic: "a", state: "planned" }]);
     const r = dispatch(["--once"], { RISA_ITERM_APP: join(root, "nowhere") });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("dispatch needs iTerm2");
+    expect(r.stderr).toContain("dispatch needs a terminal tab (iTerm2, else tmux) to open sessions");
+    expect(r.stderr).toContain("and no tmux on the PATH");
     expect(calls("new")).toEqual([]);
   });
 
