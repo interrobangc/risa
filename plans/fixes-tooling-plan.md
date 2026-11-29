@@ -13,9 +13,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                                         | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------------------------------------------------- | ------------------------------ |
-| 78    | 19   | RISA-1181 | opus  | started 2026-11-29 (worktree fixes-tooling-78, agent spawned) | —                              |
+| Slice | Wave | Item      | Model | State                        | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ---------------------------- | ------------------------------ |
+| 78    | 19   | RISA-1181 | opus  | merged; CI unit gate running | 5682317                        |
 
 Wave 19 in flight (orchestrator on opus). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says). Hot files: loops/check-plan, risa-tiers.json.
 
