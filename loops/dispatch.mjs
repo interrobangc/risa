@@ -141,7 +141,14 @@
 // session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
 // oldest unpushed open one goes through the helper (helperLine) with the line `ask` would
 // have printed, and is marked `pushedAt` once the helper started; a helper that didn't
-// start is retried next tick (pushStep).
+// start is retried next tick (pushStep). Beside the due defaults, the go-between's
+// fallback (asks-relay; asks.mjs fallbackPushes): a `push: "go-between"` question nobody
+// relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
+// go-between (the main backlog session) has gone, and whose asker is headless, ended or
+// the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
+// send. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
+// start their helper only when `risa ask` printed its push line: while a go-between is
+// live it prints the relay line, and none starts.
 //
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
@@ -213,7 +220,19 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { dismissAsk, getAsk, listAsks, markPushed, pushText, settleDue, span, toPush } from "./asks.mjs";
+import {
+  RELAY_MIN,
+  dismissAsk,
+  fallbackPushes,
+  getAsk,
+  handToDispatcher,
+  listAsks,
+  markPushed,
+  pushText,
+  settleDue,
+  span,
+  toPush,
+} from "./asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
@@ -994,6 +1013,17 @@ function endSession(
   }
 }
 
+const PUSH_PREFIX = "Now send a PushNotification: ";
+/**
+ * The push line `risa ask` printed for the dispatcher's own question, or null when it
+ * printed none: a live go-between relays it (asks.mjs RELAY_LINE), so no helper starts.
+ */
+const pushLineOf = (/** @type {string} */ printed) =>
+  printed
+    .split("\n")
+    .find((l) => l.startsWith(PUSH_PREFIX))
+    ?.slice(PUSH_PREFIX.length) ?? null;
+
 /** The .loops worktrees: { name, branch, dir }. */
 export function worktreesOf(/** @type {string} */ main) {
   const loops = join(main, ".loops");
@@ -1224,11 +1254,11 @@ function contextStep(
         s.context = { ...s.context, [a.session]: { pid: a.pid, askId: id } };
       });
       out(`context: ${a.session} asked (${id})`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${a.topic}: ${a.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        continue;
+      }
       const helper = run(
         "bash",
         [
@@ -1529,11 +1559,11 @@ function stuckStep(
         };
       });
       out(`stuck: ${a.session} asked (${id})`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${a.topic}: ${a.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        continue;
+      }
       const helper = run(
         "bash",
         [
@@ -3010,6 +3040,31 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
+    // The go-between's fallback (asks-relay): a question it didn't relay in time, or whose
+    // go-between has gone, from an asker that can't push it, goes back to the dispatcher;
+    // the push step sends it.
+    try {
+      const relayMin = Number(env.RISA_ASK_RELAY_MIN);
+      const due = fallbackPushes(
+        listAsks(p.asks),
+        {
+          sessions: records.map((r) => ({
+            name: r.name,
+            kind: r.record.kind,
+            topic: r.record.topic,
+            live: r.live,
+            headless: r.record.headless === true || r.record.headless === "true",
+          })),
+        },
+        now,
+        { relayMin: env.RISA_ASK_RELAY_MIN && relayMin >= 0 ? relayMin : RELAY_MIN },
+      );
+      for (const a of due)
+        if (handToDispatcher(p.asks, a.id, { lockWaitMs: 500 }).handed)
+          out(`push: ${a.id} (${a.topic}) handed to the dispatcher: the backlog session didn't relay it`);
+    } catch (e) {
+      out(`push: couldn't hand over the unrelayed questions (${e instanceof Error ? e.message : String(e)})`);
+    }
     // The answers to the dispatcher's own asks, from earlier ticks.
     const asked = g.state.asked ?? {};
     for (const [session, { id, topic }] of Object.entries(asked)) {
@@ -3593,11 +3648,11 @@ export function tick(
         };
       });
       out(`  filed ask ${id}`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${d.kind}: ${d.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        continue;
+      }
       const helper = openTab(
         helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
         HELPER_SESSION,
@@ -3732,12 +3787,12 @@ export function tick(
       updateState(p.state, (s) => {
         s.asked = { ...s.asked, [session]: { id, topic } };
       });
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${topic}: ${choice.text}`;
+      const push = pushLineOf(r.out);
       out(`  filed ask ${id}`);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        break;
+      }
       const helper = openTab(
         helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
         HELPER_SESSION,
