@@ -27,6 +27,8 @@
 
 **Now:** wave 2 under way (2026-11-28): `risa sync` found main current; RISA-1002 and RISA-1074 claimed; slices 3 and 4 started, one opus agent each, the watch running. Next: merge 3 then 4 as they hand off, then the wave's CI run (`risa tier`). Wave 1 landed as cdf5a9f (PR #60). Codex round 1's dispatcher finding (the drain judges by the dispatcher's environment's account) is slice 5's build: its hand-off must show a test. `loops/test-env.mjs` `hermeticEnv` forces `RISA_CLAUDE_CONFIG` to a missing file: a test that reads a temp `.claude.json` through `process.env` deletes that variable first.
 
+**Main moved (2026-11-28):** fixes-tooling's wave 16 landed in main as 415f50e (PR #63): `loops/context.mjs` `limitsFor` (replaces limitOf/hardLimitOf/hardLimitFor), the urgent branch in `hookDecision`, `urgentOverAt`, the urgent pass in `runHook`; one-line limit calls in dispatch.mjs and rotate.mjs. Slice 4's context.mjs change meets it at the wave-boundary `risa sync`: resolve there, keeping both.
+
 **For wave 2:** fixes-tooling's wave 16 (agreed) changes `loops/context.mjs`'s limit functions (RISA-1056) and adds an urgent branch in `hookDecision`, a record field `urgentOverAt` and one line in `runHook`; slice 4 adds its hand-off line beside them, keeping the `{ record, message }` shape. New entry points use `isMain`; a test fixture that copies loops modules by name lists `is-main.mjs` (and `account.mjs` where it copies `host.mjs` and sets `accounts`).
 
 ## Architectural decisions
