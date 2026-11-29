@@ -8,11 +8,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-| Slice | Wave | State                       | Merge into `prd/research-store` |
-| ----- | ---- | --------------------------- | ------------------------------- |
-| 1     | 1    | merged (opus); gate pending | b104dd2                         |
-| 2     | 2    | planned                     | —                               |
-| 3     | 3    | planned                     | —                               |
+| Slice | Wave | State                                                                              | Merge into `prd/research-store` |
+| ----- | ---- | ---------------------------------------------------------------------------------- | ------------------------------- |
+| 1     | 1    | merged (opus); check green on b1d5da1; sync skipped (no shared files); PR + review | b104dd2                         |
+| 2     | 2    | planned                                                                            | —                               |
+| 3     | 3    | planned                                                                            | —                               |
 
 **Backlog:** RISA-1149 claimed (2026-11-29); it is `done` when slice 3 lands.
 
