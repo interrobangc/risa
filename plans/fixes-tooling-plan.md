@@ -11,13 +11,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model  | State           | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ------ | --------------- | ------------------------------ |
-| 60    | 15   | RISA-1093 | sonnet | started         |                                |
-| 61    | 15   | RISA-1093 | sonnet | started         |                                |
-| 62    | 15   | RISA-1093 | opus   | waits on 60, 61 |                                |
-| 63    | 15   | RISA-1095 | opus   | started         |                                |
-| 64    | 15   | RISA-1093 | sonnet | waits on 62     |                                |
+| Slice | Wave | Item      | Model  | State                            | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ------ | -------------------------------- | ------------------------------ |
+| 60    | 15   | RISA-1093 | sonnet | started                          |                                |
+| 61    | 15   | RISA-1093 | sonnet | handed off c23daa9, check passed |                                |
+| 62    | 15   | RISA-1093 | opus   | waits on 60, 61                  |                                |
+| 63    | 15   | RISA-1095 | opus   | started                          |                                |
+| 64    | 15   | RISA-1093 | sonnet | waits on 62                      |                                |
 
 **Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095, slice 64 closes RISA-1093 with the five in usage-aware-drain's hot files (`loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs`, `loops/rotate.mjs`): the backlog session advised agreeing it, and Capt Janeway (prd-usage-aware-drain) agreed for all five, guard and import only, and asks for a notice when it lands. Tell the backlog session too when RISA-1093 is in main.
 
@@ -690,9 +690,9 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · B
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 62 · Check: loops/is-main-guards.test.mjs · Model: sonnet
 
-**Build (RISA-1093, last part; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot files these are):** in `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs`, replace the entry-point guard's condition at the end of the file (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` and add `import { isMain } from "./is-main.mjs";` among the imports; drop the `pathToFileURL` import only where nothing else in the file uses it. Those two or three lines per file and nothing else in them: no reformatting, no other tidy (that topic merges over this). Then empty the list of files still to switch in `loops/is-main-guards.test.mjs` (slice 62's), keeping the list and its stale-entry check for a later need.
+**Build (RISA-1093, last part; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot files these are):** in `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs`, replace the entry-point guard's condition at the end of the file (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` and add `import { isMain } from "./is-main.mjs";` among the imports; drop the `pathToFileURL` import only where nothing else in the file uses it. Those two or three lines per file and nothing else in them: no reformatting, no other tidy (that topic merges over this). Then empty the list of files still to switch in slice 62's guards test (this slice's Check file), keeping the list and its stale-entry check for a later need.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/is-main-guards.test.mjs`): passes with its list empty; no module under the folders it reads has the old guard.
+- Unit test (slice 62's guards test, this slice's Check file): passes with its list empty; no module under the folders it reads has the old guard.
 - `git diff --stat` shows at most three changed lines in each of the five files.
