@@ -10,7 +10,9 @@
 
 Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
 
-Wave 1 (slices 1, 2, 3): merged; CI unit green on a4c9278e (run 46303169953); sync not needed; slice worktrees removed. PR #140: Codex out of credits (no review), landing with `--no-review` per the run-through mode. Wave 2 (slices 4, 5) not started: one session per wave, rotate after landing.
+Wave 1 (slices 1, 2, 3): landed in main as b500acf7 via PR #140, 2026-11-29 (CI unit green, run 46303169953; Codex out of credits, `--no-review`; landed on an unsynced tip, main's 1 commit shared no file). Report filed; to-test/2026-11-29-1500-ci-churn-2.md. Docs: slice 3's tier-data header; no other doc for wave 1 (orchestrator sentence comes with slice 4).
+
+**Next (hand-over):** wave 2: `risa sync` first, then start slices 4 (blocked by 3, merged) and 5 (blocked by 1, 2, merged) together, on opus. Slice 5 notes from slice 1/2 hand-offs: `afterRerun` is null with no rerun; quarantine names are the JSON report's full name (suite + test joined by spaces); parse with `parseQuarantine` and Risa's `backlogIds`; the hermetic config's id prefix is `B`. RISA-1119 `done` at the last landing.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------- | --------------------------- |
