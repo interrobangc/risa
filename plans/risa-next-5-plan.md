@@ -4,6 +4,12 @@
 
 ## Status
 
+**From the user:** (none yet)
+
+**Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Now:** wave 1 (slices 1, 3) starting, opus agents.
+
 | Slice | Wave | State   | Merge into `prd/risa-next-5` |
 | ----- | ---- | ------- | ---------------------------- |
 | 1     | 1    | planned |                              |
