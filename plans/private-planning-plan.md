@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through). Slice agents on opus (slice 5 on sonnet, as the plan marks).
 
-| Slice | Wave | State                                    | Merge into `prd/private-planning` |
-| ----- | ---- | ---------------------------------------- | --------------------------------- |
-| 1     | 1    | landed (wave 1, PR #156, main 048fb959)  | fa57606f                          |
-| 2     | 2    | landed (wave 2, PR #159, main 333bc510)  | 2f1987b4                          |
-| 3     | 2    | landed (wave 2, PR #159, main 333bc510)  | fcb16bc9                          |
-| 4     | 3    | landed (wave 3, PR #160, main 0d7fa9e)   | b4b5ecda                          |
-| 5     | 4    | started (worktree made, agent on sonnet) |                                   |
+| Slice | Wave | State                                                                              | Merge into `prd/private-planning` |
+| ----- | ---- | ---------------------------------------------------------------------------------- | --------------------------------- |
+| 1     | 1    | landed (wave 1, PR #156, main 048fb959)                                            | fa57606f                          |
+| 2     | 2    | landed (wave 2, PR #159, main 333bc510)                                            | 2f1987b4                          |
+| 3     | 2    | landed (wave 2, PR #159, main 333bc510)                                            | fcb16bc9                          |
+| 4     | 3    | landed (wave 3, PR #160, main 0d7fa9e)                                             | b4b5ecda                          |
+| 5     | 4    | handed off faad37a5; small fix asked (restore "history stays", fleet help pointer) |                                   |
 
 **Wave 2 landed** 2026-11-29 through PR #159 as 333bc510, tier unit (CI run 46317407217), `--no-review` (Codex out of credits), on an unsynced tip (main's 4 newer commits shared no file); report a261 filed; slice worktrees removed. Docs fold: none (slice 5 carries the docs).
 
