@@ -6,9 +6,13 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
+
+**Now (2026-11-29):** wave 1 running. Slice 1 worktree `.loops/self-recovery-4-1`, agent spawned on opus. No new backlog items for this topic at the wave-1 boundary; RISA-438 claimed.
+
 | Slice | Wave | State   | Merge into `prd/self-recovery-4` |
 | ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | planned |                                  |
+| 1     | 1    | running |                                  |
 | 2     | 2    | planned |                                  |
 | 3     | 2    | planned |                                  |
 | 4     | 2    | planned |                                  |
