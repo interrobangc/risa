@@ -63,7 +63,7 @@ Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the histor
 
 **Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
 
-**Wave 14** (slice 43, RISA-1103; slice 44, RISA-1158, moved from fixes-tooling by the backlog session; both opus): synced main d4ddf7b (risa-next-5 landed); slice started. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
+**Wave 14** (slice 43, RISA-1103; slice 44, RISA-1158, moved from fixes-tooling by the backlog session; both opus): synced main d4ddf7b (risa-next-5 landed); both merged (fc837e1, ea9e51a). Gate: `risa ci run unit --wait` on fbb6769 out (tier proposes none; unit for code, per the standing lesson). Then sync, PR, Codex review, land. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
 
 **Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 now slice 43.
 
