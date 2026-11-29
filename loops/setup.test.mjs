@@ -1,7 +1,8 @@
-// risa config migrate and risa init (loops/setup.mjs), through bin/risa, on temp repos
-// (makeRepo's, or a bare git repo): the move to the .risa folder form and a new
-// project's files, each refusal exiting 2 with one line and changing nothing. Every
-// machine config here is a temp file, none the machine's.
+// risa config migrate, risa init and risa config check (loops/setup.mjs), through
+// bin/risa or its cli, on temp repos (makeRepo's, or a bare git repo): the move to the
+// .risa folder form, a new project's files, each refusal exiting 2 with one line and
+// changing nothing, and the check naming the file it checked. Every machine config here
+// is a temp file, none the machine's; a release folder is under a temp HOME.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -19,7 +20,7 @@ import { tiersFrom } from "../ci/tier-data.mjs";
 import { checkPlanFor } from "./check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { initFiles, migratePlan } from "./setup.mjs";
+import { cli, initFiles, migratePlan } from "./setup.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
@@ -356,6 +357,47 @@ describe("risa init", () => {
     expect(state(root)).toBe(before);
   });
 
+  it("--prefix sets those kinds' branch prefixes, the rest keep the defaults", () => {
+    const root = fresh();
+    const r = run(root, ["init", "--name", "acme", "--prefix", "prd=feature/", "--prefix", "slice=part/"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const { config } = loadConfig({ path: join(root, CONFIG_DIR, CONFIG_FILE) });
+    expect(config.branches.prefixes).toEqual({
+      prd: "feature/",
+      slice: "part/",
+      plan: "plan/",
+      hotfix: "hotfix/",
+    });
+    const check = configCheck(root);
+    expect(check.stderr).toBe("");
+    expect(check.stdout).toBe(`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}\n`);
+    expect(check.status).toBe(0);
+  });
+
+  it.each(
+    /** @type {const} */ ([
+      ["an unknown kind", "nope=x/", /^usage: .*--prefix/],
+      ["a --prefix with no =", "prd", /^usage: .*--prefix/],
+      [
+        "a prefix the loader refuses",
+        "prd=feature",
+        /^risa init: \.risa\/config\.json: branches\.prefixes\.prd: /,
+      ],
+      ["two kinds sharing a prefix", "slice=prd/", /two kinds share a prefix/],
+    ]),
+  )("refuses %s: exit 2, one line, nothing written", (_what, prefix, line) => {
+    const root = fresh();
+    const before = state(root);
+    const r = run(root, ["init", "--name", "acme", "--prefix", prefix]);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toMatch(line);
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(state(root)).toBe(before);
+    expect(existsSync(join(root, CONFIG_DIR))).toBe(false);
+  });
+
   it("refuses a bad --name with the loader's line, writing nothing", () => {
     const root = fresh();
     const r = run(root, ["init", "--name", "acme_corp"]);
@@ -363,5 +405,58 @@ describe("risa init", () => {
     expect(r.stderr).toMatch(/^risa init: \.risa\/config\.json: name: must be a lowercase name/);
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
     expect(existsSync(join(root, CONFIG_DIR))).toBe(false);
+  });
+});
+
+describe("risa config check", () => {
+  // A release folder under a temp HOME: with RISA_CONFIG unset, the loader reads the
+  // current directory's checkout's config, not the tool's own.
+  const home = mkdtempSync(join(tmp, "home-"));
+  const toolRoot = join(home, ".risa", "releases", "v9.9.9");
+  mkdirSync(toolRoot, { recursive: true });
+  const { RISA_CONFIG: _rc, ...unset } = env;
+  const opts = { env: { ...unset, HOME: home }, toolRoot };
+  const repo = (/** @type {string} */ prefix) => {
+    const root = mkdtempSync(join(tmp, prefix));
+    git(root, "init", "-q", "-b", "main");
+    return root;
+  };
+
+  it("names the current directory's repo's config it checked", () => {
+    const root = repo("checked-");
+    expect(run(root, ["init", "--name", "acme"]).status).toBe(0);
+    expect(cli(["config", "check"], root, opts)).toEqual({
+      out: [`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}`],
+      err: [],
+      code: 0,
+    });
+    // From a subfolder too: the checkout's config.
+    mkdirSync(join(root, "sub"));
+    expect(cli(["config", "check"], join(root, "sub"), opts).out).toEqual([
+      `config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}`,
+    ]);
+    // Through bin/risa, RISA_CONFIG naming it.
+    const r = run(root, ["config", "check"], { RISA_CONFIG: join(root, CONFIG_DIR) });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe(`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}\n`);
+    expect(r.status).toBe(0);
+  });
+
+  it("a broken config there exits 2 with its problem lines", () => {
+    const root = repo("broken-");
+    writeFileSync(join(root, CONFIG_NAME), '{ "name": "Acme" }\n');
+    const got = cli(["config", "check"], root, opts);
+    expect(got.code).toBe(2);
+    expect(got.out).toEqual([]);
+    expect(got.err.length).toBeGreaterThan(1);
+    for (const line of got.err) expect(line.startsWith(`${join(root, CONFIG_NAME)}: `)).toBe(true);
+    expect(got.err.join("\n")).toMatch(/: name: /);
+  });
+
+  it("takes no arguments", () => {
+    expect(cli(["config", "check", "extra"], tmp, opts)).toMatchObject({
+      code: 2,
+      err: [expect.stringMatching(/^usage: /)],
+    });
   });
 });
