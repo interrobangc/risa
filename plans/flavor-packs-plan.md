@@ -14,12 +14,12 @@
 
 **Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
 
-| Slice | Wave | State                                  | Merge into `prd/flavor-packs` |
-| ----- | ---- | -------------------------------------- | ----------------------------- |
-| 1     | 1    | merged                                 | b8297ba                       |
-| 2     | 2    | started (pulled into wave 1's landing) | —                             |
-| 3     | 2    | planned                                | —                             |
-| 4     | 3    | planned                                | —                             |
+| Slice | Wave | State                      | Merge into `prd/flavor-packs` |
+| ----- | ---- | -------------------------- | ----------------------------- |
+| 1     | 1    | merged                     | b8297ba                       |
+| 2     | 2    | merged (lands with wave 1) | 61f66b2                       |
+| 3     | 2    | planned                    | —                             |
+| 4     | 3    | planned                    | —                             |
 
 **Backlog:** claim RISA-1044 as slice 1 starts, RISA-1045 as slice 3 starts, RISA-1046 and RISA-1047 as slice 4 starts; each is `done` when its slice lands.
 
