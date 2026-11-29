@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054). CI unit run 46293417288 failed: `tidy-cli.test` (slice 1: ask.mjs imports backlog/registry.mjs, fixture lacks it) and `sessions.test` (slice 2: inbox-settings lacks UserPromptSubmit); both fixed and merged (slice 1 3201103, slice 2 c18476e); unit run 46294436218 green on 14dc7a5; sync skipped (no shared file); slice worktrees removed. PR #131 open, Codex review out. Docs at landing: none to fold (plan keeps asks docs in module header comments). Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
+**Now:** wave 1 (slices 1, 2) landed in main as deb6c11 via PR #131 (CI unit green, run 46294436218; Codex out of credits, `--no-review`; report a220). Wave 2 (2026-11-29): synced (no merge needed); slice 3 started (worktree asks-relay-3, agent on opus), handed off f2a871ca (check passed), merged c51aa17c; CI unit run out. Slice 4 note: with a go-between live the dispatcher's own asks now get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (double push possible: slice 4 fixes). `--relay --json` items carry boolean `push` and `pushLine` (slice 5). Task sessions are named `backlog-<name>` (no spaces). Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `gatherFacts` in ask.mjs is async (registry imported lazily, so a loops-only fixture works); `lastPrompt(heartbeatDir, [{ name, pid }])`; typed prompts told apart by text only; inbox-settings.json carries the UserPromptSubmit hook too.
 
-| Slice | Wave | State  | Merge into `prd/asks-relay` |
-| ----- | ---- | ------ | --------------------------- |
-| 1     | 1    | merged | c380c9a                     |
-| 2     | 1    | merged | 2110054                     |
-| 3     | 2    | —      | —                           |
-| 4     | 3    | —      | —                           |
-| 5     | 3    | —      | —                           |
-| 6     | 4    | —      | —                           |
-| 7     | 5    | —      | —                           |
+| Slice | Wave | State   | Merge into `prd/asks-relay` |
+| ----- | ---- | ------- | --------------------------- |
+| 1     | 1    | merged  | c380c9a                     |
+| 2     | 1    | merged  | 2110054                     |
+| 3     | 2    | working | —                           |
+| 4     | 3    | —       | —                           |
+| 5     | 3    | —       | —                           |
+| 6     | 4    | —       | —                           |
+| 7     | 5    | —       | —                           |
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 
