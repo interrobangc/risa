@@ -14,7 +14,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | --- | ----- | ----- | --------- | ------------- |
 | `self-recovery-4` | — | `central-backlog` | `loops/headless`, `loops/session.sh`, `loops/heartbeat.mjs`, `loops/context.mjs`, `loops/usage.mjs`, `loops/open-session`, `loops/end-session.sh`, `loops/rotate-into.sh`, `loops/machine.mjs`, `loops/dispatch.mjs`, `loops/ask.mjs`, `loops/asks.mjs` | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
 | `asks-relay` | — | `self-recovery-4` | `loops/ask`, `loops/heartbeat`, `loops/context.mjs`, `loops/context-settings.json`, `loops/host.mjs`, `loops/dispatch.mjs`, `loops/asks-relay-tick.test.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/prompts/shared.sh`, `loops/prompts/plan.sh`, `loops/prompts/orchestrator.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/planner.md`, `loops/docs/hotfix.md`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
-| `ci-churn` | — | — | — | Cut CI runs: coordinated landings, tests by layer, verdicts carried over dev syncs, time gates from config |
+| `ci-churn` | — | — | `ci/tier-data.mjs`, `loops/time-gate.mjs`, `ci/gate.mjs`, `ci/ci-gate.mjs`, `ci/ci-runs.mjs`, `ci/write-verdict.mjs`, `loops/cost.mjs` | Cut CI runs: coordinated landings, tests by layer, verdicts carried over dev syncs, time gates from config |
 | `risa-next-3` | done | — | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
 | `fixes-bug-urgent` | standing | — | — | Urgent fixes in Risa's repo (wrong behaviour, tooling included) that go before other work: a broken release, a dead dispatcher, lost data. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `fixes-test` | standing | — | — | Test fixes: flakes, the test harness, timeouts under load, ranked apart from other fixes. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
@@ -36,6 +36,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 | `fixes-ui` | standing | — | — | — |
 | `asks-relay-2` | — | `asks-relay` | — | — |
+| `ci-churn-2` | — | `ci-churn` | — | — |
 
 ## Summary
 
@@ -58,8 +59,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-913 | plan | triaged | self-recovery-5 |  | Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming |
 | RISA-968 | feature | triaged | ci-churn |  | Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config) |
 | RISA-1036 | plan | triaged | queue-tender |  | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
-| RISA-1118 | feature | triaged | ci-churn |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
-| RISA-1119 | feature | triaged | ci-churn |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
+| RISA-1118 | feature | triaged | ci-churn-2 |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
+| RISA-1119 | feature | triaged | ci-churn-2 |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
 | RISA-1123 | plan | live | central-backlog-2 | prd/central-backlog-2 | One inbox session for every project on its machine |
 | RISA-1131 | bug | live | fixes-ui | prd/fixes-ui | The hand-off doesn't tell me which session took over |
 | RISA-1160 | plan | live | central-backlog-3 | prd/central-backlog-3 | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
@@ -252,6 +253,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-27 (Robert Bo Davis): 2026-11-27, the user's word: out of fixes-tooling (a feature, not a fix), unassigned until it's better understood.
+- 2026-11-29 (plan/ci-churn): Planned 2026-11-29 in plans/ci-churn-prd.md and -plan.md (5 slices; skeptics s62 send-back, s63 go).
 
 ### RISA-1036 · plan · A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work
 
@@ -265,22 +267,24 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 ### RISA-1118 · feature · Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing
 
 - status: triaged
-- prd: ci-churn
+- prd: ci-churn-2
 - owner:
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 42 of 101 CI tier runs were rechecks on a dev-merge tip after another topic landed (components 29/58, full 6/22, integration 7/19). Needs a PRD: touches land and dispatch.
 - 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
+- 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
 
 ### RISA-1119 · feature · Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun
 
 - status: triaged
-- prd: ci-churn
+- prd: ci-churn-2
 - owner:
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 22 full-tier runs (5 failed, 3 cancelled), 58 components runs; about 14 failed or cancelled runs drove reruns. Needs a PRD: touches the checks and CI tiers.
 - 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
+- 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
 
 ### RISA-1123 · plan · One inbox session for every project on its machine
 
@@ -389,6 +393,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - prd: ci-churn
 - owner:
 - commit:
+
+- 2026-11-29 (plan/ci-churn): Planned 2026-11-29 in plans/ci-churn-prd.md and -plan.md (5 slices; skeptics s62 send-back, s63 go).
 
 ### RISA-1191 · bug · risa context CLI says 'isn't in a session' in a headless session's shell (RISA_SESSION_PID empty)
 
