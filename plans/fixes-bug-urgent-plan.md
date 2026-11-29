@@ -10,18 +10,20 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-bug-urgent` |
-| ----- | ---- | ---- | ----- | ----- | --------------------------------- |
+| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-bug-urgent` |
+| ----- | ---- | --------- | ----- | -------- | --------------------------------- |
+| 7     | 3    | RISA-1052 | opus  | starting | —                                 |
+| 8     | 3    | RISA-1126 | opus  | starting | —                                 |
+| 9     | 3    | RISA-1032 | opus  | starting | —                                 |
 
-No slice in flight (idle hand-over after wave 2's landing).
+**Wave 3** (2026-11-28): synced main in first (824 commits behind). RISA-1137 (`loops/host.mjs` `claudeConfigDir`) waits: `loops/host` is usage-aware-drain's hot prefix and its accounts code; asked the backlog session whether that topic takes it. RISA-1032 runs now: `loops/dispatch-pick.mjs` is under usage-aware-drain's `loops/dispatch` prefix, but that topic's diff doesn't touch the file (a region of our own).
 
 **Wave 2 landed** 2026-11-28 in main as 204d649 through PR #26: slices 4 (RISA-1037, merge 7db3bce), 5 (RISA-1042, 42321be), 6 (RISA-1038, 3fa8ed4), all opus. Tooling only, tier none. Gate: full `risa check` green on 3d70a5e (2518 tests). Codex: one P2 (CDPATH order in `session.sh`), tracked as RISA-1052, thread replied and resolved; clean on e4db35c. Docs fold (waves 1 and 2) went into `prd.sh`'s `wait` and `dispatch` help: the role docs' budgets have no room, and machinery.md lacks the sections other docs cite (RISA-1051, fixes-nit). Report filed; to-test/2026-11-28-0915-fixes-bug-urgent.md; slice worktrees removed.
 
 **Wave 1 landed** 2026-11-28 in main as 232b823 through PR #25 (RISA-1030, RISA-1033, RISA-1034).
 
-**For the next session (wave 3):**
+**Notes for any session:**
 
-- `risa backlog ingest`, `list`, then write one slice per waiting item from slice 7 (`risa status-trim fixes-bug-urgent --next`): **RISA-1032** (two fixes topics may run at once when their hot files don't overlap: `startBlock` in `loops/dispatch-pick.mjs` plus its test; keep the lane cap; fixes-nit and fixes-perf still need registry rows to run at all) and **RISA-1052** (`loops/session.sh`: `unset CDPATH` before resolving `bin`; one line plus a test in `loops/session.test.mjs`). Both opus. Check `risa backlog prd list` for hot-file overlap first.
 - Write `Blocked by: none` plainly: any other text there makes the slice prompt drop its fields.
 - After a `sed` on the Status table, run `pnpm exec prettier --write` on the plan: a misaligned table fails every slice check's first step.
 - The slice prompt's prettier line fails on `.sh` files (no parser): a later tooling fix.
@@ -100,3 +102,33 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/session.test.mjs`, new if none): a session started from a directory outside any repo with `RISA_MAIN` naming a project resolves that project's main, its `claudeConfigDir`, and writes its record under that project's `.loops/.sessions`; without `RISA_MAIN` inside a repo, it resolves as now.
+
+## Slice 7: `session.sh` unsets CDPATH before it finds its own directory
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/session.test.mjs
+
+**Build (RISA-1052):** `loops/session.sh` resolves its own directory (`bin=$(cd "$(dirname "$0")" && pwd)`) before it sources `loops/lib.sh`, whose `unset CDPATH` then comes too late: with `CDPATH` set and a relative `$0`, `cd` prints the matched path, `bin` gets it twice and `source "$bin/lib.sh"` fails. Unset `CDPATH` at the top of `session.sh`, before that line (or resolve with `cd -- … >/dev/null`), and keep the rest as it is. Look for the same pattern in the other entry scripts that resolve their directory before sourcing `lib.sh` (`grep -n 'cd "$(dirname "$0")"' loops/*.sh bin/risa`) and fix those the same way, saying which in the hand-off; none of them in `loops/prd.sh` (a running topic's hot file): name it in the hand-off instead.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/session.test.mjs`): running `session.sh` by a relative path with `CDPATH` set to a directory that also holds a `loops/` gets past sourcing `lib.sh` (it reaches its usage line or its first real step) instead of failing on `lib.sh`.
+
+## Slice 8: A local message goes only to a peer whose backlog runs on this machine
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/message.test.mjs
+
+**Build (RISA-1126):** Caretook's backlog ran `risa message risa "…"` and got `sent m1 to risa (this machine)`, but no Risa backlog session ever saw it. `routeFor` in `loops/message.mjs` routes locally whenever the target is a machine-config peer with no `inbox` key, so it wrote the mailbox of a Risa checkout on Caretook's machine, which no backlog session reads (Risa's backlog runs on another machine). A rotation loses nothing: the mailbox is per project, and an undone message stays listed. Fix the route: local only when the peer's backlog runs on this machine: its homes entry names this machine, or, with no homes entry, its main checkout shows a backlog session (a backlog session record under its `.loops/.sessions`, live or ended, the session records' own reader; add that fact in `gather`, keeping `routeFor` pure). Otherwise the store when the project is known there, else refused with the reason (`<project>'s backlog doesn't run on this machine and there is no inbox store …`, naming the inbox key command as now). A peer whose home is elsewhere goes through the store even when it has a checkout here. Keep the send line as now for a local route. `release/ship.mjs`'s notify reads `gather` too: keep it working and its tests green.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/message.test.mjs`): `routeFor` sends a peer with no inbox key and no homes entry locally when its checkout has a backlog session record, refuses it (with the reason) when it has none and there is no store, and sends it through the store when there is one; a peer whose home is another machine goes through the store though it has a checkout here; a peer whose home is this machine stays local.
+
+## Slice 9: Two fixes topics may run at once when their hot files don't overlap
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-pick.test.mjs
+
+**Build (RISA-1032):** `startBlock` in `loops/dispatch-pick.mjs` refuses any standing topic while another standing one runs (`another fixes topic (…) is running`), so where one fixes topic keeps refilling, the others rarely or never get a lane. The user chose (2026-11-28) to let two run at once: drop that rule, so a standing topic is held only by the rules every topic has (a free slot, `alone`, hot files shared with a running topic, an open question, the waits). Keep the lane cap (`caps.prds`) and the `fixesMin` preference as they are. Edit only `startBlock` and the lines that compute `fixesRunning` (remove it if nothing else reads it), plus `loops/dispatch-pick.test.mjs`; `loops/dispatch*` is a running topic's hot prefix, and that topic doesn't touch this file: change nothing else under it. Say in the hand-off which docs line names the old rule (`grep -rn "another fixes topic" loops docs`) for the orchestrator to fold at landing.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-pick.test.mjs`): a planned standing topic starts while another standing topic runs when a slot is free and their hot files don't overlap; it's still blocked when their hot files overlap, when no slot is free, or when a running topic runs alone.
