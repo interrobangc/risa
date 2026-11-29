@@ -16,7 +16,7 @@
 | 8     | 3    | RISA-1126 | opus  | working | —                                 |
 | 9     | 3    | RISA-1032 | opus  | working | —                                 |
 
-**Wave 3** (2026-11-28): synced main in first (824 commits behind). RISA-1137 (`loops/host.mjs` `claudeConfigDir`) waits: `loops/host` is usage-aware-drain's hot prefix and its accounts code; asked the backlog session whether that topic takes it. RISA-1032 runs now: `loops/dispatch-pick.mjs` is under usage-aware-drain's `loops/dispatch` prefix, but that topic's diff doesn't touch the file (a region of our own).
+**Wave 3** (2026-11-28): synced main in first (824 commits behind). RISA-1137 moved to usage-aware-drain (backlog session's call, 2026-11-28: `loops/host` is that topic's hot prefix and accounts code). RISA-1032 runs now: `loops/dispatch-pick.mjs` is under usage-aware-drain's `loops/dispatch` prefix, but that topic's diff doesn't touch the file (a region of our own; the backlog session agreed).
 
 **Wave 2 landed** 2026-11-28 in main as 204d649 through PR #26: slices 4 (RISA-1037, merge 7db3bce), 5 (RISA-1042, 42321be), 6 (RISA-1038, 3fa8ed4), all opus. Tooling only, tier none. Gate: full `risa check` green on 3d70a5e (2518 tests). Codex: one P2 (CDPATH order in `session.sh`), tracked as RISA-1052, thread replied and resolved; clean on e4db35c. Docs fold (waves 1 and 2) went into `prd.sh`'s `wait` and `dispatch` help: the role docs' budgets have no room, and machinery.md lacks the sections other docs cite (RISA-1051, fixes-nit). Report filed; to-test/2026-11-28-0915-fixes-bug-urgent.md; slice worktrees removed.
 
