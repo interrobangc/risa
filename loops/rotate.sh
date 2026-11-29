@@ -65,7 +65,8 @@
 # orchestrator behaves as plain rotate (its hand-over is _Status_, so no brief);
 # any other kind, an unrecorded caller and a slice agent's shell are refused.
 # Once its tab is open, --self waits for the hand-off to start (handoff, below)
-# and exits 1 when it didn't: the session carries on.
+# and exits 1 when it didn't: the session carries on. Before the tab it refuses a
+# line whose repo keeps its records elsewhere than this session's (RISA-1178).
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -97,7 +98,14 @@ refuse() {
 # printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
 # opened once started (or printed), failed when the opener fails or no start is seen.
 handoff() {
-  local line=$1 title=$2 name=$3 pid=$4 out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30}
+  local line=$1 title=$2 name=$3 pid=$4 out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30} theirs ours
+  # The tab starts in a fresh shell: its rotate-into finds the record under the repo the line cd's
+  # to, never this session's RISA_SESSIONS_DIR. Another folder than this one's, and it would refuse
+  # where no one reads it (RISA-1178): say so now, before anything ends.
+  theirs=$(cd "$loops/.sessions" 2>/dev/null && pwd -P) || theirs=""
+  ours=$(cd "$RISA_SESSIONS_DIR" 2>/dev/null && pwd -P) || ours=$RISA_SESSIONS_DIR
+  [[ $theirs == "$ours" ]] ||
+    refuse "rotate --self: the fresh $name's tab would look for its record in ${theirs:-$loops/.sessions}, but this session's is in $ours; nothing was ended. This session carries on (pid $pid)"
   rm -f "$RISA_SESSIONS_DIR/$name.refused"
   out=$("$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
   [[ -z $out ]] || echo "$out"
@@ -140,7 +148,7 @@ while (($#)); do
     --self) self=1 ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
-    -h | --help) sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,69p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac

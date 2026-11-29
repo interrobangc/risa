@@ -102,15 +102,15 @@ ${prd_cmd} <command>
                               dispatcher, servers, stacks, the test Postgres
     down --stay [<why>]       the same, and stay down: nothing brings it back by itself (the watchdog,
                               recover --unattended) until ${prd_cmd} recover by hand
-    autostart install|remove|status   the LaunchAgent (yours to install) that runs the watchdog at login and
-                              every 5 minutes from the main checkout; status: loaded, each tool on its PATH
+    autostart install|remove|status   the LaunchAgent or systemd units (yours to install) that run the watchdog at
+                              login and every 5 minutes from the main checkout; status: loaded, each tool on its PATH
     watchdog [--dry-run [--json]]   recover --unattended only on a reboot or crash (a down record older than
                               the boot, the dispatcher's dead lock, a hand-opened session gone); never while
                               stay-down, paused, limited or recovering; failures back off to 30 min, one report
-    open <name> [--print]     reopen a recorded session in a new iTerm2 tab: claude --continue when a PRD, planner
-                              or hotfix worktree has a saved conversation, else a fresh one with the resume prompt;
-                              backlog and recovery sessions (main checkout) always open fresh
-                              (--background: iTerm2 stays where it is and the selected tab stays selected)
+    open <name> [--print]     reopen a recorded session in a terminal tab (iTerm2, else tmux): claude --continue
+                              when a PRD, planner or hotfix worktree has a saved conversation, else a fresh one
+                              with the resume prompt; backlog and recovery sessions (main checkout) always open fresh
+                              (--background: the terminal stays where it is and the selected tab stays selected)
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${prd_cmd} rm ends a finished orchestrator or planner itself); its tab closes
     bye [--dry-run] [--json]  a session's hand-over check, when the user says just "bye": clean (no uncommitted or
@@ -134,7 +134,8 @@ ${prd_cmd} <command>
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or
-                              slice worktrees (--mid-wave: on the user's word); prints the command without iTerm2
+                              slice worktrees (--mid-wave: on the user's word); prints the command
+                              with no terminal tab (iTerm2, else tmux)
     session request backlog <name> [--brief <file>] [--model <m>]   ask the dispatcher for another backlog
                               session, backlog-<name> (Remote Control "backlog - <name>"); the outcome is a notice
     session requests [--json] the pending requests, and those settled in the last day
@@ -147,7 +148,7 @@ ${prd_cmd} <command>
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-                              file a question past a skeptic (the dispatcher's own need none); prints its id and the PushNotification line to send; a macOS
+                              file a question past a skeptic (the dispatcher's own need none); prints its id and the PushNotification line to send; a desktop
                               notification, and \$RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
                               (failures ignored). With a recommendation, --defaults takes it after
                               \$RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
@@ -155,7 +156,7 @@ ${prd_cmd} <command>
     ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>   file what a
                               skeptic decided: settled, never pushed, listed under decided for you
     ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
-                              PushNotification line); the same macOS notification and hook
+                              PushNotification line); the same desktop notification and hook
     ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
                               applies a due default and says so
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
@@ -361,7 +362,7 @@ case $cmd in
       --flake-log "${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}" "$@" ;;
   land) exec "$bin/land.sh" "$@" ;;
   # The project's dev server and test database, through the config's hooks.
-  serve) stack_hook serve "$@"; exit $? ;;
+  serve) serve_stack "$@"; exit $? ;;
   browser) exec "$bin/browser.sh" "$@" ;;
   rm) exec "$bin/rm.sh" "$@" ;;
   stack) exec "$bin/stack.sh" "$@" ;;

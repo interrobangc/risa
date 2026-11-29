@@ -59,6 +59,10 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 7: Hand-off, then a fix
 
 Stack: no · Reads: none · Tests: unit
+
+## Slice 8: Migrations behind
+
+Stack: yes · Reads: none · Tests: unit
 `;
 
 let root, main, loops, log, env, state;
@@ -658,5 +662,76 @@ describe("a slice's place in its wave", () => {
     expect(ok("stack.sh", ["up"], { cwd: dir })).toMatch(/Stack up for t-7/);
     ok("stack.sh", ["down"], { cwd: dir });
     ok("rm.sh", ["t-7", "--force"]);
+  });
+});
+
+describe("serve and the browser checks on a stack whose migrations trail (RISA-1179)", () => {
+  it("refuse with the hook's line and the reset, starting no server; current or with no hook, both run", () => {
+    ok("new.sh", ["slice", "t", "8"]);
+    const dir = join(loops, "t-8");
+    expect(stack(dir)).toMatch(/^web_port=[0-9]+$/m);
+    // A browser check the sample's browser hook runs from the worktree's top.
+    mkdirSync(join(dir, "tools/browser-checks"), { recursive: true });
+    writeFileSync(join(dir, "tools/checks"), "# check cap never-exits e2e\nspecpass 30 no yes\n");
+    writeFileSync(
+      join(dir, "tools/browser-checks/specpass.mjs"),
+      'console.log("PASS core (1ms)\\n1/1 passed");\n',
+    );
+    writeFileSync(join(dir, ".nvmrc"), `${process.versions.node.split(".")[0]}\n`);
+    // The same config, with a manifest and with or without the migrations hook.
+    const base = JSON.parse(read(env.RISA_CONFIG));
+    base.paths.checksManifest = "tools/checks";
+    const withHook = structuredClone(base);
+    withHook.hooks.migrationsBehind = `bash ${STUB_HOOK_COPY} migrations-behind`;
+    // In the main checkout (ignored), so the hooks run from it, as the stub's copy is there.
+    const configs = {
+      hook: join(main, ".sample-config-hook.json"),
+      none: join(main, ".sample-config-none.json"),
+    };
+    writeFileSync(configs.hook, JSON.stringify(withHook));
+    writeFileSync(configs.none, JSON.stringify(base));
+    const browserLog = join(root, "browser-runs.log");
+    const runEnv = (config) => ({
+      RISA_CONFIG: config,
+      RISA_BROWSER_LEASES: join(root, "browser-leases"),
+      RISA_BROWSER_FLAKES: join(root, "flakes.log"),
+      RISA_RUN_LOG: join(root, "run-log.jsonl"),
+      RISA_BROWSER_PAUSE: "0",
+      RISA_LOAD_GATE: "off",
+      SAMPLE_BROWSER_LOG: browserLog,
+    });
+    const served = () => calls().match(/^serve t-8.*$/gm) ?? [];
+    const runs = () => (existsSync(browserLog) ? read(browserLog) : "");
+    const behind = join(state, "migrations-behind");
+
+    writeFileSync(behind, "missing 0042_add_due_date\n");
+    const serve = sh("prd.sh", ["serve", "t-8"], { env: runEnv(configs.hook) });
+    expect(serve.status).not.toBe(0);
+    expect(serve.stderr).toMatch(/migrations trail the repo's[^\n]*\n {2}missing 0042_add_due_date\n/);
+    expect(serve.stderr).toMatch(/Reset its datastore in .*t-8 first: pnpm datastore:reset/);
+    const check = sh("browser.sh", ["specpass"], { cwd: dir, env: runEnv(configs.hook) });
+    expect(check.status).not.toBe(0);
+    expect(check.stderr).toMatch(/missing 0042_add_due_date/);
+    expect(check.stderr).toMatch(/pnpm datastore:reset/);
+    expect(calls()).toMatch(/^migrations-behind t-8$/m);
+    expect(served()).toEqual([]);
+    expect(runs()).toBe("");
+    // A stop is never refused.
+    expect(sh("prd.sh", ["serve", "t-8", "--stop"], { env: runEnv(configs.hook) }).status).toBe(0);
+
+    // Current, and with no hook: both run as before.
+    rmSync(behind);
+    for (const config of [configs.hook, configs.none]) {
+      rmSync(log, { force: true });
+      rmSync(browserLog, { force: true });
+      const s = sh("prd.sh", ["serve", "t-8"], { env: runEnv(config) });
+      expect([s.status, s.stdout]).toEqual([0, expect.stringMatching(/t-8 is running at/)]);
+      const b = sh("browser.sh", ["specpass"], { cwd: dir, env: runEnv(config) });
+      expect([b.status, b.stderr]).toEqual([0, ""]);
+      expect(runs()).toMatch(/^run specpass/m);
+      expect(served()).toEqual(["serve t-8", "serve t-8 --built --fresh"]);
+      expect(calls().includes("migrations-behind")).toBe(config === configs.hook);
+    }
+    ok("rm.sh", ["t-8", "--force"]);
   });
 });
