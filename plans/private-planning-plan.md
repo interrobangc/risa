@@ -24,7 +24,7 @@ Hand-over for slice 4 (from slices 1 and 2): `inbox-store.mjs` and `backlog-home
 
 Hand-over for slice 5: the docs must also say to run the move with no topic running (the guard covers unpulled machines; the doctor names stranded unpushed backlog commits). With an `inbox` group, every trunk backlog write now fetches the store once (`guardMoved`).
 
-**Wave 4** 2026-11-29: `risa sync` needed no merge; slice 5 started (worktree `private-planning-5`, agent on sonnet). Slice 5 merged at 0ef98344; `pnpm test` on the tip under way; RISA-1204 filed (fixes-tooling: land-gate test flake seen in its check). **Next:** open the PR and land (docs only: no CI tier or review; `pnpm test` gate), then `risa rm private-planning`.
+**Wave 4** 2026-11-29: `risa sync` needed no merge; slice 5 started (worktree `private-planning-5`, agent on sonnet). Slice 5 merged at 0ef98344; `pnpm test` on the tip: 2 flakes in untouched tooling tests (land-gate, land-batch), both pass alone (62/62), noted on RISA-1204; RISA-1204 filed (fixes-tooling: land-gate test flake seen in its check). **Next:** open the PR and land (docs only: no CI tier or review; `pnpm test` gate), then `risa rm private-planning`.
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
