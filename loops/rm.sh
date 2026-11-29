@@ -33,6 +33,17 @@
 # checkout off dev refuses before anything is removed. The done check and its
 # done-path tail handling are unchanged: a topic it marks done is done.
 #
+# A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo
+# field: cross.mjs, RISA-820) takes its sides with it: for each side with a marker
+# (one never started has none and is skipped), it refuses before anything in
+# either repo is removed while the side's topic branch isn't merged into the
+# side's trunk, unless --force; then, from the side's main checkout with this
+# file's own path (so the side's config, trunk, prefixes and hooks are found), it
+# removes each of the side's slice worktrees (<home>-<topic>-<n>), then its topic
+# worktree (--no-registry: the side's registry is never touched; one already gone,
+# by the side's own tidy, is skipped), then drops the marker. Then the home's
+# teardown as above. A topic with no Repo field is removed as before.
+#
 #   loops/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
 # shellcheck source=stack-lib.sh
@@ -96,6 +107,43 @@ if [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; then
     fi
     die "rm: this shell is inside $name, which rm would delete under it; run instead: $line"
   fi
+fi
+
+# A cross-repo topic's sides (cross.mjs, RISA-820): each side with a marker, its
+# names and trunk, read now, and an unmerged side refuses while nothing is removed.
+sides=()
+cross=$loops_lib_dir/cross.mjs
+home_topic=${branch#"$prd_prefix"}
+if [[ $branch == "$prd_prefix"* && -f $dir/plans/$home_topic-plan.md ]]; then
+  if ! side_list=$(node "$cross" repos <"$dir/plans/$home_topic-plan.md" 2>&1); then
+    [[ -n $force ]] || die "rm: $side_list; nothing was removed (fix the plan's Repo field, or pass --force to remove $name without its sides)"
+    echo "rm: $side_list; removing $name without its sides (--force)" >&2
+    side_list=""
+  fi
+  while IFS= read -r side; do
+    [[ -n $side ]] || continue
+    if ! proj=$(node "$cross" project "$side" --who rm 2>&1); then
+      [[ -n $force ]] || die "$proj; nothing was removed (or pass --force to leave $side's worktrees)"
+      echo "$proj; $side's worktrees are left (--force)" >&2
+      continue
+    fi
+    side_main=$(sed -n 's/^main=//p' <<<"$proj") side_config=$(sed -n 's/^config=//p' <<<"$proj")
+    side_names=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main") ||
+      die "rm: couldn't read side $side's names ($side_main); nothing was removed"
+    s_topic=$(sed -n 's/^topic=//p' <<<"$side_names") s_worktree=$(sed -n 's/^worktree=//p' <<<"$side_names")
+    s_prd=$(sed -n 's/^prd=//p' <<<"$side_names")
+    if ! node "$cross" marker --main "$side_main" --topic "$s_topic" >/dev/null 2>&1; then
+      echo "Side $side: $s_topic was never started there (no marker); skipped"
+      continue
+    fi
+    s_trunk=$(RISA_CONFIG=$side_config RISA_CONFIG_FOUND=$side_config node "$loops_lib_dir/config.mjs" get branches.trunk) ||
+      die "rm: couldn't read side $side's trunk ($side_config); nothing was removed"
+    if [[ -z $force ]] && git -C "$side_main" rev-parse --verify --quiet "refs/heads/$s_prd" >/dev/null &&
+      ! git -C "$side_main" merge-base --is-ancestor "$s_prd" "$s_trunk" 2>/dev/null; then
+      die "rm: side $side's $s_prd isn't merged into its $s_trunk yet ($side_main): land it there first, or pass --force; nothing was removed"
+    fi
+    sides+=("$side"$'\t'"$side_main"$'\t'"$s_topic"$'\t'"$s_worktree")
+  done <<<"$side_list"
 fi
 
 # Whether a finished PRD marks its topic done: decided now, while its plan (and
@@ -173,6 +221,34 @@ if [[ -n ${replan_tail:-} ]]; then
     die "rm --replan: $branch's $tail_n commit(s) past its last landing didn't merge into $(parent_of "$branch") (${why:-git merge failed}); nothing was removed"
   fi
 fi
+
+# The sides go first (read above): from each side's main checkout with this file's
+# own path and none of this repo's config or trunk, so the side's own are found;
+# its slice worktrees, then its topic worktree, then its marker. A worktree already
+# gone is skipped; a removal that fails stops here, the home's worktree kept.
+side_rm() {
+  (cd "$1" && env -u RISA_CONFIG -u RISA_CONFIG_FOUND -u RISA_MAIN -u TRUNK \
+    bash "$loops_lib_dir/rm.sh" "$2" --no-registry ${force:+--force})
+}
+for entry in ${sides[@]+"${sides[@]}"}; do
+  IFS=$'\t' read -r side side_main s_topic s_worktree <<<"$entry"
+  for d in "$side_main/.loops/$s_topic"-*/; do
+    [[ -d $d ]] || continue
+    d=${d%/} n=${d##*/}
+    n=${n#"$s_topic"-}
+    [[ $n =~ ^[0-9]+$ ]] || continue
+    want=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main" --slice "$n" | sed -n 's/^slice=//p')
+    [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$want" ]] || continue
+    side_rm "$side_main" "$s_topic-$n" || die "rm: couldn't remove side $side's $s_topic-$n ($side_main); $name stays"
+  done
+  if [[ -d $s_worktree ]]; then
+    side_rm "$side_main" "$s_topic" || die "rm: couldn't remove side $side's $s_topic ($side_main); $name stays"
+  else
+    echo "Side $side: $s_topic is already gone; skipped"
+  fi
+  node "$cross" unmark "$project_name" "$home_topic" --main "$side_main"
+  echo "Dropped side $side's marker for $s_topic"
+done
 
 # A standing topic's wave set its row's hot files; with its worktree gone they go too.
 clear_hot=""
