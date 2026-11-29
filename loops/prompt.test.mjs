@@ -288,8 +288,9 @@ describe("orchestrator", () => {
       expect(out).toContain("`pnpm prd ask --topic T --report");
       expect(out).toContain("never pushed: no PushNotification for a report");
       expect(out).toContain(
-        "**The only PushNotification you ever send is the line `pnpm prd ask` prints for a question**",
+        "**The only PushNotification you ever send is the line `pnpm prd ask` prints for a question, if it printed one**",
       );
+      expect(out).toContain("with the push line `pnpm prd ask` printed, if it printed one");
       // What silence means: --defaults with a recommendation, --waits for the never list, the tool decides.
       expect(out).toContain("--recommend <a> --defaults` (or `--waits`, below)");
       expect(out).toContain("Pass `--defaults` on it: if no one answers within 30 minutes, the tool takes");
@@ -303,9 +304,9 @@ describe("orchestrator", () => {
     }
     for (const flags of [[], ["--resume"]]) {
       const out = ok("orchestrator", "T", ...flags);
-      expect(out).not.toContain("pnpm prd ask");
-      // The watch's stall record names its class (--defaults or --waits); nothing else defaults.
-      expect(out.replace(/^- \*\*Watch the slice agents:\*\*.*$/m, "")).not.toContain("--defaults");
+      // Attended, only a filed ask (on live) defaults; the watch's stall record names its class.
+      const rest = out.replace(/^- \*\*Watch the slice agents:\*\*.*$/m, "");
+      expect(rest.indexOf("--defaults")).toBeGreaterThan(rest.indexOf("On `live`"));
       expect(out).toContain("AskUserQuestion");
     }
     // An attended planner asks in front of the user unless a go-between is live: only a filed ask defaults.
@@ -330,10 +331,47 @@ describe("orchestrator", () => {
       expect(out).toContain(
         flags.includes("--auto")
           ? 'on ask, file it naming "slice <n>" (`pnpm prd ask … --skeptic <id>`), then mark `asked --ask <id>`'
-          : 'on ask, ask the user about "slice <n>" with AskUserQuestion, then mark `asked`',
+          : 'on ask, run `pnpm prd asks --go-between`: on `live`, file it naming "slice <n>" (`pnpm prd ask … --skeptic <id>`), then mark `asked --ask <id>`; on `none`, ask the user about "slice <n>" with AskUserQuestion, then mark `asked`',
       );
       expect(out).toContain("restarts nothing");
     }
+  });
+
+  it("attended: files past the skeptic while a go-between is live, else AskUserQuestion, both landing-mode paths", () => {
+    for (const flags of [[], ["--resume"]]) {
+      const out = ok("orchestrator", "T", ...flags);
+      const para = out.split("\n").find((l) => l.startsWith("**Asking, attended.**")) ?? "";
+      const check = para.indexOf("run `pnpm prd asks --go-between`");
+      const none = para.indexOf(
+        "On `none`, ask in this tab with AskUserQuestion and send no PushNotification.",
+      );
+      const live = para.indexOf(
+        "On `live` (the backlog session relays every question to the user), use no AskUserQuestion:",
+      );
+      expect(check).toBeGreaterThan(0);
+      expect(none).toBeGreaterThan(check);
+      expect(live).toBeGreaterThan(none);
+      const filed = para.slice(live);
+      expect(filed).toContain("**A fresh skeptic reads every question first.**");
+      expect(filed).toContain(
+        '`pnpm prd ask --topic T --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults` (or `--waits`, below)',
+      );
+      expect(filed).toContain(
+        "send the PushNotification only for the push line it prints, if it printed one",
+      );
+      expect(filed).toContain("`pnpm prd ask --wait <id>` in the background, with no `--timeout`");
+      expect(filed).toContain("--blocks now|soon|no");
+      expect(filed).toContain("**When `--wait` exits 76**");
+      expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
+      // The landing-mode question goes the same way, after the asking paragraph.
+      const mode = flags.length
+        ? out.indexOf("If _Status_ records no landing mode, ask the user for one (_Asking, attended_)")
+        : out.indexOf(
+            "then ask the user (_Asking, attended_: AskUserQuestion on `none`, filed asks on `live`):",
+          );
+      expect(mode).toBeGreaterThan(out.indexOf("**Asking, attended.**"));
+    }
+    expect(ok("orchestrator", "T", "--auto")).not.toContain("**Asking, attended.**");
   });
 
   it("--resume restarts the watch after respawning", () => {
@@ -362,7 +400,7 @@ describe("orchestrator", () => {
     expect(out).not.toContain(RUN_THROUGH);
     expect(out).not.toContain("then start the first ready wave");
     expect(out).toContain("Start by reconciling _Status_ with git");
-    expect(out).toContain("If _Status_ records no landing mode, ask the user with AskUserQuestion");
+    expect(out).toContain("If _Status_ records no landing mode, ask the user for one (_Asking, attended_)");
     // The resume block comes after the standing rules.
     expect(out.indexOf(RESUME)).toBeGreaterThan(out.indexOf(EVERY_STEP));
   });
@@ -807,8 +845,12 @@ describe("plan and backlog", () => {
       expect(out).toContain("A `--waits` question is never decided");
       expect(out).toContain("a land `no` or a plan `send-back` already counts");
     }
-    // A terminal the user is watching gets no skeptic; an attended planner's filed asks do (on live).
-    expect(ok("orchestrator", "T")).not.toContain("A fresh skeptic reads every question");
+    // A terminal the user is watching gets no skeptic unless it files (on live), as an attended planner does.
+    for (const out of [ok("orchestrator", "T"), ok("orchestrator", "T", "--resume")]) {
+      expect(out.indexOf("**A fresh skeptic reads every question first.**")).toBeGreaterThan(
+        out.indexOf("On `live` (the backlog session relays every question to the user)"),
+      );
+    }
   });
 
   it("both planner prompts cap a slice at about 4 files, one test file and one running topic's hot file", () => {
@@ -1319,6 +1361,13 @@ describe("hotfix", () => {
     const rest = out.replace(rule[0], "");
     expect(rest).not.toMatch(/\bsleep\b|gh run view|\bpoll/i);
     expect(rest).not.toMatch(/--wait`? in the background/);
+  });
+
+  it("its handbook files a judgement call while a go-between is live", () => {
+    const doc = readFileSync(join(HERE, "docs/hotfix.md"), "utf8");
+    const line = doc.split("\n").find((l) => l.startsWith("- **Talk it through first**")) ?? "";
+    expect(line).toContain("AskUserQuestion");
+    expect(line).toContain("`{{prd}} asks --go-between` prints `live`, file it past the skeptic");
   });
 
   it("leaves the fix out when none is given, and needs a name", () => {
