@@ -27,7 +27,7 @@ The held `risa-next-3` plan (a gather across machines and a ranks file in Risa's
 - the pin rule: a project pinning a release older than the keeper's isn't served;
 - the peer-for-now rule: a project whose own backlog session is live is left alone.
 
-The retry (s48) sent it back too, so it became the user's question (a109). Its findings:
+The retry (s48) sent it back too, so it became the user's question (a109), answered as recommended: "Land with the fixes, still held". Its findings:
 
 - the pin rule depended on the release asking, so two repos could each be keeper (now the keeper is chosen first, and pins are judged against its own);
 - the keeper advertised serving while its own backlog was held (now only on a tick when it isn't);
@@ -36,7 +36,7 @@ The retry (s48) sent it back too, so it became the user's question (a109). Its f
 
 The row stays `hold` until the user lifts it.
 
-**Asked:** nothing. No `risa.json` or `machine.json` key is added, renamed or removed; no file changes meaning (backlogs, registries, mailboxes and session records are read as today); no dependency. The one change a project feels, one session fewer on a machine with several projects, is the rescope the user asked for.
+**Asked:** only a109 (above, after the second send-back). No `risa.json` or `machine.json` key is added, renamed or removed; no file changes meaning (backlogs, registries, mailboxes and session records are read as today); no dependency. The one change a project feels, one session fewer on a machine with several projects, is the rescope the user asked for.
 
 ## Problem
 

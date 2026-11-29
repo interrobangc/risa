@@ -2,15 +2,6 @@
 
 > Source PRD: [`plans/central-backlog-prd.md`](central-backlog-prd.md). User-story numbers (US) refer to it. Item RISA-794. Topic `central-backlog`.
 
-## Hand-over
-
-From the user, relayed by the backlog session (2026-11-28): "Can you ask them to handoff when it is safe for them to do so."
-
-- **Done:** PRD and plan written and committed (three commits on `plan/central-backlog`). Skeptic s47 sent it back, the plan was reworked, and the retry s48 sent it back too. Those fixes (keeper before pins, handshake only while the keeper's backlog isn't held, slice 3 as one prompt block, US 6's lever) are committed. The row is flagged `hold` with its hot files set, and the `risa ask` for s48 is a109 (`--waits`), already pushed.
-- **Left:**
-  - Run `risa ask --wait a109` in the background and act on the answer. "Land with the fixes, still held": delete this section, land plain (`risa land plan/central-backlog -m "docs(central-backlog): PRD and plan for one backlog session per machine (RISA-794)"`), file the report, then `risa rm plan-central-backlog`. "Rework further": rework as it says, then land held. "Drop": ask the backlog session.
-  - The report names the assumed rows (the handshake and the keeper rule first), both skeptics' changes, and that the topic is held: lift with `risa backlog prd set central-backlog flags-=hold`.
-
 ## Status
 
 | Slice | Wave | State   | Merge into `prd/central-backlog` |
@@ -20,7 +11,7 @@ From the user, relayed by the backlog session (2026-11-28): "Can you ask them to
 | 3     | 2    | planned | —                                |
 | 4     | 3    | planned | —                                |
 
-**From the user** (2026-11-28, relayed by the backlog session): "Can you ask them to handoff when it is safe for them to do so." Handed over at the a109 wait.
+**From the user** (2026-11-28, relayed by the backlog session): "Can you ask them to handoff when it is safe for them to do so." The user then answered a109 (land with the fixes, still held), so this planner landed instead of handing over.
 
 **Backlog:** claim RISA-794 as slice 1 starts; it is `done` when slice 4 lands.
 
