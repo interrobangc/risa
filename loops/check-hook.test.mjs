@@ -181,7 +181,8 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   const PLAN =
     "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 5: a command\n\nStack: no · Reads: a · Tests: unit · Check: pnpm docs:budget\n";
+    "## Slice 5: a command\n\nStack: no · Reads: a · Tests: unit · Check: pnpm docs:budget\n\n" +
+    "## Slice 6: none, with a note\n\nStack: no · Reads: a · Tests: unit · Check: none (Markdown only: pnpm format:check, pnpm docs:budget)\n";
   let own;
   beforeAll(() => {
     own = join(root, "own");
@@ -251,6 +252,15 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.out).toMatch(/^sample check: slice abc123\n/);
     expect(r.ran).toEqual([TOOLS]);
+  });
+
+  it("runs the hook, not an eval, for a Check of none with a parenthesised note (RISA-1176)", () => {
+    const r = onSlice(6);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toMatch(/^sample check: slice abc123\n/);
+    expect(r.out).not.toContain("is a command");
+    expect(r.ran).toEqual([TOOLS]);
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
   });
 
   it("runs no tooling test when the plan says the diff touches none", () => {

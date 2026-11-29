@@ -17,10 +17,20 @@
 // shows each one not yet applied and each refused one under its project. `rank`,
 // `ranks`, `prefer`, `prefs`: the records (fleet-records.mjs), each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
+// `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
+// fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import {
+  CONFIG_NAME,
+  ConfigError,
+  configIn,
+  inboxStore,
+  loadConfig,
+  toolCmd,
+  toolCommands,
+} from "./config.mjs";
 import {
   FleetError as AnswerError,
   addAnswer,
@@ -97,6 +107,8 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 record the user's words about priority in the ledger, verbatim
   fleet prefer drop <id>        drop a ledger entry (kept, marked dropped)
   fleet prefs [--json]          the ledger's live entries
+  fleet prompt-lines            the backlog prompt's fleet rule and this project's ranks, from the store's
+                                last fetched copy (nothing when the store holds no digest)
   fleet help                    this text
   --json                        the digests as JSON; --no-fetch reads the store's last fetched copy`;
 
@@ -805,6 +817,56 @@ function prefs({ main, args, env }) {
   for (const p of live) console.log(`${p.id} (${p.scope}, ${byText(p.by)}, ${p.at}): "${p.text}"`);
 }
 
+/**
+ * The backlog prompt's fleet block. Pure. Empty when FLEET holds no digest; else the
+ * fleet rule, then one line of PROJECT's live ranks (closed ones left out) when it has any.
+ * CMD is the tool's command (`tool.prd`).
+ * @param {Fleet} fleet @param {string} project @param {string} cmd
+ * @returns {string}
+ */
+export function promptLines(fleet, project, cmd) {
+  if (!Object.keys(fleet.projects).length) return "";
+  const f = `\`${cmd} fleet`;
+  const lines = [
+    `- **The fleet** (every project's digest in the inbox store): for a question about another project or about priorities across projects, read ${f} brief\` first (it writes a new one only when something changed), then ${f}\` for the live state. Never rank on a stale digest without saying so.`,
+    `  - **Another project's ask:** relay the user's answer with ${f} answer <project> <ask id> <option>\` (\`--done\` dismisses). The answer is the user's, never yours.`,
+    `  - **The user's words about priority** go into the ledger verbatim, ${f} prefer "<their words>" [--scope <project>]\`, before anything acts on them.`,
+    `  - **Yours to decide:** order within a project, the lane split within an account, holds, and what a ledger entry covers. Record each with ${f} rank <project>[/<topic>] … --why "<why>" --source opus\` (\`--cites <entry id>\` when one applies) and tell the user. \`--source user\` only for a decision the user stated.`,
+    `  - **The user's:** charters (propose an edit, never write one), the never list, and the HARD calls, each a question for the user: two charters conflict and the ledger doesn't settle it; a call would stop a running lane; a skeptic sent a call back twice.`,
+    `  - **Work on another machine** (opening an agent, reading a file, running a command) still goes to that project's backlog session by \`${cmd} message\`, as the peers line says: the records carry facts and decisions, never a request to act.`,
+  ];
+  if (fleet.ranks) {
+    const live = closedIn(fleet.ranks, fleet.projects).filter((r) => r.project === project && !r.closed);
+    const ids = new Set(live.map((r) => r.id));
+    const mine = ranksFor(fleet.ranks, project).filter((r) => ids.has(r.id));
+    if (mine.length)
+      lines.push(
+        `- **Ranks set for ${project}:** ${mine.map((r) => `${r.id} ${r.topic ?? "(project)"}: ${settingsOf(r)}, why: ${r.why} (${r.source}, by ${byText(r.by)})`).join("; ")}.`,
+      );
+  }
+  return lines.join("\n");
+}
+
+/**
+ * `prompt-lines`: promptLines from the store's last fetched copy (no network). Any
+ * failure, a bad argument too, prints nothing: the prompt renders as without a store.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function promptLinesVerb({ main, args, env }) {
+  try {
+    if (args.length) return;
+    const config = configAt(main, env);
+    const text = promptLines(
+      fleetOf({ main, env, fetch: false }),
+      storeNameOf(config),
+      toolCommands(config).prd,
+    );
+    if (text) console.log(text);
+  } catch {
+    // nothing: a render never fails on the fleet
+  }
+}
+
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS =
   /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
@@ -812,6 +874,7 @@ export const VERBS =
     brief,
     prefer,
     prefs,
+    "prompt-lines": promptLinesVerb,
     rank,
     ranks,
     help: ({ args }) => {

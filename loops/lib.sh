@@ -778,6 +778,7 @@ _take_stale_lock() {
     return 1
   fi
   if _lock_older "$lock" 30; then
+    _backlog_lock_taking
     rm -rf "$lock"
     if mkdir "$lock" 2>/dev/null; then taken=0; fi
   fi
@@ -787,6 +788,10 @@ _take_stale_lock() {
 # _backlog_lock_seen_stale → a seam: runs when a waiter has judged the lock
 # stale, before its takeover (a test redefines it to line two waiters up).
 _backlog_lock_seen_stale() { :; }
+# _backlog_lock_taking → a seam: runs when a taker has judged the lock still
+# stale under the guard, just before it replaces it (a test redefines it to let a
+# second taker in there, which only a takeover without the guard does).
+_backlog_lock_taking() { :; }
 
 # push_trunk → push the main checkout's dev to origin/dev, fast-forward only
 # (never forced), under the backlog lock. When origin/dev has commits dev lacks
