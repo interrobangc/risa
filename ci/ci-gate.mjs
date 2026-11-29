@@ -6,7 +6,7 @@ import { toolCmd } from "../loops/config.mjs";
 import { writeFileSync } from "node:fs";
 
 import { keepsVerdict, syncTier } from "../loops/check-plan.mjs";
-import { splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
+import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor } from "./ci-io.mjs";
 import { findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
 import { decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
@@ -101,6 +101,8 @@ export async function gate(
     io.log(`the run reached ${verdict.ranTier ?? "no tier"}, below ${need}: refused`);
     return EXIT.unknown;
   }
+  // A gate on the trunk itself reads a trunk verdict: the brake notices it cleared go.
+  if (branch === trunk) clearFixedNotices(io, verdict, trunk);
   if (peek) return exitFor(verdict.kind);
 
   /** @type {import("./gate.mjs").Blamed | null} */ let blamed = null;

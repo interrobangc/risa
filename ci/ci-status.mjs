@@ -1,6 +1,7 @@
 // ci-status.mjs: part of `ci` (ci.mjs has the map). `ci status`: each
 // branch's latest whole-tier verdict for `status`, through the status
 // cache, short when GitHub is away.
+import { clearFixedNotices, trunkBranch } from "./ci-blame.mjs";
 import { EXIT, RUN_FIELDS, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict } from "./ci-runs.mjs";
 import { ciTiers } from "./tier-data.mjs";
@@ -46,6 +47,7 @@ export function ciStatus(branches, io) {
     cache?.write("runs.json", JSON.stringify({ at: start, runs }));
   }
   /** @type {string[]} */ const lines = [];
+  const trunk = trunkBranch();
   for (const branch of new Set(branches)) {
     const name = branch.replaceAll("/", "-");
     const ours = /** @type {Run[]} */ (runs)
@@ -65,6 +67,8 @@ export function ciStatus(branches, io) {
       if (read && !read.narrowed && !read.forcedFlake) {
         v = { kind: read.kind, tier: read.tier, commit: read.commit };
         cache?.write(slot, JSON.stringify(v));
+        // A trunk verdict read for the first time: the brake notices it cleared go.
+        if (branch === trunk) clearFixedNotices(io, read, trunk);
       }
     }
     if (!v) lines.push(`  ${branch}: unknown (no verdict read)${going}`);
