@@ -8,12 +8,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 landed in main as 1f3d266 (PR #123, unit green run 46283466005; Codex out of credits, landed --no-review; report filed). Wave 2 started: slices 2, 3, 4, 5 worktrees made and one agent each spawned, all on opus; watch running. Boundary checks: ingest had nothing new; no new items for self-recovery-4; fixes-nit idle (slice 5 clear); sync needed no merge. Slice 1 notes for wave 2: settings file is `<sessions dir>/.headless/<name>.settings.json` (record field `settingsFile`); `headless` is stored as the string `"true"` (test truthy); `configDir` is always a path, `~/.claude` for the default (slice 3 must resolve the host default the same way); every headless.mjs failure exits 1. RISA-438 stays in progress until wave 3 lands.
+**Now (2026-11-29):** wave 1 landed in main as 1f3d266 (PR #123, unit green run 46283466005; Codex out of credits, landed --no-review; report filed). Wave 2 started: slices 2, 3, 4, 5 worktrees made and one agent each spawned, all on opus; watch running. Slice 2 merged (752f42c); its gap filed as RISA-1191 (prd=self-recovery-4, triaged, for the user to review). Boundary checks: ingest had nothing new; no new items for self-recovery-4; fixes-nit idle (slice 5 clear); sync needed no merge. Slice 1 notes for wave 2: settings file is `<sessions dir>/.headless/<name>.settings.json` (record field `settingsFile`); `headless` is stored as the string `"true"` (test truthy); `configDir` is always a path, `~/.claude` for the default (slice 3 must resolve the host default the same way); every headless.mjs failure exits 1. RISA-438 stays in progress until wave 3 lands.
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-4` |
 | ----- | ---- | ------- | -------------------------------- |
 | 1     | 1    | landed  | 116de6f (main 1f3d266)           |
-| 2     | 2    | started |                                  |
+| 2     | 2    | merged  | 752f42c                          |
 | 3     | 2    | started |                                  |
 | 4     | 2    | started |                                  |
 | 5     | 2    | started |                                  |
