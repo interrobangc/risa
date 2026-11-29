@@ -26,6 +26,7 @@ import { join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import {
   DEFAULT_FLAVOR,
+  FLAVORS,
   ROLES,
   drawAdmiral,
   flavorOf,
@@ -63,9 +64,10 @@ export function machineFlavor() {
   }
 }
 
-/** Whether NAME is one the main backlog session has gone by: an admiral, or a captain from before the packs. */
+/** Whether NAME is one the main backlog session has gone by: a backlog name of any pack, or a captain from before the packs. */
 export const isCaptain = (/** @type {unknown} */ name) =>
-  typeof name === "string" && (CAPTAINS.includes(name) || namesOf("backlog").includes(name));
+  typeof name === "string" &&
+  (CAPTAINS.includes(name) || FLAVORS.some((f) => namesOf("backlog", f).includes(name)));
 
 /** The machine config, or null when there is none or it doesn't load. */
 function machineOrNull() {
