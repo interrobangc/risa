@@ -1212,8 +1212,8 @@ describe("inbox", () => {
     );
     expect(text).not.toContain("pnpm backlog ingest");
     expect(text).not.toContain("pnpm prd");
-    // Its prd commands are its own hand-off and its bye.
-    expect(text.match(/ prd [a-z-]+/g)).toEqual([" prd rotate", " prd bye"]);
+    // Its prd commands are its jobs' re-attach (RISA-913), its own hand-off and its bye.
+    expect(text.match(/ prd [a-z-]+/g)).toEqual([" prd job", " prd rotate", " prd bye"]);
   });
 
   it("hands off to a fresh inbox session by the main checkout's path, with no brief", () => {
@@ -1245,8 +1245,9 @@ describe("inbox", () => {
 
   it("runs with no topic, refuses one, and stays short", () => {
     // Under a fixed size, the main checkout's path (a test's temporary one) counted as one word;
-    // 2200 since the hand-off took the backlog session's and the dispatcher's requests (RISA-1077).
-    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2200);
+    // 2200 since the hand-off took the backlog session's and the dispatcher's requests (RISA-1077);
+    // 2350 since a fresh session re-attaches to its jobs (RISA-913).
+    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2350);
     const r = prompt("inbox", "T");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("prompt: inbox takes no topic or options");

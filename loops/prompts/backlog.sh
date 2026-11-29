@@ -116,8 +116,8 @@ $first_line
 $(bye_line "$(role_doc backlog)")
 - The user doesn't read ids: wherever you name an item, in a question, its options or the text before it, give its short plain title with the id (${backlog_id_prefix}52 export all data). Name a PRD topic by what it does, not only its slug.
 $peer_line
-$messages_line
 $jobs_line
+$messages_line
 $relay_line$fleet_line
 EOF
 exit 0
