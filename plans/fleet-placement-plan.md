@@ -21,7 +21,7 @@
 
 **Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
 
-**Wave 2:** started 2026-11-29 after `risa sync` (no merge needed). Slice 2 (opus) handed off on 3ff2e98d, merged dc6f59f8; CI unit run is the gate. Notes for 3/4: `machinesNow` returns records keyed by machine; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` 12 (plan) vs PRD's dispatcher cap 19. Docs at landing: `inbox.md` is at budget, make room for `<machine>.machine.json`. Backlog ingest: nothing new for this topic. Slice 2 imports `readyAll({ fetch: false })` from `loops/ready.mjs`; its entries carry an extra `main` field (drop it from the record's `projects`).
+**Wave 2:** started 2026-11-29 after `risa sync` (no merge needed). Slice 2 (opus) handed off on 3ff2e98d, merged dc6f59f8; CI unit run 46309150936 green on db0eac4a; slice 2 worktree removed; sync needed no merge; docs folded (machinery, inbox). Now: PR, review, land. Notes for 3/4: `machinesNow` returns records keyed by machine; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` 12 (plan) vs PRD's dispatcher cap 19. Backlog ingest: nothing new for this topic. Slice 2 imports `readyAll({ fetch: false })` from `loops/ready.mjs`; its entries carry an extra `main` field (drop it from the record's `projects`).
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 

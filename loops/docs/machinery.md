@@ -12,9 +12,9 @@ What runs `{{prd}}` (`loops/`).
 - **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or session request, close after 30 idle min.
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
 - **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
-- **The fleet,** at the project's home: each tick applies store answers to local asks, then the project's ranks and budget cap to the pick; writes the digest when due.
-- **`{{prd}} fleet ready`:** can each repo run a start here, and why not (`{{prd}} ready` is the land report).
-- **The stop mark:** `--stop`, `--restart` record `stopped` in `.loops/.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
+- **The fleet,** at the project's home: each tick applies store answers to asks, then its ranks and budget cap to the pick; writes the digest when due; the inbox keeper's, the machine's record (load, lanes, accounts, ready repos).
+- **`{{prd}} fleet ready`:** can each repo start here, and why not.
+- **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate
 
