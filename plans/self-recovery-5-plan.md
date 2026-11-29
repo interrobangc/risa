@@ -10,14 +10,14 @@
 
 **Models:** slices on opus (all carry real logic).
 
-| Slice | Wave | State                 | Merge into `prd/self-recovery-5` |
-| ----- | ---- | --------------------- | -------------------------------- |
-| 1     | 1    | merged                | 42e34da2                         |
-| 2     | 2    | merged                | 6403e04a                         |
-| 3     | 2    | merged                | f5c5d32f                         |
-| 4     | 3    | started               | —                                |
-| 5     | 3    | handed off (860801a4) | —                                |
-| 6     | 4    | —                     | —                                |
+| Slice | Wave | State  | Merge into `prd/self-recovery-5` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 42e34da2                         |
+| 2     | 2    | merged | 6403e04a                         |
+| 3     | 2    | merged | f5c5d32f                         |
+| 4     | 3    | merged | df9d9a6f                         |
+| 5     | 3    | merged | 099e27e3                         |
+| 6     | 4    | —      | —                                |
 
 **Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
 
