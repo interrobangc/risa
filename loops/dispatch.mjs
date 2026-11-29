@@ -155,6 +155,11 @@
 // tick start, plan, reopen, resume, keep alive and open requested sessions for nothing,
 // with a line each tick and one report; the inbox kind stays closed unless this repo
 // keeps it and the `inbox` home is this machine's. A project without `inbox` is untouched.
+//
+// The digest (fleet-digest.mjs, loaded with home.mjs): while this machine holds the
+// project's home, each tick after the pick writes the project's digest to the inbox store
+// when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
+// the last write's hashes and time).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -540,6 +545,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   drain?: { state?: string, unknownReported?: boolean, reported?: string[], allow?: string | null },
  *   inboxReported?: boolean,
  *   home?: import("./home.mjs").HomeState,
+ *   fleet?: import("./fleet-digest.mjs").DigestState,
  *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
  *   finish?: { reported?: string[] },
  *   landIdle?: import("./land-idle.mjs").LandIdleState,
@@ -702,6 +708,11 @@ let onEnd = /** @type {((why: string) => void) | null} */ (null);
 /** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
 let homeModule = /** @type {typeof import("./home.mjs") | null} */ (null);
 
+/** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
+let fleetModule = /** @type {FleetDigest | null} */ (null);
+
+/** @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf">} FleetDigest */
+
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen = /** @type {string | null} */ ("");
 
@@ -731,6 +742,8 @@ export async function loadHome(env = process.env) {
   }
   homeSeen = seen;
   homeModule = gated ? await import("./home.mjs") : null;
+  // A copy of loops/ without the digest's module runs without the digest.
+  fleetModule = gated ? await import("./fleet-digest.mjs").catch(() => null) : null;
   return homeModule;
 }
 
@@ -2462,6 +2475,80 @@ export function stopWatcher(/** @type {ReturnType<typeof pathsOf>} */ p, kill = 
   return live;
 }
 
+// ---- the digest ------------------------------------------------------------------
+
+/**
+ * The name of the account new sessions open on (the machine config's account whose key is
+ * KEY), else `default`.
+ * @param {string | null} key @param {NodeJS.ProcessEnv} env
+ */
+function accountNameOf(key, env) {
+  if (key === null) return "default";
+  try {
+    return accountsOf(loadMachineConfig({ env })).find((x) => accountKey(x.dir, env) === key)?.name ?? key;
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * The release a project runs: its config's risaVersion, else, for a `tool.self` repo,
+ * its checkout's package version; null: neither.
+ * @param {string} main @param {Record<string, any>} config
+ */
+function releaseOf(main, config) {
+  if (config.risaVersion) return String(config.risaVersion);
+  if (!config.tool?.self) return null;
+  try {
+    return JSON.parse(readFileSync(join(main, "package.json"), "utf8")).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The tick's digest step: the project's store and name, and a build that gathers the
+ * account, the release, the usage reading, the open items and the charter, only when
+ * the step calls it. Writes the step's state (not on a dry run); returns its lines.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
+ *   machine: string, choice: import("./dispatch-pick.mjs").Pick, account: string | null }} opts
+ */
+function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) {
+  const config = loadConfig({ env }).config;
+  const target = fleet.targetOf(config, env);
+  if (!target) return [];
+  const build = () => {
+    const listed = backlog(p.main, ["list", "--json"]);
+    if (!listed.ok)
+      throw new Error(
+        `${toolCmd.backlog} list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
+      );
+    return fleet.digestOf({
+      project: target.project,
+      machine,
+      account: accountNameOf(account, env),
+      release: releaseOf(p.main, config),
+      now,
+      facts: g.facts,
+      choice,
+      usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
+      items: JSON.parse(listed.out),
+      charter: fleet.charterOf(p.main, config),
+    });
+  };
+  const r = fleet.digestStep({
+    store: target.store,
+    project: target.project,
+    state: g.state.fleet,
+    build,
+    now,
+    dryRun,
+  });
+  if (!dryRun && r.state !== g.state.fleet) updateState(p.state, (s) => void (s.fleet = r.state));
+  return r.lines;
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /**
@@ -2476,6 +2563,7 @@ export function tick(
     say = (/** @type {string} */ l) => console.log(l),
     every = 60,
     home = homeModule,
+    fleet = fleetModule,
     watcher = /** @type {Watcher | null} */ (null),
   } = {},
 ) {
@@ -2634,6 +2722,8 @@ export function tick(
   let homeInbox = null;
   /** Whether this machine holds the project's home (null: no home step ran). @type {boolean | null} */
   let holds = null;
+  /** This machine's name, as the home step has it. */
+  let homeMe = "unknown";
   if (home)
     try {
       const h = home.homeTick({
@@ -2666,6 +2756,7 @@ export function tick(
         homeBlocked = h.blocked;
         homeInbox = h.inboxWhy;
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
+        homeMe = h.me ?? homeMe;
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -2747,6 +2838,16 @@ export function tick(
       `  (the 5-minute load ${Math.round((g.gate.load ?? 0) * 10) / 10} is over ${g.gate.threshold})`,
     );
   lines.push(...head, ...resumeLines, ...homeLines);
+
+  // The digest (fleet-digest.mjs): after the pick, only while this machine holds the home.
+  if (fleet && home && holds === true)
+    try {
+      lines.push(
+        ...fleetStep(p, g, { fleet, env, now, dryRun, machine: homeMe, choice, account: acct.account }),
+      );
+    } catch (e) {
+      out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
 
   // The pickup: lines pushed to origin/dev reach the main checkout. Beside the
   // pick, never in its way: a failure is one line.
