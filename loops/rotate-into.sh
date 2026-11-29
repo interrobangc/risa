@@ -30,6 +30,16 @@
 #    _Status_ says run-through, and --managed when the record is the
 #    dispatcher's, and the record's --model when it has one: always a fresh
 #    session, never --continue. session.sh clears rotating as it starts.
+#
+# A headless orchestrator (RISA-438: its record marked headless, at that pid)
+# rotates into a headless one, with no tab of its own. Step 2 is `headless.mjs
+# stop <name>` (claude stop <bgId> under the record's config folder; it writes
+# ended), then a wait of up to RISA_ROTATE_WAIT seconds for the old pid to go
+# (KILL after it). Step 3 runs `session.sh <name> --headless` with the same
+# args instead of exec'ing it, and exits with its code, so this transient tab
+# closes. A headless start that fails falls back to step 3 as above, in this
+# tab, with one line saying why, the old record's headless fields cleared first.
+# (A planner, plan-<topic>, is never rotated here.)
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -89,9 +99,12 @@ if [[ $kind == backlog || $kind == inbox ]]; then
 fi
 managed=""
 [[ $(field "$before" managed) == true ]] && managed=1
+# A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
+headless=""
+[[ $kind == prd && $(field "$before" headless) == true && $(field "$before" pid) == "$old" ]] && headless=1
 # Its session.sh will write ended when the old pid exits (only when the record is its).
 wrapped=""
-[[ -n $before && $(field "$before" pid) == "$old" && -z $(field "$before" ended) ]] && wrapped=1
+[[ -z $headless && -n $before && $(field "$before" pid) == "$old" && -z $(field "$before" ended) ]] && wrapped=1
 
 if [[ -n $before ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
@@ -104,14 +117,23 @@ echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session
 
 # Gone, or a zombie waiting for its parent.
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
-kill -TERM "$old" 2>/dev/null || true
+if [[ -n $headless ]]; then
+  node "$bin/headless.mjs" stop "$name" ||
+    echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
+else
+  kill -TERM "$old" 2>/dev/null || true
+fi
 for ((i = 0; i < wait_secs * 5; i++)); do
   alive "$old" || break
   sleep 0.2
 done
 if alive "$old"; then
   kill -KILL "$old" 2>/dev/null || true
-  echo "pid $old ignored TERM for ${wait_secs}s: killed it."
+  if [[ -n $headless ]]; then
+    echo "pid $old outlived its stop for ${wait_secs}s: killed it."
+  else
+    echo "pid $old ignored TERM for ${wait_secs}s: killed it."
+  fi
   for ((i = 0; i < 50; i++)); do alive "$old" || break; sleep 0.2; done
   alive "$old" && die "rotate-into: pid $old is still running; $name is left marked rotating (${prd_cmd} open ${topic:-$name} starts it fresh)"
 fi
@@ -158,4 +180,16 @@ fi
 model=$(field "$before" model)
 args=(--model "${model:-opus}")
 args+=(--remote-control "$name" "$("$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
+if [[ -n $headless ]]; then
+  # Run, not exec'd: on success this tab closes; on failure the session opens here.
+  code=0
+  out=$("$bin/session.sh" "$name" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
+  if ((code == 0)); then
+    echo "$name rotated into a fresh headless session."
+    exit 0
+  fi
+  why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+  echo "rotate-into: the headless start failed (${why:-exit $code}): opening $name in this tab."
+  sessions set "$name" headless= sessionId= bgId= configDir= settingsFile= > /dev/null
+fi
 exec "$bin/session.sh" "$name" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

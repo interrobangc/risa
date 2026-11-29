@@ -7,7 +7,8 @@
 // feeds the heartbeat (heartbeat.mjs); only PostToolUse is sized. The hook reads the transcript
 // it is handed, writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It never blocks a tool call
-// and any error in it is swallowed (exit 0, no output).
+// and any error in it is swallowed (exit 0, no output). Whose session the hook
+// runs for, a tab's or a headless one's, is heartbeat.mjs sessionPidFor's rule.
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
 // orchestrator, 160k/200k/225k for the others). Past soft a reminder comes every further
@@ -78,7 +79,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { recordHeartbeat } from "./heartbeat.mjs";
+import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
@@ -607,12 +608,13 @@ function deliverMessages(
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
   const name = env.RISA_SESSION_NAME;
-  const pid = Number(env.RISA_SESSION_PID);
   const sessions = env.RISA_SESSIONS_DIR;
-  if (!name || !pid || !sessions) return "";
+  if (!name || !sessions) return "";
   const session = readRecord(sessions, name);
-  if (session?.pid !== pid) return "";
+  if (!session) return "";
   const input = JSON.parse(raw);
+  const pid = sessionPidFor(env, session, input);
+  if (!pid) return "";
   try {
     recordHeartbeat(input, env, now, session);
   } catch {

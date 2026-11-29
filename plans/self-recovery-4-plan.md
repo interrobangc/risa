@@ -8,15 +8,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1: slice 1 (opus) handed off 3fa6780, merged 116de6f; wave CI gate unit green (run 46283466005); slice 1 worktree removed; sync: up to date; PR #123 opened; Codex out of credits (no review), landing with --no-review. Docs at landing: none to fold (plan: no role doc changes; rules live in the headers of loops/headless.mjs and loops/session.sh). Slice 1 notes for later slices: settings file is `<sessions dir>/.headless/<name>.settings.json` (record field `settingsFile`); `headless` is stored as the string `"true"` (test truthy); `configDir` is always a path, `~/.claude` for the default (slice 3 must resolve the host default the same way); every headless.mjs failure exits 1. No new backlog items for this topic at the wave-1 boundary; RISA-438 claimed.
+**Now (2026-11-29):** wave 1 landed in main as 1f3d266 (PR #123, unit green run 46283466005; Codex out of credits, landed --no-review; report filed). Wave 2 started: slices 2, 3, 4, 5 worktrees made and one agent each spawned, all on opus; watch running. Slice 2 merged (752f42c); its gap filed as RISA-1191 (prd=self-recovery-4, triaged, for the user to review). Slice 4 handed off d93114d (rotate-into.sh headless path for prd-* only; plan-* still refused as before; it clears headless fields before its tab fallback, since session.sh tab path does not; told slices 3 and 5). Slice 3 merged f5e3676 (covers the field clearing; headless reopen prints `Reopened … headless`, dispatch.mjs does not parse opener output), slice 4 merged 19122c9. Slice 5 merged (endSession helper stops headless records; start case clears stale headless fields; end-before-resume path untested, stop runs from dispatcher HERE not launchBin). Wave 2 gate: first unit run 46284944865 failed on prettier (the Status table, the orchestrator's edit); fixed; rerun 46285077315 green on 47a183e. Slice worktrees removed; sync needed no merge. PR #125 open; Codex out of credits (review exit 4), landing --no-review. Docs at landing: nothing to fold, by the plan's decision (no prompt or role doc changes; rules live in the changed files' headers). Boundary checks: ingest had nothing new; no new items for self-recovery-4; fixes-nit idle (slice 5 clear); sync needed no merge. Slice 1 notes for wave 2: settings file is `<sessions dir>/.headless/<name>.settings.json` (record field `settingsFile`); `headless` is stored as the string `"true"` (test truthy); `configDir` is always a path, `~/.claude` for the default (slice 3 must resolve the host default the same way); every headless.mjs failure exits 1. RISA-438 stays in progress until wave 3 lands.
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-4` |
 | ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | merged  | 116de6f                          |
-| 2     | 2    | planned |                                  |
-| 3     | 2    | planned |                                  |
-| 4     | 2    | planned |                                  |
-| 5     | 2    | planned |                                  |
+| 1     | 1    | landed  | 116de6f (main 1f3d266)           |
+| 2     | 2    | merged  | 752f42c                          |
+| 3     | 2    | merged  | f5e3676                          |
+| 4     | 2    | merged  | 19122c9                          |
+| 5     | 2    | merged  | cd3496e                          |
 | 6     | 3    | planned |                                  |
 
 ## Architectural decisions

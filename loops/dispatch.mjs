@@ -28,6 +28,11 @@
 //   - plan: `new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
+//   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
+//     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
+//     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
+//     session (headless.mjs). One that exits non-zero opens the tab line as above, its
+//     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
 //   - keep-alive (keep-alive.mjs), beside the pick and outside the PRD slots:
@@ -77,7 +82,9 @@
 // each managed prd or plan session not running a landing (marked stalled; KILL a tick
 // later if it ignored TERM), files one report naming the live hand-opened, backlog and
 // inbox ones (never ended), and opens no
-// claude at all: no helper, session request, context or stuck follow-up. An
+// claude at all (a headless record, RISA-438, is ended by `headless.mjs stop <name>`, never
+// a signal to its pid, here, at the account swap's end and at the end before a resume; a
+// tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
 // With the machine config's `accounts`, the drain judges the current account (account.mjs,
@@ -230,7 +237,14 @@ import {
   swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { MACHINE_DIR, accountsOf, loadMachineConfig, repoEntry, workSwitch } from "./machine.mjs";
+import {
+  MACHINE_DIR,
+  accountsOf,
+  headlessKinds,
+  loadMachineConfig,
+  repoEntry,
+  workSwitch,
+} from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -352,12 +366,13 @@ export function tidyDue(
 export const sh = (/** @type {string} */ s) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** The command a new managed, run-through session's tab runs. */
+/** The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless). */
 export function sessionLine(
-  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string }} */ s,
+  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string,
+   *   headless?: boolean }} */ s,
 ) {
   const name = `${s.kind}-${s.topic}`;
-  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed -- `;
+  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
@@ -937,6 +952,40 @@ export const run = (
 
 const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
   run("node", [join(HERE, "../backlog/backlog.mjs"), ...args], { cwd: main });
+
+/** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
+const headlessNames = (/** @type {{ records: { name: string, record: Record<string, any> }[] }} */ g) =>
+  new Set(
+    g.records.filter((r) => r.record.headless === true || r.record.headless === "true").map((r) => r.name),
+  );
+
+/**
+ * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
+ * `headless.mjs stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
+ * a signal to its pid; any other one's PID gets SIGNAL.
+ */
+function endSession(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {{ name: string, pid: number, headless: boolean, signal: "SIGTERM" | "SIGKILL" }} */ s,
+) {
+  if (s.headless) {
+    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
+      cwd: p.main,
+      env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+    });
+    return r.ok
+      ? "headless stop"
+      : `headless stop failed (${(r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`})`;
+  }
+  const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
+  try {
+    process.kill(s.pid, s.signal);
+    return word;
+  } catch (e) {
+    return `${word} failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
+  }
+}
 
 /** The .loops worktrees: { name, branch, dir }. */
 export function worktreesOf(/** @type {string} */ main) {
@@ -2104,6 +2153,7 @@ function drainStep(
     drain.state === "limited" || g.records.some((r) => r.live && drains[r.name]?.state === "limited");
   /** @type {string[]} */
   let reported = limited ? (prev.reported ?? []) : [];
+  const headless = headlessNames(g);
   if (limited) {
     /** @type {Map<number, { ppid: number, args: string }> | null} */
     let table = null;
@@ -2175,25 +2225,24 @@ function drainStep(
           } catch (e) {
             marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
           }
-          let sent = "TERM";
-          try {
-            process.kill(a.pid, "SIGTERM");
-          } catch (e) {
-            sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-          }
+          const sent = endSession(p, env, {
+            name: a.session,
+            pid: a.pid,
+            headless: headless.has(a.session),
+            signal: "SIGTERM",
+          });
           out(`usage limited: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked})`);
+        } else if (headless.has(a.session)) {
+          const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+          out(`usage limited: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
         } else {
-          try {
-            process.kill(a.pid, "SIGKILL");
-          } catch {
-            /* gone meanwhile */
-          }
+          endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
           out(`usage limited: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
         }
       }
     }
   }
-  if (swap) acted = swapStep(p, swap, { dryRun, now, out, report }) || acted;
+  if (swap) acted = swapStep(p, swap, { dryRun, env, headless, now, out, report }) || acted;
   const allow = drain.allow ?? null;
   const allowChanged = (prev.allow ?? null) !== allow;
   if (
@@ -2233,8 +2282,11 @@ function drainStep(
 function swapStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {NonNullable<ReturnType<typeof swapOf>>} */ swap,
-  /** @type {{ dryRun: boolean, now: number, out: (l: string) => void, report: (text: string) => boolean }} */ {
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, headless: Set<string>, now: number,
+   *   out: (l: string) => void, report: (text: string) => boolean }} */ {
     dryRun,
+    env,
+    headless,
     now,
     out,
     report,
@@ -2278,21 +2330,20 @@ function swapStep(
       } catch (e) {
         marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
       }
-      let sent = "TERM";
-      try {
-        process.kill(a.pid, "SIGTERM");
-      } catch (e) {
-        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-      }
+      const sent = endSession(p, env, {
+        name: a.session,
+        pid: a.pid,
+        headless: headless.has(a.session),
+        signal: "SIGTERM",
+      });
       out(
         `account swap: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked}): reopened on ${swap.swap.account}`,
       );
+    } else if (headless.has(a.session)) {
+      const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+      out(`account swap: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
     } else {
-      try {
-        process.kill(a.pid, "SIGKILL");
-      } catch {
-        /* gone meanwhile */
-      }
+      endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`account swap: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     }
   }
@@ -2445,30 +2496,34 @@ function resumePrep(
 function resumeActs(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {import("./resume.mjs").ResumeDecision} */ d,
-  /** @type {{ now: number, out: (l: string) => void }} */ { now, out },
+  /** @type {{ now: number, out: (l: string) => void, env: NodeJS.ProcessEnv, headless: Set<string> }} */ {
+    now,
+    out,
+    env,
+    headless,
+  },
 ) {
   let acted = false;
   for (const a of d.acts) {
     acted = true;
     if (a.type === "end") {
-      let sent = "TERM";
-      try {
-        process.kill(a.pid, "SIGTERM");
-      } catch (e) {
-        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-      }
+      const sent = endSession(p, env, {
+        name: a.session,
+        pid: a.pid,
+        headless: headless.has(a.session),
+        signal: "SIGTERM",
+      });
       updateState(p.state, (s) => {
         const c = s.resume?.claimed?.[a.session];
         if (c) c.termPid = a.pid;
         if (c) c.termAt = now;
       });
       out(`resume: ended ${a.session} (pid ${a.pid}, ${sent}): resumed once it has ended`);
+    } else if (a.type === "kill" && headless.has(a.session)) {
+      const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+      out(`resume: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
     } else if (a.type === "kill") {
-      try {
-        process.kill(a.pid, "SIGKILL");
-      } catch {
-        /* gone meanwhile */
-      }
+      endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`resume: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     } else {
       const r = run(
@@ -3496,7 +3551,7 @@ export function tick(
   // The resume's acts: ending a live stalled session, or this tick's one resume.
   if (resume?.decision.acts.length && !homeBlocked)
     try {
-      if (resumeActs(p, resume.decision, { now, out })) keptActed = true;
+      if (resumeActs(p, resume.decision, { now, out, env, headless: headlessNames(g) })) keptActed = true;
     } catch (e) {
       out(`resume: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -3531,17 +3586,44 @@ export function tick(
         out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
         if (!made.ok) break;
       }
-      writeRecord(p.sessions, session, { kind, topic, managed: true, auto: true });
+      // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
+      // a headless launch writes its own), so a tab session, the fallback's too, has none.
+      writeRecord(p.sessions, session, {
+        kind,
+        topic,
+        managed: true,
+        auto: true,
+        headless: undefined,
+        sessionId: undefined,
+        bgId: undefined,
+        configDir: undefined,
+        settingsFile: undefined,
+      });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
-      const opened = openTab(
-        sessionLine({ kind, topic, dir, wrapper: join(bin, "session.sh"), model }),
-        session,
-      );
-      if (opened.ok) out(`  ${session}: ${result(opened)}`);
+      const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
+      // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
+      let failed = "";
+      /** @type {string[]} */
+      let kinds = [];
+      try {
+        kinds = headlessKinds(loadMachineConfig({ env }));
+      } catch {
+        /* a machine config that doesn't load: a tab, as without one */
+      }
+      if (kinds.includes(kind)) {
+        const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
+        if (bg.ok) {
+          out(`  ${session}: started headless (${result(bg)})`);
+          break;
+        }
+        failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
+      }
+      const opened = openTab(sessionLine(line), session);
+      if (opened.ok) out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
       else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
-        out(`  ${session}: ${neverOpened(opened)}${fresh ? undo(false) : ""}`);
+        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}`);
       }
       break;
     }
