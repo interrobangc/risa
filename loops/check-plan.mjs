@@ -409,16 +409,45 @@ export function buildFiles(/** @type {string} */ body) {
   return filesIn(buildParagraph(body));
 }
 
-/** A sentence telling the slice to keep away from what it names. */
+/** A clause telling the slice to keep away from what it names. */
 const KEEP_OUT = /\bleave\b.*\balone\b|\bdon['’]t touch\b|\bstay out of\b|\bkeep out of\b|\boff-limits\b/i;
+
+/** Where a sentence's clause ends: a joining word starting a new one (not a list's "and `b`"). */
+const CLAUSE_BREAK = /,?\s+(?:and|but|then)\s+(?!`)/i;
+
+/** A sentence's clauses, a "leave … alone" kept whole whatever joining words it holds. */
+function clauses(/** @type {string} */ sentence) {
+  const parts = sentence.split(CLAUSE_BREAK);
+  /** @type {string[]} */
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    let c = parts[i];
+    const end =
+      /\bleave\b/i.test(c) && !/\bleave\b.*\balone\b/i.test(c)
+        ? parts.findIndex((p, j) => j > i && /\balone\b/i.test(p))
+        : -1;
+    if (end > i) {
+      c = parts.slice(i, end + 1).join(" and ");
+      i = end;
+    }
+    out.push(c);
+  }
+  return out;
+}
 
 /**
  * The files a slice's Build paragraph names as work: those named only in a
- * sentence that keeps the slice away from them ("Leave `x/` alone …") don't count.
+ * clause that keeps the slice away from them ("Leave `x/` alone …", to the
+ * clause's end) don't count; the rest of that sentence still does (RISA-1136).
  */
 export function workFiles(/** @type {string} */ body) {
   const sentences = buildParagraph(body).split(/(?<=[.!?])\s+/);
-  return filesIn(sentences.filter((t) => !KEEP_OUT.test(t)).join("\n"));
+  return filesIn(
+    sentences
+      .flatMap(clauses)
+      .filter((t) => !KEEP_OUT.test(t))
+      .join("\n"),
+  );
 }
 
 /**
