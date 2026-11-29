@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 3 (slices 4, 5) landed in main as dbaa000 via PR #136 (CI unit green, run 46299675528; Codex out of credits, `--no-review`; unsynced tip, typecheck only); report filed; slice worktrees removed. Next: wave 4 = slice 6 (opus; ready: 5 merged), then wave 5 slice 7. Rotating for wave 4. Notes from waves 2-3 (some now done by slice 4): with a go-between live the dispatcher's own asks get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (slice 4 fixes: no push line, no helper). A headless asker still gets `push: dispatcher` (slice 4 moves it). `--relay --json` items carry boolean `push` and `pushLine`, not the stored `push` (slice 5). Task sessions are named `backlog-<name>`. `markRelayed` takes two locks in sequence (relayedAt, then `markPushed`). `askerHeadless` reads sessions via `factsPaths`. No release (`risa ship`) until slices 4 and 5 are in. For slice 6/7 (from slice 5's hand-off): the `--auto` planner's line (plan.sh) and run-through orchestrator's (orchestrator.sh) still say to push whatever `risa ask` printed; with a go-between live it prints the relay line instead, so they should say "the push line, if it printed one".
+**Now:** wave 3 (slices 4, 5) landed in main as dbaa000 via PR #136. Wave 4 started 2026-11-29: slice 6 worktree asks-relay-6, agent spawned on opus (sync before it: no merge needed). Next: wave 5 slice 7 after 6 lands. Notes from waves 2-3 (some now done by slice 4): with a go-between live the dispatcher's own asks get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (slice 4 fixes: no push line, no helper). A headless asker still gets `push: dispatcher` (slice 4 moves it). `--relay --json` items carry boolean `push` and `pushLine`, not the stored `push` (slice 5). Task sessions are named `backlog-<name>`. `markRelayed` takes two locks in sequence (relayedAt, then `markPushed`). `askerHeadless` reads sessions via `factsPaths`. No release (`risa ship`) until slices 4 and 5 are in. For slice 6/7 (from slice 5's hand-off): the `--auto` planner's line (plan.sh) and run-through orchestrator's (orchestrator.sh) still say to push whatever `risa ask` printed; with a go-between live it prints the relay line instead, so they should say "the push line, if it printed one".
 
-| Slice | Wave | State  | Merge into `prd/asks-relay` |
-| ----- | ---- | ------ | --------------------------- |
-| 1     | 1    | merged | c380c9a                     |
-| 2     | 1    | merged | 2110054                     |
-| 3     | 2    | landed | c51aa17 (main 94fdd4b)      |
-| 4     | 3    | merged | 6b153c4                     |
-| 5     | 3    | merged | 23ff293                     |
-| 6     | 4    | —      | —                           |
-| 7     | 5    | —      | —                           |
+| Slice | Wave | State   | Merge into `prd/asks-relay` |
+| ----- | ---- | ------- | --------------------------- |
+| 1     | 1    | merged  | c380c9a                     |
+| 2     | 1    | merged  | 2110054                     |
+| 3     | 2    | landed  | c51aa17 (main 94fdd4b)      |
+| 4     | 3    | merged  | 6b153c4                     |
+| 5     | 3    | merged  | 23ff293                     |
+| 6     | 4    | working | —                           |
+| 7     | 5    | —       | —                           |
 
 **Slice 4 notes:** an asker with no session record counts as ended in `fallbackPushes` (handed to the dispatcher, never pushed twice: both writes lock); no hand-over on a dry run; under a usage limit the push waits for it to lift.
 
