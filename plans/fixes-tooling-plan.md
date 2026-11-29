@@ -16,8 +16,10 @@
 | 60    | 15   | RISA-1093 | sonnet | merged (1ea4a40, check passed) | d7ee519                        |
 | 61    | 15   | RISA-1093 | sonnet | merged (c23daa9, check passed) | e267922                        |
 | 62    | 15   | RISA-1093 | opus   | merged (902ae45, check passed) | c96873d                        |
-| 63    | 15   | RISA-1095 | opus   | started                        |                                |
-| 64    | 15   | RISA-1093 | sonnet | started                        |                                |
+| 63    | 15   | RISA-1095 | opus   | merged (6f3bb58, check passed) | 84bcdde                        |
+| 64    | 15   | RISA-1093 | sonnet | merged (28a6fb4, check passed) | ac8b29d                        |
+
+**Wave 15's gate failed** (CI unit, run 46208747794 on d9abe646): many dispatch, bye, session and other tests, likely their fixtures' copy lists lacking `is-main.mjs`. A fix agent (opus) is in slice 64's worktree; its fix is a new commit on slice/fixes-tooling/64 to merge again, then a new `risa ci run unit --wait`. `risa ci blame` read "unknown (could not fetch dev)". Slice worktrees stay until green.
 
 **Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095, slice 64 closes RISA-1093 with the five in usage-aware-drain's hot files (`loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs`, `loops/rotate.mjs`): the backlog session advised agreeing it, and Capt Janeway (prd-usage-aware-drain) agreed for all five, guard and import only, and asks for a notice when it lands. Tell the backlog session too when RISA-1093 is in main.
 

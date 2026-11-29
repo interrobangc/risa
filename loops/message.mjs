@@ -100,8 +100,8 @@ function storeRepoFor(config, env) {
   }
 }
 
-/** The facts a send routes on, and the store (null: none). */
-function gather(main, env) {
+/** The facts a send routes on, and the store (null: none); ship's notify reads them too. */
+export function gather(main, env) {
   const { config } = loadConfig({ env });
   const self = storeNameOf(config);
   const machine = machineName(env);
