@@ -589,3 +589,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 49 · Che
 **Acceptance criteria:**
 
 - Unit test (`loops/dispatch-requests.test.mjs` or the test nearest the cause): with a fake project pinned to a newer release than the one the dispatcher (or the cached path) came from, the launch command names the pinned release's `session.sh`; with the pin unchanged it is as before.
+
+## Slice 55: A tmux tab opens in the session named exactly, never one it prefixes
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/host.test.mjs
+
+**Build (RISA-1172):** `loops/host.mjs` opens a tmux tab with `has-session -t <session>` and then `new-window -t <session>:` (around line 317). tmux matches `-t` by prefix, so with no `risa` session but a `risa-x` one, both go into `risa-x`. Target the session exactly (`=<session>`) in both calls, and in any other tmux `-t` target in the file that names a session.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): the tmux commands the host runs to open a tab name the session as `=<session>` for `has-session` and `=<session>:` for `new-window`; a fake tmux that has only a `risa-x` session reports `risa` missing, so a new `risa` session is made rather than a window in `risa-x`.
