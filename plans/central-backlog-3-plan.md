@@ -17,7 +17,9 @@
 | 4     | 2    | —                         |                                    |
 | 3     | 3    | —                         |                                    |
 
-**Wave 1:** slice 1 merged; wave gate `risa ci run unit` out.
+**Wave 1:** landed in main as 756f960 through PR #118 (CI unit green, run 46276911219; Codex out of credits, so `--no-review`, said in report a190). Slice 1's worktree removed. Docs at landing: nothing folded yet; the hard kind's doc lines come with slice 3 (`loops/docs/inbox.md`).
+
+**Next (fresh session):** wave 2: start slices 2 and 4 at once (both blocked only by 1, merged), on opus. Sync first (main moved).
 
 **Backlog:** RISA-1160 is `done` when slices 3 and 4 have landed.
 
