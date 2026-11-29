@@ -27,7 +27,8 @@
 | 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
 | 58    | 19   | RISA-1183 | opus  | merged  | 85d100b                    |
 | 59    | 20   | RISA-1184 | opus  | merged  | bbad3fd                    |
-| 60    | 21   | RISA-1186 | opus  | started | —                          |
+| 60    | 21   | RISA-1186 | opus  | merged  | 621f18d                    |
+| 61    | 22   | RISA-1187 | opus  | started | —                          |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -45,7 +46,7 @@ Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #
 
 **Wave 21** (slice 60, RISA-1186): landed 2026-11-29 in main as 1fa1813 through PR #116 (tier unit, run 46275493083 on d46c888a; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 9 commits shared no file); to-test file `to-test/2026-11-29-1003-fixes-bug.md`; report a186. Slice worktree removed. Folded into `loops/docs/hotfix.md`: open resumes a hotfix by its recorded session id. Filed RISA-1187 (fixes-bug) and RISA-1188 (fixes-tooling).
 
-**For the next session:** no slice in flight (idle hand-over after wave 21 landed). RISA-1187 (triaged, prd=fixes-bug) waits: make it slice 61 for wave 22. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`.
+**Wave 22** (slice 61, RISA-1187): started 2026-11-29 on opus; sync skipped (main shares no file). Hot files loops/session.sh, loops/session.test.mjs.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -659,3 +660,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/open-session.test.mjs`): a hotfix whose record carries a session id opens with `--resume <id> --remote-control hotfix-<name>`; one with no recorded id opens as before (`--continue`, or fresh with no saved conversation).
+
+## Slice 61: a session started from inside a Claude session doesn't inherit the parent's session env
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/session.test.mjs
+
+**Build (RISA-1187):** a session `loops/session.sh` starts from inside a Claude session (a backlog session's `risa hotfix --open`, an orchestrator's `risa rotate`, the dispatcher run from a session) inherits `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` (and any sibling `CLAUDE_CODE_*` / `CLAUDECODE` markers of the parent), so its conversation is saved as the parent's child and `claude --continue` from its worktree finds none; slice 60 worked round it for hotfixes by recording `--session-id`, but prd and plan sessions opened that way still have nothing to resume by. First find out what each inherited variable controls (Claude Code's docs or behaviour you can show; say in the hand-off what you found and how), then have `session.sh` start the new `claude` without the parent's session-identity variables, keeping everything else the child needs (`CLAUDE_CONFIG_DIR`, the account, PATH, Risa's own `RISA_*`). If a variable turns out to be needed, keep it and say why. Keep slice 60's `--session-id` recording as it is.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/session.test.mjs`): with `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` set in its environment, `session.sh` starts the stub `claude` without them, and with `CLAUDE_CONFIG_DIR` and a `RISA_*` variable still set.
+- The hotfix `--session-id` tests from slice 60 still pass unchanged.
