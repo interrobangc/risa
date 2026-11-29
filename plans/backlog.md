@@ -70,7 +70,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1193 | bug | live | fixes-tooling | prd/fixes-tooling | Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls… |
 | RISA-1194 | feature | in-progress | fleet-placement | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
 | RISA-1195 | bug | triaged | fixes-tooling |  | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
-| RISA-1196 | bug | in-progress | fixes-tooling | prd/fixes-tooling | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
+| RISA-1196 | bug | ready | fixes-tooling | prd/fixes-tooling | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
 | RISA-1197 | bug | triaged | fixes-bug |  | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
 | RISA-1198 | feature | triaged | private-planning |  | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1199 | feature | triaged | private-planning-2 |  | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
@@ -309,10 +309,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1196 · bug · A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare…
 
-- status: in-progress
+- status: ready
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
-- commit:
+- commit: b2e12001
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare background vitest run hit a dispatch test that dropped --once and looped forever. Gaps: risa watch --wait treats a live child as busy; nothing bounds a background test run (no vitest overall timeout, dispatch tests' ok() helper has no spawn timeout); nothing enforces risa check over bare vitest. Fix: watch flags a slice whose newest commit and edits are older than N minutes even while a process lives; ok() gets a hard spawn timeout. (inbox key 0ea9eac573c0)
 - 2026-11-29 (Robert Bo Davis): From fixes-tooling's orchestrator, sent at the user's request; that lane takes it in its next wave.
