@@ -10,20 +10,20 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item           | Model  | State       | Merge into `prd/fixes-nit` |
-| ----- | ---- | -------------- | ------ | ----------- | -------------------------- |
-| 1     | 1    | RISA-995 (1/4) | opus   | merged      | 59126a9                    |
-| 2     | 1    | RISA-995 (2/4) | sonnet | merged      | 7d4f33a                    |
-| 3     | 1    | RISA-995 (3/4) | sonnet | merged      | fff7c65                    |
-| 4     | 1    | RISA-995 (4/4) | sonnet | merged      | 04d7665                    |
-| 5     | 1    | RISA-1019      | sonnet | merged      | c503711                    |
-| 6     | 1    | RISA-1041      | opus   | merged      | fdfb876                    |
-| 7     | 1    | RISA-1051      | opus   | merged      | 941a01a                    |
-| 8     | 2    | RISA-995 (5)   | opus   | merged      | 4cfaf30                    |
-| 9     | 2    | RISA-1130      | opus   | merged      | 0f7630a                    |
-| 10    | 3    | RISA-1174      | opus   | merged      | 80c107b                    |
-| 11    | 4    | RISA-995 (6)   | sonnet | started     |                            |
-| 12    | 4    | RISA-1164      | opus   | waits on 11 |                            |
+| Slice | Wave | Item           | Model  | State   | Merge into `prd/fixes-nit` |
+| ----- | ---- | -------------- | ------ | ------- | -------------------------- |
+| 1     | 1    | RISA-995 (1/4) | opus   | merged  | 59126a9                    |
+| 2     | 1    | RISA-995 (2/4) | sonnet | merged  | 7d4f33a                    |
+| 3     | 1    | RISA-995 (3/4) | sonnet | merged  | fff7c65                    |
+| 4     | 1    | RISA-995 (4/4) | sonnet | merged  | 04d7665                    |
+| 5     | 1    | RISA-1019      | sonnet | merged  | c503711                    |
+| 6     | 1    | RISA-1041      | opus   | merged  | fdfb876                    |
+| 7     | 1    | RISA-1051      | opus   | merged  | 941a01a                    |
+| 8     | 2    | RISA-995 (5)   | opus   | merged  | 4cfaf30                    |
+| 9     | 2    | RISA-1130      | opus   | merged  | 0f7630a                    |
+| 10    | 3    | RISA-1174      | opus   | merged  | 80c107b                    |
+| 11    | 4    | RISA-995 (6)   | sonnet | started |                            |
+| 12    | 4    | RISA-1164      | opus   | started |                            |
 
 **Wave 1** (slices 1–7: RISA-995 loops/ and ci/, RISA-1019, RISA-1041, RISA-1051), 2026-11-28: landed in main as 6881ff5 through PR #29 (tier unit); to-test `to-test/2026-11-28-1017-fixes-nit.md`. Filed from it: RISA-1061, RISA-1062.
 
@@ -31,7 +31,7 @@
 
 **Wave 3** (slice 10: RISA-1174), 2026-11-29: wave boundary: ingest empty. RISA-995's rest (`loops/dispatch.mjs`, hot for central-backlog) and RISA-1164 (waits for risa-next-5-2) stay waiting. Slice 10 started (worktree `.loops/fixes-nit-10`, one opus agent). Handed off (79ea3af: generic planner.md gains _What to ask_ and _Landing a plan branch_; plan.sh cites _The Decisions table_; doc.mjs's additions merge puts Risa's _What to ask_ body into the generic section, so the heading prints once; doc.test.mjs fixture test adjusted). Merged (80c107b); RISA-1174 done. Gate: `risa tier` says none: sync needed no merge; `risa check` on the tip failed twice under load 23–29 on known flakes only (ask.test 'files a question', recover-unattended 'a failed reopen', recover-down 'recover clears the stale lock'; noted on RISA-1171), all 64 pass rerun alone: gate **green**. PR #92; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (the slice is itself the docs change). **Landed** 2026-11-29 in main as 5ca6183 through PR #92 (tier none, `--no-review`, unsynced tip: main's 4 commits shared no file); to-test `to-test/2026-11-29-0401-fixes-nit.md`. Slice worktree removed; report filed.
 
-**Wave 4** (slices 11–12: RISA-995's rest, RISA-1164), 2026-11-29: wave boundary: ingest empty. central-backlog and risa-next-5-2 done, so both waiting items are free (staging-ship and asks-relay, on hold, name loops/dispatch and loops/prd.sh hot: not running, so not blocking). Synced with `--force` (34d9ac5) for main's dispatch.mjs. Both slices touch dispatch.mjs's header, so 12 waits on 11. Items claimed, hot files set. Slice 11 started (worktree `.loops/fixes-nit-11`, sonnet).
+**Wave 4** (slices 11–12: RISA-995's rest, RISA-1164), 2026-11-29: wave boundary: ingest empty. central-backlog and risa-next-5-2 done, so both waiting items are free (staging-ship and asks-relay, on hold, name loops/dispatch and loops/prd.sh hot: not running, so not blocking). Synced with `--force` (34d9ac5) for main's dispatch.mjs. Both slices touch dispatch.mjs's header, so 12 waits on 11. Items claimed, hot files set. Slice 11 started (worktree `.loops/fixes-nit-11`, sonnet). Handed off (0a961f7: dispatch.mjs comments only, 21 lines; `${toolCmd.backlog} prd list` left). Merged (cb4984f); RISA-995 done. Slice 12 started (worktree `.loops/fixes-nit-12`, opus).
 
 ## How to run this plan
 
