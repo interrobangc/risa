@@ -37,8 +37,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 | `fixes-ui` | standing | — | — | — |
 | `asks-relay-2` | — | `asks-relay` | — | — |
-| `ci-churn-2` | — | `ci-churn` | — | — |
+| `ci-churn-2` | — | `ci-churn` | `ci/write-verdict.mjs`, `ci/tier-data.mjs`, `loops/check-plan.mjs`, `loops/landed.mjs`, `loops/lib.sh`, `loops/test-quarantine`, `vitest.config.mjs`, `risa.json`, `.github/workflows/ci.yml`, `ci/workflow.test.mjs` | — |
 | `fleet-placement-2` | — | `fleet-placement` | — | — |
+| `ci-churn-3` | — | `ci-churn` | — | — |
 
 ## Summary
 
@@ -56,7 +57,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-913 | plan | triaged | self-recovery-5 |  | Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming |
 | RISA-968 | feature | live | ci-churn | prd/ci-churn | Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config) |
 | RISA-1036 | plan | triaged | queue-tender |  | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
-| RISA-1118 | feature | triaged | ci-churn-2 |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
+| RISA-1118 | feature | triaged | ci-churn-3 |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
 | RISA-1119 | feature | triaged | ci-churn-2 |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
 | RISA-1188 | bug | live | fixes-tooling | prd/fixes-tooling | risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown |
 | RISA-1189 | bug | live | fixes-tooling | prd/fixes-tooling | Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled) |
@@ -192,7 +193,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 ### RISA-1118 · feature · Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing
 
 - status: triaged
-- prd: ci-churn-2
+- prd: ci-churn-3
 - owner:
 - commit:
 
@@ -201,6 +202,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
 - 2026-11-29 (prd/ci-churn): risa cost [<topic>] --ci (ci-churn slice 5, landed 2026-11-29; in the release after it) prices the CI turns per topic. ci-churn's own wave 1: CI turns 1.84M tokens (12.2% of the topic), 7 runs, 263k tokens per run. Run it on a few landed topics here and in Caretook before planning ci-churn-2.
 - 2026-11-29 (prd/ci-churn): risa cost report --ci at ci-churn's last wave (2026-11-29): CI turns 3.30M tokens, 16.3% of the topic, 12 runs, 275k per run (wave 1: 1.84M, 12.2%, 7 runs). The sync carry (RISA-1190) lands now; remeasure after it.
+- 2026-11-29 (plan/ci-churn-2): ci-churn-2's planner (2026-11-29): the user chose to build the batch now (a212); its own topic ci-churn-3, after ci-churn, so it plans beside ci-churn-2 (a PRD stays small). The option as worded: landings queue for a window, the queued tips merge into one trunk candidate, one CI run lands them all, a failing batch falls back to landing each alone.
 
 ### RISA-1119 · feature · Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun
 
@@ -214,6 +216,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
 - 2026-11-29 (prd/ci-churn): risa cost [<topic>] --ci (ci-churn slice 5, landed 2026-11-29; in the release after it) prices the CI turns per topic. ci-churn's own wave 1: CI turns 1.84M tokens (12.2% of the topic), 7 runs, 263k tokens per run. Run it on a few landed topics here and in Caretook before planning ci-churn-2.
 - 2026-11-29 (prd/ci-churn): risa cost report --ci at ci-churn's last wave (2026-11-29): CI turns 3.30M tokens, 16.3% of the topic, 12 runs, 275k per run (wave 1: 1.84M, 12.2%, 7 runs). The sync carry (RISA-1190) lands now; remeasure after it.
+- 2026-11-29 (plan/ci-churn-2): ci-churn-2 plans its rest: a waveTier cap with the full suite at a PRD's last wave (standing rows exempt), Risa's CI rerun and flake verdict, and Risa's own quarantine.
 
 ### RISA-1188 · bug · risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown
 
