@@ -16,7 +16,7 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
 | ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-No slice in flight (idle, 2026-11-29, Opus session after wave 21's rotation). Nothing to build: the only waiting item, RISA-780, was moved to Caretook's backlog by the user (2026-11-27 note) yet still reads prd=fixes-tooling; asked the backlog session to re-home it. RISA-1134 is dropped (the user, 2026-11-28).
+No slice in flight (idle, 2026-11-29, Opus session after wave 21's rotation). Nothing to build: the only waiting item, RISA-780, was moved to Caretook's backlog by the user (2026-11-27 note) and the backlog session has now dropped it here and sent it to Caretook (2026-11-29). RISA-1134 is dropped (the user, 2026-11-28).
 
 **Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
