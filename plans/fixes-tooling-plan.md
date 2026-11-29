@@ -16,10 +16,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State              | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------ | ------------------------------ |
+| 82    | 23   | RISA-1196 | opus  | started 2026-11-29 | —                              |
 
-No slice in flight (2026-11-29, hand-over after wave 22). **Next, wave 23:** RISA-1196 (a hung slice test run went unflagged: the watch should flag a slice whose commits and edits are stale even while a process lives, and the dispatch tests' `ok()` helper needs a hard spawn timeout) and RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), both triaged prd=fixes-tooling. Write one slice each (from 82), check hot files, then run the wave.
+**Wave 23** (2026-11-29): slice 82 only. RISA-1195 (prd.sh's flag filter) waits: `loops/prd.sh` is a hot file of fleet-placement, running. Take it in the wave after fleet-placement lands.
 
 **Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
 
@@ -868,3 +869,17 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit tests in `loops/dispatch-pick.test.mjs`: a standing row with 1 waiting and `fixesMin` 2 doesn't start, and its why names the minimum; a died standing session with 0 waiting isn't reopened; a `ps` failure reads "liveness unknown" and reopens nothing.
 - Unit tests in `loops/land-idle.test.mjs`: a live standing session with no landing since it started, idle past the window with nothing waiting, gets the close action; one with a waiting item, a slice or a question doesn't.
+
+## Slice 82: A hung test run under a live process gets flagged
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/watch.test.mjs
+
+**Build (RISA-1196):** a slice's bare background vitest run hit a dispatch test that dropped `--once` and looped for about three hours (slice 81, 2026-11-29), and nothing flagged it. Two fixes:
+
+- `loops/watch.mjs` (~245): a slice with a running child (`busy`) always reads `ok`, so a hung run hides a stall. When the slice's newest commit and edits (its `lastProgressAt`, or `firstAt`) are older than a new limit (`busyStaleMin`, env `RISA_WATCH_BUSY_STALE_MIN`, default 90 minutes, longer than the no-progress one), read it as `no-progress` even while a child runs, its reason naming the running child and how long since the last change. Under the limit, a live child still reads `ok`.
+- `loops/dispatch-fixture.mjs` (~105): `dispatch()` spawns with no timeout. Give the `spawnSync` a hard `timeout` (60 seconds, `killSignal` `SIGKILL`), so a dispatch that never exits fails its test instead of hanging the run; `ok()` then reports the timeout in its failure (the signal or `r.error`).
+
+**Acceptance criteria:**
+
+- Unit tests in `loops/watch.test.mjs`: a busy slice with progress older than `busyStaleMin` reads `no-progress` and its reason names the child; a busy slice with recent progress still reads `ok`.
+- The fixture's `dispatch()` passes a timeout to `spawnSync` (say in the hand-off how you checked it: a test that spawns a sleeping script with a short override, or by reading).
