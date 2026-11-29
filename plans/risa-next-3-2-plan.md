@@ -8,15 +8,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** wave 1: slice 1 worktree made, opus agent working (2026-11-29); RISA-820 claimed. Anchor warnings at start are new files and out-of-repo paths only; plan unchanged.
+**Now:** wave 1: slice 1 merged (2efbc4a); wave gate CI run (tier unit) out. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]`, `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
 
-| Slice | Wave | State                                   | Merge into `prd/risa-next-3-2` |
-| ----- | ---- | --------------------------------------- | ------------------------------ |
-| 1     | 1    | started (opus agent spawned 2026-11-29) |                                |
-| 2     | 2    | planned                                 |                                |
-| 3     | 2    | planned                                 |                                |
-| 4     | 2    | planned                                 |                                |
-| 5     | 2    | planned                                 |                                |
+| Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
+| ----- | ---- | ------- | ------------------------------ |
+| 1     | 1    | merged  | 2efbc4a                        |
+| 2     | 2    | planned |                                |
+| 3     | 2    | planned |                                |
+| 4     | 2    | planned |                                |
+| 5     | 2    | planned |                                |
 
 **Slice models:** all opus (cross-repo state and refusals to work out).
 
