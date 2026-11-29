@@ -263,6 +263,86 @@ describe("walkVerdicts", () => {
     expect(result).toMatchObject({ verdict: null, carried: null, need: "components" });
   });
 
+  describe("a sync the trunk vouches for", () => {
+    // A trunk sync (changeOf's { tier, sync: true }) and what vouches answers for each merge.
+    const syncWalk = (
+      /** @type {{ sha: string, change: string | null, sync?: boolean, verdicts?: Record<string, string> }[]} */ history,
+      /** @type {Record<string, { tip: string, kind: string, ranTier: string } | null>} */ trunk,
+    ) => {
+      const vouchedAsked = /** @type {string[]} */ ([]);
+      const result = walkVerdicts({
+        commits: history.map((c) => c.sha),
+        tier: "full",
+        touched: [],
+        verdictAt: (sha, t) => {
+          const c = history.find((h) => h.sha === sha);
+          const hit = Object.entries(c?.verdicts ?? {}).find(([ran]) => verdictMeets({ ranTier: ran }, t));
+          if (!hit) return { verdict: null, run: null };
+          const [ranTier, kind] = hit;
+          return { verdict: { commit: sha, ranTier, kind, flaky: [] }, run: null };
+        },
+        changeOf: (sha) => {
+          const c = history.find((h) => h.sha === sha);
+          if (!c || c.change === null) return null;
+          return c.sync ? { tier: c.change, sync: true } : c.change;
+        },
+        vouches: (sha) => {
+          vouchedAsked.push(sha);
+          return trunk[sha] ?? null;
+        },
+      });
+      return { result, vouchedAsked };
+    };
+    const base = { sha: "wave", change: null, verdicts: { full: "green" } };
+    const greenTip = { tip: "t1", kind: "green", ranTier: "full" };
+
+    it("gives the base verdict with no recheck behind a vouched sync, and lists it", () => {
+      const { result } = syncWalk([{ sha: "sync", change: "full", sync: true }, base], { sync: greenTip });
+      expect(result).toMatchObject({ verdict: { commit: "wave" }, carried: null, need: "full" });
+      expect(result?.vouched).toEqual([{ sync: "sync", tip: "t1", kind: "green", ranTier: "full" }]);
+    });
+
+    it("asks for a fresh run as today when vouches returns null", () => {
+      const { result, vouchedAsked } = syncWalk([{ sha: "sync", change: "full", sync: true }, base], {});
+      expect(result).toMatchObject({ verdict: null, carried: null, need: "full", vouched: [] });
+      expect(vouchedAsked).toEqual(["sync"]);
+    });
+
+    it("rechecks only what an unvouched sync brought, listing the vouched one", () => {
+      const { result } = syncWalk(
+        [{ sha: "s2", change: "full", sync: true }, { sha: "s1", change: "integration", sync: true }, base],
+        { s2: greenTip },
+      );
+      expect(result).toMatchObject({
+        verdict: null,
+        carried: { verdict: { commit: "wave" } },
+        need: "integration",
+      });
+      expect(result?.vouched).toEqual([{ sync: "s2", tip: "t1", kind: "green", ranTier: "full" }]);
+    });
+
+    it("never carries a failing base verdict past a vouched sync", () => {
+      const { result } = syncWalk(
+        [
+          { sha: "sync", change: "full", sync: true },
+          { ...base, verdicts: { full: "file" } },
+        ],
+        { sync: greenTip },
+      );
+      expect(result).toMatchObject({ verdict: null, carried: null, need: "full", vouched: [] });
+      expect(result?.why).toContain("the file verdict on wave is not carried");
+    });
+
+    it("never asks vouches about a step that isn't a sync", () => {
+      const { result, vouchedAsked } = syncWalk(
+        [{ sha: "code", change: "integration" }, { sha: "docs", change: "none" }, base],
+        { code: greenTip },
+      );
+      expect(vouchedAsked).toEqual([]);
+      expect(result).toMatchObject({ verdict: null, need: "integration", vouched: [] });
+    });
+  });
+
   it("reads GitHub's silence as null", () => {
     const result = walkVerdicts({
       commits: ["tip"],

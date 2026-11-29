@@ -36,6 +36,16 @@
 # prints the command instead, to paste into a terminal: the host layer says
 # where it looked.
 #
+# A headless record (RISA-438; open-session.mjs chooses): a live one is attached
+# to, its attach line (headless.mjs attach-line) opened in a tab like any other
+# command, or printed with --print. A dead one comes back headless in the calling
+# shell, with no tab, --print or not: resuming its conversation (session.sh
+# --headless --resume) or, rotating or not its folder's, a fresh headless session;
+# it prints `Reopened <name> headless (…)`. When that launch fails, today's tab
+# command (a fresh session with the resume prompt) is opened instead, saying
+# `headless reopen failed (<its line>); opened in a tab`, the record's headless
+# fields (headless, sessionId, bgId, configDir, settingsFile) cleared first.
+#
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
 # layer's (host.mjs), the saved conversations' folder among them.
@@ -45,7 +55,7 @@ source "$(dirname "$0")/lib.sh"
 bin=$(dirname "$0")
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-name="" print=0 background=0 command="" title="" carry=()
+name="" print=0 background=0 command="" title="" carry=() failed=""
 while (($#)); do
   case $1 in
     --print) print=1 ;;
@@ -53,7 +63,7 @@ while (($#)); do
     --carry-on) carry=(--carry-on) ;;
     --command) command=${2:?--command <line>}; shift ;;
     --title) title=${2:?--title <title>}; shift ;;
-    -h | --help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--print, --background, --carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -75,12 +85,35 @@ else
   # The tab's title: the choice's (the main backlog session's captain), else the session's name.
   title=$(field title)
   [[ $title != "$session" ]] || title=""
-  if [[ $mode == continue ]]; then how="continuing its saved conversation"; else how="a fresh session with the resume prompt"; fi
+  case $mode in
+    continue) how="continuing its saved conversation" ;;
+    attach) how="attaching to its headless session" ;;
+    *) how="a fresh session with the resume prompt" ;;
+  esac
+  if [[ $(field headless) == true ]]; then
+    # Headless: launched here (session.sh exits once the session is listed), no tab.
+    rc=0
+    out=$(bash -c "$command" 2>&1) || rc=$?
+    if ((rc == 0)); then
+      if [[ $mode == resume ]]; then how="resuming its conversation"; else how="a fresh session with the resume prompt"; fi
+      echo "Reopened $session headless ($how)."
+      exit 0
+    fi
+    failed=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+    failed=${failed:-exit $rc}
+    command=$(field fallback) how="a fresh session with the resume prompt"
+    # session.sh's tab path doesn't clear the headless fields: without this the tab's
+    # record would still read as headless (attached to, stopped through claude stop).
+    node "$bin/sessions.mjs" set "$session" headless= sessionId= bgId= configDir= settingsFile= ||
+      die "open: couldn't clear $session's headless record for its tab"
+  fi
 fi
 
 # tab_line COMMAND → what the tab runs: the command exec'd (after its cd), so
 # the tab's shell is the session and the tab closes when it ends.
 tab_line() {
+  # An attach line may lead with CLAUDE_CONFIG_DIR=… or env -u …: exec env takes both.
+  if [[ ${mode:-} == attach ]]; then echo "exec env $1"; return; fi
   if [[ $1 =~ ^(cd [^\&]+ \&\& )(.*)$ ]]; then echo "${BASH_REMATCH[1]}exec ${BASH_REMATCH[2]}"; else echo "exec $1"; fi
 }
 
@@ -98,11 +131,13 @@ if ((print == 0)); then
     else
       where="a new ${bg}iTerm2 tab"
     fi
+    [[ -z $failed ]] || echo "headless reopen failed ($failed); opened in a tab"
     echo "Opened $session${title:+ as $title} in $where ($how)."
     exit 0
   fi
   ((rc == 3)) || exit "$rc"
 fi
 
+[[ -z $failed ]] || echo "headless reopen failed ($failed)"
 if ((print == 0)); then echo "No terminal tab here (iTerm2, else tmux; $out): run this in a new terminal to open $session${title:+ as $title} ($how):"; else echo "$session${title:+ as $title} ($how):"; fi
 echo "  $command"

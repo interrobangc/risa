@@ -8,16 +8,16 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1: slice 1 (opus) handed off 3fa6780, merged 116de6f; wave CI gate unit green (run 46283466005); slice 1 worktree removed; sync: up to date; PR #123 opened; Codex out of credits (no review), landing with --no-review. Docs at landing: none to fold (plan: no role doc changes; rules live in the headers of loops/headless.mjs and loops/session.sh). Slice 1 notes for later slices: settings file is `<sessions dir>/.headless/<name>.settings.json` (record field `settingsFile`); `headless` is stored as the string `"true"` (test truthy); `configDir` is always a path, `~/.claude` for the default (slice 3 must resolve the host default the same way); every headless.mjs failure exits 1. No new backlog items for this topic at the wave-1 boundary; RISA-438 claimed.
+**Now (2026-11-29):** wave 3 (the last): slice 6 (opus) merged as 6c67378, worktree removed; unit gate green (run 46286549233 on c9d8a68); sync needed no merge; PR #126; Codex out of credits (review exit 4), so landing --no-review per run-through; docs folded (machinery _Recorded sessions_ points at `loops/headless.mjs`'s header). RISA-438 marked done. Open for the user: RISA-1191 (triaged here: `risa context` CLI needs RISA_SESSION_PID, empty in headless shells); rotate-into.sh still refuses plan-_; the dispatcher's end-before-resume path has no test. After landing: `risa rm self-recovery-4`.
 
-| Slice | Wave | State   | Merge into `prd/self-recovery-4` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | merged  | 116de6f                          |
-| 2     | 2    | planned |                                  |
-| 3     | 2    | planned |                                  |
-| 4     | 2    | planned |                                  |
-| 5     | 2    | planned |                                  |
-| 6     | 3    | planned |                                  |
+| Slice | Wave | State  | Merge into `prd/self-recovery-4` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | landed | 116de6f (main 1f3d266)           |
+| 2     | 2    | landed | 752f42c (main 6dae3fc)           |
+| 3     | 2    | landed | f5e3676 (main 6dae3fc)           |
+| 4     | 2    | landed | 19122c9 (main 6dae3fc)           |
+| 5     | 2    | landed | cd3496e (main 6dae3fc)           |
+| 6     | 3    | merged | 6c67378                          |
 
 ## Architectural decisions
 

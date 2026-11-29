@@ -216,6 +216,20 @@ describe("new.sh slice and the committed plan", () => {
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
+  it("passes slice's own --restart and --continue to new.sh, still refusing others (RISA-1195)", () => {
+    const before = { heads: heads(), dirs: loopsDirs() };
+    for (const flag of ["--restart", "--continue"]) {
+      const r = prdSh("slice", "t", "3", flag);
+      expect(r.out).not.toContain("unknown flag");
+    }
+    expect(prdSh("slice", "t", "3", "--restart").out).toContain("--restart: no worktree");
+    const r = prdSh("slice", "t", "3", "--bogus");
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toContain("slice: unknown flag --bogus");
+    expect(heads()).toBe(before.heads);
+    expect(loopsDirs()).toEqual(before.dirs);
+  });
+
   it("keeps risa help and a valid plan <topic> as before (RISA-1086)", () => {
     let r = prdSh("help");
     expect(r.status, r.out).toBe(0);

@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// A headless slice's context hook (RISA-912): the command RISA_CONTEXT_HOOK names for a
+// session of kind `slice` (headless.mjs settingsFor). Like context.mjs's hook it feeds
+// the heartbeat on every event and sizes the transcript on a finished call, with
+// hookDecision's loop rule (soft 175k, hard 300k, one reminder per 25k between them);
+// its reminder is the slice's own (sliceReminder), for a slice that rotates into a
+// fresh headless session of itself rather than handing back to its orchestrator.
+//
+// It acts only for the record of RISA_SESSION_NAME when that is a headless slice whose
+// `sessionId` is the input's `session_id` (heartbeat.mjs sessionPidFor's rule for the
+// pid). A helper's call (an input with `agent_id`) feeds the heartbeat and is never
+// sized here. It never fails the call: any error exits 0 with no output.
+//
+//   node slice-context.mjs hook        the hook (stdin: the hook input)
+//   node slice-context.mjs <args...>   any other subcommand: context.mjs <args...>
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isMain } from "./is-main.mjs";
+import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
+import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { claudeInput } from "./host.mjs";
+import { readRecord } from "./sessions.mjs";
+import { toolCmd } from "./config.mjs";
+
+// hookDecision's loop limits (context.mjs LOOP_SOFT, LOOP_HARD), for the reminder's words.
+const SOFT = 175_000;
+const HARD = 300_000;
+
+/** The headless slice's reminder for SIZE: past hard, rotate now; else judge at the next boundary. Pure. */
+export function sliceReminder(/** @type {number} */ size) {
+  const rotate = `\`${toolCmd.prd} rotate --self --brief <file>\``;
+  if (size > HARD)
+    return `Context watch: this slice is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(HARD)}. Rotate now: commit what you have, start no check, write a brief for your fresh session (what is done, what is left, any unfinished fix, which checks did not run) to a file, then run ${rotate} with it. Your next session continues this slice from that brief.`;
+  return `Context watch: this slice is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(SOFT)} (the hard limit is ${kilo(HARD)}). Judge whether to go on: continue if you are mid-change or hold understanding a fresh session would pay to rebuild; otherwise, at the next natural boundary, commit, write a brief to a file and run ${rotate} with it. Say which you chose and why in your hand-off.`;
+}
+
+/** True for a headless slice's session record. Pure. */
+export const isHeadlessSlice = (/** @type {any} */ record) =>
+  Boolean(record) && record.kind === "slice" && (record.headless === true || record.headless === "true");
+
+/** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
+export function runSliceHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+  const name = env.RISA_SESSION_NAME;
+  const sessions = env.RISA_SESSIONS_DIR;
+  if (!name || !sessions) return "";
+  const session = readRecord(sessions, name);
+  if (!isHeadlessSlice(session)) return "";
+  const input = JSON.parse(raw);
+  const c = claudeInput(input);
+  if (!c || !c.sessionId || c.sessionId !== /** @type {any} */ (session).sessionId) return "";
+  const pid = sessionPidFor(env, session, input);
+  if (!pid) return "";
+  try {
+    recordHeartbeat(input, env, now, /** @type {any} */ (session));
+  } catch {
+    /* the heartbeat never hurts the size watch */
+  }
+  // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
+  if (c.agent) return "";
+  if (c.event !== null && c.event !== "PostToolUse") return "";
+  if (typeof c.transcript !== "string") return "";
+  const size = readSize(c.transcript);
+  if (size === null) return "";
+  const dir = contextDirOf(sessions);
+  /** @type {string | null} */
+  let message = null;
+  updateRecord(join(dir, `${name}.json`), () => {
+    const d = hookDecision(sizeRecord(dir, name, pid), {
+      pid,
+      size,
+      now,
+      limit: SOFT,
+      remindMs: 0,
+      loop: true,
+    });
+    message = d.message;
+    return d.record;
+  });
+  if (!message) return "";
+  return JSON.stringify({
+    hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: sliceReminder(size) },
+  });
+}
+
+if (isMain(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args[0] === "hook") {
+    // The hook can never hurt a session: no output and exit 0 on any error.
+    try {
+      const out = runSliceHook(readFileSync(0, "utf8"));
+      if (out) process.stdout.write(out);
+    } catch {
+      /* swallowed */
+    }
+    process.exit(0);
+  }
+  const r = spawnSync(process.execPath, [new URL("./context.mjs", import.meta.url).pathname, ...args], {
+    stdio: "inherit",
+  });
+  process.exit(r.status ?? 1);
+}

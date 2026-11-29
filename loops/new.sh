@@ -10,6 +10,17 @@
 # (override the default), --base B (branch from B instead), --plan-file F (a
 # slice's plan text from F instead of the committed plan).
 #
+# A headless slice (RISA-912): on a machine whose config's `headless` lists
+# `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
+# own headless session (slice-session.mjs start: record slice-<topic>-<n>, the
+# plan's model, the orchestrator's config folder), and this prints its line
+# (`started headless: …` or `headless launch failed: …`; a failed launch doesn't
+# fail this: the orchestrator spawns the agent as before). --continue (before the
+# kind or after <n>) starts it with the --continue prompt, also on an existing
+# worktree; --restart on an existing worktree is slice-session.mjs restart (stop
+# the session, start it again with --continue) and nothing else. Neither starts
+# anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
+#
 # A slice whose plan gives `Repo: <project>` naming another configured project (a
 # side; cross.mjs) is made there, only by a `tool.self` home (Risa's own): this
 # file runs from the side's main checkout, `new.sh prd <home>-<topic>` first when
@@ -35,9 +46,11 @@ set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
-slot="" stack="" base="" plan_file=""
+slot="" stack="" base="" plan_file="" restart=0 continuing=0
 while [[ ${1:-} == --* ]]; do
   case $1 in
+    --restart) restart=1; shift ;;
+    --continue) continuing=1; shift ;;
     --slot) slot=${2:?--slot N}; shift 2 ;;
     --stack) stack=1; shift ;;
     --no-stack) stack=0; shift ;;
@@ -53,12 +66,32 @@ kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
   echo "refused: topic \"$topic\": lowercase letters, digits and dashes, starting with a letter or digit" >&2
   exit 1
 }
+if ((restart || continuing)) && [[ $kind != slice ]]; then
+  echo "--restart and --continue are a slice's" >&2; exit 1
+fi
 case $kind in
   prd) name=$topic branch=$prd_prefix$topic base=${base:-$trunk} stack=${stack:-1}
     if [[ ! -e $loops/$name ]] && (($(prd_count) >= max_prds)); then
       echo "already $(prd_count) PRD worktrees (cap $max_prds; from $max_prds_from: ${prd_cmd} dispatch --cap <n> changes it)" >&2; exit 1
     fi ;;
   slice) n=${3:?slice number}; [[ $n =~ ^[0-9]+$ ]] || { echo "slice number: digits" >&2; exit 1; }
+    for flag in "${@:4}"; do
+      case $flag in
+        --restart) restart=1 ;;
+        --continue) continuing=1 ;;
+        *) echo "slice takes --restart or --continue, not $flag" >&2; exit 1 ;;
+      esac
+    done
+    # A headless slice's session on an existing worktree: --restart, or --continue.
+    slice_session=$(dirname "$0")/slice-session.mjs
+    if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
+      [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
+      if ((restart)); then exec node "$slice_session" restart "$topic" "$n"; fi
+      if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+        node "$slice_session" start "$topic" "$n" --continue || true
+        exit 0
+      fi
+    fi
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
     # The registry's rows answer it as they answer rotate's close (rotate.mjs
@@ -226,6 +259,12 @@ fi
 [[ $kind != slice ]] || echo "  model        spawn its agent on $model (the plan's Model field)"
 [[ $kind != slice || -z ${RISA_CROSS_HOME:-} ]] ||
   echo "  risa         $RISA_CROSS_HOME/bin/risa (the topic's Risa; plain risa runs the pinned release)"
+# A headless slice (RISA-912): its own session, when the machine lists `slice`.
+if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+  start_opts=()
+  ((continuing)) && start_opts+=(--continue)
+  node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
+fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"

@@ -2,7 +2,9 @@
 // ask | asks | answer: the asks queue's command line (the store is asks.mjs).
 //
 //   ask --topic <t> --question <text> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-//                                     file a question; one with a recommendation says whether it
+//       [--blocks now|soon|no]        file a question: --blocks says how blocking it is (blocked
+//                                     now, the default; blocked soon; not blocking; a report has
+//                                     none). One with a recommendation says whether it
 //                                     takes it after RISA_ASK_DEFAULT_MIN (30) minutes unanswered
 //                                     (--defaults) or waits for the user however long (--waits)
 //                                     It needs --skeptic <id>: a skeptic's `ask` verdict on this
@@ -13,11 +15,42 @@
 //                                     under "decided for you"
 //   ask --topic <t> --report <text>                                         file a report
 //   ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0); 75 at the timeout.
-//                                     It applies a due default (then says so on a second line)
-//   asks [--json]                     the open asks, oldest first (a defaulting one with its
-//                                     countdown), then the ones decided for you until dismissed
+//                                     It applies a due default (then says so on a second line).
+//                                     Exit 76: the go-between hasn't relayed it within
+//                                     RISA_ASK_RELAY_MIN (10) minutes (asks.mjs relayOverdue) and
+//                                     the asker's record isn't headless: it marks the ask
+//                                     `push: "asker"` and `pushedAt` (under the lock), prints
+//                                     "Now send a PushNotification: …" and "Then run --wait <id>
+//                                     again."; the next --wait waits on. A headless asker's never
+//                                     exits 76 (the dispatcher pushes for it)
+//   asks [--json]                     the open asks, ranked (asks.mjs rankAsks): questions by
+//                                     urgency (its --blocks, raised to now when its asker is a
+//                                     live PRD session, runs ask --wait on it, or a registry row is
+//                                     after its topic), then by how many reasons raised it, then
+//                                     oldest first, each with its urgency and reasons (a
+//                                     defaulting one with its countdown); then reports; then the
+//                                     ones decided for you until dismissed. The facts come from
+//                                     the asks folder (asks.mjs factsPaths): the sessions folder,
+//                                     the process table and the main checkout's backlog registry,
+//                                     each optional. --json lists oldest first, each ask with
+//                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
+//   asks --go-between                 `live` while the main backlog session's record (`backlog`,
+//                                     kind backlog) is live, else `none`: whether to file or ask
+//                                     in the tab
+//   asks --relay [--json]             the go-between's list (asks.mjs relayPlan): the awaiting
+//                                     questions not yet relayed, ranked, each in full with its
+//                                     urgency, reasons and push yes or no (yes: blocks now, a
+//                                     go-between took it, nobody pushed it, and the go-between's
+//                                     user typed nothing in RISA_ASK_IDLE_MIN (10) minutes; with
+//                                     its push line); then the reports as a digest. --json:
+//                                     { questions, reports }, each question's `push` a boolean and
+//                                     `pushLine` the line to send (null when not pushed)
+//   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
+//   asks --watch                      wait (polling every RISA_ASK_POLL seconds) and exit 0
+//                                     printing the ids of awaiting, unrelayed questions filed since
+//                                     it started, or whose relay turned overdue; never on a timer
 //   answer <id> <option number or text…>   (refused on a defaulted ask)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
@@ -29,7 +62,17 @@
 // (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
-// and only this line). Either kind also shows a desktop notification
+// and only this line). A question from a headless session (RISA-438: the record of
+// RISA_SESSION_NAME, else of --session, is marked headless) has no tool to push with:
+// it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
+// pushes this question; nothing to send." in place of that line (the dispatcher's tick
+// sends it through its helper, asks.mjs toPush); a report or a decided one is as
+// for any session. While a go-between is live (asks.mjs goBetweenLive, over the
+// sessions folder of factsPaths) a tab session's question is filed `push: "go-between"`
+// and prints "The backlog session relays it to the user: send no PushNotification." in
+// place of the push line or the headless one; a headless or ended asker's question the
+// go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
+// the dispatcher's tick pushes (asks.mjs fallbackPushes). Either kind also shows a desktop notification
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
@@ -43,16 +86,29 @@ import {
   AskError,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
+  IDLE_MIN,
   NEVER_DEFAULT,
+  RELAY_LINE,
+  RELAY_MIN,
   answerAsk,
   clock,
   createAsk,
   dismissAsk,
+  factsPaths,
   formatAsks,
   formatAsksShort,
+  formatRelay,
   getAsk,
+  goBetweenLive,
   isDue,
   listAsks,
+  awaitsAnswer,
+  markAskerPush,
+  markRelayed,
+  pushText,
+  rankAsks,
+  relayOverdue,
+  relayPlan,
   settleAsk,
   shorten,
   span,
@@ -62,10 +118,13 @@ import { loadConfig, toolCmd } from "./config.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, readRecord } from "./sessions.mjs";
+import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
+import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
 const TIMED_OUT = 75;
+/** `ask --wait`'s exit when the relay is overdue: push it yourself, then wait again. */
+const PUSH_YOURSELF = 76;
 
 const fail = (msg, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -153,12 +212,26 @@ function pushLabel(/** @type {string | null} */ session) {
   return lab ? `${lab} · ` : "";
 }
 
-/** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits (fractions allowed). */
-const waitMinutes = () => {
-  const v = process.env.RISA_ASK_DEFAULT_MIN;
+/** Whether the asking session is headless: the record of NAME (RISA_SESSION_NAME, else SESSION) in DIR's sessions folder. */
+function askerHeadless(/** @type {string} */ dir, /** @type {string | null} */ session) {
+  const name = process.env.RISA_SESSION_NAME || session;
+  if (!name) return false;
+  try {
+    const record = readRecord(factsPaths(dir).sessionsDir, name);
+    return record?.headless === true || record?.headless === "true";
+  } catch {
+    return false; // no records folder, or not a session name
+  }
+}
+
+/** A minutes knob from the environment (fractions allowed), else FALLBACK. */
+const minutesOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
+  const v = process.env[key];
   const n = Number(v);
-  return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : DEFAULT_WAIT_MIN;
+  return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
 };
+/** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits. */
+const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
 
 async function ask(argv) {
   const { opts, rest } = parse(
@@ -176,6 +249,7 @@ async function ask(argv) {
       "here-session",
       "skeptic",
       "chose",
+      "blocks",
     ],
     ["defaults", "waits", "decided"],
   );
@@ -198,6 +272,9 @@ async function ask(argv) {
   if (opts.decided && (opts.skeptic == null || opts.chose == null))
     fail("ask --decided needs --skeptic <id> and --chose <option>");
   if (!opts.decided && opts.chose != null) fail("--chose goes with --decided");
+  if (kind === "report" && opts.blocks != null) fail("a report blocks nothing: drop --blocks");
+  if (opts.blocks != null && !["now", "soon", "no"].includes(opts.blocks))
+    fail(`--blocks takes now, soon or no, not ${opts.blocks}`);
   const input = {
     kind,
     topic: opts.topic || opts["here-topic"] || fail("ask needs --topic <topic> outside a worktree"),
@@ -207,15 +284,22 @@ async function ask(argv) {
     defaults: Boolean(opts.defaults) && !opts.decided,
     waitMin,
     chose: opts.chose ?? null,
+    blocks: opts.blocks ?? null,
   };
   // Everything that can refuse the question comes first: using the record spends it.
   const { chose } = validateAsk(input);
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
+  const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
+  // A live go-between takes every question first, a headless asker's too (the dispatcher
+  // pushes it once the relay is overdue: asks.mjs fallbackPushes); with none, a headless
+  // asker's goes to the dispatcher.
+  const relayed = kind === "question" && !opts.decided && goBetweenLive({ sessions: gatherSessions(dir) });
   const record = createAsk(dir, {
     ...input,
     session,
     skeptic,
+    push: relayed ? "go-between" : headless ? "dispatcher" : null,
     now: nowOf(),
   });
   console.log(record.id);
@@ -226,12 +310,10 @@ async function ask(argv) {
     return;
   }
   if (kind === "question") {
-    const when = record.defaults
-      ? ` (takes "${shorten(record.recommended, 40)}" at ${clock(record.defaultAt)} unless answered)`
-      : "";
-    console.log(
-      `Now send a PushNotification: ${pushLabel(session)}${record.topic}: ${shorten(record.text, 120)}${when}`,
-    );
+    if (record.push === "dispatcher")
+      console.log("Headless session: the dispatcher pushes this question; nothing to send.");
+    else if (record.push === "go-between") console.log(RELAY_LINE);
+    else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
     console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
   } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
   await tell(record);
@@ -278,6 +360,9 @@ async function wait(dir, id, timeout) {
   if (!(limit >= 0)) fail("--timeout takes a number of seconds");
   const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
   const end = Date.now() + limit * 1000;
+  const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
+  /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
+  let headless = null;
   for (;;) {
     let a = getAsk(dir, id) ?? fail(`no ask ${id}`);
     if (a.kind !== "question") fail(`${id} is a report: there's no answer to wait for`);
@@ -300,24 +385,187 @@ async function wait(dir, id, timeout) {
       return;
     }
     if (a.doneAt) fail(`${id} was dismissed without an answer`);
+    if (relayOverdue(a, Date.now(), relayMin) && !(headless ??= askerHeadless(dir, a.session))) {
+      let mine = null;
+      try {
+        mine = markAskerPush(dir, id, { relayMin });
+      } catch (e) {
+        if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
+      }
+      if (mine?.pushed) {
+        console.log(`Now send a PushNotification: ${pushText(mine.ask, pushLabel(mine.ask.session))}`);
+        console.log(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
+        process.exitCode = PUSH_YOURSELF;
+        return;
+      }
+      continue;
+    }
     if (Date.now() >= end) fail(`no answer to ${id} after ${limit}s`, TIMED_OUT);
     await new Promise((r) => setTimeout(r, Math.min(poll, Math.max(0, end - Date.now()))));
   }
 }
 
-function asks(argv) {
-  const { opts, rest } = parse(argv, ["done"], ["json", "short"]);
+/**
+ * The session records of DIR's sessions folder (factsPaths), each with its liveness; none
+ * when the folder can't be read.
+ * @param {string} dir @returns {import("./asks.mjs").SessionFact[]}
+ */
+function gatherSessions(dir) {
+  const now = Date.now();
+  try {
+    return readRecords(factsPaths(dir).sessionsDir).map(({ name, record }) => ({
+      name,
+      kind: record.kind,
+      topic: record.topic,
+      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+      headless: record.headless === true || record.headless === "true",
+      pid: record.pid,
+    }));
+  } catch {
+    return []; // an unreadable sessions folder: no sessions
+  }
+}
+
+/**
+ * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session
+ * records with their liveness, the process table and the main checkout's registry rows.
+ * Each is optional: a missing folder, backlog file or ps gives none. The registry module
+ * loads lazily, so filing an ask needs no backlog/ beside loops/ (a fixture copying loops/ only).
+ * @param {string} dir @returns {Promise<import("./asks.mjs").AskFacts>}
+ */
+async function gatherFacts(dir) {
+  const { main } = factsPaths(dir);
+  const sessions = gatherSessions(dir);
+  let table = new Map();
+  if (sessions.some((s) => s.live))
+    try {
+      table = processTable();
+    } catch {
+      // No ps: no waits seen.
+    }
+  /** @type {{ topic: string, after?: string[] }[]} */
+  let rows = [];
+  try {
+    rows = await openRows(main);
+  } catch {
+    // No backlog file there (or no backlog/ beside loops/): no rows.
+  }
+  return { sessions, rows, table };
+}
+
+/**
+ * MAIN's open registry rows (not done), each its topic and `after`, read through the
+ * backlog's home (the inbox store's copy with `inbox.planning`, else the main checkout's
+ * file); none for a missing backlog or an old-format one. Both modules load lazily (see
+ * gatherFacts).
+ * @param {string} main the project's main checkout
+ * @returns {Promise<{ topic: string, after?: string[] }[]>}
+ */
+async function openRows(main) {
+  const { parseRegistry } = await import("../backlog/registry.mjs");
+  const { backlogText } = await import("../backlog/backlog-home.mjs");
+  const text = backlogText(loadConfig().config, main);
+  const reg = text === null ? null : parseRegistry(text);
+  if (reg?.format !== "new") return [];
+  return reg.rows.filter((r) => !r.flags.includes("done")).map((r) => ({ topic: r.topic, after: r.after }));
+}
+
+async function asks(argv) {
+  const { opts, rest } = parse(
+    argv,
+    ["done", "relayed"],
+    ["json", "short", "relay", "pushed", "go-between", "watch"],
+  );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
+  if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
   if (opts.done != null) {
     const a = dismissAsk(dir, opts.done);
     console.log(`${a.id} dismissed`);
     return;
   }
+  if (opts.relayed != null) {
+    const a = markRelayed(dir, opts.relayed, { pushed: Boolean(opts.pushed) });
+    console.log(`${a.id} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
+    return;
+  }
+  if (opts["go-between"]) {
+    console.log(goBetweenLive({ sessions: gatherSessions(dir) }) ? "live" : "none");
+    return;
+  }
+  if (opts.watch) return watch(dir);
+  if (opts.relay) {
+    const now = nowOf();
+    const facts = await gatherFacts(dir);
+    const gb = facts.sessions?.find((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
+    const promptAt = gb
+      ? lastPrompt(factsPaths(dir).heartbeatDir, [{ name: gb.name, pid: Number(gb.pid) }])
+      : null;
+    const plan = relayPlan(listAsks(dir), { ...facts, promptAt }, now, {
+      idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
+      label: (a) => askerLabel(dir, a.session),
+    });
+    console.log(opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now));
+    return;
+  }
   const open = listAsks(dir);
   const now = nowOf();
-  if (opts.short) console.log(formatAsksShort(open, now));
-  else console.log(opts.json ? JSON.stringify(open, null, 2) : formatAsks(open, now));
+  if (opts.short) {
+    console.log(formatAsksShort(open, now));
+    return;
+  }
+  const ranked = rankAsks(open, await gatherFacts(dir));
+  // --json keeps the store's order (oldest first), each ask carrying its urgency and reasons.
+  if (opts.json) {
+    const of = new Map(ranked.map((a) => [a.id, a]));
+    console.log(
+      JSON.stringify(
+        open.map((a) => of.get(a.id)),
+        null,
+        2,
+      ),
+    );
+  } else console.log(formatAsks(ranked, now));
+}
+
+/**
+ * `asks --watch`: poll until an awaiting, unrelayed question appears that wasn't there at
+ * the start, or one there turns overdue; print their ids and return (exit 0).
+ * @param {string} dir
+ */
+async function watch(dir) {
+  const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
+  const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
+  const open = () => listAsks(dir).filter((a) => awaitsAnswer(a) && !a.relayedAt);
+  const start = open();
+  const seen = new Set(start.map((a) => a.id));
+  const overdue = new Set(start.filter((a) => relayOverdue(a, Date.now(), relayMin)).map((a) => a.id));
+  for (;;) {
+    await new Promise((r) => setTimeout(r, poll));
+    const now = Date.now();
+    const woke = open().filter(
+      (a) => !seen.has(a.id) || (!overdue.has(a.id) && relayOverdue(a, now, relayMin)),
+    );
+    if (woke.length) {
+      console.log(woke.map((a) => a.id).join(" "));
+      return;
+    }
+  }
+}
+
+/** An asker's push label (as pushLabel, but for a session named by the ask): "" without one. */
+function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ session) {
+  if (!session || DISPATCHER_SESSIONS.includes(session)) return "";
+  let record = null;
+  try {
+    record = readRecord(factsPaths(dir).sessionsDir, session);
+  } catch {
+    // not a session name, or no records folder
+  }
+  const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(session))?.[1];
+  if (!kind) return "";
+  const lab = sessionLabel({ name: session, kind, remote: record?.remote ?? null }, machineFlavor());
+  return lab ? `${lab} · ` : "";
 }
 
 function answer(argv) {
@@ -330,7 +578,7 @@ function answer(argv) {
 const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "ask") await ask(argv);
-  else if (cmd === "asks") asks(argv);
+  else if (cmd === "asks") await asks(argv);
   else if (cmd === "answer") answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {

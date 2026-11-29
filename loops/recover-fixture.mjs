@@ -192,7 +192,7 @@ function build() {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs"])
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
     copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
   env.RISA_CONFIG = stubHookConfig(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.sample-*\n");

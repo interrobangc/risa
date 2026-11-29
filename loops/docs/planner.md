@@ -40,11 +40,11 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). Run `node loops/check-plan.mjs --plan <file>` on your draft first and fix what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). Run `node loops/check-plan.mjs --plan <file>` on the draft first; fix what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
-- **Go:** fix what's right, note what you declined, and why, under the table, and ask only what it rightly moved to "ask".
+- **Go:** fix what's right, note what you declined and why under the table, and ask only what it rightly moved to "ask".
 - **Send-back:** rework, then run a fresh skeptic once more (one retry).
-- **A second send-back** is the user's. Attended: AskUserQuestion. Unattended: first flag the row `hold` (keeping its other flags) so the dispatcher skips it; then a `--waits` question with `--skeptic <its id>`. Land only after the answer, with `hold` still on; the report says how to lift it.
+- **A second send-back** is the user's: AskUserQuestion, unless unattended or `{{prd}} asks --go-between` says `live`; then add `hold` to the row's flags so the dispatcher skips it and file a `--waits` question, `--skeptic <its id>`. Land after the answer, `hold` on; the report says how to lift it.
 
 ## Landing a plan branch
 

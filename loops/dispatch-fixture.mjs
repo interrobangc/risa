@@ -102,14 +102,25 @@ export const calls = (f) => {
   return existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
 };
 export const openCalls = () => calls("open").map((l) => l.split("\x1f").filter(Boolean));
-export const dispatch = (args = ["--once"], extra = {}) =>
+/** A dispatch run's hard limit: one that never exits (a dropped --once) fails its test, not the whole run. */
+export const DISPATCH_TIMEOUT_MS = 60_000;
+export const dispatch = (args = ["--once"], extra = {}, timeout = DISPATCH_TIMEOUT_MS) =>
   spawnSync("node", [scripts("dispatch.mjs"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...extra },
+    timeout,
+    killSignal: "SIGKILL",
   });
 export const ok = (args, extra) => {
   const r = dispatch(args, extra);
+  if (r.error || r.signal)
+    throw new Error(
+      `dispatch ${(args ?? ["--once"]).join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${DISPATCH_TIMEOUT_MS / 1000} s)`.replace(
+        /\s+/g,
+        " ",
+      ),
+    );
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
   return r.stdout;
@@ -241,7 +252,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("prd.sh"), PRD_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
-    for (const f of ["registry.mjs", "format.mjs"])
+    for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
       copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");

@@ -219,9 +219,11 @@ describe("the backlog prompt's fleet block", () => {
       "r2 (project): lanes 2, why: the user wants two lanes here (user, by mac-a (bakery, backlog))",
     );
     expect(line).not.toContain("an old hold");
-    // The block follows the messages line, and the rule comes before the ranks.
+    // The block follows the messages and go-between lines, and the rule comes before the ranks.
     const lines = out.split("\n");
-    const at = lines.findIndex((l) => l.startsWith("- **Messages from peers:**"));
+    const messages = lines.findIndex((l) => l.startsWith("- **Messages from peers:**"));
+    const at = lines.findIndex((l) => l.startsWith("- **The go-between**"));
+    expect(at).toBe(messages + 1);
     expect(lines[at + 1]).toMatch(/^- \*\*The fleet\*\*/);
     expect(lines.findIndex((l) => l.startsWith("- **Ranks set for"))).toBeGreaterThan(at + 1);
   });

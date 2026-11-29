@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Run a recorded claude session: an orchestrator, planner, backlog, hotfix,
-# recovery or inbox session.
+# Run a recorded claude session: an orchestrator, planner, slice, backlog,
+# hotfix, recovery or inbox session.
 #
-#   session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
@@ -18,8 +18,8 @@
 # live, and this one says so on stderr. It exits with the session's code. The
 # record stays until rm.sh removes the worktree.
 #
-# --headless (RISA-438; plan and prd only): the same steps up to the launch,
-# then a Claude Code background session (headless.mjs launch: `claude --bg`,
+# --headless (RISA-438; plan, prd and slice only, RISA-912): the same steps up
+# to the launch, then a Claude Code background session (headless.mjs launch: `claude --bg`,
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
 # not this script's, which is gone at once), started (that pid's start, from
@@ -27,7 +27,8 @@
 # background id: the UUID's first 8 hex digits), configDir (the Claude config
 # folder it runs under) and settingsFile (its own settings, with Risa's hooks,
 # status line and an env block: the daemon's environment wins over this
-# script's), plus today's fields. It exits 0 once the session is listed, or 1
+# script's; a slice's are the prd kind's plus its hand-off Stop hook and its
+# own context hook, headless.mjs settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
 # with headless.mjs's one line (an untrusted folder, no row in time), with no
 # record written. A headless session's end is not this script's to record:
 # isLive reads its pid, and `headless.mjs stop` writes ended. --headless
@@ -38,7 +39,8 @@
 # settingsFile, model and remote.
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
-# hotfix-<name>, backlog, backlog-<name>, inbox, recover: kind recovery). The
+# slice-<topic>-<n>, hotfix-<name>, backlog, backlog-<name>, inbox, recover:
+# kind recovery). The
 # pid is the claude process itself: a shell that records its own pid, then
 # execs claude. Outside any repo, the project is RISA_MAIN's (RISA-1038).
 set -euo pipefail
@@ -62,11 +64,12 @@ cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 name=${1:-}; (($#)) && shift
-[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] -- <claude args…>"
+[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] -- <claude args…>"
 kind="" topic="" auto=false managed=false headless=false resume=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
   plan-*) kind=plan topic=${name#plan-} ;;
+  slice-?*-[0-9]*) kind=slice topic=${name#slice-} topic=${topic%-*} ;;
   hotfix-*) kind=hotfix topic=${name#hotfix-} ;;
   backlog | backlog-*) kind=backlog ;;
   inbox) kind=inbox ;;
@@ -74,7 +77,7 @@ case $name in
 esac
 while (($#)); do
   case $1 in
-    --kind) kind=${2:?--kind prd|plan|backlog|hotfix|recovery|inbox}; shift ;;
+    --kind) kind=${2:?--kind prd|plan|slice|backlog|hotfix|recovery|inbox}; shift ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
@@ -86,12 +89,12 @@ while (($#)); do
   shift
 done
 case $kind in
-  prd | plan | backlog | hotfix | recovery | inbox) ;;
-  *) die "session.sh: --kind prd|plan|backlog|hotfix|recovery|inbox (${kind:-none from the name $name})" ;;
+  prd | plan | slice | backlog | hotfix | recovery | inbox) ;;
+  *) die "session.sh: --kind prd|plan|slice|backlog|hotfix|recovery|inbox (${kind:-none from the name $name})" ;;
 esac
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
-  case $kind in prd | plan) ;; *) die "session.sh: only plan and prd sessions run headless, not $kind" ;; esac
+  case $kind in prd | plan | slice) ;; *) die "session.sh: only plan, prd and slice sessions run headless, not $kind" ;; esac
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
@@ -206,11 +209,12 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # Claude Code's side, from the host layer (host.mjs claude-session): the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
 # or left as it is when nothing names one), and the settings file its
-# kind runs with. The context watch (context.mjs) comes in through that file:
+# kind runs with; the session's name, so its record's account (the dispatcher's
+# headroom pick) opens every launch of it. The context watch (context.mjs) comes in through that file:
 # orchestrators, planners, backlog and inbox sessions get its hook, so the user's own
 # sessions never run it. Any other kind clears what it could inherit from a
 # session that started it.
-claude_lines=$(node "$bin/host.mjs" claude-session "$kind" "${main:-$(pwd -P)}") || exit 2
+claude_lines=$(node "$bin/host.mjs" claude-session "$kind" "${main:-$(pwd -P)}" "$name") || exit 2
 { read -r claude_env || true; read -r settings || true; } <<< "$claude_lines"
 case $claude_env in
   "") ;;

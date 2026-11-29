@@ -24,10 +24,10 @@ import {
 } from "./ci.mjs";
 import { brakeNotice } from "./blame.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
-import { isVerdict } from "./ci-runs.mjs";
+import { findTrunkVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
-import { tierData } from "./tier-data.mjs";
-import { sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
+import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
 import { backlogIds } from "../loops/config.mjs";
 
 // The made-up files sit in the sample project's folders: the check plan reads its rules there.
@@ -159,6 +159,57 @@ describe("the tiers", () => {
       ],
       ranTier: "candidate",
     });
+  });
+});
+
+describe("the trunk's verdicts", () => {
+  const trunkRun = (/** @type {any} */ over = {}) => ({
+    ...running,
+    databaseId: 9,
+    headBranch: trunkBranch(),
+    status: "completed",
+    conclusion: "success",
+    ...over,
+  });
+  const find = (/** @type {any} */ opts, accept = undefined) => {
+    const w = world(opts);
+    return { w, found: findTrunkVerdict({ sha: SHA, ...(accept ? { accept } : {}) }, w.io) };
+  };
+
+  it("finds a push run on the trunk for the commit and reads its verdict", () => {
+    const { w, found } = find({ runs: [trunkRun()] });
+    expect(found?.verdict).toEqual(green);
+    expect(found?.run?.databaseId).toBe(9);
+    expect(w.calls.filter((c) => c.startsWith("gh run download"))).toHaveLength(1);
+  });
+
+  it("never takes a ci/ ref's run on the same commit for the trunk's", () => {
+    const { found } = find({ runs: [trunkRun({ headBranch: REF })] });
+    expect(found).toEqual({ verdict: null, run: null });
+  });
+
+  it.each([
+    ["a cancelled run", { conclusion: "cancelled" }],
+    ["a run still going", { status: "in_progress", conclusion: null }],
+  ])("gives no verdict for %s", (_name, over) => {
+    const { found } = find({ runs: [trunkRun(over)] });
+    expect(found).toEqual({ verdict: null, run: null });
+  });
+
+  it("passes over a verdict the caller doesn't accept, or one for another commit", () => {
+    expect(find({ runs: [trunkRun()] }, () => false).found?.verdict).toBeNull();
+    expect(find({ runs: [trunkRun()], verdict: { ...green, commit: OTHER } }).found?.verdict).toBeNull();
+  });
+
+  it("reads an unreadable run list as null", () => {
+    expect(find({ runs: [trunkRun()], reachable: false }).found).toBeNull();
+  });
+
+  it("takes the tier data's trunkTier, else the first tier", () => {
+    const data = JSON.parse(fixtureTierData().text);
+    expect(tiersFrom(data).TRUNK_TIER).toBe(TIERS[0]);
+    expect(tiersFrom({ ...data, trunkTier: "unit" }).TRUNK_TIER).toBe("unit");
+    expect(tierDataProblems({ ...data, trunkTier: "nope" })).toEqual(["trunkTier: must be one of the tiers"]);
   });
 });
 
@@ -694,6 +745,132 @@ describe("ci gate and ci file", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("a trunk sync the trunk vouches for", () => {
+    const WAVE = "c".repeat(40);
+    const DEV = "d".repeat(40);
+    const DEV_PARENT = "e".repeat(40);
+    const wave = { ...green, commit: WAVE, runId: "6", ranTier: "components", tier: "components" };
+    const fresh = { ...green, runId: "8", ranTier: "components", tier: "components" };
+    const trunkGreen = (/** @type {string} */ commit) => ({
+      ...green,
+      commit,
+      runId: "9",
+      ranTier: "components",
+      tier: "components",
+    });
+    const run = (
+      /** @type {number} */ id,
+      /** @type {string} */ headSha,
+      /** @type {string} */ headBranch,
+    ) => ({
+      ...running,
+      databaseId: id,
+      headSha,
+      headBranch,
+      status: "completed",
+      conclusion: "success",
+    });
+
+    /**
+     * The branch (touching web/y.ts) is a trunk sync merge on top of the wave's green
+     * commit; the merge brought `brought`, from DEV. `trunkAt` is the trunk commit
+     * with a green push run, if any; DEV's own diff is `devFiles`.
+     */
+    const syncWorld = (
+      /** @type {{ brought?: string, trunkAt?: string | null, devFiles?: string }} */ {
+        brought = "web/x.ts",
+        trunkAt = DEV,
+        devFiles = "web/x.ts",
+      } = {},
+    ) => {
+      const w = world({ verdict: fresh });
+      const { git, gh } = w.io;
+      w.io.git = (/** @type {string[]} */ args) => {
+        const line = `git ${args.join(" ")}`;
+        if (args[0] === "rev-list" && args.at(-1) === DEV)
+          return (w.calls.push(line), { ok: true, out: `${DEV}\n${DEV_PARENT}` });
+        if (args[0] === "rev-list") return (w.calls.push(line), { ok: true, out: `${SHA}\n${WAVE}` });
+        if (args[0] === "diff" && args[3] === `${SHA}^1`)
+          return (w.calls.push(line), { ok: true, out: brought });
+        if (args[0] === "diff" && args[3] === `${DEV}^1`)
+          return (w.calls.push(line), { ok: true, out: devFiles });
+        if (args[0] === "diff") return (w.calls.push(line), { ok: true, out: "web/y.ts" });
+        if (args[0] === "rev-parse" && args.at(-1) === `${SHA}^2`) return { ok: true, out: DEV };
+        if (args[0] === "merge-base") return (w.calls.push(line), { ok: args[2] === DEV });
+        return git(args);
+      };
+      w.io.gh = (/** @type {string[]} */ args) => {
+        if (args[1] === "list" && args.includes(WAVE))
+          return { ok: true, out: JSON.stringify([run(6, WAVE, "ci/components/slice-t-2")]) };
+        if (args[1] === "list" && (args.includes(DEV) || args.includes(DEV_PARENT))) {
+          const at = args.includes(DEV) ? DEV : DEV_PARENT;
+          return { ok: true, out: JSON.stringify(at === trunkAt ? [run(9, at, trunkBranch())] : []) };
+        }
+        if (args[1] === "download" && (args[2] === "6" || args[2] === "9")) {
+          const v = args[2] === "6" ? wave : trunkGreen(/** @type {string} */ (trunkAt));
+          writeFileSync(join(args[args.indexOf("--dir") + 1], "verdict.json"), JSON.stringify(v));
+          return { ok: true, out: "" };
+        }
+        return gh(args);
+      };
+      return w;
+    };
+
+    /** @param {any} w */
+    const runGate = async (w) => {
+      const dir = mkdtempSync(join(tmpdir(), "ci-gate-"));
+      try {
+        const out = join(dir, "decision");
+        const args = ["gate", "slice/t/2", "--tier", "components", "--base", OTHER, "--out", out];
+        const code = await main(args, w.io);
+        return { code, decision: readFileSync(out, "utf8") };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it("lands on the pre-sync verdict with no run, saying what it carried past", async () => {
+      const w = syncWorld();
+      const { code, decision } = await runGate(w);
+      expect(code).toBe(EXIT.green);
+      expect(w.pushes()).toEqual([]);
+      expect(w.lines).toContain(
+        `carried past the sync ${SHA.slice(0, 8)}: ${trunkBranch()} ${DEV.slice(0, 8)} was green at components`,
+      );
+      expect(decision).toContain(`ranTier=components (carried past ${DEV.slice(0, 8)})\n`);
+      expect(decision).toContain(`commit=${WAVE}\n`);
+    });
+
+    it("carries past a backlog-only trunk commit over a green one", async () => {
+      const w = syncWorld({ trunkAt: DEV_PARENT, devFiles: "backlog/backlog.md" });
+      const { code, decision } = await runGate(w);
+      expect(code).toBe(EXIT.green);
+      expect(w.pushes()).toEqual([]);
+      expect(decision).toContain(`(carried past ${DEV_PARENT.slice(0, 8)})`);
+    });
+
+    it.each([
+      ["the sync brought a file the branch touched", { brought: "web/y.ts" }, {}],
+      ["the trunk tip has no verdict", { trunkAt: null }, {}],
+      ["the trunk tip's own diff doesn't keep a verdict", { trunkAt: DEV_PARENT }, {}],
+      ["RISA_SYNC_CARRY is off", {}, { RISA_SYNC_CARRY: "off" }],
+    ])("requests a run as today when %s", async (_name, opts, env) => {
+      const saved = process.env.RISA_SYNC_CARRY;
+      Object.assign(process.env, env);
+      try {
+        const w = syncWorld(opts);
+        const { code, decision } = await runGate(w);
+        expect(code).toBe(EXIT.green);
+        expect(w.pushes()[0]).toContain(`${SHA}:refs/heads/ci/components/slice-t-2`);
+        expect(w.lines.join("\n")).not.toContain("carried past");
+        expect(decision).not.toContain("carried past");
+      } finally {
+        if (saved === undefined) delete process.env.RISA_SYNC_CARRY;
+        else process.env.RISA_SYNC_CARRY = saved;
+      }
+    });
   });
 
   it("ci gate asks for a fresh run on the tip, saying why, when a tooling fix follows a failing verdict", async () => {

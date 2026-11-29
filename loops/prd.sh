@@ -86,8 +86,9 @@ ${prd_cmd} <command>
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
-    cost [<topic>] [--json]   tokens by model for a topic's planning, orchestration and each slice, from its
-                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each
+    cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
+                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
+                              --ci: the CI turns' tokens, their share, the runs and the tokens per run
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
@@ -148,7 +149,11 @@ ${prd_cmd} <command>
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-                              file a question past a skeptic (the dispatcher's own need none); prints its id and the PushNotification line to send; a desktop
+        [--blocks now|soon|no]
+                              file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
+                              now (the default), soon, or not; prints its id and the PushNotification line to send,
+                              or, while the main backlog session is live, the relay line (it relays it: send no
+                              push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
                               notification, and \$RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
                               (failures ignored). With a recommendation, --defaults takes it after
                               \$RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
@@ -158,10 +163,15 @@ ${prd_cmd} <command>
     ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
                               PushNotification line); the same desktop notification and hook
     ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
-                              applies a due default and says so
+                              applies a due default and says so; 76: no go-between relayed it in
+                              \$RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
     asks --done <id>          dismiss one (a read report, a question no longer needed)
+    asks --go-between         live or none: whether the main backlog session relays questions
+    asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
+    asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
+    asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)
 
@@ -198,6 +208,13 @@ ${prd_cmd} <command>
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
                               asks and items; the family's usage: fleet help
+    fleet ready [<project>] [--json] [--no-fetch]   can each repo the machine config lists (or the one named)
+                              run a start here: checkout, config, work switch, pinned release, a clean trunk
+                              equal to origin's after a fetch; every reason when not; exit 1 when any can't
+    fleet machines [--json] [--no-fetch]   each machine's record: load, lanes, accounts' percents, tags,
+                              the projects it can't run and why; one not written for 60 minutes marked stale
+    fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
+                              a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
@@ -313,6 +330,7 @@ case $cmd in
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
         plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
+        slice:--restart | slice:--continue) ;;
         plan:--model | hotfix:--model) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac
@@ -424,7 +442,7 @@ case $cmd in
       esac
     done
     tip=$(git rev-parse HEAD) || die "not in a git worktree"
-    proposed=$(propose_tier "$tbase" "$tip") || die "can't propose a tier for $tbase...HEAD"
+    proposed=$(propose_tier "$tbase" "$tip" "" "$(git branch --show-current)") || die "can't propose a tier for $tbase...HEAD"
     { read -r ptier; read -r pwhy; } <<< "$proposed"
     echo "$ptier ($pwhy)"
     [[ -z $(git status --porcelain) ]] || echo "(uncommitted changes don't count: commit them first)" >&2

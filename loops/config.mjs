@@ -1,7 +1,9 @@
 // The project config: .risa/config.json (the folder form) or risa.json at the root of
 // the repo the tooling works on. Everything a repo tells the tooling about itself is in
 // that one file: its name,
-// what the tool's commands are called, its paths, branches, commands and hooks.
+// what the tool's commands are called, its paths, branches, commands, hooks and
+// landing (land.batchWindow: batched landings, land-batch.mjs), and its inbox store
+// (inbox.repo; inbox.planning keeps the backlog and archive there too: planningStore).
 // This module is the only code that knows where the file lives. Node code calls
 // loadConfig(); bash reads it through lib.sh's config_get, which runs `dump`
 // here once per process and answers every later question from that copy.
@@ -89,6 +91,10 @@ const TYPES = {
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
   count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
+  minutes: {
+    ok: (v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 120,
+    want: "whole minutes from 1 to 120",
+  },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
@@ -230,6 +236,11 @@ export const SHAPE = [
   // file there (default <name>.md). With it set, the inbox is the store's, not paths.inbox.
   ["inbox.repo", "text?"],
   ["inbox.file", "path?"],
+  // The planning store (planningStore, backlog/backlog-home.mjs): true keeps the backlog
+  // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
+  ["inbox.planning", "flag?"],
+  // Landings: the minutes a batch window stays open (none: every landing runs its own CI, as before).
+  ["land.batchWindow", "minutes?"],
 ];
 
 /** A problem with the config: `problems` has one line per field. */
@@ -350,6 +361,14 @@ export function configProblems(raw) {
   const storeFile = has.get("inbox.file");
   if (typeof storeFile === "string" && !/^[\w][\w.-]*\.md$/.test(storeFile))
     problems.push("inbox.file: must be a file name ending in .md (no folder)");
+  // The planning store is a folder named for the project's store name, beside the
+  // research notes' folder.
+  if (has.has("inbox.planning") && !has.has("inbox.repo")) problems.push("inbox.planning: needs inbox.repo");
+  if (has.get("inbox.planning") === true) {
+    const named = typeof storeFile === "string" ? storeFile : `${has.get("name")}.md`;
+    if (named.replace(/\.md$/, "") === "research")
+      problems.push("inbox.planning: a project named research can't keep its backlog in the store");
+  }
   const prefixes = found.filter(([key]) => key.startsWith("branches.prefixes.")).map(([, v]) => v);
   if (new Set(prefixes).size !== prefixes.length)
     problems.push("branches.prefixes: two kinds share a prefix");
@@ -612,6 +631,17 @@ export function backlogIds(config = loadConfig().config) {
 }
 
 /**
+ * The minutes a landing batch's window stays open (`land.batchWindow`), or null when
+ * the project doesn't batch.
+ * @param {Record<string, any>} [config] a valid config (default: this repo's)
+ * @returns {number | null}
+ */
+export function batchWindow(config = loadConfig().config) {
+  const minutes = config.land?.batchWindow;
+  return typeof minutes === "number" ? minutes : null;
+}
+
+/**
  * The project's inbox store, or null when the config has no `inbox` group: the repo's
  * URL and the project's file there (`inbox.file`, else `<name>.md`).
  * @param {Record<string, any>} config a valid config
@@ -620,6 +650,20 @@ export function backlogIds(config = loadConfig().config) {
 export function inboxStore(config) {
   if (!config.inbox) return null;
   return { repo: config.inbox.repo, file: config.inbox.file ?? `${config.name}.md` };
+}
+
+/**
+ * The project's planning store, or null without `inbox.planning`: the inbox store's
+ * repo and the backlog's and archive's files there, in a folder named for the
+ * project's store name (its inbox file's stem, as peers.mjs's storeNameOf has it).
+ * @param {Record<string, any>} config a valid config
+ * @returns {{ repo: string, backlog: string, archive: string } | null}
+ */
+export function planningStore(config) {
+  const s = inboxStore(config);
+  if (!s || config.inbox.planning !== true) return null;
+  const store = s.file.replace(/\.md$/, "");
+  return { repo: s.repo, backlog: `${store}/backlog.md`, archive: `${store}/backlog-archive.md` };
 }
 
 /** The branch kinds, in the order a branch is matched against their prefixes. */

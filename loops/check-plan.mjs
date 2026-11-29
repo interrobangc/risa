@@ -6,8 +6,14 @@
 //   node check-plan.mjs --mode slice|quick|full
 //   → three lines: mode, tooling (2 with the browser harness test, 1 without, 0
 //     for none), the diff's own integration and component test files (space-separated)
-//   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]]
-//   → three lines: the proposed tier, why, and ok | below | refused for the declared tier
+//   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
+//       [--branch NAME [--standing]]]
+//   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
+//     With --branch a prd/ branch and the tier data's waveTier set, the wave cap
+//     (waveProposal): a wave before the PRD's last proposes at most waveTier, the last
+//     the highest over the whole PRD (this diff and each earlier landing's, landed.mjs
+//     landingsOf); the last is the plan at the head with no slice left (slicesLeft), or
+//     no plan to read. --standing (a standing topic) proposes the wave's own, as today.
 //   node check-plan.mjs --plan <plan-file>
 //   → a draft plan's mechanical rules, run before its skeptic: a line on stderr per
 //     slice over its budget (planBudget, below; `anchors` runs it too), with no
@@ -50,7 +56,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
-import { loadConfig } from "./config.mjs";
+import { branchKinds, loadConfig } from "./config.mjs";
+import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import { FILE_EXT, mergedSlices, sliceFields, sliceRows, sliceSections } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
@@ -271,10 +278,32 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     return top;
   };
 
+  /** @typedef {{ tier: string, reason: string }} Proposal */
+  /**
+   * A wave's proposal under the wave cap. No waveTier, or a standing topic: the wave's
+   * own. The PRD's last wave: the higher of its own and the whole PRD's. Any other: its
+   * own when at or below waveTier, else waveTier, its reason naming what the last runs.
+   * @param {{ wave: Proposal, whole: Proposal, last: boolean, standing?: boolean, waveTier?: string | null }} w
+   * @returns {Proposal}
+   */
+  const waveProposal = ({ wave, whole, last, standing = false, waveTier = null }) => {
+    if (!waveTier || standing) return wave;
+    if (last)
+      return tierRank(whole.tier) > tierRank(wave.tier)
+        ? { tier: whole.tier, reason: `the PRD's last wave: ${whole.reason}` }
+        : wave;
+    if (tierRank(wave.tier) <= tierRank(waveTier)) return wave;
+    return {
+      tier: waveTier,
+      reason: `capped at ${waveTier}: not the last wave; the last runs ${whole.tier}`,
+    };
+  };
+
   return Object.freeze({
     PROPOSED_TIERS,
     tierRank,
     proposeTier,
+    waveProposal,
     /** Whether this is one of CI's two committed lists. @param {string} file */
     isCiList: (file) => ciLists.has(file),
 
@@ -383,6 +412,8 @@ export const needsBrowserHarness = (changed) => checkPlan().needsBrowserHarness(
 export const planCheck = (changed, asked) => checkPlan().planCheck(changed, asked);
 /** @param {string[]} changed @param {Map<string, { base: string | null, head: string | null }>} [packages] */
 export const proposeTier = (changed, packages) => checkPlan().proposeTier(changed, packages);
+/** @param {Parameters<CheckPlan["waveProposal"]>[0]} w */
+export const waveProposal = (w) => checkPlan().waveProposal(w);
 /** @param {string[]} changed @param {Map<string, { base: string | null, head: string | null }>} [packages] */
 export const keepsVerdict = (changed, packages) => checkPlan().keepsVerdict(changed, packages);
 /** @param {string[]} brought @param {string[]} touched */
@@ -644,11 +675,11 @@ function planCli(/** @type {string} */ file) {
 }
 
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
-       check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] | < changed-files]
+       check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
        check-plan.mjs --plan <plan-file>`;
 
-/** The CLI's flags, each taking a value but --propose. */
-const VALUED = new Set(["--mode", "--declared", "--repo", "--base", "--head", "--plan"]);
+/** The CLI's flags, each taking a value but --propose and --standing. */
+const VALUED = new Set(["--mode", "--declared", "--repo", "--base", "--head", "--plan", "--branch"]);
 
 /**
  * The CLI's arguments, checked before anything reads stdin, so a wrong call
@@ -663,6 +694,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = /** @type {string} */ (argv[i]);
     if (arg === "--propose") propose = true;
+    else if (arg === "--standing") opts.standing = "1";
     else if (VALUED.has(arg)) {
       const value = argv[++i];
       if (value === undefined || value.startsWith("--")) return { ok: false, error: `${arg} needs a value` };
@@ -676,7 +708,36 @@ export function parseArgs(argv) {
   if (!propose && !opts.mode) return { ok: false, error: "give --mode or --propose" };
   if (propose && opts.mode) return { ok: false, error: "--mode and --propose don't go together" };
   if (opts.head && !opts.base) return { ok: false, error: "--head needs --base" };
+  if (opts.standing && !opts.branch) return { ok: false, error: "--standing needs --branch" };
+  if (opts.branch && !(propose && opts.base))
+    return { ok: false, error: "--branch needs --propose and --base" };
   return { ok: true, propose, opts };
+}
+
+/**
+ * The wave cap's facts for --branch, gathered from git, then waveProposal's answer. Only a
+ * prd/ branch with the tier data's waveTier gathers them; any other proposes the wave's own.
+ * @param {{ tier: string, reason: string }} wave this diff's proposal
+ *  * @param {{ repo: string, head: string, branch: string, standing: boolean }} where
+ */
+function capped(wave, { repo, head, branch, standing }) {
+  const waveTier = tierData().WAVE_TIER;
+  const kinds = branchKinds();
+  const topic = kinds.nameOf(branch, "prd");
+  if (!waveTier || standing || !topic) return wave;
+  const git = (/** @type {string[]} */ ...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+  const plansDir = loadConfig().config.paths.plans;
+  const shown = git("show", `${head}:${plansDir}/${topic}-plan.md`);
+  const left = shown.status === 0 ? slicesLeft(shown.stdout) : null;
+  const last = !left || !left.length;
+  let whole = wave; // this diff's, then each earlier landing's
+  for (const { sha } of landingsOf(repo, branch, kinds.trunk)) {
+    const d = git("diff", "--name-only", "--no-renames", `${sha}^1`, sha);
+    const files = d.status === 0 ? d.stdout.split("\n").filter(Boolean) : [];
+    const p = proposeTier(files, readPackages(files, { repo, base: `${sha}^1`, head: sha }));
+    if (tierRank(p.tier) > tierRank(whole.tier)) whole = p;
+  }
+  return waveProposal({ wave, whole, last, standing, waveTier });
 }
 
 /** The CLI, after its arguments are checked. @param {{ propose: boolean, opts: Record<string, string> }} args */
@@ -713,7 +774,10 @@ async function cli({ propose, opts }) {
   }
   const changed = text.split("\n").filter(Boolean);
   if (propose) {
-    const { tier, reason } = proposeTier(changed, readPackages(changed, { repo, base, head }));
+    const wave = proposeTier(changed, readPackages(changed, { repo, base, head }));
+    const { tier, reason } = opts.branch
+      ? capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing })
+      : wave;
     console.log([tier, reason, declaredStatus(tier, declared)].join("\n"));
   } else {
     const mode = opts.mode;

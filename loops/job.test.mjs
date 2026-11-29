@@ -1,0 +1,180 @@
+// `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
+// shell commands as jobs (no Claude session, no real records).
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { exitOf, jobState, listed, newId, ownerOf, readRecord, readRecords, runnerAlive } from "./job.mjs";
+
+const CLI = new URL("./job.mjs", import.meta.url).pathname;
+const RISA = new URL("../bin/risa", import.meta.url).pathname;
+
+/** @type {string} */ let dir;
+/** @type {Record<string, string | undefined>} */ let env;
+
+const cli = (/** @type {string[]} */ args, extra = {}) => {
+  const r = spawnSync("node", [CLI, ...args], { encoding: "utf8", env: { ...env, ...extra } });
+  return { status: r.status, out: r.stdout, err: r.stderr.trim() };
+};
+const startJob = (/** @type {string[]} */ args, extra = {}) => {
+  const r = cli(["start", ...args], extra);
+  expect(r.status, r.err).toBe(0);
+  return r.out.trim();
+};
+const live = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const until = async (/** @type {() => boolean} */ ok, ms = 5000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25)))
+    if (ok()) return;
+  throw new Error("timed out");
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "risa-jobs-"));
+  env = { ...process.env, RISA_JOBS_DIR: dir, RISA_JOB_POLL_MS: "50", RISA_JOB_KILL_GRACE: "2" };
+  delete env.RISA_SESSION_NAME;
+});
+afterEach(() => {
+  for (const r of readRecords(dir))
+    for (const pid of [r.pid && -r.pid, r.runnerPid])
+      try {
+        if (pid) process.kill(pid, "SIGKILL");
+      } catch {
+        // gone
+      }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("jobState", () => {
+  it("reads each ended state as written, and running only while its runner lives", () => {
+    for (const state of ["done", "failed", "stopped"]) {
+      expect(jobState({ state }, false)).toBe(state);
+      expect(jobState({ state }, true)).toBe(state);
+    }
+    expect(jobState({ state: "running" }, true)).toBe("running");
+    expect(jobState({ state: "running" }, false)).toBe("lost");
+  });
+
+  it("reads lost for a runner that is gone and for a reused pid", () => {
+    const started = new Date(Date.now() - 60_000).toISOString();
+    const gone = spawnSync("true").pid;
+    expect(runnerAlive({ runnerPid: gone, runnerCmd: "job.mjs supervise x", started })).toBe(false);
+    // A live pid whose command line isn't the runner's: reused.
+    expect(runnerAlive({ runnerPid: process.pid, runnerCmd: "job.mjs supervise nope", started })).toBe(false);
+    expect(runnerAlive({ runnerPid: process.pid, runnerCmd: "node", started })).toBe(true);
+  });
+});
+
+describe("ownerOf and newId", () => {
+  it("takes the session's name, else the worktree's, else main", () => {
+    expect(ownerOf({ RISA_SESSION_NAME: "prd-x" }, "/r/.loops/x-1", "/r")).toBe("prd-x");
+    expect(ownerOf({}, "/r/.loops/x-1", "/r")).toBe("x-1");
+    expect(ownerOf({}, "/r", "/r")).toBe("main");
+    expect(ownerOf({ RISA_SESSION_NAME: " " }, "/r", "/r")).toBe("main");
+  });
+
+  it("is <owner>-<yyyymmdd-hhmmss>-<4 hex>", () => {
+    expect(newId("prd-x", new Date(2026, 0, 2, 3, 4, 5), "beef")).toBe("prd-x-20260102-030405-beef");
+    expect(newId("a/b c", new Date(2026, 0, 2, 3, 4, 5))).toMatch(/^a-b-c-20260102-030405-[0-9a-f]{4}$/);
+  });
+
+  it("exits with the code, else 128 + the signal, and lists the last day's", () => {
+    expect(exitOf({ exit: 3, signal: null })).toBe(3);
+    expect(exitOf({ exit: null, signal: "SIGTERM" })).toBe(143);
+    const now = Date.now();
+    const old = new Date(now - 2 * 86_400_000).toISOString();
+    expect(listed({ state: "done", started: old, ended: old }, now, false)).toBe(false);
+    expect(listed({ state: "done", started: old, ended: old }, now, true)).toBe(true);
+    expect(listed({ state: "running", started: old }, now, false)).toBe(true);
+  });
+});
+
+describe("risa job", () => {
+  it("starts at once, and wait prints the log and exits with the job's code", () => {
+    const t = Date.now();
+    const id = startJob(["--", "bash", "-c", "echo hi; sleep 0.5; exit 3"]);
+    expect(Date.now() - t).toBeLessThan(5000);
+    expect(id).toMatch(/-\d{8}-\d{6}-[0-9a-f]{4}$/);
+    const w = cli(["wait", id]);
+    expect(w.out).toBe("hi\n");
+    expect(w.status).toBe(3);
+    expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: 3, kind: "command" });
+    expect(cli(["show", id]).out).toMatch(/state: failed[\s\S]*last 1 lines\nhi\n$/);
+  });
+
+  it("outlives the process that started it", async () => {
+    const idFile = join(dir, "id");
+    const starter = spawn(
+      "bash",
+      ["-c", `node ${CLI} start -- bash -c "sleep 1; echo finished" > ${idFile}; sleep 30`],
+      { detached: true, stdio: "ignore", env },
+    );
+    await until(() => existsSync(idFile) && readFileSync(idFile, "utf8").includes("\n"));
+    process.kill(-(/** @type {number} */ (starter.pid)), "SIGKILL");
+    const id = readFileSync(idFile, "utf8").trim();
+    const w = cli(["wait", id]);
+    expect(w.out).toBe("finished\n");
+    expect(w.status).toBe(0);
+    expect(readRecord(dir, id)).toMatchObject({ state: "done", exit: 0 });
+  });
+
+  it("reads lost once its runner is killed, and wait exits 1", () => {
+    const id = startJob(["--", "sleep", "30"]);
+    process.kill(readRecord(dir, id).runnerPid, "SIGKILL");
+    spawnSync("sleep", ["0.2"]);
+    const jobs = JSON.parse(cli(["list", "--json"]).out);
+    expect(jobs.find((j) => j.id === id).state).toBe("lost");
+    const w = cli(["wait", id]);
+    expect(w.status).toBe(1);
+    expect(w.err).toMatch(/lost/);
+  });
+
+  it("stop ends the job and its children within the grace", () => {
+    const id = startJob(["--", "bash", "-c", "sleep 30 & sleep 30; wait"]);
+    const { pid } = readRecord(dir, id);
+    const t = Date.now();
+    expect(cli(["stop", id]).status).toBe(0);
+    expect(Date.now() - t).toBeLessThan(2000 + 1500);
+    expect(live(-pid)).toBe(false);
+    expect(readRecord(dir, id).state).toBe("stopped");
+  });
+
+  it("wait --timeout exits 75 on a running job", () => {
+    const id = startJob(["--", "sleep", "30"]);
+    const w = cli(["wait", id, "--timeout", "1"]);
+    expect(w.status).toBe(75);
+    expect(readRecord(dir, id).state).toBe("running");
+  });
+
+  it("list --mine shows only the caller's owner's jobs", () => {
+    const mine = startJob(["--label", "mine", "--", "true"], { RISA_SESSION_NAME: "prd-a" });
+    const theirs = startJob(["--", "true"], { RISA_SESSION_NAME: "prd-b" });
+    const out = cli(["list", "--mine"], { RISA_SESSION_NAME: "prd-a" }).out;
+    expect(out).toContain(mine);
+    expect(out).toContain("mine");
+    expect(out).not.toContain(theirs);
+    expect(cli(["list"]).out).toContain(theirs);
+  });
+
+  it("gives its usage on no or an unknown subcommand", () => {
+    for (const args of [[], ["nope"], ["start", "true"]]) {
+      const r = cli(args);
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/usage: risa job/);
+    }
+  });
+
+  it("runs through bin/risa", () => {
+    const id = startJob(["--", "true"]);
+    const r = spawnSync(RISA, ["job", "list"], { encoding: "utf8", env });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(id);
+  });
+});

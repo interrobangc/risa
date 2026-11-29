@@ -26,12 +26,17 @@
 //                       another machine's (facts.gates, dispatch-context.mjs
 //                       rotationGate): no rotate here; the reason goes into the
 //                       entry, and the rotate comes once the home is back
+//     A standing (not replan) topic whose session has landed nothing since it
+//     started is watched from that start instead (RISA-1193: a lane opened for
+//     one item, or reopened, sat idle with no landing to key on), the same steps
+//     and window, when nothing waits on it (none triaged; standingWhy as above);
+//     its actions say `since: "start"`, and their landedAt is the start.
 //     Nothing for a hand-opened session, a busy or ended one, a non-standing
 //     unflagged topic, or while paused or draining (the state is kept as it is).
-//     State: one entry per topic, { landedAt, nudgedAt?, rotatedAt?, failed?,
-//     refusedAt?, gated? }, keyed by the landing's time: a new landing starts a new
-//     entry; a later rotate, a session started after the landing, or the
-//     session's end drops it.
+//     State: one entry per topic, { landedAt, since?, nudgedAt?, rotatedAt?, failed?,
+//     refusedAt?, gated? }, keyed by the landing's (or the start's) time: a new
+//     landing or session starts a new entry; a later rotate, a session started
+//     after the landing, or the session's end drops it.
 //   - gatherLandIdle(opts): the facts, from the run log (metrics.mjs parseRunLog;
 //     $RISA_RUN_LOG, else the main checkout's .loops/.run-log.jsonl), the session
 //     records and their heartbeats, the rows, the worktrees and the asks the
@@ -67,13 +72,14 @@ export const LAND_IDLE_SESSION = "land-idle";
  * @property {number} [slices]                its slice worktrees
  * @property {boolean} [question]             an open question for it
  * @property {string | null} [standingWhy]    standingClose's reason (null: something runnable)
+ * @property {number} [waiting]               its row's waiting (triaged) items
  * @typedef {{ topics: LandIdleTopic[], paused?: boolean, draining?: boolean, idleMin?: number,
  *   gates?: import("./dispatch-context.mjs").RotationGates }} LandIdleFacts
- * @typedef {{ landedAt: string, nudgedAt?: number, rotatedAt?: number, failed?: string,
+ * @typedef {{ landedAt: string, since?: "start", nudgedAt?: number, rotatedAt?: number, failed?: string,
  *   refusedAt?: number, gated?: string }} LandIdleEntry
  * @typedef {Record<string, LandIdleEntry>} LandIdleState
  * @typedef {{ type: "nudge" | "rotate" | "report-refused" | "gated", topic: string, session: string,
- *   landedAt: string, minutes: number, why: string, line?: string }} LandIdleAction
+ *   landedAt: string, since: "landing" | "start", minutes: number, why: string, line?: string }} LandIdleAction
  */
 
 const ms = (/** @type {string | null | undefined} */ t) => Date.parse(t ?? "");
@@ -90,32 +96,32 @@ export function landIdleDecide(facts, state, now) {
   /** @type {LandIdleAction[]} */ const actions = [];
   /** @type {LandIdleState} */ const next = {};
   for (const t of facts.topics) {
-    const landed = ms(t.landedAt);
-    if (!t.landedAt || Number.isNaN(landed)) continue;
-    const prev = state[t.topic];
-    /** @type {LandIdleEntry | null} */
-    let entry = prev && prev.landedAt === t.landedAt ? { ...prev } : null;
     const s = t.session;
     const name = s?.name ?? `prd-${t.topic}`;
-    const base = { topic: t.topic, session: name, landedAt: t.landedAt };
+    const prev = state[t.topic];
     // Our own rotate failed: said once, whatever the session does now.
-    if (entry?.failed && !entry.refusedAt) {
+    if (prev?.failed && !prev.refusedAt && (prev.landedAt === t.landedAt || prev.since === "start")) {
       actions.push({
         type: "report-refused",
-        ...base,
+        topic: t.topic,
+        session: name,
+        landedAt: prev.landedAt,
+        since: prev.since ?? "landing",
         minutes: 0,
         why: "the rotate failed",
-        line: entry.failed,
+        line: prev.failed,
       });
-      next[t.topic] = { ...entry, refusedAt: now };
+      next[t.topic] = { ...prev, refusedAt: now };
       continue;
     }
-    const replan = t.flags.includes("replan") && !t.flags.includes("done");
-    if (!replan && !t.flags.includes("standing")) continue;
-    if (!s || !s.managed || !s.live) continue;
-    const started = ms(s.started);
-    if (Number.isNaN(started) || started > landed) continue;
-    if (t.rotatedAt && ms(t.rotatedAt) > landed) continue;
+    const anchor = anchorOf(t);
+    if (!anchor || !s) continue;
+    const since = anchor.since;
+    /** @type {LandIdleEntry | null} */
+    let entry =
+      prev && prev.landedAt === anchor.at && (prev.since ?? "landing") === since ? { ...prev } : null;
+    const base = { topic: t.topic, session: name, landedAt: anchor.at, since };
+    const replan = since === "landing" && t.flags.includes("replan") && !t.flags.includes("done");
     // Past here the landing still stands: the entry is kept, acted on or not.
     if (entry) next[t.topic] = entry;
     if (entry?.rotatedAt) continue;
@@ -124,10 +130,14 @@ export function landIdleDecide(facts, state, now) {
     const r = idleOf(s.heartbeats, now, windowMs);
     if (!r.idle) continue;
     if (!replan && !t.standingWhy) continue;
-    const why = replan ? "it is flagged replan" : `nothing runnable: ${t.standingWhy}`;
+    // Watched from its start: only with nothing waiting at all.
+    if (since === "start" && (t.waiting ?? 0) > 0) continue;
+    const why = replan
+      ? "it is flagged replan"
+      : `nothing runnable${since === "start" ? ", no landing since it started" : ""}: ${t.standingWhy}`;
     if (!entry?.nudgedAt) {
       actions.push({ type: "nudge", ...base, minutes: r.minutes, why });
-      next[t.topic] = { landedAt: t.landedAt, nudgedAt: now };
+      next[t.topic] = { landedAt: anchor.at, ...(since === "start" ? { since } : {}), nudgedAt: now };
     } else if (r.ago >= 2 * windowMs) {
       // The home is another machine's: no fresh orchestrator here (RISA-1084).
       const gated = rotationGate("prd", facts.gates);
@@ -142,6 +152,29 @@ export function landIdleDecide(facts, state, now) {
     }
   }
   return { actions, state: next };
+}
+
+/**
+ * What a topic's idle is timed from, or null when it isn't watched: its landing, when a
+ * managed live session started at or before it and no rotate came after it; else, for a
+ * standing topic not flagged replan, the session's start when it has landed nothing since.
+ * @param {LandIdleTopic} t
+ * @returns {{ at: string, since: "landing" | "start" } | null}
+ */
+function anchorOf(t) {
+  const s = t.session;
+  const replan = t.flags.includes("replan") && !t.flags.includes("done");
+  const standing = t.flags.includes("standing");
+  if (!replan && !standing) return null;
+  if (!s || !s.managed || !s.live || !s.started) return null;
+  const started = ms(s.started);
+  if (Number.isNaN(started)) return null;
+  const landed = ms(t.landedAt);
+  if (t.landedAt && !Number.isNaN(landed) && started <= landed) {
+    if (t.rotatedAt && ms(t.rotatedAt) > landed) return null;
+    return { at: t.landedAt, since: "landing" };
+  }
+  return standing && !replan ? { at: s.started, since: "start" } : null;
 }
 
 /** The window from RISA_LAND_IDLE_MIN, else LAND_IDLE_MIN. */
@@ -210,19 +243,10 @@ export function gatherLandIdle(opts) {
       slices,
       question: asks.some((a) => a.topic === topic),
       standingWhy: null,
+      waiting: row.waiting ?? 0,
     };
     // The standing-close reason only once nothing else rules the topic out (it reads the backlog).
-    const replan = t.flags.includes("replan");
-    if (
-      !replan &&
-      t.landedAt &&
-      session?.managed &&
-      session.live &&
-      ms(session.started) <= ms(t.landedAt) &&
-      !(t.rotatedAt && ms(t.rotatedAt) > ms(t.landedAt)) &&
-      !slices &&
-      !t.question
-    )
+    if (!t.flags.includes("replan") && anchorOf(t) && !slices && !t.question)
       t.standingWhy = standingIdleWhy(pickFacts, topic, { claimed });
     topics.push(t);
   }
