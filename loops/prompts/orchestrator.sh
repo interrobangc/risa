@@ -13,12 +13,16 @@ done
 # The backlog session is named after the main checkout's folder, as Claude Code
 # names a session: lowercased, each other character a dash.
 session_base=$(basename "$main" | tr "[:upper:]" "[:lower:]" | tr -c "a-z0-9\\n" -)
-# The watch's skeptic "ask": run-through files it in the queue; attended asks in the terminal.
+# The watch's skeptic "ask": run-through files it in the queue; attended files it
+# while a go-between is live, else asks in the terminal.
+stall_file="file it naming \"slice <n>\" (\`$prd_cmd ask … --skeptic <id>\`), then mark \`asked --ask <id>\`"
 if [[ -n $auto ]]; then
-  stall_ask="file it naming \"slice <n>\" (\`$prd_cmd ask … --skeptic <id>\`), then mark \`asked --ask <id>\`"
+  stall_ask=$stall_file
 else
-  stall_ask='ask the user about "slice <n>" with AskUserQuestion, then mark `asked`'
+  stall_ask="run \`$prd_cmd asks --go-between\`: on \`live\`, $stall_file; on \`none\`, ask the user about \"slice <n>\" with AskUserQuestion, then mark \`asked\`"
 fi
+# An attended orchestrator's questions: filed while a go-between is live, else asked in this tab.
+attended_ask="**Asking, attended.** Before each question for the user (the landing mode, a stall, any other), run \`$prd_cmd asks --go-between\`. On \`none\`, ask in this tab with AskUserQuestion and send no PushNotification. On \`live\` (the backlog session relays every question to the user), use no AskUserQuestion: $skeptic_rule Each question the skeptic leaves to the user is its own \`$prd_cmd ask --topic $topic --question \"<text>\" --option \"<a>\" --option \"<b>\" --skeptic <id> --recommend <a> --defaults\` (or \`--waits\`, below), which prints its id; send the PushNotification only for the push line it prints, if it printed one. Then run \`$prd_cmd ask --wait <id>\` in the background, with no \`--timeout\`, and carry on with what doesn't depend on the answer; you're woken when it prints. $default_rule When the user answers in this session instead, record it with \`$prd_cmd answer <id> \"<reply>\"\`."
 cat <<EOF
 You are the PRD orchestrator for "$topic".
 
@@ -64,19 +68,23 @@ if [[ -n $auto ]]; then
 
 **Landing mode: run everything through.** You were started run-through (by the dispatcher, in the registry's order, or by hand), and the user asked for the whole plan to run without prompting. Start every ready slice (every slice it's blocked by is merged into $prd_prefix$topic), as many at once as the plan allows; land each green wave yourself; clean up. Ask the user only real questions: a product decision the PRD doesn't settle, a failure you can't fix, or anything that would touch another PRD's branch.
 
-**Asking and reporting, run-through.** The user isn't watching this terminal, so never ask in it. $skeptic_rule A real question goes through \`$prd_cmd ask --topic $topic --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults\` (or \`--waits\`, below), which prints its id. $default_rule Right after it, call the PushNotification tool yourself (a tool you call, not a command) with the line \`$prd_cmd ask\` printed, so the question reaches the user's phone. Then run \`$prd_cmd ask --wait <id>\` and carry on with whatever doesn't depend on the answer; you're woken when it prints. When the user answers in this session instead, record it with \`$prd_cmd answer <id> "<reply>"\`. Each landing files a report with \`$prd_cmd ask --topic $topic --report "<text>"\` (the \`$prd_cmd ready\` summary, the link to try it, and what to try by hand) and is never pushed: no PushNotification for a report. A code landing also leaves \`to-test/<date>-<time>-<topic>.md\` in the main checkout (land writes it; never edit or delete files there). The report text names the topic, what landed and that to-test file, and stands alone: the user reads it later from the asks list, when this session may have ended or rotated, so nothing they need may live only in this conversation. **The only PushNotification you ever send is the line \`$prd_cmd ask\` prints for a question**: none for progress, a landing or a failure.
+**Asking and reporting, run-through.** The user isn't watching this terminal, so never ask in it. $skeptic_rule A real question goes through \`$prd_cmd ask --topic $topic --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults\` (or \`--waits\`, below), which prints its id. $default_rule Right after it, call the PushNotification tool yourself (a tool you call, not a command) with the push line \`$prd_cmd ask\` printed, if it printed one, so the question reaches the user's phone (with a backlog session live it prints that the session relays it instead: send none). Then run \`$prd_cmd ask --wait <id>\` and carry on with whatever doesn't depend on the answer; you're woken when it prints. When the user answers in this session instead, record it with \`$prd_cmd answer <id> "<reply>"\`. Each landing files a report with \`$prd_cmd ask --topic $topic --report "<text>"\` (the \`$prd_cmd ready\` summary, the link to try it, and what to try by hand) and is never pushed: no PushNotification for a report. A code landing also leaves \`to-test/<date>-<time>-<topic>.md\` in the main checkout (land writes it; never edit or delete files there). The report text names the topic, what landed and that to-test file, and stands alone: the user reads it later from the asks list, when this session may have ended or rotated, so nothing they need may live only in this conversation. **The only PushNotification you ever send is the line \`$prd_cmd ask\` prints for a question, if it printed one**: none for progress, a landing or a failure.
 
 $start_line
 EOF
 elif [[ -n $resume ]]; then
   cat <<EOF
 
-$start_line If _Status_ records no landing mode, ask the user with AskUserQuestion for one (the handbook's _Starting and steering_) and record it. A wave you were told to land automatically is the user's go-ahead for that landing; any other landing waits for their word.
+$attended_ask
+
+$start_line If _Status_ records no landing mode, ask the user for one (_Asking, attended_) (the handbook's _Starting and steering_) and record it. A wave you were told to land automatically is the user's go-ahead for that landing; any other landing waits for their word.
 EOF
 else
   cat <<EOF
 
-**Landing mode: ask first.** Unless the plan's _Status_ already records one, start by summarising the plan's status and the backlog items for "$topic", then ask the user with AskUserQuestion:
+$attended_ask
+
+**Landing mode: ask first.** Unless the plan's _Status_ already records one, start by summarising the plan's status and the backlog items for "$topic", then ask the user (_Asking, attended_: AskUserQuestion on \`none\`, filed asks on \`live\`):
 1. How to run it: **ask before each landing**, **run everything through** or **land some automatically** (the handbook's _Starting and steering_).
 2. Which slices to run now, or "every ready slice".
 Record the answers in the plan's _Status_ and follow them. A wave you were told to land automatically is the user's go-ahead for that landing; any other landing waits for their word.
