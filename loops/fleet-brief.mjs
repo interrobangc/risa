@@ -31,6 +31,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "./drain.mjs";
+import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv } from "./host.mjs";
 import { readUsage, staleMsOf } from "./usage.mjs";
@@ -207,6 +208,7 @@ const digestFor = (
     ...d,
     age: age === null ? "unknown" : span(age),
     stale: age === null || age > STALE_MS,
+    asks: (d.asks ?? []).map((a) => (a.textCut ? { ...a, text: askTextOf(a, d.machine) } : a)),
     items: {
       counts: d.items?.counts ?? {},
       list: shown,
