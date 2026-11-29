@@ -28,6 +28,12 @@
 // `account`, usage.mjs), so a session on another Claude config folder is drained, and ended
 // when limited, on that account's numbers, not the dispatcher's.
 // limitActions (pure): what a limited tick does to each live session.
+// swapActions (pure): what a tick does after an account swap (account.mjs's state file names
+// one): each managed prd/plan session still on the old account (its live pid's reading names
+// another account than the current one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
+// (15) after the swap each is ended (a landing first finishes), marked stalled with error
+// "swap", which the resume (resume.mjs) takes as reset at once; backlog, inbox and hand-opened
+// ones on the old account are named in one report per swap, never ended.
 // landingUnder (pure): whether a session runs a landing (land.sh, or a landing journal's pid,
 // among its descendants).
 //
@@ -53,6 +59,10 @@ export const STOP_PERCENT = 98;
 export const END_WAIT_MS = 10_000;
 /** The stall error the dispatcher's own stop writes. */
 export const LIMITED_ERROR = "limited";
+/** The stall error an account swap's end writes (swapActions): resumed at once, on the new account. */
+export const SWAP_ERROR = "swap";
+/** How long after a swap the sessions still on the old account have to hand off, in minutes. */
+export const SWAP_GRACE_MIN = 15;
 
 const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d) => {
   const n = Number(v);
@@ -413,6 +423,106 @@ export function limitActions({
     });
   }
   return out;
+}
+
+/** The swap's grace from ENV (RISA_SWAP_GRACE_MIN, minutes), in ms. */
+export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ env = process.env) =>
+  percentOf(env.RISA_SWAP_GRACE_MIN, SWAP_GRACE_MIN) * 60_000;
+
+/**
+ * @typedef {{ account: string, from?: string | null, at?: string | number | null }} SwapState
+ *   the state file's (account.mjs): the account moved to, the one moved from, when
+ * @typedef {{ holding: boolean, why: string, held: string[], old: Record<string, string | null>,
+ *   actions: LimitAction[] }} SwapStep
+ *   held: the managed prd/plan sessions still on the old account; old: each session found on
+ *   the old account, its reading's account (the stall mark keeps it)
+ */
+
+/**
+ * What a tick does after the swap SWAP. A live session is on the old account when its
+ * reading, written by its live pid, names another account than CURRENT (host.mjs accountKey's
+ * form: null for Claude Code's default); a reading from an older pid, or none, counts as the
+ * current account, since the folder is chosen at open (so a reopened session is never ended
+ * again). The managed prd/plan ones hold the tick (no start, plan or reopen); past GRACEMS
+ * after the swap's `at` each is ended as limitActions ends one (`end`, then `kill` ENDWAITMS
+ * after its `swap` mark), one running a landing waiting for it. Backlog, inbox and
+ * hand-opened ones are one report, once per swap (REPORTED: those already named), past the
+ * grace; never ended. Pure.
+ * @param {{ sessions: LimitSession[], landing?: Set<string>,
+ *   stalls?: Record<string, { pid?: number | null, at?: string | number | null, error?: string } | null | undefined>,
+ *   readings: any[], current: string | null, swap: SwapState, reported?: string[], now: number,
+ *   graceMs?: number, endWaitMs?: number, timeZone?: string }} facts
+ * @returns {SwapStep}
+ */
+export function swapActions({
+  sessions,
+  landing = new Set(),
+  stalls = {},
+  readings,
+  current,
+  swap,
+  reported = [],
+  now,
+  graceMs = SWAP_GRACE_MIN * 60_000,
+  endWaitMs = END_WAIT_MS,
+  timeZone,
+}) {
+  /** @type {LimitAction[]} */
+  const actions = [];
+  /** @type {LimitSession[]} */
+  const held = [];
+  /** @type {string[]} */
+  const told = [];
+  /** @type {Record<string, string | null>} */
+  const old = {};
+  for (const s of sessions) {
+    if (!s.live || !s.pid) continue;
+    const r = readings.find((x) => x && typeof x === "object" && String(x.session) === s.name);
+    if (!r || Number(r.pid) !== s.pid) continue;
+    const account = r.account ?? null;
+    if (account === current) continue;
+    old[s.name] = account;
+    const kind = s.kind ?? s.name.replace(/-.*$/, "");
+    if (!s.managed || KEPT_KINDS.includes(s.kind ?? s.name)) told.push(s.name);
+    else if (kind === "prd" || kind === "plan") held.push(s);
+  }
+  const from = swap.from ?? "the old account";
+  const at = timeOf(swap.at ?? null);
+  // A swap with no time known: its grace is over.
+  const due = at === null ? now : at + graceMs;
+  const past = now >= due;
+  if (past)
+    for (const s of held) {
+      if (landing.has(s.name)) {
+        actions.push({ type: "wait", session: s.name, why: "it runs a landing: ended once that finishes" });
+        continue;
+      }
+      const mark = stalls[s.name];
+      const ours = mark && mark.error === SWAP_ERROR && (mark.pid ?? null) === s.pid;
+      const marked = ours ? timeOf(mark.at) : null;
+      if (ours && marked !== null && now - marked >= endWaitMs)
+        actions.push({ type: "kill", session: s.name, pid: s.pid });
+      else if (ours) actions.push({ type: "wait", session: s.name, why: "sent TERM; waiting for it to end" });
+      else actions.push({ type: "end", session: s.name, pid: s.pid });
+    }
+  const fresh = past ? told.filter((n) => !reported.includes(n)).sort() : [];
+  if (fresh.length) {
+    const one = fresh.length === 1;
+    actions.push({
+      type: "report",
+      sessions: fresh,
+      text: `The account moved from ${from} to ${swap.account}, and ${fresh.join(", ")} ${one ? "is" : "are"} still on ${from} past the ${span(graceMs)} grace. The dispatcher never ends a backlog, inbox or hand-opened session: a backlog or inbox session was told at its next tool call how to hand off. Until ${one ? "it hands" : "they hand"} off or ${one ? "is" : "are"} ended, ${one ? "it spends" : "they spend"} ${from}'s usage.`,
+    });
+  }
+  const names = held.map((s) => s.name);
+  const why = names.length
+    ? `the account swap to ${swap.account}: ${names.join(", ")} still on ${from} (${
+        past
+          ? `past the ${span(graceMs)} grace: ended`
+          : `ended at ${clock(due, now, timeZone)} unless handed off first`
+      })`
+    : "";
+  return { holding: names.length > 0, why, held: names, old, actions };
 }
 
 /** The drain state from the readings in DIR, for scripts, at the plan's line (ENV's account's: planOf). */
