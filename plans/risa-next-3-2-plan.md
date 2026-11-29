@@ -13,8 +13,8 @@
 | Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
 | ----- | ---- | ------- | ------------------------------ |
 | 1     | 1    | merged  | 2efbc4a                        |
-| 2     | 2    | merged  | 31cf5ed |                                |
-| 3     | 2    | merged  | c1e6b08 |                                |
+| 2     | 2    | merged  | 31cf5ed                        |
+| 3     | 2    | merged  | c1e6b08                        |
 | 4     | 2    | working |                                |
 | 5     | 2    | working |                                |
 
