@@ -308,8 +308,9 @@ describe("orchestrator", () => {
       expect(out.replace(/^- \*\*Watch the slice agents:\*\*.*$/m, "")).not.toContain("--defaults");
       expect(out).toContain("AskUserQuestion");
     }
-    // An attended planner asks in front of the user: nothing defaults there.
-    expect(ok("plan", "T", "B-1")).not.toContain("--defaults");
+    // An attended planner asks in front of the user unless a go-between is live: only a filed ask defaults.
+    const attended = ok("plan", "T", "B-1");
+    expect(attended.indexOf("--defaults")).toBeGreaterThan(attended.indexOf("On `live`"));
   });
 
   it("carries the watch steps in every variant: mark first, confirm a stop, a stall skeptic", () => {
@@ -783,8 +784,8 @@ describe("plan and backlog", () => {
 
   it("plain plan: one AskUserQuestion round, a plain landing, and the row set when it exists", () => {
     const plan = ok("plan", "T", "B-1");
-    expect(plan).toContain("in one AskUserQuestion round of at most four questions");
-    expect(plan).not.toContain("pnpm prd ask");
+    expect(plan).toContain("On `none`, ask in this tab: one AskUserQuestion round of at most four questions");
+    expect(plan).not.toContain("pnpm prd ask --topic T --report");
     expect(plan).not.toContain("--force");
     expect(plan).toContain('`pnpm prd land plan/T -m "docs(T): PRD and plan for … (B-<n>, …)"`');
     expect(plan).toMatch(
@@ -806,9 +807,8 @@ describe("plan and backlog", () => {
       expect(out).toContain("A `--waits` question is never decided");
       expect(out).toContain("a land `no` or a plan `send-back` already counts");
     }
-    // A terminal the user is watching gets no skeptic.
-    for (const out of [ok("orchestrator", "T"), ok("plan", "T", "B-1")])
-      expect(out).not.toContain("A fresh skeptic reads every question");
+    // A terminal the user is watching gets no skeptic; an attended planner's filed asks do (on live).
+    expect(ok("orchestrator", "T")).not.toContain("A fresh skeptic reads every question");
   });
 
   it("both planner prompts cap a slice at about 4 files, one test file and one running topic's hot file", () => {
@@ -826,14 +826,53 @@ describe("plan and backlog", () => {
       expect(plan).toContain("run a fresh skeptic **once more** (one retry)");
       expect(plan).toContain("A second **send-back**");
     }
-    expect(ok("plan", "T")).toMatch(
-      /second \*\*send-back\*\* is the user's: put it to them with AskUserQuestion/,
+    expect(ok("plan", "T")).toContain(
+      "On `none`, put it to them with AskUserQuestion (its reasons, your recommendation first)",
     );
     const auto = ok("plan", "T", "--auto");
     expect(auto).toContain("`pnpm backlog prd set T flags+=hold`");
     expect(auto).not.toContain("flags=");
     expect(auto).toContain("`--waits` question with `--skeptic <that record's id>`");
     expect(auto.indexOf("flags+=hold")).toBeLessThan(auto.indexOf("`--waits` question with"));
+  });
+
+  it("attended plan: files past the skeptic while a go-between is live, else one AskUserQuestion round", () => {
+    const plan = ok("plan", "T", "B-1");
+    const bullet =
+      plan.split("\n").find((l) => l.startsWith("- **Decide, then report: no interview.**")) ?? "";
+    const check = bullet.indexOf("**First run `pnpm prd asks --go-between`.**");
+    const none = bullet.indexOf(
+      "On `none`, ask in this tab: one AskUserQuestion round of at most four questions",
+    );
+    const live = bullet.indexOf(
+      "On `live` (the backlog session relays every question to the user), use no AskUserQuestion:",
+    );
+    expect(check).toBeGreaterThan(0);
+    expect(none).toBeGreaterThan(check);
+    expect(live).toBeGreaterThan(none);
+    const filed = bullet.slice(live);
+    expect(filed).toContain("**A fresh skeptic reads every question first.**");
+    expect(filed).toContain(
+      '`pnpm prd ask --topic T --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults` (or `--waits`, below)',
+    );
+    expect(filed).toContain("`pnpm prd ask --decided --skeptic <id> --topic T");
+    expect(filed).toContain("send the PushNotification only for the push line it prints, if it printed one");
+    expect(filed).toContain("`pnpm prd ask --wait <id>` in the background, with no `--timeout`");
+    expect(filed).toContain("--blocks now|soon|no");
+    expect(filed).toContain("**When `--wait` exits 76**");
+    expect(filed).toContain("Land nothing before `--wait` prints an answer.");
+    expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
+    // The second send-back: held and filed on live, AskUserQuestion on none.
+    const send = plan.slice(plan.indexOf("A second **send-back** is the user's."));
+    const sendLive = send.indexOf(
+      "Run `pnpm prd asks --go-between` again: on `live`, hold the plan for them:",
+    );
+    expect(sendLive).toBe(send.indexOf("Run"));
+    expect(send).toContain("`pnpm backlog prd set T flags+=hold`");
+    expect(send).toContain("`--waits` question with `--skeptic <that record's id>`");
+    expect(send.indexOf("flags+=hold")).toBeLessThan(
+      send.indexOf("On `none`, put it to them with AskUserQuestion"),
+    );
   });
 
   it("plan --auto: questions and the report through pnpm prd ask with a push, never AskUserQuestion", () => {
@@ -843,7 +882,10 @@ describe("plan and backlog", () => {
       expect(plan).not.toContain("AskUserQuestion");
       expect(plan).not.toContain("--force");
       expect(plan).toContain('`pnpm prd ask --topic T --question "<text>"');
-      expect(plan).toContain("PushNotification");
+      expect(plan).toContain(
+        "PushNotification tool yourself (a tool you call, not a command) with the push line, if it printed one",
+      );
+      expect(plan).toContain("send the push line it prints, if it printed one, and wait as above");
       expect(plan).toContain("`pnpm prd ask --wait <id>` in the background, with no `--timeout`");
       expect(plan).toContain("**Never put your own recommendation in place of an answer:**");
       // A planner's questions default like any other: --defaults with a recommendation, --waits for the never list.
