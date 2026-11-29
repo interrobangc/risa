@@ -8,17 +8,19 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1 (slices 1, 2) landed in main as deb6c11 via PR #131 (CI unit green, run 46294436218; Codex out of credits, `--no-review`; report a220). Wave 2 (2026-11-29): synced (no merge needed); slice 3 started (worktree asks-relay-3, agent on opus), handed off f2a871ca (check passed), merged c51aa17c; CI unit run out. Slice 4 note: with a go-between live the dispatcher's own asks now get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (double push possible: slice 4 fixes). `--relay --json` items carry boolean `push` and `pushLine` (slice 5). Task sessions are named `backlog-<name>` (no spaces). Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `gatherFacts` in ask.mjs is async (registry imported lazily, so a loops-only fixture works); `lastPrompt(heartbeatDir, [{ name, pid }])`; typed prompts told apart by text only; inbox-settings.json carries the UserPromptSubmit hook too.
+**Now:** wave 3 merged (slices 4 and 5, opus agents; RISA-429 noted); CI unit run 46297962125 failed: loops/fleet-prompt.test.mjs (backlog prompt fleet block, green on main); slice 5 fix (5fa4582) merged as c85cff4; CI unit green (run 46299675528); slice worktrees removed; sync needed no merge; PR #136 open; Codex out of credits (exit 4): landing with `--no-review`. Docs at landing: nothing to fold (the go-between rule is in docs/preferences.md; each module's header documents its commands). Next: wave 4 = slice 6 (opus), then wave 5 slice 7. Wave 3 started 2026-11-29 ( sync at the boundary needed no merge). Before: wave 2 (slice 3) landed in main as 94fdd4b via PR #133 (CI unit green, run 46296350668; Codex out of credits, `--no-review`; report a223); slice 3 worktree removed. Next: wave 3 = slices 4 and 5 (both ready: 3 merged), opus each; then wave 4 slice 6, wave 5 slice 7. Notes for wave 3: with a go-between live the dispatcher's own asks get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (slice 4 fixes: no push line, no helper). A headless asker still gets `push: dispatcher` (slice 4 moves it). `--relay --json` items carry boolean `push` and `pushLine`, not the stored `push` (slice 5). Task sessions are named `backlog-<name>`. `markRelayed` takes two locks in sequence (relayedAt, then `markPushed`). `askerHeadless` reads sessions via `factsPaths`. No release (`risa ship`) until slices 4 and 5 are in. For slice 6/7 (from slice 5's hand-off): the `--auto` planner's line (plan.sh) and run-through orchestrator's (orchestrator.sh) still say to push whatever `risa ask` printed; with a go-between live it prints the relay line instead, so they should say "the push line, if it printed one".
 
-| Slice | Wave | State   | Merge into `prd/asks-relay` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | merged  | c380c9a                     |
-| 2     | 1    | merged  | 2110054                     |
-| 3     | 2    | working | —                           |
-| 4     | 3    | —       | —                           |
-| 5     | 3    | —       | —                           |
-| 6     | 4    | —       | —                           |
-| 7     | 5    | —       | —                           |
+| Slice | Wave | State  | Merge into `prd/asks-relay` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | merged | c380c9a                     |
+| 2     | 1    | merged | 2110054                     |
+| 3     | 2    | landed | c51aa17 (main 94fdd4b)      |
+| 4     | 3    | merged | 6b153c4                     |
+| 5     | 3    | merged | 23ff293                     |
+| 6     | 4    | —      | —                           |
+| 7     | 5    | —      | —                           |
+
+**Slice 4 notes:** an asker with no session record counts as ended in `fallbackPushes` (handed to the dispatcher, never pushed twice: both writes lock); no hand-over on a dry run; under a usage limit the push waits for it to lift.
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 

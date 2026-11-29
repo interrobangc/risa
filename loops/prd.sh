@@ -149,7 +149,11 @@ ${prd_cmd} <command>
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-                              file a question past a skeptic (the dispatcher's own need none); prints its id and the PushNotification line to send; a desktop
+        [--blocks now|soon|no]
+                              file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
+                              now (the default), soon, or not; prints its id and the PushNotification line to send,
+                              or, while the main backlog session is live, the relay line (it relays it: send no
+                              push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
                               notification, and \$RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
                               (failures ignored). With a recommendation, --defaults takes it after
                               \$RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live

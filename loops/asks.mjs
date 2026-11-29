@@ -49,7 +49,11 @@
 // blocked-now one the user isn't there for, by the go-between's heartbeat `promptAt`), and
 // marks it `relayedAt` (markRelayed, and `pushedAt` when it pushed). A relay overdue
 // (relayOverdue: RELAY_MIN minutes, nobody relayed or pushed it) has the asker push it
-// itself: markAskerPush sets `push: "asker"` and `pushedAt`. Every write takes the lock.
+// itself: markAskerPush sets `push: "asker"` and `pushedAt`. A headless asker's question
+// is filed `push: "go-between"` too; one whose asker can't push (headless, ended, or the
+// dispatcher) and that the go-between didn't relay in time, or whose go-between has gone,
+// is handed back to the dispatcher (fallbackPushes picks them; handToDispatcher sets
+// `push: "dispatcher"`, so toPush sends it). Every write takes the lock.
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -671,6 +675,48 @@ export function markAskerPush(dir, id, { now, relayMin = RELAY_MIN, lockWaitMs }
       const a = mustGet(dir, id);
       if (!relayOverdue(a, at, relayMin)) return { pushed: false, ask: a };
       return { pushed: true, ask: save(dir, { ...a, push: "asker", pushedAt: nowIso(at) }) };
+    },
+    { waitMs: lockWaitMs },
+  );
+}
+
+/**
+ * The questions the dispatcher pushes in the go-between's place: awaiting ones with
+ * `push: "go-between"`, no `relayedAt` and no `pushedAt`, whose relay is overdue
+ * (relayOverdue, relayMin minutes) or whose go-between has gone (goBetweenLive false), and
+ * whose asker can't push it: the dispatcher's own (DISPATCHER_SESSIONS), a headless
+ * session's, or an ended one's (its record not live, or no record). A live tab asker
+ * pushes its own (`ask --wait`'s exit 76). Pure; oldest first, as the asks come.
+ * @param {any[]} asks @param {AskFacts} [facts] @param {number} [now]
+ * @param {{ relayMin?: number }} [opts]
+ */
+export function fallbackPushes(asks, facts = {}, now = Date.now(), { relayMin = RELAY_MIN } = {}) {
+  const live = goBetweenLive(facts);
+  const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
+  return asks.filter((a) => {
+    if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
+    if (live && !relayOverdue(a, now, relayMin)) return false;
+    if (DISPATCHER_SESSIONS.includes(a.session)) return true;
+    const s = a.session ? sessions.get(a.session) : undefined;
+    return !s?.live || s.headless === true;
+  });
+}
+
+/**
+ * Hand a question back to the dispatcher (`push: "dispatcher"`), under its lock, while it
+ * still awaits an answer with `push: "go-between"` and nobody relayed or pushed it.
+ * Returns { handed, ask }.
+ * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]
+ */
+export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt)
+        return { handed: false, ask: a };
+      return { handed: true, ask: save(dir, { ...a, push: "dispatcher" }) };
     },
     { waitMs: lockWaitMs },
   );

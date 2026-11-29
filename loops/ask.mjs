@@ -70,7 +70,9 @@
 // for any session. While a go-between is live (asks.mjs goBetweenLive, over the
 // sessions folder of factsPaths) a tab session's question is filed `push: "go-between"`
 // and prints "The backlog session relays it to the user: send no PushNotification." in
-// place of the push line (a headless one stays `push: "dispatcher"`). Either kind also shows a desktop notification
+// place of the push line or the headless one; a headless or ended asker's question the
+// go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
+// the dispatcher's tick pushes (asks.mjs fallbackPushes). Either kind also shows a desktop notification
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
@@ -290,14 +292,15 @@ async function ask(argv) {
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
   const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
-  // A headless asker keeps the dispatcher's push; a tab asker's goes to a live go-between.
-  const relayed =
-    kind === "question" && !opts.decided && !headless && goBetweenLive({ sessions: gatherSessions(dir) });
+  // A live go-between takes every question first, a headless asker's too (the dispatcher
+  // pushes it once the relay is overdue: asks.mjs fallbackPushes); with none, a headless
+  // asker's goes to the dispatcher.
+  const relayed = kind === "question" && !opts.decided && goBetweenLive({ sessions: gatherSessions(dir) });
   const record = createAsk(dir, {
     ...input,
     session,
     skeptic,
-    push: headless ? "dispatcher" : relayed ? "go-between" : null,
+    push: relayed ? "go-between" : headless ? "dispatcher" : null,
     now: nowOf(),
   });
   console.log(record.id);
