@@ -19,7 +19,7 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
 | ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83.
+No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83. 2026-11-29 20:50Z: session restarted by the dispatcher; fleet-placement is on wave 2 of 5 (no `loops/prd.sh` edit yet); asked the backlog session whether to run slice 83 in the flag filter's own lines or close the lane until fleet-placement lands.
 
 **Wave 23 landed** 2026-11-29 in main as 3aed79bf through PR #145: slice 82, opus (RISA-1196; merge b2e12001). A busy slice (a live child or a lease) with no commit or change for `busyStaleMin` (default 90 min, `RISA_WATCH_BUSY_STALE_MIN`) now reads `no-progress`; the dispatch fixture's spawns time out at 60 s. CI unit green on 23591258 (run 46307541212). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). No docs fold: the slice watch's settings live in `loops/watch.mjs`'s header, which the slice updated. Report filed; to-test/2026-11-29-1546-fixes-tooling.md; slice worktree removed.
 
