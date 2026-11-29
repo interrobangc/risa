@@ -20,7 +20,7 @@
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), or null when _Status_ has no slice table to read.
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
-//     (its flags plus done, less hold), or why they write none: no row, a
+//     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (rotate.mjs re-exports both.)
 //   - itemsLeft(items): the ids of a topic's items that aren't finished (landed,
 //     staging, live or dropped), from `backlog list --all --prd <t> --json`.
@@ -83,7 +83,7 @@ export function doneFlags(rows, topic) {
   if (!row) return { skip: `the PRD table has no row ${topic}` };
   if (row.flags.includes("standing")) return { skip: `${topic} is standing: it never finishes` };
   if (row.flags.includes("done")) return { skip: `${topic} is already done` };
-  return { flags: [...row.flags.filter((f) => f !== "hold"), "done"] };
+  return { flags: [...row.flags.filter((f) => f !== "hold" && f !== "replan"), "done"] };
 }
 
 /** The backlog statuses that need no more work (backlog/format.mjs FINISHED). */
