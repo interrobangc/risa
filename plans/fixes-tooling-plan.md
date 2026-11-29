@@ -22,6 +22,8 @@
 | 63    | 15   | RISA-1095 | opus   | merged (6f3bb58, check passed) | 84bcdde                        |
 | 64    | 15   | RISA-1093 | sonnet | merged (28a6fb4, check passed) | ac8b29d                        |
 
+**Wave 15 is green** (CI unit on b9df86a, run 46210658182; main needed no sync). Next: `risa pr fixes-tooling`, Codex's review (`risa review fixes-tooling --wait`), then land with `risa land fixes-tooling --tier unit`, the report, the docs, `risa rm` of the five slice worktrees and `risa status-trim`. To file at review triage: slice 63's edge (a machine-config repo whose config doesn't load is messaged if the store knows it) and `risa ci blame`'s answer below.
+
 **Wave 15's first gate failed** (CI unit, run 46208747794 on d9abe646): the test fixtures' copy lists lacked `is-main.mjs`. Fixed by 7b3ce2c on slice/fixes-tooling/64 (12 fixture lists; slice check passed), merged again as 2a38164; then `risa sync` and a second `risa ci run unit --wait` on the synced tip. `risa ci blame` read "unknown (could not fetch dev)": file it. Slice worktrees stay until green.
 
 **At wave 15's landing:** send the backlog session (now Adm Hayes · backlog (risa)) a line at once (the tag, under _From the user_), and Capt Janeway (prd-usage-aware-drain) the landing notice. Then write _Status_ as the hand-over, tell Adm Hayes, and end this session without `risa rotate` (under _From the user_: the next orchestrator starts fresh on opus; Adm Hayes checks its command line). RISA-1109 (the dispatcher starts orchestrators with no `--model`) is filed in fixes-tooling: wave 16 beside RISA-1056 if it fits, the fresh session decides.
