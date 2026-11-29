@@ -14,9 +14,9 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-perf` |
 | ----- | ---- | ---- | ----- | ----- | --------------------------- |
 
-No slice in flight (idle hand-over: wave 3 landed; RISA-1180, the one item waiting, is Caretook's code, so no wave 4 yet).
+No slice in flight (idle hand-over: wave 3 landed; nothing waiting for fixes-perf).
 
-**2026-11-29, wave 4 boundary:** RISA-1180 (CI unit shards) names `scripts/ci/shards.mjs` and `component-durations.json`, which exist only in Caretook (`~/git/caretook/caretook.com`); Risa's CI has no unit shards. Noted on the item; asked Adm Satie (backlog) to send it back to Caretook B-863. No slice written for it.
+**2026-11-29, wave 4 boundary:** RISA-1180 (CI unit shards) names `scripts/ci/shards.mjs` and `component-durations.json`, which exist only in Caretook (`~/git/caretook/caretook.com`); Risa's CI has no unit shards. Noted on the item; Adm Satie (backlog) agreed: RISA-1180 dropped and sent back to Caretook as B-863. Nothing waits for fixes-perf; idle, rotating to close.
 
 **Wave 2 landed** 2026-11-28 in main (db98785) through PR #67, Codex clean, tier none, on an unsynced tip (main's 4 newer commits shared no file): slices 5 (RISA-1132, 29c92a2), 6 (RISA-1133, c1adbe6), 7 (RISA-1120, RISA-1116, RISA-1117 docs, RISA-1121's planner.md line; sonnet; bb470ca, fix 7f2da64), 8 (RISA-1117 prompts, aa39741), 9 (RISA-1129, 8e1701c), 10 (RISA-1136, 27099b8); the rest opus. `pnpm test`: 2930/2931, the one failure the load flake RISA-1138 (noted there). Report filed; to-test/2026-11-28-2231-fixes-perf.md; slice worktrees removed; Adm Ross (backlog) told the urgent pair landed. Docs folded in by slice 7 itself (planner.md, orchestrator.md _Models_ and _Capacity_).
 
