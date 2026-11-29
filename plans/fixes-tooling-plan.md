@@ -18,7 +18,7 @@
 
 | 79 | 20 | RISA-1188 | opus | merged (360106e + fix 4f6c4bc) | 2a34d4e |
 
-**Wave 20** (2026-11-29): slice 79 started (worktree, opus agent). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+**Wave 20** (2026-11-29): slice 79 merged (2a34d4e; fix 4f6c4bc reads the target's prettier printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (main shares no file); slice worktree removed; PR #117 open, Codex review out. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
 **Wave 19 landed** 2026-11-29 in main as 80117ad through PR #98: slice 78, opus (RISA-1181; merge 5682317). First unit run (46249077116) failed on main's fleet tests (the branch lacked 13a37f9); `risa sync --force` (54531ce), then CI unit green (run 46249577554). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0501-fixes-tooling.md; slice worktree removed. From now on a landing here that touches code under loops/, backlog/, bin/, ci/ or release/ proposes unit, not none (risa-check-plan.json's byPath). Takes effect with the next release tag.
 
