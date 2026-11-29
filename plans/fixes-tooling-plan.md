@@ -16,8 +16,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
+| 83    | 24   | RISA-1195 | opus  | started |                                |
 
 No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83. 2026-11-29 20:50Z: session restarted by the dispatcher; fleet-placement is on wave 2 of 5 (no `loops/prd.sh` edit yet); asked the backlog session whether to run slice 83 in the flag filter's own lines or close the lane until fleet-placement lands.
 
@@ -884,3 +885,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit tests in `loops/watch.test.mjs`: a busy slice with progress older than `busyStaleMin` reads `no-progress` and its reason names the child; a busy slice with recent progress still reads `ok`.
 - The fixture's `dispatch()` passes a timeout to `spawnSync` (say in the hand-off how you checked it: a test that spawns a sleeping script with a short override, or by reading).
+
+## Slice 83: `risa slice` takes its own `--restart` and `--continue`
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/new.test.mjs
+
+**Build (RISA-1195):** `loops/prd.sh`'s flag filter for the commands that wrap new.sh (~325) refuses every dash argument that isn't listed, so `risa slice <topic> <n> --restart` and `--continue` fail with "slice: unknown flag --restart" before new.sh sees them. Add `slice:--restart | slice:--continue` to the allowed case. `loops/prd.sh` is a hot file of fleet-placement: change only those case lines (the backlog session's word, 2026-11-29).
+
+**Acceptance criteria:**
+
+- Unit test in `loops/new.test.mjs`, beside the RISA-1086 one: `slice <topic> <n> --restart` and `--continue` don't print "unknown flag"; an unknown flag to `slice` is still refused.
