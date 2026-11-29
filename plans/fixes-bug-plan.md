@@ -60,7 +60,9 @@ Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-hi
 
 **Wave 11** (slice 36, RISA-1108): landed 2026-11-28 in main as 8e5daed (PR #59, tier unit, run 46207369768; Codex clean on f2fb4ef); to-test file `to-test/2026-11-28-1946-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen (a `backlog/*.mjs` change). `storeProjects` locates each repo's config with `configIn()` (either form).
 
-**Wave 12** (slices 37–39, RISA-1111/1139/1113): merged; CI unit green on 4d4574c (run 46226953319); sync needed no merge; slice worktrees removed; PR and Codex review next. Follow-ups from slice 38: the inbox and backlog prompts (`loops/prompts/inbox.sh`, `backlog.sh`), `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (all hot or another topic's).
+**Wave 12** (slices 37–39, RISA-1111/1139/1113): landed 2026-11-29 in main as decd02f (PR #75, tier unit, run 46226953319; Codex clean on 47ca3e5 after two findings filed as RISA-1156/1157; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-0007-fixes-bug.md`; report filed. Follow-up for a later topic: the inbox and backlog prompts, `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (hot for usage-aware-drain now).
+
+**For the next session:** no slice in flight; wave 13 is yours. First `risa backlog ingest`, `risa backlog list` and `risa sync`. Ready to write: RISA-1156 and RISA-1157 (both `ci/blame.mjs`/`ci/ci-status.mjs`, slice 39's follow-ups).
 
 **Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) and RISA-1151 (`loops/host.mjs`) wait while usage-aware-drain (running) holds those prefixes; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
 
