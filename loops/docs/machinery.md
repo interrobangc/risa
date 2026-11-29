@@ -8,10 +8,11 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks every 60 s (sooner on a message): one pick (start, plan or reopen, by row, under the cap, no hot-file clash), the keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` every 6 h.
+- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan or reopen, by row, under the cap, no hot clash), the keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` each 6 h.
 - **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or session request, close after 30 idle min (`RISA_BACKLOG_IDLE_MIN`; `RISA_BACKLOG_ON_DEMAND=off`: all stand).
-- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing "close it out", or "leave it"): **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
-- **The fleet,** at the project's home: each tick applies store answers to local asks, then the project's ranks and budget cap to the pick (none when unreadable, `RISA_FLEET_RANKS=off`, `RISA_FLEET_BUDGET=off`); writes the digest when due.
+- **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
+- **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
+- **The fleet,** at the project's home: each tick applies store answers to local asks, then the project's ranks and budget cap to the pick (none when unreadable or `RISA_FLEET_RANKS`/`_BUDGET=off`); writes the digest when due.
 - **The stop mark:** `--stop`, `--restart` record `stopped` in `.loops/.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate
