@@ -414,12 +414,12 @@ describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
   const mainDir = () => join(root, "acct-main");
   const backupDir = () => join(root, "acct-backup");
   const stateFile = () => join(root, "account-state.json");
-  const accountsEnv = (/** @type {any} */ current) => {
+  const accountsEnv = (/** @type {any} */ current, /** @type {any[]} */ repos = []) => {
     const machine = join(root, "machine-accounts.json");
     writeFileSync(
       machine,
       JSON.stringify({
-        repos: [],
+        repos,
         accounts: [
           { name: "main", dir: mainDir() },
           { name: "backup", dir: backupDir() },
@@ -576,6 +576,38 @@ describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
     expect(out).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\)`));
     await until(() => gone(x));
     expect(readingOf("prd-x")).toMatchObject({ account: mainDir(), stalled: { error: "swap", pid: x.pid } });
+  });
+
+  it("a first reading at 100% with a usable backup: the swap this tick, and the ended old-account session marked swap (RISA-1152)", async () => {
+    worktree("x", "prd/x");
+    setRows([{ topic: "x", state: "running" }]);
+    const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+    accountReading("prd-x", 100, mainDir(), { pid: x.pid });
+    const out = ok(["--once"], accountsEnv({ account: "main" }));
+    expect(out).toContain("account swap: swapped to backup from main");
+    expect(out).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\)`));
+    await until(() => gone(x));
+    expect(readingOf("prd-x")).toMatchObject({ account: mainDir(), stalled: { error: "swap", pid: x.pid } });
+    expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toMatchObject({
+      account: "backup",
+      from: "main",
+      left: { main: new Date((T0 + 3600) * 1000).toISOString() },
+    });
+  });
+
+  it("a session pinned to the old account at 98% during a swap is ended as limited, the backup no exemption (RISA-1155)", async () => {
+    worktree("x", "prd/x");
+    setRows([{ topic: "x", state: "running" }]);
+    const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+    accountReading("prd-x", 98, mainDir(), { pid: x.pid });
+    const env = accountsEnv(swapped(), [{ path: main, work: true, claudeConfigDir: mainDir() }]);
+    const out = ok(["--once"], env);
+    expect(out).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked stalled\\)`));
+    await until(() => gone(x));
+    expect(readingOf("prd-x")).toMatchObject({
+      account: mainDir(),
+      stalled: { error: "limited", pid: x.pid },
+    });
   });
 
   it("RISA_CLAUDE_CONFIG_DIR set: the drain judges its folder, and no automatic swap (RISA-1148)", () => {
