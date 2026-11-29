@@ -1,7 +1,10 @@
 // with_backlog_lock (lib.sh): a stale lock is taken over under its guard, so of
 // two waiters on one stale lock exactly one takes it and the other waits for it
 // (RISA-367). A throwaway repo with the scripts copied in; nothing here reaches
-// the real repository.
+// the real repository. The two-waiter test starts both waiters on a fresh lock
+// and ages it only once both are waiting, and its seams put both waiters at the
+// replace step at once unless the guard keeps one out, so a takeover without the
+// guard fails it every run (RISA-1173).
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -17,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, repo, lock;
@@ -31,23 +35,47 @@ beforeEach(() => {
     encoding: "utf8",
   }).trim();
   lock = join(repo, ".git", `${name}-backlog.lock`);
-  // A crashed writer's lock: a minute old.
   mkdirSync(lock);
-  const old = Date.now() / 1000 - 60;
-  utimesSync(lock, old, old);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-// A waiter: once it judges the lock stale it waits until every waiter in `all`
-// has too, so their takeovers race; under the lock it logs its stay.
-const waiter = (id, all) =>
+/** The lock becomes a crashed writer's: a minute old. */
+const stale = () => {
+  const old = Date.now() / 1000 - 60;
+  utimesSync(lock, old, old);
+};
+
+/** Resolves once every one of `files` (in root) exists; throws after `ms`. */
+async function until(files, ms) {
+  const end = Date.now() + ms;
+  while (!files.every((f) => existsSync(join(root, f)))) {
+    if (Date.now() > end) throw new Error(`waited ${ms} ms for ${files.join(", ")}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+// A waiter: it marks itself waiting before it asks for the lock. Once it judges
+// the lock stale it waits until every waiter in `all` has too, so their takeovers
+// race. About to replace the lock, it waits (up to `meet` seconds) for every
+// waiter to get there too, which only a takeover without the guard lets happen;
+// there "b" goes second, so it replaces the lock "a" has just made. Under the
+// lock it logs its stay.
+const waiter = (id, all, meet = scaledWait(1000) / 1000) =>
   new Promise((resolve) => {
+    const every = (kind) => all.map((w) => `[[ -e $B/${kind}-${w} ]]`).join(" && ");
     const script = `source loops/lib.sh
 _backlog_lock_seen_stale() {
   touch "$B/seen-$ID"
-  until ${all.map((w) => `[[ -e $B/seen-${w} ]]`).join(" && ")}; do sleep 0.05; done
+  until ${every("seen")}; do sleep 0.05; done
+}
+_backlog_lock_taking() {
+  touch "$B/taking-$ID"
+  local tries=$(( ${Math.ceil(meet * 20)} ))
+  until ${every("taking")}; do ((tries-- > 0)) || return 0; sleep 0.05; done
+  if [[ $ID == b ]]; then sleep 0.2; fi
 }
 hold() { echo "in $ID" >> "$B/log"; sleep 0.5; echo "out $ID" >> "$B/log"; }
+touch "$B/waiting-$ID"
 with_backlog_lock hold`;
     const child = spawn("bash", ["-c", script], { cwd: repo, env: { ...process.env, B: root, ID: id } });
     let err = "";
@@ -58,6 +86,7 @@ const log = () => readFileSync(join(root, "log"), "utf8").trim().split("\n");
 
 describe("with_backlog_lock over a stale lock", () => {
   it("takes it over alone and drops it after", async () => {
+    stale();
     expect(await waiter("a", ["a"])).toEqual({ status: 0, err: "" });
     expect(log()).toEqual(["in a", "out a"]);
     expect(existsSync(lock)).toBe(false);
@@ -65,7 +94,11 @@ describe("with_backlog_lock over a stale lock", () => {
   });
 
   it("two waiters on it: exactly one takes it, the other waits its turn", async () => {
-    const results = await Promise.all([waiter("a", ["a", "b"]), waiter("b", ["a", "b"])]);
+    // Both wait on a live lock first; it goes stale only once both are waiting.
+    const both = Promise.all([waiter("a", ["a", "b"]), waiter("b", ["a", "b"])]);
+    await until(["waiting-a", "waiting-b"], scaledWait(5000));
+    stale();
+    const results = await both;
     expect(results).toEqual([
       { status: 0, err: "" },
       { status: 0, err: "" },

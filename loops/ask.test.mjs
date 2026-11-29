@@ -120,7 +120,7 @@ const hhmm = (iso) => {
 };
 
 describe("pnpm prd ask", () => {
-  it("files a question: prints the id, the PushNotification line, and notifies", () => {
+  it("files a question: prints the id, the PushNotification line, and notifies", async () => {
     const r = askQuestion();
     expect(r.status, r.stderr).toBe(0);
     const lines = r.stdout.trim().split("\n");
@@ -129,8 +129,13 @@ describe("pnpm prd ask", () => {
     expect(lines[2]).toBe("Then wait in the background: pnpm prd ask --wait a1");
     const stored = JSON.parse(readFileSync(join(dir, "a1.json"), "utf8"));
     expect(stored).toMatchObject({ kind: "question", topic: "demo", options: ["yes", "after the check"] });
-    expect(readFileSync(join(root, "osascript.args"), "utf8")).toContain(
-      `${PROJECT} question: demo\nLand wave 1 now?\n`,
+    // RISA-1171: wait for the stub's args file (a loaded run's stub writes it late).
+    await vi.waitFor(
+      () =>
+        expect(readFileSync(join(root, "osascript.args"), "utf8")).toContain(
+          `${PROJECT} question: demo\nLand wave 1 now?\n`,
+        ),
+      { timeout: scaledWait(5_000), interval: 50 },
     );
   });
 

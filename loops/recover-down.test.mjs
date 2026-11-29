@@ -20,6 +20,7 @@ import {
   state,
   useRecoverRepo,
 } from "./recover-fixture.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
 
 describe("down and recover", () => {
   useRecoverRepo();
@@ -254,6 +255,10 @@ describe("down and recover with the dispatcher", () => {
       .filter((l) => /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) )/.test(l))
       .map((l) => l.replace(/ \(record\)$/, ""));
   const tabs = () => effects().filter((l) => l.startsWith("osascript"));
+  // RISA-1171: the reopen runs a whole recover, then waits on the new dispatcher's
+  // lock; in a loaded full run it outran the limit Vitest read at the run's start.
+  // Its own limit is twice the base, scaled for the load read here.
+  const REOPEN_LIMIT = scaledWait(2 * BASE.testTimeout);
   /**
    * A stand-in dispatcher: a process that only sleeps, its pid in the lock. Started
    * through a shell that exits at once, so it isn't this test's child (a child that
@@ -294,26 +299,30 @@ describe("down and recover with the dispatcher", () => {
     expect(gone(pid)).toBe(true);
   });
 
-  it("recover clears the stale lock, reopens it in a background tab, waits for its lock, then opens the agent", () => {
-    const out = okRecover([]);
-    expect(out).toMatch(/• cleared stale lock \.loops\/\.dispatch\.lock/);
-    expect(out).toMatch(
-      /• the dispatcher \(it was running\)\n {2}Opened dispatch in a new background iTerm2 tab[^\n]*\n {2}running \(pid \d+\)/,
-    );
-    expect(tabs()).toEqual(["osascript dispatch"]);
-    const e = effects();
-    expect(e.indexOf("osascript dispatch")).toBeGreaterThan(e.indexOf("test-db up"));
-    // The agent opened only once the new dispatcher held its lock.
-    expect(e.at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
-    expect(readFileSync(join(state, "tab-line"), "utf8").trim()).toBe(
-      `cd ${main} && exec ${join(main, "loops/prd.sh")} dispatch`,
-    );
-    const started = readFileSync(join(state, "dispatchers"), "utf8").trim().split("\n").at(-1);
-    expect(readFileSync(lock(), "utf8").trim()).toBe(started);
-    expect(existsSync(record())).toBe(false);
-    expect(existsSync(join(loops, ".dispatch-intent.json"))).toBe(false);
-    expect(existsSync(join(loops, ".recover.lock"))).toBe(false);
-  });
+  it(
+    "recover clears the stale lock, reopens it in a background tab, waits for its lock, then opens the agent",
+    () => {
+      const out = okRecover([]);
+      expect(out).toMatch(/• cleared stale lock \.loops\/\.dispatch\.lock/);
+      expect(out).toMatch(
+        /• the dispatcher \(it was running\)\n {2}Opened dispatch in a new background iTerm2 tab[^\n]*\n {2}running \(pid \d+\)/,
+      );
+      expect(tabs()).toEqual(["osascript dispatch"]);
+      const e = effects();
+      expect(e.indexOf("osascript dispatch")).toBeGreaterThan(e.indexOf("test-db up"));
+      // The agent opened only once the new dispatcher held its lock.
+      expect(e.at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
+      expect(readFileSync(join(state, "tab-line"), "utf8").trim()).toBe(
+        `cd ${main} && exec ${join(main, "loops/prd.sh")} dispatch`,
+      );
+      const started = readFileSync(join(state, "dispatchers"), "utf8").trim().split("\n").at(-1);
+      expect(readFileSync(lock(), "utf8").trim()).toBe(started);
+      expect(existsSync(record())).toBe(false);
+      expect(existsSync(join(loops, ".dispatch-intent.json"))).toBe(false);
+      expect(existsSync(join(loops, ".recover.lock"))).toBe(false);
+    },
+    REOPEN_LIMIT,
+  );
 
   it("a second recover doesn't reopen it (it runs now)", () => {
     okRecover(["--no-agent"]);
