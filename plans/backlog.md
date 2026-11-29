@@ -71,7 +71,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1192 | bug | live | fixes-bug | prd/fixes-bug | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
 | RISA-1193 | bug | live | fixes-tooling | prd/fixes-tooling | Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls… |
 | RISA-1194 | feature | in-progress | fleet-placement | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
-| RISA-1195 | bug | ready | fixes-tooling | prd/fixes-tooling | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
+| RISA-1195 | bug | live | fixes-tooling | prd/fixes-tooling | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
 | RISA-1196 | bug | live | fixes-tooling | prd/fixes-tooling | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
 | RISA-1197 | bug | triaged | fixes-bug |  | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
 | RISA-1198 | feature | triaged | private-planning |  | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
@@ -305,7 +305,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1195 · bug · prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:…
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
 - commit: af9018d3
