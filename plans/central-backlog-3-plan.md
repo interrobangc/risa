@@ -10,12 +10,14 @@
 
 **Models:** slices on opus.
 
-| Slice | Wave | State                      | Merge into `prd/central-backlog-3` |
-| ----- | ---- | -------------------------- | ---------------------------------- |
-| 1     | 1    | started (opus, 2026-11-29) |                                    |
-| 2     | 2    | —                          |                                    |
-| 4     | 2    | —                          |                                    |
-| 3     | 3    | —                          |                                    |
+| Slice | Wave | State                     | Merge into `prd/central-backlog-3` |
+| ----- | ---- | ------------------------- | ---------------------------------- |
+| 1     | 1    | merged (hand-off ce05dc8) | a65187b                            |
+| 2     | 2    | —                         |                                    |
+| 4     | 2    | —                         |                                    |
+| 3     | 3    | —                         |                                    |
+
+**Wave 1:** slice 1 merged; wave gate `risa ci run unit` out.
 
 **Backlog:** RISA-1160 is `done` when slices 3 and 4 have landed.
 
