@@ -1,0 +1,299 @@
+// The slice launcher (RISA-912): its pure parts, and new.sh slice with it in a
+// throwaway repo (a committed plan, the stub stack hook, a stub prompt.sh and the
+// stub claude of headless-slice.test.mjs, which answers `--bg`, `agents --json`
+// and `stop`, logging each call with its CLAUDE_CONFIG_DIR).
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { stubHookConfig } from "./config-fixture.mjs";
+import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+
+const HERE = new URL(".", import.meta.url).pathname;
+
+describe("the pure parts", () => {
+  it("headlessPrompt puts the brief first, the slice prompt, then the addendum with the marker for n", () => {
+    const text = headlessPrompt({ prompt: "THE SLICE PROMPT\n", brief: "THE BRIEF\n", n: 2 });
+    expect(text.startsWith("THE BRIEF\n\nTHE SLICE PROMPT\n\n")).toBe(true);
+    const addendum = text.slice(text.indexOf("THE SLICE PROMPT") + "THE SLICE PROMPT".length);
+    expect(addendum).toContain("`Hand-off: slice 2`");
+    expect(addendum).toContain("risa rotate --self --brief <file>");
+    expect(addendum).toMatch(/headless/);
+    expect(handoffMarker(2)).toBe("Hand-off: slice 2");
+    const plain = headlessPrompt({ prompt: "P", n: 7 });
+    expect(plain.startsWith("P\n\n")).toBe(true);
+    expect(plain).toContain("`Hand-off: slice 7`");
+  });
+
+  it("recordName, handoffPath and configDirFor (the orchestrator record's folder, else CLAUDE_CONFIG_DIR)", () => {
+    expect(recordName("t", 2)).toBe("slice-t-2");
+    expect(handoffPath("/m", "t", 2)).toBe("/m/.loops/.handoffs/t/2.json");
+    const records = [
+      { name: "prd-u", record: { configDir: "/claude-u" } },
+      { name: "prd-t", record: { configDir: "/claude-t" } },
+    ];
+    expect(configDirFor(records, "t", { CLAUDE_CONFIG_DIR: "/mine" })).toBe("/claude-t");
+    expect(configDirFor(records, "v", { CLAUDE_CONFIG_DIR: "/mine" })).toBe("/mine");
+    expect(configDirFor([{ name: "prd-t", record: {} }], "t", {})).toBeUndefined();
+  });
+});
+
+const PLAN = `# Plan: T
+
+## Slice 2: Second
+
+Stack: no · Reads: none · Tests: unit · Model: sonnet
+
+## Slice 3: Third
+
+Stack: no · Reads: none · Tests: unit
+
+## Slice 4: Fourth
+
+Stack: no · Reads: none · Tests: unit
+`;
+
+// The stub claude: `--bg` lists a background row with STUB_PID (or fails with
+// STUB_BG_FAIL); `agents --json` lists it; `stop` removes it.
+const STUB = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+const S = process.env.STUB_STATE, a = process.argv.slice(2);
+fs.appendFileSync(path.join(S, "calls"), JSON.stringify({ args: a, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + "\\n");
+const rowFile = path.join(S, "row.json");
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  if (process.env.STUB_BG_FAIL) { console.log("Workspace not trusted. Open it once first."); process.exit(1); }
+  const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "slice";
+  console.log("backgrounded · " + id + " · " + name);
+  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
+    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+} else if (a[0] === "agents") {
+  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
+} else if (a[0] === "stop") {
+  fs.rmSync(rowFile, { force: true });
+}
+`;
+
+describe("new.sh slice and slice-session.mjs", () => {
+  /** @type {string} */ let root;
+  /** @type {string} */ let main;
+  /** @type {string} */ let loops;
+  /** @type {string} */ let state;
+  /** @type {string} */ let claudeHome;
+  /** @type {string} */ let listing;
+  /** @type {string} */ let plain;
+  /** @type {import("node:child_process").ChildProcess} */ let sleeper;
+  /** @type {NodeJS.ProcessEnv} */ let env;
+  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
+    execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const run = (
+    /** @type {string} */ cmd,
+    /** @type {string[]} */ args,
+    /** @type {NodeJS.ProcessEnv} */ extra = {},
+  ) => {
+    const r = spawnSync(cmd, args, { cwd: main, env: { ...env, ...extra }, encoding: "utf8" });
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
+  };
+  const newSh = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ extra = {}) =>
+    run("bash", [join(main, "loops/new.sh"), ...args], extra);
+  const launcher = (/** @type {string[]} */ args) =>
+    run("node", [join(main, "loops/slice-session.mjs"), ...args]);
+  const calls = () =>
+    existsSync(join(state, "calls"))
+      ? readFileSync(join(state, "calls"), "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+      : [];
+  const record = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(loops, ".sessions", `${name}.json`), "utf8"));
+  const bgCalls = () => calls().filter((c) => c.args[0] === "--bg");
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "slice-session-test-")));
+    main = join(root, "repo");
+    loops = join(main, ".loops");
+    state = join(root, "state");
+    claudeHome = join(root, "claude-home");
+    const bin = join(root, "bin");
+    const nvm = join(root, "nvm");
+    for (const d of [bin, nvm, state, claudeHome]) mkdirSync(d);
+    writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
+    writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+    for (const f of ["pnpm", "lsof"]) chmodSync(join(bin, f), 0o755);
+    writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
+    const stub = join(root, "claude-stub");
+    writeFileSync(stub, STUB);
+    chmodSync(stub, 0o755);
+    sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    listing = join(root, "machine-slice.json");
+    plain = join(root, "machine-plain.json");
+    writeFileSync(listing, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
+    writeFileSync(plain, JSON.stringify({ repos: [{ path: main }] }));
+    env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      SAMPLE_STACK_STATE: join(root, "stack-state"),
+      NVM_DIR: nvm,
+      TRUNK: "dev",
+      RISA_FREE_GB: "100",
+      RISA_MIN_FREE_GB: "",
+      RISA_MAX_PRDS: "",
+      RISA_LOAD_GATE: "off",
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_USAGE_DIR: join(root, "usage"),
+      RISA_SESSIONS_DIR: "",
+      RISA_USAGE_WATCH: "",
+      RISA_USAGE_DRAIN: "",
+      RISA_USAGE_STOP: "",
+      RISA_USAGE_STALE_MIN: "",
+      RISA_MACHINE_CONFIG: listing,
+      RISA_CLAUDE_BIN: stub,
+      RISA_HEADLESS_WAIT: "2",
+      STUB_STATE: state,
+      STUB_PID: String(sleeper.pid),
+    };
+    for (const k of ["RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", "RISA_CROSS_HOME"]) delete env[k];
+    execFileSync("git", ["init", "-q", "-b", "dev", main]);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(main, "config", k, v);
+    mkdirSync(join(main, "loops"), { recursive: true });
+    for (const f of readdirSync(HERE).filter(
+      (f) => f.endsWith(".sh") || f.endsWith(".json") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
+    ))
+      copyFileSync(join(HERE, f), join(main, "loops", f));
+    cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
+    // The stub prompt.sh: which prompt it was asked for.
+    writeFileSync(join(main, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
+    const backlogDir = join(HERE, "../backlog");
+    mkdirSync(join(main, "backlog"));
+    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
+      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    env.RISA_CONFIG = stubHookConfig(main);
+    writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
+    mkdirSync(join(main, "plans"));
+    writeFileSync(join(main, "plans/t-plan.md"), PLAN);
+    git(main, "add", ".");
+    git(main, "commit", "-q", "-m", "chore: init");
+    git(main, "branch", "prd/t");
+    git(main, "checkout", "-q", "prd/t");
+    mkdirSync(join(main, "db"), { recursive: true });
+    mkdirSync(join(main, "web"), { recursive: true });
+    writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
+    writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
+    // The orchestrator's record: its config folder is the slice's.
+    mkdirSync(join(loops, ".sessions"), { recursive: true });
+    writeFileSync(
+      join(loops, ".sessions/prd-t.json"),
+      JSON.stringify({ kind: "prd", topic: "t", configDir: claudeHome }),
+    );
+  }, scaledWait(60_000));
+  afterAll(() => {
+    sleeper?.kill();
+    if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  it("on a machine listing slice, makes the worktree and starts slice-t-2 headless on the plan's model", () => {
+    const r = newSh(["slice", "t", "2"]);
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(loops, "t-2"))).toBe(true);
+    expect(r.stdout).toContain("Worktree t-2 ready");
+    expect(r.stdout).toContain("started headless: slice-t-2 (slice-t-2); spawn no agent for this slice");
+    const [bg] = bgCalls();
+    expect(bg.configDir).toBe(claudeHome);
+    expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
+    const prompt = bg.args.at(-1);
+    expect(prompt.startsWith("PROMPT slice t 2\n")).toBe(true);
+    expect(prompt).toContain("`Hand-off: slice 2`");
+    expect(record("slice-t-2")).toMatchObject({
+      kind: "slice",
+      topic: "t",
+      headless: "true",
+      pid: sleeper.pid,
+      model: "sonnet",
+      configDir: claudeHome,
+      dir: join(loops, "t-2"),
+    });
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
+  });
+
+  it("restart stops the session, then launches one with the --continue prompt, keeping the hand-off", () => {
+    const handoff = handoffPath(main, "t", 2);
+    mkdirSync(join(handoff, ".."), { recursive: true });
+    writeFileSync(handoff, "{}\n");
+    const bgId = record("slice-t-2").bgId;
+    const before = calls().length;
+    const r = newSh(["slice", "t", "2", "--restart"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.stdout).toContain("started headless: slice-t-2");
+    const after = calls().slice(before);
+    const stopAt = after.findIndex((c) => c.args[0] === "stop" && c.args[1] === bgId);
+    const bgAt = after.findIndex((c) => c.args[0] === "--bg");
+    expect(stopAt).toBeGreaterThanOrEqual(0);
+    expect(bgAt).toBeGreaterThan(stopAt);
+    expect(after[bgAt].args.at(-1).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
+    expect(existsSync(handoff)).toBe(true);
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
+  });
+
+  it("live exits 1 once the record has ended; a fresh start removes the old hand-off", () => {
+    const handoff = handoffPath(main, "t", 2);
+    expect(
+      run("node", [join(main, "loops/headless.mjs"), "stop", "slice-t-2"], {
+        RISA_SESSIONS_DIR: join(loops, ".sessions"),
+      }).status,
+    ).toBe(0);
+    expect(launcher(["live", "t", "2"]).status).toBe(1);
+    expect(existsSync(handoff)).toBe(true);
+    const r = launcher(["start", "t", "2"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.stdout).toContain("started headless: slice-t-2");
+    expect(existsSync(handoff)).toBe(false);
+    expect(bgCalls().at(-1).args.at(-1).startsWith("PROMPT slice t 2\n")).toBe(true);
+    // A start while it is live refuses.
+    const again = launcher(["start", "t", "2", "--continue"]);
+    expect(again.status).toBe(1);
+    expect(again.stdout).toContain("headless launch failed: slice-t-2 is already live");
+  });
+
+  it("on a machine not listing slice, starts nothing and prints as before", () => {
+    const before = bgCalls().length;
+    const r = newSh(["slice", "t", "3"], { RISA_MACHINE_CONFIG: plain });
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(loops, "t-3"))).toBe(true);
+    expect(r.stdout).toContain("Worktree t-3 ready");
+    expect(r.stdout).toContain("spawn its agent on opus");
+    expect(r.out).not.toContain("headless");
+    expect(bgCalls().length).toBe(before);
+    expect(existsSync(join(loops, ".sessions/slice-t-3.json"))).toBe(false);
+  });
+
+  it("a --bg that fails prints headless launch failed, and new.sh still exits 0", () => {
+    const r = newSh(["slice", "t", "4"], { STUB_BG_FAIL: "1" });
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(loops, "t-4"))).toBe(true);
+    expect(r.stdout).toMatch(/headless launch failed: .*Workspace not trusted.*; spawn its agent as usual/);
+    expect(existsSync(join(loops, ".sessions/slice-t-4.json"))).toBe(false);
+    expect(launcher(["live", "t", "4"]).status).toBe(1);
+  });
+});
