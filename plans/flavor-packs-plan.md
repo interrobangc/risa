@@ -4,12 +4,22 @@
 
 ## Status
 
-| Slice | Wave | State   | Merge into `prd/flavor-packs` |
-| ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | planned | —                             |
-| 2     | 2    | planned | —                             |
-| 3     | 2    | planned | —                             |
-| 4     | 3    | planned | —                             |
+**From the user:** none yet.
+
+**Landing mode:** run everything through (started run-through by the dispatcher, 2026-11-28).
+
+**Open:** the slice check's tooling step fails on main's project data (`paths.inbox` points at the removed `plans/inbox.md`): RISA-1132 (fixes-bug-urgent), not ours; slice 1's own tests passed (30).
+
+**Wave 1 landing:** PR #66, slices 1 and 2 (slice 2 pulled in to answer Codex's P2 on `isCaptain`; thread replied and resolved). `pnpm test` 2919 passed on bb438ce; Codex clean. Docs folded into `loops/docs/backlog.md`. Landing now. Next wave: slice 3 (sonnet), then slice 4.
+
+**Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
+
+| Slice | Wave | State                      | Merge into `prd/flavor-packs` |
+| ----- | ---- | -------------------------- | ----------------------------- |
+| 1     | 1    | merged                     | b8297ba                       |
+| 2     | 2    | merged (lands with wave 1) | 61f66b2                       |
+| 3     | 2    | planned                    | —                             |
+| 4     | 3    | planned                    | —                             |
 
 **Backlog:** claim RISA-1044 as slice 1 starts, RISA-1045 as slice 3 starts, RISA-1046 and RISA-1047 as slice 4 starts; each is `done` when its slice lands.
 

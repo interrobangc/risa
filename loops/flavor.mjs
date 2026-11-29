@@ -108,6 +108,45 @@ export const PACKS = Object.freeze({
       recovery: ranked("Doctor", ["McCoy", "Crusher", "Bashir", "Phlox", "Pulaski", "Culber"]),
     }),
   }),
+  galactica: Object.freeze({
+    address: "Admiral",
+    log: "ship's log",
+    // Names are callsigns where the crew has them.
+    short: Object.freeze({
+      Commander: "Cmdr",
+      Captain: "Capt",
+      Lieutenant: "Lt",
+      "Petty Officer": "PO",
+      Specialist: "Spc",
+      Colonel: "Col",
+      Major: "Maj",
+      Doctor: "Dr",
+    }),
+    roles: Object.freeze({
+      backlog: ranked("Commander", ["Adama", "Cain", "Fisk", "Garner"]),
+      prd: ranked("Captain", ["Starbuck", "Apollo", "Husker", "Bulldog"]),
+      slice: ranked("Lieutenant", [
+        "Helo",
+        "Athena",
+        "Kat",
+        "Racetrack",
+        "Hotdog",
+        "Narcho",
+        "Boomer",
+        "Crashdown",
+      ]),
+      inbox: Object.freeze([
+        ...ranked("Petty Officer", ["Dualla"]),
+        ...ranked("Lieutenant", ["Gaeta", "Hoshi"]),
+      ]),
+      hotfix: Object.freeze([
+        ...ranked("Chief", ["Tyrol"]),
+        ...ranked("Specialist", ["Cally", "Seelix", "Socinus"]),
+      ]),
+      plan: Object.freeze([...ranked("Colonel", ["Tigh"]), ...ranked("Major", ["Shaw"])]),
+      recovery: Object.freeze([...ranked("Doctor", ["Cottle", "Salik"]), ...ranked("Nurse", ["Ishay"])]),
+    }),
+  }),
   none: Object.freeze({ address: "", roles: Object.freeze({}), short: Object.freeze({}) }),
 });
 
@@ -172,7 +211,8 @@ export function personaFor(role, sessionName, flavor = DEFAULT_FLAVOR, held = []
 
 /**
  * The persona of a ROLE session named NAME: the backlog's NAME is its drawn admiral
- * (drawAdmiral; one word, not the bare `backlog`), worn with the pool's rank;
+ * (drawAdmiral; one word, not the bare `backlog`), worn with its own pool entry's rank
+ * (a mixed-rank pool), or the pool's first rank for a name off the pool (an old captain's);
  * every other role's comes from personaFor (stepping past HELD). Null under none or for no persona.
  * @param {string} role @param {string} name
  * @param {Iterable<string>} [held]
@@ -180,7 +220,8 @@ export function personaFor(role, sessionName, flavor = DEFAULT_FLAVOR, held = []
  */
 export function sessionPersona(role, name, flavor = DEFAULT_FLAVOR, held = []) {
   if (role !== "backlog") return personaFor(role, name, flavor, held);
-  const rank = poolOf(role, flavor)[0]?.rank;
+  const pool = poolOf(role, flavor);
+  const rank = (pool.find((p) => p.name === name) ?? pool[0])?.rank;
   return rank && /^[A-Za-z]+$/.test(name) && name !== "backlog" ? { rank, name } : null;
 }
 
