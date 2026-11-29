@@ -27,12 +27,12 @@ import {
   CLAUDE,
   CODEX,
   GH,
-  HOST_TOOLS,
   NO_TABS,
   canOpenTabs,
   claudeBin,
   claudeName,
   gh,
+  hostTools,
   itermApp,
   launchd,
   notify,
@@ -78,7 +78,8 @@ describe("tabs", () => {
     expect(canOpenTabs({ ...env, RISA_ITERM_APP: join(root, "nowhere") })).toBe(false);
     expect(canOpenTabs({ ...env, PATH: empty })).toBe(false);
     expect(onPath("osascript", env)).toBe(join(bin, "osascript"));
-    expect(HOST_TOOLS).toEqual(["osascript"]);
+    expect(hostTools(env)).toEqual(["osascript"]);
+    expect(hostTools({ ...env, PATH: empty })).toEqual([]);
   });
 
   it("write the line to a new tab through osascript, its script on stdin", () => {
