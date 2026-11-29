@@ -10,10 +10,13 @@
 //
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
 // over the facts the send gathers: this machine's name, the homes file (fetched), the
-// machine config's peers (peers.mjs's with a checkout here, each by its store name) and the store's project names. A local send writes the peer's main
+// machine config's peers (peers.mjs's with a checkout here, each by its store name, with
+// whether its main checkout has a backlog session record) and the store's project
+// names. A local send writes the peer's main
 // checkout's mailbox, never RISA_MESSAGES_DIR (which names this project's own only);
 // a store send appends to `<project>.messages.json` through the store module. --wait
 // polls every second (RISA_MESSAGES_POLL_MS overrides).
+import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { age } from "./asks.mjs";
@@ -33,23 +36,29 @@ import {
   storeFileFor,
 } from "./messages.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
+import { readRecords } from "./sessions.mjs";
 
 /** The store's poll for --wait, in ms. */
 export const POLL_MS = 1000;
 
 /**
- * @typedef {{ name: string, main: string, inbox: boolean }} RoutePeer a machine config
- *   peer by its store name, with whether its config has `inbox`
+ * @typedef {{ name: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
+ *   machine config peer by its store name, with whether its config has `inbox` and
+ *   whether its main checkout has a backlog session record (live or ended)
  * @typedef {{ kind: "local", main: string } | { kind: "store", home: string | null }
  *   | { kind: "refused", why: string }} Route
  */
 
 /**
- * Where a message to PROJECT goes. A home here (or a peer here with no `inbox`): that
- * peer's own mailbox; a home here with no checkout of it in the machine config goes
- * through the store, so the home's dispatcher picks it up once the checkout is
- * configured. Otherwise the store, when it knows the project (an inbox file or a
- * homes entry); else refused. `storeProjects` null: there is no store.
+ * Where a message to PROJECT goes. Local (that peer's own mailbox) only when the
+ * peer's backlog runs on this machine: its home is here, or, with no homes entry and
+ * no `inbox`, its main checkout has a backlog session record (RISA-1126: a checkout
+ * here whose backlog runs elsewhere never reads its mailbox). A home here with no
+ * checkout of it in the machine config goes through the store, so the home's
+ * dispatcher picks it up once the checkout is configured; so does a peer whose home
+ * is elsewhere, though it has a checkout here. Otherwise the store, when it knows the
+ * project (an inbox file, a homes entry, or a peer here); else refused, saying why.
+ * `storeProjects` null: there is no store.
  * @param {string} project the target's store name
  * @param {{ self: string, machine: string, homes: Record<string, { machine: string }>,
  *   peers: RoutePeer[], storeProjects: string[] | null }} facts
@@ -59,10 +68,16 @@ export function routeFor(project, { self, machine, homes, peers, storeProjects }
   if (project === self) return { kind: "refused", why: `${project} is this project` };
   const peer = peers.find((p) => p.name === project) ?? null;
   const home = project === INBOX_HOME ? null : (homes[project]?.machine ?? null);
-  if (peer && (home === machine || !peer.inbox)) return { kind: "local", main: peer.main };
-  const known = !!home || (storeProjects ?? []).includes(project) || !!peer?.inbox;
+  const backlogHere = home === machine || (!home && !!peer && !peer.inbox && peer.backlog);
+  if (peer && backlogHere) return { kind: "local", main: peer.main };
+  const known = !!home || (storeProjects ?? []).includes(project) || !!peer;
   if (known && storeProjects !== null) return { kind: "store", home };
-  if (known || peer)
+  if (peer && !peer.inbox)
+    return {
+      kind: "refused",
+      why: `${project}'s backlog doesn't run on this machine and there is no inbox store: a project needs an \`inbox\` key (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    };
+  if (known)
     return {
       kind: "refused",
       why: `${project} is reached through the inbox store, and there is none: a project needs an \`inbox\` key (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
@@ -100,6 +115,10 @@ function storeRepoFor(config, env) {
   }
 }
 
+/** Whether MAIN's records' folder has a backlog session record, live or ended. */
+const hasBacklog = (/** @type {string} */ main) =>
+  readRecords(join(main, ".loops", ".sessions")).some(({ record }) => record?.kind === "backlog");
+
 /** The facts a send routes on, and the store (null: none); ship's notify reads them too. */
 export function gather(main, env) {
   const { config } = loadConfig({ env });
@@ -110,7 +129,7 @@ export function gather(main, env) {
   const homes = store ? homesOf(store.read(HOMES_FILE)) : {};
   const names = store ? store.files({ fetch: false }).map(stem) : null;
   const peers = peersOf(main, env).flatMap((p) =>
-    p.main ? [{ name: p.name, main: p.main, inbox: p.store }] : [],
+    p.main ? [{ name: p.name, main: p.main, inbox: p.store, backlog: hasBacklog(p.main) }] : [],
   );
   const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
   return { self, machine, homes, peers, storeProjects: storeNames, store };
