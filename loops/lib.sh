@@ -28,10 +28,18 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
 # (rm.sh re-points it). False, main empty, outside a repo; a machine config that
 # doesn't load stops the command with its loader's line.
+# Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
+# session's project) stands in for the current directory, and names the repo when
+# nothing else does, its config with it: from an installed release the tool's own
+# folder is a clone, which the inbox's `rotate --self` once took for the project,
+# cd'ing its hand-off tab there, so no fresh session came (RISA-1178).
 find_repo() {
-  local from=${1:-} listed="" rc=0 listed_config=""
+  local from=${1:-} listed="" rc=0 listed_config="" cwd=$PWD pinned=""
+  if [[ -z $from && -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$PWD" rev-parse --git-dir > /dev/null 2>&1; then
+    cwd=$RISA_MAIN pinned=$RISA_MAIN
+  fi
   if [[ -z $from && -n $machine_file && -f $machine_file ]]; then
-    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$PWD") || rc=$?
+    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
@@ -48,9 +56,18 @@ find_repo() {
   fi
   if [[ -z $from ]] && [[ /$loops_lib_dir/ == */node_modules/* \
     || (-n $releases && ${tool%/*} == "$releases") ]]; then
-    at=$PWD
+    at=$cwd
     while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
     if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
+  fi
+  # RISA_MAIN's stand-in: config.mjs reads the current directory, still outside any repo, so the
+  # repo's config goes to Node as RISA_CONFIG (a found one, by the mark) when no listing gave one.
+  if [[ -n $pinned ]]; then
+    from=${from:-$pinned}
+    local c
+    for c in "$from/.risa/config.json" "$from/risa.json"; do
+      [[ -n $listed_config || ! -f $c ]] || listed_config=$c
+    done
   fi
   main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   loops=$main/.loops
