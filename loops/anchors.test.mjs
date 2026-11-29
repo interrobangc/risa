@@ -98,6 +98,14 @@ describe("mergedSlices", () => {
     expect([...mergedSlices([status], { subjects, topic: "other" })].sort()).toEqual([1, 4]);
     expect([...mergedSlices([status], { subjects })]).toEqual([1]);
   });
+
+  it("ignores a subject whose items the slice doesn't name (an older run's slice of that number)", () => {
+    const planText = `${plan("Build (RISA-12): x.", 3)}\n### Slice 4: other\n\nBuild: y.\n`;
+    const subjects = "feat(t): old run (slice 3, B-875)\nfeat(t): new (slice 4, RISA-40)\n";
+    expect([...mergedSlices([planText], { subjects, topic: "t" })]).toEqual([4]);
+    const now = `${subjects}fix(t): this run (slice 3, RISA-12)\n`;
+    expect([...mergedSlices([planText], { subjects: now, topic: "t" })].sort()).toEqual([3, 4]);
+  });
 });
 
 describe("checkAnchors", () => {
