@@ -10,6 +10,13 @@
 // the old account's reset as `resetsAt`, and every account an automatic swap left, with its
 // reset, in `left`.
 //
+// The account a start opens on (headroomAccount, pure; the dispatcher writes it to the session
+// record's `account`, and host.mjs claudeChoiceFor opens every launch of that session on it):
+// the usable account with the lowest reading, another machine's record counting when newer.
+// The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
+// each tick): a lane whose record account is at the swap line or stalled moves to the
+// headroomAccount pick among the others, and the context hook tells it once to hand off.
+//
 // The current account: the state file ~/.risa/account.json (RISA_ACCOUNT_STATE; empty:
 // none) holds { account, from, at, why, auto, resetsAt?, left? }, written atomically (a temp
 // file renamed in). Missing, or naming an account no longer listed: the first account.
@@ -222,6 +229,166 @@ export function usableTarget({ accounts, current, drains, state, now }) {
 }
 
 /**
+ * One account's reading for headroomAccount: the local merged reading (READING), or the
+ * newest machine record's entry for NAME in FLEET when that record is newer than the local
+ * reading (or the local one knows nothing) and its reset hasn't passed. Pure.
+ * @param {string} name @param {any} reading
+ * @param {Record<string, import("./fleet-machine.mjs").MachineRecord>} fleet @param {number} now
+ * @returns {{ percent: number | null, stalled: boolean, from: string | null }} from: the
+ *   machine whose record gave it, null for the local reading
+ */
+function headroomReading(name, reading, fleet, now) {
+  const localAt = reading?.known ? msOf(reading.at) : null;
+  /** @type {{ at: number, machine: string, entry: any } | null} */
+  let best = null;
+  for (const [machine, r] of Object.entries(fleet ?? {})) {
+    const entry = (r?.accounts ?? []).find((/** @type {any} */ a) => a?.name === name);
+    const at = msOf(r?.at);
+    if (!entry || at === null) continue;
+    const resets = msOf(entry.resetsAt);
+    if (resets !== null && resets <= now) continue;
+    if (localAt !== null && at <= localAt) continue;
+    if (!best || at > best.at) best = { at, machine, entry };
+  }
+  if (best) {
+    const ps = [best.entry.fiveHour, best.entry.sevenDay].filter((p) => typeof p === "number");
+    return {
+      percent: ps.length ? Math.max(...ps) : null,
+      stalled: best.entry.stalled === true,
+      from: best.machine,
+    };
+  }
+  const stalls = Array.isArray(reading?.stalled) ? reading.stalled : [];
+  return {
+    percent: readingPercent(reading, now),
+    stalled: stalls.some((/** @type {any} */ s) => s?.error !== SWAP_STALL),
+    from: null,
+  };
+}
+
+/**
+ * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
+ * (the machine config's, in its order), those stalled, at or over their drain line (DRAINS,
+ * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
+ * (LANESBYACCOUNT) as their fleet budget (BUDGETS, fleet-budget.mjs) allows are passed
+ * over; of the rest, the lowest of each one's highest window percent (readingPercent),
+ * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
+ * the local one (READINGS: each account's merged reading, by name) when newer. An account
+ * with no reading sorts after every known one; a tie keeps the config's order. Null with
+ * no accounts, or when every one is passed over.
+ * @param {{ accounts: Account[], readings?: Record<string, any>,
+ *   fleet?: Record<string, import("./fleet-machine.mjs").MachineRecord>,
+ *   budgets?: import("./fleet-budget.mjs").Budgets | null,
+ *   lanesByAccount?: Record<string, number>,
+ *   drains?: Record<string, number | AccountDrain | undefined>, now: number }} facts
+ * @returns {{ account: Account, why: string } | null}
+ */
+export function headroomAccount({
+  accounts,
+  readings = {},
+  fleet = {},
+  budgets = null,
+  lanesByAccount = {},
+  drains = {},
+  now,
+}) {
+  if (!accounts?.length) return null;
+  /** @type {string[]} */
+  const passed = [];
+  const usable = [];
+  for (const [i, a] of accounts.entries()) {
+    const r = headroomReading(a.name, readings[a.name], fleet, now);
+    const d = drains[a.name];
+    const line = typeof d === "number" ? d : typeof d?.line === "number" ? d.line : null;
+    const budget = budgets?.budgets?.find((b) => b.account === a.name);
+    const lanes = lanesByAccount[a.name] ?? 0;
+    if (r.stalled) passed.push(`${a.name} stalled`);
+    else if (line !== null && r.percent !== null && r.percent >= line)
+      passed.push(`${a.name} at ${Math.round(r.percent)}%, at or over its drain line ${line}%`);
+    else if (budget && lanes >= budget.lanes)
+      passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
+    else usable.push({ a, i, r });
+  }
+  if (!usable.length) return null;
+  usable.sort(
+    (x, y) =>
+      (x.r.percent === null ? 1 : 0) - (y.r.percent === null ? 1 : 0) ||
+      (x.r.percent ?? 0) - (y.r.percent ?? 0) ||
+      x.i - y.i,
+  );
+  const { a, r } = usable[0];
+  const reading =
+    r.percent === null
+      ? "no reading"
+      : `${Math.round(r.percent)}%${r.from ? ` (${r.from}'s record, newer)` : ""}`;
+  const head = usable.length > 1 ? `the most headroom, ${reading}` : `the one usable, ${reading}`;
+  return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
+}
+
+/**
+ * The lane's account (fleet-placement, RISA-1194): each live managed lane in LANES (its
+ * session's name and its record's `account`) whose account, listed in ACCOUNTS, is at or
+ * over SWAPLINE on a window not yet reset, or stalled (headroomReading: the local reading in
+ * READINGS, another machine's record in FLEET counting when newer), moves to the
+ * headroomAccount pick among the other accounts (DRAINS, BUDGETS and the lanes on each:
+ * LANESBYACCOUNT, else LANES' own count, each move counted); none moves with no usable
+ * other. A lane with no record account, or one not listed, is left as it is. Pure.
+ * @param {{ lanes: { name: string, account?: unknown }[], accounts: Account[],
+ *   readings?: Record<string, any>, fleet?: Record<string, import("./fleet-machine.mjs").MachineRecord>,
+ *   budgets?: import("./fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
+ *   drains?: Record<string, number | AccountDrain | undefined>, swapLine: number, now: number }} facts
+ * @returns {{ changes: { name: string, from: string, account: string, accountAt: string }[],
+ *   lines: string[] }}
+ */
+export function laneAccountStep({
+  lanes,
+  accounts,
+  readings = {},
+  fleet = {},
+  budgets = null,
+  lanesByAccount,
+  drains = {},
+  swapLine,
+  now,
+}) {
+  /** @type {{ name: string, from: string, account: string, accountAt: string }[]} */
+  const changes = [];
+  /** @type {string[]} */
+  const lines = [];
+  if (!accounts?.length) return { changes, lines };
+  /** @type {Record<string, number>} */
+  const count = { ...(lanesByAccount ?? {}) };
+  if (!lanesByAccount)
+    for (const l of lanes) if (typeof l.account === "string") count[l.account] = (count[l.account] ?? 0) + 1;
+  for (const lane of lanes) {
+    const from = accounts.find((a) => a.name === lane.account);
+    if (!from) continue;
+    const r = headroomReading(from.name, readings[from.name], fleet, now);
+    const over = r.percent !== null && r.percent >= swapLine;
+    if (!over && !r.stalled) continue;
+    const pick = headroomAccount({
+      accounts: accounts.filter((a) => a.name !== from.name),
+      readings,
+      fleet,
+      budgets,
+      lanesByAccount: count,
+      drains,
+      now,
+    });
+    if (!pick) continue;
+    const to = pick.account.name;
+    count[from.name] = Math.max(0, (count[from.name] ?? 0) - 1);
+    count[to] = (count[to] ?? 0) + 1;
+    changes.push({ name: lane.name, from: from.name, account: to, accountAt: new Date(now).toISOString() });
+    const why = r.stalled
+      ? `${from.name} stalled`
+      : `${from.name} at ${Math.round(/** @type {number} */ (r.percent))}%, at or over the swap line ${swapLine}%`;
+    lines.push(`${lane.name}: account ${from.name} -> ${to} (${why}; ${to} ${pick.why})`);
+  }
+  return { changes, lines };
+}
+
+/**
  * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
  * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
  * window (not yet reset), and a usable target (usableTarget): the swap, its `why` (the window
@@ -294,12 +461,14 @@ export function autoSwapState(state, decision, now) {
  * @param {string} kind the session record's: prd, plan, backlog or inbox
  * @param {string} topic a prd's or planner's topic
  * @param {string} from @param {string} to
- * @param {{ inbox?: string }} [opts] INBOX: the inbox session's own rotate command
- *   (context.mjs inboxRotate), else plain `rotate --self`
+ * @param {{ inbox?: string, lane?: boolean }} [opts] INBOX: the inbox session's own rotate
+ *   command (context.mjs inboxRotate), else plain `rotate --self`; LANE: the session's own
+ *   record account moved (laneAccountStep), not the machine's
  */
-export function handOffLine(kind, topic, from, to, { inbox } = {}) {
+export function handOffLine(kind, topic, from, to, { inbox, lane = false } = {}) {
   const prd = toolCmd.prd;
-  const moved = `Account swap: the machine's Claude account moved from ${from} to ${to}, and this session still runs on ${from}. Hand off now, at the next safe point, without asking; the fresh session opens on ${to}.`;
+  const whose = lane ? "this lane's Claude account" : "the machine's Claude account";
+  const moved = `Account swap: ${whose} moved from ${from} to ${to}, and this session still runs on ${from}. Hand off now, at the next safe point, without asking; the fresh session opens on ${to}.`;
   if (kind === "prd")
     return `${moved} Commit _Status_ as the brief (what is in hand and what's next), then run \`${prd} rotate --mid-wave --reason swap\` (plain \`${prd} rotate\` with no slice in flight). A slice still at work comes back as a --continue agent.`;
   if (kind === "plan") {

@@ -99,6 +99,25 @@ describe("decide", () => {
     expect(s.reason).toMatch(/second stall/);
   });
 
+  it("a running child past the busy limit with no progress reads no-progress; under it, ok", () => {
+    const running = ["pnpm exec vitest run loops/dispatch.test.mjs"];
+    const hung = one(worker(4, { running, lastProgressAt: at(95), firstAt: at(180) }));
+    expect(hung).toMatchObject({ state: "no-progress", action: "skeptic" });
+    expect(hung.reason).toMatch(/running pnpm exec vitest run loops\/dispatch\.test\.mjs/);
+    expect(hung.reason).toMatch(/no commit or change for 1h/);
+    // Past the no-progress limit but under the busy one: the live child still reads ok.
+    const live = one(worker(4, { running, lastProgressAt: at(60), firstAt: at(180) }));
+    expect(live).toMatchObject({ state: "ok", action: "none" });
+    expect(live.reason).toMatch(/running pnpm exec vitest/);
+    // A lease waits the same way, and the limit is a setting.
+    const leased = { leases: ["check (queued)"], lastProgressAt: at(30), firstAt: at(180) };
+    expect(one(worker(4, leased)).state).toBe("ok");
+    const short = { ...settings, busyStaleMin: 20 };
+    expect(one(worker(4, leased), { settings: short }).state).toBe("no-progress");
+    expect(settingsFrom({ RISA_WATCH_BUSY_STALE_MIN: "120" }).busyStaleMin).toBe(120);
+    expect(settings.busyStaleMin).toBe(90);
+  });
+
   it("an agent making calls without progress goes to the skeptic", () => {
     const w = worker(4, { lastProgressAt: at(50), firstAt: at(120) });
     expect(one(w)).toMatchObject({ state: "no-progress", action: "skeptic" });

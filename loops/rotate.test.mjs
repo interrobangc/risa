@@ -186,7 +186,7 @@ describe("the pure part", () => {
       // Without the landed guard, old would take the lane fx frees.
       expect(close(rows)).toBe("1 waiting, under 3, and old would start in its lane");
       // With it, the dispatcher never starts old, so fx rotates: the pick on the same facts with
-      // fx closed starts fx itself, not old.
+      // fx closed starts neither old nor (short of the fixes minimum, RISA-1193) fx.
       expect(close(rows, { landed })).toBeNull();
       const closed = pick({
         rows: [fx({ waiting: 1, state: "planned" }), row("old", { waiting: 1 })],
@@ -194,7 +194,10 @@ describe("the pure part", () => {
         landed,
         caps,
       });
-      expect(closed).toMatchObject({ action: "start", topic: "fx" });
+      expect(closed.action).toBe("none");
+      expect(closed.reasons.find((r) => r.topic === "fx")?.why).toBe(
+        "1 waiting, under the fixes minimum of 3",
+      );
     });
 
     it("rotates one whose wave's items are still claimed, though none waits", () => {

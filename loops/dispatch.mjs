@@ -172,7 +172,7 @@
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
 //
-// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3):
+// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (1):
 // the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
@@ -200,6 +200,17 @@
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
+//
+// The machine record (fleet-machine.mjs, loaded with it): the inbox keeper's dispatcher
+// (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
+// each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
+//
+// The lane's account (account.mjs laneAccountStep, RISA-1194): each tick, this repo's live
+// managed lanes whose record names an account at the swap line or stalled move to the best
+// other (headroomAccount over the others), written to the record as `account` and
+// `accountAt`; the context hook tells the session to hand off, and its rotation opens on the
+// new one. A record's own account keeps it out of the machine's swap (autoSwapOf, swapOf).
+// RISA_FLEET_PLACEMENT=off or RISA_CLAUDE_CONFIG_DIR: none.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -267,8 +278,10 @@ import {
   MACHINE_DIR,
   accountsOf,
   headlessKinds,
+  laneCapOf,
   loadMachineConfig,
   repoEntry,
+  tagsOf,
   workSwitch,
 } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
@@ -323,7 +336,7 @@ import {
 } from "./session-requests.mjs";
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
-import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
+import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
 import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -657,6 +670,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   inboxReported?: boolean,
  *   home?: import("./home.mjs").HomeState,
  *   fleet?: import("./fleet-digest.mjs").DigestState,
+ *   machine?: import("./fleet-machine.mjs").MachineState,
  *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
  *   finish?: { reported?: string[] },
  *   landIdle?: import("./land-idle.mjs").LandIdleState,
@@ -826,7 +840,9 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
  *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
  *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
- *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">>} FleetDigest
+ *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+ *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
+ *   Partial<Pick<typeof import("./ready.mjs"), "readyAll">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -871,12 +887,23 @@ async function loadFleet() {
   const answers = await import("./fleet-asks.mjs").catch(() => null);
   const overlay = await import("./fleet-overlay.mjs").catch(() => null);
   const budget = await import("./fleet-budget.mjs").catch(() => null);
+  const machine = await import("./fleet-machine.mjs").catch(() => null);
+  const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
     ...(budget
       ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
+    ...(machine && ready
+      ? {
+          readyAll: ready.readyAll,
+          machineStep: machine.machineStep,
+          machineRecordOf: machine.machineRecordOf,
+          runningLanes: machine.runningLanes,
+          machinesNow: machine.machinesNow,
+        }
       : {}),
   };
 }
@@ -1067,6 +1094,8 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       }
     return { name, record, live: isLive(record, processOf(record.pid ?? 0)), rotatingAt };
   });
+  // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
+  const psFailed = processOf(process.pid) === null;
   const state = readState(p.state);
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
@@ -1097,6 +1126,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         managed: r.record.managed === true,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
+        ...(psFailed ? { unknown: true } : {}),
       })),
       asks: listAsks(p.asks),
       reopens: state.reopens ?? {},
@@ -1105,7 +1135,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       caps: {
         prds: prdCapOf(p.cap, env).cap,
         planners: positive(env.RISA_MAX_PLANNERS, 1),
-        fixesMin: positive(env.RISA_FIXES_MIN, 3),
+        fixesMin: positive(env.RISA_FIXES_MIN, 1),
       },
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
@@ -2041,17 +2071,20 @@ function autoSwapOf(
   for (const r of g.records) {
     if (!r.live) continue;
     const role = roleOfKind(r.record.kind ?? r.name.replace(/-.*$/, ""));
-    if (!byRole.has(role)) {
+    // A record naming its own account (RISA-1194) is judged alone: its own choice.
+    const own = typeof r.record.account === "string";
+    const key = own ? `session:${r.name}` : role;
+    if (!byRole.has(key)) {
       let follows = true;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, env });
+        const choice = claudeChoiceFor({ main: p.main, role, session: own ? r.name : undefined, env });
         follows = !choice || choice.from.startsWith("the current account");
       } catch {
         /* unreadable: the current account's, as swapOf takes it */
       }
-      byRole.set(role, follows);
+      byRole.set(key, follows);
     }
-    if (byRole.get(role)) moving.add(r.name);
+    if (byRole.get(key)) moving.add(r.name);
   }
   return { decision, target, backup, moving, auto: a };
 }
@@ -2126,17 +2159,20 @@ function swapOf(
   for (const s of sessions) {
     if (!s.live) continue;
     const role = roleOfKind(s.kind ?? s.name.replace(/-.*$/, ""));
-    if (!byRole.has(role)) {
+    // A record naming its own account (RISA-1194) expects that one, not the machine's.
+    const own = typeof g.records.find((r) => r.name === s.name)?.record.account === "string";
+    const by = own ? `session:${s.name}` : role;
+    if (!byRole.has(by)) {
       let key = acct.account;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, env });
+        const choice = claudeChoiceFor({ main: p.main, role, session: own ? s.name : undefined, env });
         if (choice) key = accountKey(choice.dir, env);
       } catch {
         /* unreadable: the current account */
       }
-      byRole.set(role, key);
+      byRole.set(by, key);
     }
-    expected[s.name] = /** @type {string | null} */ (byRole.get(role));
+    expected[s.name] = /** @type {string | null} */ (byRole.get(by));
   }
   const step = swapActions({
     sessions,
@@ -2735,11 +2771,14 @@ function finishStep(
 
 /** One land-idle report's text. @param {import("./land-idle.mjs").LandIdleAction} a @param {number} idleMin */
 function landIdleText(a, idleMin) {
-  const head = `${a.session} landed prd/${a.topic} at ${a.landedAt} and has sat idle ${a.minutes} min since with no rotation (${a.why}).`;
+  const head =
+    a.since === "start"
+      ? `${a.session} started at ${a.landedAt}, has landed nothing since and has sat idle ${a.minutes} min (${a.why}).`
+      : `${a.session} landed prd/${a.topic} at ${a.landedAt} and has sat idle ${a.minutes} min since with no rotation (${a.why}).`;
   if (a.type === "nudge")
     return `${head} If it stays idle ${2 * idleMin} min, the dispatcher runs ${toolCmd.prd} rotate ${a.topic} to free its lane.`;
   if (a.type === "report-refused")
-    return `${toolCmd.prd} rotate ${a.topic}, run by the dispatcher after ${a.session}'s landing at ${a.landedAt}, failed: ${a.line ?? "no output"}. It isn't tried again for this landing: rotate or close it by hand (${toolCmd.prd} rotate ${a.topic}).`;
+    return `${toolCmd.prd} rotate ${a.topic}, run by the dispatcher after ${a.session}'s ${a.since === "start" ? "start" : "landing"} at ${a.landedAt}, failed: ${a.line ?? "no output"}. It isn't tried again for this landing: rotate or close it by hand (${toolCmd.prd} rotate ${a.topic}).`;
   return head;
 }
 
@@ -2991,6 +3030,145 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
   return r.lines;
 }
 
+/**
+ * The account facts placement reads (RISA-1194): the machine config's accounts, each one's
+ * merged reading over every configured repo's usage folder, its plan's drain line, the live
+ * managed lanes on each (a record's `account`, else the current one's) over every configured
+ * repo, this repo's own live managed lanes, and from the inbox store's last fetched copy the
+ * machine records and the account budgets. Null with RISA_FLEET_PLACEMENT=off, no accounts,
+ * or RISA_CLAUDE_CONFIG_DIR set (every claude opens on it).
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow }} opts
+ */
+function accountFactsOf(p, { fleet, env, now, acct }) {
+  if (env.RISA_FLEET_PLACEMENT === "off" || env[CONFIG_DIR_VAR]) return null;
+  const m = loadMachineConfig({ env });
+  const accounts = accountsOf(m);
+  if (!accounts.length) return null;
+  /** @type {typeof import("./account.mjs")} */
+  const mod = requireHere("./account.mjs");
+  const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
+  const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
+  const staleMs = staleMsOf(env);
+  const watch = !drainSettings(env).off;
+  /** @type {Record<string, any>} */
+  const readings = {};
+  /** @type {Record<string, number>} */
+  const drains = {};
+  for (const a of accounts) {
+    const key = accountKey(a.dir, env);
+    readings[a.name] = mergeReadings(
+      all.filter((r) => (r.account ?? null) === key),
+      { now, staleMs },
+    );
+    if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
+  }
+  const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
+  /** @type {Record<string, number>} */
+  const lanesByAccount = {};
+  /** @type {{ name: string, account: string }[]} */
+  const lanes = [];
+  const sessionDirs = [
+    ...new Set([p.sessions, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".sessions"))]),
+  ];
+  for (const dir of sessionDirs)
+    for (const { name, record } of readRecords(dir))
+      if (
+        record?.managed === true &&
+        record.kind === "prd" &&
+        isLive(record, processOf(record.pid ?? 0), now)
+      ) {
+        const own = typeof record.account === "string" ? record.account : null;
+        lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
+        if (own && dir === p.sessions) lanes.push({ name, account: own });
+      }
+  let fleetRecords = {};
+  let budgets = null;
+  const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
+  if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
+  if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
+  return { mod, accounts, readings, drains, lanesByAccount, lanes, fleet: fleetRecords, budgets };
+}
+
+/**
+ * The account a start opens on (account.mjs headroomAccount, RISA-1194), from the account
+ * facts (accountFactsOf). Null with none, or no usable account.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow }} opts
+ * @returns {{ account: import("./machine.mjs").MachineAccount, why: string } | null}
+ */
+export function startAccountOf(p, opts) {
+  const f = accountFactsOf(p, opts);
+  if (!f) return null;
+  const { mod, lanes: _lanes, ...facts } = f;
+  return mod.headroomAccount({ ...facts, now: opts.now });
+}
+
+/**
+ * The lane's account (account.mjs laneAccountStep, RISA-1194): each of this repo's live
+ * managed lanes whose record account is at the swap line or stalled moves to the best other
+ * account; each change is written to its record (`account`, `accountAt`; not on a dry run),
+ * and the context hook tells the session to hand off. Its lines.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow, dryRun: boolean }} opts
+ * @returns {string[]}
+ */
+export function laneAccountsTick(p, { dryRun, ...opts }) {
+  const f = accountFactsOf(p, opts);
+  if (!f || !f.lanes.length) return [];
+  const { mod, ...facts } = f;
+  const step = mod.laneAccountStep({ ...facts, swapLine: mod.swapPercent(opts.env), now: opts.now });
+  if (dryRun) return step.lines.map((l) => `would move ${l}`);
+  for (const c of step.changes)
+    writeRecord(p.sessions, c.name, { account: c.account, accountAt: c.accountAt });
+  return step.lines;
+}
+
+/**
+ * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
+ * gathers the load gate, the lane cap and running lanes, each account's merged reading over
+ * every configured repo's usage folder, the tags and each repo's readiness (last fetched
+ * copy), only when the step calls it. Writes the step's state (not on a dry run).
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
+ *   machine: string }} opts
+ */
+function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
+  const { machineStep, machineRecordOf, runningLanes, readyAll } = fleet;
+  if (!machineStep || !machineRecordOf || !runningLanes || !readyAll) return [];
+  const target = fleet.targetOf(loadConfig({ env }).config, env);
+  if (!target) return [];
+  const build = () => {
+    const m = loadMachineConfig({ env });
+    const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
+    const readings = dirs.flatMap((d) => (d ? readReadings(d) : []));
+    const merged = (/** @type {string | null} */ key) =>
+      mergeReadings(
+        readings.filter((r) => (r.account ?? null) === key),
+        { now, staleMs: staleMsOf(env) },
+      );
+    const listed = accountsOf(m);
+    const accounts = listed.length
+      ? listed.map((a) => ({ name: a.name, usage: merged(accountKey(a.dir, env)) }))
+      : [{ name: accountNameOf(accountsNow(env).account, env), usage: merged(accountsNow(env).account) }];
+    return machineRecordOf({
+      machine,
+      now,
+      load: g.gate,
+      lanes: { cap: laneCapOf(m), running: runningLanes(m, { now }) },
+      accounts,
+      tags: tagsOf(m),
+      projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
+    });
+  };
+  const r = machineStep({ store: target.store, machine, state: g.state.machine, build, now, dryRun });
+  if (!dryRun && r.state !== g.state.machine) updateState(p.state, (s) => void (s.machine = r.state));
+  return r.lines;
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /**
@@ -3198,6 +3376,8 @@ export function tick(
   /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
   /** @type {Record<string, { machine: string }> | null} */
   let homeClaims = null;
+  /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
+  let keepsInbox = false;
   if (home)
     try {
       const h = home.homeTick({
@@ -3232,6 +3412,7 @@ export function tick(
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
         homeClaims = h.homes ?? null;
+        keepsInbox = h.keepsInbox === true;
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -3424,6 +3605,20 @@ export function tick(
     } catch (e) {
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
+  // The machine record (fleet-machine.mjs): the inbox keeper's dispatcher only, home held or not.
+  if (fleet?.machineStep && home && keepsInbox)
+    try {
+      lines.push(...machineTick(p, g, { fleet, env, now, dryRun, machine: homeMe }));
+    } catch (e) {
+      out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+
+  // The lane's account (account.mjs laneAccountStep): a lane whose own account runs dry moves.
+  try {
+    lines.push(...laneAccountsTick(p, { fleet, env, now, acct, dryRun }));
+  } catch (e) {
+    out(`lane account: ${e instanceof Error ? e.message : String(e)}`);
+  }
 
   // The pickup: lines pushed to origin/dev reach the main checkout. Beside the
   // pick, never in its way: a failure is one line.
@@ -3702,6 +3897,17 @@ export function tick(
         out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
         if (!made.ok) break;
       }
+      // The account it opens on (headroomAccount): every launch of the session, rotations
+      // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
+      /** @type {ReturnType<typeof startAccountOf>} */
+      let opensOn = null;
+      if (choice.action === "start")
+        try {
+          opensOn = startAccountOf(p, { fleet, env, now, acct });
+        } catch (e) {
+          out(`  ${session}: no account picked (${e instanceof Error ? e.message : String(e)})`);
+        }
+      if (opensOn) out(`  ${session}: on account ${opensOn.account.name} (${opensOn.why})`);
       // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
       // a headless launch writes its own), so a tab session, the fallback's too, has none.
       writeRecord(p.sessions, session, {
@@ -3714,6 +3920,8 @@ export function tick(
         bgId: undefined,
         configDir: undefined,
         settingsFile: undefined,
+        account: opensOn?.account.name,
+        accountAt: opensOn ? new Date(now).toISOString() : undefined,
       });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
       const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };

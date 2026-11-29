@@ -21,6 +21,9 @@
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
+// `ready`: each repo's readiness on this machine (ready.mjs). `machines`: each machine's
+// record (fleet-machine.mjs), one past its 60 minutes marked stale; `claims`: the claims
+// (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write).
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
@@ -55,6 +58,14 @@ import {
   sharesOf,
   sharesText,
 } from "./fleet-budget.mjs";
+import {
+  CLAIMS_FILE,
+  ClaimsError,
+  claimName,
+  dropIn,
+  parseClaims,
+  stale as staleClaim,
+} from "./fleet-claims.mjs";
 import { DigestError, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.mjs";
 import {
   LEDGER_FILE,
@@ -75,9 +86,11 @@ import {
   setRank,
   settingsOf,
 } from "./fleet-records.mjs";
+import { STALE_MS as MACHINE_STALE_MS, MachineRecordError, parseMachineRecord } from "./fleet-machine.mjs";
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
+import { readyCli } from "./ready.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { checkFable, getRecord } from "./skeptics.mjs";
 
@@ -132,6 +145,18 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 over a user's budget; --source fable takes --hard <id>, as for a rank
   fleet budget <account> --drop --source user|opus|fable
                                 drop an account's budget (a model can't drop a user's)
+  fleet ready [<project>] [--json] [--no-fetch]
+                                can each repo the machine config lists (or the one named) run a start
+                                on this machine (ready.mjs): every reason when not; exit 1 when any can't
+  fleet machines [--json] [--no-fetch]
+                                each machine's record from the inbox store: load, lanes (running and
+                                cap), each account's percents, tags and the projects it can't run with
+                                every reason; one not written for 60 minutes marked stale
+  fleet claims [--json] [--no-fetch]
+                                which machine runs each topic (running or landed, its account, when
+                                claimed and renewed); a running one unrenewed for 20 minutes marked stale
+  fleet claims drop <project>/<topic>
+                                drop a topic's claim, whoever holds it (a dead machine's, say)
   fleet prompt-lines            the backlog prompt's fleet rule and this project's ranks, from the store's
                                 last fetched copy (nothing when the store holds no digest)
   fleet help                    this text
@@ -1064,17 +1089,183 @@ function budget({ main, args, env }) {
   );
 }
 
+/** The store for the views and `claims drop`: refused with none. */
+function viewStore(/** @type {string} */ main, /** @type {Record<string, string | undefined>} */ env) {
+  return recordsStore(main, env).store;
+}
+
+/** A view's `[--json] [--no-fetch]`, nothing else but what REST allows. */
+function viewOptions(/** @type {string} */ verb, /** @type {string[]} */ args) {
+  const { opts, rest } = options(verb, args, { "--json": "flag", "--no-fetch": "flag" });
+  return { json: Boolean(opts["--json"]), fetch: !opts["--no-fetch"], rest };
+}
+
+/**
+ * @typedef {{ file: string, record: import("./fleet-machine.mjs").MachineRecord | null,
+ *   problem: string | null }} MachineFile
+ */
+
+/** Every machine record file in the store, read or with its problem, by file name. */
+export function machineFiles(
+  /** @type {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} */ store,
+  /** @type {boolean} */ fetch,
+) {
+  /** @type {MachineFile[]} */
+  const out = [];
+  for (const file of store.names({ fetch }).filter((n) => n.endsWith(".machine.json"))) {
+    const text = store.read(file, { fetch: false });
+    if (text === null) continue;
+    try {
+      out.push({ file, record: parseMachineRecord(text, file), problem: null });
+    } catch (e) {
+      if (!(e instanceof MachineRecordError)) throw e;
+      out.push({ file, record: null, problem: e.message });
+    }
+  }
+  return out;
+}
+
+/**
+ * The machines view: one block per record in name order, one written over 60 minutes ago
+ * (machinesNow leaves it out) marked stale, then a line per file that doesn't read. Pure.
+ * @param {MachineFile[]} files @param {{ now: number }} opts
+ */
+export function formatMachines(files, { now }) {
+  const good = files.filter((f) => f.record).map((f) => /** @type {any} */ (f.record));
+  if (!files.length) return "no machine records in the inbox store";
+  /** @type {string[]} */
+  const blocks = [];
+  for (const r of [...good].sort((a, b) => String(a.machine).localeCompare(String(b.machine)))) {
+    const age = ago(r.at, now);
+    const when = age === null ? "no time" : `${span(age)} ago`;
+    const old = age === null || age > MACHINE_STALE_MS;
+    const lines = [`${r.machine}  (${old ? `stale: written ${when}` : when})`];
+    const load = r.load ?? {};
+    lines.push(
+      `  load: ${load.five ?? "?"} on ${load.cores ?? "?"} core${load.cores === 1 ? "" : "s"}${load.busy ? " (busy)" : ""}`,
+    );
+    const lanes = r.lanes ?? {};
+    lines.push(
+      `  lanes: ${lanes.running ?? 0} running, ${lanes.cap === null || lanes.cap === undefined ? "no cap" : `cap ${lanes.cap}`}`,
+    );
+    const accounts = r.accounts ?? [];
+    lines.push(
+      `  accounts: ${
+        accounts.length
+          ? accounts
+              .map(
+                (/** @type {any} */ a) =>
+                  `${a.name} 5h ${pct(a.fiveHour)}, 7d ${pct(a.sevenDay)}${a.stalled ? ` (stalled${a.resetsAt ? `, resets ${ahead(a.resetsAt, now)}` : ""})` : ""}`,
+              )
+              .join("; ")
+          : "none"
+      }`,
+    );
+    lines.push(`  tags: ${(r.tags ?? []).length ? r.tags.join(", ") : "none"}`);
+    const unready = (r.projects ?? []).filter((/** @type {any} */ p) => !p.ready);
+    if (!unready.length) lines.push(`  unready: none`);
+    else {
+      lines.push(`  unready:`);
+      for (const p of unready)
+        lines.push(`    ${p.project}: ${(p.why ?? []).join("; ") || "no reason given"}`);
+    }
+    blocks.push(lines.join("\n"));
+  }
+  const bad = files.filter((f) => f.problem).map((f) => `can't read ${f.problem}`);
+  return [...blocks, ...(bad.length ? [bad.join("\n")] : [])].join("\n\n");
+}
+
+/** `machines [--json] [--no-fetch]`. @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx */
+function machines({ main, args, env }) {
+  const { json, fetch, rest } = viewOptions("fleet machines", args);
+  if (rest.length) throw new UsageError(`fleet machines: unexpected ${rest.join(" ")}`);
+  const files = machineFiles(viewStore(main, env), fetch);
+  if (json)
+    console.log(
+      JSON.stringify(
+        files.flatMap((f) => (f.record ? [f.record] : [])),
+        null,
+        2,
+      ),
+    );
+  else console.log(formatMachines(files, { now: Date.now() }));
+}
+
+/**
+ * The claims view: one line per claim by project and topic, a stale one marked. Pure.
+ * @param {import("./fleet-claims.mjs").Claims} claims @param {{ now: number }} opts
+ */
+export function formatClaims(claims, { now }) {
+  if (!claims.claims.length) return "no claims";
+  const since = (/** @type {string} */ iso) => {
+    const a = ago(iso, now);
+    return a === null ? "at no time" : `${span(a)} ago`;
+  };
+  return [...claims.claims]
+    .sort((a, b) => claimName(a).localeCompare(claimName(b)))
+    .map(
+      (c) =>
+        `${claimName(c)}: ${c.state} on ${c.machine}${c.account ? ` (${c.account})` : ""}, claimed ${since(c.at)}, ${c.state === "landed" ? "landed" : "renewed"} ${since(c.renewedAt)}${staleClaim(c, now) ? " (stale)" : ""}`,
+    )
+    .join("\n");
+}
+
+/**
+ * `claims [--json] [--no-fetch]` and `claims drop <project>/<topic>`, one store write.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function claims({ main, args, env }) {
+  if (args[0] === "drop") {
+    const { rest } = options("fleet claims drop", args.slice(1), {});
+    const m = rest.length === 1 ? /^([^/\s]+)\/([^/\s]+)$/.exec(rest[0]) : null;
+    if (!m) throw new UsageError("fleet claims drop needs one <project>/<topic>");
+    const { store, by } = recordsStore(main, env);
+    let r;
+    try {
+      r = dropIn(store, { project: m[1], topic: m[2], by: by.machine });
+    } catch (e) {
+      if (e instanceof ClaimsError) throw new FleetError(e.message);
+      throw e;
+    }
+    if (!r.holder) throw new FleetError(`no claim on ${rest[0]}`);
+    console.log(`dropped the claim on ${rest[0]} (${r.holder.state} on ${r.holder.machine})`);
+    return;
+  }
+  const { json, fetch, rest } = viewOptions("fleet claims", args);
+  if (rest.length) throw new UsageError(`fleet claims: unexpected ${rest.join(" ")}`);
+  const store = viewStore(main, env);
+  let got;
+  try {
+    got = parseClaims(
+      store.names({ fetch }).includes(CLAIMS_FILE) ? store.read(CLAIMS_FILE, { fetch: false }) : null,
+    );
+  } catch (e) {
+    if (e instanceof ClaimsError) throw new FleetError(e.message);
+    throw e;
+  }
+  if (json) console.log(JSON.stringify(got.claims, null, 2));
+  else console.log(formatClaims(got, { now: Date.now() }));
+}
+
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS =
   /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
     answer,
     brief,
     budget,
+    claims,
+    machines,
     prefer,
     prefs,
     "prompt-lines": promptLinesVerb,
     rank,
     ranks,
+    ready: ({ args, env }) => {
+      const r = readyCli(args, { env });
+      for (const line of r.out) console.log(line);
+      for (const line of r.err) console.error(line);
+      process.exitCode = r.code;
+    },
     help: ({ args }) => {
       if (args.length) throw new UsageError(`fleet help takes no arguments`);
       console.log(USAGE);

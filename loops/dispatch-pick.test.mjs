@@ -141,6 +141,29 @@ describe("rule 2: dead sessions", () => {
     }
   });
 
+  // RISA-1193: a died fixes lane with nothing to do only held its slot once reopened.
+  it("doesn't reopen a died standing orchestrator with nothing waiting; one with work, or a slice, is", () => {
+    const std = (extra = {}) => row("fx", "running", { flags: ["standing"], waiting: 0, ...extra });
+    const died = (rows, worktrees = [prdWt("fx")]) =>
+      go({ rows, worktrees, sessions: [session("prd-fx", { live: false })] });
+    const idle = died([std(), row("b", "planned")]);
+    expect(idle).toMatchObject({ action: "start", topic: "b" });
+    expect(whyOf(idle, "fx")).toBe(
+      "its orchestrator died with nothing waiting: not reopened (pnpm prd rm fx frees its lane)",
+    );
+    expect(died([std({ waiting: 1 })]).action).toBe("reopen");
+    // Claimed items (in progress, not waiting) still need it.
+    expect(died([std({ open: 2 })]).action).toBe("reopen");
+    expect(died([std()], [prdWt("fx"), { name: "fx-3", branch: "slice/fx/3" }]).action).toBe("reopen");
+  });
+
+  it("reads a session whose liveness is unknown (ps failed) as no death: nothing reopened", () => {
+    const p = go({ ...dead, sessions: [session("prd-a", { live: false, unknown: true })] });
+    expect(p).toMatchObject({ action: "start", topic: "b" });
+    expect(whyOf(p, "a")).toBe("its orchestrator's liveness unknown (ps failed): not reopened");
+    expect(formatPick(p).join("\n")).not.toMatch(/died/);
+  });
+
   it("a record marked rotating in the last five minutes isn't reopened; an older one is", () => {
     const rot = (ago) => [session("prd-a", { live: false, rotating: true, rotatingAt: NOW - ago })];
     const fresh = go({ ...dead, sessions: rot(ROTATING_GRACE_MS - 1000) });
@@ -405,19 +428,31 @@ describe("rule 5: fixes topics", () => {
     expect(whyOf(alone, "fixes-tooling")).toBe("fixes-ui runs alone");
   });
 
-  it("fewer than three waiting waits while another topic may start, and starts when none may", () => {
-    const rows = [fixes("fixes-ui", 2), row("a", "planned")];
-    const p = go({ rows });
-    expect(p.topic).toBe("a");
-    expect(whyOf(p, "fixes-ui")).toBe("2 waiting, under 3, and a may start");
-
-    const none = go({ rows: [fixes("fixes-ui", 2), row("a", "planned", { after: ["z"] })] });
-    expect(none).toMatchObject({ action: "start", topic: "fixes-ui", why: "2 waiting fixes" });
+  it("by default one waiting starts: no minimum (RISA-1193)", () => {
+    expect(DEFAULT_CAPS.fixesMin).toBe(1);
+    expect(go({ rows: [fixes("fixes-ui", 1)] })).toMatchObject({ action: "start", why: "1 waiting fixes" });
   });
 
-  it("three waiting starts in row order", () => {
-    expect(go({ rows: [fixes("fixes-ui", 3), row("a", "planned")] }).topic).toBe("fixes-ui");
-    expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 3)] }).topic).toBe("a");
+  it("fewer than a set minimum waiting never starts, even when nothing else may (RISA-1193)", () => {
+    const caps = { fixesMin: 3 };
+    const rows = [fixes("fixes-ui", 2), row("a", "planned")];
+    const p = go({ rows, caps });
+    expect(p.topic).toBe("a");
+    expect(whyOf(p, "fixes-ui")).toBe("2 waiting, under the fixes minimum of 3");
+
+    const none = go({ rows: [fixes("fixes-ui", 2), row("a", "planned", { after: ["z"] })], caps });
+    expect(none.action).toBe("none");
+    expect(whyOf(none, "fixes-ui")).toBe("2 waiting, under the fixes minimum of 3");
+
+    const one = go({ rows: [fixes("fixes-ui", 1)], caps: { fixesMin: 2 } });
+    expect(one.action).toBe("none");
+    expect(whyOf(one, "fixes-ui")).toBe("1 waiting, under the fixes minimum of 2");
+    expect(go({ rows: [fixes("fixes-ui", 2)], caps: { fixesMin: 2 } }).topic).toBe("fixes-ui");
+  });
+
+  it("enough waiting starts in row order", () => {
+    expect(go({ rows: [fixes("fixes-ui", 1), row("a", "planned")] }).topic).toBe("fixes-ui");
+    expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 1)] }).topic).toBe("a");
   });
 
   it("the minimum is a setting", () => {
