@@ -1,0 +1,359 @@
+#!/usr/bin/env node
+// Headless sessions (RISA-438): a planner or orchestrator run as a Claude Code
+// background session (`claude --bg`), owned by Claude Code's daemon, with no
+// terminal tab. This is the one file that runs claude's background commands
+// (`--bg`, `agents --json`, `stop`, `attach`) or reads their output; every other
+// file calls this CLI. The facts it relies on are the spike's
+// (plans/self-recovery-4-spike.md, Claude Code 2.1.332):
+//
+//   - `claude --bg …` exits at once, printing `backgrounded · <id> · <name>`: the
+//     id is the session UUID's first 8 hex digits. An untrusted folder exits 1
+//     (`Workspace not trusted. …`).
+//   - `claude agents --json` is one array of the config folder's live sessions; a
+//     background row has pid, id, sessionId, name, cwd, kind "background",
+//     startedAt, status, state. Interactive rows have no id and another kind.
+//   - A session takes the daemon's environment, not its caller's, so its own
+//     variables go in the `env` block of a settings file written for it.
+//   - The row's pid is the session's; it starts up to a minute before startedAt,
+//     so the record's `started` is that pid's own start (`ps -o lstart=`).
+//   - `--bg --resume <full UUID> "<prompt>"` and nothing else wakes the same
+//     session with its saved options (name, settings, model). A resume with any
+//     other flag, or `--continue`, starts a copy without them: never used here.
+//   - One daemon per Claude config folder: every command runs under the folder
+//     the session was started in (the record's configDir).
+//
+// Pure parts:
+//   settingsFor(kind, base, env)  the session's settings: BASE (the kind's
+//       settings file from the host layer, parsed) plus an `env` block of
+//       RISA_SESSION_NAME, RISA_SESSIONS_DIR, RISA_CONTEXT_HOOK, RISA_SESSION_ID,
+//       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
+//       is never this one's), every other RISA_* and PATH of ENV. Only plan and
+//       prd run headless; any other kind throws.
+//   parseBg(text)                 the background id in `--bg`'s output, or null
+//   rowFor(rows, { sessionId, name })  the background row with that sessionId,
+//       else (no sessionId match, NAME given) the one with that name; null
+//   recordFields(row, startedMs, configDir)  the record's fields: pid, started
+//       (ISO), sessionId, bgId, configDir
+//
+// CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
+// the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
+//   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
+//       makes the session's UUID, writes its settings file
+//       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
+//       which every *.json there is taken for), runs `claude --bg --name <d>
+//       --session-id <uuid> --settings <file> <args…>` (no --name of its own
+//       when the args carry one) under the current CLAUDE_CONFIG_DIR, polls
+//       `agents --json` every second for the row, reads its pid's start, and
+//       prints the record's fields as key=value lines (pid, started, sessionId,
+//       bgId, configDir, settingsFile). On failure it stops any session it saw
+//       start and exits 1 with one line on stderr.
+//   node headless.mjs launch <name> --resume -- "<prompt>"
+//       for a dead headless record: only `claude --bg --resume <sessionId>
+//       "<prompt>"` under the record's configDir, the row matched by that
+//       sessionId; prints the new pid and started (and the record's sessionId,
+//       bgId, configDir, settingsFile, kept). Exit 1 as above, and for a live
+//       record or one that isn't headless.
+//   node headless.mjs stop <name>
+//       `claude stop <bgId>` under the record's configDir, then the record's
+//       `ended` (exit 1 when the stop fails and the session is still live)
+//   node headless.mjs attach-line <name>
+//       the shell line a tab runs to attach: `CLAUDE_CONFIG_DIR=<dir> claude
+//       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
+import { claudeBin, claudeEnv, claudeEnvPrefix, settingsFor as hostSettingsFor } from "./host.mjs";
+import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord } from "./sessions.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** The kinds that may run headless: planners and orchestrators. */
+export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd"]);
+
+/**
+ * The settings a headless session of KIND runs with: BASE's (hooks, status line)
+ * plus the env block its hooks read, since the daemon's environment wins over the
+ * launcher's. Pure.
+ * @param {string} kind
+ * @param {Record<string, unknown> | null} base
+ * @param {Record<string, string | undefined>} env
+ */
+export function settingsFor(kind, base, env) {
+  if (!HEADLESS_KINDS.includes(/** @type {any} */ (kind)))
+    throw new Error(`only plan and prd sessions run headless, not ${kind || "none"}`);
+  /** @type {Record<string, string>} */
+  const block = {};
+  for (const [k, v] of Object.entries(env))
+    if ((k.startsWith("RISA_") || k === "PATH") && typeof v === "string") block[k] = v;
+  for (const k of ["RISA_SESSION_NAME", "RISA_SESSIONS_DIR", "RISA_CONTEXT_HOOK", "RISA_SESSION_ID"])
+    block[k] = env[k] ?? "";
+  block.RISA_SESSION_PID = "";
+  const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
+  return { ...(base ?? {}), env: { ...baseEnv, ...block } };
+}
+
+/** The background id in `claude --bg`'s output (`backgrounded · <id> · <name>`), or null. Pure. */
+export function parseBg(/** @type {string} */ text) {
+  const m = /^\s*backgrounded\s+·\s+([0-9a-f]{4,})(?:\s+·|\s*$)/m.exec(text ?? "");
+  return m ? m[1] : null;
+}
+
+/**
+ * @typedef {{ pid?: number, id?: string, sessionId?: string, name?: string, kind?: string,
+ *   startedAt?: number, status?: string | null, state?: string, cwd?: string }} AgentRow
+ */
+
+/**
+ * The background row of `agents --json` for SESSIONID, else for NAME; null. Pure.
+ * @param {unknown} rows
+ * @param {{ sessionId?: string, name?: string }} want
+ * @returns {AgentRow | null}
+ */
+export function rowFor(rows, { sessionId, name }) {
+  if (!Array.isArray(rows)) return null;
+  const bg = /** @type {AgentRow[]} */ (rows).filter(
+    (r) => r && typeof r === "object" && r.kind === "background",
+  );
+  if (sessionId) {
+    const byId = bg.find((r) => r.sessionId === sessionId);
+    if (byId) return byId;
+  }
+  if (name) return bg.find((r) => r.name === name) ?? null;
+  return null;
+}
+
+/**
+ * The record's fields from a row, its pid's start (epoch ms) and the config folder. Pure.
+ * @param {AgentRow} row
+ * @param {number} startedMs
+ * @param {string} configDir
+ */
+export function recordFields(row, startedMs, configDir) {
+  return {
+    pid: row.pid,
+    started: new Date(startedMs).toISOString(),
+    sessionId: row.sessionId,
+    bgId: row.id,
+    configDir,
+  };
+}
+
+/** Claude Code's default config folder. */
+const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
+
+/** The config folder a claude with ENV uses. */
+const configDirOf = (env = process.env) => env.CLAUDE_CONFIG_DIR || defaultHome(env);
+
+/** The host layer's choice for a recorded config folder: the default unsets the variable. */
+const choiceOf = (/** @type {string | undefined} */ dir) =>
+  !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
+
+/** claude ARGS under ENV: { code, out } (stdout and stderr together). */
+function claude(/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) {
+  const r = spawnSync(claudeBin(env), args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (r.error) return { code: 127, out: r.error.message };
+  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+}
+
+/** The first line of OUT that says something. */
+const firstLine = (/** @type {string} */ out) =>
+  out
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !/^Starting background service/.test(l)) ?? "";
+
+/** `agents --json`'s rows, or [] when it fails or doesn't parse. */
+function agents(/** @type {NodeJS.ProcessEnv} */ env) {
+  const r = spawnSync(claudeBin(env), ["agents", "--json"], {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  try {
+    return r.status === 0 ? JSON.parse(r.stdout) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** PID's start in epoch ms (`ps -o lstart=`), or null. */
+function startOf(/** @type {number} */ pid) {
+  const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: process.env.TZ },
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (r.status !== 0) return null;
+  const ms = Date.parse(r.stdout.trim());
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** A word safe in a shell line as is, else single-quoted. */
+const shWord = (/** @type {string} */ s) =>
+  /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+
+const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Polls `agents --json` every second for the row, up to RISA_HEADLESS_WAIT seconds. */
+function waitRow(
+  /** @type {{ sessionId?: string, name?: string }} */ want,
+  /** @type {NodeJS.ProcessEnv} */ env,
+) {
+  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
+  const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
+  for (;;) {
+    const row = rowFor(agents(env), want);
+    if (row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0) return row;
+    if (Date.now() >= deadline) return null;
+    sleep(1000);
+  }
+}
+
+class Refusal extends Error {}
+
+/**
+ * Runs the `--bg` ARGS under ENV, waits for the row WANT names and returns its
+ * fields with the pid's start; on failure stops what it saw start and throws.
+ */
+function start(
+  /** @type {string} */ name,
+  /** @type {string[]} */ args,
+  /** @type {{ sessionId?: string, name?: string }} */ want,
+  /** @type {NodeJS.ProcessEnv} */ env,
+) {
+  const bg = claude(args, env);
+  const bgId = parseBg(bg.out);
+  const stopIt = (/** @type {string | null | undefined} */ id) => {
+    if (id) claude(["stop", id], env);
+  };
+  if (bg.code !== 0) {
+    stopIt(bgId);
+    throw new Refusal(
+      `${name} didn't start headless: ${firstLine(bg.out) || `claude --bg exited ${bg.code}`}`,
+    );
+  }
+  const row = waitRow(want, env);
+  if (!row) {
+    stopIt(bgId ?? want.sessionId?.slice(0, 8));
+    throw new Refusal(`${name} didn't start headless: no agents --json row for it; stopped`);
+  }
+  const startedMs = startOf(/** @type {number} */ (row.pid));
+  if (startedMs === null) {
+    stopIt(row.id ?? bgId);
+    throw new Refusal(`${name} didn't start headless: its pid ${row.pid} is gone; stopped`);
+  }
+  return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
+}
+
+/** A fresh headless session: the settings file, `--bg` and the row. */
+function launch(
+  /** @type {string} */ name,
+  /** @type {string} */ kind,
+  /** @type {string} */ display,
+  /** @type {string[]} */ rest,
+) {
+  const dir = defaultDir();
+  const sessionId = randomUUID();
+  const env = {
+    ...process.env,
+    RISA_SESSION_NAME: name,
+    RISA_SESSIONS_DIR: dir,
+    RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
+    RISA_SESSION_ID: sessionId,
+  };
+  const basePath = hostSettingsFor(kind);
+  const base = basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null;
+  const settings = settingsFor(kind, base, env);
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  const file = join(dir, ".headless", `${name}.settings.json`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
+  const args = [
+    "--bg",
+    ...(named ? [] : ["--name", display]),
+    "--session-id",
+    sessionId,
+    "--settings",
+    file,
+    ...rest,
+  ];
+  return { ...start(name, args, { sessionId, name: named ? undefined : display }, env), settingsFile: file };
+}
+
+/** A dead headless record woken with its saved options: `--bg --resume <id> "<prompt>"` only. */
+function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
+  if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
+  const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
+  if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
+  if (isLive(record, processOf(record.pid ?? 0)))
+    throw new Refusal(`${name} is live (pid ${record.pid}): attach`);
+  const env = claudeEnv(process.env, choiceOf(record.configDir));
+  const fields = start(
+    name,
+    ["--bg", "--resume", record.sessionId, /** @type {string} */ (rest[0])],
+    {
+      sessionId: record.sessionId,
+    },
+    env,
+  );
+  return {
+    pid: fields.pid,
+    started: fields.started,
+    sessionId: record.sessionId,
+    bgId: record.bgId ?? fields.bgId,
+    configDir: record.configDir ?? fields.configDir,
+    settingsFile: record.settingsFile,
+  };
+}
+
+/** The record of a headless session NAME, or a refusal. */
+function headlessRecord(/** @type {string} */ name) {
+  const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
+  if (!record?.headless || !record.bgId) throw new Refusal(`${name} has no headless record`);
+  return record;
+}
+
+if (isMain(import.meta.url)) {
+  const [cmd, name, ...rest] = process.argv.slice(2);
+  const usage =
+    "usage: headless.mjs launch <name> <kind> --display <d> -- <claude args…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
+  try {
+    if (!name) throw new Refusal(usage);
+    if (cmd === "launch") {
+      const dash = rest.indexOf("--");
+      const opts = dash < 0 ? rest : rest.slice(0, dash);
+      const claudeArgs = dash < 0 ? [] : rest.slice(dash + 1);
+      let fields;
+      if (opts[0] === "--resume" && opts.length === 1) fields = resume(name, claudeArgs);
+      else {
+        const [kind, flag, display] = opts;
+        if (!kind || flag !== "--display" || !display || opts.length !== 3) throw new Refusal(usage);
+        fields = launch(name, kind, display, claudeArgs);
+      }
+      for (const [k, v] of Object.entries(fields))
+        if (v !== undefined && v !== null) console.log(`${k}=${v}`);
+    } else if (cmd === "stop") {
+      const record = headlessRecord(name);
+      const env = claudeEnv(process.env, choiceOf(record.configDir));
+      const r = claude(["stop", record.bgId], env);
+      if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0)))
+        throw new Refusal(`couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}`);
+      writeRecord(defaultDir(), name, { ended: new Date().toISOString() });
+      console.log(`stopped ${name} (${record.bgId})`);
+    } else if (cmd === "attach-line") {
+      const record = headlessRecord(name);
+      console.log(
+        `${claudeEnvPrefix(choiceOf(record.configDir))}${shWord(claudeBin())} attach ${shWord(record.bgId)}`,
+      );
+    } else throw new Refusal(usage);
+  } catch (e) {
+    console.error(`headless: ${e instanceof Error ? e.message : String(e)}`);
+    process.exitCode = 1;
+  }
+}
