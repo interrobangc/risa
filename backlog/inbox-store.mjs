@@ -14,6 +14,10 @@
 // branch (emptied, or replaced by an empty repo) clears the ref: nothing to read,
 // and the next write starts the branch.
 //
+// A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
+// folder and a name: the research notes are `research/<topic>.md`, listed by `notes`.
+// `files` lists the root only, so a note is never read as a project's inbox.
+//
 // Run directly, it is the store CLI (the inbox session's entry point; see CLI below).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -151,7 +155,7 @@ export function storeFor(repo, { env = process.env } = {}) {
      * The file's text at the store's tip, or null when there is no such file. Fetches
      * first, best effort (offline: the last fetched copy); `fetch: false` reads that
      * copy with no network.
-     * @param {string} file a store file (risa.md)
+     * @param {string} file a store file (risa.md, research/topic.md)
      * @param {{ fetch?: boolean }} [opts]
      * @returns {string | null}
      */
@@ -182,6 +186,32 @@ export function storeFor(repo, { env = process.env } = {}) {
       return (names ? names.split("\n") : [])
         .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
         .sort();
+    },
+    /**
+     * The `.md` files in FOLDER at the store's tip (the research notes), sorted, each
+     * with the date (YYYY-MM-DD) of the last commit that changed it; none when there is
+     * no clone, branch or folder. Fetches as `files` does; `fetch: false` lists the last
+     * fetched copy with no network.
+     * @param {string} folder a folder at the store's root (research)
+     * @param {{ fetch?: boolean }} [opts]
+     * @returns {{ name: string, changed: string }[]}
+     */
+    notes(folder, { fetch: doFetch = true } = {}) {
+      checkFile(`${folder}/x.md`);
+      if (!existsSync(join(dir, "HEAD"))) {
+        if (!doFetch) return [];
+        ensure();
+      }
+      if (doFetch) fetch();
+      const at = tip();
+      const paths = at ? tryRun(["ls-tree", "--name-only", at, "--", `${folder}/`]) : null;
+      return (paths ? paths.split("\n") : [])
+        .filter((p) => /\.md$/.test(p))
+        .sort()
+        .map((path) => ({
+          name: path.slice(folder.length + 1),
+          changed: tryRun(["log", "-1", "--format=%cs", /** @type {string} */ (at), "--", path]) ?? "",
+        }));
     },
     /**
      * Every file name at the store's tip (the inbox files and every other store file,
@@ -263,9 +293,16 @@ export function storeFor(repo, { env = process.env } = {}) {
   };
 }
 
-/** A store file is a name at the store's root (risa.md), never a path. @param {string} file */
+const NAME = /^[\w][\w.-]*$/;
+/**
+ * A store file is a name at the store's root (risa.md) or one folder and a name
+ * (research/topic.md); never two folders, `..` or a leading slash.
+ * @param {string} file
+ */
 function checkFile(file) {
-  if (!/^[\w][\w.-]*$/.test(file)) throw new StoreError(`${file}: not a store file (a name like risa.md)`);
+  const parts = file.split("/");
+  if (parts.length > 2 || !parts.every((p) => NAME.test(p) && !p.includes("..")))
+    throw new StoreError(`${file}: not a store file (a name like risa.md, or research/topic.md)`);
 }
 
 // ---- finding the store -----------------------------------------------------
@@ -425,7 +462,7 @@ async function cli(argv) {
       `usage: inbox-store.mjs <${verbs.join("|")}> --project <name> [arguments…] | projects [--no-fetch]`,
     );
   const file = `${opts.project}.md`;
-  checkFile(file);
+  if (!NAME.test(file)) throw new StoreError(`${file}: not an inbox file (a name like risa.md)`);
   const repo = findStoreRepo();
   const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
   // format.mjs reads a project config as it loads: the project's own when it is here.
