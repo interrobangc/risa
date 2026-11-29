@@ -74,7 +74,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1189 | bug | live | fixes-tooling | prd/fixes-tooling | Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled) |
 | RISA-1190 | change | triaged | ci-churn |  | Dev-sync rechecks: when a sync shares no file with the branch and dev's tip has a green verdict at that tier, carry the pre-sync verdict (blame dev's tip on a later failure), or recheck once per landing after the last sync (Caretook: 31% of prd/ runs, ~620 CI min in 2.5 days) |
 | RISA-1191 | bug | triaged | self-recovery-4 |  | risa context CLI says 'isn't in a session' in a headless session's shell (RISA_SESSION_PID empty) |
-| RISA-1192 | bug | inbox |  |  | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
+| RISA-1192 | bug | triaged | fixes-bug |  | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
 
 ## Items
 
@@ -155,6 +155,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-23 (Robert Bo Davis): fixes-tooling wave order (the user, 2026-11-23: keep one topic, organize waves by kind of work; replaces the plan Status list of wave 3 candidates). Order: 3 context, dispatcher, sessions; 4 known flakes by cause; 5 re-measure test flakes; 6 check flow; 7 landing, Codex, cleanup; 8 planning and prompts. This item: wave 7 (landing, Codex, cleanup). After agent-autonomy, which holds the landing scripts.
 - 2026-11-27 (the Risa move, B-543): Was B-459 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (prd/fixes-tooling): The user, 2026-11-27 (overriding a6, relayed by risa-c9): move to Caretook's backlog; not fixed in fixes-tooling. Caretook's repo isn't on this machine, so it was taken out of fixes-tooling here, to be filed in Caretook's backlog.
+- 2026-11-29 (Robert Bo Davis): Dropped 2026-11-29: misfiled to a Risa fix lane on 2026-11-28; sent to Caretook by risa message per the user's 2026-11-27 word; Caretook reopened it as its own B-item
 
 ### RISA-467 · feature · The backlog session is the go-between for every agent's questions: agents file to the asks queue and wait, the backlog session ranks them by how soon an answer blocks real work, asks the user itself and decides which ones ping the phone
 
@@ -203,6 +204,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-24 (Robert Bo Davis): Left out of hotfix sync-shared (PR #162) on the user's word; filed at landing 2026-11-24
 - 2026-11-27 (the Risa move, B-543): Was B-780 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (prd/fixes-tooling): The user, 2026-11-27 (overriding a6, relayed by risa-c9): move to Caretook's backlog; not fixed in fixes-tooling. Caretook's repo isn't on this machine, so it was taken out of fixes-tooling here, to be filed in Caretook's backlog.
+- 2026-11-29 (Robert Bo Davis): Dropped 2026-11-29: misfiled to a Risa fix lane on 2026-11-28; sent to Caretook by risa message per the user's 2026-11-27 word; Caretook reopened it as its own B-item
 
 ### RISA-820 · feature · Risa: cross-repo topics: a Risa topic can change a configured subproject's code (Caretook), each side passing its own repo's checks
 
@@ -408,9 +410,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1192 · bug · The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports…
 
-- status: inbox
-- prd:
+- status: triaged
+- prd: fixes-bug
 - owner:
 - commit:
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports with empty text, so reports from another machine can't be read or acknowledged with judgment from here (inbox key ac6e557e9fb3)
+- 2026-11-29 (Robert Bo Davis): Triaged to fixes-bug on the user's word (2026-11-29: file it): wrong data in the digest
