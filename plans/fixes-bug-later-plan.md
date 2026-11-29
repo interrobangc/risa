@@ -10,11 +10,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug-later` |
-| ----- | ---- | --------- | ----- | ------- | -------------------------------- |
-| 1     | 1    | RISA-1043 | opus  | started | —                                |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug-later` |
+| ----- | ---- | --------- | ----- | ------ | -------------------------------- |
+| 1     | 1    | RISA-1043 | opus  | merged | 5d45fc9                          |
 
-**Wave 1** (slice 1: RISA-1043), 2026-11-29: first session; plan written. Wave boundary: ingest empty; the only waiting item is RISA-1043 (backlog/backlog.mjs; no running topic holds backlog/: risa-next-3, on hold, names backlog/backlog.mjs but isn't running). Item claimed, hot files set (backlog/backlog). Slice 1 started (worktree `.loops/fixes-bug-later-1`, opus).
+**Wave 1** (slice 1: RISA-1043), 2026-11-29: first session; plan written. Wave boundary: ingest empty; the only waiting item is RISA-1043 (backlog/backlog.mjs; no running topic holds backlog/: risa-next-3, on hold, names backlog/backlog.mjs but isn't running). Item claimed, hot files set (backlog/backlog). Slice 1 started (worktree `.loops/fixes-bug-later-1`, opus). Handed off (15f7c82: set --note, same commit; usage comment; tests). Merged (5d45fc9); RISA-1043 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes).
 
 ## Slice 1: `backlog set` takes `--note TEXT`
 
