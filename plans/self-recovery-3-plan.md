@@ -4,12 +4,18 @@
 
 ## Status
 
+**From the user:** none yet.
+
+**Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Wave 1** (slices 1–4) started 2026-11-29; agents on opus (slice 4 too: a spike with judgement, no `Model: sonnet`).
+
 | Slice | Wave | State   | Merge into `prd/self-recovery-3` |
 | ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | planned | —                                |
-| 2     | 1    | planned | —                                |
-| 3     | 1    | planned | —                                |
-| 4     | 1    | planned | —                                |
+| 1     | 1    | working | —                                |
+| 2     | 1    | working | —                                |
+| 3     | 1    | working | —                                |
+| 4     | 1    | working | —                                |
 | 5     | 2    | planned | —                                |
 | 6     | 2    | planned | —                                |
 | 7     | 2    | planned | —                                |
