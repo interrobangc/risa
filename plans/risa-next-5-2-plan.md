@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 1 landed in main via PR #85 (2026-11-29, --no-review: Codex out of credits; tier none; report a149; to-test/2026-11-29-0257-risa-next-5-2.md). Slice 1 worktree removed. Next session: start wave 2 (slice 2, opus): `risa sync` first, then `risa slice risa-next-5-2 2`. Known: the full check flakes under load (3 unnamed failures once; rerun green). Codex out of credits: land with --no-review while that holds. RISA-1172 (tmux session prefix match) filed as fixes-bug.
+**Now:** wave 2 under way (2026-11-29): `risa sync` needed no merge; slice 2 worktree made (`.loops/risa-next-5-2-2`), agent spawned on opus. Wave 1 landed in main via PR #85 (--no-review: Codex out of credits; tier none; report a149). Known: the full check flakes under load (3 unnamed failures once; rerun green). Codex out of credits: land with --no-review while that holds. RISA-1172 (tmux session prefix match) filed as fixes-bug.
 
-| Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
-| ----- | ---- | ------ | ------------------------------ |
-| 1     | 1    | landed | d150a9f (PR #85)               |
-| 2     | 2    | ready  |                                |
-| 3     | 3    | ready  |                                |
+| Slice | Wave | State    | Merge into `prd/risa-next-5-2` |
+| ----- | ---- | -------- | ------------------------------ |
+| 1     | 1    | landed   | d150a9f (PR #85)               |
+| 2     | 2    | building |                                |
+| 3     | 3    | ready    |                                |
 
 **Slice models:** 1 and 2 opus (backend logic and stubs to work out); 3 opus (prose for outsiders).
 
