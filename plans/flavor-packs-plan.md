@@ -10,7 +10,7 @@
 
 **Open:** the slice check's tooling step fails on main's project data (`paths.inbox` points at the removed `plans/inbox.md`): RISA-1132 (fixes-bug-urgent), not ours; slice 1's own tests passed (30).
 
-**Wave 1 landing:** PR #66. Codex P2 (thread PRRT_kwDOV9ctaM69KXSE): Galactica backlog names not known to `isCaptain`, which is slice 2's work; slice 2 started now and lands with slice 1, so the thread is answered by its commit.
+**Wave 1 landing:** PR #66, slices 1 and 2 (slice 2 pulled in to answer Codex's P2 on `isCaptain`; thread replied and resolved). `pnpm test` 2919 passed on bb438ce; Codex clean. Docs folded into `loops/docs/backlog.md`. Landing now. Next wave: slice 3 (sonnet), then slice 4.
 
 **Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
 
