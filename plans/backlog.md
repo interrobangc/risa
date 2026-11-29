@@ -134,6 +134,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1128 | bug | triaged | fixes-tooling |  | risa anchors checks every slice of plans/fixes-tooling-plan.md (1-64) as unmerged: their table rows were trimmed and the plan has no history file marking them merged |
 | RISA-1129 | change | triaged | fixes-perf |  | risa status: ls.sh's own steps are unbounded (git status per worktree, the stackReady and testDb hooks, lease.sh holders, load-gate, df in disk_line); bound them as status-extra's parts now are (RISA-1031) |
 | RISA-1130 | bug | triaged | fixes-nit |  | The orchestrator prompt (loops/prompts/orchestrator.sh) cites the handbook's _Docs at landing_, but loops/docs/orchestrator.md has no such heading |
+| RISA-1131 | bug | inbox |  |  | The hand-off doesn't tell me which session took over |
 
 ## Items
 
@@ -1009,3 +1010,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (prd/fixes-perf): Seen 2026-11-28 by fixes-perf slice 4 (RISA-1114). loops/docs is usage-aware-drain's hot file.
+
+### RISA-1131 · bug · The hand-off doesn't tell me which session took over
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): From the inbox (inbox key 5c22aada4737)
