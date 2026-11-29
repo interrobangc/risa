@@ -14,7 +14,11 @@
 # for context (--reason context) also waits for the slices still at work (a
 # worktree whose _Status_ row isn't handed off or finished): each would come
 # back as a --continue agent that reloads its base and reruns its check. Drain
-# first; past the hard limit (the session's size record) it goes ahead.
+# first; past the hard limit (the session's size record) it goes ahead. A slice
+# worktree whose slice-<topic>-<n> record is live and headless runs as its own
+# session and outlives this one: it counts for none of these (a plain rotate
+# goes ahead with only such slices, saying it leaves them running), and the
+# landing closes below wait while one exists (RISA-912).
 #
 # After a landing (not --mid-wave, no slice worktree, nothing but docs past
 # the branch's last landing, none of its items still claimed in-progress), a
@@ -175,7 +179,7 @@ while (($#)); do
     --self) self=1 ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
-    -h | --help) sed -n '2,69p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,73p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac
@@ -269,9 +273,17 @@ if [[ -z $mid_wave ]]; then
   esac
 fi
 
-slices=""
+# A slice whose slice-<topic>-<n> record is live and headless (slice-session.mjs live) is its own
+# session: it outlives this one, so it neither stops a plain rotate nor is held (RISA-912).
+slices="" headless=""
 for d in "$loops"/*/; do
-  [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$slice_prefix$topic/"* ]] && slices+="${slices:+ }$(basename "$d")"
+  b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
+  [[ $b == "$slice_prefix$topic/"* ]] || continue
+  if (cd "$main" && node "$bin/slice-session.mjs" live "$topic" "${b##*/}") >/dev/null 2>&1; then
+    headless+="${headless:+ }$(basename "$d")"
+  else
+    slices+="${slices:+ }$(basename "$d")"
+  fi
 done
 if [[ -n $slices && -z $mid_wave ]]; then
   refuse "rotate: slice worktrees of $topic still exist ($slices): merge them first, or pass --mid-wave on the user's word (their agents end too)"
@@ -295,7 +307,7 @@ fi
 # trunk (landed.mjs's tail, as rm.sh reads it); its claimed items are checked in rotate.mjs. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
-if [[ -z $mid_wave && -z $slices ]]; then
+if [[ -z $mid_wave && -z $slices && -z $headless ]]; then
   if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
     landed=1
   else
@@ -363,6 +375,6 @@ line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 # rotate-into.sh opens an orchestrator under its own name.
 as=$(shown "$name" prd "$name")
-echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${as:+: the fresh session opens$as}."
+echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${as:+: the fresh session opens$as}."
 [[ -z $self ]] || handoff "$line" "$name" "$name" "$pid" "$as"
 open_tab "$line" "$name"

@@ -12,6 +12,8 @@
 #     the report through prd ask, never AskUserQuestion
 #   prompt.sh slice <topic> <n>        the prompt an orchestrator gives a slice agent
 #   prompt.sh slice <topic> <n> --continue   the same, for an agent picking up an interrupted slice
+#     (either refuses, exit 1, while slice-<topic>-<n>'s record is live and headless:
+#     slice-session.mjs live; that slice is its own session, RISA-912)
 #   prompt.sh hotfix <name> ["<the fix>"]   a hotfix session in .loops/hotfix-<name> (prd hotfix prints it)
 #   prompt.sh backlog [--brief <file> | --no-brief | --guide]   a backlog and inbox planning session in the main checkout (prd plan);
 #     it reads whether the dispatcher runs: then deciding what runs next is moving and holding rows.
@@ -78,6 +80,11 @@ case $kind in
 esac
 topic=${2:?topic}
 items=${*:3}
+# A headless slice is its own session: a second agent on its worktree would fight it (RISA-912).
+if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/slice-session.mjs" live "$topic" "$3" 2>/dev/null; then
+  echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
+  exit 1
+fi
 if [[ $kind == hotfix ]]; then
   # shellcheck source=prompts/hotfix.sh
   source "$prompts/hotfix.sh"
