@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions). Models: slices 1, 2, 5 on opus (real logic).
 
-**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed. Slice 1 changed one existing `loops/time-gate.test.mjs` case ("an unknown measure" refused `e2e`, which open names now accept): it became the bad-name case; accepted. Slice 5 fixed `--ci` in prd.sh's help line (f11a9fd). Wave 1 merged; CI green at unit (run 46287402134, bf6f1a5; the first run failed on my table's format). Slice worktrees removed. Sync skipped (no shared file). PR #127 open, Codex review out. RISA-968 marked done; RISA-1190 waits for slice 4.
+**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed. Slice 1 changed one existing `loops/time-gate.test.mjs` case ("an unknown measure" refused `e2e`, which open names now accept): it became the bad-name case; accepted. Slice 5 fixed `--ci` in prd.sh's help line (f11a9fd). Wave 1 merged; CI green at unit (run 46287402134, bf6f1a5; the first run failed on my table's format). Slice worktrees removed. Sync skipped (no shared file). PR #127 open; Codex out of credits, landing with --no-review. Docs: tier-data header done in slice 1; the check-gate sentence waits for slice 4 (the carry). RISA-968 marked done; RISA-1190 waits for slice 4.
 
 | Slice | Wave | State  | Merge into `prd/ci-churn` |
 | ----- | ---- | ------ | ------------------------- |
