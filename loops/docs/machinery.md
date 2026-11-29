@@ -8,13 +8,13 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan or reopen, by row, under the cap, no hot clash), keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` each 6 h.
-- **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or session request, close after 30 idle min.
-- **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
-- **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
-- **The fleet,** at home: each tick applies store answers, ranks and budget to the pick; writes the digest when due; the inbox keeper's, the machine's record. `{{prd}} fleet ready|machines|claims`.
+- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan or reopen, by row, under cap, no hot clash), keep-alive, session requests, context and stuck follow-ups, pickup, 6-hourly `tidy`.
+- **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or request, close at 30 idle min.
+- **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land or start.
+- **The stuck watch** asks once per stalled managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn in 10 min).
+- **The fleet,** at home: answers, ranks, budget, claims shape the pick; a start claims first, else the digest offers it; lane claims renew, land, drop; the inbox keeper, the machine record. `{{prd}} fleet ready|machines|claims`.
 - **A start's account:** most headroom (`headroomAccount`), in the record's `account`; a dry one moves.
-- **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
+- **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; a gone, unmarked pid crashed.
 
 ## The load gate
 
