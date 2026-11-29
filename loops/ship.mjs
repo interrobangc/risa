@@ -7,7 +7,7 @@
 //   PHASES                       check, ship, smoke, notify, each with its hook
 //                                (shipCheck, ship, shipSmoke, shipNotify). Each hook
 //                                is called with the version as its argument and
-//                                RISA_SHIP_VERSION set, through hooks.mjs's runHook.
+//                                RISA_SHIP_VERSION set, through hooks.mjs's startHook.
 //   nextPhases(record, { from }) pure: { kept, run } (the results kept and the
 //                                phases still to run), or { refused } for a finished
 //                                record without --from, an unknown phase, or a
@@ -21,10 +21,16 @@
 //                                of a project at once. A dead pid's lock is taken over
 //                                under .lock.takeover, so two takers never both win;
 //                                an empty or unparsable lock is held, never dead.
+//   setLockHook(dir, hookPid)    while a hook runs the lock also names it (hook=<pid>,
+//                                written before the hook's command starts, cleared
+//                                after): a ship killed mid-hook (SIGTERM or SIGKILL)
+//                                leaves a lock no one takes over until that hook is
+//                                gone too (RISA-1097). A lock with no hook= (an earlier
+//                                release's) is judged by its pid alone.
 //                                A rewound record (--from, or a finished one) is
 //                                written before the first hook runs.
 //   reportText(record, project)  pure: the report's text, finished or stopped
-//   runShip(version, { dryRun, from })   the command; returns its exit code
+//   runShip(version, { dryRun, from })   the command; resolves to its exit code
 //
 // CLI: node ship.mjs <version> [--dry-run] [--from <phase>]   (prd ship; prd.sh sets
 // RISA_ASKS_DIR and RISA_SHIPS_DIR). Generic pre-checks before any hook: the version
@@ -39,7 +45,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } 
 import { dirname, join } from "node:path";
 import { createAsk } from "./asks.mjs";
 import { isVersion, loadConfigOrExit, toolCmd } from "./config.mjs";
-import { runHook } from "./hooks.mjs";
+import { startHook } from "./hooks.mjs";
 import { isMain } from "./is-main.mjs";
 
 /** The phases, in order, and each one's hook. */
@@ -156,10 +162,18 @@ const lockHolder = (/** @type {string} */ file) => {
     if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return null;
     throw e;
   }
-  const [pid, version = "?"] = text.trim().split(/\s+/);
+  const [pid, version = "?", ...rest] = text.trim().split(/\s+/);
   // An empty or unreadable lock names no holder that can be judged dead: valid is false.
   const n = Number(pid);
-  return { pid: n, version, text, valid: Number.isInteger(n) && n > 0 };
+  const hook = Number(/^hook=(\d+)$/.exec(rest.find((w) => w.startsWith("hook=")) ?? "")?.[1] ?? 0);
+  return { pid: n, version, hook, text, valid: Number.isInteger(n) && n > 0 };
+};
+
+/** Replaces the lock's text whole (a temp file renamed over it). */
+const rewriteLock = (/** @type {string} */ file, /** @type {string} */ text) => {
+  const tmp = join(dirname(file), `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
 };
 
 /**
@@ -177,6 +191,11 @@ export function takeLock(/** @type {string} */ dir, /** @type {string} */ versio
     if (!holder.valid) return { ok: false, why: "the ship lock names no pid (another ship may hold it)" };
     if (pidAlive(holder.pid))
       return { ok: false, why: `a ship of ${holder.version} is running (pid ${holder.pid})` };
+    if (holder.hook && pidAlive(holder.hook))
+      return {
+        ok: false,
+        why: `a hook of the ship of ${holder.version} is still running (pid ${holder.hook}; its ship, pid ${holder.pid}, is gone)`,
+      };
     // A dead holder: take it over, one taker at a time, re-reading inside.
     const takeover = join(dir, ".lock.takeover");
     if (!createExclusive(takeover, text))
@@ -189,6 +208,16 @@ export function takeLock(/** @type {string} */ dir, /** @type {string} */ versio
     }
   }
   return { ok: false, why: "the ship lock is held" };
+}
+
+/**
+ * Names HOOKPID in this process's lock (0 clears it); nothing when the lock isn't its.
+ */
+export function setLockHook(/** @type {string} */ dir, /** @type {number} */ hookPid, pid = process.pid) {
+  const file = join(dir, ".lock");
+  const holder = lockHolder(file);
+  if (holder?.pid !== pid) return;
+  rewriteLock(file, `${pid} ${holder.version}${hookPid ? ` hook=${hookPid}` : ""}\n`);
 }
 
 /** Removes the lock when it is still this process's. */
@@ -236,20 +265,26 @@ const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
 const warn = (/** @type {string} */ s) => process.stderr.write(`${s}\n`);
 
 /**
- * Runs one phase's hook and prints it; its result.
- * @returns {PhaseResult}
+ * Runs one phase's hook and prints it; its result. The lock in DIR names the hook
+ * while it runs.
+ * @returns {Promise<PhaseResult>}
  */
-function runPhase(
+async function runPhase(
   /** @type {{ name: string, hook: string }} */ phase,
   /** @type {string} */ version,
   /** @type {Record<string, any>} */ config,
+  /** @type {string} */ dir,
 ) {
   say(`ship ${version}: ${phase.name} (hooks.${phase.hook})`);
   if (!config.hooks?.[phase.hook]) {
     say(`${phase.name}: skipped`);
     return { name: phase.name, ok: true, skipped: true, at: nowIso(), facts: [], tail: [] };
   }
-  const r = runHook(phase.hook, [version], { env: { ...process.env, RISA_SHIP_VERSION: version } });
+  const r = await startHook(phase.hook, [version], {
+    env: { ...process.env, RISA_SHIP_VERSION: version },
+    onStart: (pid) => setLockHook(dir, pid),
+  });
+  setLockHook(dir, 0);
   if (r.out) say(r.out);
   if (r.err) warn(r.err);
   const all = [r.out, r.err].filter(Boolean).join("\n");
@@ -263,11 +298,11 @@ function runPhase(
 }
 
 /**
- * The command: returns its exit code (0 shipped, 1 a phase failed, 2 refused).
+ * The command: resolves to its exit code (0 shipped, 1 a phase failed, 2 refused).
  * @param {string} version
  * @param {{ dryRun?: boolean, from?: string }} [opts]
  */
-export function runShip(version, { dryRun = false, from } = {}) {
+export async function runShip(version, { dryRun = false, from } = {}) {
   const refuse = (/** @type {string} */ why) => (warn(`ship: ${why}`), 2);
   if (!isVersion(version)) return refuse(`${version} isn't a version (1.2.3)`);
   const { config } = loadConfigOrExit("ship");
@@ -281,7 +316,7 @@ export function runShip(version, { dryRun = false, from } = {}) {
     const record = readRecord(dir, version);
     if (dryRun) {
       if (record?.doneAt && from === undefined) return refuse(nextPhases(record).refused ?? "");
-      const r = runPhase(PHASES[0], version, config);
+      const r = await runPhase(PHASES[0], version, config, dir);
       say(
         r.ok
           ? `ship ${version}: the checks pass (a dry run: nothing shipped)`
@@ -299,7 +334,7 @@ export function runShip(version, { dryRun = false, from } = {}) {
     const project = { name: config.name, cmd: toolCmd.prd };
     for (const name of next.run) {
       const phase = /** @type {{ name: string, hook: string }} */ (PHASES.find((p) => p.name === name));
-      const result = runPhase(phase, version, config);
+      const result = await runPhase(phase, version, config, dir);
       rec.phases.push(result);
       if (!result.ok) {
         writeRecord(dir, rec);
@@ -353,5 +388,5 @@ if (isMain(import.meta.url)) {
     warn(`ship: ${bad}\n${USAGE}`);
     process.exit(2);
   }
-  process.exit(runShip(/** @type {string} */ (version), { dryRun, from }));
+  process.exit(await runShip(/** @type {string} */ (version), { dryRun, from }));
 }

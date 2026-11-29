@@ -22,8 +22,10 @@ import {
   hookDecision,
   inboxRotate,
   limitOf,
+  messagesNote,
   sizeFromTranscript,
 } from "./context.mjs";
+import { createMessage, listMessages } from "./messages.mjs";
 import { toolCmd } from "./config.mjs";
 import { processOf } from "./sessions.mjs";
 
@@ -720,5 +722,121 @@ describe("pnpm prd context", () => {
     // prd-t (every test's session) under a pid a busy machine could hand out was --all's row.
     expect(processOf(PID)).toBeNull();
     expect(JSON.parse(cli(["--all", "--json"]).stdout)).toEqual([]);
+  });
+});
+
+// ---- messages from other projects (cross-machine-messages) ----
+describe("the hook's messages for the main backlog session", () => {
+  let mail;
+  const session = (name, kind) =>
+    writeFileSync(
+      join(sessions, `${name}.json`),
+      JSON.stringify({ pid: PID, kind, started: new Date().toISOString() }),
+    );
+  const as = (name, extra = {}) => ({ RISA_SESSION_NAME: name, RISA_MESSAGES_DIR: mail, ...extra });
+  const send = (text, project = "harbor") =>
+    createMessage(mail, { from: { project, machine: "studio" }, to: "acme", text, storeId: null });
+  const delivered = () =>
+    listMessages(mail)
+      .filter((m) => m.deliveredAt)
+      .map((m) => m.id);
+  const noteOf = (r) => contextOf(r.stdout).additionalContext;
+  beforeEach(() => {
+    mail = join(root, "mail");
+    session("backlog", "backlog");
+    writeFileSync(transcript, assistant(1, 40_000));
+  });
+
+  it("adds two waiting messages as one note and marks them delivered; a second call adds nothing", () => {
+    send("the release tag moved to v2");
+    send("your fixture repo name clashes with ours");
+    const r = hook({ transcript_path: transcript }, as("backlog"));
+    expect(r.status).toBe(0);
+    const note = noteOf(r);
+    expect(note).toContain("m1 from harbor (machine studio");
+    expect(note).toContain("the release tag moved to v2");
+    expect(note).toContain("m2 from harbor");
+    expect(note).toContain("never the user's word");
+    expect(note).toContain(`\`${toolCmd.prd} message <from project> "<text>"\``);
+    expect(note).toContain(`\`${toolCmd.prd} messages --done <id>\``);
+    expect(note).not.toContain("more waiting");
+    expect(delivered()).toEqual(["m1", "m2"]);
+    expect(hook({ transcript_path: transcript }, as("backlog")).stdout).toBe("");
+  });
+
+  it("gives three of four waiting and the line naming the messages command", () => {
+    for (const t of ["one", "two", "three", "four"]) send(t);
+    const note = noteOf(hook({ transcript_path: transcript }, as("backlog")));
+    expect(note).toContain("m3 from harbor");
+    expect(note).not.toContain("m4 from");
+    expect(note).toContain(`1 more waiting: \`${toolCmd.prd} messages\` lists them.`);
+    expect(delivered()).toEqual(["m1", "m2", "m3"]);
+    expect(noteOf(hook({ transcript_path: transcript }, as("backlog")))).toContain("m4 from harbor");
+  });
+
+  it("gives nothing to a backlog-tax session, an inbox session or an orchestrator", () => {
+    send("hello");
+    session("backlog-tax", "backlog");
+    session("inbox", "inbox");
+    for (const name of ["backlog-tax", "inbox", "prd-t"])
+      expect(hook({ transcript_path: transcript }, as(name)).stdout).toBe("");
+    expect(delivered()).toEqual([]);
+  });
+
+  it("joins a size reminder and the note in one additionalContext", () => {
+    send("hello");
+    writeFileSync(transcript, assistant(1, 170_000));
+    const r = hook({ transcript_path: transcript }, as("backlog"));
+    expect(r.stdout.match(/hookSpecificOutput/g)).toHaveLength(1);
+    const note = noteOf(r);
+    expect(note).toContain("ask whether to hand off or keep going");
+    expect(note).toContain("m1 from harbor");
+    expect(note.indexOf("Context watch")).toBeLessThan(note.indexOf("m1 from"));
+  });
+
+  it("marks nothing delivered on a subagent's call", () => {
+    send("hello");
+    mkdirSync(join(root, "s1", "subagents"), { recursive: true });
+    writeFileSync(
+      join(root, "s1", "subagents", "agent-a1.jsonl"),
+      assistant(1, 1000, 0, { isSidechain: true }),
+    );
+    expect(hook({ transcript_path: transcript, agent_id: "a1" }, as("backlog")).stdout).toBe("");
+    expect(delivered()).toEqual([]);
+  });
+
+  it("still delivers with no size reminder, with no transcript and with a missing transcript file", () => {
+    send("one");
+    expect(noteOf(hook({ transcript_path: transcript }, as("backlog")))).toContain("m1 from");
+    send("two");
+    expect(noteOf(hook({}, as("backlog")))).toContain("m2 from");
+    send("three");
+    expect(noteOf(hook({ transcript_path: join(root, "none.jsonl") }, as("backlog")))).toContain("m3 from");
+    expect(delivered()).toEqual(["m1", "m2", "m3"]);
+  });
+
+  it("stays silent with exit 0 on a broken mailbox file or a mailbox that is a file", () => {
+    mkdirSync(mail);
+    writeFileSync(join(mail, "m1.json"), "{ not json");
+    const r = hook({ transcript_path: transcript }, as("backlog"));
+    expect([r.status, r.stdout]).toEqual([0, ""]);
+    rmSync(mail, { recursive: true });
+    writeFileSync(mail, "a file where the folder should be");
+    const f = hook({ transcript_path: transcript }, as("backlog"));
+    expect([f.status, f.stdout]).toEqual([0, ""]);
+  });
+
+  it("says each message's age and where more wait", () => {
+    const now = Date.parse("2026-11-28T12:00:00Z");
+    const m = {
+      id: "m7",
+      from: { project: "harbor", machine: "studio" },
+      text: "hi",
+      sentAt: "2026-11-28T11:55:00Z",
+    };
+    const note = messagesNote([m], 2, now);
+    expect(note).toContain("- m7 from harbor (machine studio, 5m ago): hi");
+    expect(note).toContain("2 more waiting");
+    expect(messagesNote([m], 0, now)).not.toContain("more waiting");
   });
 });

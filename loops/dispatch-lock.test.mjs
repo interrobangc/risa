@@ -193,6 +193,26 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("one that kills its wrapper before the wrapper names its group never runs (RISA-1104)", async () => {
+    const marker = join(dir, "marker");
+    // The report held back: before the gate, the shell killed the wrapper unreported and went on.
+    const script = `echo $$ > ${pgidFile()}; kill -9 $PPID; sleep 0.3; echo late > ${marker}`;
+    const r = run("sh", ["-c", script], { env: { ...process.env, RISA_RUN_GROUP_REPORT_DELAY_MS: "300" } });
+    expect(r).toMatchObject({ ok: false, code: null, out: "" });
+    await new Promise((res) => setTimeout(res, 800));
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("one not found reads as before", () => {
+    expect(run("risa-no-such-command", [])).toEqual({
+      ok: false,
+      code: 127,
+      out: "",
+      err: "risa-no-such-command: spawn risa-no-such-command ENOENT",
+      timedOut: false,
+    });
+  });
+
   it("one that ends in time returns its output and exit code as before", () => {
     expect(run("sh", ["-c", "echo out; echo err >&2; exit 3"])).toEqual({
       ok: false,

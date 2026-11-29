@@ -33,6 +33,7 @@ const MODULES = [
   "keep-alive.mjs",
   "session-requests.mjs",
   "notices.mjs",
+  "messages.mjs",
   "asks.mjs",
   "ask.mjs",
   "skeptics.mjs",
@@ -283,9 +284,12 @@ describe("dispatch --restart (RISA-1009)", () => {
       ],
     ]);
     expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);
-    expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain(
-      `restarted (was pid ${holder.pid}; pid ${now}`,
-    );
+    // --restart returns once the state names the new pid; its start line follows (RISA-1101).
+    const started = `restarted (was pid ${holder.pid}; pid ${now}`;
+    const logged = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
+    const by = Date.now() + 10_000;
+    while (!logged().includes(started) && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+    expect(logged()).toContain(started);
 
     // Restarting the new one carries the --every its start wrote down.
     const again = dispatch(["--restart"]);
@@ -336,7 +340,14 @@ describe("dispatch --restart (RISA-1009)", () => {
 describe("the dispatcher logs why it exits (RISA-1037)", () => {
   const files = () => ({ lock, state: join(loops, ".dispatch.json"), log: join(loops, ".dispatch.log") });
   const logText = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
-  /** Starts a real dispatcher and waits for it to hold its lock and record its start. */
+  /** This pid's "started" line is in the log (RISA-1101). */
+  const logged = (/** @type {number} */ pid) =>
+    existsSync(files().log) && logText().includes(`started (pid ${pid}, every 1s)`);
+  /**
+   * Starts a real dispatcher and waits for it to hold its lock and record its start: the
+   * state's code and the log's start line. It writes the lock, then the state, then the
+   * log (RISA-1101): a SIGKILL after the state alone left no log to read.
+   */
   const start = async (/** @type {NodeJS.ProcessEnv} */ e = env) => {
     const child = spawn("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
       cwd: main,
@@ -354,7 +365,12 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
     const end = Date.now() + 20_000;
     // One that throws frees its lock within a tick of taking it, so a poll can miss the
     // hold: its recorded start and its exit say it started too.
-    while (!((lockHolder(lock) === pid || gone) && existsSync(files().state) && dstate().code?.pid === pid)) {
+    while (!(
+      (lockHolder(lock) === pid || gone) &&
+      existsSync(files().state) &&
+      dstate().code?.pid === pid &&
+      logged(pid)
+    )) {
       if (Date.now() > end) throw new Error("the dispatcher never started");
       await new Promise((r) => setTimeout(r, 50));
     }

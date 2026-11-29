@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, inboxStore, loadConfig } from "../loops/config.mjs";
+import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 import { MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 
 /** Pushes tried before a write gives up. */
@@ -184,6 +184,22 @@ export function storeFor(repo, { env = process.env } = {}) {
         .sort();
     },
     /**
+     * The remote branch's head as the remote has it now (`git ls-remote`: no fetch, no
+     * objects), making the clone when there is none: its sha, "" for a remote with no
+     * branch, null when the remote can't be reached (or the clone can't be made). The message watcher polls it.
+     * @returns {string | null}
+     */
+    head() {
+      try {
+        ensure();
+      } catch {
+        return null;
+      }
+      const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
+      if (heads === null) return null;
+      return heads.split(/\s+/)[0] ?? "";
+    },
+    /**
      * Applies EDIT to the tip's copy of FILE (null: no file yet) and pushes the result
      * as one commit changing only that file. Returns the commit, or null when the edit
      * changed nothing. Throws a StoreError when the store can't be fetched or after
@@ -243,8 +259,9 @@ function checkFile(file) {
  */
 
 /**
- * The machine config's repos that have an `inbox` group (a repo whose config doesn't
- * load is left out). None without a machine config.
+ * The machine config's repos that have an `inbox` group, each config in either form
+ * (configIn, RISA-1108). A repo with none, with both, or whose config doesn't load is
+ * left out. None without a machine config.
  * @param {{ env?: Record<string, string | undefined> }} [opts]
  * @returns {StoreProject[]}
  */
@@ -253,9 +270,11 @@ export function storeProjects({ env = process.env } = {}) {
   /** @type {StoreProject[]} */
   const out = [];
   for (const r of machine?.repos ?? []) {
-    const configPath = join(r.path, CONFIG_NAME);
+    let configPath;
     let config;
     try {
+      configPath = configIn(r.path);
+      if (!configPath) continue;
       config = loadConfig({ path: configPath, env }).config;
     } catch {
       continue;
