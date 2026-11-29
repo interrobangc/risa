@@ -22,7 +22,7 @@ No slice in flight (idle hand-over: wave 2 landed; wave 3 held, nothing runnable
 
 **Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten).
 
-**Waiting for wave 3:** RISA-1144 (the hotfix prompt's per-command "in the background" wait wording; fold into the one-wait rule; `loops/prompts/hotfix.sh`, `loops/prompt.test.mjs:1105` pins the text). **Held 2026-11-29:** its fix regenerates `loops/sample-project/prompt-golden.txt` (lines 538, 553), a hot file of the running self-recovery-3; write it as slice 11 once self-recovery-3's row no longer lists that file (`risa backlog prd list`). No other item for fixes-perf at this boundary; the session rotated (closed, nothing runnable) and Adm Morrow (backlog) was told.
+**Waiting for wave 3:** RISA-1144 (the hotfix prompt's per-command "in the background" wait wording; fold into the one-wait rule; `loops/prompts/hotfix.sh`, `loops/prompt.test.mjs:1105` pins the text). **Held 2026-11-29:** its fix regenerates `loops/sample-project/prompt-golden.txt` (lines 538, 553), a hot file of the running self-recovery-3; write it as slice 11 once self-recovery-3's row no longer lists that file (`risa backlog prd list`). No other item for fixes-perf at this boundary; the session rotated (closed, nothing runnable) and Adm Morrow (backlog) was told. Next session (2026-11-29): still held; asked Capt Shaw (self-recovery-3) to message on landing; a background wait watches its row.
 
 **For the next session:**
 
