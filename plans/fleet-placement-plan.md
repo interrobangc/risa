@@ -6,13 +6,13 @@
 
 **From the user:** none yet.
 
-**Landing mode:** not set yet.
+**Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Models:** slices on opus.
+**Models:** slices on opus (none marked sonnet).
 
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | not started |                                  |
+| 1     | 1    | started     |                                  |
 | 2     | 2    | not started |                                  |
 | 3     | 3    | not started |                                  |
 | 4     | 3    | not started |                                  |
@@ -62,13 +62,13 @@ Stack: no · Reads: loops/docs/machinery.md, loops/docs/inbox.md · Tests: unit 
 
 **Build:** PRD _Implementation decisions_, _The machine record_.
 
-- `loops/machine.mjs`: optional `lanes` (a whole number, 1 to 12) and `tags` (a list of `[a-z0-9-]+`, no repeats) in `machineProblems`, the header comment, and `laneCapOf(machine)` (null when unset: no machine-wide cap) and `tagsOf(machine)`.
+- `loops/machine.mjs`: optional new `lanes` (a whole number, 1 to 12) and `tags` (a list of `[a-z0-9-]+`, no repeats) in `machineProblems`, the header comment, and `laneCapOf(machine)` (null when unset: no machine-wide cap) and `tagsOf(machine)`.
 - `loops/fleet-machine.mjs` (new): `machineFileFor(name)`; `machineRecordOf({ machine, now, load, lanes, accounts, tags, projects })` (pure); `parseMachineRecord(text, file)` (refuses another `v`, naming the file); `machineDue(state, record, now)` (the digest's rules: changed and 5 minutes, else 30); `machineStep({ store, machine, state, build, now, dryRun })` as the digest's `digestStep` is; `machinesNow({ store, now })` (last fetched copy, a record over 60 minutes old left out); `runningLanes(machine)` (managed `prd` session records with a live pid over every configured repo's `.loops/.sessions`).
 - `loops/dispatch.mjs`: the inbox keeper's dispatcher (`inboxKeeper`) runs `machineStep` each tick beside the digest, building from `readLoadGate`, `laneCapOf`, `runningLanes`, each account's merged reading (`accountsNow`), `tagsOf` and `readyAll({ fetch: false })`; its state under `machine` in the dispatcher's state file.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/fleet-machine.test.mjs`): machine.json with `lanes` and `tags` loads, bad values are refused one line each; a record builds from fictional facts; due fires on change after 5 minutes and on the 30-minute heartbeat; `machineStep` writes to a temp bare store and a second step with nothing changed writes nothing; `machinesNow` drops a 61-minute-old record; `runningLanes` counts only live managed `prd` records.
+- Unit test (new `loops/fleet-machine.test.mjs`): machine.json with `lanes` and `tags` loads, bad values are refused one line each; a record builds from fictional facts; due fires on change after 5 minutes and on the 30-minute heartbeat; `machineStep` writes to a temp bare store and a second step with nothing changed writes nothing; `machinesNow` drops a 61-minute-old record; `runningLanes` counts only live managed `prd` records.
 
 **Blocks:** 3, 4.
 
@@ -81,12 +81,12 @@ Stack: no · Reads: loops/docs/inbox.md · Tests: unit · Blocked by: 2 · Check
 **Build:** PRD _Implementation decisions_, _The claims_.
 
 - `loops/fleet-claims.mjs` (new): `CLAIMS_FILE`, `parseClaims`, `renderClaims`; the pure edits `claimTopic`, `renew`, `land`, `drop` (each `(claims, args) → { claims, holder }`, never changing its input); `stale(claim, now)` (running, 20 minutes unrenewed); `applyClaims(facts, claims, { project, machine })` (pure, a note per effect); the store wrappers `claimIn(store, …)`, `renewIn`, `landIn`, `dropIn`, each one `store.write`; `claimsNow({ store })` (last fetched copy).
-- `loops/fleet.mjs`: verbs `machines` (each record: load, lanes, accounts' percents, tags, unready projects with their reasons, a stale one marked) and `claims [drop <project>/<topic>]` (each claim, stale ones marked); `USAGE` lines.
+- `loops/fleet.mjs`: verbs, new `machines` (each record: load, lanes, accounts' percents, tags, unready projects with their reasons, a stale one marked) and `claims [drop <project>/<topic>]` (each claim, stale ones marked); `USAGE` lines.
 - `loops/prd.sh`: the `fleet` help lines for the two verbs.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/fleet-claims.test.mjs`): each edit's cases (claim an unclaimed topic, refuse a held one naming the holder, replace a landed one, renew and land by the holder only, drop by anyone); `stale` at 19 and 21 minutes; `applyClaims` turns another machine's claim into a running row and a landed claim into a done row on a non-standing row and ignore it on a standing one, leaving this machine's own alone; a standing topic whose claim landed claims again; two writers racing `claimIn` on a temp bare store, one holds; `fleet machines` and `fleet claims` print the fixtures; `fleet claims drop` removes one.
+- Unit test (new `loops/fleet-claims.test.mjs`): each edit's cases (claim an unclaimed topic, refuse a held one naming the holder, replace a landed one, renew and land by the holder only, drop by anyone); `stale` at 19 and 21 minutes; `applyClaims` turns another machine's claim into a running row and a landed claim into a done row on a non-standing row and ignore it on a standing one, leaving this machine's own alone; a standing topic whose claim landed claims again; two writers racing `claimIn` on a temp bare store, one holds; `fleet machines` and `fleet claims` print the fixtures; `fleet claims drop` removes one.
 
 **Blocks:** 6.
 
@@ -105,7 +105,7 @@ Stack: no · Reads: loops/docs/machinery.md · Tests: unit · Blocked by: 2 · C
 
 **Acceptance criteria:**
 
-- Unit test (`loops/account-headroom.test.mjs`): the lower account wins; a stalled, drained or budget-full account is passed over; a newer reading from another machine's record outweighs an older local one; unknown sorts after known; no accounts gives null; `claudeChoiceFor` with a session whose record names an account opens on it, a pin and `RISA_CLAUDE_CONFIG_DIR` still win, and an unlisted account name falls back to the current one.
+- Unit test (new `loops/account-headroom.test.mjs`): the lower account wins; a stalled, drained or budget-full account is passed over; a newer reading from another machine's record outweighs an older local one; unknown sorts after known; no accounts gives null; `claudeChoiceFor` with a session whose record names an account opens on it, a pin and `RISA_CLAUDE_CONFIG_DIR` still win, and an unlisted account name falls back to the current one.
 
 **Blocks:** 5, 6.
 
@@ -123,7 +123,7 @@ Stack: no · Reads: loops/docs/machinery.md · Tests: unit · Blocked by: 4 · C
 
 **Acceptance criteria:**
 
-- Unit test (`loops/lane-account.test.mjs`): a lane under the swap line keeps its account; one over it, or stalled, moves to the best other; none moves with no usable other; `swapNotice` with a record account compares against it and tells once per `accountAt`; a session with no record account is told as today.
+- Unit test (new `loops/lane-account.test.mjs`): a lane under the swap line keeps its account; one over it, or stalled, moves to the best other; none moves with no usable other; `swapNotice` with a record account compares against it and tells once per `accountAt`; a session with no record account is told as today.
 
 **Blocks:** 6.
 
@@ -135,13 +135,13 @@ Stack: no · Reads: loops/docs/machinery.md, loops/docs/inbox.md · Tests: unit 
 
 **Build:** PRD _Implementation decisions_, _Offers and the queue_ (the offer), _Starts_, _A placed lane's end_.
 
-- `loops/fleet-claims.mjs`: `homeStep({ choice, offered, gate, laneRoom, published, claim, now })` (pure, `claim` injected): a start the home can run claims first (a topic it offered needs the claim; one it never offered starts when the store can't be reached); a start it can't run (load gate busy, or a set lane cap full) becomes the offer when `published` (its plan file on origin's trunk), its `at` kept while the topic stays the same. `laneStep({ lanes, claims, machine, renew, land, drop, merged, now })`: renews each live lane's claim due for it (5 minutes); for each gone lane, `land` when `merged` (its prd/ branch in origin's trunk), else `drop`; a landed claim is dropped once the home's row reads done.
+- `loops/fleet-claims.mjs` (new in slice 3): `homeStep({ choice, offered, gate, laneRoom, published, claim, now })` (pure, `claim` injected): a start the home can run claims first (a topic it offered needs the claim; one it never offered starts when the store can't be reached); a start it can't run (load gate busy, or a set lane cap full) becomes the offer when `published` (its plan file on origin's trunk), its `at` kept while the topic stays the same. `laneStep({ lanes, claims, machine, renew, land, drop, merged, now })`: renews each live lane's claim due for it (5 minutes); for each gone lane, `land` when `merged` (its prd/ branch in origin's trunk), else `drop`; a landed claim is dropped once the home's row reads done.
 - `loops/fleet-digest.mjs`: `digestOf` takes `offer` (`{ topic, at, needs }` or null; `needs` `["stack"]` when the plan has a `Stack: yes` slice) and writes it; the offer is an urgent part in `digestHashes`.
-- `loops/dispatch.mjs`: at home, `applyClaims` on the pick's facts after the budget; `homeStep` before the `start` case (a refused claim skips the start, naming the holder); `laneStep` each tick; the offer into the digest; the offer's `at` in the dispatcher's state.
+- `loops/dispatch.mjs`: at home, the new `applyClaims` on the pick's facts after the budget; `homeStep` before the `start` case (a refused claim skips the start, naming the holder); `laneStep` each tick; the offer into the digest; the offer's `at` in the dispatcher's state.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/fleet-home.test.mjs`): a free home claims and starts; a busy home offers and starts nothing, keeping `at` across ticks; an unpublished plan is never offered; an offered topic another machine claimed reads as running and isn't started; a landed claim reads as done until the row does, and a standing row ignores it; an unreachable store starts a never-offered topic and refuses an offered one; `laneStep` renews at 5 minutes, lands a gone lane whose branch is merged and drops one whose branch isn't; the digest carries the offer and a changed offer is urgent.
+- Unit test (new `loops/fleet-home.test.mjs`): a free home claims and starts; a busy home offers and starts nothing, keeping `at` across ticks; an unpublished plan is never offered; an offered topic another machine claimed reads as running and isn't started; a landed claim reads as done until the row does, and a standing row ignores it; an unreachable store starts a never-offered topic and refuses an offered one; `laneStep` renews at 5 minutes, lands a gone lane whose branch is merged and drops one whose branch isn't; the digest carries the offer and a changed offer is urgent.
 
 **Blocks:** none (`fleet-placement-2` follows).
 
