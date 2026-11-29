@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus. Slice 2 handed off (f6323a5), merged 30badab. Slice 6 handed off (df7eef3): adds the spent-row rule and edits rotate.test.mjs (RISA-1003 case, `waiting: 1`); slice 3's agent told. Slice 3 handed off (6f5e9d2; also edits loops/landed.mjs `doneFlags` to drop `replan`), merged 7ac919c; slice 6 merged after it, 54602c5 (4 is Markdown only, no clash). Slices 5 and 7 started, on opus. Slice 7 handed off (6b65334; also exports `openQuestions` from dispatch-pick.mjs and `idleOf` from finish.mjs), merged 9e7dc39. Slice 5 handed off (3d43e5e), merged d616155.
+**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus. Slice 2 handed off (f6323a5), merged 30badab. Slice 6 handed off (df7eef3): adds the spent-row rule and edits rotate.test.mjs (RISA-1003 case, `waiting: 1`); slice 3's agent told. Slice 3 handed off (6f5e9d2; also edits loops/landed.mjs `doneFlags` to drop `replan`), merged 7ac919c; slice 6 merged after it, 54602c5 (4 is Markdown only, no clash). Slices 5 and 7 started, on opus. Slice 4 handed off (2b53ac9; its quick check hit one `loops/ask.test.mjs` flake under load, passes alone), merged 661c9ca: all seven merged; wave gate next. Slice 7 handed off (6b65334; also exports `openQuestions` from dispatch-pick.mjs and `idleOf` from finish.mjs), merged 9e7dc39. Slice 5 handed off (3d43e5e), merged d616155.
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-3` |
 | ----- | ---- | ------- | -------------------------------- |
 | 1     | 1    | merged  | af7bc91                          |
 | 2     | 1    | merged  | 30badab                          |
 | 3     | 1    | merged  | 7ac919c                          |
-| 4     | 1    | working | —                                |
+| 4     | 1    | merged  | 661c9ca                          |
 | 5     | 2    | merged  | d616155                          |
 | 6     | 2    | merged  | 54602c5                          |
 | 7     | 2    | merged  | 9e7dc39                          |
