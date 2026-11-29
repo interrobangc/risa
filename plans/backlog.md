@@ -59,7 +59,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1118 | feature | triaged |  |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
 | RISA-1119 | feature | triaged |  |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
 | RISA-1123 | plan | in-progress | central-backlog-2 | prd/central-backlog-2 | One inbox session for every project on its machine |
-| RISA-1131 | bug | ready | fixes-ui | prd/fixes-ui | The hand-off doesn't tell me which session took over |
+| RISA-1131 | bug | live | fixes-ui | prd/fixes-ui | The hand-off doesn't tell me which session took over |
 | RISA-1160 | plan | triaged | central-backlog-3 |  | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
 | RISA-1169 | plan | in-progress | central-backlog-2 | prd/central-backlog-2 | Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it |
 | RISA-1170 | plan | in-progress | central-backlog-2 | prd/central-backlog-2 | An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand |
@@ -284,7 +284,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1131 · bug · The hand-off doesn't tell me which session took over
 
-- status: ready
+- status: live
 - prd: fixes-ui
 - owner: prd/fixes-ui
 - commit: 1846c58
