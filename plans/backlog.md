@@ -70,7 +70,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1203 | chore | inbox | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
 | RISA-1204 | bug | triaged | fixes-tooling |  | loops/land-gate.test.mjs is flaky: it failed once in a slice check on a docs-only change, then passed |
 | RISA-1205 | bug | in-progress | fixes-bug | prd/fixes-bug | risa rm can't mark a closed topic done when its plan has no slice table, and needs a worktree to land a docs tail |
-| RISA-1206 | bug | inbox |  |  | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
+| RISA-1206 | bug | triaged | fixes-bug |  | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
 
 ## Items
 
@@ -271,9 +271,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1206 · bug · Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale
 
-- status: inbox
-- prd:
+- status: triaged
+- prd: fixes-bug
 - owner:
 - commit:
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: From caretook (v0.4.0): risa backlog prd move hit .git/index.lock held by another git process at commitContents' update-index (backlog/backlog.mjs:337). The commit had landed, but it threw and left the index stale (plans/backlog.md MM, working file equal to the trunk). Caretook repaired it with git add after checking the file matched HEAD. Fix: retry update-index on the lock, or repair the index before throwing. (inbox key 1f26aefc871c)
+- 2026-11-29 (Robert Bo Davis): From caretook (2026-11-29): wrong state left in the index after a commit that landed, so fixes-bug. Tell caretook when a release ships it.
