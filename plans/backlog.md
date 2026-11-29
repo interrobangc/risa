@@ -28,7 +28,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `asks-relay` | hold | — | `loops/ask`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/dispatch`, `loops/prd.sh`, `loops/heartbeat`, `loops/context`, `loops/host.mjs`, `loops/docs`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
 | `risa-next-5` | done | — | `loops/config`, `loops/setup`, `loops/install`, `loops/pin`, `bin/risa`, `loops/docs/project-config.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json` | — |
 | `risa-next-5-2` | — | `risa-next-5` | `loops/host`, `loops/open-session.sh`, `loops/ask.mjs`, `loops/autostart`, `README.md`, `CHANGELOG.md` | — |
-| `fixes-nit` | standing | — | `backlog/backlog.mjs`, `backlog/inbox-merge.mjs`, `backlog/origin.mjs`, `loops/dispatch-pick.mjs`, `loops/dispatch-stuck.mjs`, `loops/docs/orchestrator.md`, `loops/docs-budget.mjs`, `loops/doc-sections.test.mjs`, `CHANGELOG.md` | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
+| `fixes-nit` | standing | — | — | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `queue-tender` | — | `asks-relay` | — | — |
 | `research-store` | — | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
@@ -94,7 +94,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1123 | plan | triaged | central-backlog-2 |  | One inbox session for every project on its machine |
 | RISA-1124 | bug | live | fixes-bug | prd/fixes-bug | The stuck-worker ask misreads an idle standing topic: for a standing topic whose Status is an idle hand-over with nothing runnable, it says 'looks stuck' and offers rotate (mid-wave) or leave, instead of saying 'idle, holding a lane' and offering close it out (risa rm) |
 | RISA-1125 | bug | live | fixes-bug | prd/fixes-bug | A session opened on an older release than the one installed and pinned: Caretook's prd-fixes-bug was launched by v0.2.4's loops/session.sh while v0.2.5 was installed and pinned in Caretook |
-| RISA-1130 | bug | ready | fixes-nit | prd/fixes-nit | The orchestrator prompt (loops/prompts/orchestrator.sh) cites the handbook's _Docs at landing_, but loops/docs/orchestrator.md has no such heading |
+| RISA-1130 | bug | live | fixes-nit | prd/fixes-nit | The orchestrator prompt (loops/prompts/orchestrator.sh) cites the handbook's _Docs at landing_, but loops/docs/orchestrator.md has no such heading |
 | RISA-1131 | bug | triaged | fixes-ui |  | The hand-off doesn't tell me which session took over |
 | RISA-1139 | bug | live | fixes-bug | prd/fixes-bug | The messenger has no route between sessions of the same project (inbox to backlog): 'risa message <own project>' is refused, so once they're on different accounts they can't reach each other at all |
 | RISA-1144 | change | live | fixes-perf | prd/fixes-perf | The hotfix prompt (loops/prompts/hotfix.sh) still says 'ci run <tier> --wait in the background' per command; fold it into the one-wait rule as RISA-1117 did for the orchestrator and slice prompts (its test pins the text) |
@@ -120,6 +120,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1172 | bug | triaged | fixes-bug |  | tmux tabs target the session by prefix: with no 'risa' session but a 'risa-x' one, has-session and new-window go into risa-x; target '=<session>' for an exact match (loops/host.mjs) |
 | RISA-1173 | bug | triaged | fixes-tooling |  | loops/backlog-lock.test.mjs 'with_backlog_lock over a stale lock: two waiters, exactly one takes it' fails in CI on main too |
 | RISA-1174 | bug | triaged | fixes-nit |  | The planner prompt (loops/prompts/plan.sh) cites handbook sections that don't exist: _Decisions_ (planner.md has 'The Decisions table'), _Landing a plan branch_ (no heading), _What to ask_ (only in Risa's docs/planner.md, not the generic planner doc) |
+| RISA-1175 | bug | triaged | fixes-tooling |  | loops/land-unsynced.test.mjs and loops/recover-down-stuck.test.mjs fail under a loaded full pnpm test, pass alone |
 
 ## Items
 
@@ -692,7 +693,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1130 · bug · The orchestrator prompt (loops/prompts/orchestrator.sh) cites the handbook's _Docs at landing_, but loops/docs/orchestrator.md has no such heading
 
-- status: ready
+- status: live
 - prd: fixes-nit
 - owner: prd/fixes-nit
 - commit: 0f7630a
@@ -928,3 +929,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/fixes-nit): Seen by fixes-nit slice 9 (RISA-1130), 2026-11-29: after the fix, add "plan.sh": "planner" to loops/doc-sections.test.mjs's HANDBOOK map.
+
+### RISA-1175 · bug · loops/land-unsynced.test.mjs and loops/recover-down-stuck.test.mjs fail under a loaded full pnpm test, pass alone
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-29 (prd/central-backlog): Seen 2026-11-29 on prd/central-backlog 77f6fd1: full run 1 had recover-down-stuck 'stops nothing else, keeps the record and says how to retry' failing (9 failed in 7 files), run 2 land-unsynced 'counts only the commits that are drift' (1 failed); both files 45/45 green alone, twice. Load from other PRDs' checks.
