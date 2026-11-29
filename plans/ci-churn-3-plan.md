@@ -13,7 +13,7 @@
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
 | 1     | 1    | spawned |                             |
-| 2     | 1    | spawned |                             |
+| 2     | 1    | handed off de9acb82 (waits on 1, plan order) |                             |
 | 3     | 2    | planned |                             |
 | 4     | 3    | planned |                             |
 | 5     | 4    | planned |                             |
