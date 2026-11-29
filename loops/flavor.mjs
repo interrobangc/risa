@@ -247,6 +247,66 @@ export const PACKS = Object.freeze({
       ]),
     }),
   }),
+  dune: Object.freeze({
+    address: "Padishah Emperor",
+    log: "chronicle",
+    short: Object.freeze({ Doctor: "Dr", "Reverend Mother": "Rev" }),
+    roles: Object.freeze({
+      backlog: Object.freeze([
+        ...ranked("Duke", ["Leto", "Paulus"]),
+        ...ranked("Earl", ["Vernius"]),
+        ...ranked("Count", ["Fenring"]),
+        ...ranked("Baron", ["Harkonnen"]),
+      ]),
+      prd: Object.freeze([
+        ...ranked("Swordmaster", ["Idaho"]),
+        ...ranked("Warmaster", ["Halleck"]),
+        ...ranked("Naib", ["Stilgar"]),
+      ]),
+      slice: ranked("Pilot", ["Korba", "Otheym", "Farok", "Shishakli", "Turok", "Jamis"]),
+      inbox: Object.freeze([
+        ...ranked("Shadout", ["Mapes"]),
+        ...ranked("Messenger", ["Harah", "Kaleff", "Orari"]),
+      ]),
+      hotfix: ranked("Planetologist", ["Kynes", "Pardot"]),
+      plan: ranked("Mentat", ["Hawat", "Piter", "Hayt", "Teg"]),
+      recovery: Object.freeze([
+        ...ranked("Doctor", ["Yueh"]),
+        ...ranked("Sayyadina", ["Ramallo"]),
+        ...ranked("Reverend Mother", ["Mohiam"]),
+      ]),
+    }),
+  }),
+  "middle-earth": Object.freeze({
+    address: "White Wizard",
+    log: "Red Book",
+    short: Object.freeze({}),
+    roles: Object.freeze({
+      backlog: Object.freeze([
+        ...ranked("Wizard", ["Radagast", "Alatar", "Pallando"]),
+        ...ranked("Lord", ["Elrond", "Celeborn", "Glorfindel", "Cirdan"]),
+        ...ranked("Lady", ["Galadriel"]),
+      ]),
+      prd: Object.freeze([
+        ...ranked("King", ["Aragorn", "Theoden", "Eomer", "Thranduil"]),
+        ...ranked("Steward", ["Faramir", "Denethor"]),
+      ]),
+      slice: Object.freeze([
+        ...ranked("Ranger", ["Halbarad", "Damrod", "Mablung", "Anborn"]),
+        ...ranked("Rider", ["Eothain", "Hama", "Elfhelm", "Gamling"]),
+      ]),
+      inbox: Object.freeze([
+        ...ranked("Hobbit", ["Frodo", "Samwise", "Merry", "Pippin"]),
+        ...ranked("Messenger", ["Hirgon"]),
+      ]),
+      hotfix: ranked("Smith", ["Narvi", "Telchar", "Gimli", "Celebrimbor"]),
+      plan: Object.freeze([
+        ...ranked("Ent", ["Treebeard", "Quickbeam", "Leaflock", "Skinbark"]),
+        ...ranked("Loremaster", ["Erestor"]),
+      ]),
+      recovery: ranked("Healer", ["Ioreth", "Arwen", "Elladan", "Elrohir"]),
+    }),
+  }),
   none: Object.freeze({ address: "", roles: Object.freeze({}), short: Object.freeze({}) }),
 });
 
