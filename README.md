@@ -14,8 +14,16 @@ lists the repos Risa works in there and which ones may start work.
 
 ## Requirements
 
-- macOS with iTerm2: sessions open in iTerm2 tabs. Other hosts are the follow-on topic
-  `risa-next-5-2`.
+- A host for the sessions, one of:
+  - macOS with iTerm2: each session opens in an iTerm2 tab.
+  - Linux (WSL too), or macOS without iTerm2, with tmux 3.0 or newer: each session opens
+    as a window of one detached tmux session, `risa`; watch them with `tmux attach -t risa`.
+    `RISA_HOST_TABS=iterm|tmux` forces one.
+- Optional: `notify-send` on Linux for desktop notifications (a Mac uses `osascript`).
+- For `risa autostart install` (the watchdog at login and every five minutes): launchd on
+  macOS, a LaunchAgent; systemd on Linux, a user service and timer. The systemd units run
+  while you are logged in; `loginctl enable-linger $USER` keeps them running after logout
+  and across reboots (Risa never runs it). `RISA_HOST_AUTOSTART=launchd|systemd` forces one.
 - [Claude Code](https://claude.com/claude-code), signed in.
 - The GitHub CLI, `gh`, signed in to the account that opens your pull requests.
 - git 2.28 or newer.
