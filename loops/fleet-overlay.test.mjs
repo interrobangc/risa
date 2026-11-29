@@ -1,12 +1,15 @@
-// The overlay (fleet-overlay.mjs, RISA-794): applyRanks as unit cases, each also run through
+// The overlay (fleet-overlay.mjs, RISA-794) and the account budget (fleet-budget.mjs
+// applyBudget, RISA-1170): applyRanks and applyBudget as unit cases, each also run through
 // the real pick to show the start it changes (prior art: dispatch-pick.test.mjs); ranksNow
 // on a stand-in store; and the tick's call in this process with a stand-in home and fleet
 // module (as fleet-asks.test.mjs runs the answers step). All projects, topics and machines
 // are fictional; nothing touches a real store or a real Claude.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pick } from "./dispatch-pick.mjs";
+import { BUDGET_FILE, applyBudget, budgetsNow, digestsNow } from "./fleet-budget.mjs";
 import { applyRanks, ranksNow } from "./fleet-overlay.mjs";
 import { RANKS_FILE } from "./fleet-records.mjs";
+import { nowOf } from "./watchdog.mjs";
 import {
   env as fixtureEnv,
   main as fixtureMain,
@@ -193,6 +196,164 @@ describe("ranksNow", () => {
   });
 });
 
+describe("the account budget", () => {
+  const AT = "2026-11-21T09:00:00.000Z";
+  /** A budget on personal. */
+  const budgetsOf = (lanes = 4, extra = {}) => ({
+    v: 1,
+    seq: 2,
+    budgets: [
+      {
+        id: "b2",
+        account: "personal",
+        lanes,
+        why: "the plan's hours",
+        source: "user",
+        by: BY,
+        at: AT,
+        ...extra,
+      },
+    ],
+  });
+  /** Another project's digest: RUNNING topics, MINUTES old. */
+  const digest = (running = 0, { account = "personal", minutes = 5 } = {}) => ({
+    v: 1,
+    account,
+    at: new Date(NOW - minutes * 60_000).toISOString(),
+    lanes: { running: Array.from({ length: running }, (_, i) => `t-${i}`), cap: 4 },
+  });
+  /** FACTS with bakery-0 running (a row and its prd/ worktree) N times over. */
+  const runningHere = (/** @type {number} */ n) =>
+    factsOf({
+      rows: [...Array.from({ length: n }, (_, i) => row(`bakery-r${i}`, "running")), ...factsOf().rows],
+      worktrees: Array.from({ length: n }, (_, i) => ({ name: `bakery-r${i}`, branch: `prd/bakery-r${i}` })),
+      sessions: Array.from({ length: n }, (_, i) => ({
+        name: `prd-bakery-r${i}`,
+        live: true,
+        managed: true,
+      })),
+    });
+  /** applyBudget for bakery on personal, then the real pick. */
+  const budgeted = (/** @type {any} */ facts, /** @type {Record<string, any>} */ opts = {}) => {
+    const r = applyBudget(facts, {
+      project: "bakery",
+      account: "personal",
+      budgets: budgetsOf(),
+      digests: {},
+      ranks: null,
+      now: NOW,
+      ...opts,
+    });
+    return { ...r, pick: pick(r.facts) };
+  };
+
+  it("budget 4 with another project running 3: one lane here, so no free slot with one running", () => {
+    const digests = { pantry: digest(3), bakery: digest(1) };
+    const one = budgeted(runningHere(1), { digests });
+    expect(pick(runningHere(1))).toMatchObject({ action: "start", topic: "bakery-1" });
+    expect(one.pick.reasons).toContainEqual({ topic: "bakery-1", why: "no free slot (1 of 1 running)" });
+    expect(one.pick.action).not.toBe("start");
+    expect(one.notes).toEqual(["budget b2 (user) caps bakery at 1 lane: personal reserves 3 of 4 elsewhere"]);
+    const none = budgeted(factsOf(), { digests });
+    expect(none.facts.caps).toEqual({ prds: 1, planners: 1, fixesMin: 3 });
+    expect(none.pick).toMatchObject({ action: "start", topic: "bakery-1" });
+  });
+
+  it("a share: another project's share 2 reserves 2, and this one's share 2 lets it start 2", () => {
+    const ranks = ranksOf([
+      rank({ id: "r1", project: "pantry", lanes: 2 }),
+      rank({ id: "r2", project: "bakery", lanes: 2 }),
+    ]);
+    const facts = applyRanks(runningHere(1), ranks, "bakery").facts;
+    expect(facts.caps.prds).toBe(2);
+    const r = budgeted(facts, { digests: { pantry: digest(0) }, ranks });
+    expect(r.facts.caps.prds).toBe(2);
+    expect(r.notes).toEqual([]);
+    expect(r.pick).toMatchObject({ action: "start", topic: "bakery-1" });
+    // Without bakery's own share, the 2 pantry reserves leave it 2 of the 4 as well.
+    const bare = budgeted(runningHere(0), {
+      digests: { pantry: digest(0) },
+      ranks: ranksOf([rank({ project: "pantry", lanes: 2 })]),
+    });
+    expect(bare.facts.caps.prds).toBe(2);
+    expect(bare.notes).toEqual([
+      "budget b2 (user) caps bakery at 2 lanes: personal reserves 2 of 4 elsewhere",
+    ]);
+  });
+
+  it("lowering only: a budget above the cap changes nothing, and running past it keeps the running count", () => {
+    const facts = factsOf();
+    const above = budgeted(facts, { budgets: budgetsOf(9), digests: { pantry: digest(2) } });
+    expect(above.facts).toBe(facts);
+    expect(above.notes).toEqual([]);
+    const three = runningHere(3);
+    const over = budgeted(three, { digests: { pantry: digest(3) } });
+    expect(over.facts.caps.prds).toBe(3);
+    expect(over.facts.rows).toBe(three.rows);
+    expect(over.pick.reasons).toContainEqual({ topic: "bakery-1", why: "no free slot (3 of 3 running)" });
+    expect(over.pick.reasons.filter((x) => x.why === "running")).toHaveLength(3);
+    expect(over.notes).toEqual([
+      "budget b2 (user) caps bakery at 3 lanes, the 3 it runs: personal reserves 3 of 4 elsewhere",
+    ]);
+  });
+
+  it("leaves out a stale digest with a note, and another account's digest doesn't count", () => {
+    const facts = factsOf();
+    const r = budgeted(facts, {
+      digests: { pantry: digest(3, { minutes: 61 }), cellar: digest(3, { account: "work" }) },
+    });
+    expect(r.facts).toBe(facts);
+    expect(r.notes).toEqual(["budget b2 (user) leaves out pantry's digest: 61 minutes old"]);
+    expect(r.pick).toEqual(pick(facts));
+  });
+
+  it("no budget for the account changes nothing", () => {
+    const facts = factsOf();
+    const r = budgeted(facts, { account: "work", digests: { pantry: digest(3, { account: "work" }) } });
+    expect(r.facts).toBe(facts);
+    expect(r.notes).toEqual([]);
+  });
+
+  /** A stand-in store holding TEXT as the budgets file. */
+  const storeOf = (/** @type {string | null} */ text) => ({
+    names: () => [],
+    read: (/** @type {string} */ f, /** @type {any} */ o) =>
+      o?.fetch === false && f === BUDGET_FILE ? text : null,
+  });
+
+  it("budgetsNow: RISA_FLEET_BUDGET=off and no file give null, so nothing changes; v: 2 throws", () => {
+    const text = JSON.stringify(budgetsOf());
+    expect(budgetsNow({ store: storeOf(text), env: {} })?.budgets).toHaveLength(1);
+    const facts = factsOf();
+    for (const budgets of [
+      budgetsNow({ store: storeOf(text), env: { RISA_FLEET_BUDGET: "off" } }),
+      budgetsNow({ store: storeOf(null), env: {} }),
+    ]) {
+      expect(budgets).toBeNull();
+      expect(budgeted(facts, { budgets, digests: { pantry: digest(3) } }).facts).toBe(facts);
+    }
+    expect(() =>
+      budgetsNow({ store: storeOf(JSON.stringify({ v: 2, seq: 0, budgets: [] })), env: {} }),
+    ).toThrow(/fleet-budget\.json: version 2/);
+  });
+
+  it("digestsNow reads the last fetched copy's digests and leaves out one that doesn't read", () => {
+    /** @type {any[]} */
+    const reads = [];
+    const files = /** @type {Record<string, string>} */ ({
+      "pantry.status.json": JSON.stringify(digest(1)),
+      "cellar.status.json": "{ not json",
+      [BUDGET_FILE]: "{}",
+    });
+    const store = {
+      names: (/** @type {any} */ o) => (reads.push(["names", o]), Object.keys(files)),
+      read: (/** @type {string} */ f, /** @type {any} */ o) => (reads.push([f, o]), files[f] ?? null),
+    };
+    expect(Object.keys(digestsNow({ store }))).toEqual(["pantry"]);
+    expect(reads.every(([, o]) => o?.fetch === false)).toBe(true);
+  });
+});
+
 // ---- the tick ----------------------------------------------------------------
 
 describe("the tick's overlay", () => {
@@ -272,6 +433,62 @@ describe("the tick's overlay", () => {
     expect(f.digests).toHaveLength(1);
     expect(f.digests[0].facts.rows.map((/** @type {any} */ r) => r.state)).toEqual(["planned", "planned"]);
     expect(f.digests[0].choice).toMatchObject({ action: "start", topic: "beta" });
+  });
+
+  /** FLEETOF's stand-in, with the budget's functions and a store holding BUDGET and a digest. */
+  const budgetFleetOf = (/** @type {string | null} */ budget) => {
+    const f = fleetOf(null);
+    const files = /** @type {Record<string, string | null>} */ ({
+      [BUDGET_FILE]: budget,
+      // pantry, on the same account (no machine config: default), runs one lane now.
+      "pantry.status.json": JSON.stringify({
+        v: 1,
+        project: "pantry",
+        account: "default",
+        at: new Date(nowOf(fixtureEnv)).toISOString(),
+        lanes: { running: ["pantry-1"], cap: 4 },
+      }),
+    });
+    return {
+      ...f,
+      targetOf: () => ({
+        store: {
+          names: () => Object.keys(files),
+          read: (/** @type {string} */ file) => files[file] ?? null,
+          write: () => null,
+        },
+        project: "fictional",
+      }),
+      applyBudget,
+      budgetsNow,
+      digestsNow,
+    };
+  };
+  const budgetOne = (/** @type {number} */ lanes) =>
+    JSON.stringify({
+      v: 1,
+      seq: 1,
+      budgets: [
+        { id: "b1", account: "default", lanes, why: "the oven's hours", source: "user", by: BY, at: AT0 },
+      ],
+    });
+  const AT0 = "2026-11-20T09:00:00.000Z";
+
+  it("with a budget, a dry run prints the fleet: budget note and picks under the lower cap", async () => {
+    const lines = await dryTick({ home: homeOf(), fleet: budgetFleetOf(budgetOne(1)) });
+    expect(lines).toContain(
+      "fleet: budget b1 (user) caps fictional at 0 lanes: default reserves 1 of 1 elsewhere",
+    );
+    expect(lines[0]).not.toMatch(/^start /);
+    expect(lines.join("\n")).toContain("no free slot (0 of 0 running)");
+  });
+
+  it("with an unreadable budgets file, the pick is the table's own and one line says so", async () => {
+    const lines = await dryTick({ home: homeOf(), fleet: budgetFleetOf("{ not json") });
+    expect(lines[0]).toBe("start alpha: planned, and nothing stops it");
+    expect(lines.filter((l) => l.startsWith("fleet:"))).toEqual([
+      expect.stringMatching(/^fleet: fleet-budget\.json: not JSON .*; no budget applied$/),
+    ]);
   });
 
   it("with the home away, the pick is the table's own", async () => {
