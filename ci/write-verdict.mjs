@@ -6,7 +6,8 @@
 //   VERDICT_OUT      the file to write
 //   VERDICT_COMMIT   the commit the run tested
 //   VERDICT_RUN_ID   the run's id
-//   VERDICT_REF      the ref's short name (`ci/<tier>/<name>` names the tier)
+//   VERDICT_REF      the ref's short name (`ci/<tier>/<name>` names the tier; any
+//                    other ref, a push to the trunk, ran the tier data's trunkTier)
 //   CHECK_OUTCOME    the check step's outcome (success, failure, skipped, cancelled)
 //   VERDICT_REPORT   vitest's JSON report (vitest.config.mjs writes it under RISA_CI_REPORT)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -100,7 +101,7 @@ async function main() {
   const { ciTiers } = await import("./tier-data.mjs");
   const tiers = ciTiers();
   const env = process.env;
-  const tier = tiers.parseCiRef(env.VERDICT_REF ?? "")?.tier ?? /** @type {string} */ (tiers.TIERS[0]);
+  const tier = tiers.parseCiRef(env.VERDICT_REF ?? "")?.tier ?? tiers.TRUNK_TIER;
   const narrowed = readJson(tiers.NARROWED_FILE);
   const verdict = buildVerdict({
     commit: env.VERDICT_COMMIT ?? "",
