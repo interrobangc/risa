@@ -199,6 +199,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
 - 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
 - 2026-11-29 (prd/ci-churn): risa cost [<topic>] --ci (ci-churn slice 5, landed 2026-11-29; in the release after it) prices the CI turns per topic. ci-churn's own wave 1: CI turns 1.84M tokens (12.2% of the topic), 7 runs, 263k tokens per run. Run it on a few landed topics here and in Caretook before planning ci-churn-2.
+- 2026-11-29 (prd/ci-churn): risa cost report --ci at ci-churn's last wave (2026-11-29): CI turns 3.30M tokens, 16.3% of the topic, 12 runs, 275k per run (wave 1: 1.84M, 12.2%, 7 runs). The sync carry (RISA-1190) lands now; remeasure after it.
 
 ### RISA-1119 · feature · Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun
 
@@ -211,6 +212,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
 - 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
 - 2026-11-29 (prd/ci-churn): risa cost [<topic>] --ci (ci-churn slice 5, landed 2026-11-29; in the release after it) prices the CI turns per topic. ci-churn's own wave 1: CI turns 1.84M tokens (12.2% of the topic), 7 runs, 263k tokens per run. Run it on a few landed topics here and in Caretook before planning ci-churn-2.
+- 2026-11-29 (prd/ci-churn): risa cost report --ci at ci-churn's last wave (2026-11-29): CI turns 3.30M tokens, 16.3% of the topic, 12 runs, 275k per run (wave 1: 1.84M, 12.2%, 7 runs). The sync carry (RISA-1190) lands now; remeasure after it.
 
 ### RISA-1188 · bug · risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown
 
