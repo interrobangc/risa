@@ -834,7 +834,7 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
  *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
  *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
- *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes">> &
+ *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
  *   Partial<Pick<typeof import("./ready.mjs"), "readyAll">>} FleetDigest
  */
 
@@ -895,6 +895,7 @@ async function loadFleet() {
           machineStep: machine.machineStep,
           machineRecordOf: machine.machineRecordOf,
           runningLanes: machine.runningLanes,
+          machinesNow: machine.machinesNow,
         }
       : {}),
   };
@@ -3017,6 +3018,74 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
 }
 
 /**
+ * The account a start opens on (account.mjs headroomAccount, RISA-1194): the machine
+ * config's accounts, each one's merged reading over every configured repo's usage folder,
+ * its plan's drain line, the live managed lanes on each (a record's `account`, else the
+ * current one's) over every configured repo, and from the inbox store's last fetched copy
+ * the machine records and the account budgets. Null with RISA_FLEET_PLACEMENT=off, no
+ * accounts, RISA_CLAUDE_CONFIG_DIR set (every claude opens on it), or no usable account.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow }} opts
+ * @returns {{ account: import("./machine.mjs").MachineAccount, why: string } | null}
+ */
+export function startAccountOf(p, { fleet, env, now, acct }) {
+  if (env.RISA_FLEET_PLACEMENT === "off" || env[CONFIG_DIR_VAR]) return null;
+  const m = loadMachineConfig({ env });
+  const accounts = accountsOf(m);
+  if (!accounts.length) return null;
+  /** @type {typeof import("./account.mjs")} */
+  const mod = requireHere("./account.mjs");
+  const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
+  const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
+  const staleMs = staleMsOf(env);
+  const watch = !drainSettings(env).off;
+  /** @type {Record<string, any>} */
+  const readings = {};
+  /** @type {Record<string, number>} */
+  const drains = {};
+  for (const a of accounts) {
+    const key = accountKey(a.dir, env);
+    readings[a.name] = mergeReadings(
+      all.filter((r) => (r.account ?? null) === key),
+      { now, staleMs },
+    );
+    if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
+  }
+  const current =
+    accountsOf(m).find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
+  /** @type {Record<string, number>} */
+  const lanesByAccount = {};
+  const sessionDirs = [
+    ...new Set([p.sessions, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".sessions"))]),
+  ];
+  for (const dir of sessionDirs)
+    for (const { record } of readRecords(dir))
+      if (
+        record?.managed === true &&
+        record.kind === "prd" &&
+        isLive(record, processOf(record.pid ?? 0), now)
+      ) {
+        const name = typeof record.account === "string" ? record.account : current;
+        lanesByAccount[name] = (lanesByAccount[name] ?? 0) + 1;
+      }
+  let fleetRecords = {};
+  let budgets = null;
+  const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
+  if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
+  if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
+  return mod.headroomAccount({
+    accounts,
+    readings,
+    fleet: fleetRecords,
+    budgets,
+    lanesByAccount,
+    drains,
+    now,
+  });
+}
+
+/**
  * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
  * gathers the load gate, the lane cap and running lanes, each account's merged reading over
  * every configured repo's usage folder, the tags and each repo's readiness (last fetched
@@ -3779,6 +3848,17 @@ export function tick(
         out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
         if (!made.ok) break;
       }
+      // The account it opens on (headroomAccount): every launch of the session, rotations
+      // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
+      /** @type {ReturnType<typeof startAccountOf>} */
+      let opensOn = null;
+      if (choice.action === "start")
+        try {
+          opensOn = startAccountOf(p, { fleet, env, now, acct });
+        } catch (e) {
+          out(`  ${session}: no account picked (${e instanceof Error ? e.message : String(e)})`);
+        }
+      if (opensOn) out(`  ${session}: on account ${opensOn.account.name} (${opensOn.why})`);
       // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
       // a headless launch writes its own), so a tab session, the fallback's too, has none.
       writeRecord(p.sessions, session, {
@@ -3791,6 +3871,8 @@ export function tick(
         bgId: undefined,
         configDir: undefined,
         settingsFile: undefined,
+        account: opensOn?.account.name,
+        accountAt: opensOn ? new Date(now).toISOString() : undefined,
       });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
       const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
