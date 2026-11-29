@@ -16,11 +16,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                      | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------------- | ------------------------------ |
-| 82    | 23   | RISA-1196 | opus  | merged (hand-off bf4c9936) | b2e12001                       |
+| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
+| 83    | 24   | RISA-1195 | opus  | merged; CI unit out | af9018d3                       |
 
-**Wave 23** (2026-11-29): slice 82 only. RISA-1195 (prd.sh's flag filter) waits: `loops/prd.sh` is a hot file of fleet-placement, running. Take it in the wave after fleet-placement lands.
+No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83. 2026-11-29 20:50Z: session restarted by the dispatcher; fleet-placement is on wave 2 of 5 (no `loops/prd.sh` edit yet); asked the backlog session whether to run slice 83 in the flag filter's own lines or close the lane until fleet-placement lands.
+
+**Wave 23 landed** 2026-11-29 in main as 3aed79bf through PR #145: slice 82, opus (RISA-1196; merge b2e12001). A busy slice (a live child or a lease) with no commit or change for `busyStaleMin` (default 90 min, `RISA_WATCH_BUSY_STALE_MIN`) now reads `no-progress`; the dispatch fixture's spawns time out at 60 s. CI unit green on 23591258 (run 46307541212). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). No docs fold: the slice watch's settings live in `loops/watch.mjs`'s header, which the slice updated. Report filed; to-test/2026-11-29-1546-fixes-tooling.md; slice worktree removed.
 
 **Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
 
@@ -883,3 +885,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit tests in `loops/watch.test.mjs`: a busy slice with progress older than `busyStaleMin` reads `no-progress` and its reason names the child; a busy slice with recent progress still reads `ok`.
 - The fixture's `dispatch()` passes a timeout to `spawnSync` (say in the hand-off how you checked it: a test that spawns a sleeping script with a short override, or by reading).
+
+## Slice 83: `risa slice` takes its own `--restart` and `--continue`
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/new.test.mjs
+
+**Build (RISA-1195):** `loops/prd.sh`'s flag filter for the commands that wrap new.sh (~325) refuses every dash argument that isn't listed, so `risa slice <topic> <n> --restart` and `--continue` fail with "slice: unknown flag --restart" before new.sh sees them. Add `slice:--restart | slice:--continue` to the allowed case. `loops/prd.sh` is a hot file of fleet-placement: change only those case lines (the backlog session's word, 2026-11-29).
+
+**Acceptance criteria:**
+
+- Unit test in `loops/new.test.mjs`, beside the RISA-1086 one: `slice <topic> <n> --restart` and `--continue` don't print "unknown flag"; an unknown flag to `slice` is still refused.
