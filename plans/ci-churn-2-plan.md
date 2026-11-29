@@ -10,7 +10,7 @@
 
 Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
 
-Wave 1 (slices 1, 2, 3): merged; CI unit green on a4c9278e (run 46303169953); sync not needed; slice worktrees removed. PR #140 open, Codex review out (`risa review ci-churn-2 --wait`). Wave 2 (slices 4, 5) not started: one session per wave, rotate after landing.
+Wave 1 (slices 1, 2, 3): merged; CI unit green on a4c9278e (run 46303169953); sync not needed; slice worktrees removed. PR #140: Codex out of credits (no review), landing with `--no-review` per the run-through mode. Wave 2 (slices 4, 5) not started: one session per wave, rotate after landing.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------- | --------------------------- |
