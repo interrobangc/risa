@@ -15,7 +15,7 @@
 | 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits) | 23a33718                         |
 | 2     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits) | c80746b2                         |
 | 3     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits) | c649ef2a                         |
-| 4     | 3    | started 2026-11-29: worktree self-recovery-6-4, agent on opus                       | —                                |
+| 4     | 3    | merged 2026-11-29 (d2416cf7, check green)                                           | e43a9aa2                         |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
