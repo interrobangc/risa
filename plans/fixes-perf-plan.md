@@ -10,14 +10,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                                             | Merge into `prd/fixes-perf` |
-| ----- | ---- | --------- | ----- | ----------------------------------------------------------------- | --------------------------- |
-| 1     | 1    | RISA-1031 | opus  | merged                                                            | 1ecbbe8                     |
-| 2     | 1    | RISA-1114 | opus  | merged                                                            | a2759f3                     |
-| 3     | 1    | RISA-1121 | opus  | fix sent (6d9f742 handed off)                                     |                             |
-| 4     | 1    | RISA-1114 | opus  | handed off (6a57b62); merges after 3 (both regenerate the golden) |                             |
+| Slice | Wave | Item      | Model | State                | Merge into `prd/fixes-perf` |
+| ----- | ---- | --------- | ----- | -------------------- | --------------------------- |
+| 1     | 1    | RISA-1031 | opus  | merged               | 1ecbbe8                     |
+| 2     | 1    | RISA-1114 | opus  | merged               | a2759f3                     |
+| 3     | 1    | RISA-1121 | opus  | merged (fix 2e299db) | d19b5a0                     |
+| 4     | 1    | RISA-1114 | opus  | merged               | 5c296cd                     |
 
-**Wave 1** (2026-11-28): the first plan for this topic. Slices 1, 2, 3, 4, all opus (RISA-1114 split in two: slice 2 anchors and doc, slice 4 the prompts). Worktrees made and agents spawned 2026-11-28; items claimed; hot files set; the watch runs. Gate when merged: `risa tier` (tooling only: likely none, so `pnpm test`). Left for a later wave, in usage-aware-drain's hot files (`loops/docs`, `loops/prd.sh`, `loops/dispatch`): RISA-1116 (the Models rule, in `loops/docs/orchestrator.md`; it also runs against the user's 2026-11-28 choice for fixes-tooling, "Restart on opus at wave end", so it needs the user), RISA-1117 (waiting turns), RISA-1120 (slice sizing, `loops/docs/planner.md`). RISA-1122 (calibrate the usage meter) is a chore of two deliberate hours of spend, not code: it needs the user.
+**Wave 1** (2026-11-28): the first plan for this topic. Slices 1, 2, 3, 4, all opus (RISA-1114 split in two: slice 2 anchors and doc, slice 4 the prompts). Worktrees made and agents spawned 2026-11-28; items claimed; hot files set; all four merged. Gate: `risa tier` (tooling only: likely none, so `pnpm test`). Left for a later wave, in usage-aware-drain's hot files (`loops/docs`, `loops/prd.sh`, `loops/dispatch`): RISA-1116 (the Models rule, in `loops/docs/orchestrator.md`; it also runs against the user's 2026-11-28 choice for fixes-tooling, "Restart on opus at wave end", so it needs the user), RISA-1117 (waiting turns), RISA-1120 (slice sizing, `loops/docs/planner.md`). RISA-1122 (calibrate the usage meter) is a chore of two deliberate hours of spend, not code: it needs the user.
 
 **Open questions to the user (both wait, no default):** a105 (RISA-1122: how to run the meter calibration; recommended: the user runs it by hand, it leaves fixes-perf; skeptic s45), a106 (RISA-1116: orchestrators to Sonnet or keep Opus; recommended: keep Opus; skeptic s46). Background `risa ask --wait` runs on each.
 
