@@ -10,18 +10,18 @@
 
 **Models:** slices on opus (all carry real logic).
 
-| Slice | Wave | State                 | Merge into `prd/self-recovery-5` |
-| ----- | ---- | --------------------- | -------------------------------- |
-| 1     | 1    | merged                | 42e34da2                         |
-| 2     | 2    | working               | —                                |
-| 3     | 2    | handed off (994fd405) | —                                |
-| 4     | 3    | —                     | —                                |
-| 5     | 3    | —                     | —                                |
-| 6     | 4    | —                     | —                                |
+| Slice | Wave | State  | Merge into `prd/self-recovery-5` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 42e34da2                         |
+| 2     | 2    | merged | 6403e04a                         |
+| 3     | 2    | merged | f5c5d32f                         |
+| 4     | 3    | —      | —                                |
+| 5     | 3    | —      | —                                |
+| 6     | 4    | —      | —                                |
 
 **Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
 
-**Wave 2 (session 2):** started 2026-11-29; sync skipped (no shared file); slices 2 and 3 worktrees made, one opus subagent each; watch running. Backlog boundary: nothing new for this topic; no hot-file clash (asks-relay, fixes-tooling).
+**Wave 2 (session 2):** started 2026-11-29; sync skipped (no shared file); slices 2 and 3 worktrees made, one opus subagent each; both merged; gate is the wave's CI run. Open: `risa slice … --restart`/`--continue` refused by prd.sh's flag filter (hot file of asks-relay; one-line fix `slice:--restart | slice:--continue`), slice 4's restart line needs it: raised with the backlog session. Backlog boundary: nothing new for this topic; no hot-file clash (asks-relay, fixes-tooling).
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
