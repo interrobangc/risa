@@ -6,10 +6,18 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Models:** slices on opus.
+
+**Now:** wave 1 green (CI unit run 46268544398 on ca2a28b); sync skipped (no shared files); slice worktrees removed; PR and Codex review next, then land wave 1.
+
+**For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
+
 | Slice | Wave | State   | Merge into `prd/central-backlog-2` |
 | ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | planned | —                                  |
-| 4     | 1    | planned | —                                  |
+| 1     | 1    | merged  | 03d3d0d                            |
+| 4     | 1    | merged  | 253a9f1                            |
 | 2     | 2    | planned | —                                  |
 | 5     | 2    | planned | —                                  |
 | 3     | 3    | planned | —                                  |

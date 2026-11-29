@@ -230,7 +230,7 @@ import {
   swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { MACHINE_DIR, accountsOf, loadMachineConfig, workSwitch } from "./machine.mjs";
+import { MACHINE_DIR, accountsOf, loadMachineConfig, repoEntry, workSwitch } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -247,6 +247,8 @@ import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } f
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
+import { listMessages, ownMailbox } from "./messages.mjs";
+import { frontDoor, wakeOf } from "./on-demand.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -274,7 +276,7 @@ import {
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -1445,6 +1447,72 @@ export function processLines(env = process.env) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The backlog kind's on-demand facts (keep-alive.mjs `onDemand`): the front door from the
+ * machine config, each listed repo's config and store name, the homes the home step read
+ * (HOMES, null: none read; then a repo with a store ahead keeps this one standing), and the
+ * wake from the undelivered messages in this checkout's own mailbox (unreadable: none).
+ * Undefined when the machine config doesn't load: the keep-alive runs as before.
+ */
+function onDemandOf(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string }} */ {
+    env,
+    homes,
+    me,
+  },
+) {
+  let machineConfig;
+  try {
+    machineConfig = loadMachineConfig({ env });
+  } catch {
+    return undefined;
+  }
+  /** @type {Record<string, Record<string, any> | null>} */
+  const configs = {};
+  /** @type {Record<string, string | null>} */
+  const projects = {};
+  for (const r of machineConfig?.repos ?? []) {
+    let config = null;
+    try {
+      const file = configIn(r.path);
+      config = file ? loadConfig({ path: file, env }).config : null;
+    } catch {
+      /* unreadable: its `work` alone decides */
+    }
+    configs[r.path] = config;
+    projects[r.path] = config ? (inboxStore(config)?.file.replace(/\.md$/, "") ?? null) : null;
+  }
+  // This checkout's own config is the one the dispatcher runs on.
+  const self = machineConfig ? repoEntry(machineConfig, p.main) : null;
+  if (self)
+    try {
+      const own = loadConfig({ env }).config;
+      configs[self.path] = own;
+      projects[self.path] = inboxStore(own)?.file.replace(/\.md$/, "") ?? null;
+    } catch {
+      /* as read above */
+    }
+  const door = frontDoor({
+    main: p.main,
+    machineConfig,
+    env,
+    record: g.records.some((r) => r.name === CAPTAIN_SESSION),
+    configs,
+    projects,
+    homes,
+    me,
+  });
+  let undelivered = 0;
+  try {
+    undelivered = listMessages(ownMailbox(p.main, env)).filter((m) => !m.deliveredAt).length;
+  } catch {
+    /* an unreadable mailbox reads as nothing waiting */
+  }
+  return { ...door, wake: wakeOf({ undelivered }) };
 }
 
 /** Applies the answers to the keep-alive's own questions. */
@@ -2830,6 +2898,9 @@ export function tick(
   let holds = null;
   /** This machine's name, as the home step has it. */
   let homeMe = "unknown";
+  /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
+  /** @type {Record<string, { machine: string }> | null} */
+  let homeClaims = null;
   if (home)
     try {
       const h = home.homeTick({
@@ -2863,6 +2934,7 @@ export function tick(
         homeInbox = h.inboxWhy;
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
+        homeClaims = h.homes ?? null;
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -3103,7 +3175,11 @@ export function tick(
       out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // On demand (on-demand.mjs): off the front door, the backlog session opens for a message.
+  // Not while limited: the pause gate holds it then, as any kept session.
+  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe });
   const keepDecisions = keepAliveDecision({
+    onDemand,
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
@@ -3183,7 +3259,10 @@ export function tick(
         rotating: undefined,
       });
       updateState(p.state, (s) => {
-        s.keepAlive = { ...s.keepAlive, [d.kind]: { deaths: d.deaths ?? 0, openedAt: now } };
+        s.keepAlive = {
+          ...s.keepAlive,
+          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now, ...(d.onDemand ? { onDemand: true } : {}) },
+        };
       });
       const r = run("bash", [join(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
       // A tab that never opened is no quick death: the entry goes back as it was.
