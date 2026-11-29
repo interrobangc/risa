@@ -29,6 +29,7 @@
 | 59    | 20   | RISA-1184 | opus  | merged | bbad3fd                    |
 | 60    | 21   | RISA-1186 | opus  | merged | 621f18d                    |
 | 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
+| 62    | 23   | RISA-722  | opus  | merged | 4a33af7                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -38,15 +39,11 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #96, all at tier unit (16 and 17 `--no-review`: Codex out of credits); their to-test files are in `to-test/`. Folded into `loops/docs/ship.md` and `loops/docs/machinery.md`. RISA-1173 (main's backlog-lock race) was filed from wave 16. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code.
 
-**Wave 18** (slices 56–57, RISA-1178/1179): landed 2026-11-29 in main as 2af0238 through PR #100 (tier unit, run 46250758489 on 059af5ee; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0515-fixes-bug.md`. Slice worktrees removed. Slice 56: `find_repo` (`loops/lib.sh`) outside any repo takes RISA_MAIN before the tool's own folder. Slice 57 documented `hooks.migrationsBehind` in `loops/docs/project-config.md`.
+Waves 18–21 (slices 56–60, RISA-1178/1179/1183/1184/1186) landed 2026-11-29 in main through PRs #100, #103, #109 and #116, all at tier unit and `--no-review` (Codex out of credits); to-test files in `to-test/`. Folded into `loops/docs/project-config.md`, `loops/docs/machinery.md` and `loops/docs/hotfix.md`. Filed RISA-1188 (fixes-tooling).
 
-**Wave 19** (slice 58, RISA-1183): landed 2026-11-29 in main as dcd2916 through PR #103 (tier unit, run 46252502521 on 50c2167f; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-0535-fixes-bug.md`. Slice worktree removed. Folded into `loops/docs/project-config.md`: recover's server restarts take the migrations check too.
+**Wave 22** (slice 61, RISA-1187): landed 2026-11-29 in main as 201aee4 through PR #119 (tier unit, run 46277146442 on f23a0ab9; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 13 commits shared no file); to-test file `to-test/2026-11-29-1023-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: `loops/docs/machinery.md` is at its budget and session.sh's comment records the cleared variables.
 
-**Wave 20** (slice 59, RISA-1184): landed 2026-11-29 in main as 8330b50 through PR #109 (tier unit, run 46257761677 on ff1b13eb; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-0640-fixes-bug.md`. Slice worktree removed. Folded into `loops/docs/machinery.md`: side slices commit as `<home>-<topic>` and note the home's backlog.
-
-**Wave 21** (slice 60, RISA-1186): landed 2026-11-29 in main as 1fa1813 through PR #116 (tier unit, run 46275493083 on d46c888a; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 9 commits shared no file); to-test file `to-test/2026-11-29-1003-fixes-bug.md`; report a186. Slice worktree removed. Folded into `loops/docs/hotfix.md`: open resumes a hotfix by its recorded session id. Filed RISA-1187 (fixes-bug) and RISA-1188 (fixes-tooling).
-
-**Wave 22** (slice 61, RISA-1187): merged as fb82656 2026-11-29; green at tier unit (run 46277146442 on f23a0ab9); PR #119; Codex out of credits, landing `--no-review`. No doc fold: machinery.md is at its budget and session.sh's comment records the cleared variables. Hot files loops/session.sh, loops/session.test.mjs.
+**Wave 23** (slice 62, RISA-722, routed here by the backlog session 2026-11-29; the gate code lives in Risa's `ci/`): planned 2026-11-29. Worktree `.loops/fixes-bug-62` made and its agent spawned on opus 2026-11-29; main synced into prd/fixes-bug first. Hot files: `ci/release-gate`. Handed off 0d22c9d (check passed); merged as 4a33af7; RISA-722 done. Gate green: unit run 46284602859 on 210d800a. Sync: up to date. Slice worktree removed. PR #124 open; Codex review waiting.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -671,3 +668,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/session.test.mjs`): with `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` set in its environment, `session.sh` starts the stub `claude` without them, and with `CLAUDE_CONFIG_DIR` and a `RISA_*` variable still set.
 - The hotfix `--session-id` tests from slice 60 still pass unchanged.
+
+## Slice 62: A release run keeps a recorded override on the same commit
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/release-gate.test.mjs
+
+**Build (RISA-722):** `ci override` (`ci/release-gate.mjs`) writes `release-gate` success with an `OVERRIDE: <reason>` description on the staging PR's head, but a later `ci release` on that same commit writes its verdict's status over it, so a failing or error run blocks main again after the user overrode it. Before `release()` writes, read the commit's current `release-gate` status (`gh api repos/{owner}/{repo}/commits/<sha>/statuses`, the newest for the context): when it is an override (success, description starting `OVERRIDE:`) and the new status doesn't pass, keep it, write nothing, and log that the override stands with the run's own result beside it; a passing status still writes as before. Second-zone filing and the exit code stay as they are. When the status can't be read, refuse to write rather than risk replacing an override, with a retry line. A new commit on the PR needs a new run as before: the override speaks only for its commit.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/release-gate.test.mjs`): a failing release run on a commit whose `release-gate` is an OVERRIDE writes no status and says the override stands; a passing one writes; with no override it writes the failure as before; an unreadable status writes nothing.
