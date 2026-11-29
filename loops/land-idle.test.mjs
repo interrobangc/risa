@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, idleOf } from "./finish.mjs";
-import { gatherLandIdle, landIdleDecide, landIdleMin } from "./land-idle.mjs";
+import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
 const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
@@ -260,5 +260,80 @@ describe("gatherLandIdle", () => {
     expect(fixes.session?.heartbeats).toHaveLength(1);
     expect(re).toMatchObject({ landedAt: null, session: null, question: true, standingWhy: null });
     expect(types(landIdleDecide(f, {}, NOW))).toEqual(["nudge"]);
+  });
+
+  it("still flags a landing whose rotate failed, and drops it once one opened (RISA-1168)", () => {
+    const log = join(dir, "run-log-failed.jsonl");
+    const ev = (/** @type {object} */ e) => JSON.stringify(e);
+    const landing = ev({
+      time: ago(30),
+      kind: "land-end",
+      topic: "fixes",
+      branch: "prd/fixes",
+      landed: true,
+    });
+    const failed = ev({
+      time: ago(20),
+      kind: "rotate",
+      topic: "fixes",
+      name: "prd-fixes",
+      outcome: "failed",
+      line: "the hand-off did not start within 30s",
+    });
+    const record = { pid: 4242, kind: "prd", topic: "fixes", started: STARTED, managed: true };
+    const gather = () =>
+      gatherLandIdle({
+        main: dir,
+        env: {},
+        sessionsDir: join(dir, "sessions"),
+        runLog: log,
+        records: [{ name: "prd-fixes", record, live: true }],
+        pickFacts: /** @type {any} */ ({
+          rows: [{ topic: "fixes", state: "running", flags: ["standing"], waiting: 0 }],
+          worktrees: [],
+          asks: [],
+        }),
+        claimed: () => [],
+      });
+    writeFileSync(log, [landing, failed].join("\n"));
+    const [t] = gather().topics;
+    expect(t).toMatchObject({ landedAt: ago(30), rotatedAt: null, standingWhy: "no waiting items" });
+    expect(types(landIdleDecide(gather(), {}, NOW))).toEqual(["nudge"]);
+
+    writeFileSync(
+      log,
+      [
+        landing,
+        failed,
+        ev({ time: ago(15), kind: "rotate", topic: "fixes", name: "prd-fixes", outcome: "opened" }),
+      ].join("\n"),
+    );
+    expect(gather().topics[0]).toMatchObject({ rotatedAt: ago(15), standingWhy: null });
+    expect(landIdleDecide(gather(), {}, NOW).actions).toEqual([]);
+  });
+});
+
+// RISA-1124: the stuck watch's ask reads the same idle test.
+describe("standingIdleWhy", () => {
+  const facts = (/** @type {any} */ over = {}) =>
+    /** @type {any} */ ({
+      rows: [{ topic: "fixes", state: "running", flags: ["standing"], waiting: 0 }],
+      worktrees: [{ branch: "prd/fixes" }],
+      ...over,
+    });
+  const none = () => [];
+  it("says why a standing topic with no slice in flight and nothing runnable sits idle", () => {
+    expect(standingIdleWhy(facts(), "fixes", { claimed: none })).toBe("no waiting items");
+  });
+  it("is null for a slice in flight, a claimed item, a non-standing row or an unreadable backlog", () => {
+    const slice = facts({ worktrees: [{ branch: "prd/fixes" }, { branch: "slice/fixes/3" }] });
+    expect(standingIdleWhy(slice, "fixes", { claimed: none })).toBeNull();
+    expect(standingIdleWhy(facts(), "fixes", { claimed: () => ["RISA-1"] })).toBeNull();
+    const plain = facts({ rows: [{ topic: "fixes", state: "running", flags: [], waiting: 0 }] });
+    expect(standingIdleWhy(plain, "fixes", { claimed: none })).toBeNull();
+    const broken = () => {
+      throw new Error("no backlog");
+    };
+    expect(standingIdleWhy(facts(), "fixes", { claimed: broken })).toBeNull();
   });
 });

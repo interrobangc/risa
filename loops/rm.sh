@@ -26,7 +26,9 @@
 # back to its planner, so its Markdown tail past the last landing (plan-only or
 # docs) is landed in dev with the same local merge a finished topic's docs tail
 # gets, though the topic isn't marked done: the branch is then merged and
-# deleted by the rule above (origin's too, when its tip is in dev). A code
+# deleted by the rule above (origin's too, when its tip is in dev). The merge
+# comes first, before any teardown: one that fails exits non-zero naming the
+# branch and git's reason, with the worktree and session record kept. A code
 # tail, a branch that never landed, a tail that won't merge cleanly or a main
 # checkout off dev refuses before anything is removed. The done check and its
 # done-path tail handling are unchanged: a topic it marks done is done.
@@ -156,6 +158,22 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   [[ -n $mark_done && $tail_kind != merged ]] || tail_kind=""
 fi
 
+# --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
+# local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
+# fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
+# refuses with git's reason while the worktree, its session record and the session are all still
+# here: rotate's replan close then leaves the session running, the latest _Status_ not lost.
+if [[ -n ${replan_tail:-} ]]; then
+  if merge_out=$(git -C "$main" merge --quiet --no-ff -m "docs(${branch#"$prd_prefix"}): the Markdown after its last landing, for a replan" "$branch" 2>&1); then
+    echo "Landed $branch's $tail_n commit(s) past its last landing in $(parent_of "$branch") as $(git -C "$main" rev-parse --short HEAD), for a replan (publish: git -C $main push origin $(parent_of "$branch"))"
+  else
+    git -C "$main" merge --abort 2>/dev/null || true
+    why=$(grep -m1 -E '^(error|fatal|CONFLICT)' <<<"$merge_out" || true)
+    [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$merge_out" | tail -n1 || true)
+    die "rm --replan: $branch's $tail_n commit(s) past its last landing didn't merge into $(parent_of "$branch") (${why:-git merge failed}); nothing was removed"
+  fi
+fi
+
 # A standing topic's wave set its row's hot files; with its worktree gone they go too.
 clear_hot=""
 # The registry read above is reused; it is read here only when that step didn't get to it.
@@ -243,16 +261,6 @@ case $tail_kind in
     fi
     ;;
 esac
-
-# --replan's tail (a topic not marked done): landed the same way, so the branch is merged and goes.
-if [[ -n ${replan_tail:-} ]]; then
-  if git -C "$main" merge --quiet --no-ff -m "docs(${branch#"$prd_prefix"}): the Markdown after its last landing, for a replan" "$branch" >/dev/null 2>&1; then
-    echo "Landed $branch's $tail_n commit(s) past its last landing in $(parent_of "$branch") as $(git -C "$main" rev-parse --short HEAD), for a replan (publish: git -C $main push origin $(parent_of "$branch"))"
-  else
-    git -C "$main" merge --abort 2>/dev/null || true
-    echo "Kept $branch: its $tail_n commit(s) past its last landing didn't merge cleanly into $(parent_of "$branch")" >&2
-  fi
-fi
 
 # Mark it done through the main checkout's backlog tool (one commit on dev); a
 # failure here doesn't undo the removal.

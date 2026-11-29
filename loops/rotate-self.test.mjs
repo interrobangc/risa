@@ -1,7 +1,7 @@
 // `pnpm prd rotate --self` and the inbox session, against rotate-fixture.mjs's
 // throwaway repo and stub claude.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -250,6 +250,22 @@ describe("pnpm prd rotate --self", () => {
 
   describe("says whether the hand-off took once its tab is open (RISA-1082)", () => {
     const alive = (pid) => spawnSync("kill", ["-0", String(pid)]).status === 0;
+    /** A run log of the test's own, and its rotate events' outcomes and lines (RISA-1168). */
+    const runLog = () => {
+      const file = join(root, `run-log-${Math.random().toString(36).slice(2)}.jsonl`);
+      return {
+        env: { RISA_RUN_LOG: file },
+        outcomes: () =>
+          existsSync(file)
+            ? readFileSync(file, "utf8")
+                .split("\n")
+                .filter(Boolean)
+                .map((l) => JSON.parse(l))
+                .filter((e) => e.kind === "rotate")
+                .map((e) => [e.outcome, e.line ?? null])
+            : [],
+      };
+    };
 
     it.each([
       ["backlog", main],
@@ -257,11 +273,13 @@ describe("pnpm prd rotate --self", () => {
     ])(
       "%s: rotate-into never runs in the tab: not started, exit 1, the session carries on",
       async (name, cwd) => {
+        const log = runLog();
         const old = await selfSession(name, {
           cwd: cwd ?? wt,
           claude: name === "backlog" ? ["--model", "sonnet"] : [],
-          extra: { ...tabEnv, FAKE_TAB: "none", RISA_ROTATE_START_WAIT: "1" },
+          extra: { ...tabEnv, ...log.env, FAKE_TAB: "none", RISA_ROTATE_START_WAIT: "1" },
         });
+        expect(log.outcomes()).toEqual([["failed", "the hand-off did not start within 1s"]]);
         expect(old.code).toBe("1");
         expect(old.out).toMatch(/^Opened .* in a new background iTerm2 tab/m);
         expect(old.out).toContain(`the hand-off did not start: no sign of rotate-into on ${name} within 1s`);
@@ -276,11 +294,18 @@ describe("pnpm prd rotate --self", () => {
     it("rotate-into refuses in the tab: not started, with its reason, and the reason's file is gone", async () => {
       const file = join(root, "gone-brief.md");
       writeFileSync(file, "Fictional notes.\n");
+      const log = runLog();
       const old = await selfSession("backlog", {
         args: `--brief ${file}`,
-        extra: { ...tabEnv, FAKE_TAB: "run", FAKE_RM: file },
+        extra: { ...tabEnv, ...log.env, FAKE_TAB: "run", FAKE_RM: file },
       });
       expect(old.code).toBe("1");
+      expect(log.outcomes()).toEqual([
+        [
+          "failed",
+          `the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended`,
+        ],
+      ]);
       expect(old.out).toContain(
         `rotate --self: the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended. This session carries on (pid ${old.pid})`,
       );
@@ -291,9 +316,22 @@ describe("pnpm prd rotate --self", () => {
       await finish(old);
     });
 
+    it("the opener fails: failed, never opened, exit 1, the session carries on (RISA-1168)", async () => {
+      const log = runLog();
+      const old = await selfSession("backlog", { extra: { ...tabEnv, ...log.env, FAKE_TAB: "fail" } });
+      expect(old.code).toBe("1");
+      expect(old.out).not.toContain("Opened");
+      expect(log.outcomes()).toEqual([["failed", "the opener failed (exit 1)"]]);
+      expect(alive(old.pid)).toBe(true);
+      expect(record("backlog")).not.toHaveProperty("rotating");
+      await finish(old);
+    });
+
     it("the record is marked rotating within the wait: the hand-off is under way, exit 0", async () => {
-      const old = await selfSession("backlog", { extra: { ...tabEnv, FAKE_TAB: "rotating" } });
+      const log = runLog();
+      const old = await selfSession("backlog", { extra: { ...tabEnv, ...log.env, FAKE_TAB: "rotating" } });
       expect(old.code).toBe("0");
+      expect(log.outcomes()).toEqual([["opened", null]]);
       expect(old.out).toContain(
         `The hand-off started (marked rotating): this session (pid ${old.pid}) is about to be ended; a fresh backlog opens in that tab.`,
       );
