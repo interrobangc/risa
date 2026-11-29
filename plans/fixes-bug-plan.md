@@ -8,20 +8,20 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | -------- | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged   | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged   | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged   | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged   | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged   | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged   | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | started  |                            |
-| 50    | 16   | RISA-1124 | opus  | started  |                            |
-| 51    | 16   | RISA-1166 | opus  | started  |                            |
-| 52    | 16   | RISA-1167 | opus  | started  |                            |
-| 53    | 16   | RISA-1168 | opus  | started  |                            |
-| 54    | 16   | RISA-1125 | opus  | after 49 |                            |
+| Slice | Wave | Item      | Model | State      | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ---------- | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged     | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged     | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged     | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged     | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged     | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged     | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | started    |                            |
+| 50    | 16   | RISA-1124 | opus  | started    |                            |
+| 51    | 16   | RISA-1166 | opus  | handed off |                            |
+| 52    | 16   | RISA-1167 | opus  | started    |                            |
+| 53    | 16   | RISA-1168 | opus  | started    |                            |
+| 54    | 16   | RISA-1125 | opus  | after 49   |                            |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
