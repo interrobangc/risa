@@ -974,6 +974,22 @@ describe("a trunk brake notice cleared by its fix", () => {
       expect(clears(T1, { verdict: green({ kind: "file", tests: [test2] }) })).toBe(true);
     });
 
+    it("RISA-1156: a quarantined test's notice clears only on its own passing result", () => {
+      const listed = { quarantineList: [{ file: UNIT, name: "one" }] };
+      // The project CI's own verdict: the test listed, skipped, with no result.
+      const skipped = fixture("dev-quarantined-skipped");
+      expect(clears(T1, { verdict: skipped })).toBe(false);
+      expect(clears(T1, { verdict: green(listed) })).toBe(false);
+      expect(clears(T1, { verdict: fixture("dev-quarantined-failed") })).toBe(false);
+      expect(
+        clears(T1, { verdict: green({ ...listed, quarantined: [{ ...test1, status: "passed" }] }) }),
+      ).toBe(true);
+      expect(clears(T1, { verdict: fixture("dev-quarantined-passed") })).toBe(true);
+      // An unlisted test beside the listed one clears as before.
+      const test3 = { ...test1, name: "three" };
+      expect(clears({ ...test3, key: findingKey(test3), brake: true }, { verdict: skipped })).toBe(true);
+    });
+
     it("a job's notice clears on a whole run that ran the job, never a narrowed one", () => {
       expect(clears(job)).toBe(true);
       expect(clears(job, { verdict: green({ brakeJobs: ["static"], kind: "brake" }) })).toBe(false);
