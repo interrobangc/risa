@@ -6,6 +6,12 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through, 2026-11-29). Slice agents on opus (no slice marks `Model: sonnet`).
+
+Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
+
+Wave 1 (slices 1, 2, 3) starting 2026-11-29.
+
 | Slice | Wave | State   | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------- | --------------------------- |
 | 1     | 1    | planned |                             |
