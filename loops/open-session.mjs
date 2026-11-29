@@ -5,6 +5,11 @@
 //   - a saved Claude conversation for that path (a transcript in the projects
 //     folder of the Claude config folder that session's claude gets, host.mjs):
 //       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- [--model <m>] --continue --remote-control <session>
+//     A hotfix whose record carries its conversation's id (session.sh's
+//     `session`) resumes that one: --resume <id> in place of --continue, since
+//     one started from inside a backlog session is saved as that session's child,
+//     which --continue doesn't pick though the folder has its transcript
+//     (RISA-1186).
 //   - otherwise a fresh session with the resume prompt:
 //       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <recorded, else opus> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
@@ -137,7 +142,7 @@ export function carryOnPrompt(kind, topic) {
 
 /**
  * @param {{ dir: string, branch: string, conversation: boolean, runThrough: boolean,
- *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, model?: string } | null, wrapper?: string,
+ *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, model?: string, session?: string } | null, wrapper?: string,
  *   plannerModel?: string, carryOn?: boolean }} w
  * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string, mode: "continue" | "fresh", auto: boolean,
  *   managed: boolean, command: string }}
@@ -169,6 +174,8 @@ export function chooseCommand({
   const modelArg =
     kind === "plan" ? `--model ${sh(plannerModel)} ` : `--model ${sh(record?.model ?? DEFAULT_MODEL)} `;
   const wrap = `cd ${sh(dir)} && ${sh(wrapper)} ${session}${auto ? " --auto" : ""}${managed ? " --managed" : ""} -- `;
+  // A hotfix resumes its own recorded conversation by id; any other, or one with none recorded, --continue.
+  const resume = kind === "hotfix" && record?.session ? `--resume ${sh(record.session)}` : "--continue";
   if (conversation && !record?.rotating)
     return {
       session,
@@ -177,7 +184,7 @@ export function chooseCommand({
       mode: "continue",
       auto,
       managed,
-      command: `${wrap}${modelArg}--continue --remote-control ${session}${carryOn && kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic))}` : ""}`,
+      command: `${wrap}${modelArg}${resume} --remote-control ${session}${carryOn && kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic))}` : ""}`,
     };
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const ps = sh(join(dirname(wrapper), "prompt.sh"));

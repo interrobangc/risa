@@ -186,3 +186,34 @@ describe("session.sh's first record (RISA-1064)", () => {
     );
   });
 });
+
+describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
+  const hotfix = (/** @type {string[]} */ args) =>
+    spawnSync("bash", [join(tool, "loops/session.sh"), "hotfix-trim", "--", ...args], {
+      cwd: project,
+      encoding: "utf8",
+      env,
+    });
+  const rec = () => JSON.parse(readFileSync(join(project, ".loops/.sessions/hotfix-trim.json"), "utf8"));
+  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
+
+  it("gives a fresh hotfix an id and records it; --continue keeps it, --resume <id> records that one", () => {
+    expect(hotfix(["--model", "opus", "a prompt"]).status).toBe(0);
+    const id = rec().session;
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(args().slice(0, 2)).toEqual(["--session-id", id]);
+    expect(hotfix(["--model", "opus", "--continue"]).status).toBe(0);
+    expect(args()).not.toContain("--session-id");
+    expect(rec().session).toBe(id);
+    const other = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
+    expect(hotfix(["--resume", other]).status).toBe(0);
+    expect(args()).not.toContain("--session-id");
+    expect(rec().session).toBe(other);
+  });
+
+  it("gives no other kind an id", () => {
+    expect(session(project).status).toBe(0);
+    expect(args()).not.toContain("--session-id");
+    expect(record(project).session).toBeUndefined();
+  });
+});

@@ -9,7 +9,8 @@
 # .loops/.sessions/<name>.json (sessions.mjs): at start pid, kind, topic,
 # started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
 # claude gets it qualified, session-names.mjs), dir (where it runs), auto and
-# managed (--managed: the dispatcher started it), persona (with a Remote Control
+# managed (--managed: the dispatcher started it), session (a hotfix's Claude
+# conversation id, below), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
 # clearing rotating, ended and exit; when it exits, ended and exit, but
 # only while the record's pid is still this session's (sessions.mjs set
@@ -83,6 +84,31 @@ for a in "$@"; do
   case $a in --model=*) model=${a#--model=}; break ;; esac
   prev=$a
 done
+
+# The Claude conversation's id, kept so a reopen resumes that one by id
+# (open-session.mjs) rather than by --continue (RISA-1186): a hotfix started
+# from inside another claude session (`hotfix --open` from a backlog session)
+# inherits that session's child-session environment, and its saved transcript,
+# though in the worktree's projects folder, is one --continue doesn't pick. A
+# fresh hotfix is given an id (--session-id); one named by --session-id or
+# --resume <id> keeps that; --continue leaves the record's.
+claude_session="" prev=""
+if [[ $kind == hotfix ]]; then
+  given=false
+  for a in "$@"; do
+    if [[ $prev == --session-id || $prev == --resume || $prev == -r ]] && [[ $a != -* ]]; then claude_session=$a; given=true; break; fi
+    case $a in
+      --session-id=* | --resume=*) claude_session=${a#*=}; given=true; break ;;
+      --continue | -c | --resume | -r | --fork-session | --session-id) given=true ;;
+    esac
+    prev=$a
+  done
+  if ! $given; then
+    claude_session=$(node -e 'console.log(require("node:crypto").randomUUID())')
+    set -- --session-id "$claude_session" "$@"
+  fi
+fi
+session_field=${claude_session:+"session=$claude_session"}
 
 # The Remote Control name, kept so a rotation reopens under the same one.
 remote="" prev=""
@@ -174,9 +200,9 @@ fi
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"' EXIT
 code=0
-bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= ${13:+"${13}"} &&
-  echo $$ > "${12}" && shift 13 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
-  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$claude_bin" "$@" || code=$?
+bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= ${13:+"${13}"} ${14:+"${14}"} &&
+  echo $$ > "${12}" && shift 14 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
+  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
