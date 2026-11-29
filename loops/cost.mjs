@@ -3,6 +3,7 @@
 // orchestration and each slice, from Claude Code's transcripts and the ledger.
 //
 //   node loops/cost.mjs report [<topic>] [--json]   the table (no topic: one total line per topic)
+//   node loops/cost.mjs report [<topic>] --ci       the CI turns' price, a line per topic
 //   node loops/cost.mjs ledger <topic>              merge what's on disk into the ledger
 //
 // A topic's transcripts are in the projects folders of its worktrees
@@ -16,6 +17,9 @@
 // (by message id: model, the four counts, the line) after the transcripts are gone.
 // Each assistant message counts once, by its id, across every file and the ledger:
 // the last line of a streamed message wins, a --continue copy adds nothing.
+// A message that ran a CI or sync command (CI_COMMAND) and the assistant message
+// after it (reading the result) are the CI turns (`ci`, kept in the ledger); `runs`
+// counts its `ci run` and `land` calls; --ci prices them per topic.
 //
 // The pure parts (parseTranscript, attribute, mergeRows, summarise) take what the
 // CLI read; the CLI only reads, and writes only the ledger (a temp file, then a
@@ -38,8 +42,22 @@ const COUNT_NAMES = { input: "input", output: "output", cacheRead: "cache read",
 /**
  * @typedef {{ input: number, output: number, cacheRead: number, cacheWrite: number }} Counts
  * @typedef {Counts & { id: string, model: string, file?: string, worktree?: string,
- *   subagent?: boolean, description?: string, prompt?: string, line?: string }} Row
+ *   subagent?: boolean, description?: string, prompt?: string, line?: string,
+ *   ci?: boolean, runs?: number }} Row
  */
+
+/** A CI or sync command in a Bash command: risa's (or prd.sh's) ci run, ci gate, ci status, sync or land. */
+export const CI_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+(?:run|gate|status)|sync|land)\b/;
+/** A call that requests a CI run: ci run or land. */
+const RUN_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+run|land)\b/g;
+
+/** A message's Bash tool_use blocks, as [block id, command]. */
+const bashCalls = (/** @type {unknown} */ content) =>
+  Array.isArray(content)
+    ? content
+        .filter((b) => b?.type === "tool_use" && b.name === "Bash" && typeof b.input?.command === "string")
+        .map((b, i) => [String(b.id ?? i), /** @type {string} */ (b.input.command)])
+    : [];
 
 const num = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? v : 0);
 
@@ -69,6 +87,11 @@ export function parseTranscript(text, { file = "", worktree = "", meta = null } 
   let malformed = 0;
   let prompt = "";
   let branch = "";
+  /** By message id, its CI calls by tool_use id: the runs each requests. */
+  /** @type {Map<string, Map<string, number>>} */
+  const ciCalls = new Map();
+  /** @type {string[]} */
+  const order = []; // message ids by first line
   const lines = text.split("\n");
   lines.forEach((line, i) => {
     if (!line.trim()) return;
@@ -90,6 +113,12 @@ export function parseTranscript(text, { file = "", worktree = "", meta = null } 
     if (msg.model.startsWith("<")) return;
     const id = String(msg.id ?? entry.requestId ?? `${file}:${i + 1}`);
     const u = msg.usage;
+    if (!byId.has(id)) order.push(id);
+    for (const [callId, command] of bashCalls(msg.content)) {
+      if (!CI_COMMAND.test(command)) continue;
+      if (!ciCalls.has(id)) ciCalls.set(id, new Map());
+      ciCalls.get(id)?.set(callId, command.match(RUN_COMMAND)?.length ?? 0);
+    }
     byId.delete(id); // re-inserted: the order is each message's last line
     byId.set(id, {
       id,
@@ -104,7 +133,12 @@ export function parseTranscript(text, { file = "", worktree = "", meta = null } 
       ...(meta?.description ? { description: meta.description } : {}),
     });
   });
-  const rows = [...byId.values()].map((r) => ({ ...r, prompt }));
+  // A CI message and the next one (reading the result) are CI turns.
+  const ci = new Set(order.flatMap((id, i) => (ciCalls.has(id) ? [id, order[i + 1]] : [])));
+  const rows = [...byId.values()].map((r) => {
+    const runs = [...(ciCalls.get(r.id)?.values() ?? [])].reduce((a, b) => a + b, 0);
+    return { ...r, prompt, ...(ci.has(r.id) ? { ci: true } : {}), ...(runs ? { runs } : {}) };
+  });
   return { rows, malformed, prompt, branch };
 }
 
@@ -118,7 +152,7 @@ const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
  * already has a line (the ledger's) keeps it. With PLANTOPIC (plan-<topic> is a
  * topic of its own: planTopic), a plan-<topic> worktree's rows are that topic's,
  * not this one's planning, and are left out. Each row out is the ledger's shape:
- * id, model, the four counts, line.
+ * id, model, the four counts, line, and ci and runs when set.
  * @param {Row[]} rows
  * @param {string} topic
  * @param {{ planTopic?: boolean }} [opts]
@@ -139,7 +173,17 @@ export function attribute(rows, topic, { planTopic = false } = {}) {
       line = r.worktree === `plan-${topic}` ? "planning" : n ? `slice ${Number(n)}` : "orchestration";
     }
     const { id, model, input, output, cacheRead, cacheWrite } = r;
-    return { id, model, input, output, cacheRead, cacheWrite, line };
+    return {
+      id,
+      model,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      line,
+      ...(r.ci ? { ci: true } : {}),
+      ...(r.runs ? { runs: r.runs } : {}),
+    };
   });
 }
 
@@ -161,14 +205,23 @@ const lineOrder = (/** @type {string} */ line) =>
 
 /**
  * ROWS (attributed) summed: each line (planning, orchestration, the slices in
- * order) and the total, as tokens by model and the number of messages.
+ * order) and the total, as tokens by model and the number of messages; and the
+ * CI turns: `ci` (the four counts over rows marked ci), `ciShare` (their share
+ * of all tokens, 0 to 1) and `ciRuns` (the runs requested). A row without `ci`
+ * isn't a CI turn.
  * @param {Row[]} rows
  */
 export function summarise(rows) {
   /** @type {Map<string, { line: string, messages: number, models: Record<string, Counts> }>} */
   const lines = new Map();
   const total = { messages: 0, models: /** @type {Record<string, Counts>} */ ({}) };
+  const ci = zero();
+  let ciRuns = 0;
+  let all = 0;
   for (const r of rows) {
+    for (const k of COUNTS) all += num(r[k]);
+    if (r.ci) for (const k of COUNTS) ci[k] += num(r[k]);
+    ciRuns += num(r.runs);
     const name = r.line ?? "orchestration";
     let l = lines.get(name);
     if (!l) lines.set(name, (l = { line: name, messages: 0, models: {} }));
@@ -181,7 +234,20 @@ export function summarise(rows) {
   return {
     lines: [...lines.values()].sort((a, b) => lineOrder(a.line) - lineOrder(b.line)),
     total,
+    ci,
+    ciShare: all ? sum(ci) / all : 0,
+    ciRuns,
   };
+}
+
+const sum = (/** @type {Counts} */ c) => COUNTS.reduce((n, k) => n + c[k], 0);
+
+/** SUMMARY's CI turns as one line: their tokens, share, runs and tokens per run. */
+export function formatCi(/** @type {string} */ topic, /** @type {ReturnType<typeof summarise>} */ s) {
+  const tokens = sum(s.ci);
+  const share = Math.round(s.ciShare * 1000) / 10;
+  const perRun = s.ciRuns ? Math.round(tokens / s.ciRuns).toLocaleString("en-US") : "-";
+  return `${topic}: CI turns ${tokens.toLocaleString("en-US")} (${share}%), ${s.ciRuns} run${s.ciRuns === 1 ? "" : "s"}, ${perRun} per run`;
 }
 
 /** SUMMARY as a table: a row per line and model, then the total's. */
@@ -391,13 +457,14 @@ const mainCheckout = (env = process.env) =>
     .split("\n")[0]
     .replace(/^worktree /, "");
 
-const USAGE = "usage: cost.mjs report [<topic>] [--json] | cost.mjs ledger <topic>";
+const USAGE = "usage: cost.mjs report [<topic>] [--json] [--ci] | cost.mjs ledger <topic>";
 
 function main() {
   const argv = process.argv.slice(2);
   const [cmd, ...rest] = argv;
   const json = rest.includes("--json");
-  const args = rest.filter((a) => a !== "--json");
+  const ci = rest.includes("--ci");
+  const args = rest.filter((a) => a !== "--json" && a !== "--ci");
   if (cmd === "-h" || cmd === "--help") return console.log(USAGE);
   if (args.some((a) => a.startsWith("-")) || args.length > 1 || (cmd !== "report" && cmd !== "ledger")) {
     console.error(USAGE);
@@ -406,7 +473,7 @@ function main() {
   const mainDir = mainCheckout();
   const [topic] = args;
   if (cmd === "ledger") {
-    if (!topic || json) {
+    if (!topic || json || ci) {
       console.error(USAGE);
       process.exit(2);
     }
@@ -417,6 +484,7 @@ function main() {
     const { rows, malformed, files } = collect(mainDir, topic);
     const s = summarise(rows);
     if (json) return console.log(JSON.stringify({ topic, ...s, malformed, files }, null, 2));
+    if (ci) return console.log(formatCi(topic, s));
     console.log(formatSummary(topic, s));
     if (malformed) console.log(`  ${malformed} malformed line${malformed === 1 ? "" : "s"} skipped`);
     return;
@@ -427,7 +495,7 @@ function main() {
   });
   if (json) return console.log(JSON.stringify(all, null, 2));
   if (!all.length) return console.log("cost: no topics with transcripts or a ledger");
-  for (const t of all) console.log(formatTotal(t.topic, t));
+  for (const t of all) console.log((ci ? formatCi : formatTotal)(t.topic, t));
 }
 
 if (isMain(import.meta.url)) main();

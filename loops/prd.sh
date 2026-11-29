@@ -86,8 +86,9 @@ ${prd_cmd} <command>
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
-    cost [<topic>] [--json]   tokens by model for a topic's planning, orchestration and each slice, from its
-                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each
+    cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
+                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
+                              --ci: the CI turns' tokens, their share, the runs and the tokens per run
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
