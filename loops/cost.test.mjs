@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { attribute, mergeRows, parseTranscript, summarise } from "./cost.mjs";
+import { CI_COMMAND, attribute, formatCi, mergeRows, parseTranscript, summarise } from "./cost.mjs";
 import { projectFolder } from "./host.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -14,7 +14,10 @@ const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
 
 /** An assistant line of message ID. */
-const reply = (id, { model = OPUS, input = 1, output = 2, read = 3, write = 4, branch = "" } = {}) =>
+const reply = (
+  id,
+  { model = OPUS, input = 1, output = 2, read = 3, write = 4, branch = "", bash = [] } = {},
+) =>
   JSON.stringify({
     type: "assistant",
     ...(branch ? { gitBranch: branch } : {}),
@@ -22,6 +25,16 @@ const reply = (id, { model = OPUS, input = 1, output = 2, read = 3, write = 4, b
       id,
       model,
       role: "assistant",
+      ...(bash.length
+        ? {
+            content: bash.map((command, i) => ({
+              type: "tool_use",
+              id: `${id}-t${i}`,
+              name: "Bash",
+              input: { command },
+            })),
+          }
+        : {}),
       usage: {
         input_tokens: input,
         output_tokens: output,
@@ -79,6 +92,94 @@ describe("parseTranscript", () => {
         description: "t slice 3",
       }),
     ]);
+  });
+});
+
+describe("the CI turns", () => {
+  // A CI run, the message reading it, and two others: half the tokens are CI's.
+  const fixture = jsonl(
+    reply("c1", { bash: ["cd /x && risa ci run unit --wait"] }),
+    reply("c2"),
+    reply("c3", { bash: ["git status"] }),
+    reply("c4"),
+  );
+
+  it("marks a CI command's message and the next one, counting the runs", () => {
+    const { rows } = parseTranscript(fixture);
+    expect(rows.map((r) => [r.id, !!r.ci, r.runs ?? 0])).toEqual([
+      ["c1", true, 1],
+      ["c2", true, 0],
+      ["c3", false, 0],
+      ["c4", false, 0],
+    ]);
+  });
+
+  it("counts a land as a run, and marks a sync or a gate without one", () => {
+    const { rows } = parseTranscript(
+      jsonl(
+        reply("l1", { bash: ["risa land"] }),
+        reply("l2", { bash: ["git log -1"] }),
+        reply("l3", { bash: ["loops/prd.sh sync"] }),
+        reply("l4"),
+        reply("l5", { bash: ["git status"] }),
+      ),
+    );
+    expect(rows.map((r) => [r.id, !!r.ci, r.runs ?? 0])).toEqual([
+      ["l1", true, 1],
+      ["l2", true, 0],
+      ["l3", true, 0],
+      ["l4", true, 0],
+      ["l5", false, 0],
+    ]);
+    for (const c of ["risa ci gate unit", "risa ci status", "risa sync"])
+      expect(CI_COMMAND.test(c)).toBe(true);
+    for (const c of ["git status", "pnpm check", "risa cost"]) expect(CI_COMMAND.test(c)).toBe(false);
+  });
+
+  it("keeps the marks through attribute and the ledger's merge", () => {
+    const rows = mergeRows(attribute(parseTranscript(fixture, { worktree: "t" }).rows, "t"));
+    expect(rows.find((r) => r.id === "c1")).toMatchObject({ ci: true, runs: 1 });
+    expect(rows.find((r) => r.id === "c3")).not.toHaveProperty("ci");
+  });
+
+  it("summarise gives the CI tokens, their share and the tokens per run", () => {
+    const s = summarise(attribute(parseTranscript(fixture, { worktree: "t" }).rows, "t"));
+    expect(s.ci).toEqual({ input: 2, output: 4, cacheRead: 6, cacheWrite: 8 });
+    expect(s.ciShare).toBe(0.5);
+    expect(s.ciRuns).toBe(1);
+    expect(formatCi("t", s)).toBe("t: CI turns 20 (50%), 1 run, 20 per run");
+  });
+
+  it("a ledger row without ci counts as not CI", () => {
+    const s = summarise([
+      { id: "x", model: OPUS, input: 5, output: 5, cacheRead: 0, cacheWrite: 0, line: "slice 1" },
+    ]);
+    expect(s).toMatchObject({
+      ci: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      ciShare: 0,
+      ciRuns: 0,
+    });
+    expect(formatCi("t", s)).toBe("t: CI turns 0 (0%), 0 runs, - per run");
+  });
+
+  it("report --ci on a temp main with one topic prints its line", () => {
+    const root = mkdtempSync(join(tmpdir(), "cost-ci-"));
+    try {
+      const main = join(root, "main.repo");
+      const folder = join(root, "projects", projectFolder(join(main, ".loops", "demo")));
+      mkdirSync(folder, { recursive: true });
+      mkdirSync(main, { recursive: true });
+      writeFileSync(join(folder, "s.jsonl"), jsonl(user("go", "prd/demo"), fixture));
+      const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: join(root, "projects") };
+      const run = (...args) =>
+        spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", ...args], { encoding: "utf8", env });
+      const line = "demo: CI turns 20 (50%), 1 run, 20 per run\n";
+      expect(run("--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
+      expect(run("demo", "--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
+      expect(JSON.parse(run("demo", "--ci", "--json").stdout)).toMatchObject({ ciShare: 0.5, ciRuns: 1 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
