@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** wave 1: slice 1 merged (2efbc4a); wave gate CI run (tier unit) out. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]`, `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
+**Now:** wave 1: slice 1 merged (2efbc4a), worktree removed; CI unit green (run 46252828675, 77c7808); sync needed no merge; PR #104 open, Codex review out. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]`, `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
 | ----- | ---- | ------- | ------------------------------ |
