@@ -13,7 +13,7 @@
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
 | 1     | 1    | landed      | 74575ea0, fix 43412f76, b4fd8726 |
-| 2     | 2    | not started |                                  |
+| 2     | 2    | in progress |                                  |
 | 3     | 3    | not started |                                  |
 | 4     | 3    | not started |                                  |
 | 5     | 4    | not started |                                  |
@@ -21,7 +21,7 @@
 
 **Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
 
-**Next:** wave 2, slice 2 (the machine record): `risa sync` first, then start it. Slice 2 imports `readyAll({ fetch: false })` from `loops/ready.mjs`; its entries carry an extra `main` field (drop it from the record's `projects`).
+**Wave 2:** started 2026-11-29 after `risa sync` (no merge needed). Slice 2 worktree `fleet-placement-2`, agent spawned on opus. Backlog ingest: nothing new for this topic. Slice 2 imports `readyAll({ fetch: false })` from `loops/ready.mjs`; its entries carry an extra `main` field (drop it from the record's `projects`).
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
