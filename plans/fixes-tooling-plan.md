@@ -16,9 +16,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------- | ------------------------------ |
-| 83    | 24   | RISA-1195 | opus  | agent spawned 20:55Z |                                |
+| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
+| 83    | 24   | RISA-1195 | opus  | merged; CI unit out | af9018d3                       |
 
 No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83. 2026-11-29 20:50Z: session restarted by the dispatcher; fleet-placement is on wave 2 of 5 (no `loops/prd.sh` edit yet); asked the backlog session whether to run slice 83 in the flag filter's own lines or close the lane until fleet-placement lands.
 
