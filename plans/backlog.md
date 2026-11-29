@@ -137,6 +137,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1131 | bug | triaged | fixes-ui |  | The hand-off doesn't tell me which session took over |
 | RISA-1132 | bug | triaged | fixes-bug-urgent |  | With inbox.repo set, the project-data check still requires paths.inbox's file (plans/inbox.md missing after inbox to-repo), and removing paths.inbox fails too |
 | RISA-1133 | bug | triaged | fixes-bug-urgent |  | prompt-render's inbox case fails for a project with inbox.repo: loops/prompts/inbox.sh:15 looks for backlog/inbox-store.mjs under the rendered repo, which has no backlog/ |
+| RISA-1134 | feature | triaged | fixes-tooling |  | A backlog rotation sends its new name only to peer sessions on the same machine; peers elsewhere reach the project through the store, which routes to the current session |
+| RISA-1135 | feature | triaged | fixes-tooling |  | The backlog prompt never routes a store-known project through Remote Control (ListAgents/SendMessage across machines): it stops working once the accounts split |
 
 ## Items
 
@@ -1041,3 +1043,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): Caretook report 2026-11-28 (m3): the prompt golden can't be regenerated; real 'risa prompt inbox' works. Resolve store_cli from Risa's install, not the project root.
+
+### RISA-1134 · feature · A backlog rotation sends its new name only to peer sessions on the same machine; peers elsewhere reach the project through the store, which routes to the current session
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): Caretook m5, quoting the user 2026-11-28: 'I think we only need to introduce to agents on the same machine because we are about to split accounts and then remote won't work anyway.' Risa's user asked the same day whether introductions are needed at all now.
+
+### RISA-1135 · feature · The backlog prompt never routes a store-known project through Remote Control (ListAgents/SendMessage across machines): it stops working once the accounts split
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): Caretook m5, 2026-11-28: drop the cross-machine Remote Control fallback, or keep it only for a project the store doesn't know.
