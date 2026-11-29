@@ -13,14 +13,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item               | Model | State   | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ------------------ | ----- | ------- | ------------------------------ |
-| 65    | 16   | RISA-1110          | opus  | merged  | 4047193                        |
-| 66    | 16   | RISA-1109          | opus  | merged  | 0301a22                        |
-| 67    | 16   | RISA-1056 (limits) | opus  | merged  | 8d2b25a                        |
-| 68    | 16   | RISA-1056 (urgent) | opus  | started |                                |
+| Slice | Wave | Item               | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ------------------ | ----- | ------ | ------------------------------ |
+| 65    | 16   | RISA-1110          | opus  | merged | 4047193                        |
+| 66    | 16   | RISA-1109          | opus  | merged | 0301a22                        |
+| 67    | 16   | RISA-1056 (limits) | opus  | merged | 8d2b25a                        |
+| 68    | 16   | RISA-1056 (urgent) | opus  | merged | c23e54f                        |
 
-**Wave 16** (2026-11-28, this session on opus): slices 65, 66, 67. The edits in usage-aware-drain's hot files were agreed with Capt Janeway: keep `hookDecision`'s message shape, `runHook` and the size record's read/write as they are (their slice 4 edits them). RISA-1056's _urgent_ behaviour is slice 68 (blocked by 67; same wave): decided by the ask skeptic s44 (ask a100, option A: past urgent a session takes on no new work and hands over), which the user may veto. Hot files are set for the wave.
+**Wave 16** (2026-11-28, this session on opus): slices 65, 66, 67. The edits in usage-aware-drain's hot files were agreed with Capt Janeway: keep `hookDecision`'s message shape, `runHook` and the size record's read/write as they are (their slice 4 edits them). RISA-1056's _urgent_ behaviour is slice 68 (blocked by 67; same wave): decided by the ask skeptic s44 (ask a100, option A: past urgent a session takes on no new work and hands over), which the user may veto. Hot files are set for the wave. All four merged; the gate is CI tier unit (`risa tier`). Slice 68's fix de47604 made the dispatcher's backlog nudge past urgent say hand off unasked. Filed: RISA-1112 (blame's notices still say dev). This session is past its soft limit: rotate after landing.
 
 **Wave 15 landed** 2026-11-28 in main as af94953 through PR #61: slices 60, 61, 64 on sonnet, 62, 63 on opus (RISA-1093, RISA-1095; merges d7ee519, e267922, c96873d, 84bcdde, ac8b29d, and the fix 2a38164). All 38 entry points use `isMain`; the five in usage-aware-drain's hot files went in with Capt Janeway's agreement (told at landing). The first gate failed (run 46208747794): twelve test fixtures copy loops modules by name and lacked `is-main.mjs`. CI unit green on b9df86a (run 46210658182); Codex clean on 2a8fb05; landed on an unsynced tip (main's 5 commits shared no file). Report filed; to-test/2026-11-28-2029-fixes-tooling.md; slice worktrees removed. The backlog session (Adm Hayes) was told at once and cuts the tag. No doc to fold: `loops/is-main-guards.test.mjs` holds the rule. Filed: RISA-1110 (`risa ci blame`: "could not fetch dev"), RISA-1111 (ship notify's edge, fixes-bug).
 
