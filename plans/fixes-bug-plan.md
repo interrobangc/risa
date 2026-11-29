@@ -8,25 +8,25 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------- | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
-| 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
-| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
-| 58    | 19   | RISA-1183 | opus  | merged  | 85d100b                    |
-| 59    | 20   | RISA-1184 | opus  | started | —                          |
+| Slice | Wave | Item      | Model | State         | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------------- | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged        | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged        | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged        | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged        | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged        | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged        | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged        | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged        | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged        | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged        | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged        | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged        | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged        | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | merged        | 25331dd                    |
+| 57    | 18   | RISA-1179 | opus  | merged        | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | merged        | 85d100b                    |
+| 59    | 20   | RISA-1184 | opus  | agent working | —                          |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
