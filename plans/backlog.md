@@ -115,13 +115,15 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1111 | bug | triaged | fixes-bug |  | ship notify can message a project that has a checkout on this machine when that repo's config doesn't load: gather's peers drop it, so if the store knows it, notifyElsewhere (release/ship.mjs) sends it a message as well as skipping its local report |
 | RISA-1112 | bug | triaged | fixes-tooling |  | ci/blame.mjs's notices and filed items still say dev for the trunk ('CI: … fails on dev', 'Fails on dev too', 'dev brake …' and the BRAKE_NOTICE regex that parses it), and ci-gate.mjs's 'dev sync' messages: in a repo whose trunk is main they misname it |
 | RISA-1113 | bug | triaged | fixes-bug |  | A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it |
-| RISA-1114 | change | triaged | fixes-perf |  | Roles load less at start: trim the docs and prompt each role reads when it opens (planners average 123k context, the highest cost per turn), so cache reads and rotations cost less |
-| RISA-1115 | change | triaged | fixes-perf |  | Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers |
-| RISA-1116 | change | triaged | fixes-perf |  | Models rule: send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend |
+| RISA-1114 | change | triaged | fixes-perf |  | Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k |
+| RISA-1115 | change | dropped | fixes-perf |  | Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers |
+| RISA-1116 | change | triaged | fixes-perf |  | Models rule: run PRD orchestrators on Sonnet (merging, landing, waiting: about 16% of spend), send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend |
 | RISA-1117 | change | triaged | fixes-perf |  | Waiting costs turns: price the turns orchestrators and slices spend checking CI and slice state, and replace repeated checks with one background wait that wakes the agent when the job ends |
 | RISA-1118 | feature | triaged |  |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
 | RISA-1119 | feature | triaged |  |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
 | RISA-1120 | change | triaged | fixes-perf |  | Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth |
+| RISA-1121 | change | triaged | fixes-perf |  | Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold |
+| RISA-1122 | chore | triaged | fixes-perf |  | Calibrate the usage meter: run one read-heavy hour and one write-heavy hour, compare the weekly meter's movement with list-price spend, and record what each token kind weighs; this decides which cost levers matter and the true weekly limit per account |
 
 ## Items
 
@@ -486,6 +488,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit: c23e54f
 
 - 2026-11-28 (Robert Bo Davis): From the user 2026-11-28: "We probably also need a per role soft, urgent, hard context limits that can be overridden by each project's config." Triaged to self-recovery-4 (to-write, hand-offs and sessions that survive them), not a planned topic, so no replan; the planner defines what urgent does between soft and hard. Touches loops/context and loops/config (usage-aware-drain and risa-next-4 hot files).
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Not a cost item: an Opus orchestrator's cold start is ~$0.16 (31k of 50k read from shared cache), context grows ~2k/turn, optimum ~39 turns per session vs ~41 observed.
 
 ### RISA-1070 · bug · risa plan --help takes --help as a topic: it made worktree .loops/plan---help and branch plan/--help
 
@@ -835,7 +838,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Caretook's B-1071 notice outlived its fix (daed7796b) by about 4h while build was green on full runs containing it; tags-4 re-synced with --force and reran components three times.
 
-### RISA-1114 · change · Roles load less at start: trim the docs and prompt each role reads when it opens (planners average 123k context, the highest cost per turn), so cache reads and rotations cost less
+### RISA-1114 · change · Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k
 
 - status: triaged
 - prd: fixes-perf
@@ -843,17 +846,19 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Average context about 95k (planners 123k, $0.063 a turn); going to about 60k would save about $35 per $260. Pairs with RISA-1056 (per-role limits), which sets when to rotate; this item is about what each role loads.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Rescoped: the old '$35 per $260' assumed average context falls 95k to 60k, but role docs are 1-5k of a 45-50k first turn. Measured: anchors 17 calls $5.71, doc $3.80, prompt $3.95 since noon.
 
 ### RISA-1115 · change · Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers
 
-- status: triaged
+- status: dropped
 - prd: fixes-perf
 - owner:
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Each new subagent and each rotation writes its whole prompt again: 35% of spend, half of it at the 1h price.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Dropped. The 1h half is refuted: subagents already write only at 5m; moving main sessions to 5m saves ~$19 of writes and adds ~$70 of rewrites after 5-60 min idle gaps (net loss). The reuse-a-live-slice half moves to RISA-1120: capped ~4.6% (80 starts at $0.11) and reuse drags 100k+ context.
 
-### RISA-1116 · change · Models rule: send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend
+### RISA-1116 · change · Models rule: run PRD orchestrators on Sonnet (merging, landing, waiting: about 16% of spend), send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend
 
 - status: triaged
 - prd: fixes-perf
@@ -861,6 +866,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. The orchestrator doc's Models rule sends anything with logic to Opus.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Widened to orchestrators: they are ~32% of Opus-rebaselined Risa spend and their work is merging, landing and waiting. Orchestrators ~16% of total, plus ~9% if 40% of slice spend moves to Sonnet. Watch RISA-1109 (orchestrators name opus): the two must agree on the orchestrator model.
 
 ### RISA-1117 · change · Waiting costs turns: price the turns orchestrators and slices spend checking CI and slice state, and replace repeated checks with one background wait that wakes the agent when the job ends
 
@@ -870,6 +876,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Each check re-reads ~100k context ($0.02-0.05 on Opus) for no work.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Estimate corrected: check-only turns 361, $14.66 (7.6%, upper bound incl. git status and risa asks); strict waits ~4%; orchestrator short wake-ups $7.64. Realistic saving 5% or less; risa wait already exists, so this is about using it.
 
 ### RISA-1118 · feature · Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing
 
@@ -879,6 +886,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 42 of 101 CI tier runs were rechecks on a dev-merge tip after another topic landed (components 29/58, full 6/22, integration 7/19). Needs a PRD: touches land and dispatch.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
 
 ### RISA-1119 · feature · Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun
 
@@ -888,6 +896,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 22 full-tier runs (5 failed, 3 cancelled), 58 components runs; about 14 failed or cancelled runs drove reruns. Needs a PRD: touches the checks and CI tiers.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
 
 ### RISA-1120 · change · Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth
 
@@ -897,3 +906,22 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Pairs with RISA-1116 (Models rule). Lanes run $8-13 per active hour on both projects; planners $11-18 per active hour, short and cold-started.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Takes RISA-1115's reuse half. Measured slice cold start: $0.11 first turn (31k), $0.28 first five; splitting is cheaper than first assumed; top slices reached 180k. Weigh reusing a live slice agent (SendMessage) against its carried context.
+
+### RISA-1121 · change · Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold
+
+- status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (picked: script checks first, skeptic stays a fresh agent). A plan skeptic costs ~$0.90 (~21 turns, 31k to 70k context); a send-back costs a planning pass at $11-18 per active hour (risa-next-3 had two). Goal: fewer send-backs and shorter skeptic passes.
+
+### RISA-1122 · chore · Calibrate the usage meter: run one read-heavy hour and one write-heavy hour, compare the weekly meter's movement with list-price spend, and record what each token kind weighs; this decides which cost levers matter and the true weekly limit per account
+
+- status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Ranked first: the ~$2,100/account weekly limit rests on one reading (21% after ~9h) and assumes cache reads (31% of list dollars) count at list weight.
