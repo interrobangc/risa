@@ -38,7 +38,8 @@
 # (one never started has none and is skipped), it refuses before anything in
 # either repo is removed while the side's topic branch isn't merged into the
 # side's trunk, unless --force; then, from the side's main checkout with this
-# file's own path (so the side's config, trunk, prefixes and hooks are found), it
+# file's own path and the side's config (so its trunk, prefixes and hooks are
+# found; RISA_CROSS_HOME names the home's worktree, as new.sh's side run has), it
 # removes each of the side's slice worktrees (<home>-<topic>-<n>), then its topic
 # worktree (--no-registry: the side's registry is never touched; one already gone,
 # by the side's own tidy, is skipped), then drops the marker. Then the home's
@@ -142,7 +143,7 @@ if [[ $branch == "$prd_prefix"* && -f $dir/plans/$home_topic-plan.md ]]; then
       ! git -C "$side_main" merge-base --is-ancestor "$s_prd" "$s_trunk" 2>/dev/null; then
       die "rm: side $side's $s_prd isn't merged into its $s_trunk yet ($side_main): land it there first, or pass --force; nothing was removed"
     fi
-    sides+=("$side"$'\t'"$side_main"$'\t'"$s_topic"$'\t'"$s_worktree")
+    sides+=("$side"$'\t'"$side_main"$'\t'"$s_topic"$'\t'"$s_worktree"$'\t'"$side_config")
   done <<<"$side_list"
 fi
 
@@ -223,15 +224,16 @@ if [[ -n ${replan_tail:-} ]]; then
 fi
 
 # The sides go first (read above): from each side's main checkout with this file's
-# own path and none of this repo's config or trunk, so the side's own are found;
+# own path, the side's config (RISA_CONFIG and its mark) and none of this repo's
+# trunk or main, RISA_CROSS_HOME naming the home's worktree, as new.sh runs a side;
 # its slice worktrees, then its topic worktree, then its marker. A worktree already
 # gone is skipped; a removal that fails stops here, the home's worktree kept.
 side_rm() {
-  (cd "$1" && env -u RISA_CONFIG -u RISA_CONFIG_FOUND -u RISA_MAIN -u TRUNK \
+  (cd "$1" && env -u RISA_MAIN -u TRUNK RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" \
     bash "$loops_lib_dir/rm.sh" "$2" --no-registry ${force:+--force})
 }
 for entry in ${sides[@]+"${sides[@]}"}; do
-  IFS=$'\t' read -r side side_main s_topic s_worktree <<<"$entry"
+  IFS=$'\t' read -r side side_main s_topic s_worktree side_config <<<"$entry"
   for d in "$side_main/.loops/$s_topic"-*/; do
     [[ -d $d ]] || continue
     d=${d%/} n=${d##*/}
@@ -239,10 +241,10 @@ for entry in ${sides[@]+"${sides[@]}"}; do
     [[ $n =~ ^[0-9]+$ ]] || continue
     want=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main" --slice "$n" | sed -n 's/^slice=//p')
     [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$want" ]] || continue
-    side_rm "$side_main" "$s_topic-$n" || die "rm: couldn't remove side $side's $s_topic-$n ($side_main); $name stays"
+    side_rm "$side_main" "$s_topic-$n" "$side_config" || die "rm: couldn't remove side $side's $s_topic-$n ($side_main); $name stays"
   done
   if [[ -d $s_worktree ]]; then
-    side_rm "$side_main" "$s_topic" || die "rm: couldn't remove side $side's $s_topic ($side_main); $name stays"
+    side_rm "$side_main" "$s_topic" "$side_config" || die "rm: couldn't remove side $side's $s_topic ($side_main); $name stays"
   else
     echo "Side $side: $s_topic is already gone; skipped"
   fi
