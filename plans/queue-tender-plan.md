@@ -6,6 +6,10 @@
 
 **From the user:** (none yet)
 
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
+
+**Wave 1** (slices 1, 4) starting 2026-11-29; slice agents on opus.
+
 | Slice | Wave | State   | Merge into `prd/queue-tender` |
 | ----- | ---- | ------- | ----------------------------- |
 | 1     | 1    | planned |                               |
