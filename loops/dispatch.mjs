@@ -117,7 +117,11 @@
 // points to (`risa --root`: bin/risa's own resolution), so a new install moves it
 // (RISA-981). Changed, it logs one line and re-execs (process.execve: the same pid,
 // tab and lock) on the target's dispatch.mjs, so it never runs old code past one tick
-// (B-809). Its start writes the hash, its folder and whether it follows the link into
+// (B-809). Its launches don't wait for that: each start, plan, reopen, resume,
+// keep-alive, requested session and rotate runs the scripts of the release the project
+// pins at launch time (launchBin, pin.mjs's pinTarget), so a pin moved by this tick's
+// pickup, or a release whose code hashes the same as the last, still launches the
+// pinned session.sh (RISA-1125). Its start writes the hash, its folder and whether it follows the link into
 // .dispatch.json (`code`), and `prd status` says whether the running one's code is
 // current or stale against the same target. Its start (and each re-exec's) logs
 // pin.mjs's warning when the project pins another risa than the release it runs
@@ -239,7 +243,7 @@ import {
   roleOfKind,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
-import { pinWarningAt } from "./pin.mjs";
+import { pinTarget, pinWarningAt } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
 import { heldText } from "../backlog/registry.mjs";
 import {
@@ -394,6 +398,21 @@ export function codeHash(/** @type {string} */ root) {
 
 /** This dispatcher's own tool folder: a checkout or a release install. */
 const OWN_ROOT = join(HERE, "..");
+
+/**
+ * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
+ * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
+ * the project at MAIN pins now (pin.mjs pinTarget, bin/risa's reading of the pin) when
+ * this dispatcher runs from another release and the pinned one is installed, else its
+ * own (OWN's). The staleness check re-execs only between ticks, and only when the code
+ * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs
+ * files hash the same as the last, would otherwise launch the old release's session.sh.
+ * @param {{ main: string, env?: NodeJS.ProcessEnv, own?: string }} o
+ */
+export function launchBin({ main, env = process.env, own = OWN_ROOT }) {
+  const t = pinTarget({ toolRoot: own, env, cwd: main });
+  return t.kind === "run" ? join(t.root, "loops") : join(own, "loops");
+}
 
 /** The hash this dispatcher's code had when it started (read now, before any landing). */
 const CODE_AT_START = codeHash(OWN_ROOT);
@@ -1090,17 +1109,18 @@ function contextStep(
       // The main backlog session comes back as a new captain: its tab title and Remote Control name.
       const captain =
         a.type === "rotate-backlog" && a.session === CAPTAIN_SESSION ? nextCaptain(p.sessions) : null;
+      const bin = launchBin({ main: p.main, env });
       const r =
         a.type === "rotate"
-          ? run("bash", [join(HERE, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
+          ? run("bash", [join(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
               cwd: p.main,
             })
           : run(
               "bash",
               [
-                join(HERE, "open-session.sh"),
+                join(bin, "open-session.sh"),
                 "--command",
-                `cd ${sh(p.main)} && ${sh(join(HERE, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
+                `cd ${sh(p.main)} && ${sh(join(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
                   (captain ? ` --captain ${captain}` : ""),
                 "--title",
                 captain ?? a.session,
@@ -1334,9 +1354,13 @@ function stuckStep(
       );
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
     } else if (a.type === "rotate") {
-      const r = run("bash", [join(HERE, "rotate.sh"), a.topic, "--mid-wave", "--reason", "stuck"], {
-        cwd: p.main,
-      });
+      const r = run(
+        "bash",
+        [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, "--mid-wave", "--reason", "stuck"],
+        {
+          cwd: p.main,
+        },
+      );
       const reported = entries[a.session]?.reported === true;
       setStuck((st) => {
         const e = st.sessions?.[a.session];
@@ -1444,10 +1468,11 @@ function requestStep(
   let opened = false;
   let why = d.why;
   if (d.action === "open") {
-    const line = requestLine({ request, main: p.main, wrapper: join(HERE, "session.sh"), sh });
+    const bin = launchBin({ main: p.main, env });
+    const line = requestLine({ request, main: p.main, wrapper: join(bin, "session.sh"), sh });
     const r = run(
       "bash",
-      [join(HERE, "open-session.sh"), "--command", line, "--title", request.session, "--background"],
+      [join(bin, "open-session.sh"), "--command", line, "--title", request.session, "--background"],
       { cwd: p.main },
     );
     opened = r.ok;
@@ -2197,9 +2222,13 @@ function resumeActs(
       }
       out(`resume: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     } else {
-      const r = run("bash", [join(HERE, "open-session.sh"), a.worktree, "--background", "--carry-on"], {
-        cwd: p.main,
-      });
+      const r = run(
+        "bash",
+        [join(launchBin({ main: p.main }), "open-session.sh"), a.worktree, "--background", "--carry-on"],
+        {
+          cwd: p.main,
+        },
+      );
       // Never counted. The claim goes once its tab opened; one that never did is retried.
       if (r.ok)
         updateState(p.state, (s) => {
@@ -2384,7 +2413,10 @@ function landIdleStep(
     }
     acted = true;
     if (a.type === "rotate") {
-      const r = run("bash", [join(HERE, "rotate.sh"), a.topic], { cwd: p.main, env });
+      const r = run("bash", [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic], {
+        cwd: p.main,
+        env,
+      });
       const first =
         (r.out || r.err).split("\n")[0]?.trim() || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`);
       if (!r.ok) {
@@ -2938,7 +2970,8 @@ export function tick(
     return { lines, action: choice.action, acted: false };
   }
 
-  const bin = HERE;
+  // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
+  const bin = launchBin({ main: p.main, env });
   const openTab = (/** @type {string} */ line, /** @type {string} */ title) =>
     run("bash", [join(bin, "open-session.sh"), "--command", line, "--title", title, "--background"], {
       cwd: p.main,
