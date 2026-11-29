@@ -137,6 +137,12 @@
 // pin.mjs's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
 //
+// Each tick, not while limited, it pushes a headless session's question (RISA-438: the
+// session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
+// oldest unpushed open one goes through the helper (helperLine) with the line `ask` would
+// have printed, and is marked `pushedAt` once the helper started; a helper that didn't
+// start is retried next tick (pushStep).
+//
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
 // when this machine holds the home and none is live (.loops/.messages-watch.lock's
@@ -207,8 +213,9 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { dismissAsk, getAsk, listAsks, settleDue, span } from "./asks.mjs";
-import { CAPTAIN_SESSION, nextCaptain } from "./captain.mjs";
+import { dismissAsk, getAsk, listAsks, markPushed, pushText, settleDue, span, toPush } from "./asks.mjs";
+import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
@@ -1312,6 +1319,53 @@ function watchMarks(/** @type {string} */ file) {
       /* not a mark */
     }
   return out;
+}
+
+/**
+ * The push of a headless session's question (RISA-438): the oldest open ask with
+ * `push: "dispatcher"` and no `pushedAt` (asks.mjs toPush) goes through the helper with
+ * the line `ask` would have printed (the session's label, topic and text), one a tick;
+ * it is marked `pushedAt` once the helper started, and a helper that didn't start is
+ * tried again next tick. The tick never runs it while limited (the helper is a claude).
+ * Returns whether it started one.
+ */
+function pushStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const [ask] = toPush(listAsks(p.asks));
+  if (!ask) return false;
+  const record = g.records.find((r) => r.name === ask.session)?.record;
+  const lab = record?.kind
+    ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
+    : "";
+  const line = pushText(ask, lab ? `${lab} · ` : "");
+  const who = ask.session ?? "a headless session";
+  if (dryRun) {
+    out(`push: would push ${ask.id} for ${who}: ${line}`);
+    return false;
+  }
+  const helper = run(
+    "bash",
+    [
+      join(launchBin({ main: p.main, env }), "open-session.sh"),
+      "--command",
+      helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
+      "--title",
+      HELPER_SESSION,
+      "--background",
+    ],
+    { cwd: p.main },
+  );
+  if (!helper.ok) {
+    const why = (helper.err || helper.out).trim().split("\n").pop() || `exit ${helper.code ?? "timeout"}`;
+    out(`push: ${HELPER_SESSION} didn't start for ${ask.id} (tried again next tick): ${why}`);
+    return false;
+  }
+  markPushed(p.asks, ask.id, g.facts.now);
+  out(`push: pushed ${ask.id} (${ask.topic}) for ${who}`);
+  return true;
 }
 
 /** Gathers the stuck facts and applies the decision. Returns whether it did anything. */
@@ -3357,6 +3411,13 @@ export function tick(
     if (!limited && stuckStep(p, g, { dryRun, env, out, every, gates })) watched = true;
   } catch (e) {
     out(`stuck: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // A headless session's question, pushed for it (RISA-438). Not while limited: the helper is a claude.
+  try {
+    if (!limited && pushStep(p, g, { dryRun, env, out })) watched = true;
+  } catch (e) {
+    out(`push: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // The finish of a landed topic: after the pick, one topic a tick.

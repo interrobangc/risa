@@ -8,11 +8,11 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks every 60 s (sooner on a message): one action from the pick (start, plan or reopen, by row, under the cap, no hot-file clash), the keep-alive, session requests, the context and stuck follow-ups, the pickup, `tidy` every 6 h.
-- **The keep-alive** stands the inbox and the first work repo's backlog session; others open on a message or session request, close after 30 idle min (`RISA_BACKLOG_IDLE_MIN`; `RISA_BACKLOG_ON_DEMAND=off`: all stand).
-- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing: "close it out", or "leave it"): **quiet** (no heartbeat for 30 min, nothing running), a watch action unhandled, or **notified** (a notice, then no turn for 10 min).
-- **The fleet,** at the project's home: each tick applies store answers to local asks, the project's ranks, then its account budget's cap, to the pick (none when unreadable, `RISA_FLEET_RANKS=off`, `RISA_FLEET_BUDGET=off`); writes the digest when due.
-- **The stop mark:** `--stop` and `--restart` record the end (`stopped` in `.loops/.dispatch.json`); each end logs to `.dispatch.log`; a gone pid with no mark crashed.
+- **`{{prd}} dispatch`** ticks every 60 s (sooner on a message): one pick (start, plan or reopen, by row, under the cap, no hot-file clash), the keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` every 6 h.
+- **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or session request, close after 30 idle min (`RISA_BACKLOG_IDLE_MIN`; `RISA_BACKLOG_ON_DEMAND=off`: all stand).
+- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing "close it out", or "leave it"): **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
+- **The fleet,** at the project's home: each tick applies store answers to local asks, then the project's ranks and budget cap to the pick (none when unreadable, `RISA_FLEET_RANKS=off`, `RISA_FLEET_BUDGET=off`); writes the digest when due.
+- **The stop mark:** `--stop`, `--restart` record `stopped` in `.loops/.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate
 
@@ -21,6 +21,8 @@ Busy: the 5-minute load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and
 ## Recorded sessions
 
 A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goes; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` branch: a loop, which only reports) and lists what's open (exit 3), or releases its leases and ends it.
+
+**Headless** (`claude --bg`, no tab): `loops/headless.mjs`'s header.
 
 ## Worktrees and leases
 

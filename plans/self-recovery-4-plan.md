@@ -8,16 +8,16 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 landed in main as 1f3d266 (PR #123, unit green run 46283466005; Codex out of credits, landed --no-review; report filed). Wave 2 started: slices 2, 3, 4, 5 worktrees made and one agent each spawned, all on opus; watch running. Slice 2 merged (752f42c); its gap filed as RISA-1191 (prd=self-recovery-4, triaged, for the user to review). Slice 4 handed off d93114d (rotate-into.sh headless path for prd-* only; plan-* still refused as before; it clears headless fields before its tab fallback, since session.sh tab path does not; told slices 3 and 5). Slice 3 merged f5e3676 (covers the field clearing; headless reopen prints `Reopened … headless`, dispatch.mjs does not parse opener output), slice 4 merged 19122c9. Slice 5 merged (endSession helper stops headless records; start case clears stale headless fields; end-before-resume path untested, stop runs from dispatcher HERE not launchBin). Wave 2 gate: first unit run 46284944865 failed on prettier (the Status table, the orchestrator's edit); fixed; rerun 46285077315 green on 47a183e. Slice worktrees removed; sync needed no merge. PR #125 open; Codex out of credits (review exit 4), landing --no-review. Docs at landing: nothing to fold, by the plan's decision (no prompt or role doc changes; rules live in the changed files' headers). Boundary checks: ingest had nothing new; no new items for self-recovery-4; fixes-nit idle (slice 5 clear); sync needed no merge. Slice 1 notes for wave 2: settings file is `<sessions dir>/.headless/<name>.settings.json` (record field `settingsFile`); `headless` is stored as the string `"true"` (test truthy); `configDir` is always a path, `~/.claude` for the default (slice 3 must resolve the host default the same way); every headless.mjs failure exits 1. RISA-438 stays in progress until wave 3 lands.
+**Now (2026-11-29):** wave 3 (the last): slice 6 (opus) merged as 6c67378, worktree removed; unit gate green (run 46286549233 on c9d8a68); sync needed no merge; PR #126; Codex out of credits (review exit 4), so landing --no-review per run-through; docs folded (machinery _Recorded sessions_ points at `loops/headless.mjs`'s header). RISA-438 marked done. Open for the user: RISA-1191 (triaged here: `risa context` CLI needs RISA_SESSION_PID, empty in headless shells); rotate-into.sh still refuses plan-_; the dispatcher's end-before-resume path has no test. After landing: `risa rm self-recovery-4`.
 
-| Slice | Wave | State   | Merge into `prd/self-recovery-4` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | landed  | 116de6f (main 1f3d266)           |
-| 2     | 2    | merged  | 752f42c                          |
-| 3     | 2    | merged  | f5e3676                          |
-| 4     | 2    | merged  | 19122c9                          |
-| 5     | 2    | merged  | cd3496e                          |
-| 6     | 3    | planned |                                  |
+| Slice | Wave | State  | Merge into `prd/self-recovery-4` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | landed | 116de6f (main 1f3d266)           |
+| 2     | 2    | landed | 752f42c (main 6dae3fc)           |
+| 3     | 2    | landed | f5e3676 (main 6dae3fc)           |
+| 4     | 2    | landed | 19122c9 (main 6dae3fc)           |
+| 5     | 2    | landed | cd3496e (main 6dae3fc)           |
+| 6     | 3    | merged | 6c67378                          |
 
 ## Architectural decisions
 
