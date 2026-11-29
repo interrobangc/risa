@@ -8,21 +8,21 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State         | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------------- | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged        | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged        | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged        | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged        | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged        | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged        | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged        | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged        | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged        | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged        | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged        | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged        | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | agent spawned | —                          |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------ | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -36,7 +36,7 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 16** (slices 49–54, RISA-1107/1124/1166/1167/1168/1125): landed 2026-11-29 in main as f5f03c5 through PR #86 (tier unit, run 46239779104 on 27dff758; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's two commits shared no file); to-test file `to-test/2026-11-29-0258-fixes-bug.md`. Slice worktrees removed. Folded into `loops/docs/machinery.md`: the stuck watch offers an idle standing topic "close it out". A CI red on the synced tip was main's `loops/backlog-lock.test.mjs` race (blame reproduced it on main), filed as RISA-1173 (fixes-tooling); its rerun was green. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code (launches are correct now).
 
-**Wave 17** (slice 55, RISA-1172, opus): started 2026-11-29; hot files loops/host.mjs, loops/host.test.mjs.
+**Wave 17** (slice 55, RISA-1172, opus): slice 55 merged as a862813 (check passed on e2a3243); gate: `risa ci run unit` (tier proposed none; standing lesson says unit for loops code). Hot files loops/host.mjs, loops/host.test.mjs.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
