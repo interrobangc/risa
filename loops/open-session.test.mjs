@@ -147,7 +147,7 @@ beforeAll(() => {
   ])
     copyFileSync(join(HERE, f), join(main, "loops", f));
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs"])
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
     copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");

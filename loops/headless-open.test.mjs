@@ -236,7 +236,7 @@ beforeAll(() => {
   for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(join(tool, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs"])
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
     copyFileSync(join(HERE, "../backlog", f), join(tool, "backlog", f));
   writeFileSync(join(tool, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "resume prompt: $*"\n');
   chmodSync(join(tool, "loops/prompt.sh"), 0o755);

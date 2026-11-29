@@ -158,10 +158,11 @@ export function storeFor(repo, { env = process.env } = {}) {
    * texts (null, or the same text: unchanged). One commit, built on the tip, changes
    * every file that changed; a refused push is fetched and EDIT run again on the new
    * tip, TRIES times in all, as `write` does. Returns the commit, or null when nothing
-   * changed.
+   * changed. A MESSAGE function is called after each EDIT, so it can name what that
+   * run of the edit did.
    * @param {string[]} files
    * @param {(texts: Record<string, string | null>) => Record<string, string | null>} edit
-   * @param {string} message the commit message
+   * @param {string | (() => string)} message the commit message
    * @param {{ log?: (line: string) => void }} [opts]
    * @returns {string | null}
    */
@@ -189,8 +190,9 @@ export function storeFor(repo, { env = process.env } = {}) {
           run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], { extraEnv });
         }
         const tree = run(["write-tree"], { extraEnv }).trim();
+        const text = typeof message === "function" ? message() : message;
         const commit = run(["commit-tree", tree, ...(base ? ["-p", base] : []), "-F", "-"], {
-          input: message.endsWith("\n") ? message : `${message}\n`,
+          input: text.endsWith("\n") ? text : `${text}\n`,
         }).trim();
         if (tryRun(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]) !== null) {
           tryRun(["update-ref", TRACKING, commit]);
