@@ -27,7 +27,7 @@
 
 **Wave 4:** landed in main through PR #152 as 82862e5 (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46313394807 green), report a254, to-test 2026-11-29-1648. Slice 5 worktree removed. Docs folded: machinery (a start's account: a dry one moves), by the slice.
 
-**Wave 5:** (2026-11-29) backlog ingested (nothing new), synced (up to date), slice 6 worktree made and agent spawned on opus.
+**Wave 5:** (2026-11-29) backlog ingested (nothing new), synced (up to date), slice 6 worktree made (`.loops/fleet-placement-6`) and agent spawned on opus; watch running.
 
 **Next:** merge slice 6 at its hand-off, CI unit on the tip. Then the last landing and `risa rm fleet-placement`. Facts for it: `laneAccountsTick(p, …)` in `loops/dispatch.mjs` runs each tick after the machine-record step, before the pickup (put `laneStep` near it); it writes only this repo's own session records. `accountFactsOf` (private) gathers readings, drains, lanes per account, fleet records and this repo's live managed lanes. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
 
