@@ -172,6 +172,8 @@ const expectRule = (/** @type {string} */ out) => {
     `\`${cmd} fleet answer <project> <ask id> <option>\``,
     `\`${cmd} fleet prefer "<their words>"`,
     `\`${cmd} fleet rank <project>[/<topic>] … --why "<why>" --source opus\``,
+    `\`${cmd} fleet budget <account> <lanes> --why "<why>" --source opus\``,
+    `\`${cmd} fleet rank <project> --lanes <n>\`; never a hand-set cap per project`,
     "`--source user` only for a decision the user stated",
     "The answer is the user's, never yours.",
     "two charters conflict and the ledger doesn't settle it",
