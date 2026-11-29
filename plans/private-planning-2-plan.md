@@ -16,7 +16,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** slice 1 merged at 357b761a (2026-11-29); its worktree stays until the wave is green. Gate: `risa ci run unit`. Note for slices 2-3: `planText`'s `ref` defaults to HEAD; pass the reader's ref.
+**Wave 1:** slice 1 merged at 357b761a; CI unit green (run 46325005616); PR #165; Codex out of credits, so landing with `--no-review` (2026-11-29). Next: wave 2 (slices 2 and 3) in a fresh session after rotate.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
