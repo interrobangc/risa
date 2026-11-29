@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through). Slice agents on opus (slice 5 on sonnet, as the plan marks).
 
-| Slice | Wave | State                      | Merge into `prd/private-planning` |
-| ----- | ---- | -------------------------- | --------------------------------- |
-| 1     | 1    | started (2026-11-29, opus) |                                   |
-| 2     | 2    | planned                    |                                   |
-| 3     | 2    | planned                    |                                   |
-| 4     | 3    | planned                    |                                   |
-| 5     | 4    | planned                    |                                   |
+| Slice | Wave | State                            | Merge into `prd/private-planning` |
+| ----- | ---- | -------------------------------- | --------------------------------- |
+| 1     | 1    | agent working (2026-11-29, opus) |                                   |
+| 2     | 2    | planned                          |                                   |
+| 3     | 2    | planned                          |                                   |
+| 4     | 3    | planned                          |                                   |
+| 5     | 4    | planned                          |                                   |
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
