@@ -6,6 +6,8 @@
 
 **From the user:**
 
+- 2026-11-29 (in this session, on slice 81 making the fixes minimum a hard gate): "i do not like the fixes gate of 3"
+- 2026-11-29 (in this session, asked what a fixes lane needs before it starts; the user picked the option): "No minimum (Recommended)"
 - 2026-11-29 (relayed by the backlog session; asked whether to close out the idle fixes-tooling lane): "close it"
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
@@ -18,7 +20,7 @@
 | ----- | ---- | --------- | ----- | ------ | ------------------------------ |
 | 81    | 22   | RISA-1193 | opus  | merged | a3e7f98d                       |
 
-Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. Decided for the user (ask a232, skeptic s75): fixes-bug-urgent is exempt from the hard fixes minimum; the fix is with slice 81's agent, and wave 22's CI unit run goes again once it's merged. Hot files: loops/dispatch-pick, loops/land-idle.
+Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. The user overrode ask a232 (urgent exemption): no fixes minimum, default fixesMin 1, the gate kept for an explicit RISA_FIXES_MIN; the fix is with slice 81's agent, and wave 22's CI unit run goes again once it's merged. Hot files: loops/dispatch-pick, loops/land-idle.
 
 **Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
