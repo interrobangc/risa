@@ -8,12 +8,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions). Models: slices 1, 2, 5 on opus (real logic).
 
-**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed.
+**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed. Slice 1 changed one existing `loops/time-gate.test.mjs` case ("an unknown measure" refused `e2e`, which open names now accept): it became the bad-name case; accepted. Slice 5 sent back for `--ci` in prd.sh's help line.
 
 | Slice | Wave | State | Merge into `prd/ci-churn` |
 | ----- | ---- | ----- | ------------------------- |
-| 1     | 1    | working | —                         |
-| 2     | 1    | handed off (efcf558), merging after 1 | —                         |
+| 1     | 1    | merged | 1ec8ad7 |
+| 2     | 1    | merged | de49946 |
 | 3     | 2    | —     | —                         |
 | 4     | 3    | —     | —                         |
 | 5     | 1    | handed off (1e53eda), merging after 1 | —                         |
