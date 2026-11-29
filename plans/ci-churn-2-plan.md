@@ -6,11 +6,17 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through, 2026-11-29). Slice agents on opus (no slice marks `Model: sonnet`).
+
+Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
+
+Wave 1 (slices 1, 2, 3): merged; CI unit green on a4c9278e (run 46303169953); sync not needed; slice worktrees removed. PR #140: Codex out of credits (no review), landing with `--no-review` per the run-through mode. Wave 2 (slices 4, 5) not started: one session per wave, rotate after landing.
+
 | Slice | Wave | State   | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | planned |                             |
-| 2     | 1    | planned |                             |
-| 3     | 1    | planned |                             |
+| 1     | 1    | merged  | 0b83cd0b                    |
+| 2     | 1    | merged  | 0e29ceef                    |
+| 3     | 1    | merged  | d9365b63                    |
 | 4     | 2    | planned |                             |
 | 5     | 2    | planned |                             |
 
