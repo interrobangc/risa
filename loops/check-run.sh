@@ -18,6 +18,9 @@
 # machine asleep: it counts against neither limit, nor in the seconds logged.
 # RISA_CLOCK_FILE (tests): epoch seconds to read instead of the clock;
 # RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for.
+# RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (prd.sh sets it
+# from check-hook.sh --steps); the budget learns only from runs of those steps.
+# Unset or empty: from runs of any steps.
 # If check-budget.mjs fails, the hard limit and the default silence apply.
 #
 # Fields: start (UTC), worktree, branch, mode, reason, seconds, 5-minute load
@@ -36,7 +39,7 @@
 #
 # The time gate (time-gate.mjs, the gates' data in the tier data): a quick or
 # slice check that passed (the local measure's modes) is judged on its seconds,
-# its load at the start and the end and the machine's core count: ok, warn, fail or unjudged (a busy machine), with
+# its load at the start (the end's is only named) and the machine's core count: ok, warn, fail or unjudged (a busy start), with
 # its lines printed after the check's output, naming the steps and the slowest
 # files. A `fail` (an armed measure past its cutoff) exits 125: a time breach, not
 # a test failure. A full check, a failed or stopped one, or a gate that can't
@@ -91,7 +94,7 @@ if [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=lig
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}
-{ read -r b s; read -r said; } < <(node "$here/check-budget.mjs" --mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK_BUDGET_LOAD:-$l0}" 2>/dev/null) || true
+{ read -r b s; read -r said; } < <(node "$here/check-budget.mjs" --mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK_BUDGET_LOAD:-$l0}" --steps "${RISA_CHECK_STEPS:-}" 2>/dev/null) || true
 if [[ ${b:-} =~ ^[0-9]+$ && ${s:-} =~ ^[0-9]+$ ]] && ((b > 0 && s > 0)); then
   budget=$b silence=$s
   echo "$said"

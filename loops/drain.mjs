@@ -2,8 +2,11 @@
 //
 // drainDecision (pure) turns the usage reading (usage.mjs mergeReadings) into one of
 //   normal    nothing held;
-//   draining  a plan window (5-hour or weekly) at RISA_USAGE_DRAIN (95%) or more:
-//             no start, plan or reopen (`prd dispatch --resume` doesn't override it),
+//   draining  a plan window (5-hour or weekly) at the drain line or more: RISA_USAGE_DRAIN
+//             when set, else the account's plan's (PLAN_LINES: Max 20x 97%, Max 5x 95%,
+//             Pro 90%, any other or unknown 95%; planOf reads it from the account's
+//             .claude.json):
+//             no start, plan or reopen (`dispatch --resume` doesn't override it),
 //             and a new slice worktree is refused (new.sh slice runs `drain.mjs check`);
 //   limited   a plan window at RISA_USAGE_STOP (98%) or more, a reading showing overage
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
@@ -17,7 +20,7 @@
 // with the reset time. An unknown reading (none, or all over RISA_USAGE_STALE_MIN old)
 // never drains: with a session live longer than that, it files one report per incident.
 // RISA_USAGE_WATCH=off: always normal.
-// The allowance (`prd dispatch --allow <topic>`, .loops/.drain-allow, read every tick): while
+// The allowance (`dispatch --allow <topic>`, .loops/.drain-allow, read every tick): while
 // draining, that one topic still starts, plans, reopens, resumes and makes slice worktrees
 // (drainHolds); at the stop (limited) it ends like the rest.
 //
@@ -28,21 +31,25 @@
 // landingUnder (pure): whether a session runs a landing (land.sh, or a landing journal's pid,
 // among its descendants).
 //
-//   node drain.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR)
+//   node drain.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
+//                             plan's drain line ("Max 5x: drain line 95%")
 //   node drain.mjs check [<topic> [<allow-file>]]
 //                             new.sh slice's gate: exit 3 with the reason while draining (unless
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
 //                             any error: watching never hurts the work)
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
+import { claudeAccount, claudeState } from "./host.mjs";
+import { isMain } from "./is-main.mjs";
 import { KEPT_KINDS } from "./keep-alive.mjs";
 import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "./usage.mjs";
 
 export const DRAIN_PERCENT = 95;
 export const STOP_PERCENT = 98;
-/** A session sent TERM this long ago and still live is sent KILL (as `prd end`). */
+/** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
 export const END_WAIT_MS = 10_000;
 /** The stall error the dispatcher's own stop writes. */
 export const LIMITED_ERROR = "limited";
@@ -52,11 +59,66 @@ const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d)
   return v && Number.isFinite(n) && n > 0 ? n : d;
 };
 
-/** The lines and the switch, from the environment. */
-export function drainSettings(env = process.env) {
-  const drain = percentOf(env.RISA_USAGE_DRAIN, DRAIN_PERCENT);
+/**
+ * The drain line by plan: the key is the account's rate-limit tier (`.claude.json`
+ * `oauthAccount.organizationRateLimitTier`), else its organization type. Any other plan,
+ * or none known, drains at DRAIN_PERCENT.
+ * @type {Record<string, { label: string, line: number }>}
+ */
+export const PLAN_LINES = {
+  default_claude_max_20x: { label: "Max 20x", line: 97 },
+  default_claude_max_5x: { label: "Max 5x", line: 95 },
+  default_claude_pro: { label: "Pro", line: 90 },
+  claude_pro: { label: "Pro", line: 90 },
+  claude_max: { label: "Max", line: DRAIN_PERCENT },
+};
+
+/** @typedef {{ key: string, label: string }} Plan an account's plan (planOf) */
+
+/** PLAN's drain line (PLAN_LINES), DRAIN_PERCENT for any other plan or none. Pure. */
+export const drainLineFor = (/** @type {Plan | null | undefined} */ plan) =>
+  (plan && Object.hasOwn(PLAN_LINES, plan.key) ? PLAN_LINES[plan.key].line : null) ?? DRAIN_PERCENT;
+
+/**
+ * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
+ * default), from its `.claude.json` (host.mjs claudeState, with CLAUDE_CONFIG_DIR set to
+ * the account, unset for the default one: a folder that is `~/.claude` is the default
+ * account, so it reads `~/.claude.json`): the rate-limit tier, else the organization type.
+ * Null when the file or both fields are missing.
+ * @param {string | null | undefined} account @param {Record<string, string | undefined>} [env]
+ * @returns {Plan | null}
+ */
+export function planOf(account, env = process.env) {
+  const built = { ...env };
+  const dir = account?.startsWith("~/") ? join(env.HOME || homedir(), account.slice(2)) : account;
+  if (dir) built.CLAUDE_CONFIG_DIR = dir;
+  else delete built.CLAUDE_CONFIG_DIR;
+  // The default account (claudeAccount's rule): its state file is ~/.claude.json.
+  if (claudeAccount(built) === null) delete built.CLAUDE_CONFIG_DIR;
+  let o;
+  try {
+    o = JSON.parse(readFileSync(claudeState(built), "utf8"))?.oauthAccount;
+  } catch {
+    return null;
+  }
+  const key = [o?.organizationRateLimitTier, o?.organizationType].find((v) => typeof v === "string" && v);
+  if (!key) return null;
+  return { key, label: Object.hasOwn(PLAN_LINES, key) ? PLAN_LINES[key].label : key };
+}
+
+/**
+ * The lines and the switch, from the environment and PLAN (the account's: planOf). The drain
+ * line is RISA_USAGE_DRAIN when set, else the plan's (drainLineFor), never above the stop
+ * line. `line` names it ("Max 5x: drain line 95%", "RISA_USAGE_DRAIN: drain line 80%"); null
+ * for an unknown plan with no override (today's 95%, and today's texts).
+ * @param {Record<string, string | undefined>} [env] @param {Plan | null} [plan]
+ */
+export function drainSettings(env = process.env, plan = null) {
+  const set = percentOf(env.RISA_USAGE_DRAIN, 0);
   const stop = percentOf(env.RISA_USAGE_STOP, STOP_PERCENT);
-  return { drain: Math.min(drain, stop), stop, off: env.RISA_USAGE_WATCH === "off" };
+  const drain = Math.min(set || drainLineFor(plan), stop);
+  const by = set ? "RISA_USAGE_DRAIN" : plan ? plan.label : null;
+  return { drain, stop, off: env.RISA_USAGE_WATCH === "off", line: by && `${by}: drain line ${drain}%` };
 }
 
 /** The topic name an allowance may hold (a registry topic: letters, digits, dashes). */
@@ -65,7 +127,7 @@ const TOPIC_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 /** Whether TEXT is a topic an allowance may name. */
 export const allowableTopic = (/** @type {string} */ text) => TOPIC_RE.test(text);
 
-/** The stored allowance (`prd dispatch --allow`, .loops/.drain-allow): its topic, or null when none. */
+/** The stored allowance (`dispatch --allow`, .loops/.drain-allow): its topic, or null when none. */
 export function readAllowance(/** @type {string | null | undefined} */ file) {
   if (!file) return null;
   let text;
@@ -100,13 +162,14 @@ export function drainHolds(drain, topic) {
  * @param {ReturnType<typeof import("./usage.mjs").mergeReadings>} usage
  * @param {{ drain: number, stop: number, off?: boolean, now: number, staleMs: number,
  *   sessions?: { live: boolean, startedMs?: number | null }[], timeZone?: string,
- *   allow?: string | null }} opts
- *   allow: the stored allowance (readAllowance): kept only while draining
+ *   allow?: string | null, line?: string | null }} opts
+ *   allow: the stored allowance (readAllowance): kept only while draining;
+ *   line: the drain line named (drainSettings' `line`), in the draining and normal whys
  * @returns {Drain}
  */
 export function drainDecision(
   usage,
-  { drain, stop, off = false, now, staleMs, sessions = [], timeZone, allow = null },
+  { drain, stop, off = false, now, staleMs, sessions = [], timeZone, allow = null, line = null },
 ) {
   const normal = (/** @type {string} */ why, unknown = false) => ({
     state: /** @type {const} */ ("normal"),
@@ -172,7 +235,7 @@ export function drainDecision(
       state: "draining",
       resetsAt,
       why:
-        `${say(draining)}, at or over the drain line ${drain}% (${until(resetsAt)})` +
+        `${say(draining)}, at or over ${line ?? `the drain line ${drain}%`} (${until(resetsAt)})` +
         (allow
           ? `; ${allow} is allowed past it (${toolCmd.prd} dispatch --allow), until the stop ${stop}%`
           : ""),
@@ -186,7 +249,7 @@ export function drainDecision(
     );
     return normal(`usage unknown (no reading in the last ${span(staleMs)}): not draining`, longLive);
   }
-  return normal("under the drain line");
+  return normal(line ? `under the drain line (${line})` : "under the drain line");
 }
 
 /**
@@ -202,14 +265,17 @@ export function sessionAccount(readings, session, fallback) {
 /**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: host.mjs claudeAccount). Pure.
+ * (the dispatcher's own: host.mjs claudeAccount). With PLANOF, each account drains at its
+ * own plan's line (drainSettings over ENV and that plan), its whys naming it. Pure but for
+ * what PLANOF reads.
  * @param {any[]} readings every session's (usage.mjs readReadings)
  * @param {string[]} names the sessions
  * @param {{ drain: number, stop: number, off?: boolean, now: number, staleMs: number,
- *   timeZone?: string, account?: string | null }} opts
+ *   timeZone?: string, account?: string | null, line?: string | null,
+ *   planOf?: (account: string | null) => Plan | null, env?: Record<string, string | undefined> }} opts
  * @returns {Record<string, Drain>}
  */
-export function sessionDrains(readings, names, { account = null, ...opts }) {
+export function sessionDrains(readings, names, { account = null, planOf: planFor, env = {}, ...opts }) {
   /** @type {Map<string | null, Drain>} */
   const byAccount = new Map();
   /** @type {Record<string, Drain>} */
@@ -219,7 +285,11 @@ export function sessionDrains(readings, names, { account = null, ...opts }) {
     let d = byAccount.get(a);
     if (!d) {
       const mine = readings.filter((r) => (r?.account ?? null) === a);
-      d = drainDecision(mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }), opts);
+      const own = planFor ? drainSettings(env, planFor(a)) : null;
+      d = drainDecision(
+        mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }),
+        own ? { ...opts, drain: own.drain, line: own.line } : opts,
+      );
       byAccount.set(a, d);
     }
     out[name] = d;
@@ -241,7 +311,7 @@ export function stalledSessions(readings, now) {
 export const probeAllowed = (/** @type {Drain} */ d) => d.state !== "limited";
 
 /**
- * Whether a session runs a landing: a land.sh (or `prd land`) process, or a landing journal's
+ * Whether a session runs a landing: a land.sh (or the land command) process, or a landing journal's
  * live pid, among PID's descendants. Pure.
  * @param {number} pid
  * @param {Map<number, { ppid: number, args: string }>} table
@@ -263,7 +333,7 @@ export function landingUnder(pid, table, journalPids = new Set()) {
   return false;
 }
 
-/** A ps command line that runs a landing: land.sh (as a script), or `prd land`. */
+/** A ps command line that runs a landing: land.sh (as a script), or the land command. */
 export function isLanding(/** @type {string} */ args) {
   const [first = "", second = ""] = args.trim().split(/\s+/);
   const base = (/** @type {string} */ w) => w.slice(w.lastIndexOf("/") + 1);
@@ -345,16 +415,22 @@ export function limitActions({
   return out;
 }
 
-/** The drain state from the readings in DIR, for scripts. */
+/** The drain state from the readings in DIR, for scripts, at the plan's line (ENV's account's: planOf). */
 export function readDrain(
   /** @type {string | null} */ dir,
-  { now = Date.now(), env = process.env, allow = /** @type {string | null} */ (null) } = {},
+  {
+    now = Date.now(),
+    env = process.env,
+    allow = /** @type {string | null} */ (null),
+    plan = /** @type {Plan | null | undefined} */ (undefined),
+  } = {},
 ) {
   const staleMs = staleMsOf(env);
-  return drainDecision(readUsage(dir, { now, env }), { ...drainSettings(env), now, staleMs, allow });
+  const settings = drainSettings(env, plan === undefined ? planOf(claudeAccount(env), env) : plan);
+  return drainDecision(readUsage(dir, { now, env }), { ...settings, now, staleMs, allow });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd = "", topic = "", allowFile = ""] = process.argv.slice(2);
   if (cmd === "check") {
     let d;
@@ -369,9 +445,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     );
     process.exit(3);
   }
-  const d = readDrain(usageDirOf());
-  if (cmd === "--json") process.stdout.write(`${JSON.stringify(d, null, 2)}\n`);
-  else if (cmd === "") process.stdout.write(`Drain: ${d.state}: ${d.why}\n`);
+  const plan = planOf(claudeAccount());
+  const { drain, line } = drainSettings(process.env, plan);
+  const d = readDrain(usageDirOf(), { plan });
+  if (cmd === "--json")
+    process.stdout.write(
+      `${JSON.stringify({ ...d, plan, line: line ?? `plan unknown: drain line ${drain}%` }, null, 2)}\n`,
+    );
+  else if (cmd === "")
+    process.stdout.write(
+      `Drain: ${d.state}: ${d.why}\nLine: ${line ?? `plan unknown: drain line ${drain}%`}\n`,
+    );
   else {
     console.error("usage: drain.mjs [--json] | check [<topic> [<allow-file>]]");
     process.exit(2);

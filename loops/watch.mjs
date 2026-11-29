@@ -1,4 +1,4 @@
-// prd watch [<topic>] [--json] [--wait [--timeout <s>]] [--mark <slice> nudged|replied|restarted|left|asked]
+// watch [<topic>] [--json] [--wait [--timeout <s>]] [--mark <slice> nudged|replied|restarted|left|asked]
 // The watch: each slice agent of a topic, its state and the orchestrator's next
 // action, from the worker reader's facts (workers.mjs).
 //
@@ -43,7 +43,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "./asks.mjs";
 import { readData, usualTime } from "./metrics.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
@@ -609,5 +609,4 @@ async function main(/** @type {string[]} */ argv) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  main(process.argv.slice(2)).then((code) => process.exit(code));
+if (isMain(import.meta.url)) main(process.argv.slice(2)).then((code) => process.exit(code));

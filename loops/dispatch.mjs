@@ -103,13 +103,25 @@
 // tab and lock) on the target's dispatch.mjs, so it never runs old code past one tick
 // (B-809). Its start writes the hash, its folder and whether it follows the link into
 // .dispatch.json (`code`), and `prd status` says whether the running one's code is
-// current or stale against the same target.
+// current or stale against the same target. Its start (and each re-exec's) logs
+// pin.mjs's warning when the project pins another risa than the release it runs
+// from (RISA-1050), never per tick.
+//
+// The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
+// of the long-running loop, after the home step and paused or not, starts one detached
+// when this machine holds the home and none is live (.loops/.messages-watch.lock's
+// pid), and stops a live one when the home is away or unknown (watcherAction). --once,
+// --dry-run (it prints what it would do) and RISA_MESSAGES_WATCH=off start none. The
+// loop's start (and each re-exec's) stops a live one, so the next tick starts it on the
+// current code.
 //
 // Files, in the main checkout's .loops: .dispatch.lock (the running
 // instance's pid; a lock whose pid is gone is taken over), .dispatch.json (the
 // state: paused and why, reopen counts, the open reopen asks, the last tidy and pickup,
 // keepAlive: each kept kind's quick deaths, last open, open ask and stop; inboxReported:
-// the untrusted inbox's report filed; stopped: the last end's pid, time and why),
+// the untrusted inbox's report filed; stopped: the last end's pid, time and why;
+// home: for a project with `inbox`, this run's claims, the homes file's last fetch
+// and the reports filed, home.mjs),
 // .dispatch.log (each acting tick, and each idle one whose lines changed, and one
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
@@ -119,7 +131,15 @@
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
-import { execFileSync, spawnSync } from "node:child_process";
+//
+// Home machines (home.mjs, loaded only for a project with `inbox`; the config file is
+// stat'd between ticks and read again when it changed, so a move to an inbox store
+// gates from the next tick, RISA-1083): each
+// tick asks it whose home the project is. Another machine's (or unknown yet) makes the
+// tick start, plan, reopen, resume, keep alive and open requested sessions for nothing,
+// with a line each tick and one report; the inbox kind stays closed unless this repo
+// keeps it and the `inbox` home is this machine's. A project without `inbox` is untouched.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -136,10 +156,11 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { dismissAsk, getAsk, listAsks, settleDue } from "./asks.mjs";
 import { CAPTAIN_SESSION, nextCaptain } from "./captain.mjs";
-import { contextDirOf, hardLimitOf, limitOf, sizeRecord, updateRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
 import {
@@ -160,6 +181,7 @@ import {
   limitActions,
   sessionAccount,
   readAllowance,
+  planOf,
   sessionDrains,
   stalledSessions,
 } from "./drain.mjs";
@@ -178,6 +200,7 @@ import { doneFlags, landedTopics } from "./landed.mjs";
 import { briefProblem } from "./rotate.mjs";
 import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
+import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import {
   canOpenTabs,
@@ -189,6 +212,7 @@ import {
   itermApp,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
+import { pinWarningAt } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
 import { heldText } from "../backlog/registry.mjs";
 import {
@@ -202,7 +226,7 @@ import {
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -212,10 +236,20 @@ export const TIDY_EVERY_MS = 6 * 3600_000;
 export const PICKUP_EVERY_S = 300;
 /** The longest a pickup may take before the tick gives up on it (a hung fetch). */
 export const PICKUP_TIMEOUT_MS = 120_000;
+/**
+ * The longest any other command a tick runs may take (RISA-1094): past it the command is
+ * killed and the call reads as failed, so a hung one ends the tick rather than hold it, and a
+ * stop with it, for good. RISA_DISPATCH_RUN_SECS overrides it (the tests' short limit).
+ */
+export const RUN_TIMEOUT_MS = 120_000;
+/** The worktree command's own limit: it installs, and may start and migrate a stack. */
+export const SETUP_TIMEOUT_MS = 30 * 60_000;
 /** A reopened session live this long has recovered: its reopen count is dropped. */
 export const REOPEN_RESET_MS = 30 * 60_000;
 /** The one-shot helper that pushes the dispatcher's own asks. */
 export const HELPER_SESSION = "dispatch-push";
+/** The marker of the home's reports (home.mjs). */
+export const HOME_SESSION = "dispatch-home";
 
 // ---- the pure parts ----------------------------------------------------------------
 
@@ -270,7 +304,7 @@ export function sessionLine(
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
     ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
-    : `${head}--remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
+    : `${head}--model opus --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
 }
 
 /** The helper's whole prompt: push LINE, then end. */
@@ -408,7 +442,7 @@ export const staleCode = (
  * ticking, so the caller re-execs between ticks. --once ticks once.
  */
 export async function runLoop(
-  /** @type {{ every: number, once?: boolean, step: () => void, started: string | null,
+  /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
    *   current: () => string | null, sleep?: (ms: number) => Promise<unknown> }} */ {
     every,
     once = false,
@@ -423,7 +457,7 @@ export async function runLoop(
       const now = current();
       if (staleCode(started, now)) return { stale: true, from: started, to: now };
     }
-    step();
+    await step();
     if (once) return { stale: false };
     await sleep(every * 1000);
   }
@@ -481,6 +515,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   keepAlive?: import("./keep-alive.mjs").KeepState,
  *   drain?: { state?: string, unknownReported?: boolean, reported?: string[], allow?: string | null },
  *   inboxReported?: boolean,
+ *   home?: import("./home.mjs").HomeState,
  *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
  *   finish?: { reported?: string[] },
  *   code?: { hash: string | null, pid: number, at: string, root?: string, follows?: boolean,
@@ -639,6 +674,53 @@ export const firstLine = (/** @type {unknown} */ e) =>
 /** The end hook a running dispatcher sets (RISA-1037): main's own rejection reaches it too. */
 let onEnd = /** @type {((why: string) => void) | null} */ (null);
 
+/** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
+let homeModule = /** @type {typeof import("./home.mjs") | null} */ (null);
+
+/** The config file's stat when loadHome last read it ("" before any read, null: none there). */
+let homeSeen = /** @type {string | null} */ ("");
+
+/** The config file's inode, size and mtime: what refreshHome compares (RISA-1083); null: no file. */
+export function configStamp(env = process.env) {
+  try {
+    const st = statSync(configPath(env));
+    return `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads home.mjs for a project whose config has `inbox`; else null, loading nothing new
+ * and dropping a module an earlier read loaded. A config that doesn't load keeps what
+ * was there (a write in progress is no move) and is read again next time.
+ */
+export async function loadHome(env = process.env) {
+  const seen = configStamp(env);
+  let gated;
+  try {
+    gated = Boolean(inboxStore(loadConfig({ env }).config));
+  } catch {
+    homeSeen = "";
+    return homeModule;
+  }
+  homeSeen = seen;
+  homeModule = gated ? await import("./home.mjs") : null;
+  return homeModule;
+}
+
+/**
+ * Between ticks (RISA-1083): the home module for the config as it is now. A config
+ * file whose stat is unchanged since loadHome's read is not read again (one stat, no
+ * fetch); a changed one is loaded again (LOAD: loadHome), so a project moved to an
+ * inbox store (`backlog inbox to-repo`, then the pickup) is home-gated from the next
+ * tick, and one whose `inbox` group went is no longer, with no restart.
+ */
+export async function refreshHome(env = process.env, load = loadHome) {
+  if (homeSeen !== "" && configStamp(env) === homeSeen) return homeModule;
+  return load(env);
+}
+
 const releaseLock = (/** @type {string} */ lock) => {
   try {
     if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
@@ -657,9 +739,69 @@ const nowOf = (env = process.env) => {
   return Date.now();
 };
 
-const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
-  return { ok: r.status === 0, code: r.status, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+/** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
+const runLimit = (env = process.env) =>
+  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
+
+/** The wrapper run() starts each command under: its own process group, its limit kept. */
+const RUN_GROUP = join(HERE, "run-group.mjs");
+/** How long past a command's limit the wrapper itself may take before it is killed too. */
+const RUN_GROUP_GRACE_MS = 10_000;
+/** The most a command may print on stdout or on stderr (spawnSync's old default buffer). */
+export const RUN_OUTPUT_CAP = 1024 * 1024;
+
+/** Kills group PGID and waits (at most 2 s) until none of it is left. */
+const killGroupSync = (/** @type {number} */ pgid) => {
+  killGroupNow(pgid);
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (const until = Date.now() + 2000; groupAlive(pgid) && Date.now() < until;) Atomics.wait(nap, 0, 0, 10);
+};
+
+/**
+ * CMD ARGS, bounded (RISA-1094): one past its limit (opts.timeout, else runLimit) is killed
+ * (SIGKILL, so one that ignores TERM goes too) and reads as failed, code null, its err the
+ * limit; a caller's failure path handles it as any other failure, never as empty output.
+ * It runs under run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
+ * the shells and installs under it too, and they are gone before this returns; one that ends
+ * in time comes back as before, its output and exit code (or signal) its own. Output past
+ * RUN_OUTPUT_CAP on either stream is killed the same way and reads as failed, never as
+ * complete. A wrapper that died without ending the group (killed from outside, or past the
+ * grace) has the group killed here, by the pgid its first stderr line names.
+ */
+export const run = (
+  /** @type {string} */ cmd,
+  /** @type {string[]} */ args,
+  /** @type {Omit<import("node:child_process").SpawnSyncOptions, "stdio">} */ opts = {},
+) => {
+  const timeout = opts.timeout ?? runLimit();
+  const r = spawnSync(process.execPath, [RUN_GROUP, String(timeout), String(RUN_OUTPUT_CAP), cmd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    killSignal: "SIGKILL",
+    // Room past the cap for the wrapper's own lines: the wrapper's cap is always reached first.
+    maxBuffer: RUN_OUTPUT_CAP + 64 * 1024,
+    ...opts,
+    timeout: timeout + RUN_GROUP_GRACE_MS,
+  });
+  const out = String(r.stdout ?? "").trim();
+  const raw = String(r.stderr ?? "");
+  const pgid = Number(PGID_LINE.exec(raw)?.[1] ?? 0);
+  const err = raw.replace(PGID_LINE, "").trim();
+  // The wrapper didn't end on its own terms: whatever is left of the group goes now.
+  if (pgid && r.status === null) killGroupSync(pgid);
+  const code = /** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code;
+  if (code === "ETIMEDOUT" || (r.status === 124 && err.endsWith(TIMED_OUT)))
+    return { ok: false, code: null, out, err: `timed out after ${timeout / 1000}s (killed)`, timedOut: true };
+  if (code === "ENOBUFS" || (r.status === 125 && err.endsWith(OVERFLOW)))
+    return {
+      ok: false,
+      code: null,
+      out,
+      err: `output passed ${RUN_OUTPUT_CAP / 1024 / 1024} MiB (killed)`,
+      timedOut: false,
+    };
+  if (r.error) return { ok: false, code: null, out, err: `${r.error.message} (killed)`, timedOut: false };
+  return { ok: r.status === 0, code: r.status, out, err, timedOut: false };
 };
 
 const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
@@ -672,6 +814,8 @@ export function worktreesOf(/** @type {string} */ main) {
   let dir = "";
   for (const l of execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
+    timeout: runLimit(),
+    killSignal: "SIGKILL",
   }).split("\n")) {
     if (l.startsWith("worktree ")) dir = l.slice(9);
     else if (l.startsWith("branch ") && dirname(dir) === loops)
@@ -686,7 +830,11 @@ const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) 
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
   const listed = backlog(p.main, ["prd", "list", "--json"]);
-  if (!listed.ok) throw new Error(`${toolCmd.backlog} prd list failed: ${listed.err || listed.out}`);
+  // A timeout too: never read as an empty registry, which could start or close work.
+  if (!listed.ok)
+    throw new Error(
+      `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
+    );
   const rows = JSON.parse(listed.out);
   const records = readRecords(p.sessions).map(({ name, record }) => {
     // When it went rotating: the record's own time if it has one, else the file's mtime (the
@@ -755,13 +903,14 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
 function contextStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   gates?: import("./dispatch-context.mjs").RotationGates }} */ { dryRun, env, out, gates = {} },
 ) {
   if (env.RISA_CONTEXT_WATCH === "off") return false;
   const now = g.facts.now;
   const dir = contextDirOf(p.sessions);
   // The follow-up starts at the hard limit; the hook alone handles the soft one.
-  const limit = hardLimitOf(env);
+  const limit = limitsFor("prd", { env }).hard ?? 225_000;
   const waitMs = positive(env.RISA_CONTEXT_NUDGE_MIN, 15) * 60_000;
   const entries = readState(p.state).context ?? {};
   const sessions = g.records.map((r) => ({
@@ -809,9 +958,10 @@ function contextStep(
     paused: g.facts.paused,
     limit,
     // The inbox session's one limit is the soft one: its follow-up starts there.
-    inboxLimit: limitOf(env),
+    inboxLimit: limitsFor("inbox", { env }).soft,
     waitMs,
     now,
+    gates,
   });
 
   const setEntry = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ fields) =>
@@ -835,6 +985,16 @@ function contextStep(
       out(
         `context: ${a.session} waits to rotate: a ${toolCmd.prd} or ${toolCmd.backlog} command is running under it`,
       );
+      continue;
+    }
+    // The home is another machine's: no fresh session here; the line once per reason (RISA-1084).
+    if (a.type === "gated") {
+      const fresh = entries[a.session]?.gated !== a.why;
+      if (dryRun || fresh) out(`context: ${a.session} isn't rotated here: ${a.why}`);
+      if (!dryRun && fresh) {
+        setEntry(a.session, { gated: a.why });
+        acted = true;
+      }
       continue;
     }
     if (dryRun) {
@@ -921,7 +1081,7 @@ function contextStep(
               { cwd: p.main },
             );
       const reported = entries[a.session]?.reported === true;
-      setEntry(a.session, { triedAt: now, ...(r.ok ? {} : { reported: true }) });
+      setEntry(a.session, { triedAt: now, gated: undefined, ...(r.ok ? {} : { reported: true }) });
       if (r.ok) out(`context: ${a.session} rotating`);
       else {
         out(`context: rotating ${a.session} was refused: ${lastLine(r)}`);
@@ -977,12 +1137,8 @@ function watchMarks(/** @type {string} */ file) {
 function stuckStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, every: number }} */ {
-    dryRun,
-    env,
-    out,
-    every,
-  },
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, every: number,
+   *   gates?: import("./dispatch-context.mjs").RotationGates }} */ { dryRun, env, out, every, gates = {} },
 ) {
   if (env.RISA_STUCK_WATCH === "off") return false;
   const now = g.facts.now;
@@ -1048,10 +1204,13 @@ function stuckStep(
     limitMs,
     notifiedMs,
     now,
+    gates,
   });
   if (dryRun) {
     for (const a of actions)
-      if (a.type !== "answered") out(`stuck: would ${a.type} ${a.type === "report" ? a.key : a.session}`);
+      if (a.type === "gated") out(`stuck: ${a.session} isn't rotated here: ${a.why}`);
+      else if (a.type !== "answered")
+        out(`stuck: would ${a.type} ${a.type === "report" ? a.key : a.session}`);
     return false;
   }
   // The clocks: a paused tick writes nothing, so a long pause is a gap too.
@@ -1076,6 +1235,17 @@ function stuckStep(
 
   let acted = false;
   for (const a of actions) {
+    // The home is another machine's: no fresh session here; the line once per reason (RISA-1084).
+    if (a.type === "gated") {
+      if (entries[a.session]?.gated === a.why) continue;
+      setStuck((st) => {
+        const e = st.sessions?.[a.session];
+        if (e) e.gated = a.why;
+      });
+      out(`stuck: ${a.session} isn't rotated here: ${a.why}`);
+      acted = true;
+      continue;
+    }
     acted = true;
     if (a.type === "clear") {
       if (a.askId) dismissAsk(p.asks, a.askId, { now });
@@ -1142,7 +1312,7 @@ function stuckStep(
       const reported = entries[a.session]?.reported === true;
       setStuck((st) => {
         const e = st.sessions?.[a.session];
-        if (e) Object.assign(e, { triedAt: now }, r.ok ? {} : { reported: true });
+        if (e) Object.assign(e, { triedAt: now, gated: undefined }, r.ok ? {} : { reported: true });
       });
       if (r.ok) out(`stuck: ${a.session} rotating`);
       else {
@@ -1349,7 +1519,7 @@ function drainOf(
 ) {
   const now = g.facts.now;
   return drainDecision(readUsage(p.usage, { now, env }), {
-    ...drainSettings(env),
+    ...drainSettings(env, planOf(claudeAccount(env), env)),
     now,
     staleMs: staleMsOf(env),
     sessions: g.records.map((r) => ({ live: r.live, startedMs: Date.parse(r.record.started ?? "") })),
@@ -1399,7 +1569,14 @@ function drainStep(
   const drains = sessionDrains(
     readings,
     g.records.map((r) => r.name),
-    { ...drainSettings(env), now, staleMs: staleMsOf(env), account: claudeAccount(env) },
+    {
+      ...drainSettings(env),
+      now,
+      staleMs: staleMsOf(env),
+      account: claudeAccount(env),
+      planOf: (a) => planOf(a, env),
+      env,
+    },
   );
   const limited =
     drain.state === "limited" || g.records.some((r) => r.live && drains[r.name]?.state === "limited");
@@ -1798,6 +1975,56 @@ function finishStep(
   return !!c;
 }
 
+// ---- the message watcher ---------------------------------------------------------
+
+/** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
+export const WATCH_LOCK = ".messages-watch.lock";
+
+/**
+ * What the dispatcher does with the message watcher: start one when this machine holds
+ * the project's home and none is live, stop the live one when it doesn't, else nothing.
+ * @param {{ holds: boolean, alive: boolean }} facts
+ * @returns {"start" | "stop" | "none"}
+ */
+export const watcherAction = ({ holds, alive }) =>
+  holds && !alive ? "start" : !holds && alive ? "stop" : "none";
+
+/** @typedef {{ spawn: (main: string, env: NodeJS.ProcessEnv) => number | undefined, kill: (pid: number) => void }} Watcher */
+
+/**
+ * The real watcher, for the long-running loop alone: `message-pickup.mjs watch` started
+ * detached by path (never imported here), without RISA_MESSAGES_DIR (the mailbox is the
+ * main checkout's own); stopped with TERM.
+ * @type {Watcher}
+ */
+export const realWatcher = {
+  spawn: (main, env) => {
+    const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
+    const child = spawn(process.execPath, [join(HERE, "message-pickup.mjs"), "watch", "--main", main], {
+      cwd: main,
+      detached: true,
+      stdio: "ignore",
+      env: rest,
+    });
+    child.on("error", () => {});
+    child.unref();
+    return child.pid;
+  },
+  kill: (pid) => process.kill(pid, "SIGTERM"),
+};
+
+/** Stops a live watcher (the loop's start and each re-exec's): the next tick starts one on the current code. */
+export function stopWatcher(/** @type {ReturnType<typeof pathsOf>} */ p, kill = realWatcher.kill) {
+  const live = lockHolder(join(p.loops, WATCH_LOCK));
+  if (!live) return null;
+  try {
+    kill(live);
+  } catch {
+    /* gone already */
+  }
+  return live;
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /**
@@ -1806,7 +2033,14 @@ function finishStep(
  */
 export function tick(
   /** @type {ReturnType<typeof pathsOf>} */ p,
-  { dryRun = false, env = process.env, say = (/** @type {string} */ l) => console.log(l), every = 60 } = {},
+  {
+    dryRun = false,
+    env = process.env,
+    say = (/** @type {string} */ l) => console.log(l),
+    every = 60,
+    home = homeModule,
+    watcher = /** @type {Watcher | null} */ (null),
+  } = {},
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
@@ -1922,6 +2156,74 @@ export function tick(
     /* no readings: none stalled */
   }
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
+  // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
+  /** @type {string[]} */
+  const homeLines = [];
+  /** @type {string | null} */
+  let homeBlocked = null;
+  /** @type {string | null} */
+  let homeInbox = null;
+  /** Whether this machine holds the project's home (null: no home step ran). @type {boolean | null} */
+  let holds = null;
+  if (home)
+    try {
+      const h = home.homeTick({
+        main: p.main,
+        state: g.state.home,
+        now,
+        dryRun,
+        env,
+        report: (text) => {
+          const r = run(
+            "node",
+            [
+              join(HERE, "ask.mjs"),
+              "ask",
+              "--topic",
+              "dispatch",
+              "--report",
+              text,
+              "--session",
+              HOME_SESSION,
+            ],
+            { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
+          );
+          if (!r.ok) homeLines.push(`home: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
+          return r.ok;
+        },
+      });
+      if (h) {
+        homeLines.push(...h.lines);
+        homeBlocked = h.blocked;
+        homeInbox = h.inboxWhy;
+        holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
+        if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
+      }
+    } catch (e) {
+      homeBlocked = `the home couldn't be read (${e instanceof Error ? e.message : String(e)})`;
+      homeInbox = homeBlocked;
+      homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
+      holds = false;
+    }
+  // The message watcher (message-pickup.mjs), after the home step and paused or not: a
+  // message is not work. Only the long-running loop passes a real one; a dry run prints.
+  if (home && holds !== null) {
+    const live = lockHolder(join(p.loops, WATCH_LOCK));
+    const a = watcherAction({ holds: holds && env.RISA_MESSAGES_WATCH !== "off", alive: live !== null });
+    try {
+      if (a !== "none" && dryRun)
+        homeLines.push(`messages: would ${a} the watcher${live ? ` (pid ${live})` : ""}`);
+      else if (a === "start" && watcher) {
+        const pid = watcher.spawn(p.main, env);
+        homeLines.push(`messages: started the watcher${pid ? ` (pid ${pid})` : ""}`);
+      } else if (a === "stop" && watcher && live) {
+        watcher.kill(live);
+        homeLines.push(`messages: stopped the watcher (pid ${live}): this machine doesn't hold the home`);
+      }
+    } catch (e) {
+      homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
+    }
+  }
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(facts);
   // A resume takes the tick's action: the pick's waits a tick.
@@ -1936,6 +2238,16 @@ export function tick(
         ...(choice.topic && choice.action !== "none"
           ? [{ topic: choice.topic, why: `waits a tick: the resume of ${resumeOpen.session} goes first` }]
           : []),
+        ...choice.reasons,
+      ],
+    };
+  // Another machine's home: the pick's start, plan, reopen, ask or resume waits.
+  if (homeBlocked && choice.action !== "none")
+    choice = {
+      action: "none",
+      why: homeBlocked,
+      reasons: [
+        ...(choice.topic ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
         ...choice.reasons,
       ],
     };
@@ -1965,7 +2277,7 @@ export function tick(
       0,
       `  (the 5-minute load ${Math.round((g.gate.load ?? 0) * 10) / 10} is over ${g.gate.threshold})`,
     );
-  lines.push(...head, ...resumeLines);
+  lines.push(...head, ...resumeLines, ...homeLines);
 
   // The pickup: lines pushed to origin/dev reach the main checkout. Beside the
   // pick, never in its way: a failure is one line.
@@ -1992,17 +2304,19 @@ export function tick(
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
+  const gates = { project: homeBlocked, inbox: homeInbox };
   // The context follow-up: apart from the pick, and never in the way of its action.
   // Not while limited: a rotation or its question's helper opens a claude.
   try {
-    if (!limited && contextStep(p, g, { dryRun, env, out })) watched = true;
+    if (!limited && contextStep(p, g, { dryRun, env, out, gates })) watched = true;
   } catch (e) {
     out(`context: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // The stuck orchestrator: apart from the pick, like the context follow-up.
   try {
-    if (!limited && stuckStep(p, g, { dryRun, env, out, every })) watched = true;
+    if (!limited && stuckStep(p, g, { dryRun, env, out, every, gates })) watched = true;
   } catch (e) {
     out(`stuck: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -2018,7 +2332,10 @@ export function tick(
   // The inbox session waits until its folder is trusted (Claude Code's own files, only read).
   /** @type {Record<string, string>} */
   const unready = {};
-  if (env.RISA_KEEP_SESSIONS !== "off") {
+  // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
+  if (homeBlocked) unready.backlog = homeBlocked;
+  if (homeInbox) unready.inbox = homeInbox;
+  if (env.RISA_KEEP_SESSIONS !== "off" && !unready.inbox) {
     const why = inboxUntrusted(inboxDirOf(records.find((r) => r.name === "inbox")?.record, env));
     if (why) unready.inbox = why;
     try {
@@ -2047,6 +2364,11 @@ export function tick(
   const requested = (/** @type {boolean} */ dry) => {
     // Limited: a request waits until the reset (opening it would spend extra usage).
     if (limited) return false;
+    // Another machine's home: a requested session (backlog-kind, the only kind) waits with the rest.
+    if (homeBlocked) {
+      if (dry) out(`session request: waits (${homeBlocked})`);
+      return false;
+    }
     try {
       const starting = keepDecisions.filter((d) => d.action === "open").map((d) => d.kind);
       return requestStep(p, g, { dryRun: dry, env, out, starting });
@@ -2069,7 +2391,9 @@ export function tick(
       cwd: p.main,
     });
   const result = (/** @type {{ ok: boolean, code: number | null, out: string, err: string }} */ r) =>
-    r.ok ? r.out.split("\n").pop() || "ok" : `failed (exit ${r.code}): ${(r.err || r.out).split("\n").pop()}`;
+    r.ok
+      ? r.out.split("\n").pop() || "ok"
+      : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;
   /** An opener that exited non-zero: the tab never opened (no death, no count; a later tick retries). */
   const neverOpened = (/** @type {{ ok: boolean, code: number | null, out: string, err: string }} */ r) =>
     `its tab never opened, not counted as a death (${result(r)}); a later tick retries`;
@@ -2156,7 +2480,7 @@ export function tick(
   if (requested(false)) keptActed = true;
 
   // The resume's acts: ending a live stalled session, or this tick's one resume.
-  if (resume?.decision.acts.length)
+  if (resume?.decision.acts.length && !homeBlocked)
     try {
       if (resumeActs(p, resume.decision, { now, out })) keptActed = true;
     } catch (e) {
@@ -2182,7 +2506,10 @@ export function tick(
         return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
       };
       if (fresh) {
-        const made = run("bash", [join(bin, "new.sh"), kind, topic], { cwd: p.main });
+        const made = run("bash", [join(bin, "new.sh"), kind, topic], {
+          cwd: p.main,
+          timeout: SETUP_TIMEOUT_MS,
+        });
         // A new.sh that failed after making the worktree: it goes (forced: it
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
@@ -2330,6 +2657,13 @@ function parse(/** @type {string[]} */ argv) {
   }
   return o;
 }
+
+/**
+ * The log entry a start (or a re-exec, or a restart) writes: HEAD, then PIN (pin.mjs's
+ * warning that the project pins another risa than the release running) when there is one.
+ * @param {string} head @param {string | null} pin
+ */
+export const startLines = (head, pin) => (pin ? [head, pin] : [head]);
 
 async function main() {
   let o;
@@ -2491,6 +2825,7 @@ async function main() {
     );
     return;
   }
+  await loadHome();
   if (o.dryRun) {
     tick(p, { dryRun: true });
     return;
@@ -2581,7 +2916,13 @@ async function main() {
       : o.restarted !== null
         ? `restarted (was pid ${o.restarted}; `
         : "started (";
-    log([`${what}pid ${process.pid}, every ${o.every}s)`], nowOf());
+    const pin = pinWarningAt(OWN_ROOT);
+    log(startLines(`${what}pid ${process.pid}, every ${o.every}s)`, pin), nowOf());
+    // A live watcher runs the old code: stopped, the next tick starts it on this one.
+    const stopped = stopWatcher(p);
+    if (stopped)
+      log([`messages: stopped the watcher (pid ${stopped}): the next tick starts it on this code`], nowOf());
+    if (pin) console.log(pin);
     console.log(
       `Dispatcher ${reexeced ? `re-exec'd on new code ${CODE_AT_START}` : "running"} (pid ${process.pid}, every ${o.every}s). --pause, --resume, --stop from any shell.`,
     );
@@ -2594,7 +2935,7 @@ async function main() {
     once: o.once,
     started: CODE_AT_START,
     current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
-    step: () => {
+    step: async () => {
       // Another took the lock (or it was removed): this one ends rather than tick beside it.
       let held = null;
       try {
@@ -2608,9 +2949,16 @@ async function main() {
         });
         process.exit(1);
       }
+      // The home gate as the config is now (a stat; read again only when it changed).
+      const home = await refreshHome();
       const now = nowOf();
       const quiet = [];
-      const t = tick(p, { say: (l) => quiet.push(l), every: o.every });
+      const t = tick(p, {
+        say: (l) => quiet.push(l),
+        every: o.every,
+        home,
+        watcher: o.once ? null : realWatcher,
+      });
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);
@@ -2645,7 +2993,7 @@ async function main() {
   releaseLock(p.lock);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   main().catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     onEnd?.(`error: ${firstLine(e)}`);

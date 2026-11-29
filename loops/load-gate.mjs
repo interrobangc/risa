@@ -4,18 +4,18 @@
 // RISA_LOAD_GATE=off is never busy, and a load that can't be read isn't
 // busy either. A check (check-run.sh, inside its lease) and a slice worktree's
 // creation (new.sh) wait while it's busy, for at most RISA_LOAD_WAIT
-// seconds (load_gate_wait in lib.sh); `prd start` only warns; the
-// dispatcher starts nothing new; `prd status` prints it.
+// seconds (load_gate_wait in lib.sh); `start` only warns; the
+// dispatcher starts nothing new; `status` prints it.
 //
 //   node load-gate.mjs          one line for scripts: "<busy|ok|off|unread> <load or -> <threshold> <cores>"
-//   node load-gate.mjs --say    one line for people (prd status)
+//   node load-gate.mjs --say    one line for people (status)
 //   node load-gate.mjs --json   the whole result
 //
 // RISA_LOAD_FILE stands in for the reading (tests): the file's numbers are
 // the 1, 5 and 15 minute loads (one number alone is the 5-minute load).
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean }} Gate */
@@ -92,7 +92,7 @@ export function sayGate(g, env = {}) {
     : `load gate: 5-minute load ${fmt(g.load)} against ${against}: not busy`;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const arg = process.argv[2];
   const g = readLoadGate();
   if (arg === "--json") console.log(JSON.stringify({ state: stateOf(g), ...g }));

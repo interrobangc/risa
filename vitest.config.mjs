@@ -1,15 +1,17 @@
 // The tool's tests, in three projects (the names projects' risa.json files use):
 //   core:unit        the check plan, the check times and the CI modules
-//   tooling:unit     the rest of loops/ and backlog/, against throwaway git repos in
+//   tooling:unit     the rest of loops/ and backlog/, and release/ (Risa's ship hooks), against throwaway git repos in
 //                    the OS temp dir; each runs dozens of git commands, so 20 s each
 //   tooling:browser  loops/browser.test.mjs alone: the browser gate, which waits on
 //                    checks that hang on purpose
 // Each reads the fixture project's config (loops/test-setup.mjs), never a checkout's.
-// The test (20 s) and hook (10 s) limits grow with the machine's 5-minute load above 15,
-// up to three times, as the check budget does (loops/test-limits.mjs; RISA_TEST_LOAD sets it).
+// The test (20 s) and hook (10 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
+// twice as steeply as the check budget, up to five times; above that load the workers drop by the check budget's
+// scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
+// (loops/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { testLimits, testLoad } from "./loops/test-limits.mjs";
+import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-global-setup.mjs).
 const globalSetup = [fileURLToPath(new URL("./loops/test-global-setup.mjs", import.meta.url))];
@@ -20,12 +22,15 @@ const env = { RISA_LOAD_GATE: "off" };
 // In CI (.github/workflows/ci.yml), a JSON report as well: ci/write-verdict.mjs names its failed tests.
 const report = process.env.RISA_CI_REPORT;
 const reporting = report ? { reporters: ["default", "json"], outputFile: { json: report } } : {};
-const { testTimeout, hookTimeout } = testLimits({ load: testLoad() });
+const load = testLoad();
+const { testTimeout, hookTimeout } = testLimits({ load });
+const workers = testWorkers({ load });
 
 export default defineConfig({
   test: {
     globalSetup,
     ...reporting,
+    ...(workers ? { maxWorkers: workers } : {}),
     projects: [
       {
         test: {
@@ -39,7 +44,7 @@ export default defineConfig({
       {
         test: {
           name: "tooling:unit",
-          include: ["loops/**/*.test.mjs", "backlog/**/*.test.mjs"],
+          include: ["loops/**/*.test.mjs", "backlog/**/*.test.mjs", "release/**/*.test.mjs"],
           exclude: ["loops/check-times.test.mjs", "loops/check-plan.test.mjs", "loops/browser.test.mjs"],
           testTimeout,
           hookTimeout,

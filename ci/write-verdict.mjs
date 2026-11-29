@@ -11,7 +11,7 @@
 //   VERDICT_REPORT   vitest's JSON report (vitest.config.mjs writes it under RISA_CI_REPORT)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../loops/is-main.mjs";
 
 import { VERDICT_VERSION } from "./ci-runs.mjs";
 
@@ -119,4 +119,4 @@ async function main() {
   console.log(`verdict: ${verdict.kind} · ${verdict.tier} · ${verdict.commit.slice(0, 8)} -> ${out}`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isMain(import.meta.url)) await main();

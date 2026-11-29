@@ -1,5 +1,6 @@
-// The project config: risa.json at the root of the repo the tooling works on.
-// Everything a repo tells the tooling about itself is in that one file: its name,
+// The project config: .risa/config.json (the folder form) or risa.json at the root of
+// the repo the tooling works on. Everything a repo tells the tooling about itself is in
+// that one file: its name,
 // what the tool's commands are called, its paths, branches, commands and hooks.
 // This module is the only code that knows where the file lives. Node code calls
 // loadConfig(); bash reads it through lib.sh's config_get, which runs `dump`
@@ -11,23 +12,33 @@
 //   node config.mjs dump        every set value, one `key=value` line each (a
 //                               list: key.0, key.1, …), for lib.sh
 //   node config.mjs check       loads it; prints each problem; exit 2 on any
+//   node config.mjs where [dir] the config file in DIR (default: the current
+//                               directory), for bash; exit 1 when it has none
 //
-// Where it lives: RISA_CONFIG (a path; tests and sample projects set it), else
-// risa.json at the root of the checkout this file is in. When the tool is
-// installed as a package (under node_modules), that file is the tool's own config,
-// not the project's: then it's risa.json at the root of the checkout the current
-// directory is in (a project importing the tool, or running it in CI with no
-// machine config), and the tool's own only outside one.
+// A checkout's config (configIn): .risa/config.json when that folder has one, else
+// risa.json; both is an error naming both. The loaded `root` is the repo's root in
+// either form (the folder's parent for .risa/config.json). The folder form finds its
+// test rules and gates by name (RULE_FILES): an unset paths key is filled when its file is there.
+//
+// Where it lives: RISA_CONFIG (a file, or a .risa folder: its config.json; tests
+// and sample projects set it), else the config of the checkout this file is in.
+// When the tool is installed as a package (under node_modules), that file is the
+// tool's own config, not the project's: then it's the config of the checkout the
+// current directory is in (a project importing the tool, or running it in CI with
+// no machine config), and the tool's own only outside one.
 //
 // The shape is SHAPE below, one line per key, so two slices never edit the same
 // line. A key ending in `?` is optional: the slice that builds what reads it
 // sets it in risa.json. An unknown key is an error, so a typo can't hide.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The file's name, here and nowhere else. */
 export const CONFIG_NAME = "risa.json";
+/** The folder form's folder at the repo's root, and its config file there. */
+export const CONFIG_DIR = ".risa";
+export const CONFIG_FILE = "config.json";
 
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
@@ -75,11 +86,15 @@ const TYPES = {
     want: "an id prefix (capitals: B, RISA)",
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
+  count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
   },
 };
+
+/** Whether V has the config's version shape (1.2.3): ship.mjs's version check. */
+export const isVersion = (/** @type {unknown} */ v) => TYPES.version.ok(v);
 
 /**
  * The whole shape: a key, then its type. `?` after the type: optional. `[]`: a list
@@ -99,7 +114,9 @@ export const SHAPE = [
   ["tool.self", "flag?"],
   // Paths, from the repo's root.
   ["paths.backlog", "path"],
-  ["paths.inbox", "path"],
+  // The trunk inbox: needed unless inbox.repo is set (then unread, and the loader fills it
+  // as <paths.plans>/inbox.md when left out, so no reader goes without a value).
+  ["paths.inbox", "path?"],
   ["paths.archive", "path"],
   ["paths.plans", "path"],
   ["paths.docs", "path"],
@@ -121,6 +138,10 @@ export const SHAPE = [
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
+  // A role's context limits in tokens (orchestrator, planner, backlog, inbox; context.mjs limitsFor).
+  ["roles.*.context.soft", "count?"],
+  ["roles.*.context.urgent", "count?"],
+  ["roles.*.context.hard", "count?"],
   // Branches.
   ["branches.trunk", "branch"],
   // Long-lived branches besides the trunk (none: the trunk is the only one, as in Risa's own repo).
@@ -190,11 +211,20 @@ export const SHAPE = [
   ["hooks.docBudget", "command?"],
   // How to try a landing and what the main checkout needs after one (ready.sh, land.sh).
   ["hooks.landing", "command?"],
+  // A ship's phases, each called with the version (ship.mjs): its checks, its steps, its smoke test, who it tells.
+  ["hooks.shipCheck", "command?"],
+  ["hooks.ship", "command?"],
+  ["hooks.shipSmoke", "command?"],
+  ["hooks.shipNotify", "command?"],
   // The Claude Code config folder this project's sessions use (absolute, or ~/…; none: Claude
   // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.mjs).
   ["claude.configDir", "text?"],
   // The boundary lint: the project's own folders, which no core file may name.
   ["boundary.appPaths", "path[]?"],
+  // The inbox store (backlog/inbox-store.mjs): a private repo's git URL, and this project's
+  // file there (default <name>.md). With it set, the inbox is the store's, not paths.inbox.
+  ["inbox.repo", "text?"],
+  ["inbox.file", "path?"],
 ];
 
 /** A problem with the config: `problems` has one line per field. */
@@ -290,6 +320,16 @@ export function configProblems(raw) {
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
   }
+  // A role's context limits rise: urgent not below soft, hard not below urgent (else soft).
+  for (const [key, value] of found) {
+    const [, role, limit] = /^roles\.([^.]+)\.context\.(urgent|hard)$/.exec(key) ?? [];
+    if (!role || typeof value !== "number") continue;
+    const lower = (limit === "hard" ? ["urgent", "soft"] : ["soft"]).find(
+      (k) => typeof has.get(`roles.${role}.context.${k}`) === "number",
+    );
+    if (lower && value < Number(has.get(`roles.${role}.context.${lower}`)))
+      problems.push(`${key}: must not be below roles.${role}.context.${lower}`);
+  }
   const trunk = has.get("branches.trunk");
   const guarded = has.get("branches.protected");
   if (Array.isArray(guarded) && guarded.includes(trunk))
@@ -297,6 +337,14 @@ export function configProblems(raw) {
   const idPrefix = has.get("backlog.idPrefix");
   if (has.has("backlog.formerIdPrefix") && has.get("backlog.formerIdPrefix") === idPrefix)
     problems.push("backlog.formerIdPrefix: must differ from backlog.idPrefix");
+  // The trunk inbox is needed unless the store holds the inbox.
+  if (!has.has("paths.inbox") && !has.has("inbox.repo")) problems.push("paths.inbox: missing");
+  // The inbox group needs its repo; its file is a name at the store's root.
+  if (isObject(/** @type {Record<string, unknown>} */ (raw).inbox) && !has.has("inbox.repo"))
+    problems.push("inbox.repo: missing");
+  const storeFile = has.get("inbox.file");
+  if (typeof storeFile === "string" && !/^[\w][\w.-]*\.md$/.test(storeFile))
+    problems.push("inbox.file: must be a file name ending in .md (no folder)");
   const prefixes = found.filter(([key]) => key.startsWith("branches.prefixes.")).map(([, v]) => v);
   if (new Set(prefixes).size !== prefixes.length)
     problems.push("branches.prefixes: two kinds share a prefix");
@@ -317,9 +365,33 @@ function checkoutRoot(dir) {
 }
 
 /**
- * Where the config is: RISA_CONFIG, else risa.json at the root of the tool's own
- * checkout, unless the tool is an installed package: then at the root of CWD's
- * checkout when it has one.
+ * The config file in DIR: `<dir>/.risa/config.json` when it exists, else
+ * `<dir>/risa.json` when it exists, else null. Both: a ConfigError naming both.
+ * @param {string} dir
+ * @returns {string | null}
+ */
+export function configIn(dir) {
+  const folder = join(resolve(dir), CONFIG_DIR, CONFIG_FILE);
+  const file = join(resolve(dir), CONFIG_NAME);
+  const hasFolder = existsSync(folder);
+  const hasFile = existsSync(file);
+  if (hasFolder && hasFile) throw new ConfigError([`${folder} and ${file}: two project configs; keep one`]);
+  return hasFolder ? folder : hasFile ? file : null;
+}
+
+/** Whether PATH is a folder. @param {string} path */
+const isDir = (path) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where the config is: RISA_CONFIG (a file, or a .risa folder: its config file),
+ * else the config of the tool's own checkout (configIn; risa.json there when it has
+ * none), unless the tool is an installed package: then CWD's checkout's when it has one.
  * @param {Record<string, string | undefined>} [env]
  * @param {string} [cwd]
  * @param {string} [toolRoot] the tool's own folder (tests pass one)
@@ -330,19 +402,24 @@ export function configPath(
   cwd = process.cwd(),
   toolRoot = join(dirname(fileURLToPath(import.meta.url)), ".."),
 ) {
-  if (env.RISA_CONFIG) return resolve(env.RISA_CONFIG);
+  if (env.RISA_CONFIG) {
+    const named = resolve(env.RISA_CONFIG);
+    return isDir(named) ? join(named, CONFIG_FILE) : named;
+  }
   if (resolve(toolRoot).split(sep).includes("node_modules")) {
     const root = checkoutRoot(cwd);
-    if (root && existsSync(join(root, CONFIG_NAME))) return join(root, CONFIG_NAME);
+    const found = root && configIn(root);
+    if (found) return found;
   }
-  return join(toolRoot, CONFIG_NAME);
+  return configIn(toolRoot) ?? join(toolRoot, CONFIG_NAME);
 }
 
 /**
  * The config, checked. Throws a ConfigError naming every missing or wrong field.
  * @param {{ path?: string, env?: Record<string, string | undefined> }} [opts]
  * @returns {{ config: Record<string, any>, path: string, root: string }} the values,
- *   the file, and the repo root its paths start from
+ *   the file, and the repo root its paths start from (the folder's parent for
+ *   `.risa/config.json`, else the file's folder)
  */
 export function loadConfig({ path, env = process.env } = {}) {
   const file = path ?? configPath(env);
@@ -350,7 +427,9 @@ export function loadConfig({ path, env = process.env } = {}) {
   try {
     text = readFileSync(file, "utf8");
   } catch {
-    throw new ConfigError([`${file}: no project config (${CONFIG_NAME}) there`]);
+    throw new ConfigError([
+      `${file}: no project config (${CONFIG_NAME}) there; a repo's is ${CONFIG_DIR}/${CONFIG_FILE} or ${CONFIG_NAME}`,
+    ]);
   }
   let raw;
   try {
@@ -360,8 +439,52 @@ export function loadConfig({ path, env = process.env } = {}) {
   }
   const problems = configProblems(raw);
   if (problems.length) throw new ConfigError(problems.map((p) => `${file}: ${p}`));
-  return { config: raw, path: file, root: dirname(file) };
+  const root = rootOf(file);
+  const config = withTrunkInbox(raw);
+  return { config: root === dirname(file) ? config : withRuleFiles(config, root), path: file, root };
 }
+
+/**
+ * A valid config with `paths.inbox` set: as given, else (a store holds the inbox) a copy
+ * with `<paths.plans>/inbox.md`, which nothing reads while `inbox` is set.
+ * @param {Record<string, any>} raw a valid config
+ */
+const withTrunkInbox = (raw) =>
+  raw.paths.inbox === undefined
+    ? { ...raw, paths: { ...raw.paths, inbox: `${raw.paths.plans}/inbox.md` } }
+    : raw;
+
+/**
+ * The test rules and gates the folder form finds by name: an unset key of these is
+ * `.risa/<name>` when that file exists. A set key wins; risa.json gets none.
+ */
+export const RULE_FILES = /** @type {const} */ ([
+  ["tierData", "tiers.json"],
+  ["checkPlanRules", "check-plan.json"],
+  ["brakeList", "brake-list.txt"],
+  ["quarantine", "quarantine.txt"],
+]);
+
+/**
+ * A folder-form config with RULE_FILES' defaults filled in, as a copy (the parse is
+ * never changed).
+ * @param {Record<string, any>} raw a valid config
+ * @param {string} root the repo's root
+ */
+function withRuleFiles(raw, root) {
+  const paths = { ...raw.paths };
+  for (const [key, name] of RULE_FILES) {
+    const rel = `${CONFIG_DIR}/${name}`;
+    if (paths[key] === undefined && existsSync(join(root, rel))) paths[key] = rel;
+  }
+  return { ...raw, paths };
+}
+
+/** The repo root a config file's paths start from. @param {string} file */
+const rootOf = (file) =>
+  basename(file) === CONFIG_FILE && basename(dirname(file)) === CONFIG_DIR
+    ? dirname(dirname(file))
+    : dirname(file);
 
 /**
  * loadConfig for a command: a config that doesn't load prints one `<who>: …` line
@@ -461,6 +584,17 @@ export function backlogIds(config = loadConfig().config) {
     num: (id) => Number(normalize(id).slice(prefix.length)),
     normalize,
   };
+}
+
+/**
+ * The project's inbox store, or null when the config has no `inbox` group: the repo's
+ * URL and the project's file there (`inbox.file`, else `<name>.md`).
+ * @param {Record<string, any>} config a valid config
+ * @returns {{ repo: string, file: string } | null}
+ */
+export function inboxStore(config) {
+  if (!config.inbox) return null;
+  return { repo: config.inbox.repo, file: config.inbox.file ?? `${config.name}.md` };
 }
 
 /** The branch kinds, in the order a branch is matched against their prefixes. */
@@ -600,10 +734,25 @@ const isMain = () => {
 
 if (isMain()) {
   const [verb, key] = process.argv.slice(2);
-  if (!["get", "dump", "check"].includes(verb ?? "") || (verb === "get") !== (key !== undefined)) {
-    console.error("usage: config.mjs get <key> | dump | check");
+  const usage = () => {
+    console.error("usage: config.mjs get <key> | dump | check | where [dir]");
     process.exit(2);
+  };
+  if (verb === "where") {
+    if (process.argv.length > 4) usage();
+    let found;
+    try {
+      found = configIn(key ?? process.cwd());
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      console.error(e.message);
+      process.exit(2);
+    }
+    if (!found) process.exit(1);
+    console.log(found);
+    process.exit(0);
   }
+  if (!["get", "dump", "check"].includes(verb ?? "") || (verb === "get") !== (key !== undefined)) usage();
   let loaded;
   try {
     loaded = loadConfig();
@@ -613,8 +762,10 @@ if (isMain()) {
     process.exit(2);
   }
   if (verb === "dump") {
-    // _path: the config's own file, for lib.sh's stack_hook (not a config key).
+    // _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its
+    // paths start from (neither a config key).
     console.log(`_path=${loaded.path}`);
+    console.log(`_root=${loaded.root}`);
     for (const [k, v] of flatten(loaded.config)) console.log(`${k}=${v}`);
   } else if (verb === "get") {
     const got = getValue(loaded.config, key);

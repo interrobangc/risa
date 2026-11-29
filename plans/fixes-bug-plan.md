@@ -4,19 +4,64 @@
 
 ## Status
 
+**From the user:** (none yet)
+
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ----- | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus  | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus  | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus  | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus  | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus  | merged | 3697271                    |
+| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
+| 31    | 9    | RISA-1097       | opus   | merged | 8c50bda                    |
+| 32    | 9    | RISA-1100       | opus   | merged | cb5dbc2                    |
+| 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
+| 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
+| 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
+| 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
 
-**Wave 1** (slices 1–5, all opus; 5 after 4): the plan's first wave, started 2026-11-28. RISA-985 was closed at triage without a slice: a489eef (PR #3) already fixed it. Slices 1–4 started (worktrees `.loops/fixes-bug-<n>`, one opus agent each); 5 waits for 4's merge. Slice 1 handed off (a new `too-long` verdict state, never clean; review.sh exits 3 on it) and merged. Slice 2 merged (pickup checks the loaded config's and RISA_MAIN's checkout, not lib.sh's; dev_sync runs on the project). Slice 4 merged (helper `backlog_run` in lib.sh over a shared `loops/backlog-config.sh`, which bin/risa now sources); slice 5 started. Slice 3 merged (stack down/status/ready exit 0 with no hooks). Slice 5 merged (kept the `cd "$main"` wrappers: backlog.mjs still takes its checkout and By: from the cwd). All five merged; sync skipped (no shared files); `risa tier`: none (tooling only), so the gate was `risa check`: green on 6d5cfc0 (2377 tests). Slice worktrees removed. PR open, Codex reviewing. Items claimed; hot files set.
+Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-**Open issue:** the installed release refuses a slice's `Model:` field ("unknown field", so the prompt drops Reads and Check): leave it out of the fields line until the release that reads it is installed; models live in the table.
+**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none); to-test file `to-test/2026-11-28-1737-fixes-bug.md`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
+
+**Wave 9** (slices 31–34, RISA-1097/1100/1099/1104): landed 2026-11-28 in main as b4b57d6 (PR #55, tier unit, run 46200075368; Codex out of credits, so `--no-review`; unsynced tip, main's 2 commits shared no file); to-test file `to-test/2026-11-28-1814-fixes-bug.md`; report filed. RISA-1104 was wave 8's own fault: `loops/dispatch-lock.test.mjs` failed on Linux only and main's CI was red from 284d251 to b4b57d6, because wave 8 landed at tier none on a local macOS check. The backlog session was told when the fix reached main.
+
+**Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
+
+**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Slice 36 handed off (bf9b0d6, slice check green) and merged; its worktree stays until the verdict. Gate green: unit, a32d3fd, run 46207369768; worktree 36 removed. PR #59 open, Codex review out (`risa review fixes-bug --wait`); then land at tier unit.
+
+**Waiting, not in this wave:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
+
+**Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
+
+**Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
 ## How to run this plan
 
@@ -73,3 +118,314 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 4 · Chec
 **Acceptance criteria:**
 
 - Unit test (`loops/land.test.mjs`): a topic's worktree whose config names another paths.backlog still marks the main checkout's registry row (land's flags, rm's done) and reads its items.
+
+## Slice 6: status-trim runs under a release install
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/status-trim.test.mjs
+
+**Build (RISA-1023):** `format()` (`loops/status-trim.mjs`) does `await import("prettier")`, a dev dependency; a release folder (`~/.risa/releases/<tag>/`) has no `node_modules`, so `risa status-trim` dies with ERR_MODULE_NOT_FOUND. Resolve prettier from the project's checkout (the plan file's repo, via `createRequire` on a path inside it), and when it can't be found there either, write the text unformatted and print one line saying formatting was skipped. Exit status and the trimmed content stay the same either way. No new dependency.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/status-trim.test.mjs`): with prettier unresolvable (inject the resolver, or run the module from a temp copy outside any `node_modules`), status-trim still trims, exits 0 and says it skipped formatting; with prettier found in the project it formats as before.
+
+## Slice 7: A brief with the old Directives heading names it as the user's word
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt.test.mjs
+
+**Build (RISA-1024):** `loops/prompts/backlog.sh` sets `directives=1` for a `## From the user` or a legacy `## Directives` heading, but the standing line always says "except its _From the user_ lines", so a legacy brief's directives read as context. Name the heading the brief actually has (`_Directives_` for the legacy one; both when both are present). Keep the rest of the header as is.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt.test.mjs`): a brief with `## Directives` gets a header naming _Directives_ as the user's word; one with `## From the user` keeps today's line; one with neither says it is context.
+
+## Slice 8: Session names lead with the persona, its rank abbreviated
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/session-names.test.mjs
+
+**Build (RISA-1039):** `displayName` (`loops/session-names.mjs`) builds `<name> (<project>) · <Rank> <Name>`; the user wants `<Abbr> <Name> · <name> (<project>)`, e.g. `Adm Morrow · backlog (caretook)`. Each rank's short form lives beside its rank in the flavor pack (`loops/flavor.mjs`; Starfleet: Admiral → ADM, Captain → CAPT, Commander → CMDR, Lieutenant Commander → LCDR, Lieutenant → LT, Ensign → ENS, Yeoman and Doctor their usual short forms), so another pack brings its own; written in the name as the user's example shows (`Adm`). Only the session name is shortened: the persona line and replies keep the full rank. The already-qualified check and every reader that parses a name (`loops/ask.mjs` labels, rotate, sessions, tab titles: grep for the `·` and ` (<project>)` matches) take the new order and still read names set the old way. A name with no persona (flavor none) stays `<name> (<project>)`.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/session-names.test.mjs`, `loops/flavor.test.mjs`): the new order with the abbreviated rank; an old-order name is recognised as qualified and read back to the same role, project and persona; flavor none unchanged; every Starfleet rank has a short form.
+
+## Slice 9: Role additions can target a section, and a heading change needs a changelog line
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/project-config.md · Tests: unit · Blocked by: none · Check: loops/doc.test.mjs
+
+**Build (RISA-1049):** additions (`roles.<role>.additions`, `loops/doc.mjs`) print after the generic doc, so they can only continue its last section, and two releases broke Caretook's by renaming or moving a section. (1) A `## <Heading>` in an additions file that matches a generic doc's `##` heading merges its body at the end of that section; additions before any heading, and sections that match none, append at the end as today. (2) A check (a script beside `loops/docs-budget.mjs`, run by `pnpm check`) compares each `loops/docs/*.md`'s `##` headings and its last section's heading against the latest `v*` tag, and fails when one is added, renamed, removed or moved and no line under the unreleased heading of a new root `CHANGELOG.md` names that doc and heading. Start `CHANGELOG.md` with an `## Unreleased` heading and a line for this change. Say the merge rule in `loops/docs/project-config.md` (the additions entry), within its budget.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/doc.test.mjs`): an additions `## <Heading>` lands at the end of the matching section; unmatched and headless parts append at the end.
+- Unit test (beside the new check): a heading rename with no CHANGELOG line fails, naming the doc and heading; with the line it passes; no tag passes.
+
+## Slice 10: The inbox session's rotate hint runs from anywhere
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/context.test.mjs
+
+**Build (RISA-1061):** `inboxRotate` (`loops/context.mjs`) hands the inbox session `pnpm -s -C <main> prd rotate --self`, but Risa's `package.json` has no `prd` script, so the hint fails. Build it from the configured command (`toolCmd.prd`, `loops/config.mjs`), the way the other context-watch hints in the file do, and keep it runnable from outside the repo: if the configured command needs the main checkout as its cwd, say so in the hint (`cd <main> && …`) rather than assuming a package script. Update the expectations in `loops/context.test.mjs` (around lines 315, 330, 363, 539). Don't touch `loops/dispatch*` or `loops/prd.sh` (hot for risa-next-2).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/context.test.mjs`): the inbox reminder and nudge name the configured command's `rotate --self`, never `pnpm … prd`; with a project command configured it names that.
+
+## Slice 11: Persona draws don't collide across projects on one machine
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/captain.test.mjs
+
+**Build (RISA-1063):** two projects' backlog sessions both drew Admiral Cartwright, and `prd-fixes-bug` (risa) and `prd-account-security` (caretook) both got Captain Saru: `drawAdmiral` / `nextCaptain` (`loops/flavor.mjs`, `loops/captain.mjs`) skip only this project's last name, and `personaFor` is a hash of the session name alone. Skip names held by any live session on the machine: read the live session records of every repo the machine config lists (reuse the existing record readers in `loops/sessions.mjs` and `loops/machine.mjs`; don't copy them), and draw the admiral from the pool minus those; for a PRD (or other hashed role) persona, keep the hash as the starting point but step to the next pool entry free on the machine, so a name already held keeps its persona. When every name is held, fall back to today's draw. Keep `nextCaptain`'s signature (its caller in `loops/dispatch.mjs` is hot for risa-next-2: don't edit it). Say in the hand-off where the held names are read and how a persona stays stable for a session that already has one.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/captain.test.mjs`, `loops/flavor.test.mjs`): with another project's live backlog session holding an admiral, the draw never returns it; a PRD session whose hashed captain another project's live session holds gets a different one, and the same session name reads back the same persona; with every name held, the draw still returns one; flavor none unchanged.
+
+## Slice 12: A fresh session's stepped persona is kept in its first record
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/captain.test.mjs
+
+**Build (RISA-1064):** a follow-up of slice 11 (Codex P2 on PR #30). `loops/session.sh` computes the display name before the session's record exists, so `machinePersona` (`loops/captain.mjs`) has no record to write the stepped persona into, and `machineHeld` then reads that session as its hashed name: a third session can draw the stepped name too. Carry the persona chosen for the name into the session's first record (pass it to whatever writes the record, or write the record with it), so `machineHeld` reads the stepped persona from the start and the same session name reads it back. Don't touch `loops/dispatch*` or `loops/prd.sh` (hot for risa-next-2). Say in the hand-off where the first record gets its persona.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/captain.test.mjs`, plus a session.sh test if one exists): a fresh session whose hashed captain is held elsewhere gets a stepped one, its first record carries it, and a third session then draws neither the held name nor the stepped one; a session with a record keeps its persona as before.
+
+## Slice 13: The time gate judges the local measure on its start load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/time-gate.test.mjs
+
+**Build (RISA-1065):** `timeGate` (`loops/time-gate.mjs`, around line 77) sets `quiet = calm(start) && calm(end)`, but a local check's end load counts the check's own work, so every Caretook quick check comes out unjudged and its quick gate can't be armed. Judge the local measure when the start load is quiet; the end load stays in the input and in the lines (both the judged and the unjudged lines name both loads) but no longer decides unjudged. CI measures unchanged. If a doc (`loops/docs/*.md`) states the quiet rule, update it in the same words.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/time-gate.test.mjs`): quiet start with a busy end is judged (ok, warn and fail cases); a busy start is unjudged; the lines name both loads; a CI measure is judged as before.
+
+## Slice 14: A topic name can't start with a dash, so `plan --help` makes no worktree
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/new.test.mjs
+
+**Build (RISA-1070):** `risa plan --help` took `--help` as a topic and made worktree `.loops/plan---help` on branch `plan/--help`: `loops/new.sh` accepts any `^[a-z0-9-]+$` as a topic. Refuse there, before any worktree, branch or install, a topic (or hotfix name) that doesn't start with a lowercase letter or digit, with a line naming the bad value and the rule; this covers `start`, `slice`, `plan` and `hotfix`, which all wrap new.sh. Don't edit `loops/prd.sh` (hot for risa-next-2): its `plan` case stays as is, so `plan --help` ends in new.sh's refusal (non-zero, nothing made). If `bin/risa` already has one place that could answer `<command> --help` or `-h` with the usage text before the command runs, without touching prd.sh, use it and say so in the hand-off; otherwise say in the hand-off that per-command `--help` and refusing unknown flags are left for a later fix in prd.sh.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/new.test.mjs`): `new.sh plan --help`, `new.sh plan -x` and `new.sh prd -a` exit non-zero naming the topic rule, and leave no worktree and no branch; a valid topic works as before.
+
+## Slice 15: rotate --self says whether the hand-off took
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rotate.test.mjs
+
+**Build (RISA-1082):** in Caretook's inbox session `risa rotate --self` printed "Opened inbox in a new background iTerm2 tab", but the hand-off never took effect: `loops/rotate.sh`'s `--self` branches `exec` `open-session.sh … --background`, whose success line only means a tab was opened. The tab runs `loops/rotate-into.sh`, which can still refuse ("nothing was ended": no record of that kind, the pid isn't the name's live session; a likely cause here is the record sitting under another project's sessions dir, RISA-1072, which risa-next-2 fixes) and nobody sees that line. Make `rotate --self` (backlog, inbox, and the orchestrator path if it has the same gap) report the truth: after the tab is opened, wait a bounded time (an env override for tests, as `RISA_ROTATE_WAIT` is) for evidence that rotate-into started on this session, which is its first step marking the record rotating (or the record already replaced); when none shows, print a failure line saying the hand-off did not start and this session carries on, with rotate-into's reason when it left one (have rotate-into write its refusal where rotate.sh can read it, e.g. a file under the sessions dir, removed once read), and exit non-zero. When it does show, the session is about to be ended, so print what is happening and return. Keep the pure logic in `loops/rotate.mjs` where it can be tested. Don't edit `loops/prd.sh`, `loops/dispatch*` or `loops/prompts/inbox.sh` (hot for risa-next-2). Say in the hand-off what counts as "started" and how long the wait is.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/rotate.test.mjs`): with the opener stubbed so rotate-into never runs, or refuses, `rotate --self` exits non-zero and says the hand-off did not start (with the refusal's reason when there is one), never the bare success; with the record marked rotating within the wait it reports the hand-off under way and exits 0.
+
+## Slice 16: A dispatcher whose project has work off never claims the project's home
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/home.test.mjs
+
+**Build (RISA-1078):** `homeTick` (`loops/home.mjs`) claims an unclaimed home on a dispatcher's first tick with no look at the project's work switch, so a machine whose config has `work: false` for the project takes its home and a `work: true` machine is locked out until `risa home take`. Before an automatic claim, check the work switch the way `inboxKeeper` in the same file reads it (`RISA_WORK_SELF` aside, so every shell agrees): a machine with work off claims neither the project's home nor, through this project, the inbox home; it reads the home as unknown or away like any machine that doesn't hold it, with a line saying why it didn't claim. `risa home take` by hand is unchanged. Don't edit `loops/dispatch*` (other slices of this wave), nor `loops/machine.mjs`, `loops/config*`, `loops/lib.sh` or `bin/risa` (hot for risa-next-4): read through what they export. Say in the hand-off where the switch is read.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/home.test.mjs`): with work off, a first tick on an unclaimed home writes no claim and says so; with work on it claims as before; a later `take` by the work-on machine succeeds without a prior claim in the way.
+
+## Slice 17: An unreadable homes file means ownership unknown, not open
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 16 · Check: loops/home.test.mjs
+
+**Build (RISA-1080):** `homeTick` (`loops/home.mjs`) catches a read or parse error of `homes.json` and carries on with no homes; names already in `claimed` are then neither away nor unknown, so `blocked` is null and an away dispatcher starts work beside the real home. Treat a claims file that can't be read or parsed as ownership unknown for every name this machine would gate on: `blocked` (and `inboxWhy`) say the homes file is unreadable, with the error, nothing is claimed on that tick, and the gate closes until a readable file says this machine holds the home. A file that is simply absent in a store that was reached keeps today's first-claim behaviour. Check `homesOf` and `homeOf` for the same fail-open and say in the hand-off what each returns now. Don't edit `loops/dispatch*`, `loops/machine.mjs`, `loops/config*`, `loops/lib.sh` or `bin/risa`.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/home.test.mjs`): with an unparseable homes file and this machine's name already in its claimed state, the tick is blocked, names the file as unreadable and writes no claim; once the file parses and names this machine, the gate opens; an absent file still claims as before.
+
+## Slice 18: A running dispatcher notices a project that becomes home-gated
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch.test.mjs
+
+**Build (RISA-1083):** `loadHome` (`loops/dispatch.mjs`) runs once before the loop, and the code hash that triggers a re-exec covers only `.mjs` files, so a project moved with `backlog inbox to-repo` while its dispatcher runs is never home-gated until a restart. Recheck between ticks whether the home gate applies (whatever `loadHome` reads to decide: the machine config's inbox group or store for this project), cheaply (a stat or a small read, never a network fetch of its own each tick), and load the home module when it first applies; when it stops applying, drop the gate the same way. Pick the simpler of rechecking in place and restarting the dispatcher through its existing re-exec path, and say which in the hand-off and why. Keep to `loadHome`, its callers and the loop: the tick's use of `homeBlocked`, `contextStep` and `stuckStep` belong to slices 19 and 20. Don't edit `loops/home.mjs` (slices 16, 17, 19), `loops/machine.mjs`, `loops/config*`, `loops/lib.sh` or `bin/risa` (hot for risa-next-4).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch.test.mjs`, or the dispatch test file that covers the loop): a dispatcher started with no inbox group for its project gates on the home from the first tick after the group appears, with no restart by hand; one whose group was there at start behaves as before; a tick with nothing changed does no extra fetch.
+
+## Slice 19: The inbox session is kept by the inbox home alone
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 17 · Check: loops/home.test.mjs
+
+**Build (RISA-1079):** the shared inbox session is gated on its keeper project's home as well as the inbox home: `homeTick` (`loops/home.mjs`) sets `inboxWhy = blocked` when the project's home is away, and the tick in `loops/dispatch.mjs` sets `unready.inbox = homeBlocked` beside `unready.backlog`. With the project's home on machine A and the inbox home taken to machine B, neither keeps the inbox session. Base the inbox kind's readiness on the keeper choice and the inbox home's claim only: `inboxWhy` no longer takes `blocked`, and the dispatcher's tick reads `inboxWhy` for the inbox kind (keep-alive, reopen and the session request for an inbox session) and `homeBlocked` for the backlog kind and everything else. An unreadable homes file (slice 17) still closes both. In `loops/dispatch.mjs` edit only the lines where the tick turns the home result into `unready` and the session-request wait; `loadHome` is slice 18's, `contextStep` and `stuckStep` slice 20's. Don't edit `loops/machine.mjs`, `loops/config*`, `loops/lib.sh` or `bin/risa`.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/home.test.mjs`, and the dispatch test that covers `unready`): project home away and inbox home here: the inbox session is kept here and the backlog session isn't; project home here and inbox home away: the reverse; both away: neither; an unreadable homes file: neither.
+
+## Slice 20: A machine that lost the home stops rotating its sessions into fresh ones
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 18, 19 · Check: loops/dispatch-context.test.mjs
+
+**Build (RISA-1084):** the away gate stops the pick, the keep-alive, the session request and the resume, but not `contextStep` and `stuckStep` (`loops/dispatch.mjs`): a session on a machine that lost the project's home is still rotated into a fresh one by the context watch or the stuck watch and keeps working beside the new home. Apply the gates to the automatic rotations: while the project's home is blocked, neither step opens or rotates into a fresh session for a PRD, backlog or other project session; while the inbox gate is closed (slice 19's `inboxWhy`), neither does so for the inbox session. A gated step still reports (one line naming the session and the gate's reason, not repeated every tick if the steps already de-duplicate lines) and never ends the running session on its own. Reminders that open nothing may still go out. Don't edit `loops/home.mjs`, `loops/machine.mjs`, `loops/config*`, `loops/lib.sh` or `bin/risa`.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/dispatch-context.test.mjs`, `loops/dispatch-stuck.test.mjs`): with the project's home away, a session past the hard context limit and a stuck session are not rotated and a line says why; with the home here both rotate as before; with only the inbox gate closed, the inbox session isn't rotated and a PRD session is.
+
+## Slice 21: Status and the dispatcher warn when the project's pinned risa differs from the running release
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 18 · Check: loops/ls.test.mjs
+
+**Build (RISA-1050):** a machine ran release v0.2.0 while the project's config still pinned v0.1.8, and nothing said so. The config's `risaVersion` (`loops/config.mjs`, read it through the loader; find any other place a project states its pin and say so in the hand-off) is the pin; the running version is the release this code runs from (its `package.json` version, or the release folder's tag: reuse whatever already reads it). When both are known and differ, `risa status` (`loops/ls.sh` and its helpers) prints one warning line naming both versions, and the dispatcher (`loops/dispatch.mjs`) logs the same line once at start and once after each re-exec, never per tick. A warning only: nothing is refused (refusal is RISA-1017's). No pin, or a run from the main checkout rather than a release, prints nothing. Put the comparison in one pure function both callers use. In `loops/dispatch.mjs` touch only the start-up path; don't edit `loops/config*`, `loops/machine.mjs`, `loops/lib.sh`, `bin/risa`, `loops/docs/project-config.md` or `README.md` (hot for risa-next-4), nor `loops/home.mjs`.
+
+**Acceptance criteria:**
+
+- Unit tests (beside the new function, and `loops/ls.test.mjs` or `loops/status-extra.test.mjs`): pin v0.1.8 under a running v0.2.0 gives the one line naming both in status and in the dispatcher's start log; equal versions, no pin and a non-release run give none; a `v` prefix on either side doesn't make equal versions differ.
+
+## Slice 22: The inbox session hands off when its backlog session or the dispatcher asks
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/inbox.md · Tests: unit · Blocked by: none · Check: loops/inbox-prompt.test.mjs
+
+**Build (RISA-1077):** during an account rollover the backlog session told the inbox session to run `risa rotate --self`; it declined, because its prompt (`loops/prompts/inbox.sh`, the two **Hand off** lines) allows a hand-off only on the user's word or a context-watch reminder, and the user had to exit it by hand. Add to both lines: a rollover or rotate request from the project's backlog session (a peer message from a session named `backlog (<project>)`, old or new name order) or from the dispatcher also hands off, without asking the user. Keep it narrow: only the hand-off, only from those two; any other peer's request stays advice. If the backlog session's own prompt (`loops/prompts/backlog.sh`) or `loops/docs/inbox.md` states the old rule, bring it in line in the same words, within the docs budget and with no `##` heading changed. Update the prompt goldens the change moves (`loops/sample-project/prompt-golden.txt` through its own update step, not by hand).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/inbox-prompt.test.mjs`): both forms of the inbox prompt name the backlog session's and the dispatcher's request as grounds to hand off, beside the user's word and the context watch, and still tell it to do nothing after `rotate --self`.
+
+## Slice 23: A retried inbox move doesn't leave a filed line untagged in the store
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/inbox-move.test.mjs
+
+**Build (RISA-1081):** `backlog inbox to-repo` (`backlog/inbox-move.mjs`, around line 172): when a trunk ingest lands between the move's store write and its refused trunk push, the line the move already copied to the store is by then filed on the trunk, with no inbox-key note; the retry's store edit only appends, so that line stays untagged in the store and the next store ingest files it a second time. Before finishing (and on each retry), reconcile the lines copied by earlier tries against the latest trunk: a copied line whose text the trunk has since filed is marked in the store the way an ingested line is (or removed, whichever the store's ingest already treats as done), so no later ingest files it again; lines the trunk hasn't filed stay as copied. Keep the move idempotent: running it again after a success changes nothing. Say in the hand-off how a copied line is matched to a trunk item.
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/inbox-move.test.mjs`): a move whose first trunk push is refused because an ingest filed one of the moved lines meanwhile ends with that line not ingestible from the store, and a following store ingest files nothing twice; a move with no race behaves as before; a second run after success is a no-op.
+
+## Slice 24: `risa <command> --help` prints usage, and an unknown flag is refused
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/new.test.mjs
+
+**Build (RISA-1086):** a follow-up of slice 14. Only `risa help`, `-h` and `--help` at the top level print usage (`loops/prd.sh`); `risa plan --help` falls through to `new.sh`'s topic refusal, and other commands take `--help` as a topic or name. In `loops/prd.sh`, before the command's case runs: `risa <command> --help` or `-h` as the first argument after a known command prints that command's lines from `usage()` (the whole usage text when the command has no lines of its own) and exits 0, with nothing made or changed; a command whose script already answers `--help` itself keeps doing so. For the commands that take a topic or name as their first word and wrap `new.sh` (`plan`, `start`, `slice`, `hotfix`), an argument starting with `-` that isn't one of the command's own flags is refused with "unknown flag <flag>" and the command's usage line, non-zero, before any worktree, branch or session. Don't widen it to every command's every flag: the scripts behind them keep their own parsing. Don't edit `bin/risa`, `loops/lib.sh` or `loops/rm.sh` (hot for risa-next-4), nor `loops/new.sh`'s topic rule. Find the test file that drives `prd.sh` commands and add to it (or a new `loops/prd-help.test.mjs`).
+
+**Acceptance criteria:**
+
+- Unit test: `plan --help`, `slice -h` and `land --help` exit 0 printing that command's usage and make no worktree or branch; `plan --bogus topic` and `start -x` exit non-zero naming the unknown flag; `risa help` and a valid `plan <topic>` invocation path behave as before.
+
+## Slice 25: A usage reading from another account is dropped, not merged
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/usage.test.mjs
+
+**Build (RISA-1087):** after a rollover to another Claude account, `.loops/.usage/<session>.json` kept the old account's `fiveHour` window (94 %) beside the new `account` and fresh `sevenDay` readings, so `risa usage` and the usage watch reported 94 % for the new account until the window reset. `nextReading` (`loops/usage.mjs`) merges the new parse into the session's current reading window by window, whatever account the current one was read under. When the current reading's account differs from the new one's (a missing account on the old reading counts as different once the new one has an account), start from an empty reading: no window, stall or other per-account field carries over. Check the stall writer (around line 426, which sets `account` only when the reading has none) and `readUsage`'s filter for the same leak and fix what merges across accounts. Run the tests with `env -u CLAUDE_CONFIG_DIR` (RISA-1076: this session's own setting makes some usage tests fail unrelated to this fix).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/usage.test.mjs`): a reading with a `fiveHour` window under account A, then a parse under account B carrying only `sevenDay`, leaves no `fiveHour` and account B; the same account merges windows as before; a stall noted after an account switch doesn't keep the old account's windows.
+
+## Slice 26: config migrate checks every source is tracked before it moves anything
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/setup-migrate.test.mjs
+
+**Build (RISA-1089):** `migrate` (`loops/setup.mjs`) relies on `git status --porcelain` for its dirty preflight, so a rule file that is git-ignored (or untracked with `status.showUntrackedFiles=no`) shows nothing: `risa.json` is moved and staged, `git mv` then fails on the rule file, and the next run refuses because `.risa/` exists. Before any move, check that every source `migratePlan` lists is tracked (`git ls-files --error-unmatch -- <path>`), and refuse with one line naming each untracked or ignored source and what to do (track it, or move it by hand), non-zero, with nothing moved or staged. `--dry-run` reports the same refusal. Keep to `migratePlan`, `migrate` and their helpers: `initFiles` and `init` are slices 27 and 28's. Put the tests in a new `loops/setup-migrate.test.mjs` (a throwaway git repo in the OS temp dir), so `loops/setup.test.mjs` stays free for those slices. Don't edit `loops/config.mjs`, `loops/prd.sh`, `risa.json`, `CHANGELOG.md` or `AGENTS.md` (hot for ship).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/setup-migrate.test.mjs`): with a git-ignored rule file, and with an untracked one under `status.showUntrackedFiles=no`, migrate exits non-zero naming the file, `risa.json` is still in place and nothing is staged; once the file is tracked the same run migrates as before.
+
+## Slice 27: risa init writes a config whose check can run
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/project-config.md · Tests: unit · Blocked by: none · Check: loops/setup.test.mjs
+
+**Build (RISA-1090):** a repo made by `risa init` can't run `risa check`: the check planner (`loops/check-plan.mjs`) refuses with "the project config sets no paths.checkPlanRules", the tier data is needed next, and `init --check <cmd>` sets `commands.check` while `risa check` runs `hooks.check` (called with `MODE BASE OWN…` appended), so it exits 2 with "sets no check hook". Make `initFiles` (`loops/setup.mjs`) write working defaults: a check-plan rules file and a tiers file in the config folder, named by the config's paths, in the shapes their readers require (check-plan: `ownTests` and `suite`; tiers: `browserCheck`, a non-empty `narrowedTiers`, and a `refPrefix` the CI gate's run rows sit on; read `loops/check-plan.mjs` and the tier readers for the exact shapes, and `loops/second-repo.test.mjs` for what it adds by hand today), and a `hooks.check` that runs the given check command whatever arguments are appended. Then drop from `loops/second-repo.test.mjs` each hand edit this makes unnecessary. If a default can't be made to work for some part, `init` prints the exact step that adds it instead; say which in the hand-off. Keep to `initFiles`, `init` and their tests: `migrate` is slice 26's. Don't edit `loops/config.mjs`, `loops/prd.sh`, `risa.json`, `CHANGELOG.md` or `AGENTS.md` (hot for ship): read through what they export. If `loops/docs/project-config.md` describes what init writes, bring it in line within its budget, with no `##` heading changed.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/setup.test.mjs`, `loops/second-repo.test.mjs`): in a throwaway repo, after `init --check "<cmd>"` alone, the check planner runs with no "sets no" refusal, the tier data loads, and the check hook runs the given command with the appended arguments ignored; the second-repo proof passes without adding those files or the hook by hand.
+
+## Slice 28: risa init writes a repo that passes the project-data check
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/project-config.md · Tests: unit · Blocked by: 27 · Check: loops/setup.test.mjs
+
+**Build (RISA-1091):** a repo made by `risa init` fails `loops/project-check.mjs`: it needs `paths.preferences` (a doc with a "Default on silence … Never (--waits)" line), a planner role doc with _What to ask_ and _The skeptic pass_, and `<plans>/fixes-rules.md`, and every other `.md` beside the preferences doc must be named by a role. Make `initFiles` (`loops/setup.mjs`, after slice 27's changes) write a working default for each when missing (never over a file that exists), short and generic, with the config naming them, so project-check passes on a fresh init; read `loops/project-check.mjs` for exactly what it requires and `loops/second-repo.test.mjs` for what it adds by hand today, then drop those hand edits from that test. Where a default would be wrong to guess, `init` prints the step instead; say which in the hand-off. Slice 27 made init write `.risa/tiers.json`, `.risa/check-plan.json` and `hooks.check`; README.md's _Start a project_ still says init writes only the config and the plans files: bring that sentence in line with what init writes after both slices. Keep to `initFiles`, `init` and their tests. Don't edit `loops/config.mjs`, `loops/prd.sh`, `risa.json`, `CHANGELOG.md` or `AGENTS.md` (hot for ship), nor this repo's own `docs/` or `plans/fixes-rules.md`.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/setup.test.mjs`, `loops/second-repo.test.mjs`): in a throwaway repo, project-check passes straight after `init`; a second `init` (or one over an existing preferences doc) overwrites nothing; the second-repo proof passes without adding those files by hand.
+
+## Slice 29: A dispatcher whose backlog command hangs ends the tick and still stops
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1094):** `run()` and `backlog()` (`loops/dispatch.mjs`, around line 723) call `spawnSync` with no timeout, so a backlog command that hangs blocks the tick for good: the event loop never turns and the SIGTERM handler never runs (two test dispatchers ignored SIGTERM for hours). Give `run()` a default timeout (an env override for tests, as the file's other limits have; the pickup call already passes its own, `PICKUP_TIMEOUT_MS`), have the timed-out child killed, and treat a timeout as that call's failure: the tick logs one line naming the command and the limit, does nothing that depended on its output (never reads a timeout as an empty backlog or an empty registry, which could start or close work), and ends, so the next tick retries and a pending stop is honoured. Check the file's other `spawnSync` calls on the tick path for the same gap and give them the same limit; say in the hand-off which calls now time out and what each does on one. Find the dispatch test file that fits (the tests were split: `loops/dispatch-*.test.mjs`, fixture in `loops/dispatch-fixture.mjs`) or add `loops/dispatch-hang.test.mjs`; a test's hanging child must be killed when the test ends. Don't edit `loops/config.mjs` or `loops/prd.sh` (hot for ship).
+
+**Acceptance criteria:**
+
+- Unit test: with a backlog command stubbed to hang past a short limit, the tick ends with a line naming the command and the timeout, starts and closes nothing, and a SIGTERM sent meanwhile stops the dispatcher within a few seconds; a backlog command that answers in time behaves as before.
+
+## Slice 30: A dispatcher command that times out takes its descendants with it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1098):** a follow-up of slice 29 (Codex P2 on PR #49). `run()` (`loops/dispatch.mjs`, around line 740) bounds a command with `spawnSync`'s `timeout` and `killSignal: "SIGKILL"`, which kills only the direct child: a shell under it (an install, a stack hook) keeps running, so after `new.sh`'s setup timeout (`SETUP_TIMEOUT_MS`) the dispatcher's undo removes the worktree while a descendant may still be writing into it. Run each bounded command in its own process group and, on a timeout, end the whole group before `run()` returns, so the caller's failure path and cleanup start with nothing of that command alive. `spawnSync` has no documented `detached`, so pick a way that stays correct and synchronous for the callers (for example a small wrapper process that starts the command in a new group, enforces the limit and kills the group, or a group kill by the child's pid after the timeout if the child can be made a group leader); say in the hand-off which and why, and what happens to a descendant that moved itself to another group or session (out of reach: say so, don't chase it). `run()`'s result shape (`ok`, `code`, `out`, `err`, `timedOut`) and the lines slice 29's tests read stay as they are; a command that ends in time behaves as before, its output and exit code unchanged, and a dispatcher that gets SIGTERM still stops. Give the file's other bounded calls on the tick path (`worktreesOf`'s `execFileSync`, the pickup and setup calls that pass their own timeout) the same treatment where they go through `run()`, and say in the hand-off which don't and why. No new dependency. Don't edit `loops/config.mjs` or `loops/prd.sh` (hot for ship).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-lock.test.mjs`, beside slice 29's): a command stubbed as a shell that starts a child which keeps writing to a file, run past a short limit, comes back `timedOut` and the file stops growing (the grandchild is gone) by the time `run()`'s caller acts; a command that ends in time returns its output and exit code as before; the test kills any stray process it started when it ends.
+
+## Slice 31: A ship's lock outlives a killed runner while its hook still runs
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: loops/ship.test.mjs
+
+**Build (RISA-1097):** `risa ship` (`loops/ship.mjs`) runs each phase's hook through `runHook` (`loops/hooks.mjs`), a `spawnSync` that forwards no signal. A runner killed with SIGTERM while a hook runs dies and leaves the hook alive; `takeLock` then reads the lock's pid as dead and lets a second ship take the lock over, so two ships' hooks can run at once. Close it so that a second ship never takes the lock while a hook of the first is alive. Pick the simpler way that stays correct and say which in the hand-off and why: either the lock records what the running hook can be found by (its pid or process group, written before the hook starts and cleared after it) and `takeLock`'s dead-holder takeover also requires that to be gone, refusing with a line that says a hook of the earlier ship is still running (naming its pid); or the runner, on SIGTERM and SIGINT, ends the hook (its whole group) and waits for it before it exits and gives up the lock. A runner killed with SIGKILL can run no handler, so the takeover check must hold for that case whichever way is chosen. `loops/run-group.mjs` (RISA-1098) already runs a command in its own process group for the dispatcher: reuse it if it fits, rather than a second copy. The lock's present rules stay: an empty or unparsable lock is held, never dead; `.lock.takeover` still lets only one taker win; a lock written by an earlier release (no hook field) reads as before. A change to `runHook` must leave its other callers' behaviour as it is (grep for them). If `loops/docs/ship.md` states the lock rule, bring it in line in the same words, within its budget and with no `##` heading changed. No new dependency.
+
+**Acceptance criteria:**
+
+- Unit tests (`loops/ship.test.mjs`, in a throwaway project in the OS temp dir): a ship whose hook sleeps, with its runner killed (SIGTERM, and SIGKILL), leaves a state in which a second ship is refused while the hook is alive, with a line naming the running hook; once the hook is gone the second ship takes the lock over as before; a ship that isn't killed takes and releases the lock as before; a lock in the old shape with a dead pid is still taken over. Each test ends any process it started.
+
+## Slice 32: Pre-release versions compare identifier by identifier
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1100):** `compareVersions` (`release/ship.mjs`) compares the pre-release suffix as one string, so `0.3.0-rc.10` sorts below `0.3.0-rc.9`; `highestTag`, the not-above check in the release check, and `notify`'s comparison with a project's pin all use it. Compare pre-releases as semver does: split on `.`, numeric identifiers compared as numbers, a numeric one below an alphanumeric one, alphanumeric ones by string order, and when all shared identifiers are equal the shorter list is lower; a version with no pre-release stays above the same version with one. A leading `v` on either side is ignored as today. Keep to `compareVersions` and its tests: `ship()` is slice 33's.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): `0.3.0-rc.10` is above `0.3.0-rc.9`; `0.3.0-rc.1` below `0.3.0-rc.1.1`; `0.3.0-1` below `0.3.0-alpha`; `0.3.0-alpha` below `0.3.0-beta`; `0.3.0-rc.1` below `0.3.0`; `highestTag` over `v0.3.0-rc.9` and `v0.3.0-rc.10` returns the latter; today's cases for plain versions pass unchanged.
+
+## Slice 33: A retried ship tags the release commit already on main
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 32 · Check: release/ship.test.mjs
+
+**Build (RISA-1099):** `ship()` (`release/ship.mjs`, Risa's own ship hook) decides whether the release commit already exists by looking at the tip alone (its subject is `chore(release): v<version>` and `package.json` has the version). When the release commit was pushed to main but the tag push failed, and a backlog-only commit then landed on main, a retry sees an ordinary tip, makes a second `chore(release)` commit with a duplicate changelog heading and pushes it, then refuses on the local tag. On a retry, look for the pushed release commit of this version beneath the tip: walking back from `origin/main`'s tip over commits that are backlog-only (the file's own `backlogOnly` rule, as `releaseBase` reads them), a commit with the release subject whose `package.json` carries the version is the release; tag that commit (not the tip) and push the tag, with no second commit and no changelog edit. A local tag left by the failed try that already points at that commit is reused, not refused; one that points anywhere else is refused as today, naming both commits. Any commit that isn't backlog-only between the release commit and the tip stops the walk: then refuse with a line saying main moved past the release with code, and what to do (ship a new version), changing nothing. A first ship, and a retry with the release commit at the tip, behave as before. Say in the hand-off how far the walk goes and what ends it.
+
+**Acceptance criteria:**
+
+- Unit tests (`release/ship.test.mjs`, a throwaway repo with a bare origin in the OS temp dir): release commit pushed, tag push failed, one backlog-only commit on top: the retry pushes a tag on the release commit, makes no new commit, and the changelog has one heading for the version; the same with the failed try's local tag still present; a code commit on top: the retry refuses, pushes nothing and commits nothing; a first ship and a tip-is-release retry pass as before.
+
+## Slice 34: A bounded command's group is ended on Linux when its wrapper is killed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1104):** main's CI (Linux) is red since wave 8 landed: `loops/dispatch-lock.test.mjs` "a bounded command's descendants (RISA-1098) > one whose wrapper is killed from outside has its group killed by run()" fails on every run (line 193: the late marker exists, so the command's shell outlived its SIGKILLed wrapper and went on), while it passes on macOS. Runs: 46197564643, 46198790468, 46198840085 (`gh run view <id> --log-failed`). Read `loops/run-group.mjs` and `run()` in `loops/dispatch.mjs` and find why the group survives on Linux when the wrapper dies by a signal: how `run()` learns the group's id when the wrapper never reports it, whether the shell is really the leader of a new group there, a race between the wrapper's death and the group kill, or a difference in `sh` (dash on the CI image, where `$PPID` and `kill` may behave differently from macOS's). Fix the code so that after `run()` returns nothing of the command is alive on either system, whether the wrapper ended by timeout, by the output cap or by an outside kill; only if the code is already right and the test's premise is wrong on Linux, fix the test, and say why in the hand-off. `run()`'s result shape and its lines stay as they are. You are on macOS: reason from the code and the logs, and prove the fix on Linux with a CI run of your slice branch after your slice check (`risa ci run unit --wait`, in the background; it is the proof for this slice, so say its run id and verdict in the hand-off; if it isn't green on this test, fix and run again before handing off). No new dependency.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-lock.test.mjs`): the "wrapper is killed from outside" test and the others in its block pass on Linux (a green unit-tier CI run of the slice branch) and on macOS; if the cause was in the code, a test that fails without the fix on Linux covers it.
+
+## Slice 35: A project with the folder-form config keeps its peers
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/peers.test.mjs
+
+**Build (RISA-1106):** `peersOf` (`loops/peers.mjs`) loads `join(path, CONFIG_NAME)` (`risa.json`) for the asking project and for each repo of the machine config. A project whose config is the folder form (`.risa/config.json`) has no `risa.json`: as the asking project its `ownConfig` stays null, so the store is chosen from `storeProjects()` (or none is found) and its own store name isn't left out of the store's others; as a machine-config repo it is left out with a "doesn't load" warning. Locate each config with `configIn()` (`loops/config.mjs`: read what it returns when a directory has neither form, and keep today's warning for a repo with no config or one that won't load) before loading it, for the asking project and for every machine-config repo. Nothing else changes: the order, the store choice once the config is read, the homes and the CLI lines. Check the file's other readers of a project config (and `loops/prompts/backlog.sh`'s call, read only) for the same `risa.json`-only assumption and say in the hand-off what you found; fix one only if it is in `loops/peers.mjs`. Don't edit `loops/config.mjs`, `loops/machine.mjs`, `loops/dispatch*`, `loops/context*`, `loops/prd.sh` or `loops/docs/` (hot for usage-aware-drain).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/peers.test.mjs`, in throwaway repos in the OS temp dir): an asking project with only `.risa/config.json` and an `inbox` store gets the store's other projects as peers, read from its own store, and never itself; a machine-config repo with only `.risa/config.json` is a peer with its store name, checkout and backlog command, with no warning; a `risa.json` project behaves as before; a repo with no config is still left out with the one warning line.
+
+## Slice 36: The store's project list sees a repo with the folder-form config
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/inbox-store.test.mjs
+
+**Build (RISA-1108):** a follow-up of slice 35. `storeProjects` (`backlog/inbox-store.mjs`, around line 267) loads `join(r.path, CONFIG_NAME)` (`risa.json`) for each repo of the machine config and skips, silently, one that doesn't load. A repo whose config is the folder form (`.risa/config.json`) has no `risa.json`, so it is left out: `storeProjectList`, the `projects` command, the project lookup around line 410 and `peersOf`'s fallback store choice (`loops/peers.mjs`) never see it. Locate each repo's config with `configIn()` (`loops/config.mjs`, as `configOf` in `loops/peers.mjs` does since RISA-1106) before loading it, and set `configPath` to the file found. A repo with neither form, with both (`configIn` throws), or whose config won't load is still left out as today, without failing the others. Nothing else changes: the order, the `StoreProject` shape, the store choice. Check the file's other readers of a project config, and the other `backlog/inbox-*.mjs` modules, for the same `risa.json`-only assumption; fix one in `backlog/inbox-store.mjs`, and say in the hand-off what you found elsewhere. Don't edit `loops/config.mjs`, `loops/machine.mjs`, `loops/peers.mjs`, `loops/dispatch*`, `loops/context*`, `loops/prd.sh` or `loops/docs/` (hot for usage-aware-drain, or slice 35's).
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/inbox-store.test.mjs`, in throwaway repos in the OS temp dir): a machine-config repo with only `.risa/config.json` and an `inbox` group is in `storeProjects` with its name, file, store repo, main checkout and `configPath` naming the folder-form file, and in `storeProjectList` for its store; a `risa.json` repo beside it reads as before, in the machine config's order; a repo with no config, and one with both forms, are left out without an error.

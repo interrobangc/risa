@@ -17,7 +17,7 @@
 // is recorded and again when it is used: the never list is the user's. A stall
 // record (the watch's `skeptic` on a slice agent) is bound to its slice and
 // class: `waits` is a step on the never list, which only `ask` answers; its
-// `ask` lets `prd ask` file a question naming that slice.
+// `ask` lets `ask` file a question naming that slice.
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -31,7 +31,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_NAME, loadConfig, toolCmd } from "./config.mjs";
+import { configIn, loadConfig, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 
 const ID = /^s(\d+)$/;
@@ -312,7 +312,7 @@ export function useRecord(dir, id, wanted, opts) {
   return { ...record, usedAt: usedAt(dir, id) };
 }
 
-/** The records as lines for `prd skeptic`. */
+/** The records as lines for `skeptic`. */
 export function formatRecords(records) {
   if (!records.length) return "No skeptic verdicts.";
   return records
@@ -330,7 +330,7 @@ export function formatRecords(records) {
     .join("\n");
 }
 
-// A role doc's section, as `prd doc <role> <section>` prints it, without its heading line.
+// A role doc's section, as `doc <role> <section>` prints it, without its heading line.
 const section = (role, heading, config, root) => {
   try {
     return roleDoc(role, { config, root, section: heading }).split("\n").slice(1).join("\n").trim();
@@ -353,9 +353,10 @@ const readDoc = (root, file) => {
  * The rules a skeptic judges by, as the docs have them today. A doc that lost
  * its rule is refused: a brief without the never list must not go out.
  * @param {string} root the checkout whose docs to read
- * @param {Record<string, any>} [config] its project config (by default, its risa.json)
+ * @param {Record<string, any>} [config] its project config (by default, the one in ROOT
+ *   in either form: configIn; none there, or both, is the loader's ConfigError)
  */
-export function readRules(root, config = loadConfig({ path: join(root, CONFIG_NAME) }).config) {
+export function readRules(root, config = loadConfig({ path: configIn(root) ?? root }).config) {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath) throw new SkepticError("the brief needs the preferences doc, and the config names none");
   const preferences = readDoc(root, prefsPath);
@@ -371,8 +372,13 @@ export function readRules(root, config = loadConfig({ path: join(root, CONFIG_NA
   };
 }
 
-/** The slice-size cap (B-596), which the plan brief carries beside the handbook's skeptic pass. */
-export const SLICE_SIZE_RULE = `**A slice too big:** one that would change more than about 4 files, need more than one test file (its fields line's \`Check:\` names the one), share its \`Check:\` file with another slice in the wave, or touch more than one running topic's hot file (\`${toolCmd.backlog} prd list\`), is a send-back: split it into slices that each land on their own.`;
+/**
+ * The slice-size check the plan brief carries beside the handbook's skeptic pass:
+ * judgement only. Its counts (B-596: about 4 files, one Check file, a running
+ * topic's hot file) and a missing Blocked by are `check-plan.mjs --plan`'s,
+ * which the planner runs clean before the skeptic (RISA-1121).
+ */
+export const SLICE_SIZE_RULE = `**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a send-back: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (\`check-plan --plan\`), which the planner ran clean on this draft: don't recount them.`;
 
 const JOB = {
   ask: (r) =>

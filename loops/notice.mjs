@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// prd notice | notices: the notice board's command line (the store is notices.mjs).
+// notice | notices: the notice board's command line (the store is notices.mjs).
 //
 //   notice "<text>" [--for <minutes>] [--topic <t>]   post one; prints its id (60 minutes, 24 hours at most)
 //   notices [--json]                                 the live ones, oldest first
@@ -15,7 +15,7 @@
 // unreadable directory, a broken file), they print nothing and exit 0, so they
 // can't change the exit code of the command they decorate.
 import { toolCmd } from "./config.mjs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import {
   NoticeError,
   createNotice,
@@ -106,7 +106,7 @@ const main = (cmd, argv) => {
   fail(`notice.mjs: unknown command ${cmd ?? ""} (notice, notices)`);
 };
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, ...argv] = process.argv.slice(2);
   try {
     main(cmd, argv);

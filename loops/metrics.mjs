@@ -1,8 +1,8 @@
-// prd metrics [--since <date>] [--json]: how runs are going, from three logs
+// metrics [--since <date>] [--json]: how runs are going, from three logs
 // in the main checkout's .loops/:
 //   the run log      .run-log.jsonl (run-log.mjs): slices, landings, browser
 //                    results, Codex verdicts
-//   the check log    .check-times.log (check-times.mjs): every prd check
+//   the check log    .check-times.log (check-times.mjs): every check
 //   the flake log    .browser-flakes.log (browser.sh): each browser check that
 //                    passed only on its retry, "<time>\t<worktree>\t<check>\t<why>\t<log>";
 //                    older lines name a check <name>.mjs, newer <name>.spec.mjs
@@ -19,6 +19,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "./check-times.mjs";
 import { branchKinds } from "./config.mjs";
+import { isMain } from "./is-main.mjs";
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -288,7 +289,7 @@ export function summarize(data, { since } = {}) {
 
 /**
  * The usual time for a kind of work, over its last `last` passing samples:
- *   check    prd check runs that passed, by mode (quick, slice, full) and
+ *   check    check runs that passed, by mode (quick, slice, full) and
  *            branch kind (slice, prd, plan, hotfix, other)
  *   slice    finished slices (worktree created to removed)
  *   landing  landings that merged, by mode (pr, local) and branch kind
@@ -385,7 +386,7 @@ export function readData({ runLog, checkLog, flakeLog }) {
   return loadData({ runLog: read(runLog), checkLog: read(checkLog), flakeLog: read(flakeLog) });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let since;
   let json = false;

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// prd autostart install|remove|status: the one per-user LaunchAgent that
-// runs the watchdog (`prd watchdog`, watchdog.mjs) at login and every five
+// autostart install|remove|status: the one per-user LaunchAgent that
+// runs the watchdog (`watchdog`, watchdog.mjs) at login and every five
 // minutes, from the main checkout. Nothing else installs it: only the user's
-// own `prd autostart install`.
+// own `autostart install`.
 //
 //   node autostart.mjs install --main DIR   write the plist and load it (a job
 //       already loaded is unloaded first, so a second install changes nothing
@@ -36,7 +36,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { sharedNames, toolCmd } from "./config.mjs";
 import { CLAUDE, GH, HOST_TOOLS, launchd, nvmNode } from "./host.mjs";
 
@@ -269,7 +270,7 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   main().catch((e) => {
     console.error(e instanceof Error ? e.message : String(e));
     process.exit(1);

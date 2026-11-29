@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// prd queue <topic>: put a topic first in the PRD registry (row order is
+// queue <topic>: put a topic first in the PRD registry (row order is
 // the priority, so the dispatcher takes it next when it may run) and return at
 // once. It prints one line: that the running dispatcher will take it, or that
 // none is running (start one, or start the topic by hand).
 //
-// The move is `backlog prd move <topic> --first` (one backlog commit on
+// The move is the registry's move (`<topic> --first`; one backlog commit on
 // dev); a topic already first isn't moved again. Nothing waits and nothing is
 // started here: the dispatcher (dispatch.mjs) does the starting.
 import { toolCmd } from "./config.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { lockHolder, mainCheckout, pathsOf, readState } from "./dispatch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -78,4 +79,4 @@ function main() {
   console.log(queueLine(topic, { pid: lockHolder(p.lock), paused: readState(p.state).paused, moved }));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (isMain(import.meta.url)) main();

@@ -1,10 +1,10 @@
 // The model a topic's planner runs on: Fable for a registry row flagged
-// `design`, else opus. `prd plan`, the opener and the dispatcher all ask here.
+// `design`, else opus. `plan`, the opener and the dispatcher all ask here.
 //
 // CLI: node planner-model.mjs <topic> <main checkout>   prints the model
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseRegistry, plannerModel } from "../backlog/registry.mjs";
 
 export { plannerModel };
@@ -20,7 +20,7 @@ export function plannerModelFor(/** @type {string} */ topic, /** @type {string} 
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [topic, main] = process.argv.slice(2);
   if (!topic || !main) {
     console.error("usage: planner-model.mjs <topic> <main checkout>");

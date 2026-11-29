@@ -1,19 +1,35 @@
 # Plan: usage-aware-drain
 
-> Source PRD: [`plans/usage-aware-drain-prd.md`](usage-aware-drain-prd.md). User-story numbers (US) refer to it. Items RISA-814, RISA-1002. Topic `usage-aware-drain`. **Held** (`hold`) after two skeptic send-backs, until the user lifts it (`risa backlog prd set usage-aware-drain flags-=hold`).
+> Source PRD: [`plans/usage-aware-drain-prd.md`](usage-aware-drain-prd.md). User-story numbers (US) refer to it. Items RISA-814, RISA-1002. Topic `usage-aware-drain`. The hold is lifted (the registry row reads `running`, 2026-11-28).
 
 ## Status
 
-| Slice | Wave | State | Merge into `prd/usage-aware-drain` |
-| ----- | ---- | ----- | ---------------------------------- |
-| 1     | 1    | —     | —                                  |
-| 2     | 1    | —     | —                                  |
-| 3     | 2    | —     | —                                  |
-| 4     | 2    | —     | —                                  |
-| 5     | 3    | —     | —                                  |
-| 6     | 4    | —     | —                                  |
+**From the user:**
 
-**Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6).
+- 2026-11-28 (relayed by the backlog session, Adm Hayes): "Restart on opus at wave end". At the wave boundary this session writes _Status_, tells the backlog session, and ends so the next one starts on opus (a rotation keeps a session's recorded model; RISA-1109). Wave 1's end: done by `risa rotate` once the account default was opus.
+
+**Landing mode: run everything through** (started run-through 2026-11-28): start every ready slice, land each green wave, ask only real questions.
+
+**History:** earlier hand-offs and landed waves' rows are in [`plans/usage-aware-drain-history.md`](usage-aware-drain-history.md) (`risa status-trim`).
+
+| Slice | Wave | State                                                                                  | Merge into `prd/usage-aware-drain` |
+| ----- | ---- | -------------------------------------------------------------------------------------- | ---------------------------------- |
+| 1     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, b4dc393)                                      | bb36ab4                            |
+| 2     | 1    | landed cdf5a9f; merged 2026-11-28 (opus, 34267b6)                                      | d2a97f0                            |
+| 3     | 2    | merged 2026-11-28 (opus, df12c25); check: load timeouts only, in files it didn't touch | 052ab11                            |
+| 4     | 2    | started 2026-11-28 (opus), worktree usage-aware-drain-4                                | —                                  |
+| 5     | 3    | —                                                                                      | —                                  |
+| 6     | 4    | —                                                                                      | —                                  |
+
+**Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
+
+**Slice 1 hand-off (b4dc393):** slice check passed on its second run (the first timed out 18 tests at load 20). For later slices: `planOf` follows `RISA_CLAUDE_CONFIG` when set, so per-account plan tests leave it unset; it honors `env.HOME` only for a `~/` account, so tests stub the process `HOME`; slice 5 may swap `planOf`'s inline `claudeAccount` check for `accountKey`.
+
+**Now:** wave 2's slices are merged (3: 052ab11, 4: 9c2d423; conflicts in `account.mjs` and `prd.sh` kept both sides) and synced with main (55ae458; the `context.mjs` header keeps both `urgentOverAt` and `swapToldAt`). Gate (tier none): the full `risa check` on 2a7bd0a ran 2918/2918 unit tests (core:unit and tooling:unit, the tooling step's projects) green. Its project-data check fails on main's own 4a62cb2: the inbox moved to its store, but `risa.json` `paths.inbox` still names `plans/inbox.md`. Reported to the backlog session (Adm Hayes); not ours to fix. Synced again (3d1cb4c, backlog and v0.2.6 only; main's backlog.md taken; RISA-1132 tracks the inbox check). PR #64 is open and Codex's review is out (`risa review --wait`). Next: triage, land, docs, then rotate (the session is past the soft limit). Slice worktrees 3 and 4 stay until the landing. For slice 5: reuse slice 4's `swapTarget`/`readingPercent`, and add the dispatcher's grace and the ending of sessions to `swapText`. With `accounts` set and no state file, a session on a non-first account is told once (`at` = ""). The context hook gives no swap line when a repo pin or `RISA_CLAUDE_CONFIG_DIR` picks the folder. The dispatcher's test fixtures copy a subset of `loops/`, so `context.mjs` loads `account.mjs` lazily (`createRequire`). Codex round 1's dispatcher finding is slice 5's to fix: its hand-off must show a test. `hermeticEnv` forces `RISA_CLAUDE_CONFIG` to a missing file.
+
+**Main moved (2026-11-28):** fixes-tooling's wave 16 landed in main as 415f50e (PR #63): `loops/context.mjs` `limitsFor` (replaces limitOf/hardLimitOf/hardLimitFor), the urgent branch in `hookDecision`, `urgentOverAt`, the urgent pass in `runHook`; one-line limit calls in dispatch.mjs and rotate.mjs. Slice 4's context.mjs change meets it at the wave-boundary `risa sync`: resolve there, keeping both.
+
+**For wave 2:** fixes-tooling's wave 16 (agreed) changes `loops/context.mjs`'s limit functions (RISA-1056) and adds an urgent branch in `hookDecision`, a record field `urgentOverAt` and one line in `runHook`; slice 4 adds its hand-off line beside them, keeping the `{ record, message }` shape. New entry points use `isMain`; a test fixture that copies loops modules by name lists `is-main.mjs` (and `account.mjs` where it copies `host.mjs` and sets `accounts`).
 
 ## Architectural decisions
 
@@ -83,7 +99,7 @@ Stack: no · Reads: loops/docs/orchestrator.md, loops/docs/backlog.md · Tests: 
 
 **User stories:** US 8, 9.
 
-**Build:** PRD _Implementation decisions_, _The swap_ (the command and the hand-off line). `loops/account.mjs`: `swap [<name>] [--why <text>]` writes the state (`from`, `account`, `at`, `why`, `auto: false`) through a pure `swapTarget(accounts, current, readings, { name, now })` (a named one must be listed and not current; no name: the other account with the lowest reading, unknown counting as usable); prints the target and what follows. New pure `handOffLine(kind, topic, from, to)`: the line per kind (orchestrator, planner, backlog, inbox) the PRD names. `loops/context.mjs` `runHook` (and `hookDecision`'s message): when `accounts` is set and the session's own account (`host.mjs` `claudeAccount`) isn't the current account's (both through `accountKey`), the hook's message carries `handOffLine` once per swap (the size record keeps the swap's `at` it told). `loops/rotate.sh` is unchanged: it already accepts any `--reason`, and only `context` waits for slices, so the orchestrator's line uses that path; a test pins it. `README.md`: setup and swap in the _Accounts_ section, and that the backlog session runs it on the user's word (the phone too).
+**Build:** PRD _Implementation decisions_, _The swap_ (the command and the hand-off line). `loops/account.mjs`: `swap [<name>] [--why <text>]` writes the state (`from`, `account`, `at`, `why`, `auto: false`) through a pure `swapTarget(accounts, current, readings, { name, now })` (a named one must be listed and not current; no name: the other account with the lowest reading, unknown counting as usable); prints the target and what follows. New pure `handOffLine(kind, topic, from, to)`: the line per kind (orchestrator, planner, backlog, inbox) the PRD names. `loops/context.mjs` `runHook` (and `hookDecision`'s message): when `accounts` is set and the session's own account (`host.mjs` `claudeAccount`) isn't the current account's (both through `accountKey`), the hook's message carries `handOffLine` once per swap (the size record keeps the swap's `at` it told). `loops/rotate.sh` is unchanged: it already accepts any `--reason`, and only `context` waits for slices, so the orchestrator's line uses that path; a test pins it. Keep `account.mjs` free of static imports of `host.mjs`, `usage.mjs`, `drain.mjs` and `context.mjs` (its header says why). `README.md`: setup and swap in the _Accounts_ section, and that the backlog session runs it on the user's word (the phone too).
 
 **Acceptance criteria:**
 

@@ -1,8 +1,11 @@
 // `ci zone-file` against a finished item: a landed or dropped item whose fix the
 // tested commit lacks takes the run as a note; one whose fix is in it is a new failure.
-import { describe, expect, it } from "vitest";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fileZoneVerdict } from "./ci-file.mjs";
+import { splitAgainstDev } from "./ci-blame.mjs";
+import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
 import { applyFindings, findingKey, keyMark } from "./filing.mjs";
 
@@ -82,5 +85,85 @@ describe("zone filing on a finished item", () => {
         applyFindings(b, null, f, { add: wrote, note: wrote, hasFix: () => false }),
     });
     expect(fileZoneVerdict(verdict, { url: "https://ci.example/run/7" }, io)).toBe(EXIT.green);
+  });
+});
+
+describe("command names", () => {
+  it("names no literal `prd <command>` in ci-file.mjs: a message uses the configured command", () => {
+    const src = readFileSync(new URL("./ci-file.mjs", import.meta.url), "utf8");
+    expect(src).not.toMatch(/\b(prd|risa) [a-z]/);
+  });
+});
+
+// RISA-1110: blame and ci file fetch and read the config's trunk, not dev by name.
+describe("the trunk blame and ci file read", () => {
+  // The sample project's trunk is main; the fixture project's (the tests' default) is dev.
+  const MAIN_CONFIG = new URL("../loops/sample-project/risa.json", import.meta.url).pathname;
+  afterEach(() => void vi.unstubAllEnvs());
+
+  /** An io whose git fetch succeeds or fails, whose refs are unknown, and whose run 9 has a flake. */
+  function fake(fetchOk = true) {
+    /** @type {string[]} */ const calls = [];
+    /** @type {string[]} */ const lines = [];
+    const flaky = {
+      version: 1,
+      commit: TESTED,
+      tier: "unit",
+      kind: "flake",
+      flaky: [{ job: "unit", file: FILE }],
+    };
+    const io = /** @type {any} */ ({
+      git: (/** @type {string[]} */ args) => {
+        calls.push(args.join(" "));
+        return { ok: args[0] === "fetch" ? fetchOk : false, out: "" };
+      },
+      gh: (/** @type {string[]} */ args) => {
+        writeFileSync(join(args[args.indexOf("--dir") + 1] ?? "", "verdict.json"), JSON.stringify(flaky));
+        return { ok: true, out: "" };
+      },
+      log: (/** @type {string} */ line) => lines.push(line),
+    });
+    return { io, calls, lines };
+  }
+  const split = (/** @type {any} */ io) =>
+    splitAgainstDev({ branch: "slice/t/5", verdict: { kind: "file" }, run: null, waitMin: 1 }, io);
+
+  it("blame fetches origin main and reads refs/remotes/origin/main when the trunk is main", async () => {
+    vi.stubEnv("RISA_CONFIG", MAIN_CONFIG);
+    const { io, calls } = fake();
+    expect(await split(io)).toBe("no origin/main");
+    expect(calls).toEqual([
+      "fetch --quiet origin main",
+      "rev-parse --verify --quiet refs/remotes/origin/main^{commit}",
+    ]);
+  });
+
+  it("a failed fetch says it could not fetch main", async () => {
+    vi.stubEnv("RISA_CONFIG", MAIN_CONFIG);
+    expect(await split(fake(false).io)).toBe("could not fetch main");
+  });
+
+  it("keeps dev when the trunk is dev", async () => {
+    const { io, calls } = fake();
+    expect(await split(io)).toBe("no origin/dev");
+    expect(calls).toEqual([
+      "fetch --quiet origin dev",
+      "rev-parse --verify --quiet refs/remotes/origin/dev^{commit}",
+    ]);
+    expect(await split(fake(false).io)).toBe("could not fetch dev");
+  });
+
+  it("ci file fetches the trunk and diffs against origin/main", () => {
+    vi.stubEnv("RISA_CONFIG", MAIN_CONFIG);
+    const { io, calls, lines } = fake();
+    expect(fileFlakes({ branch: "slice/t/5", sha: TESTED, runId: "9" }, io)).toBe(EXIT.unknown);
+    expect(calls).toEqual([
+      "fetch --quiet origin main",
+      `diff --name-only refs/remotes/origin/main...${TESTED}`,
+    ]);
+    const failed = fake(false);
+    fileFlakes({ branch: "slice/t/5", sha: TESTED, runId: "9" }, failed.io);
+    expect(failed.lines).toEqual(["verdict: unknown (could not fetch main)"]);
+    expect(lines).toEqual(["verdict: unknown (could not read what the branch changed)"]);
   });
 });

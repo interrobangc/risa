@@ -209,6 +209,7 @@ beforeAll(() => {
     "bye.mjs",
     "sessions.mjs",
     "host.mjs",
+    "is-main.mjs",
     "captain.mjs",
     "flavor.mjs",
     "machine.mjs",
