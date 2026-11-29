@@ -9,7 +9,7 @@
 //                     version not above origin's highest v* tag, and a release base
 //                     whose CI didn't pass (no run, a failed one, or one still running:
 //                     try again). A cancelled newest run (main's CI cancels in progress
-//                     per ref, RISA-1127) is run again on ci/full/release-v<version>,
+//                     per ref, RISA-1127) is run again on ci/<top tier>/release-v<version>,
 //                     which no push to main cancels: green passes. Prints tip=<sha>,
 //                     the release base.
 //   ship <version>    in a temporary worktree detached at origin/main (removed on
@@ -62,6 +62,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { listRuns, requestRun } from "../ci/ci-runs.mjs";
+import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
@@ -205,12 +206,19 @@ export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
   return refuse(`no commit in ${ref}'s last ${BASE_DEPTH} changes more than ${BACKLOG_PREFIX}`);
 }
 
-/** What requireCi reaches GitHub through (the test fakes it). */
-const CI_DEPS = { io: realIo, listRuns, requestRun };
+/** What requireCi reaches GitHub and the tier data through (the test fakes it). */
+const CI_DEPS = {
+  io: realIo,
+  listRuns,
+  requestRun,
+  /** The project's tiers, lowest first. @returns {readonly string[]} */
+  tiers: () => ciTiers().TIERS,
+};
 
 /**
  * Refuses unless CI passed on SHA. A cancelled newest run is requested again on
- * ci/full/release-v<VERSION> (a ref no push to main cancels), waiting for its verdict:
+ * ci/<tier>/release-v<VERSION> at the tier data's highest tier (a ref no push to main
+ * cancels, RISA-1158), waiting for its verdict:
  * green passes, anything else refuses with the run's link.
  */
 export async function requireCi(
@@ -232,10 +240,11 @@ export async function requireCi(
   if (v.ok) return;
   if (!v.cancelled) refuse(v.why);
   const branch = `release-v${version}`;
-  say(`CI's newest run on ${sha.slice(0, 8)} was cancelled: running it again as ${branch} (tier full)`);
+  const tier = /** @type {string} */ (deps.tiers().at(-1));
+  say(`CI's newest run on ${sha.slice(0, 8)} was cancelled: running it again as ${branch} (tier ${tier})`);
   const code = await deps.requestRun(
     {
-      tier: "full",
+      tier,
       branch,
       sha,
       waitMin: DEFAULT_WAIT_MIN,
@@ -468,13 +477,14 @@ export const releaseReport = (
   /** @type {string} */ dir,
 ) =>
   `Risa v${version} is out; this project pins ${theirs} (risaVersion). To take it: read ` +
-  `v${version} in ${dir}/CHANGELOG.md, then set risaVersion to ${version} in the project config.`;
+  `v${version} in ${dir}/CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
+  `${version} in the project config.`;
 
 /** The message a project on another machine gets (ship can't read its pin). */
 export const releaseMessage = (/** @type {string} */ version) =>
   `Risa v${version} is out. If this project pins a lower risaVersion, to take it: read ` +
-  `v${version} in Risa's CHANGELOG.md, install the tag, then set risaVersion to ${version} ` +
-  `in the project config.`;
+  `v${version} in Risa's CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
+  `${version} in the project config.`;
 
 /** The errors a store read or a send refuses with. */
 const sendError = (/** @type {unknown} */ e) =>

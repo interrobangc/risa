@@ -24,6 +24,8 @@ import {
   highestTag,
   parseTags,
   rawStoreName,
+  releaseMessage,
+  releaseReport,
   requireCi,
 } from "./ship.mjs";
 
@@ -120,6 +122,24 @@ afterEach(() => {
 });
 
 describe("the helpers", () => {
+  it("tells a pinned project to install the release before pinning it (RISA-1103)", () => {
+    const dir = "/opt/risa";
+    for (const text of [releaseReport("0.3.0", "0.2.5", dir), releaseMessage("0.3.0")]) {
+      expect(text).not.toContain("\n");
+      expect(text).not.toContain("install the tag");
+      const read = text.indexOf("v0.3.0 in ");
+      const install = text.indexOf("risa install 0.3.0");
+      const pin = text.indexOf("set risaVersion to 0.3.0");
+      expect(read).toBeGreaterThan(-1);
+      expect(install).toBeGreaterThan(read);
+      expect(pin).toBeGreaterThan(install);
+    }
+    expect(releaseReport("0.3.0", "0.2.5", dir)).toBe(
+      "Risa v0.3.0 is out; this project pins 0.2.5 (risaVersion). To take it: read v0.3.0 in " +
+        "/opt/risa/CHANGELOG.md, run risa install 0.3.0, then set risaVersion to 0.3.0 in the project config.",
+    );
+  });
+
   it("reads a config's store name without validating it (RISA-1111)", () => {
     const dir = mkdtempSync(join(tmpdir(), "ship-name-"));
     const at = (/** @type {string} */ text) => {
@@ -198,8 +218,8 @@ describe("the helpers", () => {
 
   describe("requireCi on a cancelled base (RISA-1127)", () => {
     const sha = "b".repeat(40);
-    /** @param {string} conclusion @param {number} code */
-    const fake = (conclusion, code) => {
+    /** @param {string} conclusion @param {number} code @param {string[]} [tiers] */
+    const fake = (conclusion, code, tiers = ["unit", "components", "full"]) => {
       /** @type {any[]} */
       const requests = [];
       /** @type {string[]} */
@@ -207,6 +227,7 @@ describe("the helpers", () => {
       const io = /** @type {any} */ ({ log: (/** @type {string} */ l) => logged.push(l) });
       const deps = /** @type {any} */ ({
         io: () => io,
+        tiers: () => tiers,
         listRuns: () => [{ databaseId: 1, headSha: sha, status: "completed", conclusion, createdAt: "1" }],
         requestRun: async (/** @type {any} */ request, /** @type {any} */ withIo) => {
           requests.push(request);
@@ -253,6 +274,22 @@ describe("the helpers", () => {
       await expect(requireCi(sha, "0.2.8", failed.deps)).rejects.toThrow(/didn't pass on b{8} \(failure/);
       expect([...ok.requests, ...failed.requests]).toEqual([]);
       expect(out).toEqual([]);
+    });
+
+    describe("the rerun's tier (RISA-1158)", () => {
+      it("asks for the only tier when the tier data has one", async () => {
+        const f = fake("cancelled", 0, ["unit"]);
+        await requireCi(sha, "0.2.8", f.deps);
+        expect(f.requests).toEqual([expect.objectContaining({ tier: "unit" })]);
+        expect(out.join("")).toMatch(/running it again as release-v0\.2\.8 \(tier unit\)/);
+      });
+
+      it("asks for the highest of several tiers", async () => {
+        const f = fake("cancelled", 0, ["unit", "components", "full"]);
+        await requireCi(sha, "0.2.8", f.deps);
+        expect(f.requests).toEqual([expect.objectContaining({ tier: "full" })]);
+        expect(out.join("")).toMatch(/\(tier full\)/);
+      });
     });
   });
 
