@@ -8,7 +8,8 @@
 //   unit        each unit shard's test step, on its own
 //   components  each component shard's test step, on its own
 //   quick       a local quick or slice check, its tooling step included (the
-//               local measure: its `modes` are the check modes it covers)
+//               local measure by default: its `modes` are the check modes it covers)
+// and any the project names (`gates.local` may name one of them the local measure).
 // The verdict: `ok` at or under the aim, `warn` past it, `fail` past the cutoff.
 // An unarmed measure's `fail` comes back as `warn`, saying "not armed". The local
 // measure is judged only on a quiet machine: a 5-minute load at the start at most
@@ -31,13 +32,7 @@ import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { isMain } from "./is-main.mjs";
 
-import {
-  DEFAULT_QUIET_LOAD_PER_CORE,
-  LOCAL_MEASURE,
-  MEASURES,
-  measureForMode,
-  tierData,
-} from "../ci/tier-data.mjs";
+import { DEFAULT_QUIET_LOAD_PER_CORE, LOCAL_MEASURE, measureForMode, tierData } from "../ci/tier-data.mjs";
 
 /** How many slowest files a breach names. */
 export const SLOWEST = 10;
@@ -59,21 +54,29 @@ const load = (/** @type {number | null | undefined} */ l) =>
 
 /**
  * Judge one measured run.
- * @param {{ measure: string, seconds: number, limits: Limits,
+ * @param {{ measure: string, seconds: number, limits: Limits, local?: string,
  *   loads?: { start: number | null | undefined, end: number | null | undefined, cores: number,
  *     perCore?: number },
  *   slowest?: Timed[], steps?: Timed[] }} run
  *   loads: the 5-minute load at the start and the end, and the core count (the
  *   local measure only; the start load decides quiet, both are named; perCore is
- *   the gates' quietLoadPerCore)
+ *   the gates' quietLoadPerCore); local: the local measure's name (the gates' local)
  * @returns {{ verdict: Verdict, armed: boolean, quiet: boolean | null, lines: string[] }}
  */
-export function timeGate({ measure, seconds, limits, loads, slowest = [], steps = [] }) {
+export function timeGate({
+  measure,
+  seconds,
+  limits,
+  local = LOCAL_MEASURE,
+  loads,
+  slowest = [],
+  steps = [],
+}) {
   const { aim, cutoff, armed } = limits;
   const top = `Time gate ${measure}: ${clock(seconds)} (${secs(seconds)}); aim ${clock(aim)}, cutoff ${clock(cutoff)}`;
   let quiet = null;
   let head = top;
-  if (measure === LOCAL_MEASURE) {
+  if (measure === local) {
     const cores = loads?.cores ?? 0;
     const threshold = (loads?.perCore ?? DEFAULT_QUIET_LOAD_PER_CORE) * cores;
     const start = loads?.start;
@@ -145,19 +148,20 @@ export function runCli(argv, io) {
     else return fail(`unknown or incomplete argument ${a}`);
   }
   if (opt.mode !== undefined && opt.measure !== undefined) return fail("--measure or --mode, not both");
-  if (opt.mode === undefined && !MEASURES.includes(opt.measure ?? ""))
-    return fail(`--measure must be one of ${MEASURES.join(", ")}`);
-  const seconds = Number(opt.seconds);
-  if (opt.seconds === undefined || !Number.isFinite(seconds) || seconds < 0)
-    return fail("--seconds must be a number of seconds");
-  const num = (/** @type {string | undefined} */ v) =>
-    v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
   let gates;
   try {
     gates = io.gates();
   } catch (e) {
     return fail(e instanceof Error ? e.message.replaceAll("\n", "; ") : String(e));
   }
+  const names = Object.keys(gates.measures);
+  if (opt.mode === undefined && !names.includes(opt.measure ?? ""))
+    return fail(`--measure must be one of ${names.join(", ")}`);
+  const seconds = Number(opt.seconds);
+  if (opt.seconds === undefined || !Number.isFinite(seconds) || seconds < 0)
+    return fail("--seconds must be a number of seconds");
+  const num = (/** @type {string | undefined} */ v) =>
+    v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
   const measure = opt.mode === undefined ? (opt.measure ?? "") : measureForMode(gates, opt.mode);
   if (measure === null) return { code: 0, out: "", err: "" };
   /** @type {{ slowest: Timed[], steps: Timed[] }} */
@@ -176,6 +180,7 @@ export function runCli(argv, io) {
     measure,
     seconds,
     limits: /** @type {Limits} */ (gates.measures[measure]),
+    local: gates.local,
     loads: {
       start: num(opt["load-start"]),
       end: num(opt["load-end"]),

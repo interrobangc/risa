@@ -168,9 +168,9 @@ describe("the gates' data", () => {
       "gates.measures.components.aim: 400 s is above",
     ],
     [
-      "an unknown measure",
-      { measures: { e2e: { aim: 1 } } },
-      "gates.measures.e2e: unknown measure (unit, components, quick)",
+      "a measure name that isn't one",
+      { measures: { "a b": { aim: 1 } } },
+      "gates.measures.a b: not a measure name",
     ],
     [
       "a measure's unknown key",
@@ -265,6 +265,19 @@ describe("the CLI", () => {
     const r = runCli(["--mode", "quick", "--measure", "quick", ...quiet], io());
     expect(r).toMatchObject({ code: 2 });
     expect(r.err).toContain("--measure or --mode, not both");
+  });
+
+  it("takes a project's measure, and judges the one gates.local names on load", () => {
+    const gates = gatesFrom({ local: "e2e", measures: { e2e: { modes: ["slice"] } } });
+    const quiet = ["--seconds", "100", "--load-start", "1", "--load-end", "1"];
+    expect(runCli(["--measure", "e2e", ...quiet], io({}, gates)).out).toMatch(
+      /^ok\nTime gate e2e: .*\(load 1 /,
+    );
+    expect(runCli(["--mode", "slice", ...quiet], io({}, gates)).out).toMatch(/^ok\nTime gate e2e: /);
+    expect(runCli(["--measure", "quick", "--seconds", "100"], io({}, gates)).out).toMatch(/^ok\n/);
+    expect(runCli(["--measure", "x", "--seconds", "1"], io({}, gates)).err).toContain(
+      "--measure must be one of unit, components, quick, e2e",
+    );
   });
 
   it("gives one JSON object with --json, an armed fail included", () => {
