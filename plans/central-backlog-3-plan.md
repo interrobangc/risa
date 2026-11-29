@@ -6,16 +6,18 @@
 
 **From the user:** none yet.
 
-**Landing mode:** not set yet.
+**Landing mode:** run everything through (started run-through, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
 **Models:** slices on opus.
 
-| Slice | Wave | State | Merge into `prd/central-backlog-3` |
-| ----- | ---- | ----- | ---------------------------------- |
-| 1     | 1    | ready |                                    |
-| 2     | 2    | —     |                                    |
-| 4     | 2    | —     |                                    |
-| 3     | 3    | —     |                                    |
+| Slice | Wave | State                     | Merge into `prd/central-backlog-3` |
+| ----- | ---- | ------------------------- | ---------------------------------- |
+| 1     | 1    | merged (hand-off ce05dc8) | a65187b                            |
+| 2     | 2    | —                         |                                    |
+| 4     | 2    | —                         |                                    |
+| 3     | 3    | —                         |                                    |
+
+**Wave 1:** slice 1 merged; wave gate `risa ci run unit` out.
 
 **Backlog:** RISA-1160 is `done` when slices 3 and 4 have landed.
 
