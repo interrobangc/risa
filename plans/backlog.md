@@ -33,7 +33,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `queue-tender` | — | `asks-relay` | — | — |
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
-| `fixes-ui` | standing | — | `loops/rotate`, `loops/session-names` | — |
+| `fixes-ui` | standing | — | — | — |
 
 ## Summary
 
