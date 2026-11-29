@@ -248,7 +248,7 @@ import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { listMessages, ownMailbox } from "./messages.mjs";
-import { frontDoor, wakeOf } from "./on-demand.mjs";
+import { frontDoor, newMail, wakeOf } from "./on-demand.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -504,17 +504,21 @@ export const staleCode = (
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
  * stopped. Before each tick but the first, CURRENT (the tool's own code
  * hash) is compared with STARTED: changed, it returns { stale: true } without
- * ticking, so the caller re-execs between ticks. --once ticks once.
+ * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
+ * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
+ * message in the mailbox, RISA-1169); without it the sleep is one call.
  */
 export async function runLoop(
   /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
-   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown> }} */ {
+   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown>,
+   *   woken?: () => boolean }} */ {
     every,
     once = false,
     step,
     started,
     current,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    woken,
   },
 ) {
   for (let n = 0; ; n++) {
@@ -524,7 +528,29 @@ export async function runLoop(
     }
     await step();
     if (once) return { stale: false };
-    await sleep(every * 1000);
+    if (!woken) {
+      await sleep(every * 1000);
+      continue;
+    }
+    for (let left = every * 1000; left > 0; left -= 1000) {
+      await sleep(Math.min(1000, left));
+      if (left > 1000 && woken()) break;
+    }
+  }
+}
+
+/**
+ * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
+ * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
+ * loop's sleep wakes on one the tick didn't see.
+ */
+export function undeliveredIds(/** @type {string} */ main, env = process.env) {
+  try {
+    return listMessages(ownMailbox(main, env))
+      .filter((m) => !m.deliveredAt)
+      .map((m) => String(m.id));
+  } catch {
+    return null;
   }
 }
 
@@ -1453,17 +1479,15 @@ export function processLines(env = process.env) {
  * The backlog kind's on-demand facts (keep-alive.mjs `onDemand`): the front door from the
  * machine config, each listed repo's config and store name, the homes the home step read
  * (HOMES, null: none read; then a repo with a store ahead keeps this one standing), and the
- * wake from the undelivered messages in this checkout's own mailbox (unreadable: none).
+ * wake from MAIL, the undelivered messages the tick listed in its own mailbox (null,
+ * unreadable: none).
  * Undefined when the machine config doesn't load: the keep-alive runs as before.
  */
 function onDemandOf(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string }} */ {
-    env,
-    homes,
-    me,
-  },
+  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string,
+   *   mail: string[] | null }} */ { env, homes, me, mail },
 ) {
   let machineConfig;
   try {
@@ -1506,13 +1530,7 @@ function onDemandOf(
     homes,
     me,
   });
-  let undelivered = 0;
-  try {
-    undelivered = listMessages(ownMailbox(p.main, env)).filter((m) => !m.deliveredAt).length;
-  } catch {
-    /* an unreadable mailbox reads as nothing waiting */
-  }
-  return { ...door, wake: wakeOf({ undelivered }) };
+  return { ...door, wake: wakeOf({ undelivered: mail?.length ?? 0 }) };
 }
 
 /** Applies the answers to the keep-alive's own questions. */
@@ -2727,7 +2745,9 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
 
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
- * lines it printed and the pick. With dryRun it only picks and prints.
+ * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
+ * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
+ * picks and prints.
  */
 export function tick(
   /** @type {ReturnType<typeof pathsOf>} */ p,
@@ -2743,13 +2763,15 @@ export function tick(
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
+  // Listed first, so every return hands them back (the wake, runLoop's `woken`).
+  const mail = undeliveredIds(p.main, env);
   let g;
   try {
     g = gather(p, env);
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     for (const l of lines) say(l);
-    return { lines, action: "none", acted: false };
+    return { lines, action: "none", acted: false, mail };
   }
   const { facts, records } = g;
   const now = facts.now;
@@ -3177,7 +3199,7 @@ export function tick(
   }
   // On demand (on-demand.mjs): off the front door, the backlog session opens for a message.
   // Not while limited: the pause gate holds it then, as any kept session.
-  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe });
+  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe, mail });
   const keepDecisions = keepAliveDecision({
     onDemand,
     unready,
@@ -3217,7 +3239,7 @@ export function tick(
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false };
+    return { lines, action: choice.action, acted: false, mail };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -3437,11 +3459,11 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true };
+        return { lines, action: "tidy", acted: true, mail };
       }
   }
   for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed };
+  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed, mail };
 }
 
 // ---- the command line ------------------------------------------------------------
@@ -3769,9 +3791,13 @@ async function main() {
   let last = "";
   /** @type {ReturnType<typeof staleness> | null} */
   let check = null;
+  // The undelivered message ids the last tick saw: one it didn't wakes the sleep (RISA-1169).
+  /** @type {string[]} */
+  let seen = [];
   const end = await runLoop({
     every: o.every,
     once: o.once,
+    woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
     started: CODE_AT_START,
     current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
     step: async () => {
@@ -3798,6 +3824,7 @@ async function main() {
         home,
         watcher: o.once ? null : realWatcher,
       });
+      seen = t.mail ?? [];
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);

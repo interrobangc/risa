@@ -14,7 +14,8 @@
 // checkout, keeps it standing too: the front door can't be told.
 //
 // The wake: an undelivered message in the checkout's own mailbox
-// (messages.mjs ownMailbox) opens its session.
+// (messages.mjs ownMailbox) opens its session, and one the last tick didn't see
+// (newMail) ends the dispatcher's sleep early, so the open comes within a second.
 import { WORK_VAR, repoEntry, workSwitch } from "./machine.mjs";
 
 /** The variable that keeps every checkout's backlog session standing ("off"). */
@@ -90,4 +91,14 @@ export function wakeOf({ undelivered }) {
   return n > 0
     ? { open: true, why: `${n} message${n === 1 ? "" : "s"} waiting` }
     : { open: false, why: "nothing waiting" };
+}
+
+/**
+ * Whether the mailbox holds a message the last tick didn't see: any id in UNDELIVERED
+ * not in SEEN. @param {Iterable<string>} seen @param {Iterable<string>} undelivered
+ */
+export function newMail(seen, undelivered) {
+  const known = new Set(seen);
+  for (const id of undelivered) if (!known.has(id)) return true;
+  return false;
 }
