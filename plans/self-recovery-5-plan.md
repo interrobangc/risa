@@ -25,7 +25,7 @@
 
 **Wave 3:** slices 4 and 5 merged (df9d9a6f, 099e27e3); CI unit green (run 46298887993 on 24e5df7e); landed in main as 7ab3ca8b via PR #135 (Codex out of credits, `--no-review`; unsynced tip, no shared file); report filed; slice 4 and 5 worktrees removed. Docs fold: none this wave (`loop.md` and `orchestrator.md` go to slice 6). Slice 4 also edited `loops/status-extra.mjs` (records passed so `risa status` doesn't read a headless slice as unknown) and dropped the duplicate `handoffPath` in `slice-session.mjs`.
 
-**Wave 4 (this session):** sync skipped (no shared file); slice 6 worktree made, its agent spawned on opus (subagent, not headless). Notes given it: mind `rotate.sh`'s header and `--help` range (`2,73p`); the orchestrator.md rule names `risa watch <topic> --handoff <n>`. After slice 6 lands: `risa backlog done RISA-912`, then `risa rm self-recovery-5`.
+**Wave 4 (this session):** sync skipped (no shared file); slice 6 worktree made, its agent spawned on opus (subagent, not headless); handed off (a10833c7, 0b3c3328; quick check green), merged as 466d1532; CI unit requested. Notes given it: mind `rotate.sh`'s header and `--help` range (`2,73p`); the orchestrator.md rule names `risa watch <topic> --handoff <n>`. After slice 6 lands: `risa backlog done RISA-912`, then `risa rm self-recovery-5`.
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
