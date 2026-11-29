@@ -383,7 +383,7 @@ describe("the load gate and the rules through a tick", () => {
     }
   });
 
-  it("starts a fixes topic as the pick says: with three waiting, or fewer when nothing else may start", () => {
+  it("starts a fixes topic as the pick says: only with RISA_FIXES_MIN waiting (RISA-1193)", () => {
     setRows([
       { topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 },
       { topic: "b", state: "planned" },
@@ -391,7 +391,9 @@ describe("the load gate and the rules through a tick", () => {
     expect(ok()).toContain("start b: planned, and nothing stops it");
     rmSync(join(state, "new.calls"));
     setRows([{ topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 }]);
-    expect(ok()).toContain("start fixes-a: 1 waiting fixes");
+    expect(ok()).toContain("fixes-a: 1 waiting, under the fixes minimum of 3");
+    expect(calls("new")).toEqual([]);
+    expect(ok(undefined, { RISA_FIXES_MIN: "1" })).toContain("start fixes-a: 1 waiting fixes");
     expect(calls("new")).toEqual(["prd fixes-a"]);
   });
 
