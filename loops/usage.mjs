@@ -36,7 +36,7 @@
 import { toolCmd } from "./config.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { span } from "./asks.mjs";
 import { updateRecord } from "./context.mjs";
 import { claudeAccount, claudeInput } from "./host.mjs";
@@ -515,7 +515,7 @@ const readStdin = () => {
   }
 };
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd = "", ...rest] = process.argv.slice(2);
   const now = Date.now();
   if (cmd === "statusline" || cmd === "stop-failure") {

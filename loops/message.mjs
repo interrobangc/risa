@@ -14,7 +14,7 @@
 // checkout's mailbox, never RISA_MESSAGES_DIR (which names this project's own only);
 // a store send appends to `<project>.messages.json` through the store module. --wait
 // polls every second (RISA_MESSAGES_POLL_MS overrides).
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { age } from "./asks.mjs";
 import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
@@ -100,8 +100,8 @@ function storeRepoFor(config, env) {
   }
 }
 
-/** The facts a send routes on, and the store (null: none). */
-function gather(main, env) {
+/** The facts a send routes on, and the store (null: none); ship's notify reads them too. */
+export function gather(main, env) {
   const { config } = loadConfig({ env });
   const self = storeNameOf(config);
   const machine = machineName(env);
@@ -218,7 +218,7 @@ function message(argv, main) {
   console.log(send({ main, project, text, session }));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, ...argv] = process.argv.slice(2);
   const i = argv.indexOf("--main");
   const main = i >= 0 ? argv[i + 1] : undefined;

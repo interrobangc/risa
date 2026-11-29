@@ -36,7 +36,7 @@
 //                                      left (exit 1), or nothing (exit 0)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { branchKinds } from "./config.mjs";
 
 /** A State that means the slice has nothing left to run. */
@@ -195,7 +195,7 @@ export function itemsLeft(items) {
   return items.filter((i) => !ITEM_FINISHED.includes(i.status)).map((i) => i.id);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === "tail" && args.length === 4) {
     const [repo, branch, trunk, topic] = /** @type {[string, string, string, string]} */ (args);

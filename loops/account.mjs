@@ -23,7 +23,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
 
 const require = createRequire(import.meta.url);
@@ -196,4 +196,4 @@ async function main() {
 }
 
 // No top-level await: host.mjs loads this module with require.
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) void main();
+if (isMain(import.meta.url)) void main();

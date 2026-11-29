@@ -40,10 +40,10 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { claudeAccount, claudeState } from "./host.mjs";
+import { isMain } from "./is-main.mjs";
 import { KEPT_KINDS } from "./keep-alive.mjs";
 import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "./usage.mjs";
 
@@ -430,7 +430,7 @@ export function readDrain(
   return drainDecision(readUsage(dir, { now, env }), { ...settings, now, staleMs, allow });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd = "", topic = "", allowFile = ""] = process.argv.slice(2);
   if (cmd === "check") {
     let d;
