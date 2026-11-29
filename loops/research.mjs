@@ -1,0 +1,197 @@
+// Research notes: what a session worked out, kept in the inbox store's `research/`
+// folder (`research/<topic>.md`), so it outlives the session without landing in a
+// project's repo. The store module (backlog/inbox-store.mjs) runs every git command;
+// this module only asks it (`read`, `write`, `notes`). It works from any folder, in a
+// repo or not, on the store findStoreRepo finds.
+//
+//   risa research list [--no-fetch]            topic, last-changed date, first `# ` heading
+//   risa research show <topic> [--no-fetch]    the note's text
+//   risa research edit <topic> [--from <file>] replaces the note (stdin with no --from)
+//   risa research append <topic> [--from <file> | "<text>"]
+//                                              adds `## <date> · <project> on <machine>`
+//                                              and the text at the end of the tip's copy
+//
+// Each write is one store commit, `research(<topic>): edit|append from <project> on
+// <machine>`: the project is the current repo's config name (`—` outside one), the
+// machine home.mjs's machineName. A refusal, a StoreError or a MachineConfigError
+// exits 1; for a write, saying nothing was written.
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { StoreError, findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
+import { checkoutRoot, loadConfig } from "./config.mjs";
+import { machineName } from "./home.mjs";
+import { MachineConfigError, configFor, mainOf } from "./machine.mjs";
+
+/** The store folder holding the notes. */
+export const FOLDER = "research";
+/** A topic's form: the note is `research/<topic>.md`. */
+export const TOPIC = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** The project name outside a repo whose config loads. */
+export const NO_PROJECT = "—";
+
+/** A command this module refuses (a bad topic or option, an unknown note, empty text). */
+export class ResearchRefusal extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = "ResearchRefusal";
+  }
+}
+
+const USAGE =
+  'usage: risa research list [--no-fetch] | show <topic> [--no-fetch] | edit <topic> [--from <file>] | append <topic> [--from <file> | "<text>"]';
+const WRITES = ["edit", "append"];
+
+/** A date's local YYYY-MM-DD. @param {Date} d */
+export const dayOf = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** A note's first `# ` heading's text, "" with none. @param {string} text */
+export const headingOf = (text) => /^# +(.*)$/m.exec(text)?.[1]?.trim() ?? "";
+
+/**
+ * The name of the project CWD is in: its checkout's config's name (a worktree with
+ * none reads its main checkout's), else NO_PROJECT.
+ * @param {string} cwd @param {Record<string, string | undefined>} env
+ */
+export function projectName(cwd, env) {
+  const top = checkoutRoot(cwd);
+  if (!top) return NO_PROJECT;
+  try {
+    return loadConfig({ path: configFor({ top, main: mainOf(top) ?? top }), env }).config.name || NO_PROJECT;
+  } catch {
+    return NO_PROJECT;
+  }
+}
+
+/**
+ * The text an append leaves: the tip's copy (null: none yet), then the dated section.
+ * @param {string | null} base @param {string} heading the `## …` line @param {string} text
+ */
+export const appended = (base, heading, text) => {
+  const section = `${heading}\n\n${text.replace(/\s+$/, "")}\n`;
+  if (base === null || !base.trim()) return section;
+  return `${base.replace(/\n*$/, "\n")}\n${section}`;
+};
+
+/** stdin's text, or null when it is a terminal (nothing piped in). */
+const processStdin = () => (process.stdin.isTTY ? null : readFileSync(0, "utf8"));
+
+/**
+ * Runs one `risa research` command. Throws a ResearchRefusal, StoreError or
+ * MachineConfigError; the CLI exits 1 on each.
+ * @param {string[]} argv the arguments after `research`
+ * @param {{ env?: Record<string, string | undefined>, cwd?: string, now?: Date,
+ *   stdin?: () => string | null, out?: (text: string) => void,
+ *   log?: (line: string) => void }} [io] STDIN gives the piped text, null for a terminal
+ */
+export function research(
+  argv,
+  {
+    env = process.env,
+    cwd = process.cwd(),
+    now = new Date(),
+    stdin = processStdin,
+    out = (text) => process.stdout.write(text),
+    log = (line) => console.error(line),
+  } = {},
+) {
+  const [verb, ...rest] = argv;
+  /** @type {string[]} */
+  const pos = [];
+  let fetch = true;
+  /** @type {string | undefined} */
+  let from;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === "--no-fetch" && (verb === "list" || verb === "show")) fetch = false;
+    else if (a === "--from" && WRITES.includes(verb)) {
+      if (rest[i + 1] === undefined) throw new ResearchRefusal(`--from needs a file`);
+      from = rest[++i];
+    } else if (a.startsWith("--")) throw new ResearchRefusal(`${a}: unknown option (${USAGE})`);
+    else pos.push(a);
+  }
+  const arity = verb === "list" ? 0 : verb === "append" && from === undefined ? [1, 2] : 1;
+  const fits = Array.isArray(arity) ? arity.includes(pos.length) : pos.length === arity;
+  if (!["list", "show", ...WRITES].includes(verb) || !fits) throw new ResearchRefusal(USAGE);
+
+  if (verb === "list") {
+    const store = storeFor(findStoreRepo({ env }), { env });
+    const notes = store.notes(FOLDER, { fetch });
+    if (!notes.length) out("no research notes\n");
+    for (const { name, changed } of notes) {
+      const text = store.read(`${FOLDER}/${name}`, { fetch: false }) ?? "";
+      out(`${[name.replace(/\.md$/, ""), changed, headingOf(text)].join("\t")}\n`);
+    }
+    return;
+  }
+
+  const [topic, given] = pos;
+  if (!TOPIC.test(topic))
+    throw new ResearchRefusal(`${topic}: not a topic (lowercase letters, digits and dashes, up to 64)`);
+  const file = `${FOLDER}/${topic}.md`;
+
+  if (verb === "show") {
+    const text = storeFor(findStoreRepo({ env }), { env }).read(file, { fetch });
+    if (text === null)
+      throw new ResearchRefusal(`${topic}: no such research note (risa research list names them)`);
+    out(text);
+    return;
+  }
+
+  /** The text to write: --from's file, the argument (append), else stdin. */
+  let text;
+  if (from !== undefined) {
+    try {
+      text = readFileSync(from, "utf8");
+    } catch (e) {
+      throw new ResearchRefusal(`${from}: can't read it (${e instanceof Error ? e.message : e})`);
+    }
+  } else if (given !== undefined) text = given;
+  else {
+    const piped = stdin();
+    if (piped === null)
+      throw new ResearchRefusal(`${verb} ${topic}: no text (give --from <file>, or pipe it in)`);
+    text = piped;
+  }
+  if (!text.trim()) throw new ResearchRefusal(`${verb} ${topic}: the text is empty`);
+
+  const project = projectName(cwd, env);
+  const machine = machineName(env);
+  const store = storeFor(findStoreRepo({ env }), { env });
+  const heading = `## ${dayOf(now)} · ${project} on ${machine}`;
+  const edit =
+    verb === "edit" ? () => text : (/** @type {string | null} */ base) => appended(base, heading, text);
+  const commit = store.write(file, edit, `research(${topic}): ${verb} from ${project} on ${machine}`, {
+    log,
+  });
+  out(
+    commit
+      ? `${topic}: ${verb === "edit" ? "edited" : "appended"} as ${commit.slice(0, 7)}\n`
+      : `${topic}: unchanged; nothing written\n`,
+  );
+}
+
+// ---- CLI ---------------------------------------------------------------------
+
+const isMain = () => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
+  const argv = process.argv.slice(2);
+  try {
+    research(argv);
+  } catch (e) {
+    if (!(e instanceof ResearchRefusal || e instanceof StoreError || e instanceof MachineConfigError))
+      throw e;
+    let msg = e.message.replace(/\n/g, "; ");
+    if (WRITES.includes(argv[0]) && !/nothing was written/.test(msg)) msg += "; nothing was written";
+    console.error(`research: ${msg}`);
+    process.exit(1);
+  }
+}

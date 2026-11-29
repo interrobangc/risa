@@ -1,0 +1,424 @@
+// Headless sessions (RISA-438): headless.mjs's pure parts, and session.sh
+// --headless against a stub claude that answers `--bg`, `agents --json`, `stop`
+// and `attach` as the spike saw Claude Code 2.1.332 do (plans/self-recovery-4-spike.md),
+// logging every call with the config folder it ran under. The row's pid is a
+// real sleeping process of the test's, so `ps -o lstart=` has a start to read.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
+import { isLive, processOf, writeRecord } from "./sessions.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+
+const HERE = new URL(".", import.meta.url).pathname;
+const SCRIPTS = [
+  "lib.sh",
+  "config.mjs",
+  "session.sh",
+  "sessions.mjs",
+  "headless.mjs",
+  "host.mjs",
+  "is-main.mjs",
+  "captain.mjs",
+  "flavor.mjs",
+  "session-names.mjs",
+  "machine.mjs",
+  "inbox-settings.json",
+  "context-settings.json",
+];
+const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
+
+// The stub claude. STUB_BG=untrusted: `--bg` refused; STUB_ROW=never: no row;
+// STUB_PID: the row's pid.
+const STUB = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+const S = process.env.STUB_STATE, a = process.argv.slice(2);
+fs.appendFileSync(path.join(S, "calls"), JSON.stringify({ args: a, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + "\\n");
+const rowFile = path.join(S, "row.json");
+const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
+if (a[0] === "--bg") {
+  if (process.env.STUB_BG === "untrusted") {
+    console.error("Workspace not trusted. Run \`claude\` in " + process.cwd() + " once and accept the trust prompt, then retry.");
+    process.exit(1);
+  }
+  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  console.log("Starting background service…");
+  console.log("backgrounded · " + id + " · " + name);
+  console.log("  claude agents          list sessions");
+  console.log("  claude attach " + id + "   open it");
+  if (process.env.STUB_ROW !== "never")
+    fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
+      kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", waitingFor: null, state: "working" }));
+} else if (a[0] === "agents") {
+  const rows = [{ pid: 1, cwd: "/", kind: "interactive", startedAt: 0, sessionId: "0f0e0d0c-0000-4000-8000-000000000000", name: "plan-T (project)", status: "idle" }];
+  if (fs.existsSync(rowFile)) rows.push(JSON.parse(fs.readFileSync(rowFile, "utf8")));
+  console.log(JSON.stringify(rows));
+} else if (a[0] === "stop") {
+  fs.rmSync(rowFile, { force: true });
+  console.log("stopped " + a[1]);
+}
+`;
+
+let root, tool, project, state, stub, env, sessions;
+/** @type {import("node:child_process").ChildProcess[]} */
+const sleepers = [];
+let pidA = 0;
+let pidB = 0;
+
+/** A throwaway repo at DIR with the fixture project's config, named NAME. */
+function repo(dir, name) {
+  mkdirSync(dir, { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
+  for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
+    if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
+}
+
+const sleeper = () => {
+  const p = spawn("sleep", ["600"], { stdio: "ignore" });
+  sleepers.push(p);
+  return /** @type {number} */ (p.pid);
+};
+
+const session = (/** @type {string[]} */ args, extra = {}) =>
+  spawnSync("bash", [join(tool, "loops/session.sh"), ...args], {
+    cwd: project,
+    encoding: "utf8",
+    env: { ...env, ...extra },
+  });
+const headless = (/** @type {string[]} */ args) =>
+  spawnSync("node", [join(tool, "loops/headless.mjs"), ...args], {
+    cwd: project,
+    encoding: "utf8",
+    env: { ...env, RISA_SESSIONS_DIR: sessions },
+  });
+const record = () => JSON.parse(readFileSync(join(sessions, "plan-T.json"), "utf8"));
+const calls = () =>
+  existsSync(join(state, "calls"))
+    ? readFileSync(join(state, "calls"), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
+
+beforeAll(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "headless-test-")));
+  tool = join(root, "tool");
+  project = join(root, "project");
+  state = join(root, "state");
+  sessions = join(project, ".loops/.sessions");
+  repo(tool, "tool");
+  repo(project, "project");
+  mkdirSync(join(tool, "loops"));
+  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+  cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
+  stub = join(root, "claude-stub");
+  writeFileSync(stub, STUB);
+  chmodSync(stub, 0o755);
+  const machine = join(root, "machine.json");
+  writeFileSync(
+    machine,
+    JSON.stringify({
+      repos: [
+        { path: tool, claudeConfigDir: "/acct/tool" },
+        { path: project, claudeConfigDir: "/acct/project" },
+      ],
+    }),
+  );
+  pidA = sleeper();
+  pidB = sleeper();
+  env = {
+    ...process.env,
+    RISA_MACHINE_CONFIG: machine,
+    RISA_CLAUDE_BIN: stub,
+    STUB_STATE: state,
+    STUB_PID: String(pidA),
+    RISA_HEADLESS_WAIT: "2",
+  };
+  for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
+    delete env[k];
+}, scaledWait(60_000));
+afterAll(() => {
+  for (const p of sleepers) p.kill();
+  rmSync(root, { recursive: true, force: true });
+});
+beforeEach(() => {
+  rmSync(state, { recursive: true, force: true });
+  mkdirSync(state);
+  rmSync(join(project, ".loops"), { recursive: true, force: true });
+});
+
+describe("settingsFor", () => {
+  const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
+  const env = {
+    PATH: "/usr/bin:/bin",
+    HOME: "/home/fictional",
+    CLAUDE_CONFIG_DIR: "/acct/project",
+    RISA_SESSION_NAME: "plan-T",
+    RISA_SESSIONS_DIR: "/tmp/s",
+    RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+    RISA_SESSION_ID: SESSION_ID,
+    RISA_SESSION_PID: "4242",
+    RISA_FLEET_NOTE: "kept",
+  };
+
+  it("keeps the kind's hooks and status line and carries the env block, its pid emptied", () => {
+    const s = settingsFor("plan", base, env);
+    expect(s.hooks).toEqual(base.hooks);
+    expect(s.statusLine).toEqual(base.statusLine);
+    expect(s.env).toEqual({
+      PATH: "/usr/bin:/bin",
+      RISA_SESSION_NAME: "plan-T",
+      RISA_SESSIONS_DIR: "/tmp/s",
+      RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+      RISA_SESSION_ID: SESSION_ID,
+      RISA_SESSION_PID: "",
+      RISA_FLEET_NOTE: "kept",
+    });
+    expect(settingsFor("prd", base, env).env.RISA_SESSION_PID).toBe("");
+  });
+
+  it("runs only planners, orchestrators and slices", () => {
+    expect(() => settingsFor("backlog", base, env)).toThrow(/plan, prd and slice/);
+  });
+});
+
+describe("parseBg", () => {
+  it("reads the spike's line, and returns null on others", () => {
+    const out = [
+      "Starting background service…",
+      "backgrounded · cefb5bdd · conversation recall check",
+      "  claude agents   list",
+      "  claude attach cefb5bdd",
+    ].join("\n");
+    expect(parseBg(out)).toBe("cefb5bdd");
+    expect(parseBg("backgrounded · a027ba87 · spike-two\n")).toBe("a027ba87");
+    expect(parseBg("stopped cefb5bdd")).toBeNull();
+    expect(
+      parseBg("Workspace not trusted. Run `claude` in /x once and accept the trust prompt, then retry."),
+    ).toBeNull();
+    expect(parseBg("")).toBeNull();
+  });
+});
+
+describe("rowFor", () => {
+  const bg = {
+    pid: 501,
+    id: "cefb5bdd",
+    sessionId: SESSION_ID,
+    name: "plan-T (project)",
+    kind: "background",
+  };
+  const other = {
+    pid: 502,
+    id: "a027ba87",
+    sessionId: "a027ba87-0000-4000-8000-000000000000",
+    name: "x",
+    kind: "background",
+  };
+  const interactive = {
+    pid: 503,
+    sessionId: "0f0e0d0c-0000-4000-8000-000000000000",
+    name: "x",
+    kind: "interactive",
+  };
+
+  it("prefers the session id, falls back to the name, ignores interactive rows", () => {
+    expect(rowFor([interactive, other, bg], { sessionId: SESSION_ID, name: "x" })).toBe(bg);
+    expect(rowFor([interactive, other], { sessionId: SESSION_ID, name: "x" })).toBe(other);
+    expect(rowFor([interactive], { sessionId: interactive.sessionId, name: "x" })).toBeNull();
+    expect(rowFor([bg], { sessionId: "nope" })).toBeNull();
+    expect(rowFor(null, { sessionId: SESSION_ID })).toBeNull();
+  });
+});
+
+describe("recordFields", () => {
+  it("takes the row's pid, ids and the ps start", () => {
+    const row = {
+      pid: 501,
+      id: "cefb5bdd",
+      sessionId: SESSION_ID,
+      kind: "background",
+      startedAt: 1_800_000_059_000,
+    };
+    expect(recordFields(row, 1_800_000_000_000, "/acct/project")).toEqual({
+      pid: 501,
+      started: new Date(1_800_000_000_000).toISOString(),
+      sessionId: SESSION_ID,
+      bgId: "cefb5bdd",
+      configDir: "/acct/project",
+    });
+  });
+});
+
+describe("session.sh --headless", () => {
+  const launch = (extra = {}) =>
+    session(
+      ["plan-T", "--headless", "--", "--model", "opus", "--remote-control", "plan-T", "a prompt"],
+      extra,
+    );
+
+  it("launches in the background, exits 0 at once and records the real session", () => {
+    const t0 = Date.now();
+    const r = launch();
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(scaledWait(15_000));
+    const bg = calls().find((c) => c.args[0] === "--bg");
+    expect(bg.configDir).toBe("/acct/project");
+    const at = (/** @type {string} */ f) => bg.args[bg.args.indexOf(f) + 1];
+    expect(bg.args.filter((a) => a === "--name")).toHaveLength(1);
+    expect(at("--name")).toMatch(/plan-T \(project\)$/);
+    expect(at("--remote-control")).toBe(at("--name"));
+    const sessionId = at("--session-id");
+    expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const settingsFile = at("--settings");
+    expect(bg.args[0]).toBe("--bg");
+    expect(at("--model")).toBe("opus");
+    expect(bg.args.at(-1)).toBe("a prompt");
+    const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+    expect(settings.statusLine).toBeTruthy();
+    expect(settings.env).toMatchObject({
+      RISA_SESSION_NAME: "plan-T",
+      RISA_SESSION_ID: sessionId,
+      RISA_SESSION_PID: "",
+      RISA_SESSIONS_DIR: sessions,
+      RISA_CONTEXT_HOOK: join(tool, "loops/context.mjs"),
+    });
+    const rec = record();
+    expect(rec).toMatchObject({
+      headless: "true",
+      pid: pidA,
+      sessionId,
+      bgId: sessionId.slice(0, 8),
+      configDir: "/acct/project",
+      settingsFile,
+      kind: "plan",
+      topic: "T",
+      model: "opus",
+      remote: "plan-T",
+    });
+    expect(rec.ended).toBeUndefined();
+    const proc = processOf(pidA);
+    expect(Math.abs(Date.parse(rec.started) - (proc?.startedMs ?? 0))).toBeLessThan(3_000);
+    expect(isLive(rec, proc)).toBe(true);
+    // No record for the settings file: it isn't beside the records.
+    expect(existsSync(join(sessions, "plan-T.settings.json"))).toBe(false);
+  });
+
+  it("exits 1 with claude's line when --bg is refused, and writes no live record", () => {
+    const r = launch({ STUB_BG: "untrusted" });
+    expect(r.status).toBe(1);
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(r.stderr).toMatch(/plan-T didn't start headless: Workspace not trusted\./);
+    expect(existsSync(join(sessions, "plan-T.json"))).toBe(false);
+  });
+
+  it("stops a session whose row never appears, and exits 1", () => {
+    const r = launch({ STUB_ROW: "never", RISA_HEADLESS_WAIT: "1" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/no agents --json row/);
+    const bg = calls().find((c) => c.args[0] === "--bg");
+    const id = bg.args[bg.args.indexOf("--session-id") + 1].slice(0, 8);
+    expect(calls().filter((c) => c.args[0] === "agents").length).toBeGreaterThanOrEqual(1);
+    expect(calls().at(-1)).toEqual({ args: ["stop", id], configDir: "/acct/project" });
+    expect(existsSync(join(sessions, "plan-T.json"))).toBe(false);
+  });
+
+  it("refuses a kind that isn't plan, prd or slice", () => {
+    const r = session(["backlog", "--headless", "--", "a prompt"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/only plan, prd and slice/);
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe("session.sh --headless --resume", () => {
+  it("wakes a dead headless record with only --bg --resume <sessionId> <prompt>, under its folder", () => {
+    const dead = /** @type {number} */ (spawnSync("true").pid);
+    writeRecord(sessions, "plan-T", {
+      kind: "plan",
+      topic: "T",
+      headless: "true",
+      pid: dead,
+      started: new Date(Date.now() - 3_600_000).toISOString(),
+      sessionId: SESSION_ID,
+      bgId: "cefb5bdd",
+      configDir: "/acct/record",
+      settingsFile: "/fictional/plan-T.settings.json",
+      model: "opus",
+      remote: "plan-T",
+    });
+    const r = session(["plan-T", "--headless", "--resume", "--", "carry on"], { STUB_PID: String(pidB) });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const bg = calls().filter((c) => c.args[0] === "--bg");
+    expect(bg).toEqual([{ args: ["--bg", "--resume", SESSION_ID, "carry on"], configDir: "/acct/record" }]);
+    expect(
+      calls()
+        .filter((c) => c.args[0] === "agents")
+        .every((c) => c.configDir === "/acct/record"),
+    ).toBe(true);
+    const rec = record();
+    expect(rec).toMatchObject({
+      headless: "true",
+      pid: pidB,
+      sessionId: SESSION_ID,
+      bgId: "cefb5bdd",
+      configDir: "/acct/record",
+      settingsFile: "/fictional/plan-T.settings.json",
+      model: "opus",
+      remote: "plan-T",
+    });
+    expect(isLive(rec, processOf(pidB))).toBe(true);
+  });
+
+  it("takes the prompt as its only claude arg", () => {
+    const r = session(["plan-T", "--headless", "--resume", "--", "--model", "opus", "carry on"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/one claude arg/);
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe("headless.mjs stop and attach-line", () => {
+  it("stops the session by its background id and writes ended; the attach line runs under its folder", () => {
+    expect(
+      session(["plan-T", "--headless", "--", "--model", "opus", "--remote-control", "plan-T", "a prompt"])
+        .status,
+    ).toBe(0);
+    const { bgId } = record();
+    const line = headless(["attach-line", "plan-T"]);
+    expect(line.status).toBe(0);
+    expect(line.stdout.trim()).toBe(`CLAUDE_CONFIG_DIR=/acct/project ${stub} attach ${bgId}`);
+    const r = headless(["stop", "plan-T"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(calls().at(-1)).toEqual({ args: ["stop", bgId], configDir: "/acct/project" });
+    expect(record().ended).toBeTruthy();
+    expect(isLive(record(), processOf(pidA))).toBe(false);
+  });
+
+  it("refuses a record that isn't headless", () => {
+    writeRecord(sessions, "plan-T", { kind: "plan", pid: pidA });
+    expect(headless(["stop", "plan-T"]).status).toBe(1);
+    expect(headless(["attach-line", "plan-T"]).stderr).toMatch(/no headless record/);
+  });
+});

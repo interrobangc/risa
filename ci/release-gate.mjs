@@ -8,8 +8,8 @@
 //                                        never a pass, and never on staging's or main's history
 //
 // A verdict only ever speaks for its own commit: one for another commit, a narrowed run
-// or a proof run writes nothing. Second-zone failures are filed and never change the
-// status. No command here edits a ruleset, or opens or merges a PR. Exit 6 is a refusal.
+// or a proof run writes nothing, and a run that doesn't pass leaves an override on its
+// commit standing. Second-zone failures are filed and never change the status. No command here edits a ruleset, or opens or merges a PR. Exit 6 is a refusal.
 import { toolCmd } from "../loops/config.mjs";
 import { REFUSED, Refusal, isAncestor, refuse, short } from "./candidate.mjs";
 import { releasePasses } from "./gate.mjs";
@@ -84,6 +84,28 @@ export const writeGateStatus = (
     `description=${description}`,
     ...(url ? ["-f", `target_url=${url}`] : []),
   ]).ok;
+
+const OVERRIDE_PREFIX = "OVERRIDE:";
+
+/**
+ * The newest `release-gate` status on a commit: null when it has none, undefined when
+ * it can't be read. GitHub lists a commit's statuses newest first.
+ */
+function currentGateStatus(/** @type {Io} */ io, /** @type {string} */ sha) {
+  const r = io.gh(["api", `repos/{owner}/{repo}/commits/${sha}/statuses?per_page=100`]);
+  if (!r.ok) return undefined;
+  try {
+    const list = JSON.parse(r.out || "");
+    if (!Array.isArray(list)) return undefined;
+    return list.find((s) => s?.context === GATE_CONTEXT) ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a status is the user's recorded override. */
+const isOverride = (/** @type {any} */ s) =>
+  s?.state === "success" && String(s.description ?? "").startsWith(OVERRIDE_PREFIX);
 
 /** The one open PR from this repository's staging into main; null when there is none. */
 function openReleasePr(/** @type {Io} */ io) {
@@ -168,11 +190,25 @@ async function release(
   }
 
   const status = gateStatus(verdict, sha);
-  if (!writeGateStatus(io, sha, status, run?.url)) {
-    io.log(`could not write ${GATE_CONTEXT} on ${short(sha)}. Retry: ${toolCmd.prd} ci release`);
+  // A recorded override speaks for its commit until a run passes there.
+  const current = status.pass ? null : currentGateStatus(io, sha);
+  if (current === undefined) {
+    io.log(
+      `could not read ${GATE_CONTEXT} on ${short(sha)}, so nothing was written (it may be an override). Retry: ${toolCmd.prd} ci release`,
+    );
     return UNKNOWN;
   }
-  io.log(`${GATE_CONTEXT}: ${status.state} on ${short(sha)} (${status.description})`);
+  if (isOverride(current)) {
+    io.log(
+      `${GATE_CONTEXT}: the override on ${short(sha)} stands (${current.description}); this run: ${status.state} (${status.description})`,
+    );
+  } else {
+    if (!writeGateStatus(io, sha, status, run?.url)) {
+      io.log(`could not write ${GATE_CONTEXT} on ${short(sha)}. Retry: ${toolCmd.prd} ci release`);
+      return UNKNOWN;
+    }
+    io.log(`${GATE_CONTEXT}: ${status.state} on ${short(sha)} (${status.description})`);
+  }
 
   if (deps.fileZoneVerdict(verdict, run, io) !== 0)
     io.log(
@@ -212,7 +248,7 @@ async function override(
     refuse(`could not comment on #${pr.number}: nothing was overridden`);
   const written = writeGateStatus(io, sha, {
     state: "success",
-    description: clip(`OVERRIDE: ${reason}`, MAX_DESCRIPTION),
+    description: clip(`${OVERRIDE_PREFIX} ${reason}`, MAX_DESCRIPTION),
   });
   if (!written) {
     io.log(`could not write ${GATE_CONTEXT} on ${code}; #${pr.number} has the comment. Run it again.`);

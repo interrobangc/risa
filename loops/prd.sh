@@ -86,8 +86,9 @@ ${prd_cmd} <command>
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
-    cost [<topic>] [--json]   tokens by model for a topic's planning, orchestration and each slice, from its
-                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each
+    cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
+                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
+                              --ci: the CI turns' tokens, their share, the runs and the tokens per run
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
@@ -102,15 +103,15 @@ ${prd_cmd} <command>
                               dispatcher, servers, stacks, the test Postgres
     down --stay [<why>]       the same, and stay down: nothing brings it back by itself (the watchdog,
                               recover --unattended) until ${prd_cmd} recover by hand
-    autostart install|remove|status   the LaunchAgent (yours to install) that runs the watchdog at login and
-                              every 5 minutes from the main checkout; status: loaded, each tool on its PATH
+    autostart install|remove|status   the LaunchAgent or systemd units (yours to install) that run the watchdog at
+                              login and every 5 minutes from the main checkout; status: loaded, each tool on its PATH
     watchdog [--dry-run [--json]]   recover --unattended only on a reboot or crash (a down record older than
                               the boot, the dispatcher's dead lock, a hand-opened session gone); never while
                               stay-down, paused, limited or recovering; failures back off to 30 min, one report
-    open <name> [--print]     reopen a recorded session in a new iTerm2 tab: claude --continue when a PRD, planner
-                              or hotfix worktree has a saved conversation, else a fresh one with the resume prompt;
-                              backlog and recovery sessions (main checkout) always open fresh
-                              (--background: iTerm2 stays where it is and the selected tab stays selected)
+    open <name> [--print]     reopen a recorded session in a terminal tab (iTerm2, else tmux): claude --continue
+                              when a PRD, planner or hotfix worktree has a saved conversation, else a fresh one
+                              with the resume prompt; backlog and recovery sessions (main checkout) always open fresh
+                              (--background: the terminal stays where it is and the selected tab stays selected)
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${prd_cmd} rm ends a finished orchestrator or planner itself); its tab closes
     bye [--dry-run] [--json]  a session's hand-over check, when the user says just "bye": clean (no uncommitted or
@@ -134,7 +135,8 @@ ${prd_cmd} <command>
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or
-                              slice worktrees (--mid-wave: on the user's word); prints the command without iTerm2
+                              slice worktrees (--mid-wave: on the user's word); prints the command
+                              with no terminal tab (iTerm2, else tmux)
     session request backlog <name> [--brief <file>] [--model <m>]   ask the dispatcher for another backlog
                               session, backlog-<name> (Remote Control "backlog - <name>"); the outcome is a notice
     session requests [--json] the pending requests, and those settled in the last day
@@ -147,7 +149,11 @@ ${prd_cmd} <command>
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-                              file a question past a skeptic (the dispatcher's own need none); prints its id and the PushNotification line to send; a macOS
+        [--blocks now|soon|no]
+                              file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
+                              now (the default), soon, or not; prints its id and the PushNotification line to send,
+                              or, while the main backlog session is live, the relay line (it relays it: send no
+                              push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
                               notification, and \$RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
                               (failures ignored). With a recommendation, --defaults takes it after
                               \$RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
@@ -155,23 +161,29 @@ ${prd_cmd} <command>
     ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>   file what a
                               skeptic decided: settled, never pushed, listed under decided for you
     ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
-                              PushNotification line); the same macOS notification and hook
+                              PushNotification line); the same desktop notification and hook
     ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
-                              applies a due default and says so
+                              applies a due default and says so; 76: no go-between relayed it in
+                              \$RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
     asks --done <id>          dismiss one (a read report, a question no longer needed)
+    asks --go-between         live or none: whether the main backlog session relays questions
+    asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
+    asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
+    asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
-    prompt skeptic ask|land|plan|stall --evidence <file>   print its brief: the rules and the evidence
-    skeptic record --kind ask|land|plan|stall --verdict <v> --why "<one line>" [--option <a>]
+    prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
+    skeptic record --kind ask|land|plan|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
+                              [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
-                              stall: restart, leave, ask);
+                              stall: restart, leave, ask; hard: decide, user);
                               prints the id; counts for \$RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
 
@@ -268,7 +280,7 @@ ${prd_cmd} <command>
   prompt orchestrator|plan|slice <topic> [n|--auto]   the first prompt for a session (prompt backlog: no topic)
                      recover: the recovery agent (${prd_cmd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
-                     skeptic ask|land|plan|stall --evidence <file>: the brief for a fresh skeptic
+                     skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 USAGE
@@ -361,7 +373,7 @@ case $cmd in
       --flake-log "${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}" "$@" ;;
   land) exec "$bin/land.sh" "$@" ;;
   # The project's dev server and test database, through the config's hooks.
-  serve) stack_hook serve "$@"; exit $? ;;
+  serve) serve_stack "$@"; exit $? ;;
   browser) exec "$bin/browser.sh" "$@" ;;
   rm) exec "$bin/rm.sh" "$@" ;;
   stack) exec "$bin/stack.sh" "$@" ;;
@@ -422,7 +434,7 @@ case $cmd in
       esac
     done
     tip=$(git rev-parse HEAD) || die "not in a git worktree"
-    proposed=$(propose_tier "$tbase" "$tip") || die "can't propose a tier for $tbase...HEAD"
+    proposed=$(propose_tier "$tbase" "$tip" "" "$(git branch --show-current)") || die "can't propose a tier for $tbase...HEAD"
     { read -r ptier; read -r pwhy; } <<< "$proposed"
     echo "$ptier ($pwhy)"
     [[ -z $(git status --porcelain) ]] || echo "(uncommitted changes don't count: commit them first)" >&2
@@ -702,7 +714,11 @@ case $cmd in
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
-  fleet) exec node "$bin/fleet.mjs" "$@" --main "$main" ;;
+  fleet)
+    # A --source fable write reads the skeptic store for its filed Fable decision.
+    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
+    exec node "$bin/fleet.mjs" "$@" --main "$main"
+    ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

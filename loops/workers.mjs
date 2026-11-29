@@ -14,6 +14,13 @@
 // A slice worktree no agent's heartbeat names has `unknown: true`: the watch then
 // goes by commits and files alone and never restarts it.
 //
+// A headless slice (RISA-912): a slice worktree `<topic>-<n>` whose session record
+// `slice-<topic>-<n>` was written by session.sh --headless has `headless: { name,
+// live, ended }`. While that record is live the session's own heartbeat (agent
+// null) is the slice's agent, so it is never unknown; and since a session's Stop
+// is every turn's end, not the slice's, it is stopped only once the record has
+// `ended`.
+//
 // Pure: factsOf (the facts from what was gathered). The gatherers: readLeases,
 // gitProgress, processCwds, and workerFacts, which runs them all.
 import { execFileSync } from "node:child_process";
@@ -22,6 +29,7 @@ import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { parseEtime } from "./sessions.mjs";
 import { branchKinds } from "./config.mjs";
+import { isHeadless } from "./slice-session.mjs";
 
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 const latest = (/** @type {(string | null | undefined)[]} */ times) => {
@@ -231,10 +239,12 @@ const notACommand = (/** @type {string} */ command) => {
  *   leases: ReturnType<typeof readLeases>,
  *   processes: ReturnType<typeof processCwds>,
  *   self?: number[],
+ *   records?: { name: string, record: Record<string, any>, live: boolean }[],
  *   now: number,
- * }} gathered `self`: this reader's pid and its ancestors, never counted
+ * }} gathered `self`: this reader's pid and its ancestors, never counted; `records`:
+ *   the session records, each with whether it is live
  */
-export function factsOf({ worktrees, heartbeats, leases, processes, self = [], now }) {
+export function factsOf({ worktrees, heartbeats, leases, processes, self = [], records = [], now }) {
   const skip = new Set(self);
   return worktrees.map((w) => {
     const agents = heartbeats
@@ -275,14 +285,22 @@ export function factsOf({ worktrees, heartbeats, leases, processes, self = [], n
     const held = leases.filter((l) => l.live && l.worktree === w.name);
     const lastProgressAt = latest([w.lastCommitAt, w.lastChangeAt]);
     const isSlice = branchKinds().is(w.branch, "slice");
+    const rec = isSlice ? records.find((r) => r.name === `slice-${w.name}`) : undefined;
+    const headless =
+      rec && isHeadless(rec.record)
+        ? { name: rec.name, live: Boolean(rec.live), ended: rec.record.ended ?? null }
+        : null;
     return {
       name: w.name,
       dir: w.dir,
       branch: w.branch,
       agents,
-      unknown: isSlice && !agents.some((a) => a.agent),
+      headless,
+      unknown: isSlice && !headless?.live && !headless?.ended && !agents.some((a) => a.agent),
       lastActivityAt: latest(agents.map((a) => a.lastActivityAt)),
-      stopped: agents.length > 0 && agents.every((a) => a.stoppedAt && a.running.length === 0),
+      stopped: headless
+        ? Boolean(headless.ended)
+        : agents.length > 0 && agents.every((a) => a.stoppedAt && a.running.length === 0),
       running: [...calls, ...live],
       leases: held,
       lastCommitAt: w.lastCommitAt,
@@ -312,7 +330,9 @@ export function selfOf(/** @type {number} */ pid, /** @type {{ pid: number, ppid
  * Every worker's facts, gathered.
  * @param {{ loops: string, sessionsDir: string, leaseRoot?: string, browserRoot?: string,
  *   live?: (session: string, pid: number) => boolean, processes?: ReturnType<typeof processCwds>,
- *   now?: number }} where `live`: whether a heartbeat's session is the live one (default: all)
+ *   records?: { name: string, record: Record<string, any>, live: boolean }[], now?: number }} where
+ *   `live`: whether a heartbeat's session is the live one (default: all); `records`: the
+ *   session records with whether each is live (default: none, so no slice is headless)
  */
 export function workerFacts({
   loops,
@@ -321,6 +341,7 @@ export function workerFacts({
   browserRoot,
   live,
   processes,
+  records = [],
   now = Date.now(),
 }) {
   /** @type {Parameters<typeof factsOf>[0]["worktrees"]} */
@@ -342,6 +363,7 @@ export function workerFacts({
     leases: readLeases(leaseRoot, { browserRoot }),
     processes: procs,
     self: selfOf(process.pid, procs),
+    records,
     now,
   });
 }

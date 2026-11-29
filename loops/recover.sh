@@ -19,7 +19,8 @@
 #                                    never seed), with a marker in .loops/.migrate/
 #                                    while it runs; a marker left by a crash or a
 #                                    failed start reruns it
-#                                 5. dev servers (the serve hook)
+#                                 5. dev servers (the serve hook, through the
+#                                    migrations check: serve_stack)
 #                                 6. the dispatcher, in a background iTerm2 tab
 #                                    (the opener), when it was running (the down
 #                                    record, a stale lock or a kept intent says
@@ -317,7 +318,8 @@ run_actions() {
       "stack up") stack_up "$target" || failed+=("stack $target") ;;
       serve)
         echo "• dev server $target"
-        stack_hook serve "$target" </dev/null 2>&1 | sed 's/^/  /' || failed+=("server $target")
+        # Through the migrations check: refused, it shows the hook's line and the reset.
+        serve_stack "$target" </dev/null 2>&1 | sed 's/^/  /' || failed+=("server $target")
         ;;
       dispatch)
         # Gated on every step above: no dispatcher (and so no managed session) on a broken machine.

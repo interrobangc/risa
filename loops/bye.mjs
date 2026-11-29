@@ -255,6 +255,24 @@ function descendants(
 
 const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 
+/** The files a backlog session may leave uncommitted in the main checkout. */
+export const BACKLOG_FILES = ["plans/backlog.md", "plans/backlog-archive.md", "plans/inbox.md"];
+
+/** The backlog files uncommitted in MAIN (never the user's other edits there). The dispatcher's idle close reads it too. */
+export function backlogDirty(/** @type {string} */ main) {
+  return (git(main, "status", "--porcelain", "--", ...BACKLOG_FILES) ?? "")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => l.slice(3));
+}
+
+/** The questions session NAME filed that still await an answer. The dispatcher's idle close reads it too. */
+export function openAsksOf(/** @type {string} */ asksDir, /** @type {string} */ name) {
+  return listAsks(asksDir)
+    .filter((a) => a.session === name && awaitsAnswer(a))
+    .map((a) => ({ id: a.id, text: a.text }));
+}
+
 /** @returns {Facts} */
 export function gather({ cwd = process.cwd(), env = process.env } = {}) {
   const main = mainCheckout();
@@ -315,12 +333,14 @@ export function gather({ cwd = process.cwd(), env = process.env } = {}) {
       (role === "slice" || role === "hotfix") && /^\d+$/.test(envFile(join(own, ".env.loop")).SLOT ?? "");
     worktree = { path: own, branch: wbranch, dirty, unpushed, stack, server };
   } else if (role === "backlog") {
-    const files = ["plans/backlog.md", "plans/backlog-archive.md", "plans/inbox.md"];
-    const dirty = (git(main, "status", "--porcelain", "--", ...files) ?? "")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => l.slice(3));
-    worktree = { path: main, branch: trunk, dirty, unpushed: 0, stack: false, server: false };
+    worktree = {
+      path: main,
+      branch: trunk,
+      dirty: backlogDirty(main),
+      unpushed: 0,
+      stack: false,
+      server: false,
+    };
   }
 
   // Worktrees and unmerged branches still out, beyond the role's own worktree (counted above).
@@ -367,12 +387,7 @@ export function gather({ cwd = process.cwd(), env = process.env } = {}) {
       : [];
 
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
-  const asks =
-    role === "slice" || !rec
-      ? []
-      : listAsks(asksDir)
-          .filter((a) => a.session === name && awaitsAnswer(a))
-          .map((a) => ({ id: a.id, text: a.text }));
+  const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name);
   const notices =
     topic && role !== "slice"
       ? listNotices(env.RISA_NOTICES_DIR || join(loops, ".notices"))

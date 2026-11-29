@@ -6,14 +6,15 @@
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict, verdictLines } from "./ci-runs.mjs";
+import { releasePasses } from "./gate.mjs";
 import { MAX_TESTS, buildVerdict } from "./write-verdict.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -180,6 +181,21 @@ describe("the CI workflow's verdict", () => {
     expect(basename(field(upload, "path") ?? "")).toBe(VERDICT_FILE);
   });
 
+  it("reruns the failed test files once after a failed check, its report handed to the writer", () => {
+    const all = steps();
+    const check = all.findIndex((s) => /^\s+- run: pnpm check$/m.test(s));
+    const rerun = all.findIndex((s) => /pnpm exec vitest run /.test(s));
+    expect(rerun).toBeGreaterThan(check);
+    expect(all.indexOf(writer)).toBeGreaterThan(rerun);
+    const step = all[rerun] ?? "";
+    const id = field(all[check] ?? "", "id");
+    expect(field(step, "if")).toMatch(/^failure\(\) && /);
+    expect(field(step, "if")).toContain(`steps.${id}.outcome == 'failure'`);
+    expect(field(step, "continue-on-error")).toBe("true");
+    expect(field(step, "RISA_CI_REPORT")).not.toBe(field(all[check] ?? "", "RISA_CI_REPORT"));
+    expect(field(writer, "VERDICT_RERUN")).toBe(field(step, "RISA_CI_REPORT"));
+  });
+
   it("hands the writer the check step's outcome and vitest's report", () => {
     const check = stepOf(/^\s+- run: pnpm check$/m);
     expect(field(writer, "CHECK_OUTCOME")).toBe(`\${{ steps.${field(check, "id")}.outcome }}`);
@@ -313,5 +329,252 @@ describe("a verdict the workflow writes", () => {
     });
     expect(v.failed.tests).toHaveLength(MAX_TESTS);
     expect(v.failed.truncated).toBe(true);
+  });
+});
+
+describe("a verdict after the rerun", () => {
+  const SHA = "d".repeat(40);
+  const A = "ci/a.test.mjs";
+  const B = "ci/b.test.mjs";
+  /** A vitest report of one file per entry, each `[file, { name: status }]`. */
+  const report = (/** @type {[string, Record<string, string>, string?][]} */ files) => ({
+    testResults: files.map(([name, tests, status]) => ({
+      name,
+      status: status ?? (Object.values(tests).includes("failed") ? "failed" : "passed"),
+      assertionResults: Object.entries(tests).map(([fullName, s]) => ({ fullName, status: s })),
+    })),
+  });
+  const first = report([
+    [A, { "a one": "failed", "a two": "passed" }],
+    [B, { "b one": "failed" }],
+  ]);
+  const verdict = (/** @type {any} */ o) =>
+    buildVerdict({
+      commit: SHA,
+      runId: "9",
+      tier: "unit",
+      jobs: ["check"],
+      outcome: "failure",
+      report: first,
+      ...o,
+    });
+
+  /** @type {string[]} */ const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("is a flake when every failed test passed on the rerun, read back and through the release gate", () => {
+    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    dirs.push(dir);
+    const [firstFile, rerunFile] = [join(dir, "vitest.json"), join(dir, "vitest-rerun.json")];
+    writeFileSync(firstFile, JSON.stringify(first));
+    writeFileSync(
+      rerunFile,
+      JSON.stringify(
+        report([
+          [A, { "a one": "passed" }],
+          [B, { "b one": "passed" }],
+        ]),
+      ),
+    );
+    const out = join(dir, "verdict", VERDICT_FILE);
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VERDICT_OUT: out,
+        VERDICT_COMMIT: SHA,
+        VERDICT_RUN_ID: "9",
+        VERDICT_REF: "main",
+        CHECK_OUTCOME: "failure",
+        VERDICT_REPORT: firstFile,
+        VERDICT_RERUN: rerunFile,
+      },
+    });
+    expect(r.status).toBe(0);
+    const io = /** @type {any} */ ({
+      gh: (/** @type {string[]} */ args) => {
+        cpSync(out, join(args[args.indexOf("--dir") + 1] ?? "", VERDICT_FILE));
+        return { ok: true, out: "" };
+      },
+    });
+    const v = readVerdict(io, 9);
+    expect(v?.kind).toBe("flake");
+    const job = v?.failed.jobs[0];
+    expect(v?.flaky).toEqual([
+      { job, file: A, name: "a one", brake: false },
+      { job, file: B, name: "b one", brake: false },
+    ]);
+    expect(v?.failed.files).toEqual([A, B]);
+    expect(v?.failed.tests.map((/** @type {{ name: string }} */ t) => t.name)).toEqual(["a one", "b one"]);
+    expect(v?.afterRerun).toEqual({ files: [], tests: [] });
+    const lines = verdictLines(v).join("\n");
+    expect(lines).toMatch(/^verdict: flake · /);
+    expect(lines).toContain(`flaky: ${A}: a one`);
+    expect(lines).toContain(`flaky: ${B}: b one`);
+    expect(releasePasses(v, v?.tier, SHA)).toEqual({ pass: true, why: "flake" });
+  });
+
+  it("is file when a test still fails on the rerun, afterRerun naming it alone", () => {
+    const v = verdict({
+      rerun: report([
+        [A, { "a one": "passed" }],
+        [B, { "b one": "failed" }],
+      ]),
+    });
+    expect(v.kind).toBe("file");
+    expect(v.flaky).toEqual([]);
+    expect(v.failed.tests).toHaveLength(2);
+    expect(v.afterRerun).toEqual({ files: [B], tests: [{ job: "check", file: B, name: "b one" }] });
+  });
+
+  it("is file when a failed test is missing from the rerun's report", () => {
+    const v = verdict({ rerun: report([[A, { "a one": "passed" }]]) });
+    expect(v.kind).toBe("file");
+    expect(v.afterRerun).toEqual({ files: [], tests: [] });
+  });
+
+  it("is file when a failed file names no failed test, even if its tests pass on the rerun", () => {
+    const unnamed = report([
+      [A, { "a one": "failed" }],
+      [B, { "b one": "passed" }, "failed"],
+    ]);
+    const rerun = report([
+      [A, { "a one": "passed" }],
+      [B, { "b one": "passed" }],
+    ]);
+    expect(verdict({ report: unnamed, rerun }).kind).toBe("file");
+  });
+
+  it("is file when the report names no failed test, with or without a rerun report", () => {
+    for (const rerun of [undefined, report([[A, { "a one": "passed" }]])]) {
+      const v = verdict({ report: undefined, rerun });
+      expect(v.kind).toBe("file");
+      expect(v.flaky).toEqual([]);
+      expect(v.failed.unnamedJobs).toEqual(["check"]);
+    }
+    expect(verdict({ report: undefined }).afterRerun).toBeNull();
+  });
+
+  it("keeps afterRerun null with no rerun report, and a green run ignores one", () => {
+    expect(verdict({}).afterRerun).toBeNull();
+    const green = verdict({ outcome: "success", rerun: report([[A, { "a one": "failed" }]]) });
+    expect(green.kind).toBe("green");
+    expect(green.afterRerun).toBeNull();
+    expect(green.flaky).toEqual([]);
+    expect(green.failed.tests).toEqual([]);
+  });
+});
+
+describe("a verdict's quarantine", () => {
+  const SHA = "e".repeat(40);
+  const A = "ci/a.test.mjs";
+  const B = "ci/b.test.mjs";
+  const list = `# known flakes\n${A}\ta suite one\tB-7\n${B}\tb one\tB-8\n`;
+  const report = {
+    testResults: [
+      {
+        name: A,
+        status: "passed",
+        assertionResults: [
+          { fullName: "a suite one", status: "skipped" },
+          { fullName: "a suite two", status: "passed" },
+        ],
+      },
+    ],
+  };
+  const verdict = (/** @type {any} */ o) =>
+    buildVerdict({
+      commit: SHA,
+      runId: "3",
+      tier: "unit",
+      jobs: ["check"],
+      outcome: "success",
+      report,
+      ...o,
+    });
+
+  /** @type {string[]} */ const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("lists every entry, and gives a listed test the setup skipped its status", () => {
+    const v = verdict({ quarantine: list });
+    expect(v.quarantineList).toEqual([
+      { file: A, name: "a suite one", item: "B-7" },
+      { file: B, name: "b one", item: "B-8" },
+    ]);
+    expect(v.quarantined).toEqual([{ file: A, name: "a suite one", status: "skipped" }]);
+  });
+
+  it("keeps both empty with no list", () => {
+    for (const quarantine of [undefined, null]) {
+      const v = verdict({ quarantine });
+      expect(v.quarantineList).toEqual([]);
+      expect(v.quarantined).toEqual([]);
+    }
+  });
+
+  it("reads the checkout's list by risa.json's paths.quarantine, read back and printed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    dirs.push(dir);
+    const own = JSON.parse(readFileSync(new URL("risa.json", root), "utf8"));
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(own));
+    const listFile = join(dir, own.paths.quarantine);
+    mkdirSync(dirname(listFile), { recursive: true });
+    writeFileSync(listFile, `${A}\ta suite one\tRISA-7\n`);
+    const reportFile = join(dir, "vitest.json");
+    writeFileSync(reportFile, JSON.stringify(report));
+    const out = join(dir, "verdict", VERDICT_FILE);
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VERDICT_OUT: out,
+        VERDICT_COMMIT: SHA,
+        VERDICT_RUN_ID: "3",
+        VERDICT_REF: "main",
+        CHECK_OUTCOME: "success",
+        VERDICT_REPORT: reportFile,
+      },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const io = /** @type {any} */ ({
+      gh: (/** @type {string[]} */ args) => {
+        cpSync(out, join(args[args.indexOf("--dir") + 1] ?? "", VERDICT_FILE));
+        return { ok: true, out: "" };
+      },
+    });
+    const v = readVerdict(io, 3);
+    expect(v?.quarantineList).toEqual([{ file: A, name: "a suite one", item: "RISA-7" }]);
+    expect(v?.quarantined).toEqual([{ file: A, name: "a suite one", status: "skipped" }]);
+    expect(verdictLines(v)).toContain(`  quarantined (skipped): ${A}: a suite one`);
+  });
+
+  it("leaves both empty when the checkout's list file is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "risa.json"), readFileSync(new URL("risa.json", root), "utf8"));
+    const out = join(dir, "verdict.json");
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VERDICT_OUT: out,
+        VERDICT_COMMIT: SHA,
+        VERDICT_RUN_ID: "3",
+        CHECK_OUTCOME: "success",
+      },
+    });
+    expect(r.status).toBe(0);
+    const v = JSON.parse(readFileSync(out, "utf8"));
+    expect(v.quarantineList).toEqual([]);
+    expect(v.quarantined).toEqual([]);
   });
 });

@@ -322,9 +322,11 @@ describe("backlog CLI: safety, doctor and archive", () => {
 
     expect(cli(m2, "set", "B-4", "title=Hygiene fix", "prd=fixes-nit", "--archived")).toBe("updated B-4");
     expect(cli(m2, "note", "B-4", "archived", "tidy", "--archived")).toBe("noted B-4");
+    expect(cli(m2, "set", "B-4", "type=bug", "--note", "set with a note", "--archived")).toBe("updated B-4");
     const archive = committed("plans/backlog-archive.md");
     expect(archive).toMatch(/### B-4 · bug · Hygiene fix\n\n- status: dropped\n- prd: fixes-nit/);
     expect(archive).toMatch(/- \d{4}-\d\d-\d\d \([^)]*\): archived tidy/);
+    expect(archive).toMatch(/- \d{4}-\d\d-\d\d \([^)]*\): set with a note/);
     expect(archive).toMatch(/\| B-4 \| bug \| dropped \| fixes-nit \|/);
     expect(committed("plans/backlog.md")).toBe(backlogBefore); // still archived: not back in backlog.md
     expect(cli(m2, "show", "B-4")).toMatch(/B-4 · bug · Hygiene fix \(archived/);
@@ -378,6 +380,31 @@ describe("backlog CLI: multi-id writes and amending", () => {
     for (const id of ["B-1", "B-2"]) expect(item(id)).toMatch(/- status: triaged\n- prd: x/);
     expect(item("B-3")).not.toMatch(/prd: x/);
     expect(git(m3, "log", "-1", "--format=%s")).toBe("chore(backlog): B-1, B-2: set prd=x, status=triaged");
+  });
+
+  it("set --note sets the fields and notes each item in one commit; no pairs or no text is a usage error", () => {
+    handCommit();
+    const before = count();
+    expect(cli(p3, "set", "B-3", "status=triaged", "prd=fixes-x", "--note", "why")).toBe("updated B-3");
+    expect(count()).toBe(before + 1);
+    expect(item("B-3")).toMatch(/- status: triaged\n- prd: fixes-x/);
+    expect(item("B-3")).toMatch(/\(prd\/z\): why/);
+    expect(git(m3, "log", "-1", "--format=%s")).toBe(
+      "chore(backlog): B-3: set status=triaged, prd=fixes-x, with a note",
+    );
+
+    handCommit();
+    expect(cli(p3, "set", "B-2", "B-4", "prd=fixes-y", "--note", "both seen")).toBe("updated B-2, B-4");
+    expect(count()).toBe(before + 3);
+    for (const id of ["B-2", "B-4"]) expect(item(id)).toMatch(/- prd: fixes-y[\s\S]*\(prd\/z\): both seen/);
+    expect(item("B-1")).not.toMatch(/both seen/);
+
+    const at = head();
+    const text = f3();
+    expect(cliFails(p3, "set", "B-1", "--note", "x")).toMatch(/usage: set B-n… key=value… \[--note TEXT\]/);
+    expect(cliFails(p3, "set", "B-1", "prd=z", "--note", " ")).toMatch(/--note needs text/);
+    expect(head()).toBe(at);
+    expect(f3()).toBe(text);
   });
 
   it("note with several ids is one commit; ids after the first need the B- prefix", () => {

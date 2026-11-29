@@ -40,11 +40,11 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). Run `node loops/check-plan.mjs --plan <file>` on your draft first and fix what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). Run `node loops/check-plan.mjs --plan <file>` on the draft first; fix what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
-- **Go:** fix what's right, note what you declined, and why, under the table, and ask only what it rightly moved to "ask".
+- **Go:** fix what's right, note what you declined and why under the table, and ask only what it rightly moved to "ask".
 - **Send-back:** rework, then run a fresh skeptic once more (one retry).
-- **A second send-back** is the user's. Attended: AskUserQuestion. Unattended: first flag the row `hold` (keeping its other flags) so the dispatcher skips it; then a `--waits` question with `--skeptic <its id>`. Land only after the answer, with `hold` still on; the report says how to lift it.
+- **A second send-back** is the user's: AskUserQuestion, unless unattended or `{{prd}} asks --go-between` says `live`; then add `hold` to the row's flags so the dispatcher skips it and file a `--waits` question, `--skeptic <its id>`. Land after the answer, `hold` on; the report says how to lift it.
 
 ## Landing a plan branch
 
@@ -53,7 +53,7 @@ After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic>
 ## The plan's shape
 
 - A _Status_ table (slice, wave, state, merge SHAs) the orchestrator keeps current; the decisions every slice follows; _How to run this plan_ (waves, gates, what each slice owns).
-- Each slice: its fields line (`Stack: no · Reads: … · Tests: unit · Blocked by: 2 · Check: <test file>`; `Model: sonnet` for no logic to work out (a rename, moving files, an edit spelled out line by line), else opus), user stories, what to build, acceptance criteria, and what it **Blocks**, so independent slices run at once.
+- Each slice: its fields line (`Stack: no · Reads: … · Tests: unit · Blocked by: 2 · Check: <test file>`; `Model: sonnet` for no logic to work out (a rename, moving files), else opus; `Repo: <project>` puts it in another configured repo, for Risa's own topics only), user stories, what to build, acceptance criteria, and what it **Blocks**, so independent slices run at once.
 - **A slice is a tracer bullet:** a thin, complete path through every layer it needs (schema, service, API, screen, tests), checkable alone, never one layer across the feature. Name the files and functions it changes in backticks (`path/file.mjs` `fnName`; new ones marked new), never line numbers. Cite PRD parts by exact heading: the slice's prompt embeds them.
-- **Size each slice to finish in one context (under ~100k tokens):** a cold start costs ~31k ($0.11 first turn, $0.28 first five), so splitting one that would pass 100k is cheaper than letting it grow (some hit 180k). About 4 files, one test file; split a bigger one or one touching a running topic's hot file. `Check:` names its one test file (its narrow check), a command, or `none (…)`; no two slices in a wave share one. Never split below a real change (each has a fixed cost). `{{prd}} anchors` warns on stale anchors and on these.
+- **Size each slice to finish in one context (under ~100k tokens):** a cold start costs ~31k, so splitting one that would pass 100k is cheaper than letting it grow. About 4 files, one test file; split a bigger one or one touching a running topic's hot file. `Check:` names its one test file (its narrow check), a command, or `none (…)`; no two slices in a wave share one. Never split below a real change (each has a fixed cost). `{{prd}} anchors` warns on stale anchors and on these.
 - **Keep a PRD small: about six slices at most.** Cut a bigger one into follow-on topics (`<topic>-2`) that each land something usable. The report says what you cut.

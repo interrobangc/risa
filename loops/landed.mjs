@@ -8,6 +8,9 @@
 //     commits, not the trunk's), or null when the branch never landed. A slice
 //     merge or a dev sync on the branch is first-parent there too, so a sync
 //     after the landing still finds it.
+//   - landingsOf(repo, branch, trunk): every such merge, newest first, each with
+//     the branch tip it brought ([] when the branch never landed): a PRD's earlier
+//     waves, which the wave cap's proposal over the whole PRD reads (check-plan.mjs).
 //   - tailOf(repo, branch, trunk, topic): the kind of the branch past that
 //     landing: `merged` (the trunk has all of it), `unlanded` (no landing),
 //     `empty` (commits whose diff is nothing), `plan` (only its own plan file:
@@ -118,16 +121,37 @@ function trunkFacts(repo, trunk) {
 }
 
 /**
+ * The branch's own first-parent line: its commits, not the trunk's.
+ * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
+ */
+const ownLine = (repo, branch, t) =>
+  new Set(
+    lines(tryGit(repo, ["rev-list", "--first-parent", branch, "--"])).filter((c) => !t.firstParent.has(c)),
+  );
+
+/**
  * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
  * @returns {{ sha: string, tip: string } | null} the landing merge, and the branch's tip it brought
  */
 function landingIn(repo, branch, t) {
-  const own = new Set(
-    lines(tryGit(repo, ["rev-list", "--first-parent", branch, "--"])).filter((c) => !t.firstParent.has(c)),
-  );
+  const own = ownLine(repo, branch, t);
   if (!own.size) return null;
   const m = t.merges.find((parts) => parts.slice(2).some((p) => own.has(p)));
   return m ? { sha: m[0], tip: m.slice(2).find((p) => own.has(p)) ?? "" } : null;
+}
+
+/**
+ * Every landing of the branch on the trunk, newest first.
+ * @param {string} repo @param {string} branch @param {string} trunk
+ * @returns {{ sha: string, tip: string }[]}
+ */
+export function landingsOf(repo, branch, trunk) {
+  const t = trunkFacts(repo, trunk);
+  const own = ownLine(repo, branch, t);
+  return t.merges.flatMap((parts) => {
+    const tip = parts.slice(2).find((p) => own.has(p));
+    return tip ? [{ sha: /** @type {string} */ (parts[0]), tip }] : [];
+  });
 }
 
 /** @param {string} repo @param {string} branch @param {string} trunk */

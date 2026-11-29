@@ -7,7 +7,29 @@
 #   new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from dev            no stack
 #
 # Options (before the kind): --slot N (pin a slot), --stack / --no-stack
-# (override the default), --base B (branch from B instead).
+# (override the default), --base B (branch from B instead), --plan-file F (a
+# slice's plan text from F instead of the committed plan).
+#
+# A headless slice (RISA-912): on a machine whose config's `headless` lists
+# `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
+# own headless session (slice-session.mjs start: record slice-<topic>-<n>, the
+# plan's model, the orchestrator's config folder), and this prints its line
+# (`started headless: …` or `headless launch failed: …`; a failed launch doesn't
+# fail this: the orchestrator spawns the agent as before). --continue (before the
+# kind or after <n>) starts it with the --continue prompt, also on an existing
+# worktree; --restart on an existing worktree is slice-session.mjs restart (stop
+# the session, start it again with --continue) and nothing else. Neither starts
+# anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
+#
+# A slice whose plan gives `Repo: <project>` naming another configured project (a
+# side; cross.mjs) is made there, only by a `tool.self` home (Risa's own): this
+# file runs from the side's main checkout, `new.sh prd <home>-<topic>` first when
+# the side has no `.loops/<home>-<topic>` (then its marker), then `new.sh
+# --plan-file <the home's plan> slice <home>-<topic> <n>`, so the side's config,
+# trunk, prefixes, PRD cap, leases and hooks hold. An unlisted side, one with work
+# off, or a home that isn't Risa's own refuses with one line, making nothing.
+# There (RISA_CROSS_HOME: the home's topic worktree) a prd worktree prints no
+# orchestrator line, and a slice names the home's Risa command.
 #
 # A slice gets a stack only when its plan says `Stack: yes` (or --stack); add
 # one later with `stack up`. Every worktree's integration tests use its
@@ -24,13 +46,16 @@ set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
-slot="" stack="" base=""
+slot="" stack="" base="" plan_file="" restart=0 continuing=0
 while [[ ${1:-} == --* ]]; do
   case $1 in
+    --restart) restart=1; shift ;;
+    --continue) continuing=1; shift ;;
     --slot) slot=${2:?--slot N}; shift 2 ;;
     --stack) stack=1; shift ;;
     --no-stack) stack=0; shift ;;
     --base) base=${2:?--base B}; shift 2 ;;
+    --plan-file) plan_file=${2:?--plan-file F}; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 1 ;;
   esac
 done
@@ -41,12 +66,32 @@ kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
   echo "refused: topic \"$topic\": lowercase letters, digits and dashes, starting with a letter or digit" >&2
   exit 1
 }
+if ((restart || continuing)) && [[ $kind != slice ]]; then
+  echo "--restart and --continue are a slice's" >&2; exit 1
+fi
 case $kind in
   prd) name=$topic branch=$prd_prefix$topic base=${base:-$trunk} stack=${stack:-1}
     if [[ ! -e $loops/$name ]] && (($(prd_count) >= max_prds)); then
       echo "already $(prd_count) PRD worktrees (cap $max_prds; from $max_prds_from: ${prd_cmd} dispatch --cap <n> changes it)" >&2; exit 1
     fi ;;
   slice) n=${3:?slice number}; [[ $n =~ ^[0-9]+$ ]] || { echo "slice number: digits" >&2; exit 1; }
+    for flag in "${@:4}"; do
+      case $flag in
+        --restart) restart=1 ;;
+        --continue) continuing=1 ;;
+        *) echo "slice takes --restart or --continue, not $flag" >&2; exit 1 ;;
+      esac
+    done
+    # A headless slice's session on an existing worktree: --restart, or --continue.
+    slice_session=$(dirname "$0")/slice-session.mjs
+    if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
+      [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
+      if ((restart)); then exec node "$slice_session" restart "$topic" "$n"; fi
+      if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+        node "$slice_session" start "$topic" "$n" --continue || true
+        exit 0
+      fi
+    fi
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
     # The registry's rows answer it as they answer rotate's close (rotate.mjs
@@ -60,8 +105,13 @@ case $kind in
     fi
     # The plan's Stack field (`doc planner "Slice fields"`) decides: a stack only
     # for Stack: yes, or --stack. Missing, or no plan: no stack.
-    plan_ref=${base:-$prd_prefix$topic}:$(config_get paths.plans)/$topic-plan.md
-    plan_text=$(git -C "$main" show "$plan_ref" 2>/dev/null || true)
+    if [[ -n $plan_file ]]; then
+      [[ -r $plan_file ]] || { echo "--plan-file $plan_file: no such file" >&2; exit 1; }
+      plan_ref=$plan_file plan_text=$(<"$plan_file")
+    else
+      plan_ref=${base:-$prd_prefix$topic}:$(config_get paths.plans)/$topic-plan.md
+      plan_text=$(git -C "$main" show "$plan_ref" 2>/dev/null || true)
+    fi
     planned=no model=opus
     if [[ -n $plan_text ]]; then
       # A new slice branch needs its section in the committed plan: cut without
@@ -77,6 +127,38 @@ case $kind in
       if ! model=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get model <<<"$plan_text" 2>/dev/null); then
         node "$(dirname "$0")/slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
         exit 1
+      fi
+      # The Repo field, read as Stack and Model are: a slice in another project (a
+      # side) is made there, by this file run from the side's main checkout
+      # (cross.mjs finds and names it), and this run ends with its status. In the
+      # side, a Repo naming the side itself is its own. No Repo: nothing here runs,
+      # so a slice without one needs neither cross.mjs nor a machine config.
+      repo=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
+      if [[ -n $repo && $repo != "$project_name" ]]; then
+        if [[ $(config_get tool.self 2>/dev/null || true) != true ]]; then
+          echo "refused: slice $topic-$n: Repo: $repo is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first" >&2
+          exit 1
+        fi
+        side=$(node "$loops_lib_dir/cross.mjs" project "$repo") || exit 1
+        side_main=$(fact main "$side") side_config=$(fact config "$side")
+        side_names=$(node "$loops_lib_dir/cross.mjs" names "$project_name" "$topic" --main "$side_main") || exit 1
+        side_topic=$(fact topic "$side_names")
+        side_env=(env -u TRUNK -u RISA_MAIN "RISA_CONFIG=$side_config" "RISA_CONFIG_FOUND=$side_config"
+          "RISA_CROSS_HOME=$loops/$topic")
+        side_opts=()
+        [[ -z $slot ]] || side_opts+=(--slot "$slot")
+        [[ -z $stack ]] || { ((stack)) && side_opts+=(--stack) || side_opts+=(--no-stack); }
+        if [[ ! -e $(fact worktree "$side_names") ]]; then
+          (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" prd "$side_topic") || exit $?
+          node "$loops_lib_dir/cross.mjs" mark "$project_name" "$topic" --main "$side_main" --home-main "$main" >/dev/null
+        fi
+        side_plan=$(mktemp)
+        printf '%s\n' "$plan_text" >"$side_plan"
+        side_rc=0
+        (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" --plan-file "$side_plan" \
+          ${side_opts[@]+"${side_opts[@]}"} slice "$side_topic" "$n") || side_rc=$?
+        rm -f "$side_plan"
+        exit "$side_rc"
       fi
     fi
     echo "plan: slice $n says Stack: $planned${stack:+ (overridden by --stack/--no-stack)}"
@@ -175,7 +257,15 @@ else
   echo "  a stack      $prd stack up   (dev server, browser checks), $prd stack down when done"
 fi
 [[ $kind != slice ]] || echo "  model        spawn its agent on $model (the plan's Model field)"
-if [[ $kind == prd ]]; then
+[[ $kind != slice || -z ${RISA_CROSS_HOME:-} ]] ||
+  echo "  risa         $RISA_CROSS_HOME/bin/risa (the topic's Risa; plain risa runs the pinned release)"
+# A headless slice (RISA-912): its own session, when the machine lists `slice`.
+if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+  start_opts=()
+  ((continuing)) && start_opts+=(--continue)
+  node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
+fi
+if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"
   echo "  cd $dir && $loops_lib_dir/session.sh prd-$topic -- --model opus --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""

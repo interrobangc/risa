@@ -290,8 +290,9 @@ export SMOKE=$([[ -n $smoke ]] && echo 1 || echo 0)
 # left alone.
 ensure_server() {
   [[ $here != main && -n $(web_port "$top") ]] || return 0
-  # The project's dev server, through the config's serve hook.
-  serve() { stack_hook serve "$@"; }
+  # The project's dev server, through the config's serve hook, refused while
+  # the stack's migrations trail the repo's (serve_stack, lib.sh).
+  serve() { serve_stack "$@"; }
   if [[ -n $use_dev ]]; then
     serve "$here" --dev
     return

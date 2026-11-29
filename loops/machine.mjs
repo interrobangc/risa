@@ -25,6 +25,11 @@
 // `accounts` (optional, top level): the Claude accounts sessions may open on, at least
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
 // absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
+// `headless` (optional, top level; RISA-438): the session kinds the dispatcher starts as
+// Claude Code background sessions instead of in a tab, a list of `plan`, `prd` and
+// `slice` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
+// starts the slice as its own headless session); headlessKinds reads it, and with it
+// absent every session opens in a tab (and every slice as a subagent) as before.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -123,6 +128,9 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 const absPath = (v) => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
+/** The kinds `headless` may list: planners, orchestrators and slices (headless.mjs HEADLESS_KINDS). */
+const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice"]);
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -162,10 +170,20 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts"].includes(k)) problems.push(`${k}: unknown key`);
+    if (!["repos", "flavor", "accounts", "headless"].includes(k)) problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
   if ("accounts" in top) problems.push(...accountProblems(top.accounts));
+  if (
+    "headless" in top &&
+    !(
+      Array.isArray(top.headless) &&
+      top.headless.every((k) => /** @type {readonly unknown[]} */ (HEADLESS_KINDS).includes(k))
+    )
+  )
+    problems.push(
+      `headless: must be a list of ${HEADLESS_KINDS.slice(0, -1).join(", ")} and ${HEADLESS_KINDS.at(-1)} (the kinds started headless)`,
+    );
   if (!Array.isArray(top.repos)) {
     problems.push("repos: must be a list of repos ({ path, work?, claudeConfigDir? })");
     return problems;
@@ -213,7 +231,8 @@ export function machineConfigPath(env = process.env) {
 /**
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
  * @typedef {{ name: string, dir: string }} MachineAccount
- * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[] }} Machine
+ * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
+ *   headless?: ("plan" | "prd" | "slice")[] }} Machine
  */
 
 /**
@@ -247,6 +266,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     path: file,
     ...(raw.flavor ? { flavor: raw.flavor } : {}),
     ...(raw.accounts ? { accounts: raw.accounts } : {}),
+    ...(raw.headless ? { headless: raw.headless } : {}),
   };
 }
 
@@ -256,6 +276,13 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
  * @returns {MachineAccount[]}
  */
 export const accountsOf = (machine) => machine?.accounts ?? [];
+
+/**
+ * The kinds the dispatcher starts headless on this machine (`headless`); none without it.
+ * @param {Machine | null | undefined} machine
+ * @returns {("plan" | "prd" | "slice")[]}
+ */
+export const headlessKinds = (machine) => machine?.headless ?? [];
 
 /** A path with its symlinks resolved, when it exists. @param {string} p */
 const real = (p) => {

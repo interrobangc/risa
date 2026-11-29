@@ -3,7 +3,7 @@
 // a live or dead dispatcher, a down record or a cut-off landing; and that it changes
 // nothing on disk. The throwaway repo and fakes are recover-fixture.mjs's.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sharedNames } from "./config.mjs";
@@ -218,7 +218,53 @@ describe("recover --dry-run", () => {
     expect(r.stdout).toMatch(/claude --remote-control recover/);
     expect(r.stdout).toMatch(/^ {4}open <name> \[--print\] {2,}reopen/m);
     expect(r.stdout).toMatch(/^ {4}down --stay \[<why>\] {2,}the same, and stay down/m);
-    expect(r.stdout).toMatch(/^ {4}autostart install\|remove\|status {2,}the LaunchAgent/m);
+    expect(r.stdout).toMatch(/^ {4}autostart install\|remove\|status {2,}the LaunchAgent or systemd units/m);
     expect(r.stdout).toMatch(/^ {4}watchdog \[--dry-run \[--json\]\] {2,}recover --unattended only/m);
+  });
+});
+
+describe("recover's serve step on a stack whose migrations trail (RISA-1183)", () => {
+  useRecoverRepo();
+  const served = () => calls().match(/^serve t( .*)?$/gm) ?? [];
+  const allDown = () => {
+    put("running", "");
+    put("listen", "");
+    drop("testdb-up", "engine-down");
+  };
+  // The fixture's config, with the migrations hook on the stub (in the ignored main checkout).
+  const hookConfig = () => {
+    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+    raw.hooks.migrationsBehind = raw.hooks.serve.replace(/ serve$/, " migrations-behind");
+    const path = join(main, ".sample-config-migrations.json");
+    writeFileSync(path, JSON.stringify(raw));
+    return path;
+  };
+
+  it("refuses the server with the hook's line and the reset, and lists it as not recovered", () => {
+    allDown();
+    put("migrations-behind", "missing 0042_add_due_date\n");
+    try {
+      const r = recover(["--no-agent"], { RISA_CONFIG: hookConfig() });
+      expect(r.status).toBe(1);
+      expect(r.stdout).toMatch(/^• dev server t\n {2}Refusing to serve t: its stack's migrations trail/m);
+      expect(r.stdout).toMatch(/^ {4}missing 0042_add_due_date$/m);
+      expect(r.stdout).toMatch(/^ {2}Reset its datastore in .*\/t first: pnpm datastore:reset$/m);
+      expect(r.stderr).toMatch(/Didn't recover:\n(?: {2}.*\n)* {2}server t$/m);
+      expect(calls()).toMatch(/^migrations-behind t$/m);
+      expect(served()).toEqual([]);
+    } finally {
+      drop("migrations-behind");
+    }
+  });
+
+  it("starts it as before with the hook reporting current, and with no hook", () => {
+    for (const extra of [{ RISA_CONFIG: hookConfig() }, {}]) {
+      allDown();
+      rmSync(join(root, "calls.log"), { force: true });
+      const out = okRecover(["--no-agent"], extra);
+      expect(out).toMatch(/^• dev server t\n {2}t is running at http:\/\/localhost:6173$/m);
+      expect(served()).toEqual(["serve t"]);
+      expect(calls().includes("migrations-behind")).toBe("RISA_CONFIG" in extra);
+    }
   });
 });

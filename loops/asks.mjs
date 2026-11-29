@@ -23,10 +23,37 @@
 // comes first stands and the other reports it. Reading never settles: only a
 // waiting session (`ask --wait`) and the dispatcher's tick call settleAsk.
 //
-// A question that went past a skeptic carries `skeptic: { id, verdict, why }`.
+// A question that went past a skeptic carries `skeptic: { id, verdict, why }`,
+// plus `kind: "hard"` and its `trigger` when Fable made the call.
 // One the skeptic decided is filed already settled (`chose`): its answer is the
 // option, `defaulted` is true so it lists and dismisses with the defaulted ones
 // under "decided for you", and it is never pushed.
+//
+// A question from a headless session (RISA-438) carries `push: "dispatcher"`: the
+// session can't push it, so the dispatcher's tick does (toPush: the open ones not yet
+// pushed, oldest first) and records `pushedAt` (markPushed, under the ask's lock) once
+// its helper started; until then each tick tries again.
+//
+// A question states how blocking it is (`blocks`: `now`, `soon` or `no`; default `now`,
+// and an older ask with no field reads `now`: blocksOf) and carries `relayedAt` (null
+// until a go-between relays it). A report has neither. rankAsks orders the listed asks
+// over gathered facts (sessions, registry rows, the process table): a question's
+// urgency is its `blocks`, raised to `now` when its asker is a live PRD session
+// (`holds a slot`), runs `ask --wait` on it (`its session waits on it`), or a registry
+// row is `after` its topic (`<topic> waits on it`); an asker whose record is no longer
+// live adds `its session has ended`. factsPaths finds those facts from the asks folder.
+//
+// The go-between (asks-relay): while the main backlog session (record `backlog`, kind
+// backlog) is live (goBetweenLive), a tab session's question is filed `push: "go-between"`:
+// the backlog session relays it to the user and decides the push (relayPlan: push only a
+// blocked-now one the user isn't there for, by the go-between's heartbeat `promptAt`), and
+// marks it `relayedAt` (markRelayed, and `pushedAt` when it pushed). A relay overdue
+// (relayOverdue: RELAY_MIN minutes, nobody relayed or pushed it) has the asker push it
+// itself: markAskerPush sets `push: "asker"` and `pushedAt`. A headless asker's question
+// is filed `push: "go-between"` too; one whose asker can't push (headless, ended, or the
+// dispatcher) and that the go-between didn't relay in time, or whose go-between has gone,
+// is handed back to the dispatcher (fallbackPushes picks them; handToDispatcher sets
+// `push: "dispatcher"`, so toPush sends it). Every write takes the lock.
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -41,7 +68,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const ID_FILE = /^a(\d+)\.json$/;
 
@@ -54,6 +81,8 @@ export const NEVER_DEFAULT =
 export const LOCK_WAIT_MS = 5000;
 /** The dispatcher's own sessions: code, so their questions need no skeptic (the honor system). */
 export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-keep", "dispatch-stuck"];
+/** How blocking a question is, most first: what `ask --blocks` takes. */
+export const BLOCKS = ["now", "soon", "no"];
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */
 const LOCK_STALE_MS = 60_000;
 
@@ -95,8 +124,12 @@ export function validateAsk({
   defaults = false,
   waitMin = DEFAULT_WAIT_MIN,
   chose = null,
+  blocks = null,
 }) {
   if (kind !== "question" && kind !== "report") throw new AskError(`unknown kind ${kind}`);
+  if (blocks != null && kind === "report") throw new AskError("a report blocks nothing: it has no blocks");
+  if (blocks != null && !BLOCKS.includes(blocks))
+    throw new AskError(`blocks is one of ${BLOCKS.join(", ")}, not ${blocks}`);
   if (!topic) throw new AskError("an ask needs a topic");
   if (!text?.trim()) throw new AskError(`a ${kind} needs its text`);
   if (kind === "report" && (options.length || recommended)) throw new AskError("a report has no options");
@@ -128,10 +161,14 @@ export function validateAsk({
  * @param {string} dir
  * defaults: the question may take its recommendation after waitMin minutes unanswered.
  * skeptic: the verdict it went past. chose: the option a skeptic decided (files it settled).
+ * push: "dispatcher" for a headless session's question (the dispatcher pushes it), "go-between"
+ * for one a live go-between relays.
+ * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
- *   skeptic?: { id: string, verdict: string, why: string } | null, chose?: string | null,
- *   now?: number }} ask
+ *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
+ *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
+ *   blocks?: "now" | "soon" | "no" | null, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -146,10 +183,12 @@ export function createAsk(
     waitMin = DEFAULT_WAIT_MIN,
     skeptic = null,
     chose = null,
+    push = null,
+    blocks = null,
     now,
   },
 ) {
-  const valid = validateAsk({ kind, topic, text, options, recommended, defaults, waitMin, chose });
+  const valid = validateAsk({ kind, topic, text, options, recommended, defaults, waitMin, chose, blocks });
   const rec = valid.recommended;
   if (valid.chose != null && skeptic?.verdict !== "decide")
     throw new AskError("only a skeptic's decide files a decided question");
@@ -166,6 +205,8 @@ export function createAsk(
     defaultAt: defaults ? nowIso(at + waitMin * 60_000) : null,
     askedAt: nowIso(at),
     ...(skeptic ? { skeptic } : {}),
+    ...(push ? { push } : {}),
+    ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
   };
   const settled =
     valid.chose != null
@@ -210,6 +251,94 @@ export const isListed = (ask) =>
 /** An awaiting question that may default and whose time has come. */
 export const isDue = (ask, now = Date.now()) =>
   awaitsAnswer(ask) && ask.defaults === true && Date.parse(ask.defaultAt ?? "") <= now;
+
+/** How blocking a question is: its `blocks`, or `now` for an older ask with none; null for a report. */
+export const blocksOf = (ask) =>
+  ask.kind !== "question" ? null : BLOCKS.includes(ask.blocks) ? ask.blocks : "now";
+
+/**
+ * Where the ranking's facts are, from the asks folder alone (prd.sh passes only it): the
+ * sessions folder (RISA_SESSIONS_DIR, else the asks folder's sibling `.sessions`), the
+ * heartbeat folder beside that (heartbeat.mjs heartbeatDirOf's rule; not imported, as
+ * heartbeat.mjs imports context.mjs, which imports this), and the main checkout (the asks
+ * folder's grandparent), whose config names the backlog file.
+ * @param {string} asksDir @param {Record<string, string | undefined>} [env]
+ * @returns {{ sessionsDir: string, heartbeatDir: string, main: string }}
+ */
+export function factsPaths(asksDir, env = process.env) {
+  const sessionsDir = env.RISA_SESSIONS_DIR || join(dirname(asksDir), ".sessions");
+  return {
+    sessionsDir,
+    heartbeatDir: join(dirname(sessionsDir), ".heartbeat"),
+    main: dirname(dirname(asksDir)),
+  };
+}
+
+/** Whether a process under PID (never PID itself) runs `ask --wait ID`. */
+export function waitsUnder(
+  /** @type {number} */ pid,
+  /** @type {Map<number, { ppid: number, args: string }>} */ table,
+  /** @type {string} */ id,
+) {
+  const wanted = new RegExp(`(^|\\s)ask\\s+(.*\\s)?--wait\\s+${id}(\\s|$)`);
+  /** @type {Map<number, number[]>} */
+  const children = new Map();
+  for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
+  const seen = new Set([pid]);
+  const todo = [...(children.get(pid) ?? [])];
+  while (todo.length) {
+    const p = /** @type {number} */ (todo.pop());
+    if (seen.has(p)) continue;
+    seen.add(p);
+    if (wanted.test(table.get(p)?.args ?? "")) return true;
+    todo.push(...(children.get(p) ?? []));
+  }
+  return false;
+}
+
+/**
+ * @typedef {{ name: string, kind?: string, topic?: string, live: boolean, headless?: boolean,
+ *   pid?: number }} SessionFact
+ * @typedef {{ sessions?: SessionFact[], rows?: { topic: string, after?: string[] }[],
+ *   table?: Map<number, { ppid: number, args: string }> }} AskFacts
+ */
+
+/**
+ * The listed asks, ranked, each with { urgency, reasons } (a report's and a decided
+ * question's: null and none). Pure. Questions first, by urgency (BLOCKS' order), then by
+ * how many reasons raised them, then oldest first; then reports, oldest first; then the
+ * ones decided for you.
+ * @param {any[]} asks @param {AskFacts} [facts]
+ */
+export function rankAsks(asks, facts = {}) {
+  const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
+  const rows = facts.rows ?? [];
+  const table = facts.table ?? new Map();
+  const ranked = asks.map((a) => {
+    if (!awaitsAnswer(a)) return { ...a, urgency: null, reasons: [], raised: 0 };
+    const s = a.session ? sessions.get(a.session) : undefined;
+    const raising = [];
+    if (s?.live && s.kind === "prd") raising.push("holds a slot");
+    if (s?.live && s.pid && waitsUnder(s.pid, table, a.id)) raising.push("its session waits on it");
+    for (const r of rows)
+      if (r.topic !== a.topic && (r.after ?? []).includes(a.topic)) raising.push(`${r.topic} waits on it`);
+    const reasons = [...raising];
+    if (s && !s.live && !DISPATCHER_SESSIONS.includes(a.session)) reasons.push("its session has ended");
+    return { ...a, urgency: raising.length ? "now" : blocksOf(a), reasons, raised: raising.length };
+  });
+  const group = (a) => (a.urgency ? 0 : a.kind === "report" ? 1 : 2);
+  const order = (a) => (a.urgency ? BLOCKS.indexOf(a.urgency) : 0);
+  return ranked
+    .sort(
+      (x, y) =>
+        group(x) - group(y) ||
+        order(x) - order(y) ||
+        y.raised - x.raised ||
+        Date.parse(x.askedAt) - Date.parse(y.askedAt) ||
+        Number(x.id.slice(1)) - Number(y.id.slice(1)),
+    )
+    .map(({ raised: _raised, ...a }) => a);
+}
 
 /** @param {string} dir @param {{ all?: boolean }} [opts] the asks (listed ones unless all), oldest first */
 export function listAsks(dir, { all = false } = {}) {
@@ -421,6 +550,185 @@ export function settleDue(dir, { now } = {}) {
   return settled;
 }
 
+/** The asks the dispatcher pushes now: open questions with `push: "dispatcher"` and no `pushedAt`, oldest first. */
+export const toPush = (/** @type {any[]} */ asks) =>
+  asks
+    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsAnswer(a))
+    .sort(
+      (x, y) =>
+        Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
+    );
+
+/** Record that the dispatcher pushed an ask (`pushedAt`), under its lock; returns the ask. */
+export function markPushed(dir, id, at, { lockWaitMs } = {}) {
+  return withAskLock(dir, id, () => save(dir, { ...mustGet(dir, id), pushedAt: nowIso(at) }), {
+    waitMs: lockWaitMs,
+  });
+}
+
+/** How long a go-between has to relay a question before its asker pushes it (RISA_ASK_RELAY_MIN). */
+export const RELAY_MIN = 10;
+/** How recently the user typed to the go-between to count as there (RISA_ASK_IDLE_MIN). */
+export const IDLE_MIN = 10;
+/** The line a filing prints in place of the push line while a go-between is live. */
+export const RELAY_LINE = "The backlog session relays it to the user: send no PushNotification.";
+
+/** Whether a go-between is live: the main backlog session's record (`backlog`, kind backlog). Pure. */
+export const goBetweenLive = (/** @type {AskFacts} */ facts = {}) =>
+  (facts.sessions ?? []).some((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
+
+/**
+ * Whether a question's relay is overdue: it awaits an answer, a go-between took it
+ * (`push: "go-between"`), nobody relayed or pushed it, and relayMin minutes have passed
+ * since it was filed. Pure.
+ */
+export const relayOverdue = (ask, now = Date.now(), relayMin = RELAY_MIN) =>
+  awaitsAnswer(ask) &&
+  ask.push === "go-between" &&
+  !ask.relayedAt &&
+  !ask.pushedAt &&
+  now - Date.parse(ask.askedAt) >= relayMin * 60_000;
+
+/**
+ * The go-between's list: the awaiting questions not yet relayed, ranked (rankAsks), each
+ * with `push` (true only when its urgency is now, a go-between took it with no push yet,
+ * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
+ * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
+ * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
+ * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
+ * @param {{ idleMin?: number, label?: (ask: any) => string }} [opts]
+ * @returns {{ questions: any[], reports: any[] }}
+ */
+export function relayPlan(asks, facts = {}, now = Date.now(), { idleMin = IDLE_MIN, label = () => "" } = {}) {
+  const prompt = Date.parse(facts.promptAt ?? "");
+  const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
+  const ranked = rankAsks(asks, facts);
+  const questions = ranked
+    .filter((a) => awaitsAnswer(a) && !a.relayedAt)
+    .map((a) => {
+      const push = a.urgency === "now" && a.push === "go-between" && !a.pushedAt && !active;
+      return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
+    });
+  const reports = ranked.filter((a) => a.kind === "report" && isListed(a));
+  return { questions, reports };
+}
+
+/** `asks --relay`'s text: each question in full with its urgency, reasons and push; then the reports' digest. */
+export function formatRelay({ questions, reports }, now = Date.now()) {
+  if (!questions.length && !reports.length) return "Nothing to relay.";
+  const parts = questions.map((a) => {
+    const why = a.reasons.length ? ` (${a.reasons.join("; ")})` : "";
+    const lines = [
+      `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}, blocks ${a.urgency}${why}, push ${a.push ? "yes" : "no"}`,
+    ];
+    if (a.defaults) lines[0] += `, ${countdown(a, now)}`;
+    for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
+    a.options.forEach((o, i) =>
+      lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
+    );
+    if (a.pushLine) lines.push(`    ${a.pushLine}`);
+    return lines.join("\n");
+  });
+  if (reports.length)
+    parts.push(
+      [
+        `REPORTS (${reports.length}; a digest, never pushed)`,
+        ...reports.map((r) => `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago: ${shorten(r.text, 160)}`),
+      ].join("\n"),
+    );
+  return parts.join("\n\n");
+}
+
+/**
+ * Mark a question relayed (`relayedAt`), under its lock, and pushed (`pushedAt`, through
+ * markPushed) when the go-between pushed it too; returns the ask. A report is refused.
+ * @param {string} dir @param {string} id @param {{ pushed?: boolean, now?: number, lockWaitMs?: number }} [opts]
+ */
+export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
+  const at = now ?? Date.now();
+  let ask = withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (a.kind !== "question") throw new AskError(`${id} is a report: there's nothing to relay`);
+      return save(dir, { ...a, relayedAt: a.relayedAt ?? nowIso(at) });
+    },
+    { waitMs: lockWaitMs },
+  );
+  if (pushed && !ask.pushedAt) ask = markPushed(dir, id, at, { lockWaitMs });
+  return ask;
+}
+
+/**
+ * The asker's own push after an overdue relay: under the lock, while the relay is still
+ * overdue, sets `push: "asker"` and `pushedAt`. Returns { pushed, ask } (pushed false
+ * when it was relayed, pushed or answered meanwhile).
+ * @param {string} dir @param {string} id @param {{ now?: number, relayMin?: number, lockWaitMs?: number }} [opts]
+ */
+export function markAskerPush(dir, id, { now, relayMin = RELAY_MIN, lockWaitMs } = {}) {
+  const at = now ?? Date.now();
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (!relayOverdue(a, at, relayMin)) return { pushed: false, ask: a };
+      return { pushed: true, ask: save(dir, { ...a, push: "asker", pushedAt: nowIso(at) }) };
+    },
+    { waitMs: lockWaitMs },
+  );
+}
+
+/**
+ * The questions the dispatcher pushes in the go-between's place: awaiting ones with
+ * `push: "go-between"`, no `relayedAt` and no `pushedAt`, whose relay is overdue
+ * (relayOverdue, relayMin minutes) or whose go-between has gone (goBetweenLive false), and
+ * whose asker can't push it: the dispatcher's own (DISPATCHER_SESSIONS), a headless
+ * session's, or an ended one's (its record not live, or no record). A live tab asker
+ * pushes its own (`ask --wait`'s exit 76). Pure; oldest first, as the asks come.
+ * @param {any[]} asks @param {AskFacts} [facts] @param {number} [now]
+ * @param {{ relayMin?: number }} [opts]
+ */
+export function fallbackPushes(asks, facts = {}, now = Date.now(), { relayMin = RELAY_MIN } = {}) {
+  const live = goBetweenLive(facts);
+  const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
+  return asks.filter((a) => {
+    if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
+    if (live && !relayOverdue(a, now, relayMin)) return false;
+    if (DISPATCHER_SESSIONS.includes(a.session)) return true;
+    const s = a.session ? sessions.get(a.session) : undefined;
+    return !s?.live || s.headless === true;
+  });
+}
+
+/**
+ * Hand a question back to the dispatcher (`push: "dispatcher"`), under its lock, while it
+ * still awaits an answer with `push: "go-between"` and nobody relayed or pushed it.
+ * Returns { handed, ask }.
+ * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]
+ */
+export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt)
+        return { handed: false, ask: a };
+      return { handed: true, ask: save(dir, { ...a, push: "dispatcher" }) };
+    },
+    { waitMs: lockWaitMs },
+  );
+}
+
+/** The push line `ask` prints for a question (after the session's LABEL): topic, text and any default's time. */
+export const pushText = (ask, label = "") =>
+  `${label}${ask.topic}: ${shorten(ask.text, 120)}` +
+  (ask.defaults
+    ? ` (takes "${shorten(ask.recommended, 40)}" at ${clock(ask.defaultAt)} unless answered)`
+    : "");
+
 /** Dismiss an ask (a read report, a question no longer needed); returns the ask. */
 export function dismissAsk(dir, id, { now, lockWaitMs } = {}) {
   return withAskLock(
@@ -489,18 +797,29 @@ export function formatAsksShort(asks, now = Date.now()) {
   return `${open}, ${reports} report${reports === 1 ? "" : "s"}, ${decided} decided for you.`;
 }
 
-/** The `asks` listing of asks (as listAsks returns them): open ones, then the defaulted. */
+/**
+ * The `asks` listing of asks (as listAsks or rankAsks returns them): open ones, then the
+ * defaulted; a ranked question shows its urgency and reasons on its first line (a
+ * plain `now` with no reasons, the default, says nothing).
+ */
 export function formatAsks(asks, now = Date.now()) {
   if (!asks.length) return "No open asks.";
   const one = (a) => {
     const who = a.session ? `, ${a.session}` : "";
     const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
+    // A plain `now` (the default, nothing said of it) reads as before.
+    if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
+      lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
     if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
     for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
     a.options.forEach((o, i) =>
       lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
     );
-    if (a.defaulted && a.skeptic?.verdict === "decide")
+    if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
+      lines.push(
+        `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,
+      );
+    else if (a.defaulted && a.skeptic?.verdict === "decide")
       lines.push(
         `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
       );

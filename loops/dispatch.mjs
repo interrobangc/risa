@@ -1,31 +1,38 @@
 #!/usr/bin/env node
-// prd dispatch: the dispatcher. Started once in a terminal tab of its own
+// dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
 // (dispatch-pick.mjs) for one action and does it, then logs the action and
 // why it passed every other topic over.
 //
-//   prd dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
-//   prd dispatch --once                one tick, then exit
-//   prd dispatch --dry-run             one tick's pick, printed: writes and opens nothing
-//   prd dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
-//   prd dispatch --resume              undo --pause
-//   prd dispatch --stop                end the running dispatcher (TERM; waits
+//   dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
+//   dispatch --once                one tick, then exit
+//   dispatch --dry-run             one tick's pick, printed: writes and opens nothing
+//   dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
+//   dispatch --resume              undo --pause
+//   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
-//   prd dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
+//   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
 //                                           command (its current release) in a background tab, keeping
 //                                           its --every and keep-alive state; none running: starts one;
-//                                           no iTerm2: refuses before stopping anything
-//   prd dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
-//   prd dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
+//                                           no terminal tab (iTerm2, else tmux): refuses
+//                                           before stopping anything
+//   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
+//   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain.mjs drainHolds)
 //
 // The actions:
 //   - start: `new.sh prd <topic>`, then a managed, run-through orchestrator
 //     (session.sh prd-<t> --auto --managed, prompt.sh orchestrator <t> --auto)
-//     in a background iTerm2 tab (the opener's --command … --background);
+//     in a background terminal tab (iTerm2, else tmux; the opener's
+//     --command … --background);
 //   - plan: `new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
+//   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
+//     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
+//     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
+//     session (headless.mjs). One that exits non-zero opens the tab line as above, its
+//     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
 //   - keep-alive (keep-alive.mjs), beside the pick and outside the PRD slots:
@@ -35,10 +42,10 @@
 //   - session requests (session-requests.mjs), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
-//   - ask: a reopen question filed with `prd ask` (session "dispatch"),
+//   - ask: a reopen question filed with `ask` (session "dispatch"),
 //     then a one-shot helper session (haiku, Remote Control, in a background
-//     tab) whose prompt is "send this PushNotification, then prd end"; a
-//     helper that can't start is ignored (the ask's own macOS notification and
+//     tab) whose prompt is "send this PushNotification, then end"; a
+//     helper that can't start is ignored (the ask's own desktop notification and
 //     RISA_ASK_NOTIFY still fire). Its answer is acted on in a later tick:
 //     "reopen again" resets the count, "hold the topic" flags the row `hold`.
 // The session record (managed, auto) is written before a new session's tab
@@ -59,13 +66,13 @@
 // notification with no turn after it); RISA_STUCK_WATCH=off stops it.
 //
 // Every RISA_PICKUP_EVERY seconds (300; `off` never), on a tick that isn't
-// paused, it runs the pickup (`prd dev-sync`), so lines pushed to
+// paused, it runs the pickup (`dev-sync`), so lines pushed to
 // origin/dev reach the main checkout; a failed or refused one logs one line and
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (six hours), on a tick that does nothing else (and isn't
-// paused), it runs `prd tidy --yes`. Without iTerm2 it refuses to run (it
-// couldn't open sessions); --dry-run works anywhere.
+// paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
+// tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
 // Each tick first takes the drain decision (drain.mjs) from the usage readings
 // (usage.mjs, .loops/.usage/): draining (RISA_USAGE_DRAIN, 85%) holds starts,
@@ -75,7 +82,9 @@
 // each managed prd or plan session not running a landing (marked stalled; KILL a tick
 // later if it ignored TERM), files one report naming the live hand-opened, backlog and
 // inbox ones (never ended), and opens no
-// claude at all: no helper, session request, context or stuck follow-up. An
+// claude at all (a headless record, RISA-438, is ended by `headless.mjs stop <name>`, never
+// a signal to its pid, here, at the account swap's end and at the end before a resume; a
+// tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
 // With the machine config's `accounts`, the drain judges the current account (account.mjs,
@@ -123,10 +132,23 @@
 // pins at launch time (launchBin, pin.mjs's pinTarget), so a pin moved by this tick's
 // pickup, or a release whose code hashes the same as the last, still launches the
 // pinned session.sh (RISA-1125). Its start writes the hash, its folder and whether it follows the link into
-// .dispatch.json (`code`), and `prd status` says whether the running one's code is
+// .dispatch.json (`code`), and `status` says whether the running one's code is
 // current or stale against the same target. Its start (and each re-exec's) logs
 // pin.mjs's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
+//
+// Each tick, not while limited, it pushes a headless session's question (RISA-438: the
+// session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
+// oldest unpushed open one goes through the helper (helperLine) with the line `ask` would
+// have printed, and is marked `pushedAt` once the helper started; a helper that didn't
+// start is retried next tick (pushStep). Beside the due defaults, the go-between's
+// fallback (asks-relay; asks.mjs fallbackPushes): a `push: "go-between"` question nobody
+// relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
+// go-between (the main backlog session) has gone, and whose asker is headless, ended or
+// the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
+// send. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
+// start their helper only when `risa ask` printed its push line: while a go-between is
+// live it prints the relay line, and none starts.
 //
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
@@ -170,9 +192,14 @@
 // the last write's hashes and time).
 //
 // The answers (fleet-asks.mjs, loaded with it): while this machine holds the home, each
-// tick before the pick applies the answers given on other machines (`risa fleet answer`)
+// tick before the pick applies the answers given on other machines (`fleet answer`)
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
+//
+// The ranks (fleet-overlay.mjs, loaded with it): while this machine holds the home, the
+// project's ranks in the store's last fetched copy apply to the pick's facts (order,
+// holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
+// ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -193,8 +220,21 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { dismissAsk, getAsk, listAsks, settleDue, span } from "./asks.mjs";
-import { CAPTAIN_SESSION, nextCaptain } from "./captain.mjs";
+import {
+  RELAY_MIN,
+  dismissAsk,
+  fallbackPushes,
+  getAsk,
+  handToDispatcher,
+  listAsks,
+  markPushed,
+  pushText,
+  settleDue,
+  span,
+  toPush,
+} from "./asks.mjs";
+import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
@@ -223,7 +263,14 @@ import {
   swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { MACHINE_DIR, accountsOf, loadMachineConfig, workSwitch } from "./machine.mjs";
+import {
+  MACHINE_DIR,
+  accountsOf,
+  headlessKinds,
+  loadMachineConfig,
+  repoEntry,
+  workSwitch,
+} from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -236,10 +283,20 @@ import {
 import { doneFlags, landedTopics } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
-import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
+import {
+  START_GRACE_MS,
+  clearKeepStops,
+  hasRemoteControl,
+  keepAliveDecision,
+  keepAnswerAction,
+  remoteNamesOf,
+} from "./keep-alive.mjs";
+import { backlogDirty, openAsksOf } from "./bye.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
+import { listMessages, ownMailbox } from "./messages.mjs";
+import { frontDoor, idleDecision, idleMinOf, newMail, wakeOf } from "./on-demand.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -249,8 +306,8 @@ import {
   claudeChoiceFor,
   claudeEnvPrefix,
   claudeName,
-  itermApp,
   roleOfKind,
+  tabsHost,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinTarget, pinWarningAt } from "./pin.mjs";
@@ -267,13 +324,13 @@ import {
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** How often an idle tick runs `prd tidy --yes`. */
+/** How often an idle tick runs `tidy --yes`. */
 export const TIDY_EVERY_MS = 6 * 3600_000;
-/** How often the pickup (`prd dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
+/** How often the pickup (`dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
 export const PICKUP_EVERY_S = 300;
 /** The longest a pickup may take before the tick gives up on it (a hung fetch). */
 export const PICKUP_TIMEOUT_MS = 120_000;
@@ -335,12 +392,13 @@ export function tidyDue(
 export const sh = (/** @type {string} */ s) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** The command a new managed, run-through session's tab runs. */
+/** The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless). */
 export function sessionLine(
-  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string }} */ s,
+  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string,
+   *   headless?: boolean }} */ s,
 ) {
   const name = `${s.kind}-${s.topic}`;
-  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed -- `;
+  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
@@ -495,17 +553,21 @@ export const staleCode = (
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
  * stopped. Before each tick but the first, CURRENT (the tool's own code
  * hash) is compared with STARTED: changed, it returns { stale: true } without
- * ticking, so the caller re-execs between ticks. --once ticks once.
+ * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
+ * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
+ * message in the mailbox, RISA-1169); without it the sleep is one call.
  */
 export async function runLoop(
   /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
-   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown> }} */ {
+   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown>,
+   *   woken?: () => boolean }} */ {
     every,
     once = false,
     step,
     started,
     current,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    woken,
   },
 ) {
   for (let n = 0; ; n++) {
@@ -515,7 +577,29 @@ export async function runLoop(
     }
     await step();
     if (once) return { stale: false };
-    await sleep(every * 1000);
+    if (!woken) {
+      await sleep(every * 1000);
+      continue;
+    }
+    for (let left = every * 1000; left > 0; left -= 1000) {
+      await sleep(Math.min(1000, left));
+      if (left > 1000 && woken()) break;
+    }
+  }
+}
+
+/**
+ * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
+ * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
+ * loop's sleep wakes on one the tick didn't see.
+ */
+export function undeliveredIds(/** @type {string} */ main, env = process.env) {
+  try {
+    return listMessages(ownMailbox(main, env))
+      .filter((m) => !m.deliveredAt)
+      .map((m) => String(m.id));
+  } catch {
+    return null;
   }
 }
 
@@ -740,7 +824,9 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
 
 /**
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
- *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep }} FleetDigest
+ *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
+ *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
+ *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -783,7 +869,16 @@ async function loadFleet() {
   const digest = await import("./fleet-digest.mjs").catch(() => null);
   if (!digest) return null;
   const answers = await import("./fleet-asks.mjs").catch(() => null);
-  return { ...digest, ...(answers ? { answersStep: answers.answersStep } : {}) };
+  const overlay = await import("./fleet-overlay.mjs").catch(() => null);
+  const budget = await import("./fleet-budget.mjs").catch(() => null);
+  return {
+    ...digest,
+    ...(answers ? { answersStep: answers.answersStep } : {}),
+    ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+    ...(budget
+      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
+  };
 }
 
 /**
@@ -883,6 +978,51 @@ export const run = (
 
 const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
   run("node", [join(HERE, "../backlog/backlog.mjs"), ...args], { cwd: main });
+
+/** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
+const headlessNames = (/** @type {{ records: { name: string, record: Record<string, any> }[] }} */ g) =>
+  new Set(
+    g.records.filter((r) => r.record.headless === true || r.record.headless === "true").map((r) => r.name),
+  );
+
+/**
+ * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
+ * `headless.mjs stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
+ * a signal to its pid; any other one's PID gets SIGNAL.
+ */
+function endSession(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {{ name: string, pid: number, headless: boolean, signal: "SIGTERM" | "SIGKILL" }} */ s,
+) {
+  if (s.headless) {
+    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
+      cwd: p.main,
+      env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+    });
+    return r.ok
+      ? "headless stop"
+      : `headless stop failed (${(r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`})`;
+  }
+  const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
+  try {
+    process.kill(s.pid, s.signal);
+    return word;
+  } catch (e) {
+    return `${word} failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
+  }
+}
+
+const PUSH_PREFIX = "Now send a PushNotification: ";
+/**
+ * The push line `risa ask` printed for the dispatcher's own question, or null when it
+ * printed none: a live go-between relays it (asks.mjs RELAY_LINE), so no helper starts.
+ */
+const pushLineOf = (/** @type {string} */ printed) =>
+  printed
+    .split("\n")
+    .find((l) => l.startsWith(PUSH_PREFIX))
+    ?.slice(PUSH_PREFIX.length) ?? null;
 
 /** The .loops worktrees: { name, branch, dir }. */
 export function worktreesOf(/** @type {string} */ main) {
@@ -1117,11 +1257,11 @@ function contextStep(
         s.context = { ...s.context, [a.session]: { pid: a.pid, askId: id } };
       });
       out(`context: ${a.session} asked (${id})`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${a.topic}: ${a.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        continue;
+      }
       const helper = run(
         "bash",
         [
@@ -1212,6 +1352,53 @@ function watchMarks(/** @type {string} */ file) {
       /* not a mark */
     }
   return out;
+}
+
+/**
+ * The push of a headless session's question (RISA-438): the oldest open ask with
+ * `push: "dispatcher"` and no `pushedAt` (asks.mjs toPush) goes through the helper with
+ * the line `ask` would have printed (the session's label, topic and text), one a tick;
+ * it is marked `pushedAt` once the helper started, and a helper that didn't start is
+ * tried again next tick. The tick never runs it while limited (the helper is a claude).
+ * Returns whether it started one.
+ */
+function pushStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const [ask] = toPush(listAsks(p.asks));
+  if (!ask) return false;
+  const record = g.records.find((r) => r.name === ask.session)?.record;
+  const lab = record?.kind
+    ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
+    : "";
+  const line = pushText(ask, lab ? `${lab} · ` : "");
+  const who = ask.session ?? "a headless session";
+  if (dryRun) {
+    out(`push: would push ${ask.id} for ${who}: ${line}`);
+    return false;
+  }
+  const helper = run(
+    "bash",
+    [
+      join(launchBin({ main: p.main, env }), "open-session.sh"),
+      "--command",
+      helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
+      "--title",
+      HELPER_SESSION,
+      "--background",
+    ],
+    { cwd: p.main },
+  );
+  if (!helper.ok) {
+    const why = (helper.err || helper.out).trim().split("\n").pop() || `exit ${helper.code ?? "timeout"}`;
+    out(`push: ${HELPER_SESSION} didn't start for ${ask.id} (tried again next tick): ${why}`);
+    return false;
+  }
+  markPushed(p.asks, ask.id, g.facts.now);
+  out(`push: pushed ${ask.id} (${ask.topic}) for ${who}`);
+  return true;
 }
 
 /** Gathers the stuck facts and applies the decision. Returns whether it did anything. */
@@ -1375,11 +1562,11 @@ function stuckStep(
         };
       });
       out(`stuck: ${a.session} asked (${id})`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${a.topic}: ${a.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        continue;
+      }
       const helper = run(
         "bash",
         [
@@ -1435,6 +1622,162 @@ export function processLines(env = process.env) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The backlog kind's on-demand facts (keep-alive.mjs `onDemand`): the front door from the
+ * machine config, each listed repo's config and store name, the homes the home step read
+ * (HOMES, null: none read; then a repo with a store ahead keeps this one standing), and the
+ * wake from MAIL, the undelivered messages the tick listed in its own mailbox (null,
+ * unreadable: none).
+ * Undefined when the machine config doesn't load: the keep-alive runs as before.
+ */
+function onDemandOf(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string,
+   *   mail: string[] | null }} */ { env, homes, me, mail },
+) {
+  let machineConfig;
+  try {
+    machineConfig = loadMachineConfig({ env });
+  } catch {
+    return undefined;
+  }
+  /** @type {Record<string, Record<string, any> | null>} */
+  const configs = {};
+  /** @type {Record<string, string | null>} */
+  const projects = {};
+  for (const r of machineConfig?.repos ?? []) {
+    let config = null;
+    try {
+      const file = configIn(r.path);
+      config = file ? loadConfig({ path: file, env }).config : null;
+    } catch {
+      /* unreadable: its `work` alone decides */
+    }
+    configs[r.path] = config;
+    projects[r.path] = config ? (inboxStore(config)?.file.replace(/\.md$/, "") ?? null) : null;
+  }
+  // This checkout's own config is the one the dispatcher runs on.
+  const self = machineConfig ? repoEntry(machineConfig, p.main) : null;
+  if (self)
+    try {
+      const own = loadConfig({ env }).config;
+      configs[self.path] = own;
+      projects[self.path] = inboxStore(own)?.file.replace(/\.md$/, "") ?? null;
+    } catch {
+      /* as read above */
+    }
+  const door = frontDoor({
+    main: p.main,
+    machineConfig,
+    env,
+    record: g.records.some((r) => r.name === CAPTAIN_SESSION),
+    configs,
+    projects,
+    homes,
+    me,
+  });
+  return { ...door, wake: wakeOf({ undelivered: mail?.length ?? 0 }) };
+}
+
+/**
+ * The idle close (on-demand.mjs idleDecision): the backlog session the keep-alive opened on
+ * demand (its entry marked `onDemand`) is ended through the end command once it is idle, and
+ * its entry cleared, so the close is no death. A mark whose session is gone (no live record,
+ * no process, past the start grace) is dropped: a session opened by hand later is never
+ * closed. ONDEMAND: this tick's front door facts (none: it stands); MAIL: the undelivered ids
+ * (null: unreadable). A dry run prints the decision and ends nothing. Returns whether it acted.
+ */
+function idleStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   onDemand: { standing: boolean } | undefined, mail: string[] | null, bin: string }} */ {
+    dryRun,
+    env,
+    out,
+    onDemand,
+    mail,
+    bin,
+  },
+) {
+  const kind = CAPTAIN_SESSION;
+  const entry = readState(p.state).keepAlive?.[kind];
+  if (!entry?.onDemand) return false;
+  const now = g.facts.now;
+  const rec = g.records.find((r) => r.name === kind);
+  if (!rec?.live) {
+    const processes = processLines(env);
+    const gone =
+      rec?.record.rotating !== true &&
+      processes !== null &&
+      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      now - (entry.openedAt ?? 0) >= START_GRACE_MS;
+    if (!gone) return false;
+    if (dryRun) {
+      out(`keep-alive ${kind}: would drop its on-demand mark (its session is gone)`);
+      return false;
+    }
+    updateState(p.state, (s) => {
+      if (s.keepAlive?.[kind]) delete s.keepAlive[kind].onDemand;
+    });
+    out(`keep-alive ${kind}: its on-demand session is gone: mark dropped`);
+    return true;
+  }
+  const pid = rec.record.pid ?? 0;
+  const heartbeat =
+    readHeartbeats(heartbeatDirOf(p.sessions), (s, hpid) => s === kind && hpid === pid).find(
+      (h) => !h.agent,
+    ) ?? null;
+  // An unreadable process table holds it: busy.
+  let busy = true;
+  try {
+    busy = busyUnder(pid, processTable());
+  } catch {
+    /* held */
+  }
+  const d = idleDecision({
+    entry,
+    record: {
+      name: rec.name,
+      live: true,
+      started: rec.record.started,
+      rotating: rec.record.rotating === true,
+    },
+    standing: onDemand?.standing ?? true,
+    heartbeat,
+    busy,
+    undelivered: mail === null ? null : mail.length,
+    dirty: backlogDirty(p.main),
+    openAsks: openAsksOf(p.asks, kind),
+    now,
+    idleMin: idleMinOf(env),
+  });
+  if (d.action === "none") {
+    if (dryRun) out(`keep-alive ${kind}: stays open (${d.why})`);
+    return false;
+  }
+  if (dryRun) {
+    out(`keep-alive ${kind}: would close (${d.why})`);
+    return false;
+  }
+  const r = run("bash", [join(bin, "end-session.sh"), kind], {
+    cwd: p.main,
+    env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+  });
+  if (!r.ok) {
+    out(
+      `keep-alive ${kind}: closing failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`,
+    );
+    return false;
+  }
+  updateState(p.state, (s) => {
+    delete s.keepAlive?.[kind];
+  });
+  out(`keep-alive ${kind}: closed (${d.why})`);
+  return true;
 }
 
 /** Applies the answers to the keep-alive's own questions. */
@@ -1534,7 +1877,7 @@ function requestStep(
       now,
     });
   } catch (e) {
-    // The requester reads it in `prd session requests`.
+    // The requester reads it in `session requests`.
     const noticeFailed = e instanceof Error ? e.message : String(e);
     out(`  its notice failed: ${noticeFailed}`);
     try {
@@ -1897,6 +2240,7 @@ function drainStep(
     drain.state === "limited" || g.records.some((r) => r.live && drains[r.name]?.state === "limited");
   /** @type {string[]} */
   let reported = limited ? (prev.reported ?? []) : [];
+  const headless = headlessNames(g);
   if (limited) {
     /** @type {Map<number, { ppid: number, args: string }> | null} */
     let table = null;
@@ -1968,25 +2312,24 @@ function drainStep(
           } catch (e) {
             marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
           }
-          let sent = "TERM";
-          try {
-            process.kill(a.pid, "SIGTERM");
-          } catch (e) {
-            sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-          }
+          const sent = endSession(p, env, {
+            name: a.session,
+            pid: a.pid,
+            headless: headless.has(a.session),
+            signal: "SIGTERM",
+          });
           out(`usage limited: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked})`);
+        } else if (headless.has(a.session)) {
+          const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+          out(`usage limited: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
         } else {
-          try {
-            process.kill(a.pid, "SIGKILL");
-          } catch {
-            /* gone meanwhile */
-          }
+          endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
           out(`usage limited: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
         }
       }
     }
   }
-  if (swap) acted = swapStep(p, swap, { dryRun, now, out, report }) || acted;
+  if (swap) acted = swapStep(p, swap, { dryRun, env, headless, now, out, report }) || acted;
   const allow = drain.allow ?? null;
   const allowChanged = (prev.allow ?? null) !== allow;
   if (
@@ -2026,8 +2369,11 @@ function drainStep(
 function swapStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {NonNullable<ReturnType<typeof swapOf>>} */ swap,
-  /** @type {{ dryRun: boolean, now: number, out: (l: string) => void, report: (text: string) => boolean }} */ {
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, headless: Set<string>, now: number,
+   *   out: (l: string) => void, report: (text: string) => boolean }} */ {
     dryRun,
+    env,
+    headless,
     now,
     out,
     report,
@@ -2071,21 +2417,20 @@ function swapStep(
       } catch (e) {
         marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
       }
-      let sent = "TERM";
-      try {
-        process.kill(a.pid, "SIGTERM");
-      } catch (e) {
-        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-      }
+      const sent = endSession(p, env, {
+        name: a.session,
+        pid: a.pid,
+        headless: headless.has(a.session),
+        signal: "SIGTERM",
+      });
       out(
         `account swap: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked}): reopened on ${swap.swap.account}`,
       );
+    } else if (headless.has(a.session)) {
+      const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+      out(`account swap: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
     } else {
-      try {
-        process.kill(a.pid, "SIGKILL");
-      } catch {
-        /* gone meanwhile */
-      }
+      endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`account swap: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     }
   }
@@ -2238,30 +2583,34 @@ function resumePrep(
 function resumeActs(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {import("./resume.mjs").ResumeDecision} */ d,
-  /** @type {{ now: number, out: (l: string) => void }} */ { now, out },
+  /** @type {{ now: number, out: (l: string) => void, env: NodeJS.ProcessEnv, headless: Set<string> }} */ {
+    now,
+    out,
+    env,
+    headless,
+  },
 ) {
   let acted = false;
   for (const a of d.acts) {
     acted = true;
     if (a.type === "end") {
-      let sent = "TERM";
-      try {
-        process.kill(a.pid, "SIGTERM");
-      } catch (e) {
-        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-      }
+      const sent = endSession(p, env, {
+        name: a.session,
+        pid: a.pid,
+        headless: headless.has(a.session),
+        signal: "SIGTERM",
+      });
       updateState(p.state, (s) => {
         const c = s.resume?.claimed?.[a.session];
         if (c) c.termPid = a.pid;
         if (c) c.termAt = now;
       });
       out(`resume: ended ${a.session} (pid ${a.pid}, ${sent}): resumed once it has ended`);
+    } else if (a.type === "kill" && headless.has(a.session)) {
+      const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+      out(`resume: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
     } else if (a.type === "kill") {
-      try {
-        process.kill(a.pid, "SIGKILL");
-      } catch {
-        /* gone meanwhile */
-      }
+      endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`resume: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     } else {
       const r = run(
@@ -2652,7 +3001,9 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
 
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
- * lines it printed and the pick. With dryRun it only picks and prints.
+ * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
+ * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
+ * picks and prints.
  */
 export function tick(
   /** @type {ReturnType<typeof pathsOf>} */ p,
@@ -2668,19 +3019,21 @@ export function tick(
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
+  // Listed first, so every return hands them back (the wake, runLoop's `woken`).
+  const mail = undeliveredIds(p.main, env);
   let g;
   try {
     g = gather(p, env);
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     for (const l of lines) say(l);
-    return { lines, action: "none", acted: false };
+    return { lines, action: "none", acted: false, mail };
   }
   const { facts, records } = g;
   const now = facts.now;
 
   if (!dryRun) {
-    // The heartbeat (`risa status`'s last tick): every tick writes it, paused,
+    // The heartbeat (`status`'s last tick): every tick writes it, paused,
     // limited or not; the stuck watch keeps its own `stuck.lastTickAt`.
     updateState(p.state, (s) => void (s.lastTickAt = now));
     // Due defaults first, so a question whose session died still settles and
@@ -2693,6 +3046,31 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
+    // The go-between's fallback (asks-relay): a question it didn't relay in time, or whose
+    // go-between has gone, from an asker that can't push it, goes back to the dispatcher;
+    // the push step sends it.
+    try {
+      const relayMin = Number(env.RISA_ASK_RELAY_MIN);
+      const due = fallbackPushes(
+        listAsks(p.asks),
+        {
+          sessions: records.map((r) => ({
+            name: r.name,
+            kind: r.record.kind,
+            topic: r.record.topic,
+            live: r.live,
+            headless: r.record.headless === true || r.record.headless === "true",
+          })),
+        },
+        now,
+        { relayMin: env.RISA_ASK_RELAY_MIN && relayMin >= 0 ? relayMin : RELAY_MIN },
+      );
+      for (const a of due)
+        if (handToDispatcher(p.asks, a.id, { lockWaitMs: 500 }).handed)
+          out(`push: ${a.id} (${a.topic}) handed to the dispatcher: the backlog session didn't relay it`);
+    } catch (e) {
+      out(`push: couldn't hand over the unrelayed questions (${e instanceof Error ? e.message : String(e)})`);
+    }
     // The answers to the dispatcher's own asks, from earlier ticks.
     const asked = g.state.asked ?? {};
     for (const [session, { id, topic }] of Object.entries(asked)) {
@@ -2823,6 +3201,9 @@ export function tick(
   let holds = null;
   /** This machine's name, as the home step has it. */
   let homeMe = "unknown";
+  /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
+  /** @type {Record<string, { machine: string }> | null} */
+  let homeClaims = null;
   if (home)
     try {
       const h = home.homeTick({
@@ -2856,6 +3237,7 @@ export function tick(
         homeInbox = h.inboxWhy;
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
+        homeClaims = h.homes ?? null;
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -2943,8 +3325,49 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
+  // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
+  // the overlay's facts; the digest step still gets the table's own rows (and this pick).
+  let pickFacts = facts;
+  /** The ranks the overlay read: the budget's shares (null: none, or unreadable). */
+  let ranksRead = /** @type {import("./fleet-records.mjs").Ranks | null} */ (null);
+  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true) {
+    try {
+      const target = fleet.targetOf(loadConfig({ env }).config, env);
+      const ranks = target ? fleet.ranksNow({ store: target.store, env }) : null;
+      if (target && ranks) {
+        ranksRead = ranks;
+        const r = fleet.applyRanks(facts, ranks, target.project);
+        pickFacts = r.facts;
+        if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+      }
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
+    }
+    // The account budget (fleet-budget.mjs, RISA-1170), on the overlay's facts: a lower lane
+    // cap from the budget and the account's other projects' digests and shares (the store's
+    // last fetched copy). An unreadable budgets file is one line and nothing applied.
+    if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
+      try {
+        const target = fleet.targetOf(loadConfig({ env }).config, env);
+        const budgets = target ? fleet.budgetsNow({ store: target.store, env }) : null;
+        if (target && budgets) {
+          const r = fleet.applyBudget(pickFacts, {
+            project: target.project,
+            account: accountNameOf(acct.account, env),
+            budgets,
+            digests: fleet.digestsNow({ store: target.store }),
+            ranks: ranksRead,
+            now,
+          });
+          pickFacts = r.facts;
+          if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+        }
+      } catch (e) {
+        homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
+      }
+  }
   /** @type {import("./dispatch-pick.mjs").Pick} */
-  let choice = pick(facts);
+  let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
@@ -2970,10 +3393,10 @@ export function tick(
         ...choice.reasons,
       ],
     };
-  // A dry run names a hold's date and reason beside it (prd list's rows carry them; a bare hold prints as it was).
+  // A dry run names a hold's date and reason beside it (the list rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
-      facts.rows
+      pickFacts.rows
         .filter((/** @type {{ held?: unknown }} */ r) => r.held)
         .map((/** @type {{ topic: string, held?: { date: string, why: string } }} */ r) => [
           r.topic,
@@ -3051,6 +3474,13 @@ export function tick(
     out(`stuck: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // A headless session's question, pushed for it (RISA-438). Not while limited: the helper is a claude.
+  try {
+    if (!limited && pushStep(p, g, { dryRun, env, out })) watched = true;
+  } catch (e) {
+    out(`push: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   // The finish of a landed topic: after the pick, one topic a tick.
   try {
     if (finishStep(p, g, drain, { dryRun, env, out })) watched = true;
@@ -3081,7 +3511,11 @@ export function tick(
       out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // On demand (on-demand.mjs): off the front door, the backlog session opens for a message.
+  // Not while limited: the pause gate holds it then, as any kept session.
+  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe, mail });
   const keepDecisions = keepAliveDecision({
+    onDemand,
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
@@ -3115,11 +3549,23 @@ export function tick(
     }
   };
 
+  // The idle close: after the keep-alive's opens, never while limited or draining.
+  const idle = (/** @type {boolean} */ dry, /** @type {string} */ bin) => {
+    if (limited || drain.state !== "normal") return false;
+    try {
+      return idleStep(p, g, { dryRun: dry, env, out, onDemand, mail, bin });
+    } catch (e) {
+      out(`keep-alive backlog: the idle close: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  };
+
   if (dryRun) {
+    idle(true, launchBin({ main: p.main, env }));
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false };
+    return { lines, action: choice.action, acted: false, mail };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -3140,7 +3586,10 @@ export function tick(
   for (const d of keepDecisions) {
     if (d.reset)
       updateState(p.state, (s) => {
-        delete s.keepAlive?.[d.kind];
+        // The on-demand mark and its open's time stay: they make the session closable.
+        const e = s.keepAlive?.[d.kind];
+        if (e?.onDemand) s.keepAlive[d.kind] = { deaths: 0, openedAt: e.openedAt, onDemand: true };
+        else delete s.keepAlive?.[d.kind];
       });
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
@@ -3161,7 +3610,10 @@ export function tick(
         rotating: undefined,
       });
       updateState(p.state, (s) => {
-        s.keepAlive = { ...s.keepAlive, [d.kind]: { deaths: d.deaths ?? 0, openedAt: now } };
+        s.keepAlive = {
+          ...s.keepAlive,
+          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now, ...(d.onDemand ? { onDemand: true } : {}) },
+        };
       });
       const r = run("bash", [join(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
       // A tab that never opened is no quick death: the entry goes back as it was.
@@ -3202,11 +3654,11 @@ export function tick(
         };
       });
       out(`  filed ask ${id}`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${d.kind}: ${d.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        continue;
+      }
       const helper = openTab(
         helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
         HELPER_SESSION,
@@ -3215,12 +3667,13 @@ export function tick(
     }
   }
 
+  if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
   // The resume's acts: ending a live stalled session, or this tick's one resume.
   if (resume?.decision.acts.length && !homeBlocked)
     try {
-      if (resumeActs(p, resume.decision, { now, out })) keptActed = true;
+      if (resumeActs(p, resume.decision, { now, out, env, headless: headlessNames(g) })) keptActed = true;
     } catch (e) {
       out(`resume: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -3255,17 +3708,44 @@ export function tick(
         out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
         if (!made.ok) break;
       }
-      writeRecord(p.sessions, session, { kind, topic, managed: true, auto: true });
+      // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
+      // a headless launch writes its own), so a tab session, the fallback's too, has none.
+      writeRecord(p.sessions, session, {
+        kind,
+        topic,
+        managed: true,
+        auto: true,
+        headless: undefined,
+        sessionId: undefined,
+        bgId: undefined,
+        configDir: undefined,
+        settingsFile: undefined,
+      });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
-      const opened = openTab(
-        sessionLine({ kind, topic, dir, wrapper: join(bin, "session.sh"), model }),
-        session,
-      );
-      if (opened.ok) out(`  ${session}: ${result(opened)}`);
+      const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
+      // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
+      let failed = "";
+      /** @type {string[]} */
+      let kinds = [];
+      try {
+        kinds = headlessKinds(loadMachineConfig({ env }));
+      } catch {
+        /* a machine config that doesn't load: a tab, as without one */
+      }
+      if (kinds.includes(kind)) {
+        const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
+        if (bg.ok) {
+          out(`  ${session}: started headless (${result(bg)})`);
+          break;
+        }
+        failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
+      }
+      const opened = openTab(sessionLine(line), session);
+      if (opened.ok) out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
       else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
-        out(`  ${session}: ${neverOpened(opened)}${fresh ? undo(false) : ""}`);
+        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}`);
       }
       break;
     }
@@ -3313,12 +3793,12 @@ export function tick(
       updateState(p.state, (s) => {
         s.asked = { ...s.asked, [session]: { id, topic } };
       });
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${topic}: ${choice.text}`;
+      const push = pushLineOf(r.out);
       out(`  filed ask ${id}`);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        break;
+      }
       const helper = openTab(
         helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
         HELPER_SESSION,
@@ -3336,11 +3816,11 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true };
+        return { lines, action: "tidy", acted: true, mail };
       }
   }
   for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed };
+  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed, mail };
 }
 
 // ---- the command line ------------------------------------------------------------
@@ -3511,11 +3991,11 @@ async function main() {
   }
   if (o.restart) {
     const was = lockHolder(p.lock);
-    // No tab to open (no iTerm2): refuse before stopping anything. A detached one
+    // No tab to open (neither iTerm2 nor tmux): refuse before stopping anything. A detached one
     // would end at the start's own check below, so either way none would run.
     if (!canOpenTabs()) {
       console.error(
-        `${toolCmd.prd}: --restart needs iTerm2 (${itermApp()}) to open the new dispatcher's tab, as dispatch does to open sessions; ${was ? `the running one (pid ${was}) was left running` : "none was started"}`,
+        `${toolCmd.prd}: --restart needs a terminal tab (iTerm2, else tmux) for the new dispatcher, as dispatch does to open sessions, and none can open here (${tabsHost().where}); ${was ? `the running one (pid ${was}) was left running` : "none was started"}`,
       );
       process.exit(1);
     }
@@ -3571,7 +4051,7 @@ async function main() {
 
   if (!canOpenTabs()) {
     console.error(
-      `${toolCmd.prd}: dispatch needs iTerm2 (${itermApp()}) to open sessions; --dry-run shows what it would do`,
+      `${toolCmd.prd}: dispatch needs a terminal tab (iTerm2, else tmux) to open sessions, and none can open here (${tabsHost().where}); --dry-run shows what it would do`,
     );
     process.exit(1);
   }
@@ -3668,9 +4148,13 @@ async function main() {
   let last = "";
   /** @type {ReturnType<typeof staleness> | null} */
   let check = null;
+  // The undelivered message ids the last tick saw: one it didn't wakes the sleep (RISA-1169).
+  /** @type {string[]} */
+  let seen = [];
   const end = await runLoop({
     every: o.every,
     once: o.once,
+    woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
     started: CODE_AT_START,
     current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
     step: async () => {
@@ -3697,6 +4181,7 @@ async function main() {
         home,
         watcher: o.once ? null : realWatcher,
       });
+      seen = t.mail ?? [];
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);

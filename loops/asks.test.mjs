@@ -17,14 +17,22 @@ import {
   age,
   answerAsk,
   awaitsAnswer,
+  blocksOf,
   clock,
   createAsk,
   dismissAsk,
+  factsPaths,
   formatAsks,
   formatAsksShort,
   getAsk,
+  goBetweenLive,
   isListed,
   listAsks,
+  markAskerPush,
+  markRelayed,
+  rankAsks,
+  relayOverdue,
+  relayPlan,
   settleAsk,
   settleDue,
   shorten,
@@ -62,6 +70,8 @@ describe("createAsk", () => {
       defaults: false,
       defaultAt: null,
       askedAt: "2026-11-21T10:00:00.000Z",
+      blocks: "now",
+      relayedAt: null,
       answer: null,
       answeredAt: null,
       defaulted: false,
@@ -200,6 +210,32 @@ describe("formatting", () => {
     ).toBe(
       `2 open questions (a1 t ${age(new Date(now - 3600000).toISOString(), now)}, a2 t ${age(new Date(now - 300000).toISOString(), now)}), 1 report, 1 decided for you.`,
     );
+  });
+
+  describe("the skeptic's decided line", () => {
+    const now = Date.parse("2026-11-21T10:00:00Z");
+    const decided = (skeptic) =>
+      question({ recommended: null, skeptic, chose: "yes", now: now - 5 * 60_000 });
+    const line = () =>
+      formatAsks(listAsks(dir), now)
+        .split("\n")
+        .find((l) => l.includes("→"));
+    const at = clock(new Date(now - 5 * 60_000).toISOString());
+
+    it("names Fable, the trigger and the id for a hard record", () => {
+      decided({ id: "s7", kind: "hard", trigger: "running", verdict: "decide", why: "the cap is spent" });
+      expect(line()).toBe(`    → Fable chose "yes" at ${at}, 5m ago (HARD running, s7): the cap is spent`);
+    });
+
+    it("keeps a skeptic chose for an ask record", () => {
+      decided({ id: "s2", kind: "ask", verdict: "decide", why: "reversible" });
+      expect(line()).toBe(`    → a skeptic chose "yes" at ${at}, 5m ago: reversible`);
+    });
+
+    it("keeps a skeptic chose for an ask filed before kinds were kept", () => {
+      decided({ id: "s1", verdict: "decide", why: "reversible" });
+      expect(line()).toBe(`    → a skeptic chose "yes" at ${at}, 5m ago: reversible`);
+    });
   });
 
   it("ages and shortens", () => {
@@ -471,5 +507,211 @@ describe("defaults", () => {
     expect(open).not.toContain("a2 ");
     expect(decided).toContain("a2  question  demo  40m ago, prd-demo");
     expect(decided).toContain(`    → took "yes" at ${at}, 10m ago, unanswered`);
+  });
+});
+
+describe("blocks and ranking", () => {
+  const T0 = Date.parse("2026-11-21T10:00:00Z");
+  const q = (blocks, extra = {}) => question({ blocks, now: T0, ...extra });
+  const ranks = (facts) => rankAsks(listAsks(dir), facts).map((a) => [a.id, a.urgency, a.reasons]);
+
+  it("createAsk stores blocks (default now), refuses it on a report and refuses later", () => {
+    expect(question().blocks).toBe("now");
+    expect(q("soon")).toMatchObject({ blocks: "soon", relayedAt: null });
+    expect(() => createAsk(dir, { kind: "report", topic: "t", text: "r", blocks: "no" })).toThrow(
+      /report blocks nothing/,
+    );
+    expect(() => q("later")).toThrow(/blocks is one of now, soon, no, not later/);
+    expect(report()).not.toHaveProperty("blocks");
+  });
+
+  it("an ask file without the field reads now", () => {
+    question(); // makes the folder
+    writeFileSync(
+      join(dir, "a9.json"),
+      JSON.stringify({ id: "a9", kind: "question", topic: "t", text: "old?", options: [] }),
+    );
+    expect(blocksOf(getAsk(dir, "a9"))).toBe("now");
+    expect(blocksOf({ kind: "report" })).toBeNull();
+  });
+
+  it("orders a no, a soon and a now question by urgency", () => {
+    q("no");
+    q("soon");
+    q("now");
+    expect(ranks({})).toEqual([
+      ["a3", "now", []],
+      ["a2", "soon", []],
+      ["a1", "no", []],
+    ]);
+  });
+
+  it("raises a soon question from a live prd session: holds a slot", () => {
+    q("soon", { session: "prd-x", topic: "x" });
+    expect(ranks({ sessions: [{ name: "prd-x", kind: "prd", topic: "x", live: true }] })).toEqual([
+      ["a1", "now", ["holds a slot"]],
+    ]);
+  });
+
+  it("raises a no question whose topic a row is after: <topic> waits on it", () => {
+    q("no", { topic: "t", session: null });
+    expect(
+      ranks({
+        rows: [
+          { topic: "t2", after: ["t"] },
+          { topic: "t3", after: [] },
+        ],
+      }),
+    ).toEqual([["a1", "now", ["t2 waits on it"]]]);
+  });
+
+  it("raises a soon question its asker waits on: its session waits on it", () => {
+    q("soon", { session: "plan-y" });
+    q("soon", { session: "plan-y" });
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [200, { ppid: 100, args: "/bin/zsh -c risa ask --wait a1" }],
+      [201, { ppid: 200, args: "node /x/loops/ask.mjs ask --wait a1" }],
+      [300, { ppid: 1, args: "node ask.mjs ask --wait a2" }],
+    ]);
+    const sessions = [{ name: "plan-y", kind: "plan", live: true, pid: 100 }];
+    expect(ranks({ sessions, table })).toEqual([
+      ["a1", "now", ["its session waits on it"]],
+      ["a2", "soon", []],
+    ]);
+  });
+
+  it("names an asker whose record is dead, but not the dispatcher's", () => {
+    q("soon", { session: "plan-gone" });
+    createAsk(dir, {
+      kind: "question",
+      topic: "demo",
+      text: "Q?",
+      session: "dispatch",
+      blocks: "soon",
+      now: T0,
+    });
+    const sessions = [
+      { name: "plan-gone", kind: "plan", live: false },
+      { name: "dispatch", kind: "dispatch", live: false },
+    ];
+    expect(ranks({ sessions })).toEqual([
+      ["a1", "soon", ["its session has ended"]],
+      ["a2", "soon", []],
+    ]);
+  });
+
+  it("factsPaths finds the folders from the asks folder", () => {
+    const tmp = join(dir, "..");
+    expect(factsPaths(join(tmp, ".loops", ".asks"), {})).toEqual({
+      sessionsDir: join(tmp, ".loops", ".sessions"),
+      heartbeatDir: join(tmp, ".loops", ".heartbeat"),
+      main: tmp,
+    });
+    expect(factsPaths(join(tmp, ".loops", ".asks"), { RISA_SESSIONS_DIR: "/s/.sessions" })).toMatchObject({
+      sessionsDir: "/s/.sessions",
+      heartbeatDir: "/s/.heartbeat",
+    });
+  });
+
+  it("breaks ties by reasons, then oldest first; reports after questions, decided ones last", () => {
+    question({ blocks: "soon", defaults: true, waitMin: 0, now: T0 }); // a1: will default
+    q("soon", { now: T0 + 3000, topic: "late" }); // a2
+    q("soon", { now: T0 + 2000 }); // a3
+    report(); // a4
+    q("soon", { now: T0 + 4000, topic: "both", session: "prd-both" }); // a5
+    q("soon", { now: T0 + 1000, topic: "late", session: "prd-one" }); // a6
+    settleAsk(dir, "a1", { now: T0 + 60_000 });
+    const facts = {
+      sessions: [
+        { name: "prd-both", kind: "prd", live: true },
+        { name: "prd-one", kind: "plan", live: true },
+      ],
+      rows: [{ topic: "r", after: ["both", "late"] }],
+    };
+    expect(ranks(facts)).toEqual([
+      ["a5", "now", ["holds a slot", "r waits on it"]],
+      ["a6", "now", ["r waits on it"]],
+      ["a2", "now", ["r waits on it"]],
+      ["a3", "soon", []],
+      ["a4", null, []],
+      ["a1", null, []],
+    ]);
+  });
+
+  it("formatAsks prints each question's urgency and reasons on its first line", () => {
+    q("soon", { session: "prd-x", topic: "x" });
+    q("no");
+    const out = formatAsks(
+      rankAsks(listAsks(dir), { sessions: [{ name: "prd-x", kind: "prd", live: true }] }),
+      T0 + 5 * 60_000,
+    );
+    const firsts = out.split("\n").filter((l) => /^a\d/.test(l));
+    expect(firsts).toEqual([
+      "a1  question  x  5m ago, prd-x, blocks now (holds a slot)",
+      "a2  question  demo  5m ago, prd-demo, blocks no",
+    ]);
+  });
+});
+
+describe("the go-between's relay (asks-relay)", () => {
+  const T = Date.parse("2026-11-29T10:00:00Z");
+  const min = 60_000;
+
+  it("goBetweenLive: only a live record named backlog of kind backlog", () => {
+    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: true }] })).toBe(true);
+    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: false }] })).toBe(false);
+    expect(goBetweenLive({ sessions: [{ name: "backlog-triage", kind: "backlog", live: true }] })).toBe(
+      false,
+    );
+    expect(goBetweenLive({})).toBe(false);
+  });
+
+  it("relayOverdue: a go-between's question, unrelayed and unpushed, relayMin past filing", () => {
+    const a = question({ push: "go-between", now: T });
+    expect(relayOverdue(a, T + 9 * min, 10)).toBe(false);
+    expect(relayOverdue(a, T + 10 * min, 10)).toBe(true);
+    expect(relayOverdue({ ...a, relayedAt: "x" }, T + 20 * min, 10)).toBe(false);
+    expect(relayOverdue({ ...a, pushedAt: "x" }, T + 20 * min, 10)).toBe(false);
+    expect(relayOverdue({ ...a, push: undefined }, T + 20 * min, 10)).toBe(false);
+    expect(relayOverdue({ ...a, answeredAt: "x" }, T + 20 * min, 10)).toBe(false);
+  });
+
+  it("relayPlan: unrelayed questions ranked, push for blocked-now go-between ones while the user is away; reports after", () => {
+    const now = question({ push: "go-between", now: T });
+    const soon = question({ push: "go-between", blocks: "soon", now: T });
+    const pushed = question({ push: "go-between", now: T });
+    markRelayed(dir, question({ push: "go-between", now: T }).id, { now: T });
+    const asker = question({ now: T });
+    report();
+    const all = listAsks(dir).map((a) => (a.id === pushed.id ? { ...a, pushedAt: "x" } : a));
+    const plan = relayPlan(all, {}, T + min, { label: () => "Captain Sisko · " });
+    expect(plan.questions.map((q) => [q.id, q.push])).toEqual([
+      [now.id, true],
+      [pushed.id, false],
+      [asker.id, false],
+      [soon.id, false],
+    ]);
+    expect(plan.questions[0].pushLine).toBe("Now send a PushNotification: Captain Sisko · demo: Land now?");
+    expect(plan.reports.map((r) => r.kind)).toEqual(["report"]);
+    const active = relayPlan(all, { promptAt: new Date(T).toISOString() }, T + min, { idleMin: 10 });
+    expect(active.questions.every((q) => !q.push)).toBe(true);
+    const idle = relayPlan(all, { promptAt: new Date(T).toISOString() }, T + 11 * min, { idleMin: 10 });
+    expect(idle.questions[0].push).toBe(true);
+  });
+
+  it("markRelayed sets relayedAt (and pushedAt), refuses a report; markAskerPush only while overdue", () => {
+    const a = question({ push: "go-between", now: T });
+    expect(markAskerPush(dir, a.id, { now: T + min, relayMin: 10 }).pushed).toBe(false);
+    const mine = markAskerPush(dir, a.id, { now: T + 10 * min, relayMin: 10 });
+    expect(mine.pushed).toBe(true);
+    expect(mine.ask).toMatchObject({ push: "asker", pushedAt: new Date(T + 10 * min).toISOString() });
+    expect(markAskerPush(dir, a.id, { now: T + 20 * min, relayMin: 10 }).pushed).toBe(false);
+    const b = question({ push: "go-between", now: T });
+    expect(markRelayed(dir, b.id, { pushed: true, now: T })).toMatchObject({
+      relayedAt: new Date(T).toISOString(),
+      pushedAt: new Date(T).toISOString(),
+    });
+    expect(() => markRelayed(dir, report().id)).toThrow(AskError);
   });
 });

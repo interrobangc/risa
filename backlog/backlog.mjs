@@ -71,7 +71,8 @@
 //   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--anyway]
 //                                            a look-alike prints it and files nothing (exit 3)
 //                                            unless --anyway; ingest always files, and notes them
-//   backlog set B-n… key=value… [--archived]   keys: status type title prd owner commit
+//   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit
+//                                            --note: each item gets the note, in the same commit
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
 //   backlog claim B-n… [--as OWNER] [--force]   owner defaults to your branch
@@ -1468,8 +1469,12 @@ function main() {
       const at = pos.findIndex((p) => p.includes("="));
       const list = ids(at < 0 ? pos : pos.slice(0, at));
       const pairs = at < 0 ? [] : pos.slice(at);
-      if (!pairs.length) throw new fmt.BacklogError(`usage: set ${fmt.IDS.prefix}n… key=value…`);
-      write("set", about(list, `set ${pairs.join(", ")}`), (b, c) => {
+      const usage = `usage: set ${fmt.IDS.prefix}n… key=value… [--note TEXT]`;
+      if (!pairs.length) throw new fmt.BacklogError(usage); // a note alone is `note`
+      const note = opts.note;
+      if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
+      const what = `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`;
+      write("set", about(list, what), (b, c) => {
         for (const id of list) {
           const it = target(b, c, id, opts.archived);
           for (const p of pairs) {
@@ -1477,6 +1482,7 @@ function main() {
             if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
             fmt.setField(it, p.slice(0, eq), p.slice(eq + 1));
           }
+          if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
         }
       });
       return console.log(`updated ${list.join(", ")}`);

@@ -8,15 +8,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-| Slice | Wave | State   | Merge into `prd/central-backlog` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | landed  | 3eac23d                          |
-| 2     | 2    | landed  | 01df32c                          |
-| 3     | 3    | landed  | 77f6fd1                          |
-| 4     | 4    | landed  | c0c3c72                          |
-| 5     | 5    | merged  | a7a61af, fix 920c865             |
-| 6     | 6    | planned | —                                |
-| 7     | 6    | planned | —                                |
+| Slice | Wave | State  | Merge into `prd/central-backlog` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | landed | 3eac23d                          |
+| 2     | 2    | landed | 01df32c                          |
+| 3     | 3    | landed | 77f6fd1                          |
+| 4     | 4    | landed | c0c3c72                          |
+| 5     | 5    | landed | a7a61af, fix 920c865             |
+| 6     | 6    | merged | 9e9e170                          |
+| 7     | 6    | merged | 2653e6f                          |
 
 **Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): `pnpm test` green on the merged tip (3171 tests); sync: up to date. **Landed** in main through PR #82 (`--no-review`: Codex out of credits), tier none; report a147; worktree removed.
 
@@ -30,7 +30,9 @@
 
 **Wave 5 (2026-11-29, new session):** no cut-off landing; git matches _Status_. Ingest found nothing new for this topic; sync: no merge needed. Slice 5 started: worktree `.loops/central-backlog-5`, agent spawned on opus (a first spawn went out without its brief, did nothing and was stopped; respawned with the full prompt); watch running. Handed off 11372bc (quick check passed, 13/13), merged a7a61af. Tier none: `pnpm test` on the merged tip. Slice 5's notes for 6 and 7: `cites` is a list; a set replaces the whole row (`hold` true, false or null); order stays contiguous per project; `closedIn` closes a topic row only when its project's digest is present and lacks the topic (the overlay must skip closed rows itself); `MAX_LANES` 19; `fleet-brief.mjs` keeps its own `RANKS_FILE`/`LEDGER_FILE` (a test asserts they match).
 
-**Open (urgent):** main's Linux CI has been red since the fleet slices landed (reported by prd-fixes-bug, run 46245796320): fleet.test (usage line), 7 fleet-brief tests (the stub exits 1), fleet-asks.test. Tier-none landings ran only macOS `pnpm test`. Cause: the fleet CLIs ran under a temp HOME with no git identity; Linux git refuses to guess one (macOS guesses), so every store write failed; plus a `(59|60)m` regex that a fast runner prints as `1h`. Fix a641263 (test env gets fictional GIT_AUTHOR/COMMITTER vars; tests only), merged 920c865. Land wave 5 gated on `risa ci run unit` (Linux), not tier none, then message prd-fixes-bug (uds:/tmp/cc-socks/36158.sock), whose wave 17 waits on it. Local `pnpm test` on a7a61af at load ~70: 13 failures, all known load flakes outside the diff (noted on RISA-1171). `risa ci run unit` on 3d56fdd: green (run 46247579050). Sync: no merge needed. PR #94; Codex out of credits (exit 4), landing `--no-review`, tier unit. Docs at landing: none folded (fleet docs come with slices 6 and 7).
+**Next (wave 6, the last):** slices 6 (dispatchers apply the ranks) and 7 (the fleet rule in the prompt, and the docs), at once; both blocked only by merged slices: ready. Sync first. **Gate wave 6 on `risa ci run unit` (Linux), never tier none:** waves 2-4's tier-none landings let Linux-only fleet test failures reach main (fixed in wave 5). Tell both slice agents: any test that runs a store-writing CLI under a temp HOME sets fictional `GIT_AUTHOR_NAME/EMAIL` and `GIT_COMMITTER_NAME/EMAIL` (Linux git won't guess an identity). After wave 6 lands: fold the docs, `risa backlog done RISA-794`, `risa rm central-backlog`.
+
+**Wave 6 (2026-11-29, new session):** no cut-off landing; git matches _Status_. Ingest found nothing new; sync: no merge needed. RISA-1177 (fleet tests red on Linux) marked ready at 13a37f9 (wave 5's fix). Slices 6 and 7 started: worktrees `.loops/central-backlog-6` and `-7`, one agent each on opus, told the Linux git-identity rule; watch running. Slice 6 handed off 3612295 (quick check passed, 15 tests), merged 9e9e170; its notes: a topic `hold: false` exempts it from a project hold; holds cover `replan` rows too; machinery.md trimmed to exactly its budget. Slice 7 handed off 48efc93 (quick check passed), merged 2653e6f. CI unit: first run failed on prettier in this plan (my table edit), fixed 5d2c644; rerun green (run 46249180843). Sync: no merge needed. Docs at landing: slices 6 and 7 wrote the fleet docs (machinery, backlog, inbox), each at its budget; nothing more to fold.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 

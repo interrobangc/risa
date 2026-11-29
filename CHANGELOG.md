@@ -4,6 +4,10 @@ Each release's changes a project may need to act on. A change to a generic role 
 
 ## Unreleased
 
+## v0.4.0
+
+- `inbox.md` gains a last section, _Research notes_: where notes live in the inbox store and the four `research` verbs.
+- New `risa research <list|show|edit|append>` keeps research notes (`research/<topic>.md`) in the inbox store, shared by every project and machine; the backlog prompt's hand-off rule points to it.
 - Risa runs on Linux, or a Mac without iTerm2: sessions open as windows of a tmux session, `risa` (`tmux attach -t risa`), notifications go through `notify-send`, and `risa autostart` writes a systemd user service and timer; a Mac with iTerm2 is unchanged. `RISA_HOST_TABS=iterm|tmux` and `RISA_HOST_AUTOSTART=launchd|systemd` force a host (RISA-1102).
 - `orchestrator.md` gains _Docs at landing_, the section the orchestrator prompt already cited: where a wave's decisions go, trimming, the docs budget, then `status-trim` (RISA-1130).
 - `planner.md` gains _What to ask_, the section the planner prompt cited (a project's additions under the same heading now end it instead of following the doc) (RISA-1174).

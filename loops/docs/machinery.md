@@ -8,20 +8,25 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, in a tab of its own, ticks every 60 s: one action from the pick (start, plan or reopen a topic, in row order, under the cap, no hot-file collision), the keep-alive (backlog, inbox), session requests, the context and stuck follow-ups, the pickup, `tidy` every six hours. `--pause`/`--resume`, `--cap`, `--dry-run`.
-- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing: "close it out", or "leave it"; never defaults): **quiet** (no heartbeat for 30 min, nothing running), a watch action unhandled, or **notified** (a notification came after its turn ended, no turn for 10 min: Risa can't wake it; a SendMessage may).
-- **The stop mark:** `--stop` and `--restart` record the end (`stopped` in `.loops/.dispatch.json`: pid, time, why); every end logs a line in `.dispatch.log`. A gone pid with no mark crashed or was killed.
+- **`{{prd}} dispatch`** ticks every 60 s (sooner on a message): one pick (start, plan or reopen, by row, under the cap, no hot-file clash), the keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` every 6 h.
+- **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or session request, close after 30 idle min (`RISA_BACKLOG_IDLE_MIN`; `RISA_BACKLOG_ON_DEMAND=off`: all stand).
+- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing "close it out", or "leave it"): **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
+- **The fleet,** at the project's home: each tick applies store answers to local asks, then the project's ranks and budget cap to the pick (none when unreadable, `RISA_FLEET_RANKS=off`, `RISA_FLEET_BUDGET=off`); writes the digest when due.
+- **The stop mark:** `--stop`, `--restart` record `stopped` in `.loops/.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate
 
-Busy: the 5-minute load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks and slice starts). Those wait while busy, up to `RISA_LOAD_WAIT` (600 s); `{{prd}} start` only warns, the dispatcher starts nothing, `{{prd}} status` shows it. An unread load isn't busy; `RISA_LOAD_GATE=off`.
+Busy: the 5-minute load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait up to `RISA_LOAD_WAIT` (600 s); `{{prd}} start` only warns, the dispatcher starts nothing. An unread load isn't busy; `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
-A session started by `session.sh` (prd, plan, backlog, inbox, hotfix, recovery) has `.loops/.sessions/<name>.json` (pid, kind, topic, dir, managed, ended), outliving the session, gone with its worktree; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` branch is a loop) and lists what's open (work not committed or pushed, worktrees, a stack, a held lease, jobs, questions; exit 3), or releases its leases and ends it; a loop only reports.
+A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goes; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` branch: a loop, which only reports) and lists what's open (exit 3), or releases its leases and ends it.
+
+**Headless** (`claude --bg`, no tab): `loops/headless.mjs`'s header.
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe ones. Never dirty worktrees, the main checkout, unmerged branches, sessions.
-- `rm.sh <name>` removes worktree, stack, test database, slot, merged branch; refuses uncommitted work or slice worktrees left, unless `--force`. Rotate runs it for a landed standing topic with nothing runnable.
-- **`{{prd}} cost [<topic>]`**: tokens by model per slice, from transcripts and the ledger `rm` saves first (`.loops/.cost/`).
+- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe ones. Never dirty or unmerged work, the main checkout, sessions.
+- `rm.sh <name>` removes worktree, stack, test DB, slot, merged branch; dirty work or leftover slices need `--force`.
+- **A cross-repo side** (`loops/cross.mjs`): worktrees `<home>-<topic>[-<n>]`, its slices note the home's backlog; the home's `rm` ends both.
+- **`{{prd}} cost [<topic>]`**: tokens by model per slice (`.loops/.cost/`).

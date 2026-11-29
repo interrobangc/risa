@@ -318,6 +318,25 @@ describe("backlog, recovery and hotfix sessions", () => {
     );
   });
 
+  it("a hotfix whose record carries its conversation's id resumes that one by id (RISA-1186)", () => {
+    const base = { dir: "/w/hotfix-t", branch: "hotfix/t", conversation: true, runThrough: false, wrapper };
+    const record = { model: "sonnet", session: "0b5c2e1a-6f3d-4a7e-9c21-5d8e7f6a1b20" };
+    const resumed = chooseCommand({ ...base, record });
+    expect(resumed.mode).toBe("continue");
+    expect(resumed.command).toBe(
+      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --resume ${record.session} --remote-control hotfix-t`,
+    );
+    // No saved conversation, or a rotation cut short: fresh, as before.
+    const prompt = `--remote-control hotfix-t "$(/o/prompt.sh hotfix t)"`;
+    expect(chooseCommand({ ...base, conversation: false, record }).command).toContain(
+      `--model sonnet ${prompt}`,
+    );
+    expect(chooseCommand({ ...base, record: { ...record, rotating: true } }).mode).toBe("fresh");
+    // A prd or plan session keeps --continue, recorded id or not.
+    const prd = { dir: "/w/.loops/t", branch: "prd/t", conversation: true, runThrough: false, wrapper };
+    expect(chooseCommand({ ...prd, record }).command).toContain("--continue --remote-control prd-t");
+  });
+
   it("pnpm prd open reopens a recorded backlog session fresh, even with conversations in the main checkout", () => {
     const folder = join(projects, projectFolder(main));
     mkdirSync(folder, { recursive: true });
@@ -340,6 +359,15 @@ describe("backlog, recovery and hotfix sessions", () => {
     const out = ok(["hotfix-trim", "--print"]);
     expect(out).toContain(`cd ${join(loops, "hotfix-trim")} && `);
     expect(out).toContain("--model sonnet --continue --remote-control hotfix-trim");
+    writeRecord("hotfix-trim", {
+      kind: "hotfix",
+      model: "sonnet",
+      session: "7d1e4b2c-3a5f-4c8d-b6e9-2f0a1c3d5e7b",
+      ended: "2026-01-01T00:00:00Z",
+    });
+    expect(ok(["hotfix-trim", "--print"])).toContain(
+      "--model sonnet --resume 7d1e4b2c-3a5f-4c8d-b6e9-2f0a1c3d5e7b --remote-control hotfix-trim",
+    );
     rmSync(join(projects, projectFolder(join(loops, "hotfix-trim"))), { recursive: true });
   });
 
@@ -737,7 +765,7 @@ describe("pnpm prd open", () => {
 
   it("prints the command without iTerm2, and with --print", () => {
     const out = ok(["auto"], { RISA_ITERM_APP: join(root, "no-such-app") });
-    expect(out).toMatch(/iTerm2 isn't here/);
+    expect(out).toMatch(/^No terminal tab here.*iTerm2.*tmux/m);
     expect(out).toContain(
       `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
     );

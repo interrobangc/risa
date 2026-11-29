@@ -22,12 +22,50 @@
 | 8     | 2    | RISA-995 (5)   | opus   | merged | 4cfaf30                    |
 | 9     | 2    | RISA-1130      | opus   | merged | 0f7630a                    |
 | 10    | 3    | RISA-1174      | opus   | merged | 80c107b                    |
+| 11    | 4    | RISA-995 (6)   | sonnet | merged | cb4984f                    |
+| 12    | 4    | RISA-1164      | opus   | merged | f156314                    |
+| 13    | 5    | RISA-1182      | sonnet | merged | 81df8ca                    |
+| 14    | 6    | RISA-1185      | opus   | merged | 75d39b6                    |
 
 **Wave 1** (slices 1–7: RISA-995 loops/ and ci/, RISA-1019, RISA-1041, RISA-1051), 2026-11-28: landed in main as 6881ff5 through PR #29 (tier unit); to-test `to-test/2026-11-28-1017-fixes-nit.md`. Filed from it: RISA-1061, RISA-1062.
 
-**Wave 2** (slices 8–9), 2026-11-29: wave boundary: ingest empty. `risa anchors` warns slice 8 names 7 files: one-line comment edits, kept as is. Items claimed, hot files set. Slices 8–9 started (worktrees `.loops/fixes-nit-<n>`, one opus agent each; brief from `risa prompt slice`, plus the command-name rule pointer for 8). Slice 9 handed off (1684c36: `## Docs at landing` before _Starting and steering_; budget 4810→5162; doc-sections test checks orchestrator.sh and slice.sh handbook citations; plan.sh's broken citations filed as RISA-1174). Slice 8 handed off (53ff2ee: comments say the subcommand alone; registry usage errors (show, set, move, archive) name `${toolCmd.backlog} prd …`, tested in backlog/registry.cli.test.mjs; `writeRegistry` labels and dispatch-stuck's WAIT regex left: behaviour). Merged 8 (4cfaf30), 9 (0f7630a). RISA-1130 done; RISA-995 back to triaged, its rest `loops/dispatch.mjs` (hot for central-backlog). Gate: `risa tier` says none (tooling only): sync, then `risa check` on the synced tip. Synced with main (conflicts: CHANGELOG's _Unreleased_ after v0.3.0's cut, dispatch-pick's rule-6 comment; both kept main's text with this wave's wording). Gate **green**: `risa check` passed on 9c4bcc8 (3217 tests). Slice worktrees removed. PR #88; Codex out of credits (review exit 4): landing with `--no-review`, as the landing mode allows. No serve hook. No decisions to fold into the docs (slice 9 is itself the docs change). **Landed** 2026-11-29 in main as b0a7c06 through PR #88 (tier none, `--no-review`: Codex out of credits); to-test file `to-test/2026-11-29-0332-fixes-nit.md`.
+**Wave 2** (slices 8–9: RISA-995 part 5, RISA-1130): landed 2026-11-29 as b0a7c06 through PR #88 (tier none, `--no-review`: Codex out of credits); to-test `to-test/2026-11-29-0332-fixes-nit.md`. Filed RISA-1174.
 
-**Wave 3** (slice 10: RISA-1174), 2026-11-29: wave boundary: ingest empty. RISA-995's rest (`loops/dispatch.mjs`, hot for central-backlog) and RISA-1164 (waits for risa-next-5-2) stay waiting. Slice 10 started (worktree `.loops/fixes-nit-10`, one opus agent). Handed off (79ea3af: generic planner.md gains _What to ask_ and _Landing a plan branch_; plan.sh cites _The Decisions table_; doc.mjs's additions merge puts Risa's _What to ask_ body into the generic section, so the heading prints once; doc.test.mjs fixture test adjusted). Merged (80c107b); RISA-1174 done. Gate: `risa tier` says none: sync needed no merge; `risa check` on the tip failed twice under load 23–29 on known flakes only (ask.test 'files a question', recover-unattended 'a failed reopen', recover-down 'recover clears the stale lock'; noted on RISA-1171), all 64 pass rerun alone: gate **green**. PR #92; Codex review waited.
+**Wave 3** (slice 10: RISA-1174): landed 2026-11-29 as 5ca6183 through PR #92 (tier none, `--no-review`); to-test `to-test/2026-11-29-0401-fixes-nit.md`. Known flakes under load noted on RISA-1171.
+
+**Wave 4** (slices 11–12: RISA-995's rest, RISA-1164), 2026-11-29: wave boundary: ingest empty. central-backlog and risa-next-5-2 done, so both waiting items are free (staging-ship and asks-relay, on hold, name loops/dispatch and loops/prd.sh hot: not running, so not blocking). Synced with `--force` (34d9ac5) for main's dispatch.mjs. Both slices touch dispatch.mjs's header, so 12 waits on 11. Items claimed, hot files set. Slice 11 started (worktree `.loops/fixes-nit-11`, sonnet). Handed off (0a961f7: dispatch.mjs comments only, 21 lines; `${toolCmd.backlog} prd list` left). Merged (cb4984f); RISA-995 done. Slice 12 started (worktree `.loops/fixes-nit-12`, opus). Handed off (b60f6ba: dispatch refusals name "a terminal tab (iTerm2, else tmux)" with host.mjs's `tabsHost().where`; recover.sh, prd.sh help, watchdog header, golden; tests dispatch, dispatch-restart, recover). Merged (f156314); RISA-1164 done. Filed RISA-1182 (rotate.sh's and open-session.sh's 'Without iTerm2'; loops/rotate hot for fixes-bug). Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on e9a526e9 (run 46251162987). Synced (919f97e: main moved), unit run on the synced tip out. Slice worktrees removed. PR #101; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main as 65d9b4c through PR #101 (tier unit, `--no-review`, unsynced tip: main's 2 commits shared no file); to-test `to-test/2026-11-29-0526-fixes-nit.md`. Report filed.
+
+**Wave 5** (slice 13: RISA-1182), 2026-11-29: wave boundary: ingest empty; fixes-bug idle (no hot files), so RISA-1182 is free (loops/rotate.sh, loops/open-session.sh: no running topic holds them). Slice 13 written (sonnet: wording spelled out). Item claimed, hot files set. Slice 13 started (worktree `.loops/fixes-nit-13`, sonnet). Main moved (usage-aware-drain, fixes-tooling, fixes-bug landed): sync once the wave is green. Handed off (6ecd909: 5 files, wording only). Merged (81df8ca); RISA-1182 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes) failed on 3e435e0f (run 46253445055): the plan's table unformatted; fixed; rerun **green** on f45054c (run 46253539419). Sync skipped (main shares no file). Slice worktree removed. PR #106; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main as e46171e through PR #106 (tier unit, `--no-review`, unsynced tip: main's 6 commits shared no file); to-test `to-test/2026-11-29-0548-fixes-nit.md`. Report filed.
+
+## Slice 13: The tab opener's and rotate's no-iTerm2 wording names tmux too
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/open-session.test.mjs
+
+**Build (RISA-1182):** the host layer opens a tab in iTerm2, else a window of a detached tmux session (`loops/host.mjs`'s header); some wording still reads as if iTerm2 were the only backend. Change wording only, no behaviour:
+
+- `loops/rotate.sh`'s header (~49–52): "opens rotate-into.sh in a background iTerm2 tab" becomes "in a background terminal tab (iTerm2, else tmux)", and "Without iTerm2 it prints that command" becomes "With neither, it prints that command". The same for the handoff comment (~97): "Without iTerm2 the printed command" becomes "With no tab (neither iTerm2 nor tmux), the printed command".
+- `loops/open-session.sh`: line 2 ("in a new iTerm2 tab or tmux window") stays; line 29 "in a new iTerm2 tab (the host layer, host.mjs)" becomes "in a new iTerm2 tab, else a tmux window (the host layer, host.mjs)". The message at ~107, `iTerm2 isn't here ($out): run this…`, becomes `No terminal tab here (iTerm2, else tmux; $out): run this…`.
+- That message is matched elsewhere: `loops/rotate-fixture.mjs` (~149, `startsWith("iTerm2 isn't here")`), `loops/open-session.test.mjs` (~740) and `loops/rotate-self.test.mjs` (~223). Update each to the new prefix `No terminal tab here`. `grep -rn "isn't here" loops` should then show nothing.
+
+Touch no other file.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/open-session.test.mjs`): with no tab host, the printed line starts `No terminal tab here` and names both iTerm2 and tmux.
+- `loops/rotate-self.test.mjs` passes with the new prefix; no "Without iTerm2" left in `loops/rotate.sh` (grep).
+
+**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written. Item claimed, hot files set. Slice 14 started (worktree `.loops/fixes-nit-14`, opus: the plan names no Model). Handed off (121d099: cross.mjs, cross.test.mjs, rm.sh). Merged (75d39b6); RISA-1185 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on 56f8a306 (run 46257722077). Slice worktree removed. Sync skipped (main shares no file). PR #110; Codex out of credits (review exit 4): landing with `--no-review`. No serve hook. No decisions to fold into the docs (an internal tidy).
+
+## Slice 14: cross.mjs names prints the side's trunk
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/cross.test.mjs
+
+**Build (RISA-1185):** `loops/rm.sh` (~140) reads a side's trunk with a second Node call, `RISA_CONFIG=$side_config … config.mjs get branches.trunk`, right after `cross.mjs names` has loaded the same side config. Have `sideNames` (`loops/cross.mjs`) also return `trunk` (from `branchKinds(sideConfig).trunk`), and the CLI's `names` verb print it as a `trunk=` line after `prd=`. In `rm.sh`, read `s_trunk` from `$side_names` (`sed -n 's/^trunk=//p'`) beside `s_topic`/`s_prd`, and drop the `config.mjs get` call and its die; keep a die if the line comes back empty ("rm: couldn't read side $side's trunk …"). No other behaviour change. Update `loops/cross.test.mjs`'s `names` expectations (the sideNames test and the CLI's key=value test) for the new field. Touch no other file unless `loops/rm-cross.test.mjs` pins the old call.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/cross.test.mjs`): `sideNames` returns the side's own trunk, and `names` prints `trunk=<side trunk>` after `prd=`.
+- `loops/rm-cross.test.mjs` passes; no `config.mjs" get branches.trunk` left in `loops/rm.sh` (grep).
 
 ## How to run this plan
 
@@ -143,3 +181,25 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/planner.md, docs/planner.md
 **Acceptance criteria:**
 
 - Unit test (`loops/doc-sections.test.mjs`): every "the handbook's _<Section>_" citation in `loops/prompts/plan.sh` names a section of the generic `loops/docs/planner.md`.
+
+## Slice 11: Usage strings name the project's command (6: loops/dispatch.mjs)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch.test.mjs
+
+**Build (RISA-995, the rest):** the command-name rule above for `loops/dispatch.mjs` only, now that central-backlog has landed: its header comments (`prd dispatch …` usage block, `prd ask`, `prd end`, `prd dev-sync`, `prd tidy --yes`, `prd status`, `prd session requests`, `prd list`) name the subcommand alone; a message a user sees names the command through `${toolCmd.prd}` / `${toolCmd.backlog}`. `${toolCmd.backlog} prd list` (~896) is the backlog tool's registry subcommand: leave it. Wording only, no behaviour change; leave the iTerm2 and macOS wording alone (slice 12). Touch no other file.
+
+**Acceptance criteria:**
+
+- No literal `prd <command>` meaning the tool's own command left in `loops/dispatch.mjs` (checked by grep).
+- Unit test (`loops/dispatch.test.mjs`, only if a user-facing message changed): it names the configured command.
+
+## Slice 12: Host wording names tmux, notify-send and systemd beside macOS
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: slice 11 · Check: loops/dispatch.test.mjs
+
+**Build (RISA-1164):** since risa-next-5-2 the host layer (`loops/host.mjs`'s header) opens tabs in iTerm2, else a detached tmux session, and notifies with osascript, else notify-send; autostart installs a LaunchAgent or systemd units. Wording that still names macOS only: the dispatcher's two "needs iTerm2" refusals (`loops/dispatch.mjs`'s `main`: `--restart`'s and the tick's) and its header's iTerm2 and "macOS notification" lines; `loops/prompts/recover.sh` ("a new iTerm2 tab", "Without iTerm2"); `loops/prd.sh`'s help (`open`, `rotate`, the ask's notification line, `autostart`'s "the LaunchAgent"); `loops/watchdog.mjs`'s header ("The LaunchAgent"). Name both backends as host.mjs does (say "a terminal tab (iTerm2, else tmux)", "a desktop notification", "the LaunchAgent or systemd units"); read host.mjs and the autostart code for what each really does, and don't claim more. Wording only: the refusal still fires when neither backend is there. Update `loops/sample-project/prompt-golden.txt` for recover.sh's changed line, and any test that pins a changed message. Touch no other file.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch.test.mjs`): the no-tabs refusal names both iTerm2 and tmux.
+- No "needs iTerm2" or macOS-only notification wording left in those files (checked by grep); the golden matches.

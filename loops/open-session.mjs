@@ -5,6 +5,11 @@
 //   - a saved Claude conversation for that path (a transcript in the projects
 //     folder of the Claude config folder that session's claude gets, host.mjs):
 //       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- [--model <m>] --continue --remote-control <session>
+//     A hotfix whose record carries its conversation's id (session.sh's
+//     `session`) resumes that one: --resume <id> in place of --continue, since
+//     one started from inside a backlog session is saved as that session's child,
+//     which --continue doesn't pick though the folder has its transcript
+//     (RISA-1186).
 //   - otherwise a fresh session with the resume prompt:
 //       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <recorded, else opus> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
@@ -39,8 +44,24 @@
 // since a bare --continue would sit idle at its prompt; a fresh one has its resume
 // prompt already.
 //
+// A headless record (session.sh --headless, RISA-438; plan and prd only) is
+// chosen for apart (headless.mjs is the one file that runs claude's background
+// commands, so its CLI gives the attach line and session.sh its resume mode):
+//   - live: mode `attach`, the command `headless.mjs attach-line <name>`'s line
+//     (open-session.sh opens it in a tab, or prints it with --print);
+//   - dead, not rotating, its configDir the folder the session now gets (the host
+//     layer's choice for its kind) and a transcript of its sessionId under that
+//     folder's projects: mode `resume`, its conversation woken headless with the
+//     resume prompt (the carry-on prompt with --carry-on) as the only claude arg:
+//       cd <dir> && <this checkout>/loops/session.sh <session> --headless --resume [--auto] [--managed] -- "<prompt>"
+//   - dead otherwise (rotating, an account swap, no transcript): mode `fresh`,
+//     the fresh command above with --headless (it keeps the resume prompt).
+// Both headless launches carry `fallback`: today's fresh tab command, which the
+// opener opens when the headless one fails.
+//
 // CLI: node open-session.mjs <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
-//      (the main backlog session's adds title: its captain, the tab's title and Remote Control name)
+//      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
+//      a headless launch adds headless: true and fallback)
 //      node open-session.mjs --main <name> <main checkout>   the same, for a backlog, recovery or inbox record
 // Env: the Claude folders' stand-ins for tests (host.mjs); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_SESSIONS_DIR (default .sessions beside the worktree).
@@ -57,6 +78,7 @@ import { branchKinds, toolCmd } from "./config.mjs";
 import {
   claudeChoiceFor,
   claudeEnv,
+  claudeHome,
   claudeProjects,
   claudeState,
   folderTrusted,
@@ -135,12 +157,24 @@ export function carryOnPrompt(kind, topic) {
   return `${head} If \`${toolCmd.prd} land\` was cut off, run \`${toolCmd.prd} land --resume <branch>\` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of ${branchKinds().branch("prd", topic)}, merges already in), respawn any slice agents that stopped (\`${toolCmd.prd} prompt slice ${topic} <n> --continue\`), and carry on in your recorded landing mode.`;
 }
 
+/** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). */
+export const isHeadless = (/** @type {{ headless?: unknown } | null | undefined} */ record) =>
+  record?.headless === true || record?.headless === "true";
+
+/**
+ * A headless record's facts: whether its session is live, the config folder the
+ * session would now get, and whether that folder has its conversation's transcript.
+ * @typedef {{ live: boolean, configDir: string | null, transcript: boolean, attachLine?: string }} HeadlessFacts
+ */
+
 /**
  * @param {{ dir: string, branch: string, conversation: boolean, runThrough: boolean,
- *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, model?: string } | null, wrapper?: string,
- *   plannerModel?: string, carryOn?: boolean }} w
- * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string, mode: "continue" | "fresh", auto: boolean,
- *   managed: boolean, command: string }}
+ *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, model?: string, session?: string,
+ *     headless?: unknown, sessionId?: string, configDir?: string } | null, wrapper?: string,
+ *   plannerModel?: string, carryOn?: boolean, headless?: HeadlessFacts }} w
+ * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string,
+ *   mode: "continue" | "fresh" | "attach" | "resume", auto: boolean, managed: boolean, command: string,
+ *   headless?: true, fallback?: string }}
  */
 export function chooseCommand({
   dir,
@@ -151,6 +185,7 @@ export function chooseCommand({
   wrapper = ownSessionSh,
   plannerModel = DEFAULT_MODEL,
   carryOn = false,
+  headless = undefined,
 }) {
   const kindOf = branchKinds().kindOf(branch);
   const name = kindOf && kindOf !== "slice" ? branchKinds().nameOf(branch, kindOf) : null;
@@ -169,16 +204,8 @@ export function chooseCommand({
   const modelArg =
     kind === "plan" ? `--model ${sh(plannerModel)} ` : `--model ${sh(record?.model ?? DEFAULT_MODEL)} `;
   const wrap = `cd ${sh(dir)} && ${sh(wrapper)} ${session}${auto ? " --auto" : ""}${managed ? " --managed" : ""} -- `;
-  if (conversation && !record?.rotating)
-    return {
-      session,
-      kind,
-      topic,
-      mode: "continue",
-      auto,
-      managed,
-      command: `${wrap}${modelArg}--continue --remote-control ${session}${carryOn && kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic))}` : ""}`,
-    };
+  // A hotfix resumes its own recorded conversation by id; any other, or one with none recorded, --continue.
+  const resume = kind === "hotfix" && record?.session ? `--resume ${sh(record.session)}` : "--continue";
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const ps = sh(join(dirname(wrapper), "prompt.sh"));
   const prompt =
@@ -187,15 +214,47 @@ export function chooseCommand({
       : kind === "hotfix"
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
-  return {
-    session,
-    kind,
-    topic,
-    mode: "fresh",
-    auto,
-    managed,
-    command: `${wrap}${modelArg}--remote-control ${session} "$(${prompt})"`,
-  };
+  const fresh = `${wrap}${modelArg}--remote-control ${session} "$(${prompt})"`;
+  if (kind !== "hotfix" && isHeadless(record)) {
+    const base = { session, kind, topic, auto, managed };
+    if (headless?.live) {
+      if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
+      return { ...base, mode: /** @type {const} */ ("attach"), command: headless.attachLine };
+    }
+    const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
+    const own =
+      !record?.rotating &&
+      !!record?.sessionId &&
+      !!headless?.transcript &&
+      !!headless.configDir &&
+      headless.configDir === record.configDir;
+    if (own)
+      return {
+        ...base,
+        mode: /** @type {const} */ ("resume"),
+        headless: /** @type {const} */ (true),
+        command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
+        fallback: fresh,
+      };
+    return {
+      ...base,
+      mode: /** @type {const} */ ("fresh"),
+      headless: /** @type {const} */ (true),
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless -- ${modelArg}--remote-control ${session} "$(${prompt})"`,
+      fallback: fresh,
+    };
+  }
+  if (conversation && !record?.rotating)
+    return {
+      session,
+      kind,
+      topic,
+      mode: "continue",
+      auto,
+      managed,
+      command: `${wrap}${modelArg}${resume} --remote-control ${session}${carryOn && kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic))}` : ""}`,
+    };
+  return { session, kind, topic, mode: "fresh", auto, managed, command: fresh };
 }
 
 /**
@@ -282,6 +341,39 @@ const ownMain = () => {
   }
 };
 
+/**
+ * A headless record's facts (HeadlessFacts): live by its pid; the folder its kind
+ * now gets (host.mjs); its sessionId's transcript under that folder's projects
+ * (PROJECTS when given, the tests' stand-in); a live one's attach line from headless.mjs.
+ */
+function headlessFacts(
+  /** @type {string} */ name,
+  /** @type {import("./sessions.mjs").SessionRecord & { sessionId?: string, dir?: string }} */ record,
+  /** @type {string} */ dir,
+  /** @type {string} */ kind,
+  /** @type {string | null} */ main,
+  /** @type {string} */ sessions,
+  /** @type {string | undefined} */ projects,
+) {
+  const live = isLive(record, processOf(record.pid ?? 0));
+  const env = claudeEnvOf(kind, main);
+  const attachLine = live
+    ? execFileSync(
+        process.execPath,
+        [fileURLToPath(new URL("./headless.mjs", import.meta.url)), "attach-line", name],
+        {
+          encoding: "utf8",
+          env: { ...process.env, RISA_SESSIONS_DIR: sessions },
+        },
+      ).trim()
+    : undefined;
+  const id = record.sessionId;
+  const transcript =
+    !!id &&
+    existsSync(join(projects ?? claudeProjects(env), projectFolder(record.dir || dir), `${id}.jsonl`));
+  return { live, configDir: claudeHome(env), transcript, attachLine };
+}
+
 /** Reads the worktree's facts (branch, transcript, plan, session record) and chooses. */
 export function chooseFor(
   /** @type {string} */ dir,
@@ -295,14 +387,19 @@ export function chooseFor(
   const plan = join(dir, "plans", `${topic}-plan.md`);
   const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
   if (kind === "hotfix") refuseLive(`hotfix-${topic}`, record);
+  const main = mainOf(dir);
   return chooseCommand({
     dir,
     branch,
-    conversation: hasConversation(dir, projects ?? claudeProjects(claudeEnvOf(kind, mainOf(dir)))),
+    conversation: hasConversation(dir, projects ?? claudeProjects(claudeEnvOf(kind, main))),
     runThrough: existsSync(plan) && runThrough(readFileSync(plan, "utf8")),
     record,
-    plannerModel: kind === "plan" ? plannerModelFor(topic, mainOf(dir)) : DEFAULT_MODEL,
+    plannerModel: kind === "plan" ? plannerModelFor(topic, main) : DEFAULT_MODEL,
     carryOn,
+    headless:
+      kind !== "hotfix" && isHeadless(record)
+        ? headlessFacts(`${kind}-${topic}`, /** @type {any} */ (record), dir, kind, main, sessions, projects)
+        : undefined,
   });
 }
 

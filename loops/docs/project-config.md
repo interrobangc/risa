@@ -11,3 +11,5 @@ A project's facts for the core (config, hooks), and the line between the two.
 **The inbox store:** an `inbox` group (`inbox.repo`, private; `inbox.file`, default `<name>.md`) replaces `paths.inbox`; its clone is `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
 
 **A role** (`roles.<role>`): its `additions` follow its generic doc, but a `## <Heading>` naming one of the doc's ends that one. `context.{soft,urgent,hard}`: a long-lived session's limits; `RISA_CONTEXT_*` beats them.
+
+**Stale stacks:** `hooks.migrationsBehind <dir>` fails, naming what's missing, when that checkout's stack trails the repo's migrations; `serve`, browser checks and `recover`'s restarts then refuse, naming `commands.datastoreReset`.

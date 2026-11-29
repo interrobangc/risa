@@ -6,13 +6,17 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State   | Merge into `prd/research-store` |
-| ----- | ---- | ------- | ------------------------------- |
-| 1     | 1    | planned | —                               |
-| 2     | 2    | planned | —                               |
-| 3     | 3    | planned | —                               |
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Backlog:** claim RISA-1149 as slice 1 starts; it is `done` when slice 3 lands.
+| Slice | Wave | State                                                                                                 | Merge into `prd/research-store` |
+| ----- | ---- | ----------------------------------------------------------------------------------------------------- | ------------------------------- |
+| 1     | 1    | landed in main as 47349d9 (PR #99, tier none, `--no-review`: Codex out of credits); worktree removed  | b104dd2                         |
+| 2     | 2    | landed in main as a92b903 (PR #102, tier none, `--no-review`: Codex out of credits); worktree removed | c6f8ffa                         |
+| 3     | 3    | merged; worktree kept until the wave's CI is green                                                    | f9ea3f1                         |
+
+**Backlog:** RISA-1149 claimed (2026-11-29); it is `done` when slice 3 lands.
+
+**Wave 2 landed (2026-11-29):** report filed; to-test `to-test/2026-11-29-0526-research-store.md`. No doc fold this wave: the inbox doc section is slice 3's. Sync before wave 2 needed no merge; land took an unsynced tip (main's 4 commits shared no file). **Wave 3 (2026-11-29):** synced with `--force` (c9bf73b: main changed the golden file slice 3 regenerates); slice 3 built on sonnet, merged f9ea3f1 (raised `inbox.md`'s docs budget to 2 KB + 244 for the new section); CI unit run 46252567288 failed: `loops/doc-sections.test.mjs` still names `## Starting it` as inbox.md's last section; fix d074e06 merged 029050c; CI unit green (run 46253416006); worktree removed; sync needed no merge; PR #105 opened, Codex review waiting. Slice 2 notes for slice 3: `append` with no `--from` and no text reads stdin, as `edit` does; `show` prints the note as stored; write output is `<topic>: edited|appended as <sha7>`.
 
 **Check-plan flag kept:** slice 3 names `loops/docs/inbox.md`, under usage-aware-drain's `loops/docs` prefix. Kept: the slice adds only a new section at the file's end, a region of its own (_Rules across PRDs_), and usage-aware-drain's plan edits no inbox doc. Slice 3 also passes the files budget (5 named, about 4): kept, since one is the golden file the test regenerates and the rest are one sentence, one section and one CHANGELOG line.
 
