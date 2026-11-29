@@ -39,6 +39,10 @@
 //                     (message.mjs's gather; never this one) gets one message through
 //                     its send: elsewhere=<name> each, elsewhere=none for no store or
 //                     none such. A failed report or send fails it, after the others.
+//                     A repo here whose config doesn't load is skipped (a line on
+//                     stderr), and so is the store project its config's name (read
+//                     unvalidated) names; with no name to read, one more line says
+//                     its store project may be messaged as well.
 //
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
@@ -63,6 +67,7 @@ import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
+import { storeNameOf } from "../loops/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
 
 export const TRUNK = "main";
@@ -480,12 +485,15 @@ const sendError = (/** @type {unknown} */ e) =>
 
 /**
  * Messages each project the store knows with no checkout in the machine config (nor
- * this one), through message.mjs's send; pushes each failure's name to FAILED.
+ * this one), through message.mjs's send; pushes each failure's name to FAILED. SKIPPED
+ * names the checkouts here whose config doesn't load (gather's peers leave them out):
+ * their store projects have a checkout here too, so get no message (RISA-1111).
  */
 function notifyElsewhere(
   /** @type {string} */ version,
   /** @type {string} */ main,
   /** @type {string[]} */ failed,
+  /** @type {string[]} */ skipped = [],
 ) {
   let facts;
   try {
@@ -498,7 +506,7 @@ function notifyElsewhere(
     failed.push("the message store");
     return;
   }
-  const here = new Set(facts.peers.map((p) => p.name));
+  const here = new Set([...facts.peers.map((p) => p.name), ...skipped]);
   const away = (facts.storeProjects ?? []).filter((n) => n !== facts.self && !here.has(n)).sort();
   if (!away.length) say("elsewhere=none");
   for (const project of away) {
@@ -510,6 +518,25 @@ function notifyElsewhere(
       process.stderr.write(`ship notify: messaging ${project} failed: ${/** @type {Error} */ (e).message}\n`);
       failed.push(project);
     }
+  }
+}
+
+/**
+ * The store name of the repo whose config is at PATH, read without validating it (as
+ * peers.mjs's storeNameOf derives it from a valid one); null when the file isn't JSON
+ * or gives no name.
+ * @param {string | null} path
+ * @returns {string | null}
+ */
+export function rawStoreName(path) {
+  if (!path) return null;
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const name = storeNameOf(raw);
+    return typeof name === "string" && name ? name : null;
+  } catch {
+    return null;
   }
 }
 
@@ -534,16 +561,26 @@ export function notify(/** @type {string} */ version) {
   for (const k of STRIP_ENV) delete env[k];
   /** @type {string[]} */
   const failed = [];
+  /** @type {string[]} the store names of the repos skipped here */
+  const skipped = [];
   for (const repo of machine?.repos ?? []) {
     if (real(repo.path) === self) continue;
     let config;
+    /** @type {string | null} */
+    let path = null;
     try {
-      const path = configIn(repo.path);
+      path = configIn(repo.path);
       if (!path) continue;
       config = loadConfig({ path }).config;
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       process.stderr.write(`ship notify: ${repo.path} skipped: ${e.problems.join("; ")}\n`);
+      const name = rawStoreName(path);
+      if (name) skipped.push(name);
+      else
+        process.stderr.write(
+          `ship notify: ${repo.path}'s name can't be read, so a store project matching it may be messaged as well\n`,
+        );
       continue;
     }
     const theirs = config.risaVersion;
@@ -565,7 +602,7 @@ export function notify(/** @type {string} */ version) {
       failed.push(config.name);
     }
   }
-  notifyElsewhere(version, self, failed);
+  notifyElsewhere(version, self, failed, skipped);
   if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 
