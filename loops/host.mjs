@@ -314,9 +314,10 @@ function tmuxTab({ line, title, background }, env = process.env) {
   const run = (/** @type {string[]} */ args, /** @type {"ignore" | "inherit"} */ err) =>
     spawnSync(bin, args, { stdio: ["ignore", "ignore", err], env });
   const window = ["-n", title, "-e", `PATH=${env.PATH ?? ""}`, line];
-  const has = run(["has-session", "-t", session], "ignore").status === 0;
+  // "=" names the session exactly: a bare -t matches by prefix (risa finds risa-x).
+  const has = run(["has-session", "-t", `=${session}`], "ignore").status === 0;
   const r = has
-    ? run(["new-window", ...(background ? ["-d"] : []), "-t", `${session}:`, ...window], "inherit")
+    ? run(["new-window", ...(background ? ["-d"] : []), "-t", `=${session}:`, ...window], "inherit")
     : run(["new-session", "-d", "-s", session, ...window], "inherit");
   const code = r.status ?? 1;
   return { ok: code === 0, code };

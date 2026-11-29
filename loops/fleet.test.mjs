@@ -142,6 +142,12 @@ const cellar = repo("cellar", { ...sample, name: "cellar" });
 const env = {
   PATH: process.env.PATH ?? "",
   HOME: join(root, "home"),
+  // The store's commits need a git identity: the temp HOME hides the user's (and CI's
+  // \`git config --global\`), and git on Linux won't guess one from the host name.
+  GIT_AUTHOR_NAME: "Fleet Test",
+  GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+  GIT_COMMITTER_NAME: "Fleet Test",
+  GIT_COMMITTER_EMAIL: "fleet@example.invalid",
   RISA_MACHINE_CONFIG: machineConfig("machine.json", [bakery, cellar]),
   RISA_INBOX_STORE: join(root, "reader-clones"),
 };
@@ -158,7 +164,7 @@ describe("risa fleet", () => {
     expect(out).toContain("bakery  (mac-a, account personal, release 0.9.1, digest 5m old)");
     expect(out).toContain("orchard  (mac-b, account personal, release 0.9.1, digest 50m old)");
     expect(out).toContain("  lanes: 1 of 3 (bakery-1)");
-    expect(out).toMatch(/ {2}usage: five-hour 40%, seven-day 12%, resets in (59|60)m; drain normal/);
+    expect(out).toMatch(/ {2}usage: five-hour 40%, seven-day 12%, resets in (59m|1h); drain normal/);
     expect(out).toContain("    bakery-1  running  waiting 2");
     expect(out).toContain("    bakery-2  planned  [alone]  after bakery-1  waiting 1");
     expect(out).toContain("    bakery-3  hold  [hold]  (held 2026-11-20: waits on the menu)");
