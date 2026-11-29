@@ -18,10 +18,9 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./git-init.mjs";
 import {
   agentTranscript,
-  hardLimitFor,
   hookDecision,
   inboxRotate,
-  limitOf,
+  limitsFor,
   messagesNote,
   sizeFromTranscript,
 } from "./context.mjs";
@@ -361,27 +360,87 @@ describe("hookDecision", () => {
       now: NOW + 10 * MIN,
     });
     expect(again.message).toContain("fresh inbox session takes over");
-    expect(hardLimitFor("inbox", {})).toBe(160_000);
-    expect(hardLimitFor("prd", {})).toBe(225_000);
-    expect(hardLimitFor("backlog", {})).toBeNull();
+    expect(limitsFor("inbox", { env: {}, config: null }).hard).toBe(160_000);
+    expect(limitsFor("prd", { env: {}, config: null }).hard).toBe(225_000);
+    expect(limitsFor("backlog", { env: {}, config: null }).hard).toBeNull();
   });
 
   it("gives an orchestrator a 120k soft limit and every other kind 160k: at 125k only the orchestrator hears", () => {
-    expect(limitOf({}, "prd")).toBe(120_000);
-    for (const kind of ["inbox", "backlog", "plan", undefined]) expect(limitOf({}, kind)).toBe(160_000);
+    const soft = (/** @type {string | undefined} */ kind) => limitsFor(kind, { env: {}, config: null }).soft;
+    expect(soft("prd")).toBe(120_000);
+    for (const kind of ["inbox", "backlog", "plan", undefined]) expect(soft(kind)).toBe(160_000);
     const at125 = { ...facts, size: 125_000 };
-    const orchestrator = hookDecision(null, { ...at125, limit: limitOf({}, "prd") });
+    const orchestrator = hookDecision(null, { ...at125, limit: soft("prd") });
     expect(orchestrator.message).toContain("at the next wave boundary");
     expect(orchestrator.message).toContain("Not mid-wave");
     const inbox = hookDecision(null, {
       ...at125,
-      limit: limitOf({}, "inbox"),
+      limit: soft("inbox"),
       inbox: inboxRotate("/m"),
     });
     expect(inbox.message).toBeNull();
-    expect(hookDecision(null, { ...at125, limit: limitOf({}, "inbox"), loop: true }).message).toBeNull();
+    expect(hookDecision(null, { ...at125, limit: soft("inbox"), loop: true }).message).toBeNull();
     // The hard limit stays 225k for an orchestrator; the inbox session's one limit is its 160k.
-    expect(hardLimitFor("prd", {})).toBe(225_000);
+    expect(limitsFor("prd", { env: {}, config: null }).hard).toBe(225_000);
+  });
+});
+
+describe("limitsFor", () => {
+  const none = { env: {}, config: null };
+  const roles = (/** @type {Record<string, any>} */ r) => ({ roles: r });
+
+  it("gives each kind its defaults: an orchestrator lower, the inbox's hard its soft, a backlog session none", () => {
+    expect(limitsFor("prd", none)).toEqual({ soft: 120_000, urgent: 175_000, hard: 225_000 });
+    expect(limitsFor("plan", none)).toEqual({ soft: 160_000, urgent: 200_000, hard: 225_000 });
+    expect(limitsFor("inbox", none)).toEqual({ soft: 160_000, urgent: 160_000, hard: 160_000 });
+    expect(limitsFor("backlog", none)).toEqual({ soft: 160_000, urgent: 200_000, hard: null });
+    expect(limitsFor(undefined, none)).toEqual(limitsFor("plan", none));
+  });
+
+  it("takes one role's risa.json override and leaves the other roles theirs", () => {
+    const config = roles({ orchestrator: { context: { soft: 100_000, hard: 250_000 } } });
+    expect(limitsFor("prd", { env: {}, config })).toEqual({ soft: 100_000, urgent: 175_000, hard: 250_000 });
+    expect(limitsFor("plan", { env: {}, config })).toEqual(limitsFor("plan", none));
+    expect(limitsFor("backlog", { env: {}, config })).toEqual(limitsFor("backlog", none));
+    const planner = roles({ planner: { context: { urgent: 210_000 } } });
+    expect(limitsFor("plan", { env: {}, config: planner }).urgent).toBe(210_000);
+    expect(limitsFor("prd", { env: {}, config: planner })).toEqual(limitsFor("prd", none));
+  });
+
+  it("lets env beat the config, for every kind, hard never below soft", () => {
+    const config = roles({ orchestrator: { context: { soft: 100_000, urgent: 150_000, hard: 250_000 } } });
+    const env = {
+      RISA_CONTEXT_LIMIT: "90000",
+      RISA_CONTEXT_URGENT_LIMIT: "95000",
+      RISA_CONTEXT_HARD_LIMIT: "99000",
+    };
+    expect(limitsFor("prd", { env, config })).toEqual({ soft: 90_000, urgent: 95_000, hard: 99_000 });
+    expect(limitsFor("plan", { env, config })).toEqual({ soft: 90_000, urgent: 95_000, hard: 99_000 });
+    expect(limitsFor("prd", { env: { RISA_CONTEXT_HARD_LIMIT: "50000" }, config: null }).hard).toBe(120_000);
+  });
+
+  it("keeps urgent between soft and hard", () => {
+    expect(limitsFor("prd", { env: { RISA_CONTEXT_URGENT_LIMIT: "300000" }, config: null }).urgent).toBe(
+      225_000,
+    );
+    expect(limitsFor("prd", { env: { RISA_CONTEXT_URGENT_LIMIT: "50000" }, config: null }).urgent).toBe(
+      120_000,
+    );
+    const config = roles({ planner: { context: { soft: 210_000 } } });
+    expect(limitsFor("plan", { env: {}, config })).toEqual({ soft: 210_000, urgent: 210_000, hard: 225_000 });
+  });
+
+  it("falls back to the defaults when the config doesn't load or holds no numbers", () => {
+    const dir = mkdtempSync(join(tmpdir(), "context-limits-"));
+    const broken = join(dir, "risa.json");
+    writeFileSync(broken, "{ not json");
+    expect(limitsFor("prd", { env: { RISA_CONFIG: broken } })).toEqual(limitsFor("prd", none));
+    expect(limitsFor("prd", { env: { RISA_CONFIG: join(dirname(broken), "missing.json") } })).toEqual(
+      limitsFor("prd", none),
+    );
+    const odd = roles({ orchestrator: { context: { soft: "lots", hard: -1 } } });
+    expect(limitsFor("prd", { env: {}, config: odd })).toEqual(limitsFor("prd", none));
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

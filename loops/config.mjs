@@ -86,6 +86,7 @@ const TYPES = {
     want: "an id prefix (capitals: B, RISA)",
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
+  count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
@@ -135,6 +136,10 @@ export const SHAPE = [
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
+  // A role's context limits in tokens (orchestrator, planner, backlog, inbox; context.mjs limitsFor).
+  ["roles.*.context.soft", "count?"],
+  ["roles.*.context.urgent", "count?"],
+  ["roles.*.context.hard", "count?"],
   // Branches.
   ["branches.trunk", "branch"],
   // Long-lived branches besides the trunk (none: the trunk is the only one, as in Risa's own repo).
@@ -312,6 +317,16 @@ export function configProblems(raw) {
     const role = /^roles\.([^.]+)\.additions$/.exec(key)?.[1];
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
+  }
+  // A role's context limits rise: urgent not below soft, hard not below urgent (else soft).
+  for (const [key, value] of found) {
+    const [, role, limit] = /^roles\.([^.]+)\.context\.(urgent|hard)$/.exec(key) ?? [];
+    if (!role || typeof value !== "number") continue;
+    const lower = (limit === "hard" ? ["urgent", "soft"] : ["soft"]).find(
+      (k) => typeof has.get(`roles.${role}.context.${k}`) === "number",
+    );
+    if (lower && value < Number(has.get(`roles.${role}.context.${lower}`)))
+      problems.push(`${key}: must not be below roles.${role}.context.${lower}`);
   }
   const trunk = has.get("branches.trunk");
   const guarded = has.get("branches.protected");
