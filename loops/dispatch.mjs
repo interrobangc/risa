@@ -173,6 +173,11 @@
 // tick before the pick applies the answers given on other machines (`risa fleet answer`)
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
+//
+// The ranks (fleet-overlay.mjs, loaded with it): while this machine holds the home, the
+// project's ranks in the store's last fetched copy apply to the pick's facts (order,
+// holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
+// ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -740,7 +745,8 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
 
 /**
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
- *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep }} FleetDigest
+ *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
+ *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -783,7 +789,12 @@ async function loadFleet() {
   const digest = await import("./fleet-digest.mjs").catch(() => null);
   if (!digest) return null;
   const answers = await import("./fleet-asks.mjs").catch(() => null);
-  return { ...digest, ...(answers ? { answersStep: answers.answersStep } : {}) };
+  const overlay = await import("./fleet-overlay.mjs").catch(() => null);
+  return {
+    ...digest,
+    ...(answers ? { answersStep: answers.answersStep } : {}),
+    ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+  };
 }
 
 /**
@@ -2937,8 +2948,23 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
+  // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
+  // the overlay's facts; the digest step still gets the table's own rows (and this pick).
+  let pickFacts = facts;
+  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true)
+    try {
+      const target = fleet.targetOf(loadConfig({ env }).config, env);
+      const ranks = target ? fleet.ranksNow({ store: target.store, env }) : null;
+      if (target && ranks) {
+        const r = fleet.applyRanks(facts, ranks, target.project);
+        pickFacts = r.facts;
+        if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+      }
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
+    }
   /** @type {import("./dispatch-pick.mjs").Pick} */
-  let choice = pick(facts);
+  let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
@@ -2967,7 +2993,7 @@ export function tick(
   // A dry run names a hold's date and reason beside it (prd list's rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
-      facts.rows
+      pickFacts.rows
         .filter((/** @type {{ held?: unknown }} */ r) => r.held)
         .map((/** @type {{ topic: string, held?: { date: string, why: string } }} */ r) => [
           r.topic,
