@@ -57,7 +57,7 @@
 | 45    | 15   | RISA-1161       | opus   | merged | 900b3bc, 915fd8b           |
 | 46    | 15   | RISA-1162       | opus   | merged | 6c62a8e                    |
 | 47    | 15   | RISA-1163       | opus   | merged | d737d2a                    |
-| 48    | 15   | RISA-1165       | opus   | merged | 5400ecc                    |
+| 48    | 15   | RISA-1165       | opus   | merged | 5400ecc, 5b69545           |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -67,7 +67,7 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 14** (slices 43–44, RISA-1103/1158): landed 2026-11-29 in main as 0cef4ae (PR #79, tier unit, run 46231349740, Codex clean on 657834c; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0107-fixes-bug.md`. Folded into `loops/docs/ship.md`: the cancelled-base rerun takes the tier data's highest tier.
 
-**Wave 15** (slices 45–48, RISA-1161/1162/1163/1165), started 2026-11-29 on opus; all four merged; unit run 46232941131 red on loops/ls.test.mjs (pin warning), bisected to slice 45 (900b3bc): fix merged as 915fd8b (fixture copied too few modules); unit run 46233760531 green on b1c0671; synced main (34cbc22, a release bump and backlog); unit run 46234188457 green on 34cbc22. PR #81 open; Codex P2 (thread PRRT_kwDOV9ctaM69LvGc): docs-headings check misses the bumped `## v<version>` section on the release commit; fix sent to slice 48's agent. RISA-1165 is the user's release-branch choice (its note); the backlog row already had fixes-bug hot on `release/ship`.
+**Wave 15** (slices 45–48, RISA-1161/1162/1163/1165), started 2026-11-29 on opus; all four merged; unit run 46232941131 red on loops/ls.test.mjs (pin warning), bisected to slice 45 (900b3bc): fix merged as 915fd8b (fixture copied too few modules); unit run 46233760531 green on b1c0671; synced main (34cbc22, a release bump and backlog); unit run 46234188457 green on 34cbc22. PR #81 open; Codex P2 (thread PRRT_kwDOV9ctaM69LvGc): docs-headings check misses the bumped `## v<version>` section on the release commit; fix merged as 5b69545; unit run, reply and review --again next. RISA-1165 is the user's release-branch choice (its note); the backlog row already had fixes-bug hot on `release/ship`.
 
 **Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them. prd-self-recovery-3 promised to message when it lands.
 
