@@ -23,6 +23,7 @@ import {
   askFile,
   until,
   useDispatchRepo,
+  main,
 } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
@@ -263,12 +264,12 @@ describe("the drain", () => {
     // Fictional account folders: the main one and the backup, neither Claude Code's default.
     const mainDir = () => join(root, "acct-main");
     const backupDir = () => join(root, "acct-backup");
-    const accountsEnv = (state) => {
+    const accountsEnv = (state, repos = []) => {
       const machine = join(root, "machine-accounts.json");
       writeFileSync(
         machine,
         JSON.stringify({
-          repos: [],
+          repos,
           accounts: [
             { name: "main", dir: mainDir() },
             { name: "backup", dir: backupDir() },
@@ -362,6 +363,22 @@ describe("the drain", () => {
         "resume: claimed prd-x (ended by the account swap: resumed at once on the current account)",
       );
       expect(openCalls()).toEqual([["x", "--background", "--carry-on"]]);
+    });
+    it("a swap leaves an orchestrator whose repo pins the old account's folder alone: no hold, never ended (PR #69's P1)", () => {
+      worktree("x", "prd/x");
+      setRows([
+        { topic: "x", state: "running" },
+        { topic: "a", state: "planned" },
+      ]);
+      const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+      accountReading("prd-x", 40, mainDir(), { pid: x.pid });
+      const swapped = { account: "backup", from: "main", at: new Date((T0 - 60) * 1000).toISOString() };
+      const env = accountsEnv(swapped, [{ path: main, claudeConfigDir: mainDir() }]);
+      setClock(T0 + 15 * 60);
+      const out = ok(["--dry-run"], env);
+      expect(out).not.toContain("account swap");
+      expect(out).toMatch(/^start a:/);
+      expect(gone(x)).toBe(false);
     });
   });
 

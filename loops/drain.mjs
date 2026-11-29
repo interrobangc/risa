@@ -440,8 +440,9 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
 
 /**
  * What a tick does after the swap SWAP. A live session is on the old account when its
- * reading, written by its live pid, names another account than CURRENT (host.mjs accountKey's
- * form: null for Claude Code's default); a reading from an older pid, or none, counts as the
+ * reading, written by its live pid, names another account than its expected one: EXPECTED's
+ * entry for it (the account its own folder choice picks now, a pin first), else CURRENT (host.mjs
+ * accountKey's form: null for Claude Code's default); a reading from an older pid, or none, counts as the
  * current account, since the folder is chosen at open (so a reopened session is never ended
  * again). The managed prd/plan ones hold the tick (no start, plan or reopen); past GRACEMS
  * after the swap's `at` each is ended as limitActions ends one (`end`, then `kill` ENDWAITMS
@@ -450,7 +451,8 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
  * grace; never ended. Pure.
  * @param {{ sessions: LimitSession[], landing?: Set<string>,
  *   stalls?: Record<string, { pid?: number | null, at?: string | number | null, error?: string } | null | undefined>,
- *   readings: any[], current: string | null, swap: SwapState, reported?: string[], now: number,
+ *   readings: any[], current: string | null, expected?: Record<string, string | null>, swap: SwapState,
+ *   reported?: string[], now: number,
  *   graceMs?: number, endWaitMs?: number, timeZone?: string }} facts
  * @returns {SwapStep}
  */
@@ -460,6 +462,7 @@ export function swapActions({
   stalls = {},
   readings,
   current,
+  expected = {},
   swap,
   reported = [],
   now,
@@ -480,7 +483,7 @@ export function swapActions({
     const r = readings.find((x) => x && typeof x === "object" && String(x.session) === s.name);
     if (!r || Number(r.pid) !== s.pid) continue;
     const account = r.account ?? null;
-    if (account === current) continue;
+    if (account === (Object.hasOwn(expected, s.name) ? expected[s.name] : current)) continue;
     old[s.name] = account;
     const kind = s.kind ?? s.name.replace(/-.*$/, "");
     if (!s.managed || KEPT_KINDS.includes(s.kind ?? s.name)) told.push(s.name);

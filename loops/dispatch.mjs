@@ -221,6 +221,7 @@ import {
   claudeEnvPrefix,
   claudeName,
   itermApp,
+  roleOfKind,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinWarningAt } from "./pin.mjs";
@@ -1622,12 +1623,34 @@ function swapOf(
   const prev = readState(p.state).swap;
   /** @type {string[]} */
   const reported = prev && prev.at === acct.swap.at ? (prev.reported ?? []) : [];
+  // Each live session's expected account: the one its own folder choice picks now (a repo's or
+  // role's pin first, host.mjs claudeChoiceFor), so a pinned session is never on the old one.
+  /** @type {Record<string, string | null>} */
+  const expected = {};
+  /** @type {Map<string, string | null>} */
+  const byRole = new Map();
+  for (const s of sessions) {
+    if (!s.live) continue;
+    const role = roleOfKind(s.kind ?? s.name.replace(/-.*$/, ""));
+    if (!byRole.has(role)) {
+      let key = acct.account;
+      try {
+        const choice = claudeChoiceFor({ main: p.main, role, env });
+        if (choice) key = accountKey(choice.dir, env);
+      } catch {
+        /* unreadable: the current account */
+      }
+      byRole.set(role, key);
+    }
+    expected[s.name] = /** @type {string | null} */ (byRole.get(role));
+  }
   const step = swapActions({
     sessions,
     landing,
     stalls,
     readings,
     current: acct.account,
+    expected,
     swap: acct.swap,
     reported,
     now,

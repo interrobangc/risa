@@ -482,6 +482,15 @@ describe("the account swap's actions", () => {
     expect(a).toMatchObject({ holding: false, why: "", actions: [] });
   });
 
+  it("a session pinned to the old account's folder, its reading naming it, past the grace: no end and no hold", () => {
+    const a = act({ now: past, sessions: [sessions[0]], expected: { "prd-a": null } });
+    expect(a).toMatchObject({ holding: false, held: [], actions: [] });
+    // Unpinned (its expected account the current one): ended.
+    expect(act({ now: past, sessions: [sessions[0]] }).actions).toEqual([
+      { type: "end", session: "prd-a", pid: 11 },
+    ]);
+  });
+
   it("a reading with no account while the current account is the default folder is not on the old account", () => {
     const back = { account: "main", from: "backup", at: swap.at };
     const a = act({ now: past, current: null, swap: back });
