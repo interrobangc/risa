@@ -10,15 +10,15 @@
 
 **Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054); wave CI run next. Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
 
-| Slice | Wave | State   | Merge into `prd/asks-relay` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | working | —                           |
-| 2     | 1    | merged  | 2110054                     |
-| 3     | 2    | —       | —                           |
-| 4     | 3    | —       | —                           |
-| 5     | 3    | —       | —                           |
-| 6     | 4    | —       | —                           |
-| 7     | 5    | —       | —                           |
+| Slice | Wave | State  | Merge into `prd/asks-relay` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | merged | c380c9a                     |
+| 2     | 1    | merged | 2110054                     |
+| 3     | 2    | —      | —                           |
+| 4     | 3    | —      | —                           |
+| 5     | 3    | —      | —                           |
+| 6     | 4    | —      | —                           |
+| 7     | 5    | —      | —                           |
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 
