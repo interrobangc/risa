@@ -75,16 +75,16 @@ function fileDevFailures(
   if (!board) return ids;
   try {
     const live = board.list();
-    const posted = new Set(live.map((n) => noticeKey(n.text)).filter(Boolean));
+    const posted = new Set(live.map((n) => noticeKey(n.text, from.trunk)).filter(Boolean));
     for (const f of split.dev) {
       const id = ids.get(f.key);
       if (!f.brake || !id || posted.has(f.key)) continue;
-      board.post(brakeNotice(id, f));
+      board.post(brakeNotice(id, f, from.trunk));
       posted.add(f.key);
     }
     const passed = new Set(split.branch.filter((f) => !f.absent).map((f) => f.key));
     for (const n of live) {
-      const key = noticeKey(n.text);
+      const key = noticeKey(n.text, from.trunk);
       if (key && passed.has(key)) board.withdraw(n.id);
     }
   } catch (e) {
