@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1** (slices 1–4) started 2026-11-29; agents on opus (slice 4 too: a spike with judgement, no `Model: sonnet`).
+**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running.
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-3` |
 | ----- | ---- | ------- | -------------------------------- |
