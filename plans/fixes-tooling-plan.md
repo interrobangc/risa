@@ -16,33 +16,28 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 81    | 22   | RISA-1193 | opus  | merged | a3e7f98d, fix 98623a94         |
+| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
+| 83    | 24   | RISA-1195 | opus  | merged; CI unit out | af9018d3                       |
 
-Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. The user overrode ask a232 (urgent exemption): no fixes minimum, default fixesMin 1, the gate kept for an explicit RISA_FIXES_MIN; the fix is with slice 81's agent, merged at 98623a94. CI unit green on f709c2e7 (run 46305144015); `risa sync` then merged main (175 files, dispatch and rotate among them), CI unit green on the synced tip 45d47fd6 (run 46305878566). PR #142 open; Codex out of credits, so landing `--no-review`. machinery.md has the fixes-lane rule (cf26e3d8). Hot files: loops/dispatch-pick, loops/land-idle.
+No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83. 2026-11-29 20:50Z: session restarted by the dispatcher; fleet-placement is on wave 2 of 5 (no `loops/prd.sh` edit yet); asked the backlog session whether to run slice 83 in the flag filter's own lines or close the lane until fleet-placement lands.
 
-**Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
+**Wave 23 landed** 2026-11-29 in main as 3aed79bf through PR #145: slice 82, opus (RISA-1196; merge b2e12001). A busy slice (a live child or a lease) with no commit or change for `busyStaleMin` (default 90 min, `RISA_WATCH_BUSY_STALE_MIN`) now reads `no-progress`; the dispatch fixture's spawns time out at 60 s. CI unit green on 23591258 (run 46307541212). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). No docs fold: the slice watch's settings live in `loops/watch.mjs`'s header, which the slice updated. Report filed; to-test/2026-11-29-1546-fixes-tooling.md; slice worktree removed.
 
-**Wave 20 landed** 2026-11-29 in main as 5db1969 through PR #117: slice 79, opus (RISA-1188; merge 2a34d4e, with fix 4f6c4bc reading the target's `.prettierrc` printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 24 commits shared no file). Report a188; to-test/2026-11-29-1010-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
+**Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
 
-**Wave 19 landed** 2026-11-29 in main as 80117ad through PR #98: slice 78, opus (RISA-1181; merge 5682317). First unit run (46249077116) failed on main's fleet tests (the branch lacked 13a37f9); `risa sync --force` (54531ce), then CI unit green (run 46249577554). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0501-fixes-tooling.md; slice worktree removed. From now on a landing here that touches code under loops/, backlog/, bin/, ci/ or release/ proposes unit, not none (risa-check-plan.json's byPath). Takes effect with the next release tag.
-
-Waves 1 to 18: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 16 to 18 in brief: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 21: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
 **For the next session:**
 
 - **A new `loops/` module that entry points import** must join the test fixtures' copy lists (`loops/dispatch-fixture.mjs` and eleven test files list `is-main.mjs`): a slice's own Check file won't show the miss, the wave's CI run does.
-- **`loops/context.mjs` is usage-aware-drain's hot file:** their slice 4 edits `hookDecision` and `runHook` next; agree any edit there with their orchestrator first.
-- **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
 - **Dispatcher tests live in `loops/dispatch-*.test.mjs` by group** (slice 56): a sync that conflicts in `loops/dispatch.test.mjs` means main added tests there; move them to the group's file.
 - **Slice checks under load** often run out of budget; the CI run is the gate.
 - **The workflow's concurrency block is tested by `render` in `ci/workflow.test.mjs`**, which knows only contexts, string literals, `==`, `!=`, `&&`, `||` and `format`: other expression syntax there needs it extended.
-- **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
 
 ## How to run this plan
 
@@ -876,3 +871,27 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit tests in `loops/dispatch-pick.test.mjs`: a standing row with 1 waiting and `fixesMin` 2 doesn't start, and its why names the minimum; a died standing session with 0 waiting isn't reopened; a `ps` failure reads "liveness unknown" and reopens nothing.
 - Unit tests in `loops/land-idle.test.mjs`: a live standing session with no landing since it started, idle past the window with nothing waiting, gets the close action; one with a waiting item, a slice or a question doesn't.
+
+## Slice 82: A hung test run under a live process gets flagged
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/watch.test.mjs
+
+**Build (RISA-1196):** a slice's bare background vitest run hit a dispatch test that dropped `--once` and looped for about three hours (slice 81, 2026-11-29), and nothing flagged it. Two fixes:
+
+- `loops/watch.mjs` (~245): a slice with a running child (`busy`) always reads `ok`, so a hung run hides a stall. When the slice's newest commit and edits (its `lastProgressAt`, or `firstAt`) are older than a new limit (`busyStaleMin`, env `RISA_WATCH_BUSY_STALE_MIN`, default 90 minutes, longer than the no-progress one), read it as `no-progress` even while a child runs, its reason naming the running child and how long since the last change. Under the limit, a live child still reads `ok`.
+- `loops/dispatch-fixture.mjs` (~105): `dispatch()` spawns with no timeout. Give the `spawnSync` a hard `timeout` (60 seconds, `killSignal` `SIGKILL`), so a dispatch that never exits fails its test instead of hanging the run; `ok()` then reports the timeout in its failure (the signal or `r.error`).
+
+**Acceptance criteria:**
+
+- Unit tests in `loops/watch.test.mjs`: a busy slice with progress older than `busyStaleMin` reads `no-progress` and its reason names the child; a busy slice with recent progress still reads `ok`.
+- The fixture's `dispatch()` passes a timeout to `spawnSync` (say in the hand-off how you checked it: a test that spawns a sleeping script with a short override, or by reading).
+
+## Slice 83: `risa slice` takes its own `--restart` and `--continue`
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/new.test.mjs
+
+**Build (RISA-1195):** `loops/prd.sh`'s flag filter for the commands that wrap new.sh (~325) refuses every dash argument that isn't listed, so `risa slice <topic> <n> --restart` and `--continue` fail with "slice: unknown flag --restart" before new.sh sees them. Add `slice:--restart | slice:--continue` to the allowed case. `loops/prd.sh` is a hot file of fleet-placement: change only those case lines (the backlog session's word, 2026-11-29).
+
+**Acceptance criteria:**
+
+- Unit test in `loops/new.test.mjs`, beside the RISA-1086 one: `slice <topic> <n> --restart` and `--continue` don't print "unknown flag"; an unknown flag to `slice` is still refused.

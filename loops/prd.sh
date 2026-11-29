@@ -330,6 +330,7 @@ case $cmd in
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
         plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
+        slice:--restart | slice:--continue) ;;
         plan:--model | hotfix:--model) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac

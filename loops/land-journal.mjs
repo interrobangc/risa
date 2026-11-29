@@ -5,9 +5,11 @@
 // says where to look, git and GitHub say what happened.
 //
 // Steps, in order (the record names the one about to run):
-//   the PR path     push, merge (gh pr merge), mark, to-test, notice, dev-sync, flakes, end
+//   the PR path     push, batch, merge (gh pr merge), mark, to-test, notice, dev-sync, flakes, end
 //   the local path  merge (git merge --no-ff), mark, to-test, notice, flakes, end
-// mark is the skeptic store's "landed" mark; flakes files the gate's flakes.
+// mark is the skeptic store's "landed" mark; flakes files the gate's flakes. batch is a
+// batched landing's wait in its batch (land-batch.mjs; the record's `batch` names it): it
+// is the record's first step, and its leader pushes and merges for it.
 //
 // decide(record, facts) → finish (run the steps from `from` on), undo (nothing
 // merged: drop the record, abort the recorded local merge when `abort`, and the
@@ -25,7 +27,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 
-export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "end"];
+export const PR_STEPS = ["push", "batch", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "end"];
 export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "end"];
 
 /** The steps of a landing's path. @param {string} path */
