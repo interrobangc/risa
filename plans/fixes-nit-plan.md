@@ -22,8 +22,9 @@
 | 8     | 2    | RISA-995 (5)   | opus   | merged  | 4cfaf30                    |
 | 9     | 2    | RISA-1130      | opus   | merged  | 0f7630a                    |
 | 10    | 3    | RISA-1174      | opus   | merged  | 80c107b                    |
-| 11    | 4    | RISA-995 (6)   | sonnet | started |                            |
+| 11    | 4    | RISA-995 (6)   | sonnet | merged  | cb4984f                    |
 | 12    | 4    | RISA-1164      | opus   | merged  | f156314                    |
+| 13    | 5    | RISA-1182      | sonnet | planned |                            |
 
 **Wave 1** (slices 1–7: RISA-995 loops/ and ci/, RISA-1019, RISA-1041, RISA-1051), 2026-11-28: landed in main as 6881ff5 through PR #29 (tier unit); to-test `to-test/2026-11-28-1017-fixes-nit.md`. Filed from it: RISA-1061, RISA-1062.
 
@@ -33,7 +34,24 @@
 
 **Wave 4** (slices 11–12: RISA-995's rest, RISA-1164), 2026-11-29: wave boundary: ingest empty. central-backlog and risa-next-5-2 done, so both waiting items are free (staging-ship and asks-relay, on hold, name loops/dispatch and loops/prd.sh hot: not running, so not blocking). Synced with `--force` (34d9ac5) for main's dispatch.mjs. Both slices touch dispatch.mjs's header, so 12 waits on 11. Items claimed, hot files set. Slice 11 started (worktree `.loops/fixes-nit-11`, sonnet). Handed off (0a961f7: dispatch.mjs comments only, 21 lines; `${toolCmd.backlog} prd list` left). Merged (cb4984f); RISA-995 done. Slice 12 started (worktree `.loops/fixes-nit-12`, opus). Handed off (b60f6ba: dispatch refusals name "a terminal tab (iTerm2, else tmux)" with host.mjs's `tabsHost().where`; recover.sh, prd.sh help, watchdog header, golden; tests dispatch, dispatch-restart, recover). Merged (f156314); RISA-1164 done. Filed RISA-1182 (rotate.sh's and open-session.sh's 'Without iTerm2'; loops/rotate hot for fixes-bug). Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on e9a526e9 (run 46251162987). Synced (919f97e: main moved), unit run on the synced tip out. Slice worktrees removed. PR #101; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main as 65d9b4c through PR #101 (tier unit, `--no-review`, unsynced tip: main's 2 commits shared no file); to-test `to-test/2026-11-29-0526-fixes-nit.md`. Report filed.
 
-**For the next session:** wave 4 landed (65d9b4c); no slice in flight. Waiting fixes-nit item: RISA-1182 (rotate.sh and open-session.sh headers' 'Without iTerm2'; waits while fixes-bug holds `loops/rotate` hot).
+**Wave 5** (slice 13: RISA-1182), 2026-11-29: wave boundary: ingest empty; fixes-bug idle (no hot files), so RISA-1182 is free (loops/rotate.sh, loops/open-session.sh: no running topic holds them). Slice 13 written (sonnet: wording spelled out).
+
+## Slice 13: The tab opener's and rotate's no-iTerm2 wording names tmux too
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/open-session.test.mjs
+
+**Build (RISA-1182):** the host layer opens a tab in iTerm2, else a window of a detached tmux session (`loops/host.mjs`'s header); some wording still reads as if iTerm2 were the only backend. Change wording only, no behaviour:
+
+- `loops/rotate.sh`'s header (~49–52): "opens rotate-into.sh in a background iTerm2 tab" becomes "in a background terminal tab (iTerm2, else tmux)", and "Without iTerm2 it prints that command" becomes "With neither, it prints that command". The same for the handoff comment (~97): "Without iTerm2 the printed command" becomes "With no tab (neither iTerm2 nor tmux), the printed command".
+- `loops/open-session.sh`: line 2 ("in a new iTerm2 tab or tmux window") stays; line 29 "in a new iTerm2 tab (the host layer, host.mjs)" becomes "in a new iTerm2 tab, else a tmux window (the host layer, host.mjs)". The message at ~107, `iTerm2 isn't here ($out): run this…`, becomes `No terminal tab here (iTerm2, else tmux; $out): run this…`.
+- That message is matched elsewhere: `loops/rotate-fixture.mjs` (~149, `startsWith("iTerm2 isn't here")`), `loops/open-session.test.mjs` (~740) and `loops/rotate-self.test.mjs` (~223). Update each to the new prefix `No terminal tab here`. `grep -rn "isn't here" loops` should then show nothing.
+
+Touch no other file.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/open-session.test.mjs`): with no tab host, the printed line starts `No terminal tab here` and names both iTerm2 and tmux.
+- `loops/rotate-self.test.mjs` passes with the new prefix; no "Without iTerm2" left in `loops/rotate.sh` (grep).
 
 ## How to run this plan
 
