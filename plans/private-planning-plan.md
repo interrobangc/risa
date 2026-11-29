@@ -11,14 +11,16 @@
 | Slice | Wave | State                                   | Merge into `prd/private-planning` |
 | ----- | ---- | --------------------------------------- | --------------------------------- |
 | 1     | 1    | landed (wave 1, PR #156, main 048fb959) | fa57606f                          |
-| 2     | 2    | merged (check ok, 36ea309b)             | 2f1987b4                          |
-| 3     | 2    | merged (check ok, edf4b735)             | fcb16bc9                          |
-| 4     | 3    | planned                                 |                                   |
+| 2     | 2    | landed (wave 2, PR #159, main 333bc510) | 2f1987b4                          |
+| 3     | 2    | landed (wave 2, PR #159, main 333bc510) | fcb16bc9                          |
+| 4     | 3    | merged; wave green, PR #160 in review   | b4b5ecda                          |
 | 5     | 4    | planned                                 |                                   |
 
-**Wave 1 landed** 2026-11-29 through PR #156 as 048fb959, tier unit, `--no-review` (Codex out of credits); worktree removed. Docs fold: none this wave (slice 5 carries the docs). Hand-over from slice 1: `inbox-store.mjs` and `backlog-home.mjs` import each other statically on purpose (a dynamic import deadlocked on top-level await): neither may call the other at load. `writeBacklog(config, edit, message, { log, env })` takes an edit of `{ backlog, archive }` texts and throws with the setting off; every backlog-home function takes `env` for hermetic tests.
+**Wave 2 landed** 2026-11-29 through PR #159 as 333bc510, tier unit (CI run 46317407217), `--no-review` (Codex out of credits), on an unsynced tip (main's 4 newer commits shared no file); report a261 filed; slice worktrees removed. Docs fold: none (slice 5 carries the docs).
 
-**Wave 2 running:** slices 2 and 3 started 2026-11-29 after a no-op sync (worktrees `private-planning-2`, `-3`), agents on opus. Slice 2 hand-over for slice 4: `backlog.mjs` loads `backlog-home.mjs` dynamically, only with the setting on; the trunk's branch and merge checks are now `checkTrunk()`; `writeBacklog` takes `{ inbox: true }` (the store inbox as a third file) and `message` may be a function; with the setting `afterCommit` gets whether a trunk commit was made; `backlog path` still prints trunk paths. Slice 3: test fixtures copying `backlog/` now also copy `backlog-home.mjs` and `inbox-store.mjs`; `cost.isTopic` exported. Wave 2 CI green (unit, 0681e0dc, run 46317407217); slice worktrees removed; sync needed no merge. PR #159 open, Codex review out. **Next:** triage review, land wave 2.
+Hand-over for slice 4 (from slices 1 and 2): `inbox-store.mjs` and `backlog-home.mjs` import each other statically (neither may call the other at load). `backlog.mjs` loads `backlog-home.mjs` dynamically, only with the setting on; the trunk's branch and merge checks are `checkTrunk()`; `writeBacklog(config, edit, message, { log, env, inbox })` takes `{ backlog, archive }` texts (`inbox: true` adds the store inbox file), `message` may be a function; `backlog path` still prints trunk paths. Slice 3: test fixtures copying `backlog/` also copy `backlog-home.mjs` and `inbox-store.mjs`; `registry.mjs` reads `prdsHeading` from the config loaded at module load (sample `## Topics`, this repo `## PRDs`): a test mixing in-process and CLI reads must match them.
+
+**Wave 3 started** 2026-11-29: `risa sync` needed no merge; slice 4 worktree `.loops/private-planning-4`, agent spawned on opus. Slice 4 handed off (check green; adds `backlog/backlog-move.mjs`, `to-store`, the guard `guardMoved` on every trunk write with an `inbox` group, the doctor's stranded check; `origin.mjs` exports `isBacklogOnly`) and merged as b4b5ecda. Wave 3 green: CI unit run 46319171723 on 88651195; sync needed no merge; slice 4 worktree removed; PR #160 opened, Codex review waiting. Next: triage review, land. Slice 5's docs must say: run the move with no topic running.
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
