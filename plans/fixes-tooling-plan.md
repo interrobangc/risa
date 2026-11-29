@@ -13,15 +13,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                 | Model | State  | Merge into `prd/fixes-tooling`             |
-| ----- | ---- | -------------------- | ----- | ------ | ------------------------------------------ |
-| 69    | 17   | RISA-1112            | opus  | merged | 9de5cc2                                    |
-| 70    | 17   | RISA-1127, RISA-1145 | opus  | merged | 0ac5b02                                    |
-| 71    | 17   | RISA-1128            | opus  | merged | 3b8e843 (conflict in anchors.mjs resolved) |
-| 72    | 17   | RISA-1138            | opus  | merged | aa713ae                                    |
-| 73    | 17   | RISA-1143            | opus  | merged | 45c2115                                    |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
+No slice in flight (idle hand-over: this session rotated after wave 17, past its soft context limit). Waiting for fixes-tooling: none triaged; RISA-1134 is held for the user's product call by the backlog session (leave it out until it says).
+
+**Wave 17 landed** 2026-11-28 in main as e7d5031 through PR #73: slices 69 to 73, all opus (RISA-1112; RISA-1127 with RISA-1145; RISA-1128; RISA-1138; RISA-1143; merges 9de5cc2, 0ac5b02, 3b8e843, aa713ae, 45c2115). Synced main in mid-wave (494dbc6, `--force`: slice 72's test came with fixes-perf); landed on an unsynced tip (main's 2 commits shared no file). CI unit green on 0c739d2 (run 46225613201); Codex clean. Report filed; to-test/2026-11-28-2346-fixes-tooling.md; slice worktrees removed. Docs: slice 70 folded its sentence into loops/docs/ship.md. Moved out on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c). Takes effect with the next release tag.
 
 **Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
 
