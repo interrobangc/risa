@@ -62,7 +62,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1192 | bug | live | fixes-bug | prd/fixes-bug | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
 | RISA-1194 | feature | in-progress | fleet-placement | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
 | RISA-1197 | bug | live | fixes-bug | prd/fixes-bug | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
-| RISA-1198 | feature | in-progress | private-planning | prd/private-planning | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
+| RISA-1198 | feature | ready | private-planning | prd/private-planning | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1199 | feature | triaged | private-planning-2 |  | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
 | RISA-1200 | bug | live | fixes-bug | prd/fixes-bug | risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook,… |
 | RISA-1201 | feature | triaged | planner-context |  | Planners delegate exploration and landing to save context |
@@ -70,6 +70,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1203 | chore | inbox | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
 | RISA-1204 | bug | triaged | fixes-tooling |  | loops/land-gate.test.mjs is flaky: it failed once in a slice check on a docs-only change, then passed |
 | RISA-1205 | bug | in-progress | fixes-bug | prd/fixes-bug | risa rm can't mark a closed topic done when its plan has no slice table, and needs a worktree to land a docs tail |
+| RISA-1206 | bug | inbox |  |  | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
 
 ## Items
 
@@ -190,10 +191,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1198 · feature · Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in…
 
-- status: in-progress
+- status: ready
 - prd: private-planning
 - owner: prd/private-planning
-- commit:
+- commit: 3bca3613
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in the private inbox store instead of the code repo, so a public repo carries no planning and main loses its backlog-commit churn (over half of main's commits last week were docs/chore). Old history stays as it is; no rewrite. (inbox key ecf5a2f7f11b)
 - 2026-11-29 (Robert Bo Davis): The user, 2026-11-29: file both topics; it comes before the next project joins the fleet. Topic: planning files move from the code repo to the private store.
@@ -267,3 +268,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/fixes-bug): From fixes-bug wave 25 (slices 64, 65): landedTopics now reads a no-table plan with code landed as finished (RISA-1197), but rm.sh's slices-left path still refuses ('has no _Status_ slice table', loops/rm-done.test.mjs), and rm refuses with no worktree ('no worktree at $dir'), so land's hint for a Markdown tail is 'risa start <topic> && risa rm <topic>'. Make rm agree with landedTopics and land a docs tail from the branch without a worktree.
+
+### RISA-1206 · bug · Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: From caretook (v0.4.0): risa backlog prd move hit .git/index.lock held by another git process at commitContents' update-index (backlog/backlog.mjs:337). The commit had landed, but it threw and left the index stale (plans/backlog.md MM, working file equal to the trunk). Caretook repaired it with git add after checking the file matched HEAD. Fix: retry update-index on the lock, or repair the index before throwing. (inbox key 1f26aefc871c)
