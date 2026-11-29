@@ -320,7 +320,7 @@ describe("dispatch --restart (RISA-1009)", () => {
       env: headless,
     });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("--restart needs iTerm2");
+    expect(r.stderr).toContain("--restart needs a terminal tab (iTerm2, else tmux)");
     expect(r.stderr).toContain(`the running one (pid ${holder.pid}) was left running`);
     expect(alive(/** @type {number} */ (holder.pid))).toBe(true);
     expect(lockHolder(lock)).toBe(holder.pid);

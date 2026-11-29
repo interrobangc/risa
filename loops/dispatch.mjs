@@ -14,7 +14,8 @@
 //   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
 //                                           command (its current release) in a background tab, keeping
 //                                           its --every and keep-alive state; none running: starts one;
-//                                           no iTerm2: refuses before stopping anything
+//                                           no terminal tab (iTerm2, else tmux): refuses
+//                                           before stopping anything
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain.mjs drainHolds)
@@ -22,7 +23,8 @@
 // The actions:
 //   - start: `new.sh prd <topic>`, then a managed, run-through orchestrator
 //     (session.sh prd-<t> --auto --managed, prompt.sh orchestrator <t> --auto)
-//     in a background iTerm2 tab (the opener's --command … --background);
+//     in a background terminal tab (iTerm2, else tmux; the opener's
+//     --command … --background);
 //   - plan: `new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
@@ -38,7 +40,7 @@
 //   - ask: a reopen question filed with `ask` (session "dispatch"),
 //     then a one-shot helper session (haiku, Remote Control, in a background
 //     tab) whose prompt is "send this PushNotification, then end"; a
-//     helper that can't start is ignored (the ask's own macOS notification and
+//     helper that can't start is ignored (the ask's own desktop notification and
 //     RISA_ASK_NOTIFY still fire). Its answer is acted on in a later tick:
 //     "reopen again" resets the count, "hold the topic" flags the row `hold`.
 // The session record (managed, auto) is written before a new session's tab
@@ -64,8 +66,8 @@
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (six hours), on a tick that does nothing else (and isn't
-// paused), it runs `tidy --yes`. Without iTerm2 it refuses to run (it
-// couldn't open sessions); --dry-run works anywhere.
+// paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
+// tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
 // Each tick first takes the drain decision (drain.mjs) from the usage readings
 // (usage.mjs, .loops/.usage/): draining (RISA_USAGE_DRAIN, 85%) holds starts,
@@ -254,8 +256,8 @@ import {
   claudeChoiceFor,
   claudeEnvPrefix,
   claudeName,
-  itermApp,
   roleOfKind,
+  tabsHost,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinTarget, pinWarningAt } from "./pin.mjs";
@@ -3531,11 +3533,11 @@ async function main() {
   }
   if (o.restart) {
     const was = lockHolder(p.lock);
-    // No tab to open (no iTerm2): refuse before stopping anything. A detached one
+    // No tab to open (neither iTerm2 nor tmux): refuse before stopping anything. A detached one
     // would end at the start's own check below, so either way none would run.
     if (!canOpenTabs()) {
       console.error(
-        `${toolCmd.prd}: --restart needs iTerm2 (${itermApp()}) to open the new dispatcher's tab, as dispatch does to open sessions; ${was ? `the running one (pid ${was}) was left running` : "none was started"}`,
+        `${toolCmd.prd}: --restart needs a terminal tab (iTerm2, else tmux) for the new dispatcher, as dispatch does to open sessions, and none can open here (${tabsHost().where}); ${was ? `the running one (pid ${was}) was left running` : "none was started"}`,
       );
       process.exit(1);
     }
@@ -3591,7 +3593,7 @@ async function main() {
 
   if (!canOpenTabs()) {
     console.error(
-      `${toolCmd.prd}: dispatch needs iTerm2 (${itermApp()}) to open sessions; --dry-run shows what it would do`,
+      `${toolCmd.prd}: dispatch needs a terminal tab (iTerm2, else tmux) to open sessions, and none can open here (${tabsHost().where}); --dry-run shows what it would do`,
     );
     process.exit(1);
   }
