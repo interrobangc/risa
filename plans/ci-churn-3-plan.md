@@ -6,10 +6,14 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
+
+**Now (2026-11-29):** wave 1 starting: slices 1 and 2 on opus (real logic). Backlog: only RISA-1118 belongs here (claimed). Anchors: only the slices' new files and keys, expected.
+
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | planned |                             |
-| 2     | 1    | planned |                             |
+| 1     | 1    | started |                             |
+| 2     | 1    | started |                             |
 | 3     | 2    | planned |                             |
 | 4     | 3    | planned |                             |
 | 5     | 4    | planned |                             |
