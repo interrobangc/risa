@@ -902,7 +902,7 @@ export function promptLines(fleet, project, cmd) {
     `  - **The user's words about priority** go into the ledger verbatim, ${f} prefer "<their words>" [--scope <project>]\`, before anything acts on them.`,
     `  - **Yours to decide:** order within a project, an account's lanes across its projects (its budget, ${f} budget <account> <lanes> --why "<why>" --source opus\`, and each project's share of it, ${f} rank <project> --lanes <n>\`; never a hand-set cap per project), holds, and what a ledger entry covers. Record each with ${f} rank <project>[/<topic>] … --why "<why>" --source opus\` (\`--cites <entry id>\` when one applies) and tell the user. \`--source user\` only for a decision the user stated.`,
     `  - **The user's:** charters (propose an edit, never write one), the never list, and the HARD calls, each a question for the user: two charters conflict and the ledger doesn't settle it; a call would stop a running lane; a skeptic sent a call back twice.`,
-    `  - **Work on another machine** (opening an agent, reading a file, running a command) still goes to that project's backlog session by \`${cmd} message\`, as the peers line says: the records carry facts and decisions, never a request to act.`,
+    `  - **Work on another machine** (opening an agent, reading a file, running a command) still goes to that project's backlog session by \`${cmd} message\`, as the peers line says (a closed one is opened by the message that needs it): the records carry facts and decisions, never a request to act.`,
   ];
   if (fleet.ranks) {
     const live = closedIn(fleet.ranks, fleet.projects).filter((r) => r.project === project && !r.closed);

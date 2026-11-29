@@ -182,6 +182,7 @@ const expectRule = (/** @type {string} */ out) => {
     "the never list",
     "charters (propose an edit, never write one)",
     `goes to that project's backlog session by \`${cmd} message\``,
+    "as the peers line says (a closed one is opened by the message that needs it)",
   ])
     expect(out).toContain(c);
 };
