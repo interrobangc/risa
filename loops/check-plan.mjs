@@ -9,9 +9,11 @@
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier
 //   node check-plan.mjs --plan <plan-file>
-//   → a plan's slice budget (planBudget, below): a warning per slice over it on
-//     stderr, then how its waves were read; exits 0, or 1 when a slice's fields
-//     have an error (an unknown Model, from slice-fields.mjs) (`anchors` runs it too)
+//   → a draft plan's mechanical rules, run before its skeptic: a line on stderr per
+//     slice over its budget (planBudget, below; `anchors` runs it too), with no
+//     `Blocked by` field, or naming a file under a running topic's hot files
+//     (planRules), and per fields error (an unknown Model, from slice-fields.mjs);
+//     then how its waves were read; exits 1 on any line, else 0
 // The three modes (the project's check hook runs them, through check-hook.sh):
 //   slice  a slice's hand-off: typecheck, lint, format, every unit test, and only
 //          the integration and component test files the slice added or edited.
@@ -41,7 +43,7 @@
 // or a folder, from the repo's root.
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { loadConfig } from "./config.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
@@ -438,9 +440,73 @@ export function sliceWaves(planText, slices, merged) {
 }
 
 /**
- * The budget warnings for a plan's open slices: those not merged and, when the
- * plan's Status table lists any slice, listed there (status-trim moves a landed
- * wave's rows out, so a slice with no row has landed). `errors` are the fields
+ * A plan's open slices: those not merged and, when the plan's Status table lists
+ * any slice, listed there (status-trim moves a landed wave's rows out, so a slice
+ * with no row has landed).
+ * @param {string} planText @param {Set<number>} merged
+ */
+function openSlices(planText, merged) {
+  const listed = new Set(sliceRows(planText).map((r) => r.slice));
+  return sliceSections(planText).filter(({ n }) => !merged.has(n) && (!listed.size || listed.has(n)));
+}
+
+/**
+ * The rules beside the budget a draft plan is checked by before its skeptic: an
+ * open slice with no `Blocked by` field, and one whose Build names a file under a
+ * running topic's hot files (`running`: `backlog prd list --json` rows, read by
+ * runningTopics). Pure.
+ * @param {string} planText
+ * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
+ * @returns {{ slice: number, text: string }[]}
+ */
+export function planRules(planText, { merged = mergedSlices([planText]), running = [] } = {}) {
+  const out = [];
+  for (const { n, body } of openSlices(planText, merged)) {
+    if (!sliceFields(planText, n).given.includes("blocked by"))
+      out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
+    for (const file of buildFiles(body))
+      for (const r of running) {
+        const hot = r.hot.find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
+        if (hot)
+          out.push({
+            slice: n,
+            text: `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave`,
+          });
+      }
+  }
+  return out;
+}
+
+/**
+ * The running topics but `own` and their hot files, as `backlog prd list --json`
+ * works them out (its reader, run in `cwd`'s checkout), or why they can't be read.
+ * @param {string} cwd @param {string} own the plan's own topic
+ * @returns {{ ok: true, running: { topic: string, hot: string[] }[] } | { ok: false, error: string }}
+ */
+export function runningTopics(cwd, own) {
+  const r = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "../backlog/backlog.mjs"), "prd", "list", "--json"],
+    { cwd, encoding: "utf8" },
+  );
+  if (r.status !== 0)
+    return {
+      ok: false,
+      error: (r.stderr || r.error?.message || "").trim().split("\n")[0] || `exit ${r.status}`,
+    };
+  try {
+    const rows = /** @type {{ topic: string, state: string, hot: string[] }[]} */ (JSON.parse(r.stdout));
+    return {
+      ok: true,
+      running: rows.filter((x) => x.state === "running" && x.topic !== own && x.hot.length),
+    };
+  } catch {
+    return { ok: false, error: "prd list --json printed no JSON" };
+  }
+}
+
+/**
+ * The budget warnings for a plan's open slices (openSlices). `errors` are the fields
  * errors sliceFields gives those slices (an unknown Model), its own messages.
  * @param {string} planText
  * @param {{ merged?: Set<number> }} [opts] the merged slices (default: the plan's own tables)
@@ -452,9 +518,7 @@ export function planBudget(planText, { merged = mergedSlices([planText]) } = {})
   /** @type {{ slice: number, text: string }[]} */
   const errors = [];
   const slices = [];
-  const listed = new Set(sliceRows(planText).map((r) => r.slice));
-  for (const { n, body } of sliceSections(planText)) {
-    if (merged.has(n) || (listed.size && !listed.has(n))) continue;
+  for (const { n, body } of openSlices(planText, merged)) {
     const f = sliceFields(planText, n);
     for (const text of f.errors) errors.push({ slice: n, text });
     slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check });
@@ -492,7 +556,12 @@ export function fieldsErrorLine(/** @type {{ slice: number, text: string }} */ e
   return `error: slice ${e.slice}: ${e.text}`;
 }
 
-/** `--plan <file>`: the budget's warnings and errors on stderr, how waves were read; exit 1 on an error. */
+/**
+ * `--plan <file>`: a line on stderr per budget warning, rule broken (planRules)
+ * and fields error, then how the waves were read; exit 1 on any. The running
+ * topics are read in the plan's own checkout; when they can't be, a note says so
+ * and the other rules still run.
+ */
 function planCli(/** @type {string} */ file) {
   let text;
   try {
@@ -509,16 +578,19 @@ function planCli(/** @type {string} */ file) {
     } catch {
       // no history yet
     }
-  const { warnings, errors, wavesFrom } = planBudget(text, { merged: mergedSlices([text, historyText]) });
-  for (const w of warnings) console.error(`warning: slice ${w.slice}: ${w.text}`);
-  for (const e of errors) console.error(fieldsErrorLine(e));
-  console.log(
-    warnings.length ? `${warnings.length} budget warning(s); ${wavesFrom}` : `budget ok; ${wavesFrom}`,
+  const merged = mergedSlices([text, historyText]);
+  const { warnings, errors, wavesFrom } = planBudget(text, { merged });
+  const own = basename(file).replace(/-plan\.md$/, "");
+  const hot = runningTopics(dirname(file), own);
+  if (!hot.ok) console.error(`note: the running topics' hot files weren't checked (${hot.error})`);
+  const flagged = [...warnings, ...planRules(text, { merged, running: hot.ok ? hot.running : [] })].sort(
+    (a, b) => a.slice - b.slice,
   );
-  if (errors.length) {
-    console.error(`check-plan: ${errors.length} fields error(s) in ${file}`);
-    process.exit(1);
-  }
+  for (const w of flagged) console.error(`slice ${w.slice}: ${w.text}`);
+  for (const e of errors) console.error(fieldsErrorLine(e));
+  const count = flagged.length + errors.length;
+  console.log(count ? `${count} to fix; ${wavesFrom}` : `plan ok; ${wavesFrom}`);
+  if (count) process.exit(1);
 }
 
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files

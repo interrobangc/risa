@@ -563,6 +563,11 @@ describe("plan and backlog", () => {
     expect(plan).toContain("**Decide, then report: no interview.**");
     expect(plan).not.toContain("begin the interview");
     expect(plan).not.toContain(RESUME);
+    // The draft's mechanical rules run as a script before the skeptic (RISA-1121).
+    expect(plan).toMatch(
+      /\*\*Check the draft before its skeptic:\*\* `node \S+\/check-plan\.mjs --plan plans\/T-plan\.md`.*exits 1 on any\./,
+    );
+    expect(plan.indexOf("check-plan.mjs --plan")).toBeLessThan(plan.indexOf("prompt skeptic plan"));
     expect(ok("backlog")).toContain("You are the new backlog/inbox planning agent.");
   });
 
