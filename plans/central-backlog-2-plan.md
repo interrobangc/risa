@@ -10,7 +10,7 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 4 running: synced main (`--force`, d89b237); slice 6 worktree made (central-backlog-2-6), agent spawned on opus 2026-11-29; handed off 98e507d, merged 646662f; CI unit run 46273986000 red: loops/doc.test.mjs, a bare `prd archive` in slice 6's backlog.md trim; fix sent to slice 6. Waves 1 (995543c, PR #112), 2 (9b3d30f, PR #113), 3 (645dae3, PR #114, `--no-review`: Codex out of credits) are in main. Gate: tooling only (prompts, golden, docs): `risa tier`, else `pnpm test`. At the last landing mark RISA-1169 and RISA-1123 done, then `risa rm central-backlog-2`.
+**Now:** wave 4 running: synced main (`--force`, d89b237); slice 6 worktree made (central-backlog-2-6), agent spawned on opus 2026-11-29; handed off 98e507d, merged 646662f; CI unit run 46273986000 red: loops/doc.test.mjs, a bare `prd archive` in slice 6's backlog.md trim; fix 8da0fdd merged; CI unit rerun requested. Waves 1 (995543c, PR #112), 2 (9b3d30f, PR #113), 3 (645dae3, PR #114, `--no-review`: Codex out of credits) are in main. Gate: tooling only (prompts, golden, docs): `risa tier`, else `pnpm test`. At the last landing mark RISA-1169 and RISA-1123 done, then `risa rm central-backlog-2`.
 
 **Wave 3 notes for slice 6:** slice 3 skipped the PRD's "the record's end says `idle`" (session.sh doesn't clear a stale field): slice 6 may add it or the docs leave it out (RISA-1169 note). Its `onlyWaits` doesn't count `risa ask --wait` as a wait (holds open: conservative). `loops/dispatch-context.test.mjs` and `loops/dispatch-restart.test.mjs` keep their own module lists, like `dispatch-fixture.mjs`: a new dispatch.mjs import goes in all three.
 
