@@ -13,13 +13,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                 | Model | State    | Merge into `prd/fixes-tooling` |
-| ----- | ---- | -------------------- | ----- | -------- | ------------------------------ |
-| 69    | 17   | RISA-1112            | opus  | starting | —                              |
-| 70    | 17   | RISA-1127, RISA-1145 | opus  | starting | —                              |
-| 71    | 17   | RISA-1128            | opus  | starting | —                              |
-| 72    | 17   | RISA-1138            | opus  | starting | —                              |
-| 73    | 17   | RISA-1143            | opus  | starting | —                              |
+| Slice | Wave | Item                 | Model | State                   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | -------------------- | ----- | ----------------------- | ------------------------------ |
+| 69    | 17   | RISA-1112            | opus  | working (agent spawned) | —                              |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | working (agent spawned) | —                              |
+| 71    | 17   | RISA-1128            | opus  | working (agent spawned) | —                              |
+| 72    | 17   | RISA-1138            | opus  | working (agent spawned) | —                              |
+| 73    | 17   | RISA-1143            | opus  | working (agent spawned) | —                              |
 
 Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Left for later: RISA-1142 (loops/account, usage-aware-drain's hot file), RISA-1149 (a feature: a new command), RISA-1134 and RISA-1135 (no rotation-introduction code in Risa; RISA-1135 looks covered by d3dec1c's peer rule; asked the backlog session).
 
