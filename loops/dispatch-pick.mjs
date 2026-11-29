@@ -1,7 +1,8 @@
 // The dispatcher's pick: what `prd dispatch` does this tick, and why it
 // passed every other topic over. Pure: the facts in (the dispatcher gathers
 // them), one action and its reasons out. No hold: a topic whose plan just
-// landed is `planned` like any other and may start on the next tick.
+// landed is `planned` like any other and may start once its plan worktree is
+// gone (rule 4).
 //
 // The rules, in order (plans/orchestration-3-prd.md, _The pick_):
 //   1. Paused: nothing.
@@ -24,19 +25,28 @@
 //      is `done`, no running topic shares a hot-file prefix with it, no
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
 //      it has no open question (one awaiting an answer; a defaulted one
-//      doesn't count).
+//      doesn't count). Never while a plan/<topic> worktree exists: a topic
+//      never starts from a plan being rewritten (a `replan` row's planner), and
+//      a planner's leftover worktree delays the start until `rm` or tidy
+//      removes it. A spent row (spentRow: planned, not standing, no prd/
+//      worktree, no waiting items: its work all landed but its row stayed
+//      planned, RISA-1040) is never started; its reason says to mark it done
+//      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
 //      items, or fewer when no other topic may start this tick. Two may run at
 //      once when rule 4 lets them (RISA-1032).
-//   6. A `to-write` topic with waiting items may be `plan`ned when every
+//   6. A `to-write` topic with waiting items, or a `replan` one (flagged
+//      `replan`: sent back to its planner, RISA-998; it needs no waiting
+//      items), may be `plan`ned, in row order, when every
 //      `After` topic is `done` and no planner runs, other than ones whose
 //      topic has an open question (at most caps.planners + 1 planners), and
 //      the lookahead has room: the planned topics waiting to start (state
-//      `planned`, not `standing`, not `hold`, not running) plus the planners
-//      running number fewer than the lane cap (caps.prds) + 1. A `hold` topic
+//      `planned`, not `standing`, not `hold`, not running, not spent) plus the
+//      planners running (a plan worktree whose row is `to-write` or still
+//      `replan`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
 //      one early stays possible by hand (`prd plan`).
-//   7. Starts before plans; within each, row order. `hold`, `done` and `idle`
+//   7. Starts before plans; within each, row order. `hold`, `done`, `idle` and spent
 //      rows are never picked.
 //   8. A landed topic (facts.landed, landed.mjs's landedTopics: its last
 //      landing is in dev with only docs past it and no slice left in its
@@ -44,7 +54,7 @@
 //      beside the `done` flag (B-431: planner-3 landed with its row still
 //      planned, and was started nine times). A standing topic is never one.
 //   9. The work switch off (machine.mjs; facts.work): no start and no plan,
-//      each planned and to-write row's reason naming it (reopens still happen).
+//      each planned, to-write and replan row's reason naming it (reopens still happen).
 //
 // Hot files collide when a prefix of one topic starts with a prefix of the
 // other, as plain text (`loops/session` and
@@ -117,6 +127,21 @@ export function hotCollision(a = [], b = []) {
   return null;
 }
 
+/**
+ * Whether `row` is spent (RISA-1040): planned, not standing, no prd/<topic>
+ * worktree, and no waiting items. Its work all landed but its row stayed
+ * `planned`: it is never started and fills no lookahead (rules 4 and 6).
+ * @param {PickRow} row @param {PickWorktree[]} [worktrees]
+ */
+export function spentRow(row, worktrees = []) {
+  if (row.state !== "planned" || (row.flags ?? []).includes("standing")) return false;
+  if ((row.waiting ?? 0) !== 0) return false;
+  return !worktrees.some((w) => {
+    const k = worktreeKind(w.branch);
+    return k?.kind === "prd" && k.topic === row.topic;
+  });
+}
+
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
   const rows = facts.rows ?? [];
@@ -177,7 +202,9 @@ export function pick(facts) {
     const s = sessions.get(w.session);
     const what = w.kind === "plan" ? "its planner" : "its orchestrator";
     const row = byTopic.get(w.topic);
-    const finished = w.kind === "plan" ? row && row.state !== "to-write" : row?.state === "done";
+    // A plan worktree is a planner at work while its row is `to-write` or still `replan`.
+    const finished =
+      w.kind === "plan" ? row && row.state !== "to-write" && row.state !== "replan" : row?.state === "done";
     const rotatedAt = asTime(s?.rotatingAt);
     let why;
     // A landed planner's worktree is tidy's; the topic speaks for itself.
@@ -244,6 +271,13 @@ export function pick(facts) {
     if (q) return `has an open question (${q.id})`;
     const waits = unmet(r);
     if (waits.length) return `waits for ${waits.join(", ")}`;
+    const plan = planWorktrees.find((w) => w.topic === r.topic);
+    if (plan) {
+      const state = byTopic.get(r.topic)?.state;
+      return state === "replan" || state === "to-write"
+        ? "being planned"
+        : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
+    }
     if (!slotFree) return `no free slot (${running.size} of ${caps.prds} running)`;
     if (aloneRunning) return `${aloneRunning.topic} runs alone`;
     if (flags(r).includes("alone") && runningRows.length)
@@ -255,7 +289,10 @@ export function pick(facts) {
     return null;
   };
 
-  const planned = rows.filter((r) => r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic));
+  const spent = (/** @type {PickRow} */ r) => spentRow(r, facts.worktrees);
+  const planned = rows.filter(
+    (r) => r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r),
+  );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const short = (/** @type {PickRow} */ r) =>
     flags(r).includes("standing") && (r.waiting ?? 0) < caps.fixesMin;
@@ -265,7 +302,7 @@ export function pick(facts) {
   // ---- rule 6: who may be planned ----
   const planners = planWorktrees.filter((w) => {
     const state = byTopic.get(w.topic)?.state;
-    return !running.has(w.topic) && (state === undefined || state === "to-write");
+    return !running.has(w.topic) && (state === undefined || state === "to-write" || state === "replan");
   });
   const activePlanners = planners.filter((w) => !questionOf(w.topic));
   const plannerFree = activePlanners.length < caps.planners && planners.length < caps.planners + 1;
@@ -275,7 +312,7 @@ export function pick(facts) {
   const lookahead = caps.prds + 1;
   /** Why `r` may not be planned, or null when it may. @param {PickRow} r */
   const planBlock = (r) => {
-    if (!(r.waiting ?? 0)) return "nothing waiting to plan";
+    if (r.state !== "replan" && !(r.waiting ?? 0)) return "nothing waiting to plan";
     if (planWorktrees.some((w) => w.topic === r.topic)) return "being planned";
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
@@ -287,7 +324,7 @@ export function pick(facts) {
       return `the lookahead is full: ${waitingPlans.length} planned waiting${planners.length ? ` and ${planners.length} being planned` : ""}, lane cap ${caps.prds} + 1 (plan it by hand: ${toolCmd.prd} plan)`;
     return null;
   };
-  const toWrite = rows.filter((r) => r.state === "to-write");
+  const toWrite = rows.filter((r) => r.state === "to-write" || r.state === "replan");
   const planPick = toWrite.find((r) => !planBlock(r) && !holds(r.topic)) ?? null;
 
   const chosen = reopen
@@ -312,8 +349,11 @@ export function pick(facts) {
     else if (r.state === "hold") why = "on hold";
     else if (r.state === "planned" && landedWhy(r.topic))
       why = `${landedWhy(r.topic)}: never started again (mark it done: ${toolCmd.backlog} prd set ${r.topic} flags=done)`;
+    else if (r.state === "planned" && spent(r))
+      why = `no waiting items left: mark it done (${toolCmd.backlog} prd set ${r.topic} flags+=done) or add items`;
     else if (r.state === "idle") why = "no waiting items";
-    else if (workOff && (r.state === "planned" || r.state === "to-write")) why = workOff;
+    else if (workOff && (r.state === "planned" || r.state === "to-write" || r.state === "replan"))
+      why = workOff;
     else if (r.state === "planned") {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
@@ -322,7 +362,7 @@ export function pick(facts) {
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${startPick?.topic} starts first`;
-    } else if (r.state === "to-write") {
+    } else if (r.state === "to-write" || r.state === "replan") {
       why = planBlock(r);
       if (!why && holds(r.topic)) why = `no plan while ${heldWhy}`;
       if (!why && facts.busy) why = "the machine is busy";
@@ -341,7 +381,9 @@ export function pick(facts) {
     const r = chosen.row;
     const why =
       chosen.action === "plan"
-        ? `${r.waiting} waiting, no plan yet`
+        ? r.state === "replan"
+          ? "flagged replan"
+          : `${r.waiting} waiting, no plan yet`
         : flags(r).includes("standing")
           ? `${r.waiting ?? 0} waiting fixes`
           : "planned, and nothing stops it";

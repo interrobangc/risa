@@ -133,7 +133,7 @@ describe("the pure part", () => {
     });
 
     it("decides on a landed-but-planned row as the dispatcher's pick would (RISA-1003)", () => {
-      const rows = [fx({ waiting: 1 }), row("old")];
+      const rows = [fx({ waiting: 1 }), row("old", { waiting: 1 })];
       const landed = { old: { sha: "abc1234def" } };
       // Without the landed guard, old would take the lane fx frees.
       expect(close(rows)).toBe("1 waiting, under 3, and old would start in its lane");
@@ -141,7 +141,7 @@ describe("the pure part", () => {
       // fx closed starts fx itself, not old.
       expect(close(rows, { landed })).toBeNull();
       const closed = pick({
-        rows: [fx({ waiting: 1, state: "planned" }), row("old")],
+        rows: [fx({ waiting: 1, state: "planned" }), row("old", { waiting: 1 })],
         worktrees: [],
         landed,
         caps,
