@@ -23,6 +23,7 @@ import {
   outcomeFor,
   readQueue,
   recordOutcome,
+  waitFor,
   windowState,
   writeOutcome,
   writeQueue,
@@ -198,10 +199,10 @@ describe("the queue's file and wait", () => {
     expect(readQueue(temp())).toEqual(emptyQueue());
   });
 
-  /** Run the CLI's `wait` for BRANCH; resolves with its stdout. */
-  const wait = (dir, branch) =>
+  /** Run the CLI's `wait` for BRANCH (in batch STAMP, if given); resolves with its stdout. */
+  const wait = (dir, branch, stamp) =>
     new Promise((resolve, reject) => {
-      const child = spawn("node", [CLI, "wait", branch], {
+      const child = spawn("node", [CLI, "wait", branch, ...(stamp ? [stamp] : [])], {
         env: { ...process.env, RISA_BATCH_DIR: dir, RISA_BATCH_POLL_MS: "50" },
       });
       let out = "";
@@ -222,7 +223,9 @@ describe("the queue's file and wait", () => {
 
     expect(await wait(dir, "prd/a")).toBe("lead");
 
-    const other = wait(dir, "prd/b");
+    // With the stamp, as a member holding join's has it: under load the spawn can
+    // start after the outcome is written and the window gone (RISA-1204).
+    const other = wait(dir, "prd/b", stamp);
     await new Promise((r) => setTimeout(r, 200));
     writeOutcome(dir, {
       stamp,
@@ -239,7 +242,7 @@ describe("the queue's file and wait", () => {
     const dir = temp();
     const { queue, window } = joinQueue(emptyQueue(), member("prd/a", process.pid), Date.now(), 60_000);
     writeQueue(dir, queue);
-    const waiting = wait(dir, "prd/a");
+    const waiting = wait(dir, "prd/a", window.stamp);
     await new Promise((r) => setTimeout(r, 200));
     writeOutcome(dir, {
       stamp: window.stamp,
@@ -247,6 +250,21 @@ describe("the queue's file and wait", () => {
     });
     expect(await waiting).toBe("fallback a batch of one");
     expect(readQueue(dir).fallen).toEqual([`prd/a@${TIP}`]);
+  });
+
+  it("a wait that starts after the outcome is written gives it by the stamp, and no batch without one", async () => {
+    // What a slow spawn under load saw (RISA-1204): the window already gone.
+    const dir = temp();
+    const { queue, window } = joinQueue(emptyQueue(), member("prd/a", process.pid), T0, 15 * MIN);
+    writeQueue(dir, queue);
+    writeOutcome(dir, {
+      stamp: window.stamp,
+      members: [{ branch: "prd/a", tip: TIP, outcome: "fallback", why: "a batch of one" }],
+    });
+    expect(readQueue(dir).windows).toEqual([]);
+    const opts = { pollMs: 1, now: () => T0 };
+    expect(await waitFor(dir, "prd/a", { ...opts, stamp: window.stamp })).toBe("fallback a batch of one");
+    expect(await waitFor(dir, "prd/a", opts)).toBe("fallback prd/a is in no batch");
   });
 });
 
