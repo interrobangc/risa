@@ -23,6 +23,13 @@
 //
 // The hook input is read by the host layer (host.mjs claudeInput): the event, the
 // agent and its type, the cwd, the tool, its input and its call's id.
+//
+// Whose session a hook runs for (sessionPidFor; the heartbeat, the context watch and
+// the usage reading share it): RISA_SESSION_PID when set and equal to the record's
+// pid (a tab session); else, with the record marked headless (RISA-438: the daemon's
+// environment carries no pid of its own), the record's pid when the input's
+// session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
+// conversation, or the daemon's other session, has another id); else none.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
@@ -169,6 +176,22 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
 }
 
 /**
+ * The session's pid for a hook INPUT, by the rule above, or null when the hook isn't
+ * the recorded session's. Pure.
+ * @param {NodeJS.ProcessEnv} env @param {any} record the session's record, or null
+ * @param {unknown} input the hook's input, raw or parsed
+ */
+export function sessionPidFor(env, record, input) {
+  if (!record || typeof record !== "object") return null;
+  const pid = Number(record.pid);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (env.RISA_SESSION_PID) return Number(env.RISA_SESSION_PID) === pid ? pid : null;
+  if (record.headless !== true && record.headless !== "true") return null;
+  const id = claudeInput(input)?.sessionId;
+  return id && id === env.RISA_SESSION_ID && id === record.sessionId ? pid : null;
+}
+
+/**
  * The hook's heartbeat write for one input. Returns whether it wrote. Throws on
  * anything unreadable (the caller swallows it).
  * @param {any} input @param {NodeJS.ProcessEnv} env @param {number} now
@@ -176,9 +199,9 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
  */
 export function recordHeartbeat(input, env, now, session) {
   const name = env.RISA_SESSION_NAME;
-  const pid = Number(env.RISA_SESSION_PID);
+  const pid = sessionPidFor(env, session, input);
   const sessions = env.RISA_SESSIONS_DIR;
-  if (!name || !pid || !sessions || !nameOk(name) || session?.pid !== pid) return false;
+  if (!name || !pid || !sessions || !nameOk(name)) return false;
   const event = heartbeatEvent(input, dirname(sessions));
   if (!event) return false;
   const dir = join(heartbeatDirOf(sessions), name);
