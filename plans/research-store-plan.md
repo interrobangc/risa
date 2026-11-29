@@ -6,13 +6,15 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State   | Merge into `prd/research-store` |
-| ----- | ---- | ------- | ------------------------------- |
-| 1     | 1    | planned | —                               |
-| 2     | 2    | planned | —                               |
-| 3     | 3    | planned | —                               |
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Backlog:** claim RISA-1149 as slice 1 starts; it is `done` when slice 3 lands.
+| Slice | Wave | State          | Merge into `prd/research-store` |
+| ----- | ---- | -------------- | ------------------------------- |
+| 1     | 1    | started (opus) | —                               |
+| 2     | 2    | planned        | —                               |
+| 3     | 3    | planned        | —                               |
+
+**Backlog:** RISA-1149 claimed (2026-11-29); it is `done` when slice 3 lands.
 
 **Check-plan flag kept:** slice 3 names `loops/docs/inbox.md`, under usage-aware-drain's `loops/docs` prefix. Kept: the slice adds only a new section at the file's end, a region of its own (_Rules across PRDs_), and usage-aware-drain's plan edits no inbox doc. Slice 3 also passes the files budget (5 named, about 4): kept, since one is the golden file the test regenerates and the rest are one sentence, one section and one CHANGELOG line.
 
