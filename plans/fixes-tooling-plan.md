@@ -16,9 +16,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State              | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------ | ------------------------------ |
-| 82    | 23   | RISA-1196 | opus  | started 2026-11-29 | —                              |
+| Slice | Wave | Item      | Model | State                      | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------------------------- | ------------------------------ |
+| 82    | 23   | RISA-1196 | opus  | merged (hand-off bf4c9936) | b2e12001                       |
 
 **Wave 23** (2026-11-29): slice 82 only. RISA-1195 (prd.sh's flag filter) waits: `loops/prd.sh` is a hot file of fleet-placement, running. Take it in the wave after fleet-placement lands.
 
