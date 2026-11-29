@@ -4,6 +4,8 @@ Each release's changes a project may need to act on. A change to a generic role 
 
 ## Unreleased
 
+- `inbox.planning: true` keeps the backlog, its PRD table and the archive in the inbox store; `risa backlog to-store` moves an existing backlog there (private store, one trunk commit).
+
 ## v0.4.0
 
 - `inbox.md` gains a last section, _Research notes_: where notes live in the inbox store and the four `research` verbs.
