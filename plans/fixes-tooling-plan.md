@@ -9,6 +9,7 @@
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
 - 2026-11-28 (relayed by the backlog session; asked how to get RISA-1093 moving, since fixes-test won't start with 1 item waiting, the user picked the option): "Into fixes-tooling (Recommended)" (the option read: "Move RISA-1093 to the running fixes-tooling topic as a later wave of two slices.")
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
+- 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
@@ -40,6 +41,7 @@ Waves 1 to 10: in git history (`git log -p -- plans/fixes-tooling-plan.md`).
 
 **For the next session:**
 
+- **Wave 16 is RISA-1056** (per-role context limits, moved in from self-recovery-4 on the user's word, under _From the user_; check `risa backlog show RISA-1056` reads prd=fixes-tooling). `loops/context.mjs` is usage-aware-drain's hot file: agree the edit with Capt Janeway (prd-usage-aware-drain) before writing the slices. If it is over 12 files or needs a plan, tell the backlog session, which gives it its own topic.
 - **RISA-1093 in a release tag:** Caretook's B-1069 waits on it: tell the backlog session when it is in main.
 - **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
