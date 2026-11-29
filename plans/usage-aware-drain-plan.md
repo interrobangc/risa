@@ -8,20 +8,22 @@
 
 **Landing mode: run everything through** (started run-through 2026-11-28): start every ready slice, land each green wave, ask only real questions.
 
-| Slice | Wave | State                                 | Merge into `prd/usage-aware-drain` |
-| ----- | ---- | ------------------------------------- | ---------------------------------- |
-| 1     | 1    | started 2026-11-28 (opus)             | —                                  |
-| 2     | 1    | handed off 2026-11-28, 34267b6 (opus) | —                                  |
-| 3     | 2    | —                                     | —                                  |
-| 4     | 2    | —                                     | —                                  |
-| 5     | 3    | —                                     | —                                  |
-| 6     | 4    | —                                     | —                                  |
+| Slice | Wave | State                             | Merge into `prd/usage-aware-drain` |
+| ----- | ---- | --------------------------------- | ---------------------------------- |
+| 1     | 1    | merged 2026-11-28 (opus, b4dc393) | bb36ab4                            |
+| 2     | 1    | merged 2026-11-28 (opus, 34267b6) | d2a97f0                            |
+| 3     | 2    | —                                 | —                                  |
+| 4     | 2    | —                                 | —                                  |
+| 5     | 3    | —                                 | —                                  |
+| 6     | 4    | —                                 | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
 
-**Slice 2 hand-off (34267b6):** its three test files pass; its slice check failed on 3 tests in files it didn't touch (`ask.test.mjs`, `home.test.mjs`, `stack.test.mjs`, at load 18.5), which pass alone: the wave's CI run decides. For later slices: `loops/account.mjs` must never statically import `host.mjs` or a module that imports it (`usage.mjs`, `drain.mjs`, `context.mjs`): `host.mjs` requires `account.mjs`, so it loads them lazily. After slice 1 merges, slice 2's local `rawPlanOf` goes and status uses `planOf` and `drainLineFor` (check `drainLineFor`'s argument: slice 2 guessed the plan object). A repo pin naming folders only for other roles still pins this role to the default folder, so a swap doesn't move it.
+**Slice 2 hand-off (34267b6):** its three test files pass; its slice check failed on 3 tests in files it didn't touch (`ask.test.mjs`, `home.test.mjs`, `stack.test.mjs`, at load 18.5), which pass alone: the wave's CI run decides. For later slices: `loops/account.mjs` must never statically import `host.mjs` or a module that imports it (`usage.mjs`, `drain.mjs`, `context.mjs`): `host.mjs` requires `account.mjs`, so it loads them lazily. Merged, status already uses slice 1's `planOf` and `drainLineFor` (it takes the plan object, as slice 2 guessed); slice 4 drops the now-unused `rawPlanOf` fallback (in its Build). A repo pin naming folders only for other roles still pins this role to the default folder, so a swap doesn't move it.
 
-**Now:** wave 1 (slices 1 and 2) in flight, agents on opus. `risa anchors` lists 18 names missing on main: all are files and functions these slices create, or sample names in tests; nothing to fix. No other topic is running (`risa backlog prd list`), so no hot-file clash.
+**Slice 1 hand-off (b4dc393):** slice check passed on its second run (the first timed out 18 tests at load 20). For later slices: `planOf` follows `RISA_CLAUDE_CONFIG` when set, so per-account plan tests leave it unset; it honors `env.HOME` only for a `~/` account, so tests stub the process `HOME`; slice 5 may swap `planOf`'s inline `claudeAccount` check for `accountKey`.
+
+**Now:** wave 1 merged (slices 1 and 2); its CI run is out. Next: on green, sync, PR, Codex review, land, docs, then rotate; wave 2 is slices 3 and 4.
 
 ## Architectural decisions
 
@@ -91,7 +93,7 @@ Stack: no · Reads: loops/docs/orchestrator.md, loops/docs/backlog.md · Tests: 
 
 **User stories:** US 8, 9.
 
-**Build:** PRD _Implementation decisions_, _The swap_ (the command and the hand-off line). `loops/account.mjs`: `swap [<name>] [--why <text>]` writes the state (`from`, `account`, `at`, `why`, `auto: false`) through a pure `swapTarget(accounts, current, readings, { name, now })` (a named one must be listed and not current; no name: the other account with the lowest reading, unknown counting as usable); prints the target and what follows. New pure `handOffLine(kind, topic, from, to)`: the line per kind (orchestrator, planner, backlog, inbox) the PRD names. `loops/context.mjs` `runHook` (and `hookDecision`'s message): when `accounts` is set and the session's own account (`host.mjs` `claudeAccount`) isn't the current account's (both through `accountKey`), the hook's message carries `handOffLine` once per swap (the size record keeps the swap's `at` it told). `loops/rotate.sh` is unchanged: it already accepts any `--reason`, and only `context` waits for slices, so the orchestrator's line uses that path; a test pins it. `README.md`: setup and swap in the _Accounts_ section, and that the backlog session runs it on the user's word (the phone too).
+**Build:** PRD _Implementation decisions_, _The swap_ (the command and the hand-off line). `loops/account.mjs`: `swap [<name>] [--why <text>]` writes the state (`from`, `account`, `at`, `why`, `auto: false`) through a pure `swapTarget(accounts, current, readings, { name, now })` (a named one must be listed and not current; no name: the other account with the lowest reading, unknown counting as usable); prints the target and what follows. New pure `handOffLine(kind, topic, from, to)`: the line per kind (orchestrator, planner, backlog, inbox) the PRD names. `loops/context.mjs` `runHook` (and `hookDecision`'s message): when `accounts` is set and the session's own account (`host.mjs` `claudeAccount`) isn't the current account's (both through `accountKey`), the hook's message carries `handOffLine` once per swap (the size record keeps the swap's `at` it told). `loops/rotate.sh` is unchanged: it already accepts any `--reason`, and only `context` waits for slices, so the orchestrator's line uses that path; a test pins it. Also drop `account.mjs`'s `rawPlanOf` fallback (slice 1's `planOf` and `drainLineFor` are merged: status always uses them, and its test checks the drain line), and keep `account.mjs` free of static imports of `host.mjs`, `usage.mjs`, `drain.mjs` and `context.mjs` (its header says why). `README.md`: setup and swap in the _Accounts_ section, and that the backlog session runs it on the user's word (the phone too).
 
 **Acceptance criteria:**
 
