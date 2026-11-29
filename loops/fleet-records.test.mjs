@@ -307,8 +307,8 @@ describe("the records through the store, from mac-a and mac-b", () => {
       ]),
     ).toBe("set r1 bakery/bakery-2: order 1 (opus, mac-b (orchard, backlog)): the holiday loaf\n");
     expect(
-      ok(macA, ["rank", "orchard", "--lanes", "1", "--why", "a lane for fixes", "--source", "fable"]),
-    ).toMatch(/^set r2 orchard: lanes 1 \(fable, mac-a \(bakery, backlog\)\)/);
+      ok(macA, ["rank", "orchard", "--lanes", "1", "--why", "a lane for fixes", "--source", "opus"]),
+    ).toMatch(/^set r2 orchard: lanes 1 \(opus, mac-a \(bakery, backlog\)\)/);
     expect(
       ok(macA, ["rank", "orchard/orchard-1", "--hold", "--why", "waits on the press", "--source", "opus"]),
     ).toMatch(/^set r3 orchard\/orchard-1: hold/);
@@ -443,7 +443,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
       ].join("\n"),
     );
     expect(view.slice(view.indexOf("orchard  ("))).toContain(
-      "  ranks:\n    r2 (project): lanes 1 (fable): a lane for fixes",
+      "  ranks:\n    r2 (project): lanes 1 (opus): a lane for fixes",
     );
     const decided = view.slice(view.indexOf("Decided for you"));
     expect(decided).toMatch(

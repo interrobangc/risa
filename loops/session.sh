@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, backlog, hotfix,
 # recovery or inbox session.
 #
-#   session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
@@ -17,6 +17,25 @@
 # --if-pid): a second session opened under the same name keeps its record
 # live, and this one says so on stderr. It exits with the session's code. The
 # record stays until rm.sh removes the worktree.
+#
+# --headless (RISA-438; plan and prd only): the same steps up to the launch,
+# then a Claude Code background session (headless.mjs launch: `claude --bg`,
+# no tab owns it) in place of claude in the foreground. The record then has
+# headless (the string "true"), pid (the session's own, from `agents --json`:
+# not this script's, which is gone at once), started (that pid's start, from
+# ps), sessionId (the UUID the launcher chose: --session-id), bgId (its
+# background id: the UUID's first 8 hex digits), configDir (the Claude config
+# folder it runs under) and settingsFile (its own settings, with Risa's hooks,
+# status line and an env block: the daemon's environment wins over this
+# script's), plus today's fields. It exits 0 once the session is listed, or 1
+# with headless.mjs's one line (an untrusted folder, no row in time), with no
+# record written. A headless session's end is not this script's to record:
+# isLive reads its pid, and `headless.mjs stop` writes ended. --headless
+# --resume: a dead headless record woken with its conversation and saved
+# options; the only claude arg is the prompt, this script adds no --settings,
+# --name or Remote Control name of its own (any other flag starts a copy
+# without the saved options), and the record keeps its sessionId, bgId,
+# settingsFile, model and remote.
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # hotfix-<name>, backlog, backlog-<name>, inbox, recover: kind recovery). The
@@ -44,7 +63,7 @@ export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] -- <claude args…>"
-kind="" topic="" auto=false managed=false
+kind="" topic="" auto=false managed=false headless=false resume=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
   plan-*) kind=plan topic=${name#plan-} ;;
@@ -59,8 +78,10 @@ while (($#)); do
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
+    --headless) headless=true ;;
+    --resume) resume=true ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --topic, --auto, --managed, then -- and claude's args)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --topic, --auto, --managed, --headless, --resume, then -- and claude's args)" ;;
   esac
   shift
 done
@@ -68,10 +89,16 @@ case $kind in
   prd | plan | backlog | hotfix | recovery | inbox) ;;
   *) die "session.sh: --kind prd|plan|backlog|hotfix|recovery|inbox (${kind:-none from the name $name})" ;;
 esac
+if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
+if $headless; then
+  case $kind in prd | plan) ;; *) die "session.sh: only plan and prd sessions run headless, not $kind" ;; esac
+  if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
+fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
 
 # The command as a line, each long argument (the prompt) cut short.
 command=$claude_bin
+if $headless; then command+=" --bg"; fi
 for a in "$@"; do
   ((${#a} > 120)) && a="${a:0:117}..."
   command+=" $(printf %q "$a")"
@@ -134,7 +161,8 @@ if [[ -n $remote ]]; then
   { read -r display || true; read -r persona || true; } <<< "$named"
   [[ -n $display ]] || die "session.sh: couldn't name $name for the outside"
   persona_field="persona=$persona"
-  has_name=false
+  # Headless, the launcher gives the --name (headless.mjs launch --display).
+  has_name=$headless
   for a in "$@"; do
     case $a in --name | --name=* | -n) has_name=true ;; esac
   done
@@ -205,9 +233,27 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
   CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
-if [[ -n $settings ]]; then
+if [[ -n $settings ]] && ! $headless; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
   set -- --settings "$settings" "$@"
+fi
+
+# Headless: the background launch, then the record from what it printed, and done.
+if $headless; then
+  if $resume; then
+    launch=(launch "$name" --resume)
+    kept=()
+  else
+    launch=(launch "$name" "$kind" --display "${display:-$name}")
+    kept=(model="$model" remote="$remote" ${persona_field:+"$persona_field"})
+  fi
+  printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  fields=()
+  while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
+  node "$bin/sessions.mjs" set "$name" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
+    dir="$(pwd -P)" rotating= ended= exit= ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
+    die "session.sh: $name started headless but its record wasn't written"
+  exit 0
 fi
 
 # The child records its own pid, then becomes claude, so the recorded pid is

@@ -166,13 +166,14 @@ ${prd_cmd} <command>
                               refused once defaulted)
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
-    prompt skeptic ask|land|plan|stall --evidence <file>   print its brief: the rules and the evidence
-    skeptic record --kind ask|land|plan|stall --verdict <v> --why "<one line>" [--option <a>]
+    prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
+    skeptic record --kind ask|land|plan|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
+                              [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
-                              stall: restart, leave, ask);
+                              stall: restart, leave, ask; hard: decide, user);
                               prints the id; counts for \$RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
 
@@ -269,7 +270,7 @@ ${prd_cmd} <command>
   prompt orchestrator|plan|slice <topic> [n|--auto]   the first prompt for a session (prompt backlog: no topic)
                      recover: the recovery agent (${prd_cmd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
-                     skeptic ask|land|plan|stall --evidence <file>: the brief for a fresh skeptic
+                     skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 USAGE
@@ -703,7 +704,11 @@ case $cmd in
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
-  fleet) exec node "$bin/fleet.mjs" "$@" --main "$main" ;;
+  fleet)
+    # A --source fable write reads the skeptic store for its filed Fable decision.
+    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
+    exec node "$bin/fleet.mjs" "$@" --main "$main"
+    ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

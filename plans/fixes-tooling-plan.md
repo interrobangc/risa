@@ -13,19 +13,17 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                        | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ---------------------------- | ------------------------------ |
-| 78    | 19   | RISA-1181 | opus  | merged; CI unit gate running | 5682317                        |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
+| 80    | 21   | RISA-1189 | opus  | merged | 4f92765                        |
 
-Wave 19 in flight (orchestrator on opus). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says). Hot files: loops/check-plan, risa-tiers.json.
+Wave 21 (2026-11-29): slice 80 alone, opus; CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file); slice worktree removed; PR and Codex review next. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
-**Wave 18 landed** 2026-11-29 in main as b2500a3 through PR #95: slices 74 to 77, all opus (RISA-1171 with a fix, RISA-1173, RISA-1175, RISA-1176; merges d5a1dba and 32fd00e, fc85ebb, a2c508f, 40b67e5). CI unit green on 5b58c6c (run 46247562652); synced main (d9f5a7a, an ask.mjs conflict: kept both sides); full `pnpm test` green on the synced tip. Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0442-fixes-tooling.md; slice worktrees removed. Docs: the planner doc's Check line names its three forms. Slice 75: no race in `with_backlog_lock`, the test now catches an unguarded takeover; run 46239189440's overlap stays unexplained. Takes effect with the next release tag.
+**Wave 20 landed** 2026-11-29 in main as 5db1969 through PR #117: slice 79, opus (RISA-1188; merge 2a34d4e, with fix 4f6c4bc reading the target's `.prettierrc` printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 24 commits shared no file). Report a188; to-test/2026-11-29-1010-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
 
-**Wave 17 landed** 2026-11-28 in main as e7d5031 through PR #73: slices 69 to 73, all opus (RISA-1112; RISA-1127 with RISA-1145; RISA-1128; RISA-1138; RISA-1143; merges 9de5cc2, 0ac5b02, 3b8e843, aa713ae, 45c2115). Synced main in mid-wave (494dbc6, `--force`: slice 72's test came with fixes-perf); landed on an unsynced tip (main's 2 commits shared no file). CI unit green on 0c739d2 (run 46225613201); Codex clean. Report filed; to-test/2026-11-28-2346-fixes-tooling.md; slice worktrees removed. Docs: slice 70 folded its sentence into loops/docs/ship.md. Moved out on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c). Takes effect with the next release tag.
+**Wave 19 landed** 2026-11-29 in main as 80117ad through PR #98: slice 78, opus (RISA-1181; merge 5682317). First unit run (46249077116) failed on main's fleet tests (the branch lacked 13a37f9); `risa sync --force` (54531ce), then CI unit green (run 46249577554). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0501-fixes-tooling.md; slice worktree removed. From now on a landing here that touches code under loops/, backlog/, bin/, ci/ or release/ proposes unit, not none (risa-check-plan.json's byPath). Takes effect with the next release tag.
 
-**Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
-
-Waves 1 to 15: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 11 to 15 in brief: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 18: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 16 to 18 in brief: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
@@ -836,3 +834,23 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit tests in `check-plan.test.mjs`: with Risa's tier data, a diff touching `loops/fleet.mjs` proposes `unit`, a diff touching only `loops/docs/*.md` still proposes `none`; a project whose data names no such path still proposes `none` for a tooling-only diff.
 - `risa tier` on a branch that changes a `loops/*.mjs` file in this repo prints `unit` (check by hand in the slice worktree and say so in the hand-off).
+
+## Slice 79: A narrowed run's throwaway JSON passes the format check
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci.test.mjs
+
+**Build (RISA-1188):** `throwawayCommit` in `ci/ci-commits.mjs` writes its file with `JSON.stringify(content, null, 2)`, which puts each entry of a short array on its own line; prettier joins such an array onto one line, so the narrowed commit's `.ci-narrowed.json` fails the workflow's `prettier --check` and the run stops there, never reaching the tests (fixes-bug wave 21: run 46275038937, ref `ci/unit/main-narrowed-b685f440`), and `ci blame` reads every failure as unknown. Make the throwaway file (the narrowed file and the forced-flake file alike) pass a project's format check whatever its name in the tier data: write it as prettier would format it (an array or object that fits in 80 columns on one line, otherwise one entry per line), with no new dependency and no prettier call at run time. Say so in the file's header comment.
+
+**Acceptance criteria:**
+
+- Unit tests in `ci/ci.test.mjs`: the narrowed commit's file for one short test file and for a list too long for one line, and the forced-flake file, each pass `prettier --check` (the dev dependency, run from the test) and still parse to the same `target`, `files` and `check`.
+
+## Slice 80: Main's CI runs each commit to the end
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/workflow.test.mjs
+
+**Build (RISA-1189):** `.github/workflows/ci.yml`'s concurrency group is `ci-${{ github.ref }}` with `cancel-in-progress: true`, so on `main` the backlog commits that follow a landing cancel the landing's own run (48 of 60 recent main runs were cancelled). Keep cancelling superseded runs on `ci/**` refs and pull requests, but give each push to `main` a group of its own (its commit SHA in the group name, or `cancel-in-progress` false on main), so every main commit's run reaches a verdict. Say why in the workflow's header comment.
+
+**Acceptance criteria:**
+
+- Unit tests in `ci/workflow.test.mjs`: the workflow's concurrency group differs for two pushes to `main` with different SHAs (or main runs never cancel in progress), and stays per-ref with cancel-in-progress for a `ci/` ref and a pull request.

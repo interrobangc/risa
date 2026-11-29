@@ -6,6 +6,10 @@
 # `risa ci run --wait` reads (ci/write-verdict.mjs; the artifact's name is ci/ci-io.mjs's
 # VERDICT_ARTIFACT, its file VERDICT_FILE).
 # Every action is pinned to a full commit SHA, its version in the comment.
+# Concurrency: a newer push to a ci/ ref or a PR cancels the run it supersedes, but each
+# push to main gets a group of its own (its SHA in the name), so every main commit's run
+# reaches a verdict: in one group the backlog commits that follow a landing cancelled the
+# landing's own run (RISA-1189).
 name: CI
 
 on:
@@ -19,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 jobs:

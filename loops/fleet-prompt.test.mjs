@@ -172,6 +172,8 @@ const expectRule = (/** @type {string} */ out) => {
     `\`${cmd} fleet answer <project> <ask id> <option>\``,
     `\`${cmd} fleet prefer "<their words>"`,
     `\`${cmd} fleet rank <project>[/<topic>] … --why "<why>" --source opus\``,
+    `\`${cmd} fleet budget <account> <lanes> --why "<why>" --source opus\``,
+    `\`${cmd} fleet rank <project> --lanes <n>\`; never a hand-set cap per project`,
     "`--source user` only for a decision the user stated",
     "The answer is the user's, never yours.",
     "two charters conflict and the ledger doesn't settle it",
@@ -179,9 +181,24 @@ const expectRule = (/** @type {string} */ out) => {
     "a skeptic sent a call back twice",
     "the never list",
     "charters (propose an edit, never write one)",
+    `\`${cmd} prompt skeptic hard --evidence <file>\``,
+    '`model: "fable"`',
+    `\`${cmd} skeptic record --kind hard --verdict decide|user`,
+    "--trigger charters|running|sent-back",
+    `\`${cmd} ask --decided --skeptic <id>\``,
+    "`--source fable --hard <id>`",
+    "--skeptic <id>` as any question",
+    "take `--waits` and are always the user's",
     `goes to that project's backlog session by \`${cmd} message\``,
+    "as the peers line says (a closed one is opened by the message that needs it)",
   ])
     expect(out).toContain(c);
+  // The HARD triggers moved off the user's line onto Fable's.
+  const users = lineOf(out, "  - **The user's:**") ?? "";
+  expect(users).toContain("the never list");
+  expect(users).not.toContain("HARD");
+  expect(users).not.toContain("a call would stop a running lane");
+  expect(lineOf(out, "  - **HARD calls go to Fable:**")).toContain("a skeptic sent a call back twice");
 };
 /** The peers and messages lines are OUT's as in the stubbed render BASE. */
 const expectPeersKept = (/** @type {string} */ out, /** @type {string} */ base) => {

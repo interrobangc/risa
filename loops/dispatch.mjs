@@ -230,7 +230,7 @@ import {
   swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { MACHINE_DIR, accountsOf, loadMachineConfig, workSwitch } from "./machine.mjs";
+import { MACHINE_DIR, accountsOf, loadMachineConfig, repoEntry, workSwitch } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -243,10 +243,20 @@ import {
 import { doneFlags, landedTopics } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
-import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
+import {
+  START_GRACE_MS,
+  clearKeepStops,
+  hasRemoteControl,
+  keepAliveDecision,
+  keepAnswerAction,
+  remoteNamesOf,
+} from "./keep-alive.mjs";
+import { backlogDirty, openAsksOf } from "./bye.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
+import { listMessages, ownMailbox } from "./messages.mjs";
+import { frontDoor, idleDecision, idleMinOf, newMail, wakeOf } from "./on-demand.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -274,7 +284,7 @@ import {
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -502,17 +512,21 @@ export const staleCode = (
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
  * stopped. Before each tick but the first, CURRENT (the tool's own code
  * hash) is compared with STARTED: changed, it returns { stale: true } without
- * ticking, so the caller re-execs between ticks. --once ticks once.
+ * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
+ * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
+ * message in the mailbox, RISA-1169); without it the sleep is one call.
  */
 export async function runLoop(
   /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
-   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown> }} */ {
+   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown>,
+   *   woken?: () => boolean }} */ {
     every,
     once = false,
     step,
     started,
     current,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    woken,
   },
 ) {
   for (let n = 0; ; n++) {
@@ -522,7 +536,29 @@ export async function runLoop(
     }
     await step();
     if (once) return { stale: false };
-    await sleep(every * 1000);
+    if (!woken) {
+      await sleep(every * 1000);
+      continue;
+    }
+    for (let left = every * 1000; left > 0; left -= 1000) {
+      await sleep(Math.min(1000, left));
+      if (left > 1000 && woken()) break;
+    }
+  }
+}
+
+/**
+ * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
+ * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
+ * loop's sleep wakes on one the tick didn't see.
+ */
+export function undeliveredIds(/** @type {string} */ main, env = process.env) {
+  try {
+    return listMessages(ownMailbox(main, env))
+      .filter((m) => !m.deliveredAt)
+      .map((m) => String(m.id));
+  } catch {
+    return null;
   }
 }
 
@@ -748,7 +784,8 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
 /**
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
  *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
- *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">>} FleetDigest
+ *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
+ *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -792,10 +829,14 @@ async function loadFleet() {
   if (!digest) return null;
   const answers = await import("./fleet-asks.mjs").catch(() => null);
   const overlay = await import("./fleet-overlay.mjs").catch(() => null);
+  const budget = await import("./fleet-budget.mjs").catch(() => null);
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+    ...(budget
+      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
   };
 }
 
@@ -1445,6 +1486,162 @@ export function processLines(env = process.env) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The backlog kind's on-demand facts (keep-alive.mjs `onDemand`): the front door from the
+ * machine config, each listed repo's config and store name, the homes the home step read
+ * (HOMES, null: none read; then a repo with a store ahead keeps this one standing), and the
+ * wake from MAIL, the undelivered messages the tick listed in its own mailbox (null,
+ * unreadable: none).
+ * Undefined when the machine config doesn't load: the keep-alive runs as before.
+ */
+function onDemandOf(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string,
+   *   mail: string[] | null }} */ { env, homes, me, mail },
+) {
+  let machineConfig;
+  try {
+    machineConfig = loadMachineConfig({ env });
+  } catch {
+    return undefined;
+  }
+  /** @type {Record<string, Record<string, any> | null>} */
+  const configs = {};
+  /** @type {Record<string, string | null>} */
+  const projects = {};
+  for (const r of machineConfig?.repos ?? []) {
+    let config = null;
+    try {
+      const file = configIn(r.path);
+      config = file ? loadConfig({ path: file, env }).config : null;
+    } catch {
+      /* unreadable: its `work` alone decides */
+    }
+    configs[r.path] = config;
+    projects[r.path] = config ? (inboxStore(config)?.file.replace(/\.md$/, "") ?? null) : null;
+  }
+  // This checkout's own config is the one the dispatcher runs on.
+  const self = machineConfig ? repoEntry(machineConfig, p.main) : null;
+  if (self)
+    try {
+      const own = loadConfig({ env }).config;
+      configs[self.path] = own;
+      projects[self.path] = inboxStore(own)?.file.replace(/\.md$/, "") ?? null;
+    } catch {
+      /* as read above */
+    }
+  const door = frontDoor({
+    main: p.main,
+    machineConfig,
+    env,
+    record: g.records.some((r) => r.name === CAPTAIN_SESSION),
+    configs,
+    projects,
+    homes,
+    me,
+  });
+  return { ...door, wake: wakeOf({ undelivered: mail?.length ?? 0 }) };
+}
+
+/**
+ * The idle close (on-demand.mjs idleDecision): the backlog session the keep-alive opened on
+ * demand (its entry marked `onDemand`) is ended through the end command once it is idle, and
+ * its entry cleared, so the close is no death. A mark whose session is gone (no live record,
+ * no process, past the start grace) is dropped: a session opened by hand later is never
+ * closed. ONDEMAND: this tick's front door facts (none: it stands); MAIL: the undelivered ids
+ * (null: unreadable). A dry run prints the decision and ends nothing. Returns whether it acted.
+ */
+function idleStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   onDemand: { standing: boolean } | undefined, mail: string[] | null, bin: string }} */ {
+    dryRun,
+    env,
+    out,
+    onDemand,
+    mail,
+    bin,
+  },
+) {
+  const kind = CAPTAIN_SESSION;
+  const entry = readState(p.state).keepAlive?.[kind];
+  if (!entry?.onDemand) return false;
+  const now = g.facts.now;
+  const rec = g.records.find((r) => r.name === kind);
+  if (!rec?.live) {
+    const processes = processLines(env);
+    const gone =
+      rec?.record.rotating !== true &&
+      processes !== null &&
+      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      now - (entry.openedAt ?? 0) >= START_GRACE_MS;
+    if (!gone) return false;
+    if (dryRun) {
+      out(`keep-alive ${kind}: would drop its on-demand mark (its session is gone)`);
+      return false;
+    }
+    updateState(p.state, (s) => {
+      if (s.keepAlive?.[kind]) delete s.keepAlive[kind].onDemand;
+    });
+    out(`keep-alive ${kind}: its on-demand session is gone: mark dropped`);
+    return true;
+  }
+  const pid = rec.record.pid ?? 0;
+  const heartbeat =
+    readHeartbeats(heartbeatDirOf(p.sessions), (s, hpid) => s === kind && hpid === pid).find(
+      (h) => !h.agent,
+    ) ?? null;
+  // An unreadable process table holds it: busy.
+  let busy = true;
+  try {
+    busy = busyUnder(pid, processTable());
+  } catch {
+    /* held */
+  }
+  const d = idleDecision({
+    entry,
+    record: {
+      name: rec.name,
+      live: true,
+      started: rec.record.started,
+      rotating: rec.record.rotating === true,
+    },
+    standing: onDemand?.standing ?? true,
+    heartbeat,
+    busy,
+    undelivered: mail === null ? null : mail.length,
+    dirty: backlogDirty(p.main),
+    openAsks: openAsksOf(p.asks, kind),
+    now,
+    idleMin: idleMinOf(env),
+  });
+  if (d.action === "none") {
+    if (dryRun) out(`keep-alive ${kind}: stays open (${d.why})`);
+    return false;
+  }
+  if (dryRun) {
+    out(`keep-alive ${kind}: would close (${d.why})`);
+    return false;
+  }
+  const r = run("bash", [join(bin, "end-session.sh"), kind], {
+    cwd: p.main,
+    env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+  });
+  if (!r.ok) {
+    out(
+      `keep-alive ${kind}: closing failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`,
+    );
+    return false;
+  }
+  updateState(p.state, (s) => {
+    delete s.keepAlive?.[kind];
+  });
+  out(`keep-alive ${kind}: closed (${d.why})`);
+  return true;
 }
 
 /** Applies the answers to the keep-alive's own questions. */
@@ -2659,7 +2856,9 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
 
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
- * lines it printed and the pick. With dryRun it only picks and prints.
+ * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
+ * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
+ * picks and prints.
  */
 export function tick(
   /** @type {ReturnType<typeof pathsOf>} */ p,
@@ -2675,13 +2874,15 @@ export function tick(
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
+  // Listed first, so every return hands them back (the wake, runLoop's `woken`).
+  const mail = undeliveredIds(p.main, env);
   let g;
   try {
     g = gather(p, env);
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     for (const l of lines) say(l);
-    return { lines, action: "none", acted: false };
+    return { lines, action: "none", acted: false, mail };
   }
   const { facts, records } = g;
   const now = facts.now;
@@ -2830,6 +3031,9 @@ export function tick(
   let holds = null;
   /** This machine's name, as the home step has it. */
   let homeMe = "unknown";
+  /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
+  /** @type {Record<string, { machine: string }> | null} */
+  let homeClaims = null;
   if (home)
     try {
       const h = home.homeTick({
@@ -2863,6 +3067,7 @@ export function tick(
         homeInbox = h.inboxWhy;
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
+        homeClaims = h.homes ?? null;
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -2953,11 +3158,14 @@ export function tick(
   // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
   // the overlay's facts; the digest step still gets the table's own rows (and this pick).
   let pickFacts = facts;
-  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true)
+  /** The ranks the overlay read: the budget's shares (null: none, or unreadable). */
+  let ranksRead = /** @type {import("./fleet-records.mjs").Ranks | null} */ (null);
+  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true) {
     try {
       const target = fleet.targetOf(loadConfig({ env }).config, env);
       const ranks = target ? fleet.ranksNow({ store: target.store, env }) : null;
       if (target && ranks) {
+        ranksRead = ranks;
         const r = fleet.applyRanks(facts, ranks, target.project);
         pickFacts = r.facts;
         if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
@@ -2965,6 +3173,29 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
     }
+    // The account budget (fleet-budget.mjs, RISA-1170), on the overlay's facts: a lower lane
+    // cap from the budget and the account's other projects' digests and shares (the store's
+    // last fetched copy). An unreadable budgets file is one line and nothing applied.
+    if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
+      try {
+        const target = fleet.targetOf(loadConfig({ env }).config, env);
+        const budgets = target ? fleet.budgetsNow({ store: target.store, env }) : null;
+        if (target && budgets) {
+          const r = fleet.applyBudget(pickFacts, {
+            project: target.project,
+            account: accountNameOf(acct.account, env),
+            budgets,
+            digests: fleet.digestsNow({ store: target.store }),
+            ranks: ranksRead,
+            now,
+          });
+          pickFacts = r.facts;
+          if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+        }
+      } catch (e) {
+        homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
+      }
+  }
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.
@@ -3103,7 +3334,11 @@ export function tick(
       out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // On demand (on-demand.mjs): off the front door, the backlog session opens for a message.
+  // Not while limited: the pause gate holds it then, as any kept session.
+  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe, mail });
   const keepDecisions = keepAliveDecision({
+    onDemand,
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
@@ -3137,11 +3372,23 @@ export function tick(
     }
   };
 
+  // The idle close: after the keep-alive's opens, never while limited or draining.
+  const idle = (/** @type {boolean} */ dry, /** @type {string} */ bin) => {
+    if (limited || drain.state !== "normal") return false;
+    try {
+      return idleStep(p, g, { dryRun: dry, env, out, onDemand, mail, bin });
+    } catch (e) {
+      out(`keep-alive backlog: the idle close: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  };
+
   if (dryRun) {
+    idle(true, launchBin({ main: p.main, env }));
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false };
+    return { lines, action: choice.action, acted: false, mail };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -3162,7 +3409,10 @@ export function tick(
   for (const d of keepDecisions) {
     if (d.reset)
       updateState(p.state, (s) => {
-        delete s.keepAlive?.[d.kind];
+        // The on-demand mark and its open's time stay: they make the session closable.
+        const e = s.keepAlive?.[d.kind];
+        if (e?.onDemand) s.keepAlive[d.kind] = { deaths: 0, openedAt: e.openedAt, onDemand: true };
+        else delete s.keepAlive?.[d.kind];
       });
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
@@ -3183,7 +3433,10 @@ export function tick(
         rotating: undefined,
       });
       updateState(p.state, (s) => {
-        s.keepAlive = { ...s.keepAlive, [d.kind]: { deaths: d.deaths ?? 0, openedAt: now } };
+        s.keepAlive = {
+          ...s.keepAlive,
+          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now, ...(d.onDemand ? { onDemand: true } : {}) },
+        };
       });
       const r = run("bash", [join(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
       // A tab that never opened is no quick death: the entry goes back as it was.
@@ -3237,6 +3490,7 @@ export function tick(
     }
   }
 
+  if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
   // The resume's acts: ending a live stalled session, or this tick's one resume.
@@ -3358,11 +3612,11 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true };
+        return { lines, action: "tidy", acted: true, mail };
       }
   }
   for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed };
+  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed, mail };
 }
 
 // ---- the command line ------------------------------------------------------------
@@ -3690,9 +3944,13 @@ async function main() {
   let last = "";
   /** @type {ReturnType<typeof staleness> | null} */
   let check = null;
+  // The undelivered message ids the last tick saw: one it didn't wakes the sleep (RISA-1169).
+  /** @type {string[]} */
+  let seen = [];
   const end = await runLoop({
     every: o.every,
     once: o.once,
+    woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
     started: CODE_AT_START,
     current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
     step: async () => {
@@ -3719,6 +3977,7 @@ async function main() {
         home,
         watcher: o.once ? null : realWatcher,
       });
+      seen = t.mail ?? [];
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);

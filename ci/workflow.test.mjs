@@ -1,7 +1,8 @@
 // The GitHub Actions workflow (.github/workflows/ci.yml) against what `risa ci`
 // expects of it: the name runs are filtered by, the ref `ci run` pushes (it dispatches
 // with no inputs), the trunk's push and PR triggers, every action pinned to a SHA, and
-// the verdict it uploads pass or fail (write-verdict.mjs), read back as `ci run --wait`
+// its concurrency (a main push never cancelled), the verdict it uploads pass or fail
+// (write-verdict.mjs), read back as `ci run --wait`
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
 import { spawnSync } from "node:child_process";
@@ -70,6 +71,64 @@ describe("the CI workflow", () => {
       expect(ref).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
       expect(rest).toMatch(/^ # v\d+\.\d+\.\d+$/);
     }
+  });
+});
+
+/**
+ * A `${{ }}`-templated value as Actions would render it for one event: the subset of the
+ * expression language the concurrency block uses (contexts, string literals, `==`, `!=`,
+ * `&&`, `||`, `format`), translated to JS. Anything else throws, so a rewrite of the
+ * block outside that subset fails here, not silently.
+ */
+const render = (/** @type {string} */ value, /** @type {Record<string, string>} */ ctx) =>
+  value.replace(/\$\{\{(.*?)\}\}/g, (_, expr) => {
+    const token = /'([^']*)'|([A-Za-z_][\w.]*)|(==|!=|&&|\|\||[(),\s])|(.)/g;
+    const js = String(expr).replace(token, (_m, str, id, op, bad) => {
+      if (str !== undefined) return JSON.stringify(str);
+      if (id === "format" || id === "true" || id === "false") return id;
+      if (id !== undefined) {
+        if (!(id in ctx)) throw new Error(`no context ${id}`);
+        return JSON.stringify(ctx[id]);
+      }
+      if (op === "==" || op === "!=") return `${op}=`;
+      if (op !== undefined) return op;
+      throw new Error(`unsupported ${bad}`);
+    });
+    const format = (/** @type {string} */ f, /** @type {unknown[]} */ ...a) =>
+      f.replace(/\{(\d+)\}/g, (_m, i) => String(a[Number(i)]));
+    return String(new Function("format", `return (${js});`)(format));
+  });
+
+describe("the CI workflow's concurrency", () => {
+  const conc = block(workflow, "concurrency") ?? "";
+  const group = /^ {2}group: (.+)$/m.exec(conc)?.[1] ?? "";
+  const cancel = /^ {2}cancel-in-progress: (.+)$/m.exec(conc)?.[1] ?? "";
+  const [a, b] = ["a".repeat(40), "b".repeat(40)];
+  const event = (/** @type {string} */ ref, /** @type {string} */ sha) => ({
+    "github.ref": ref,
+    "github.sha": sha,
+    "github.event_name": ref.startsWith("refs/pull/") ? "pull_request" : "push",
+    "github.workflow": WORKFLOW_NAME,
+  });
+  const groupOf = (/** @type {string} */ ref, /** @type {string} */ sha) => render(group, event(ref, sha));
+  const cancels = (/** @type {string} */ ref, /** @type {string} */ sha) =>
+    render(cancel, event(ref, sha)) === "true";
+
+  it("gives each push to main a group of its own, or never cancels a main run", () => {
+    const main = "refs/heads/main";
+    expect(group).not.toBe("");
+    expect(groupOf(main, a) !== groupOf(main, b) || !cancels(main, a)).toBe(true);
+  });
+
+  it("cancels a superseded run on a ci/ ref and on a pull request, per ref", () => {
+    for (const ref of [`refs/heads/${tiers.refPrefix}unit/slice/x`, "refs/pull/7/merge"]) {
+      expect(groupOf(ref, a)).toBe(groupOf(ref, b));
+      expect(cancels(ref, a)).toBe(true);
+    }
+    expect(groupOf("refs/pull/7/merge", a)).not.toBe(groupOf("refs/pull/8/merge", a));
+    expect(groupOf(`refs/heads/${tiers.refPrefix}unit/x`, a)).not.toBe(
+      groupOf(`refs/heads/${tiers.refPrefix}unit/y`, a),
+    );
   });
 });
 
