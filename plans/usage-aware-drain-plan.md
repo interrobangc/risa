@@ -8,16 +8,18 @@
 
 **Landing mode: run everything through** (started run-through 2026-11-28): start every ready slice, land each green wave, ask only real questions.
 
-| Slice | Wave | State                     | Merge into `prd/usage-aware-drain` |
-| ----- | ---- | ------------------------- | ---------------------------------- |
-| 1     | 1    | started 2026-11-28 (opus) | —                                  |
-| 2     | 1    | started 2026-11-28 (opus) | —                                  |
-| 3     | 2    | —                         | —                                  |
-| 4     | 2    | —                         | —                                  |
-| 5     | 3    | —                         | —                                  |
-| 6     | 4    | —                         | —                                  |
+| Slice | Wave | State                                 | Merge into `prd/usage-aware-drain` |
+| ----- | ---- | ------------------------------------- | ---------------------------------- |
+| 1     | 1    | started 2026-11-28 (opus)             | —                                  |
+| 2     | 1    | handed off 2026-11-28, 34267b6 (opus) | —                                  |
+| 3     | 2    | —                                     | —                                  |
+| 4     | 2    | —                                     | —                                  |
+| 5     | 3    | —                                     | —                                  |
+| 6     | 4    | —                                     | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
+
+**Slice 2 hand-off (34267b6):** its three test files pass; its slice check failed on 3 tests in files it didn't touch (`ask.test.mjs`, `home.test.mjs`, `stack.test.mjs`, at load 18.5), which pass alone: the wave's CI run decides. For later slices: `loops/account.mjs` must never statically import `host.mjs` or a module that imports it (`usage.mjs`, `drain.mjs`, `context.mjs`): `host.mjs` requires `account.mjs`, so it loads them lazily. After slice 1 merges, slice 2's local `rawPlanOf` goes and status uses `planOf` and `drainLineFor` (check `drainLineFor`'s argument: slice 2 guessed the plan object). A repo pin naming folders only for other roles still pins this role to the default folder, so a swap doesn't move it.
 
 **Now:** wave 1 (slices 1 and 2) in flight, agents on opus. `risa anchors` lists 18 names missing on main: all are files and functions these slices create, or sample names in tests; nothing to fix. No other topic is running (`risa backlog prd list`), so no hot-file clash.
 
