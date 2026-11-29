@@ -66,7 +66,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1184 | bug | live | fixes-bug | prd/fixes-bug | A subproject slice's prompt names the home topic as commit scope and runs plain risa backlog note, which from the side's worktree finds the side's backlog, not the home's |
 | RISA-1185 | chore | live | fixes-nit | prd/fixes-nit | cross.mjs names prints the side's trunk (trunk=), so rm.sh stops reading it through config.mjs get |
 | RISA-1186 | bug | live | fixes-bug | prd/fixes-bug | risa open hotfix-<name> after risa hotfix --open from a backlog session exits at once: the saved conversation is a fork of the backlog session's, so claude --continue finds none; resume by the recorded session id instead (from Caretook) |
-| RISA-1187 | bug | ready | fixes-bug | prd/fixes-bug | A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by |
+| RISA-1187 | bug | live | fixes-bug | prd/fixes-bug | A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by |
 | RISA-1188 | bug | live | fixes-tooling | prd/fixes-tooling | risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown |
 
 ## Items
@@ -353,7 +353,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1187 · bug · A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by
 
-- status: ready
+- status: live
 - prd: fixes-bug
 - owner: prd/fixes-bug
 - commit: fb82656
