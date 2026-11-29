@@ -16,11 +16,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
-| 83    | 24   | RISA-1195 | opus  | merged; CI unit out | af9018d3                       |
+| Slice | Wave | Item      | Model | State                                  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------------------------------------- | ------------------------------ |
+| 84    | 25   | RISA-1204 | opus  | merged; CI unit on synced tip 0f5b8bf1 | 9e39248b                       |
 
-No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83. 2026-11-29 20:50Z: session restarted by the dispatcher; fleet-placement is on wave 2 of 5 (no `loops/prd.sh` edit yet); asked the backlog session whether to run slice 83 in the flag filter's own lines or close the lane until fleet-placement lands.
+Wave 25 reopened the lane on RISA-1204 (land-gate/land-batch flakes). RISA-1203 stays parked at inbox until a tag with the land schema is installed. Synced main at 0f5b8bf1 (land-batch.test.mjs auto-merged with main's batch changes); the CI run is the gate.
+
+**Wave 24 landed** 2026-11-29 in main as 372d570b through PR #148: slice 83, opus (RISA-1195; merge af9018d3). `risa slice` takes its own `--restart` and `--continue` (one case line in `loops/prd.sh`, a fleet-placement hot file, on the backlog session's word). CI unit green on the synced tip f1ae99f4 (run 46309593140). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold. Report filed; to-test/2026-11-29-1610-fixes-tooling.md; slice worktree removed.
 
 **Wave 23 landed** 2026-11-29 in main as 3aed79bf through PR #145: slice 82, opus (RISA-1196; merge b2e12001). A busy slice (a live child or a lease) with no commit or change for `busyStaleMin` (default 90 min, `RISA_WATCH_BUSY_STALE_MIN`) now reads `no-progress`; the dispatch fixture's spawns time out at 60 s. CI unit green on 23591258 (run 46307541212). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). No docs fold: the slice watch's settings live in `loops/watch.mjs`'s header, which the slice updated. Report filed; to-test/2026-11-29-1546-fixes-tooling.md; slice worktree removed.
 
@@ -895,3 +897,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test in `loops/new.test.mjs`, beside the RISA-1086 one: `slice <topic> <n> --restart` and `--continue` don't print "unknown flag"; an unknown flag to `slice` is still refused.
+
+## Slice 84: The land-gate and land-batch tests stop flaking under load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-gate.test.mjs loops/land-batch.test.mjs
+
+**Build (RISA-1204):** two tests fail only in a full or loaded run and pass alone (62/62): `loops/land-gate.test.mjs` 'a dev brake refuses naming its item…' timed out at 21 s, and `loops/land-batch.test.mjs` 'prints fallback with why when the outcome falls back' got 'fallback prd/a is in no batch' instead of 'fallback a batch of one'. Find each cause before changing anything: a shared temp dir, lease or env leak between files run in parallel, a clock- or window-dependent batch, or a spawn too slow for its timeout. Fix the cause (isolate the state, inject the clock, or raise one timeout with the reason in a comment); don't retry tests. Leave `loops/land.sh` alone (a hot file of fixes-bug); say in the hand-off what each cause was.
+
+**Acceptance criteria:**
+
+- Both files pass under load: run them together with the dispatch tests in parallel (`vitest run loops/land-gate.test.mjs loops/land-batch.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- Where the batch outcome depended on the clock or shared state, a unit test pins it.
