@@ -88,8 +88,9 @@ done
 # The Claude conversation's id, kept so a reopen resumes that one by id
 # (open-session.mjs) rather than by --continue (RISA-1186): a hotfix started
 # from inside another claude session (`hotfix --open` from a backlog session)
-# inherits that session's child-session environment, and its saved transcript,
-# though in the worktree's projects folder, is one --continue doesn't pick. A
+# inherited that session's child-session environment, and its saved transcript,
+# though in the worktree's projects folder, was one --continue didn't pick (that
+# environment is cleared below now, RISA-1187; the id stays the surer way). A
 # fresh hotfix is given an id (--session-id); one named by --session-id or
 # --resume <id> keeps that; --continue leaves the record's.
 claude_session="" prev=""
@@ -189,6 +190,21 @@ case $claude_env in
   *) unset "$claude_env" ;;
 esac
 unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK
+# Nor the Claude Code session it was started from (RISA-1187): every shell a
+# claude session runs carries that session's identity (CLAUDECODE,
+# CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_CHILD_SESSION, ...), and a claude started
+# with it takes itself for that session's subprocess: the parent's child in its
+# lineage, its transcript saving off or not one --continue picks. These are the
+# variables Claude Code sets for its own shells, and the ones it clears itself
+# when it launches a fresh session. CLAUDE_CONFIG_DIR (the account, set above),
+# Claude Code's settings variables (CLAUDE_CODE_USE_BEDROCK, ...) and RISA_* stay.
+unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
+  CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED \
+  CLAUDE_CODE_CHILD_NOTES_DIR CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS \
+  CLAUDE_CODE_BRIDGE_SESSION_ID CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO \
+  CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
+  CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
+  CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
 if [[ -n $settings ]]; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
   set -- --settings "$settings" "$@"

@@ -8,26 +8,27 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------- | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
-| 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
-| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
-| 58    | 19   | RISA-1183 | opus  | merged  | 85d100b                    |
-| 59    | 20   | RISA-1184 | opus  | merged  | bbad3fd                    |
-| 60    | 21   | RISA-1186 | opus  | started | —                          |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------ | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | merged | 25331dd                    |
+| 57    | 18   | RISA-1179 | opus  | merged | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | merged | 85d100b                    |
+| 59    | 20   | RISA-1184 | opus  | merged | bbad3fd                    |
+| 60    | 21   | RISA-1186 | opus  | merged | 621f18d                    |
+| 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -43,7 +44,9 @@ Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #
 
 **Wave 20** (slice 59, RISA-1184): landed 2026-11-29 in main as 8330b50 through PR #109 (tier unit, run 46257761677 on ff1b13eb; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-0640-fixes-bug.md`. Slice worktree removed. Folded into `loops/docs/machinery.md`: side slices commit as `<home>-<topic>` and note the home's backlog.
 
-**Wave 21** (slice 60, RISA-1186): started 2026-11-29 on opus; merged as ff3ef8c (a hotfix record keeps its Claude session id; open resumes by it). Gate run 46274251027 on 39c85b2b failed 3 tests in loops/session-names.test.mjs and loops/sessions.test.mjs (main cf6cf670 narrowed fails them too, run 46275038937); sent back to slice 60; the three tests expected the old args (fix 28070c9, merged as 621f18d). Gate green: run 46275493083 on d46c888a (tier unit). PR #116; Codex out of credits, so landing `--no-review`. Folded into `loops/docs/hotfix.md`: open resumes a hotfix by its recorded session id. Sync: no merge needed. Filed RISA-1187 (inherited CLAUDE_CODE_* env, the cause) for the next wave. Hot files set to loops/open-session, loops/session.sh, loops/sessions.mjs.
+**Wave 21** (slice 60, RISA-1186): landed 2026-11-29 in main as 1fa1813 through PR #116 (tier unit, run 46275493083 on d46c888a; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 9 commits shared no file); to-test file `to-test/2026-11-29-1003-fixes-bug.md`; report a186. Slice worktree removed. Folded into `loops/docs/hotfix.md`: open resumes a hotfix by its recorded session id. Filed RISA-1187 (fixes-bug) and RISA-1188 (fixes-tooling).
+
+**Wave 22** (slice 61, RISA-1187): merged as fb82656 2026-11-29; green at tier unit (run 46277146442 on f23a0ab9); PR #119; Codex out of credits, landing `--no-review`. No doc fold: machinery.md is at its budget and session.sh's comment records the cleared variables. Hot files loops/session.sh, loops/session.test.mjs.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -657,3 +660,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/open-session.test.mjs`): a hotfix whose record carries a session id opens with `--resume <id> --remote-control hotfix-<name>`; one with no recorded id opens as before (`--continue`, or fresh with no saved conversation).
+
+## Slice 61: a session started from inside a Claude session doesn't inherit the parent's session env
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/session.test.mjs
+
+**Build (RISA-1187):** a session `loops/session.sh` starts from inside a Claude session (a backlog session's `risa hotfix --open`, an orchestrator's `risa rotate`, the dispatcher run from a session) inherits `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` (and any sibling `CLAUDE_CODE_*` / `CLAUDECODE` markers of the parent), so its conversation is saved as the parent's child and `claude --continue` from its worktree finds none; slice 60 worked round it for hotfixes by recording `--session-id`, but prd and plan sessions opened that way still have nothing to resume by. First find out what each inherited variable controls (Claude Code's docs or behaviour you can show; say in the hand-off what you found and how), then have `session.sh` start the new `claude` without the parent's session-identity variables, keeping everything else the child needs (`CLAUDE_CONFIG_DIR`, the account, PATH, Risa's own `RISA_*`). If a variable turns out to be needed, keep it and say why. Keep slice 60's `--session-id` recording as it is.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/session.test.mjs`): with `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` set in its environment, `session.sh` starts the stub `claude` without them, and with `CLAUDE_CONFIG_DIR` and a `RISA_*` variable still set.
+- The hotfix `--session-id` tests from slice 60 still pass unchanged.
