@@ -30,6 +30,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
+import { backlogText } from "../backlog/backlog-home.mjs";
 import { branchKinds, loadConfig } from "./config.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 
@@ -347,8 +348,9 @@ export function isTopic(/** @type {string} */ main, /** @type {string} */ name, 
     /* no branch */
   }
   try {
-    const reg = parseRegistry(readFileSync(join(main, loadConfig().config.paths.backlog), "utf8"));
-    return reg.format === "new" && reg.rows.some((r) => r.topic === name);
+    const text = backlogText(loadConfig().config, main); // the store's copy with inbox.planning
+    const reg = text === null ? null : parseRegistry(text);
+    return reg?.format === "new" && reg.rows.some((r) => r.topic === name);
   } catch {
     return false;
   }
