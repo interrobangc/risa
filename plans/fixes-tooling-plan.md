@@ -18,7 +18,7 @@
 | 69    | 17   | RISA-1112            | opus  | working (agent spawned) | —                              |
 | 70    | 17   | RISA-1127, RISA-1145 | opus  | working (agent spawned) | —                              |
 | 71    | 17   | RISA-1128            | opus  | handed off c4280e9      | —                              |
-| 72    | 17   | RISA-1138            | opus  | working (agent spawned) | —                              |
+| 72    | 17   | RISA-1138            | opus  | handed off d4f7d4d      | —                              |
 | 73    | 17   | RISA-1143            | opus  | handed off cd41e98      | —                              |
 
 Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
