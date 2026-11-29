@@ -6,6 +6,9 @@
 
 **From the user:**
 
+- 2026-11-29 (in this session, on slice 81 making the fixes minimum a hard gate): "i do not like the fixes gate of 3"
+- 2026-11-29 (in this session, asked what a fixes lane needs before it starts; the user picked the option): "No minimum (Recommended)"
+- 2026-11-29 (relayed by the backlog session; asked whether to close out the idle fixes-tooling lane): "close it"
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
 - 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
@@ -15,9 +18,11 @@
 
 | Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
 | ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 80    | 21   | RISA-1189 | opus  | merged | 4f92765                        |
+| 81    | 22   | RISA-1193 | opus  | merged | a3e7f98d, fix 98623a94         |
 
-Wave 21 (2026-11-29): slice 80 alone, opus; CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file); slice worktree removed; PR and Codex review next. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. The user overrode ask a232 (urgent exemption): no fixes minimum, default fixesMin 1, the gate kept for an explicit RISA_FIXES_MIN; the fix is with slice 81's agent, merged at 98623a94. CI unit green on f709c2e7 (run 46305144015); `risa sync` then merged main (175 files, dispatch and rotate among them), CI unit green on the synced tip 45d47fd6 (run 46305878566). PR #142 open; Codex out of credits, so landing `--no-review`. machinery.md has the fixes-lane rule (cf26e3d8). Hot files: loops/dispatch-pick, loops/land-idle.
+
+**Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
 **Wave 20 landed** 2026-11-29 in main as 5db1969 through PR #117: slice 79, opus (RISA-1188; merge 2a34d4e, with fix 4f6c4bc reading the target's `.prettierrc` printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 24 commits shared no file). Report a188; to-test/2026-11-29-1010-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
 
@@ -36,6 +41,7 @@ Waves 1 to 18: in git history (`git log -p -- plans/fixes-tooling-plan.md`); wav
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
 - **Dispatcher tests live in `loops/dispatch-*.test.mjs` by group** (slice 56): a sync that conflicts in `loops/dispatch.test.mjs` means main added tests there; move them to the group's file.
 - **Slice checks under load** often run out of budget; the CI run is the gate.
+- **The workflow's concurrency block is tested by `render` in `ci/workflow.test.mjs`**, which knows only contexts, string literals, `==`, `!=`, `&&`, `||` and `format`: other expression syntax there needs it extended.
 - **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
 
 ## How to run this plan
@@ -854,3 +860,19 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit tests in `ci/workflow.test.mjs`: the workflow's concurrency group differs for two pushes to `main` with different SHAs (or main runs never cancel in progress), and stays per-ref with cancel-in-progress for a `ci/` ref and a pull request.
+
+## Slice 81: Idle standing lanes stop holding slots
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-pick.test.mjs loops/land-idle.test.mjs
+
+**Build (RISA-1193):** the user asked why the earlier fixes for fixes lanes holding slots (RISA-1040's land-idle, RISA-1124's stuck ask) aren't working: they act only after a landing or 30 minutes stuck. Four gaps, each its own fix:
+
+- `loops/dispatch-pick.mjs` (~311): `startPick = strong[0] ?? mayStart[0]` falls back to a short standing lane, so `caps.fixesMin` is only a preference and a standing lane starts with one item. Make it a gate: a standing row under `fixesMin` waiting items doesn't start (its `why` says so), unless an escape the code already has (an urgent lane, an age limit) applies; keep that escape.
+- `loops/dispatch-pick.mjs` (~255): a died session's `reopen` skips the item count. A standing lane with nothing waiting isn't reopened; its why says so.
+- `loops/land-idle.mjs` (~94, ~117): a standing topic that hasn't landed since its session started is never caught (`!t.landedAt` and `started > landed` both skip it). Close a standing lane idle since its session started, with nothing waiting and no slice or question, over the same idle window, as it closes one idle since a landing.
+- The dry run calls a session "died" when `ps` fails (a sandbox): say "liveness unknown" instead, and take no reopen on it.
+
+**Acceptance criteria:**
+
+- Unit tests in `loops/dispatch-pick.test.mjs`: a standing row with 1 waiting and `fixesMin` 2 doesn't start, and its why names the minimum; a died standing session with 0 waiting isn't reopened; a `ps` failure reads "liveness unknown" and reopens nothing.
+- Unit tests in `loops/land-idle.test.mjs`: a live standing session with no landing since it started, idle past the window with nothing waiting, gets the close action; one with a waiting item, a slice or a question doesn't.
