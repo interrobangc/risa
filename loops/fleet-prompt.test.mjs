@@ -187,7 +187,7 @@ const expectRule = (/** @type {string} */ out) => {
     "--trigger charters|running|sent-back",
     `\`${cmd} ask --decided --skeptic <id>\``,
     "`--source fable --hard <id>`",
-    "--skeptic <id>\` as any question",
+    "--skeptic <id>` as any question",
     "take `--waits` and are always the user's",
     `goes to that project's backlog session by \`${cmd} message\``,
     "as the peers line says (a closed one is opened by the message that needs it)",
