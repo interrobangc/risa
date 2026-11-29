@@ -4,6 +4,12 @@
 
 ## Status
 
+**From the user:** none yet.
+
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions). Models: slices 1, 2, 5 on opus (real logic).
+
+**Wave 1** (slices 1, 2, 5): starting 2026-11-29.
+
 | Slice | Wave | State | Merge into `prd/ci-churn` |
 | ----- | ---- | ----- | ------------------------- |
 | 1     | 1    | —     | —                         |
