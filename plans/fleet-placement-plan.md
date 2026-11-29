@@ -10,11 +10,11 @@
 
 **Models:** slices on opus (none marked sonnet).
 
-**Decided:** readiness is `risa fleet ready`, not `risa ready` (the land report keeps that name); ask a234, skeptic s77, decided for the user. Slice 1 is applying it as a fix before the wave 1 CI run.
+**Decided:** readiness is `risa fleet ready`, not `risa ready` (the land report keeps that name); ask a234, skeptic s77, decided for the user. Fix merged.
 
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | merged      | 74575ea0                         |
+| 1     | 1    | merged      | 74575ea0, fix 43412f76           |
 | 2     | 2    | not started |                                  |
 | 3     | 3    | not started |                                  |
 | 4     | 3    | not started |                                  |
@@ -28,13 +28,13 @@
 - **The store is where machines meet.** Every new file is an inbox-store file written by the store module's `write` (a pure edit on the tip's copy, rebuilt on a moved tip, pushed without force): `<machine>.machine.json`, `fleet-claims.json`. Readers use the last fetched copy (`fetch: false`) in the tick.
 - **The pick doesn't change.** `loops/dispatch-pick.mjs` is `fixes-tooling`'s hot file: claims change the pick's facts (as `applyRanks` and `applyBudget` do) and offers read its choice.
 - **Deep modules, thin wiring.** Each slice puts its logic in one module with injected effects and tests it there; `loops/dispatch.mjs` only calls it in the tick.
-- **Off switch:** `RISA_FLEET_PLACEMENT=off` turns off offers, claims, placement and the per-lane account (the records and `risa ready` still work); with it off, the tick is today's.
+- **Off switch:** `RISA_FLEET_PLACEMENT=off` turns off offers, claims, placement and the per-lane account (the records and `risa fleet ready` still work); with it off, the tick is today's.
 - **Hermetic tests:** temporary bare stores, fictional projects, machines (`RISA_MACHINE_NAME`) and accounts; a test that commits under a temp HOME sets fictional `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
 
 ## How to run this plan
 
 - **Waves:** 1 (slice 1, readiness), 2 (slice 2, the machine record), 3 (slices 3, the claims, and 4, the account at start: they share no file), 4 (slice 5, the lane's account follows the swap), 5 (slice 6, the home side).
-- **Each wave lands something usable:** wave 1 `risa ready`; wave 2 each machine's record in the store; wave 3 `risa fleet machines`/`claims` and every start on the account with the most headroom; wave 4 a lane moves off a dry account at its rotation; wave 5 the home claims its starts and offers what it can't run (another machine takes the offers in `fleet-placement-2`).
+- **Each wave lands something usable:** wave 1 `risa fleet ready`; wave 2 each machine's record in the store; wave 3 `risa fleet machines`/`claims` and every start on the account with the most headroom; wave 4 a lane moves off a dry account at its rotation; wave 5 the home claims its starts and offers what it can't run (another machine takes the offers in `fleet-placement-2`).
 - **`loops/dispatch.mjs`** is edited by slices 2, 4, 5 and 6, each in its own wave (slice 3 shares wave 3 with 4 and doesn't touch it).
 - **Gate:** `risa check --quick "slice hand-off"` before each hand-off; `risa ci run unit` on the merged tip for each wave.
 - **Other topics:** `asks-relay` is running and lists `loops/dispatch.mjs`, `loops/context.mjs`, `loops/host.mjs` and `loops/prd.sh`, which slices 1 to 6 edit; this row's `after=asks-relay` keeps every slice from starting until it is done, so sync from `main` before each slice. `check-plan.mjs` flags those files (it reads running topics, not the row order); the flags are left on purpose. No slice touches `fixes-tooling`'s or `ci-churn`'s hot files.
