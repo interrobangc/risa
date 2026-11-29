@@ -21,7 +21,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `central-backlog-3` | — | `central-backlog-2` | — | Step 5 of the fleet build order: Fable takes the HARD calls on checkable triggers. Cut from central-backlog's replan (2026-11-29). |
 | `risa-next-3` | hold (2026-11-28: held on the user's word (a76) after two skeptic send-backs; lift with flags-=hold) | — | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
 | `risa-next-3-2` | done | `central-backlog` | `loops/cross`, `loops/slice-fields.mjs`, `loops/new.sh`, `loops/prompts/slice.sh`, `loops/land.sh`, `loops/rm.sh` | — |
-| `fixes-bug` | standing | — | — | Fixes in Risa's repo at normal urgency (wrong behaviour or data, tooling included; plans/fixes-rules.md). Urgent ones go to fixes-bug-urgent, those that can wait to fixes-bug-later (the user 2026-11-28). |
+| `fixes-bug` | standing | — | `loops/open-session`, `loops/session.sh`, `loops/sessions.mjs` | Fixes in Risa's repo at normal urgency (wrong behaviour or data, tooling included; plans/fixes-rules.md). Urgent ones go to fixes-bug-urgent, those that can wait to fixes-bug-later (the user 2026-11-28). |
 | `staging-ship` | hold | — | `loops/review.sh`, `loops/codex-review`, `loops/prd.sh`, `loops/land.sh`, `loops/lib.sh`, `loops/prompt.sh`, `loops/dispatch`, `loops/ask`, `ci/candidate`, `ci/promote` | Held to be rethought (the user, 2026-11-28): written for Caretook's dev and staging branches, which Risa doesn't have (main is the only trunk). Items RISA-404, RISA-430, RISA-436, RISA-584; RISA-241 moved to fixes-bug. Cut from orchestration-3. |
 | `self-recovery-3` | done | — | `backlog/registry`, `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/rotate`, `loops/rm.sh`, `loops/new.sh`, `loops/run-log`, `loops/dispatch`, `loops/land-idle`, `loops/finish` | Replan state (RISA-998), the land-idle backstop (RISA-1040) and a background-session spike for self-recovery-4 |
 | `self-recovery-4` | hold (2026-11-29: two skeptic send-backs on its plan; waiting on the user) | `central-backlog` | `loops/headless`, `loops/session.sh`, `loops/heartbeat.mjs`, `loops/context.mjs`, `loops/usage.mjs`, `loops/open-session`, `loops/end-session.sh`, `loops/rotate-into.sh`, `loops/machine.mjs`, `loops/dispatch.mjs`, `loops/ask.mjs`, `loops/asks.mjs` | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
@@ -65,7 +65,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1170 | plan | live | central-backlog-2 | prd/central-backlog-2 | An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand |
 | RISA-1184 | bug | live | fixes-bug | prd/fixes-bug | A subproject slice's prompt names the home topic as commit scope and runs plain risa backlog note, which from the side's worktree finds the side's backlog, not the home's |
 | RISA-1185 | chore | live | fixes-nit | prd/fixes-nit | cross.mjs names prints the side's trunk (trunk=), so rm.sh stops reading it through config.mjs get |
-| RISA-1186 | bug | triaged | fixes-bug |  | risa open hotfix-<name> after risa hotfix --open from a backlog session exits at once: the saved conversation is a fork of the backlog session's, so claude --continue finds none; resume by the recorded session id instead (from Caretook) |
+| RISA-1186 | bug | ready | fixes-bug | prd/fixes-bug | risa open hotfix-<name> after risa hotfix --open from a backlog session exits at once: the saved conversation is a fork of the backlog session's, so claude --continue finds none; resume by the recorded session id instead (from Caretook) |
+| RISA-1187 | bug | triaged | fixes-bug |  | A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by |
 
 ## Items
 
@@ -340,9 +341,18 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1186 · bug · risa open hotfix-<name> after risa hotfix --open from a backlog session exits at once: the saved conversation is a fork of the backlog session's, so claude --continue finds none; resume by the recorded session id instead (from Caretook)
 
+- status: ready
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: ff3ef8c
+
+- 2026-11-29 (Robert Bo Davis): Caretook m11, 2026-11-29. Workaround: session.sh ... --resume <id>. Likely loops/open-session.sh.
+
+### RISA-1187 · bug · A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by
+
 - status: triaged
 - prd: fixes-bug
 - owner:
 - commit:
 
-- 2026-11-29 (Robert Bo Davis): Caretook m11, 2026-11-29. Workaround: session.sh ... --resume <id>. Likely loops/open-session.sh.
+- 2026-11-29 (prd/fixes-bug): From slice 60 (RISA-1186): hotfixes now record and resume by id; the cause, the inherited env, is uncleared. Check what those variables control before clearing them.
