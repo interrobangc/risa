@@ -67,7 +67,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-998 | feature | triaged | self-recovery-3 |  | A "replan" state on a PRD registry row: the dispatcher sends that topic back to its planner (before… |
 | RISA-1002 | feature | in-progress | usage-aware-drain | prd/usage-aware-drain | Backup Claude account: when the current account reaches 99% usage on this machine, or on the user's word, Risa pauses work, swaps every session to the other account (work or personal) and resumes there |
 | RISA-1017 | plan | triaged | risa-next-5 |  | Risa: usable by others: install without a Risa checkout, docs for outsiders, versioning (risaVersion enforced), hosts other than macOS and iTerm2 (cut from RISA-797 by the risa-next-4 planner) |
-| RISA-1031 | bug | ready | fixes-perf | prd/fixes-perf | risa status hung over 2 minutes in Caretook's main checkout on v0.1.8 at load 2, the morning its dispatcher had died; cause not confirmed |
+| RISA-1031 | bug | live | fixes-perf | prd/fixes-perf | risa status hung over 2 minutes in Caretook's main checkout on v0.1.8 at load 2, the morning its dispatcher had died; cause not confirmed |
 | RISA-1032 | change | triaged | fixes-bug-urgent |  | Two fixes topics may run at once when their hot files don't overlap: dispatch-pick.mjs's startBlock refuses any standing topic while another runs ('another fixes topic … is running'), so in a repo where one fixes topic (Risa's fixes-tooling) keeps refilling, fixes-bug, fixes-perf and fixes-nit rarely or never get a lane. The hot-file check already guards overlap; keep the lane cap |
 | RISA-1036 | plan | triaged | queue-tender |  | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
 | RISA-1040 | feature | triaged | self-recovery-3 |  | An orchestrator that lands and stops without rotating is caught: rotate runs go into .run-log.jsonl, and the dispatcher nudges (then closes) a standing topic whose session sits idle after a land-end with nothing runnable, instead of leaving its lane held |
@@ -117,14 +117,14 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1111 | bug | triaged | fixes-bug |  | ship notify can message a project that has a checkout on this machine when that repo's config doesn't load: gather's peers drop it, so if the store knows it, notifyElsewhere (release/ship.mjs) sends it a message as well as skipping its local report |
 | RISA-1112 | bug | triaged | fixes-tooling |  | ci/blame.mjs's notices and filed items still say dev for the trunk ('CI: … fails on dev', 'Fails on dev too', 'dev brake …' and the BRAKE_NOTICE regex that parses it), and ci-gate.mjs's 'dev sync' messages: in a repo whose trunk is main they misname it |
 | RISA-1113 | bug | triaged | fixes-bug |  | A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it |
-| RISA-1114 | change | ready | fixes-perf | prd/fixes-perf | Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k |
+| RISA-1114 | change | live | fixes-perf | prd/fixes-perf | Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k |
 | RISA-1115 | change | dropped | fixes-perf |  | Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers |
 | RISA-1116 | change | triaged | fixes-perf |  | Models rule: run PRD orchestrators on Sonnet (merging, landing, waiting: about 16% of spend), send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend |
 | RISA-1117 | change | triaged | fixes-perf |  | Waiting costs turns: price the turns orchestrators and slices spend checking CI and slice state, and replace repeated checks with one background wait that wakes the agent when the job ends |
 | RISA-1118 | feature | triaged |  |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
 | RISA-1119 | feature | triaged |  |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
 | RISA-1120 | change | triaged | fixes-perf |  | Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth |
-| RISA-1121 | change | ready | fixes-perf | prd/fixes-perf | Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold |
+| RISA-1121 | change | live | fixes-perf | prd/fixes-perf | Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold |
 | RISA-1122 | chore | dropped | fixes-perf |  | Calibrate the usage meter: run one read-heavy hour and one write-heavy hour, compare the weekly meter's movement with list-price spend, and record what each token kind weighs; this decides which cost levers matter and the true weekly limit per account |
 | RISA-1123 | plan | triaged | central-inbox |  | One inbox session for every project on its machine |
 | RISA-1124 | bug | triaged | fixes-bug |  | The stuck-worker ask misreads an idle standing topic: for a standing topic whose Status is an idle hand-over with nothing runnable, it says 'looks stuck' and offers rotate (mid-wave) or leave, instead of saying 'idle, holding a lane' and offering close it out (risa rm) |
@@ -383,7 +383,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1031 · bug · risa status hung over 2 minutes in Caretook's main checkout on v0.1.8 at load 2, the morning its dispatcher had died; cause not confirmed
 
-- status: ready
+- status: live
 - prd: fixes-perf
 - owner: prd/fixes-perf
 - commit: a2759f3
@@ -859,7 +859,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1114 · change · Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k
 
-- status: ready
+- status: live
 - prd: fixes-perf
 - owner: prd/fixes-perf
 - commit: 5c296cd
@@ -930,7 +930,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1121 · change · Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold
 
-- status: ready
+- status: live
 - prd: fixes-perf
 - owner: prd/fixes-perf
 - commit: 5c296cd
