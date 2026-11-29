@@ -123,6 +123,8 @@ ${prd_cmd} <command>
                               and weekly (a gateway's spend limit too) use and reset times, unknown when no
                               reading is newer than \$RISA_USAGE_STALE_MIN (15) min, and the sessions
                               stopped on a rate limit (.loops/.usage/<session>.json)
+    account [status] [--json]   the machine config's Claude accounts: each one's folder, plan and usage, which is
+                              current (sessions open on it unless their repo pins a folder; ~/.risa/account.json), the pins
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or
@@ -688,6 +690,7 @@ case $cmd in
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
+  account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;

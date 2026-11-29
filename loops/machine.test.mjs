@@ -19,6 +19,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import {
   GIT_FLOOR,
   MachineConfigError,
+  accountsOf,
   claudeConfigDirOf,
   configFor,
   gitTooOld,
@@ -122,6 +123,47 @@ describe("the loader", () => {
     expect(() => loadMachineConfig({ path: bad })).toThrow(MachineConfigError);
     expect(() => loadMachineConfig({ path: bad })).toThrow(`${bad}: repos.0.path: must be an absolute path`);
     expect(() => loadMachineConfig({ path: machineFile("{") })).toThrow(/: not JSON/);
+  });
+});
+
+describe("accounts", () => {
+  const repos = [{ path: "/a" }];
+  const two = [
+    { name: "main", dir: "~/.claude" },
+    { name: "work", dir: "/acct/work" },
+  ];
+
+  it("takes at least two { name, dir }, named once each, absolute or ~/ folders", () => {
+    expect(machineProblems({ repos, accounts: two })).toEqual([]);
+    const m = loadMachineConfig({ path: machineFile({ repos, accounts: two }) });
+    expect(accountsOf(m)).toEqual(two);
+    expect(accountsOf(loadMachineConfig({ path: machineFile({ repos }) }))).toEqual([]);
+    expect(accountsOf(null)).toEqual([]);
+  });
+
+  it("names one entry, a duplicate name, a relative folder and an unknown key", () => {
+    const list = "accounts: must be a list of at least two accounts ({ name, dir })";
+    expect(machineProblems({ repos, accounts: [two[0]] })).toEqual([list]);
+    expect(machineProblems({ repos, accounts: {} })).toEqual([list]);
+    expect(
+      machineProblems({
+        repos,
+        accounts: [
+          { name: "main", dir: "/a" },
+          { name: "main", dir: "/b" },
+          { name: "rel", dir: ".claude-x" },
+          { name: "x", dir: "/c", plan: "max" },
+          { name: "bad name", dir: "/d" },
+          "y",
+        ],
+      }),
+    ).toEqual([
+      "accounts.1.name: names main twice",
+      "accounts.2.dir: must be an absolute path or ~/… (a Claude config folder)",
+      "accounts.3.plan: unknown key",
+      "accounts.4.name: must be a name of letters, digits, _ and -",
+      "accounts.5: must be an object ({ name, dir })",
+    ]);
   });
 });
 

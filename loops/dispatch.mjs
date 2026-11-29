@@ -181,6 +181,7 @@ import {
   limitActions,
   sessionAccount,
   readAllowance,
+  planOf,
   sessionDrains,
   stalledSessions,
 } from "./drain.mjs";
@@ -1518,7 +1519,7 @@ function drainOf(
 ) {
   const now = g.facts.now;
   return drainDecision(readUsage(p.usage, { now, env }), {
-    ...drainSettings(env),
+    ...drainSettings(env, planOf(claudeAccount(env), env)),
     now,
     staleMs: staleMsOf(env),
     sessions: g.records.map((r) => ({ live: r.live, startedMs: Date.parse(r.record.started ?? "") })),
@@ -1568,7 +1569,14 @@ function drainStep(
   const drains = sessionDrains(
     readings,
     g.records.map((r) => r.name),
-    { ...drainSettings(env), now, staleMs: staleMsOf(env), account: claudeAccount(env) },
+    {
+      ...drainSettings(env),
+      now,
+      staleMs: staleMsOf(env),
+      account: claudeAccount(env),
+      planOf: (a) => planOf(a, env),
+      env,
+    },
   );
   const limited =
     drain.state === "limited" || g.records.some((r) => r.live && drains[r.name]?.state === "limited");
