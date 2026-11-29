@@ -11,6 +11,10 @@
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        review.sh, Codex's verdict once per PR and head: pr, head,
 //                state (clean, findings, out-of-credits), findings, carried
+//   rotate       rotate.sh, once per run when it knows the topic (or, with
+//                --self, the session): name, outcome (opened, closed: the
+//                standing close, replan: the replan close, refused), midWave,
+//                reason (when given), line (a refusal's)
 //
 // Watching never hurts the work: a write that fails returns false (the CLI
 // exits 0 and prints nothing), so no command fails or waits on it.
