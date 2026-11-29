@@ -1,0 +1,252 @@
+// land-idle.mjs's pure decision, and finish.mjs's idleOf (the idle reading both share).
+// gatherLandIdle on a temp run log and session folder: no real session, no dispatcher.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { finishDecision, idleOf } from "./finish.mjs";
+import { gatherLandIdle, landIdleDecide, landIdleMin } from "./land-idle.mjs";
+
+const NOW = Date.parse("2026-03-01T12:00:00Z");
+const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
+const STARTED = ago(120);
+const LANDED = ago(30);
+
+/** A heartbeat record whose last event was MIN minutes ago, no call running. */
+const hb = (/** @type {number} */ min, extra = {}) => ({
+  running: {},
+  firstAt: ago(119),
+  lastEnd: ago(min),
+  ...extra,
+});
+
+/** A standing topic landed after its managed live session started, idle 11 min, nothing runnable. */
+const topic = (over = {}) => ({
+  topic: "fixes",
+  flags: ["standing"],
+  session: { name: "prd-fixes", started: STARTED, managed: true, live: true, heartbeats: [hb(11)] },
+  landedAt: LANDED,
+  rotatedAt: null,
+  slices: 0,
+  question: false,
+  standingWhy: "no waiting items",
+  ...over,
+});
+const facts = (over = {}, t = {}) => ({ topics: [topic(t)], idleMin: 10, ...over });
+const decide = (f = facts(), state = {}, now = NOW) => landIdleDecide(f, state, now);
+const types = (/** @type {{ actions: { type: string }[] }} */ r) => r.actions.map((a) => a.type);
+const idleFor = (/** @type {number} */ min, over = {}) =>
+  facts({}, { session: { ...topic().session, heartbeats: [hb(min)] }, ...over });
+
+describe("landIdleDecide", () => {
+  it("nudges a standing topic idle 11 min after a landing with nothing runnable, once", () => {
+    const first = decide();
+    expect(first.actions).toEqual([
+      expect.objectContaining({
+        type: "nudge",
+        topic: "fixes",
+        session: "prd-fixes",
+        landedAt: LANDED,
+        minutes: 11,
+      }),
+    ]);
+    expect(first.state.fixes).toEqual({ landedAt: LANDED, nudgedAt: NOW });
+    const again = decide(facts(), first.state, NOW + 60_000);
+    expect(again.actions).toEqual([]);
+    expect(again.state.fixes).toEqual(first.state.fixes);
+  });
+
+  it("rotates once the session has been idle past twice the window, once", () => {
+    const nudged = { fixes: { landedAt: LANDED, nudgedAt: NOW - 600_000 } };
+    expect(types(decide(idleFor(19), nudged))).toEqual([]);
+    const r = decide(idleFor(21), nudged);
+    expect(types(r)).toEqual(["rotate"]);
+    expect(r.state.fixes.rotatedAt).toBe(NOW);
+    expect(types(decide(idleFor(25), r.state, NOW + 60_000))).toEqual([]);
+  });
+
+  it("nudges before it rotates, even idle past twice the window", () => {
+    expect(types(decide(idleFor(30)))).toEqual(["nudge"]);
+  });
+
+  it("reports a failed rotate once", () => {
+    const failed = {
+      fixes: { landedAt: LANDED, nudgedAt: NOW - 900_000, rotatedAt: NOW - 60_000, failed: "refused: x" },
+    };
+    const r = decide(idleFor(25), failed);
+    expect(r.actions).toEqual([expect.objectContaining({ type: "report-refused", line: "refused: x" })]);
+    expect(r.state.fixes.refusedAt).toBe(NOW);
+    expect(types(decide(idleFor(26), r.state, NOW + 60_000))).toEqual([]);
+  });
+
+  it.each([
+    ["a rotate event after the landing", { rotatedAt: ago(20) }],
+    ["a landing before the session started", { landedAt: ago(150) }],
+    [
+      "a running call",
+      {
+        session: {
+          ...topic().session,
+          heartbeats: [hb(11), hb(40, { agent: "a1", running: { x: { tool: "Bash", at: ago(40) } } })],
+        },
+      },
+    ],
+    ["an event 5 minutes ago", { session: { ...topic().session, heartbeats: [hb(5)] } }],
+    ["no heartbeat record", { session: { ...topic().session, heartbeats: [] } }],
+    ["a runnable item", { standingWhy: null }],
+    ["an open question", { question: true }],
+    ["a slice worktree", { slices: 1 }],
+    ["an unflagged non-standing topic", { flags: [] }],
+    ["a done replan row", { flags: ["replan", "done"], standingWhy: null }],
+    ["a hand-opened session", { session: { ...topic().session, managed: false } }],
+    ["an ended session", { session: { ...topic().session, live: false } }],
+    ["no session", { session: null }],
+    ["no landing", { landedAt: null }],
+  ])("does nothing for %s", (_why, over) => {
+    expect(types(decide(facts({}, over)))).toEqual([]);
+  });
+
+  it("does nothing while paused or draining, and keeps the state as it is", () => {
+    const state = { fixes: { landedAt: LANDED, nudgedAt: NOW - 900_000 } };
+    for (const over of [{ paused: true }, { draining: true }]) {
+      const r = decide(facts(over, { session: { ...topic().session, heartbeats: [hb(25)] } }), state);
+      expect(r.actions).toEqual([]);
+      expect(r.state).toBe(state);
+    }
+  });
+
+  it("nudges, then rotates, a non-standing topic flagged replan, with nothing to ask of its items", () => {
+    const replan = (/** @type {number} */ min) =>
+      facts(
+        {},
+        { flags: ["replan"], standingWhy: null, session: { ...topic().session, heartbeats: [hb(min)] } },
+      );
+    const n = decide(replan(11));
+    expect(n.actions).toEqual([expect.objectContaining({ type: "nudge", why: "it is flagged replan" })]);
+    expect(types(decide(replan(21), n.state, NOW + 60_000))).toEqual(["rotate"]);
+  });
+
+  it("starts a new entry for a new landing after a nudge", () => {
+    const old = { fixes: { landedAt: ago(60), nudgedAt: NOW - 1_800_000 } };
+    const r = decide(idleFor(11), old);
+    expect(types(r)).toEqual(["nudge"]);
+    expect(r.state.fixes).toEqual({ landedAt: LANDED, nudgedAt: NOW });
+  });
+
+  it("drops an entry a later rotate or the session's end makes moot", () => {
+    const state = { fixes: { landedAt: LANDED, nudgedAt: NOW - 600_000 } };
+    expect(decide(facts({}, { rotatedAt: ago(5) }), state).state).toEqual({});
+    expect(decide(facts({}, { session: null }), state).state).toEqual({});
+    // Busy, the landing still stands: the entry is kept.
+    expect(decide(idleFor(2), state).state).toEqual(state);
+  });
+});
+
+describe("idleOf", () => {
+  const WINDOW = 10 * 60_000;
+  it("names the running call in any record", () => {
+    const r = idleOf(
+      [hb(30), hb(30, { agent: "a", running: { x: { tool: "Bash", at: ago(30) } } })],
+      NOW,
+      WINDOW,
+    );
+    expect(r.call).toEqual({ tool: "Bash", at: ago(30) });
+    expect(r.idle).toBe(false);
+  });
+
+  it("gives the minutes since the last event, idle once past the window", () => {
+    expect(idleOf([hb(5)], NOW, WINDOW)).toMatchObject({ call: null, minutes: 5, idle: false });
+    expect(idleOf([hb(11), hb(40)], NOW, WINDOW)).toMatchObject({ call: null, minutes: 11, idle: true });
+  });
+
+  it("matches what finishDecision waits on", () => {
+    const f = (/** @type {any[]} */ heartbeats) =>
+      finishDecision({
+        topic: "t",
+        landed: true,
+        tail: "docs",
+        branch: "prd/t",
+        tip: "x",
+        worktree: { name: "t", dir: "/r/.loops/t", dirty: false },
+        row: { topic: "t", flags: [] },
+        sessions: [{ name: "prd-t", pid: 11, heartbeats }],
+        now: NOW,
+        idleMin: 10,
+      });
+    expect(f([hb(5)])).toMatchObject({ kind: "wait", waits: ["prd-t's last event was 5 min ago"] });
+    expect(f([hb(30, { running: { x: { tool: "Bash" } } })])).toMatchObject({
+      kind: "wait",
+      waits: ["prd-t is running a call (Bash)"],
+    });
+    expect(f([hb(11)])?.kind).toBe("act");
+  });
+});
+
+describe("landIdleMin", () => {
+  it("reads RISA_LAND_IDLE_MIN, else 10", () => {
+    expect(landIdleMin({})).toBe(10);
+    expect(landIdleMin({ RISA_LAND_IDLE_MIN: "3" })).toBe(3);
+    expect(landIdleMin({ RISA_LAND_IDLE_MIN: "x" })).toBe(10);
+  });
+});
+
+describe("gatherLandIdle", () => {
+  /** @type {string} */ let dir;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "land-idle-"));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("reads the last landing, the last rotate that wasn't refused, the heartbeats and the asks", () => {
+    const log = join(dir, "run-log.jsonl");
+    const ev = (/** @type {object} */ e) => JSON.stringify(e);
+    writeFileSync(
+      log,
+      [
+        ev({ time: ago(60), kind: "land-end", topic: "fixes", branch: "prd/fixes", landed: true }),
+        ev({ time: ago(50), kind: "rotate", topic: "fixes", name: "prd-fixes", outcome: "opened" }),
+        ev({ time: ago(30), kind: "land-end", topic: "fixes", branch: "prd/fixes", landed: true }),
+        ev({ time: ago(25), kind: "land-end", topic: "fixes", branch: "prd/fixes", landed: false }),
+        ev({ time: ago(20), kind: "rotate", topic: "fixes", name: "prd-fixes", outcome: "refused" }),
+        ev({ time: ago(10), kind: "land-end", topic: "other", branch: "prd/other", landed: true }),
+        "not json",
+      ].join("\n"),
+    );
+    const sessions = join(dir, "sessions");
+    mkdirSync(sessions, { recursive: true });
+    const beats = join(dir, ".heartbeat", "prd-fixes");
+    mkdirSync(beats, { recursive: true });
+    writeFileSync(join(beats, "4242.json"), JSON.stringify({ session: "prd-fixes", pid: 4242, ...hb(12) }));
+    const record = { pid: 4242, kind: "prd", topic: "fixes", started: STARTED, managed: true };
+    const f = gatherLandIdle({
+      main: dir,
+      env: { RISA_LAND_IDLE_MIN: "7" },
+      sessionsDir: sessions,
+      runLog: log,
+      records: [{ name: "prd-fixes", record, live: true }],
+      pickFacts: /** @type {any} */ ({
+        rows: [
+          { topic: "fixes", state: "running", flags: ["standing"], waiting: 0 },
+          { topic: "other", state: "running", flags: [] },
+          { topic: "re", state: "replan", flags: ["replan"] },
+        ],
+        worktrees: [{ branch: "prd/fixes" }],
+        asks: [{ kind: "question", topic: "re", session: "x" }],
+      }),
+      claimed: () => [],
+    });
+    expect(f.idleMin).toBe(7);
+    expect(f.topics.map((t) => t.topic)).toEqual(["fixes", "re"]);
+    const [fixes, re] = f.topics;
+    expect(fixes).toMatchObject({
+      landedAt: ago(30),
+      rotatedAt: ago(50),
+      slices: 0,
+      question: false,
+      standingWhy: "no waiting items",
+    });
+    expect(fixes.session?.heartbeats).toHaveLength(1);
+    expect(re).toMatchObject({ landedAt: null, session: null, question: true, standingWhy: null });
+    expect(types(landIdleDecide(f, {}, NOW))).toEqual(["nudge"]);
+  });
+});
