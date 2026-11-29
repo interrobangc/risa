@@ -12,12 +12,14 @@
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-6` |
 | ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | agent spawned (opus) | —                                |
+| 1     | 1    | merged; wave CI unit running | 23a33718 |
 | 2     | 2    | pending | —                                |
 | 3     | 2    | pending | —                                |
 | 4     | 3    | pending | —                                |
 
-**Backlog:** RISA-913 claimed as slice 1 starts; `done` after 4.
+**Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
+
+**Notes:** slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
 
 ## Architectural decisions
 
