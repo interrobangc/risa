@@ -13,10 +13,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
+| 74    | 18   | RISA-1171 | opus  | started |                                |
+| 75    | 18   | RISA-1173 | opus  | started |                                |
+| 76    | 18   | RISA-1175 | opus  | started |                                |
+| 77    | 18   | RISA-1176 | opus  | started |                                |
 
-No slice in flight (idle hand-over, 2026-11-29: nothing runnable). Waiting for fixes-tooling: none triaged. The backlog session (Adm Morrow) moved RISA-1158 to fixes-bug, which already works in release/ship, and asked this lane to rotate and close: 4 lanes were running against a cap of 3. RISA-1134 is held for the user's product call by the backlog session (leave it out until it says).
+**Wave 18** (2026-11-29, slices 74 to 77, all opus): four triaged flakes and the Check `none (…)` fix, written and started this session. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
 **Wave 17 landed** 2026-11-28 in main as e7d5031 through PR #73: slices 69 to 73, all opus (RISA-1112; RISA-1127 with RISA-1145; RISA-1128; RISA-1138; RISA-1143; merges 9de5cc2, 0ac5b02, 3b8e843, aa713ae, 45c2115). Synced main in mid-wave (494dbc6, `--force`: slice 72's test came with fixes-perf); landed on an unsynced tip (main's 2 commits shared no file). CI unit green on 0c739d2 (run 46225613201); Codex clean. Report filed; to-test/2026-11-28-2346-fixes-tooling.md; slice worktrees removed. Docs: slice 70 folded its sentence into loops/docs/ship.md. Moved out on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c). Takes effect with the next release tag.
 
@@ -782,3 +786,43 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/check-hook.test.mjs`): a Check of `pnpm docs:budget` runs that command and passes when it passes, fails with its text when it fails; a Check naming a test file still runs testFile with it.
+
+## Slice 74: ask and recover-unattended tests hold up under a loaded full run
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/ask.test.mjs, loops/recover-unattended.test.mjs, loops/recover-down.test.mjs
+
+**Build (RISA-1171):** at load 20 to 29 the full `pnpm test` fails `loops/ask.test.mjs` 'files a question' (`osascript.args` ENOENT: the test reads the stub's args file before the stub has written it), `loops/recover-unattended.test.mjs` 'a failed reopen keeps the intent' (34 s timeout) and `loops/recover-down.test.mjs` 'recover clears the stale lock, reopens it in a background tab' (47 s); all pass alone. Make each test wait for what it asserts (poll for the stub's file with `scaledWait` from `loops/test-limits.mjs`, not a fixed sleep), and give the slow two load-scaled timeouts from the same helper, not bigger constants. Change only the tests unless a wait inside the code under test takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit tests (the three files): each named test passes five runs in a row with the load the helper reads set to 30, and still fails if the behaviour it checks is broken (the question not filed, the intent dropped, the lock not cleared).
+
+## Slice 75: backlog-lock's stale-lock takeover lets exactly one waiter in
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/backlog-lock.test.mjs
+
+**Build (RISA-1173):** `loops/backlog-lock.test.mjs` 'with_backlog_lock over a stale lock: two waiters, exactly one takes it' fails in CI on main (run 46239718399) as well as on prd/fixes-bug. Find whether it is the test (the waiters' start or the stale lock's age racing the runner's clock) or a real race in `with_backlog_lock`'s takeover (`loops/lib.sh`, RISA-989/RISA-367: two waiters both judging the lock stale and both taking it). If it is the code, make the takeover atomic (one waiter wins the rename or mkdir; the loser waits on the new lock), touching only `with_backlog_lock` and its helpers in `lib.sh`; if it is the test, make it wait for both waiters to be waiting before the lock goes stale, with `scaledWait` from `loops/test-limits.mjs`. Say which in the hand-off.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/backlog-lock.test.mjs`): the two-waiter test passes twenty runs in a row, also with the load the helper reads set to 30; a run with the takeover made non-atomic on purpose (both waiters take it) fails it.
+
+## Slice 76: land-unsynced and recover-down-stuck tests hold up under a loaded full run
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-unsynced.test.mjs, loops/recover-down-stuck.test.mjs
+
+**Build (RISA-1175):** under a loaded full `pnpm test` (other PRDs' checks running), `loops/recover-down-stuck.test.mjs` 'stops nothing else, keeps the record and says how to retry' and `loops/land-unsynced.test.mjs` 'counts only the commits that are drift' fail; both files pass alone. Find what each waits on (a fixed timeout, a git command racing a file, a background process not yet started) and make it wait for what it asserts, with `scaledWait` and the load-scaled timeouts in `loops/test-limits.mjs`, not bigger constants. Change only the tests unless a wait in the code under test takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit tests (the two files): each named test passes five runs in a row with the load the helper reads set to 30, and still fails if the behaviour it checks is broken.
+
+## Slice 77: A Check field of 'none (…)' means no check command
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/slice-fields.test.mjs, loops/check-hook.test.mjs
+
+**Build (RISA-1176):** `splitList` in `loops/slice-fields.mjs` drops an entry only when it is exactly `none`, so `Check: none (Markdown only: pnpm format:check, …)` reaches `loops/check-hook.sh` as a command and its `eval` fails (syntax error near `Markdown`, exit 2 at the unit step). A Check field whose value is `none`, or starts with the word `none` followed by a parenthesised note, means no Check: `--get check` prints nothing, and the slice check runs the hook as for a slice with no Check field. Fix it in `slice-fields.mjs` so every reader of the field agrees (the other list fields keep today's parsing), and say so in its header comment.
+
+**Acceptance criteria:**
+
+- Unit tests: `slice-fields.test.mjs`, a Check of `none (Markdown only: pnpm docs:budget)` gives an empty check list, a Check of `pnpm docs:budget` and one of a test file still parse as today; `check-hook.test.mjs`, a slice whose Check is `none (…)` runs the hook, not an eval.
