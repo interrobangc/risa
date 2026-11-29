@@ -565,6 +565,8 @@ describe("slice in a subproject", () => {
     expect(r.out).toContain('merge feature/fixture-X for a fix" feature/fixture-X`');
     expect(r.out).not.toContain("pnpm prd");
     expect(r.out).toContain("Side text.");
+    expect(r.out).toContain("`feat(fixture-X): …`, `fix(fixture-X): …`, `test(fixture-X): …`");
+    expect(r.out).toContain(`(\`(cd ${main} && pnpm backlog note B-<n> "...")\`)`);
     const cont = xPrompt("slice", "X", "2", "--continue").out;
     expect(cont).toContain("`pnpm log --oneline feature/fixture-X..HEAD`");
     expect(cont).toContain(`If everything is committed and \`${risa} check\``);
@@ -577,6 +579,9 @@ describe("slice in a subproject", () => {
     expect(r.out).not.toContain("a subproject");
     expect(r.out).toContain('Check with `pnpm prd check --quick "slice hand-off"`');
     expect(r.out).toContain("--diff-filter=d prd/X)");
+    expect(r.out).toContain("`feat(X): …`, `fix(X): …`, `test(X): …`");
+    expect(r.out).toContain('(`pnpm backlog note B-<n> "..."`)');
+    expect(r.out).not.toContain("(cd ");
   });
 
   it("an unlisted side prints the refusal and exits 1", () => {
