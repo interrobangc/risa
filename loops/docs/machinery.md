@@ -4,7 +4,7 @@ What runs `{{prd}}` (`loops/`).
 
 ## The context watch
 
-- prd, backlog, inbox and plan sessions; a planner lands or hands over.
+- prd, backlog, inbox, plan sessions: soft, urgent, hard limits.
 
 ## The dispatcher
 

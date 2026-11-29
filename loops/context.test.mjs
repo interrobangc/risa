@@ -319,6 +319,71 @@ describe("hookDecision", () => {
     });
   });
 
+  describe("the urgent limit", () => {
+    const kinds = {
+      orchestrator: { limit: 120_000, urgent: 175_000, hard: 225_000 },
+      planner: { limit: 160_000, urgent: 200_000, hard: 225_000, plan: { topic: "t" } },
+      backlog: { limit: 160_000, urgent: 200_000, hard: 225_000, backlog: true },
+    };
+    const words = {
+      orchestrator: ["Start no new slice", "once the slices in flight are merged", "`pnpm prd rotate`"],
+      planner: ["Hand over at your next commit", "_Hand-over_", `\`${toolCmd.prd} plan t --open\``],
+      backlog: ["Hand off without asking at the next pause", "pnpm prd rotate --self --brief <that file>"],
+    };
+
+    for (const [kind, k] of Object.entries(kinds)) {
+      const at = (current, size, now = NOW) => hookDecision(current, { ...facts, ...k, size, now });
+      const a = kind === "orchestrator" ? "an" : "a";
+
+      it(`reminds ${a} ${kind} at the crossing and every remindMs past it, and clears the mark back under it`, () => {
+        const soft = at(null, k.urgent - 5000, NOW - MIN);
+        expect(soft.message).toContain("soft limit");
+        const first = at(soft.record, k.urgent + 1000);
+        expect(first.message).toContain(`past the urgent limit of ${k.urgent / 1000}k`);
+        for (const w of words[kind]) expect(first.message).toContain(w);
+        expect(first.message).not.toContain("--mid-wave --reason");
+        expect(first.record.urgentOverAt).toBe(iso(NOW));
+        expect(first.record.hardOverAt).toBeUndefined();
+        const soon = at(first.record, k.urgent + 2000, NOW + 9 * MIN);
+        expect(soon.message).toBeNull();
+        const later = at(soon.record, k.urgent + 3000, NOW + 10 * MIN);
+        expect(later.message).toContain("past the urgent limit");
+        expect(later.record.urgentOverAt).toBe(iso(NOW));
+        const back = at(later.record, k.urgent - 1000, NOW + 11 * MIN);
+        expect(back.record.urgentOverAt).toBeUndefined();
+        expect(back.message ?? "").not.toContain("urgent");
+      });
+
+      it(`leaves ${a} ${kind}'s soft reminders as they were between soft and urgent`, () => {
+        const without = { ...facts, ...k, urgent: undefined };
+        for (const size of [k.limit + 10_000, k.urgent - 1]) {
+          const d = at(null, size);
+          expect(d.message).toBe(hookDecision(null, { ...without, size }).message);
+          expect(d.record.urgentOverAt).toBeUndefined();
+        }
+      });
+    }
+
+    it("leaves an orchestrator's and a planner's hard reminders past hard", () => {
+      const o = hookDecision(null, { ...facts, ...kinds.orchestrator, size: 230_000 });
+      expect(o.message).toContain("past the hard limit of 225k");
+      expect(o.record.urgentOverAt).toBe(iso(NOW));
+      const p = hookDecision(null, { ...facts, ...kinds.planner, size: 230_000 });
+      expect(p.message).toContain("hand over now");
+    });
+
+    it("changes nothing for the inbox session, whose urgent is its one limit", () => {
+      const inbox = inboxRotate("/m");
+      const urgent = limitsFor("inbox", { env: {}, config: null }).urgent;
+      expect(urgent).toBe(160_000);
+      for (const size of [170_000, 210_000]) {
+        const d = hookDecision(null, { ...facts, size, urgent, inbox });
+        expect(d.message).toBe(hookDecision(null, { ...facts, size, inbox }).message);
+        expect(d.record.urgentOverAt).toBeUndefined();
+      }
+    });
+  });
+
   it("builds the inbox session's hand-off from the configured command, run in the main checkout", () => {
     // The fixture project's command is a package script (`pnpm prd`): it needs main as its cwd.
     expect(inboxRotate("/m")).toBe(`cd /m && ${toolCmd.prd} rotate --self`);

@@ -10,21 +10,19 @@
 // and any error in it is swallowed (exit 0, no output).
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
-// orchestrator, 160k/200k/225k for the others; urgent has no reminder of its own yet).
-// An orchestrator: past the soft one a reminder tells it to rotate
-// unasked between waves only (at the next wave boundary, never --mid-wave), again
-// every further 25k; past the hard one it is
-// told to rotate at the next safe point, mid-wave if need be, at the crossing and every RISA_CONTEXT_REMIND_MIN
-// (10). A backlog session has only the soft one, and it is never a forced close: past it the
-// session tells the user its size and asks whether to hand off or keep going,
-// and no answer means keep going. The inbox session has one limit, the soft one
-// (its hard limit equals it): past it, it hands off unasked, at the crossing and
-// every RISA_CONTEXT_REMIND_MIN. The dispatcher's follow-up starts at the hard
-// limit (`hardOverAt`). A planner (kind `plan`: `plan <topic> --open`, the
-// dispatcher's) has the soft and hard limits of any kind but an orchestrator, at the
-// same times as an orchestrator's, in a planner's words: past soft, head for landing
-// the plan; past hard, land it if that is the next step, else hand over (commit what
-// is written with a _Hand-over_ note, for a fresh planner on the same worktree).
+// orchestrator, 160k/200k/225k for the others). Past soft a reminder comes every further
+// 25k; past urgent (`urgentOverAt`) and past hard (`hardOverAt`) at the crossing and every
+// RISA_CONTEXT_REMIND_MIN (10). An orchestrator: past soft, rotate unasked at the next wave
+// boundary, never --mid-wave; past urgent, start no new slice and rotate once those in
+// flight are merged; past hard, rotate at the next safe point, mid-wave if need be. A
+// backlog session has no hard limit: past soft it tells the user its size and asks whether
+// to hand off (no answer: keep going); past urgent it hands off unasked at the next pause.
+// The inbox session's one limit is its soft one (urgent and hard equal it): past it, it
+// hands off unasked. The dispatcher's follow-up starts at the hard limit. A planner (kind
+// `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
+// for landing the plan; past urgent, hand over at the next commit; past hard, land it if
+// that is the next step, else hand over (commit what is written with a _Hand-over_ note,
+// for a fresh planner on the same worktree).
 //
 // A subagent's call (the hook input has `agent_id`) is sized from that agent's
 // own transcript, and its state is kept apart, so it never counts as the
@@ -37,7 +35,8 @@
 // Records, in .context beside the sessions folder (the main checkout's .loops):
 //   <name>.json            pid, size, readAt, firstOverAt (past soft), remindedAt,
 //                          remindedSize (where the next soft reminder counts
-//                          from), hardOverAt (past hard), nudgeAt (a nudge is
+//                          from), urgentOverAt (past urgent), hardOverAt (past
+//                          hard), nudgeAt (a nudge is
 //                          waiting), nudgeDeliveredAt, keep { reason, until }.
 //                          One whose pid isn't the live session's is stale and
 //                          ignored.
@@ -207,6 +206,14 @@ export function orchestratorSoftReminder(
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Rotate unasked between waves only: at the next wave boundary (the wave landed and its docs done, no slice in flight), write _Status_ as the brief for the fresh session, commit it and run \`${toolCmd.prd} rotate\`, without asking. Not mid-wave: \`--mid-wave\` stays for the user's word or past the hard limit.`;
 }
 
+export function orchestratorUrgentReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ urgent,
+  /** @type {number} */ hard,
+) {
+  return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Start no new slice: once the slices in flight are merged, commit _Status_ as the brief for the fresh session and run \`${toolCmd.prd} rotate\`, without asking. With none in flight, rotate now, before the wave's CI run if need be. Not \`--mid-wave\`: that stays for the user's word or past the hard limit.`;
+}
+
 export function orchestratorReminder(/** @type {number} */ size, /** @type {number} */ hard) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Finish the step in hand, commit _Status_, then run \`${toolCmd.prd} rotate --mid-wave --reason "context"\` (plain \`${toolCmd.prd} rotate\` with no slice in flight), without asking. Only a step that can't resume from _Status_ may finish first: run \`${toolCmd.prd} context --keep "<why>"\` and write the reason in _Status_.`;
 }
@@ -217,6 +224,10 @@ export function orchestratorNudge(/** @type {number} */ size, /** @type {number}
 
 export function backlogReminder(/** @type {number} */ size, /** @type {number} */ soft) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)}. This limit is soft: never hand off on your own. At the next pause in the talk with the user, never in the middle of a question, tell them the size and ask whether to hand off or keep going; if they don't answer, keep going. Only on their word to hand off: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), then run \`${toolCmd.prd} rotate --self --brief <that file>\`. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+}
+
+export function backlogUrgentReminder(/** @type {number} */ size, /** @type {number} */ urgent) {
+  return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)}. Hand off without asking at the next pause in the talk with the user, never in the middle of a question: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
 }
 
 export function backlogNudge(/** @type {number} */ size, /** @type {number} */ soft) {
@@ -240,6 +251,16 @@ export function plannerSoftReminder(
   auto = false,
 ) {
   return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic, auto)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+}
+
+export function plannerUrgentReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ urgent,
+  /** @type {number} */ hard,
+  /** @type {string} */ topic,
+  auto = false,
+) {
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic, auto)}`;
 }
 
 export function plannerReminder(
@@ -313,10 +334,10 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
 }
 
 /**
- * What the hook does with a new size. Pure. `limit` is the soft limit and `hard` the
- * orchestrator's hard one (a backlog session has none).
+ * What the hook does with a new size. Pure. `limit` is the soft limit, `urgent` the urgent
+ * one (unset: none) and `hard` the orchestrator's hard one (a backlog session has none).
  * @param {any} current the record, or null
- * @param {{ pid: number, size: number, now: number, limit: number, hard?: number, remindMs: number,
+ * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
  *   loop?: boolean, backlog?: boolean, inbox?: string, plan?: { topic: string, auto?: boolean } | null }} facts
  *   `inbox`: the inbox session's hand-off command; its one limit is the soft one (`hard` is ignored).
  *   `plan`: a planner's topic and whether it runs unattended; its reminders are a planner's
@@ -329,6 +350,7 @@ export function hookDecision(
     size,
     now,
     limit,
+    urgent,
     hard = Math.max(limit, 225_000),
     remindMs,
     loop = false,
@@ -346,6 +368,7 @@ export function hookDecision(
       "firstOverAt",
       "remindedAt",
       "remindedSize",
+      "urgentOverAt",
       "hardOverAt",
       "nudgeAt",
       "nudgeDeliveredAt",
@@ -359,6 +382,10 @@ export function hookDecision(
   const overHard = size > (inbox ? limit : Math.max(hard, limit));
   if (overHard) record.hardOverAt ??= at;
   else for (const k of ["hardOverAt", "nudgeAt", "nudgeDeliveredAt"]) delete record[k];
+  // Past urgent: the inbox session's urgent is its one limit, so it has none of its own.
+  const overUrgent = !inbox && urgent !== undefined && size > urgent;
+  if (overUrgent) record.urgentOverAt ??= at;
+  else delete record.urgentOverAt;
   if (record.keep) return { record, message: null };
   if (record.nudgeAt && !record.nudgeDeliveredAt) {
     record.nudgeDeliveredAt = at;
@@ -366,6 +393,18 @@ export function hookDecision(
     if (inbox) return { record, message: inboxNudge(size, limit, inbox) };
     if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.auto) };
     return { record, message: backlog ? backlogNudge(size, limit) : orchestratorNudge(size, hard) };
+  }
+  // Past urgent and not past hard (a backlog session has no hard limit of its own): at the
+  // crossing, then every remindMs.
+  if (overUrgent && (backlog || !overHard)) {
+    const crossed = record.urgentOverAt === at;
+    if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
+      return { record, message: null };
+    record.remindedAt = at;
+    const u = /** @type {number} */ (urgent);
+    if (backlog) return { record, message: backlogUrgentReminder(size, u) };
+    if (plan) return { record, message: plannerUrgentReminder(size, u, hard, plan.topic, plan.auto) };
+    return { record, message: orchestratorUrgentReminder(size, u, hard) };
   }
   if (backlog)
     return { record, message: softMessage(record, size, at) ? backlogReminder(size, limit) : null };
@@ -592,6 +631,7 @@ function sizeReminder(
       size,
       now,
       limit: limits.soft,
+      urgent: limits.urgent,
       // A backlog session's hard limit for the dispatcher's follow-up is the orchestrator's.
       hard: limits.hard ?? limitsFor("prd", { env }).hard ?? undefined,
       remindMs: remindMsOf(env),
