@@ -184,6 +184,23 @@ export function storeFor(repo, { env = process.env } = {}) {
         .sort();
     },
     /**
+     * Every file name at the store's tip (the inbox files and every other store file,
+     * `<project>.status.json` among them), sorted; none when there is no clone or
+     * branch. Fetches as `files` does; `fetch: false` lists the last fetched copy.
+     * @param {{ fetch?: boolean }} [opts]
+     * @returns {string[]}
+     */
+    names({ fetch: doFetch = true } = {}) {
+      if (!existsSync(join(dir, "HEAD"))) {
+        if (!doFetch) return [];
+        ensure();
+      }
+      if (doFetch) fetch();
+      const at = tip();
+      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+      return (names ? names.split("\n") : []).filter(Boolean).sort();
+    },
+    /**
      * The remote branch's head as the remote has it now (`git ls-remote`: no fetch, no
      * objects), making the clone when there is none: its sha, "" for a remote with no
      * branch, null when the remote can't be reached (or the clone can't be made). The message watcher polls it.
