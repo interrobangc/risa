@@ -13,7 +13,7 @@ What runs `{{prd}}` (`loops/`).
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
 - **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
 - **The fleet,** at home: each tick applies store answers, ranks and budget to the pick; writes the digest when due; the inbox keeper's, the machine's record. `{{prd}} fleet ready|machines|claims`.
-- **A start's account:** the most headroom (`headroomAccount`), in the session record's `account`.
+- **A start's account:** most headroom (`headroomAccount`), in the record's `account`; a dry one moves.
 - **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate
