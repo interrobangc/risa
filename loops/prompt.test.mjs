@@ -1102,10 +1102,23 @@ describe("hotfix", () => {
     expect(text).toContain("`pnpm prd land hotfix/trim --pr` or `--local`");
     expect(text).toContain("`pnpm prd pr hotfix/trim`");
     expect(text).toContain(
-      "`pnpm prd tier` proposes the tier and why; `pnpm prd ci run <tier> --wait` in the background runs it",
+      "`pnpm prd tier` proposes the tier and why; `pnpm prd ci run <tier> --wait` runs it",
     );
     expect(text).toContain("The fix: Trim the day summary");
     expect(text).not.toContain(RESUME);
+  });
+
+  it('carries the one-wait rule once and no per-command "in the background" (RISA-1144)', () => {
+    const out = ok("hotfix", "trim", "Trim the day summary");
+    const rule = out.match(/^- \*\*Wait, never poll\.\*\*.*$/gm) ?? [];
+    expect(rule).toHaveLength(1);
+    expect(rule[0]).toContain(
+      "never by polling it with `sleep`, a loop of status calls or a repeated `pnpm prd status`/`gh run view` turn.",
+    );
+    expect(rule[0]).toContain("A turn woken by nothing new ends at once.");
+    const rest = out.replace(rule[0], "");
+    expect(rest).not.toMatch(/\bsleep\b|gh run view|\bpoll/i);
+    expect(rest).not.toMatch(/--wait`? in the background/);
   });
 
   it("leaves the fix out when none is given, and needs a name", () => {
