@@ -4,7 +4,8 @@
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
 // line. The temp root, the test's pid and this tool's install (where the copied
 // scripts' store CLI runs from: RISA_TOOL_DIR, never the throwaway repo, which has
-// no backlog/) are written as `<root>`, `<pid>` and `<risa>`.
+// no backlog/) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
+// `<root>/home`, empty, never the caller's.
 //
 //   renderPrompts(config, { cases, env })   the config's path → the rendered text:
 //     CASES, else the ones given; ENV added to the shells' (RISA_INBOX_STORE…)
@@ -97,18 +98,23 @@ export const CASES = [
  * @returns {string}
  */
 export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
-  // Only what git and the shells need: no tool knob or RISA_CONFIG from the caller.
-  // No machine config (RISA_MACHINE_CONFIG empty): the default flavor, whatever this
-  // machine names; the backlog's drawn admiral fixed (its flavor line).
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-render-")));
+  // Only what git and the shells need: no tool knob, RISA_CONFIG or machine path
+  // (RISA_INBOX_STORE…) from the caller, and a HOME of the render's own (RISA-1150):
+  // nothing under the caller's ~/.risa (the inbox store's clones) reaches a case, so
+  // one config renders one text on every machine. No machine config
+  // (RISA_MACHINE_CONFIG empty): the default flavor, whatever this machine names; the
+  // backlog's drawn admiral fixed (its flavor line).
+  const home = join(root, "home");
+  mkdirSync(home);
   const env = {
     PATH: process.env.PATH,
-    HOME: process.env.HOME,
+    HOME: home,
     RISA_MACHINE_CONFIG: "",
     RISA_CAPTAIN: "Nechayev",
     RISA_TOOL_DIR: TOOL_DIR,
     ...extra,
   };
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-render-")));
   try {
     const main = join(root, "main");
     const { paths, backlog } = loadConfig({ path: config }).config;

@@ -12,17 +12,17 @@
 
 | Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug-urgent` |
 | ----- | ---- | --------- | ----- | ------ | --------------------------------- |
-| 7     | 3    | RISA-1052 | opus  | merged | 1519884                           |
-| 8     | 3    | RISA-1126 | opus  | merged | 7f5e323                           |
-| 9     | 3    | RISA-1032 | opus  | merged | 61a2363                           |
+| 10    | 4    | RISA-1150 | opus  | merged | 9dac0cf                           |
 
-**Wave 3** (2026-11-28): synced main in first (824 commits behind). RISA-1137 moved to usage-aware-drain (backlog session's call, 2026-11-28: `loops/host` is that topic's hot prefix and accounts code). RISA-1032 runs now: `loops/dispatch-pick.mjs` is under usage-aware-drain's `loops/dispatch` prefix, but that topic's diff doesn't touch the file (a region of our own; the backlog session agreed).
+**Wave 4** (2026-11-29): slice 10 (RISA-1150, urgent for Caretook: blocks every Caretook landing; they want word when it's tagged). Hot: loops/prompt-render. Slice 10 handed off f14e1c2 (quick check green), merged 9dac0cf; synced main (3b47f8e). Tier none: `pnpm test` on the synced tip: 5 load timeouts (recover-down, recover-unattended, stack; load ~24), all 53 green on rerun at load 6. Slice worktree removed. Next: PR, Codex review, land. Note for Caretook: regenerate their golden once (`project-check.mjs --write-golden`) after moving to the release with this fix.
 
-**Open issue:** `paths.inbox: plans/inbox.md` (deleted by 4a62cb2) fails every `risa check`'s project-data step fails (slices 7 and 9 hit it; their own tests pass). Backlog session (2026-11-28): main's own check passes since RISA-1132 (db98785); the installed risa (v0.2.5) is what fails. No fix on this branch; v0.2.7 ships and is relinked, then rerun the checks (a background loop watches the link). Slice 9: the stale comment at `loops/rotate.mjs:19-20` ("another fixes topic running") stays: `loops/rotate` is usage-aware-drain's hot prefix (noted on RISA-1032). Gate: tier none (tooling only); `pnpm test` on 61a2363: 8 failures in 7 tooling files under load ~18 (6 timeouts, none in this wave's files), all 7 files green on rerun (152 tests). risa v0.2.7 installed (the paths.inbox failure is gone).
+**Wave 3 landed** 2026-11-28 in main as 768e134 through PR #71: slices 7 (RISA-1052, merge 1519884), 8 (RISA-1126, 7f5e323), 9 (RISA-1032, 61a2363), all opus. Tooling only, tier none; Codex clean on bcf4362 (carried to d4b787f). Gate: `pnpm test`, then `risa check` after a forced sync (v0.2.7's bump); load-sensitive tooling failures (timeouts, RISA-1138's bound test) all green on rerun. RISA-1137 moved to usage-aware-drain (backlog session's call). No docs fold: the one stale line, `loops/rotate.mjs:19-20` ("another fixes topic running"), is usage-aware-drain's hot prefix, noted on RISA-1032. Report filed; to-test/2026-11-28-2322-fixes-bug-urgent.md; slice worktrees removed; backlog session told (it holds a lane for RISA-1032's release).
 
 **Wave 2 landed** 2026-11-28 in main as 204d649 through PR #26: slices 4 (RISA-1037, merge 7db3bce), 5 (RISA-1042, 42321be), 6 (RISA-1038, 3fa8ed4), all opus. Tooling only, tier none. Gate: full `risa check` green on 3d70a5e (2518 tests). Codex: one P2 (CDPATH order in `session.sh`), tracked as RISA-1052, thread replied and resolved; clean on e4db35c. Docs fold (waves 1 and 2) went into `prd.sh`'s `wait` and `dispatch` help: the role docs' budgets have no room, and machinery.md lacks the sections other docs cite (RISA-1051, fixes-nit). Report filed; to-test/2026-11-28-0915-fixes-bug-urgent.md; slice worktrees removed.
 
 **Wave 1 landed** 2026-11-28 in main as 232b823 through PR #25 (RISA-1030, RISA-1033, RISA-1034).
+
+**For the next session:** `risa backlog ingest`, `list`; write one slice per waiting item from slice 10 (`risa status-trim fixes-bug-urgent --next`), checking `risa backlog prd list` for hot-file overlap; none waiting means close out (`risa rm fixes-bug-urgent`).
 
 **Notes for any session:**
 
@@ -134,3 +134,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/dispatch-pick.test.mjs`): a planned standing topic starts while another standing topic runs when a slot is free and their hot files don't overlap; it's still blocked when their hot files overlap, when no slot is free, or when a running topic runs alone.
+
+## Slice 10: The prompt golden renders the same on every machine
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt-render.test.mjs
+
+**Build (RISA-1150):** `renderPrompts` in `loops/prompt-render.mjs` passes the caller's `HOME` to the shells, so a case that reads `~/.risa` (the inbox case: the machine config's repos and the inbox store clones) renders this machine's projects. Caretook wrote its golden on a machine with a store and CI (no `~/.risa`) renders `inbox (exit 1) … no inbox store: no repo in the machine config has an inbox group`, so `project-check.mjs` fails every Caretook landing. Make the render hermetic: the shells get a `HOME` inside the render's temp root (and no `RISA_INBOX_STORE` or other machine path from the caller unless `env` passes one, as `prompt-golden.test.mjs`'s inbox fixture does), so the same config renders the same text on any machine. Reproduce it first in a test (a config like Caretook's, rendered with `HOME` naming a dir whose `.risa/machine.json` lists a repo with an inbox group and with `HOME` naming an empty dir: today they differ). Keep the sample project's golden (`loops/sample-project/prompt-golden.txt`, a running topic's hot file) byte for byte unchanged; if it must change, only its inbox region, and say why in the hand-off. Edit only `loops/prompt-render.mjs` and its test (new if none); `project-check.mjs` only if it needs a line.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt-render.test.mjs`): the inbox case renders identically with `HOME` naming a machine config that lists an inbox-store repo and with `HOME` naming an empty dir; an `env` passed in (`RISA_INBOX_STORE`) still reaches the shells; `prompt-golden.test.mjs` stays green with the sample golden unchanged.
