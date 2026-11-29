@@ -55,9 +55,11 @@ Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-hi
 
 **Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
 
-**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Slice 36 handed off (bf9b0d6, slice check green) and merged; its worktree stays until the verdict. Gate green: unit, a32d3fd, run 46207369768; worktree 36 removed. PR #59 open, Codex review out (`risa review fixes-bug --wait`); then land at tier unit.
+**Wave 11** (slice 36, RISA-1108): landed 2026-11-28 in main as 8e5daed (PR #59, tier unit, run 46207369768; Codex clean on f2fb4ef); to-test file `to-test/2026-11-28-1946-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen (a `backlog/*.mjs` change). `storeProjects` locates each repo's config with `configIn()` (either form).
 
-**Waiting, not in this wave:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
+**For the next session:** no slice in flight; wave 12 is yours. First `risa backlog ingest`, `risa backlog list` and `risa sync`.
+
+**Waiting, triaged:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
