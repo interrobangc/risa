@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054). CI unit run 46293417288 failed: `tidy-cli.test` (slice 1: ask.mjs imports backlog/registry.mjs, fixture lacks it) and `sessions.test` (slice 2: inbox-settings lacks UserPromptSubmit); both fixed and merged (slice 1 3201103, slice 2 c18476e); unit rerun out. Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
+**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054). CI unit run 46293417288 failed: `tidy-cli.test` (slice 1: ask.mjs imports backlog/registry.mjs, fixture lacks it) and `sessions.test` (slice 2: inbox-settings lacks UserPromptSubmit); both fixed and merged (slice 1 3201103, slice 2 c18476e); unit run 46294436218 green on 14dc7a5; sync skipped (no shared file); slice worktrees removed. PR #131 open, Codex review out. Docs at landing: none to fold (plan keeps asks docs in module header comments). Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
 
 | Slice | Wave | State  | Merge into `prd/asks-relay` |
 | ----- | ---- | ------ | --------------------------- |
