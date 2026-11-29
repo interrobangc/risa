@@ -282,6 +282,20 @@ describe("hookDecision", () => {
       expect(nudge.message).not.toContain("rotated if they don't answer");
       expect(nudge.message).not.toContain("--mid-wave");
     });
+
+    it("gets a nudge that says hand off unasked once past urgent, and the old one under it", () => {
+      const waiting = { ...backlog(null, 240_000, { urgent: 200_000 }).record, nudgeAt: iso(NOW) };
+      const nudge = backlog(waiting, 245_000, { urgent: 200_000 });
+      expect(nudge.message).toContain("second notice");
+      expect(nudge.message).toContain("past the urgent limit of 200k");
+      expect(nudge.message).toContain("Hand off without asking at the next pause");
+      expect(nudge.message).toContain("pnpm prd rotate --self --brief <that file>");
+      expect(nudge.message).not.toContain("Never hand off on your own");
+      expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
+      // An urgent limit set above the size: the nudge keeps the user's choice.
+      const under = backlog(waiting, 245_000, { urgent: 300_000 });
+      expect(under.message).toContain("Never hand off on your own");
+    });
   });
 
   describe("a planner's limits", () => {

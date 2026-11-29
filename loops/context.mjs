@@ -230,7 +230,14 @@ export function backlogUrgentReminder(/** @type {number} */ size, /** @type {num
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)}. Hand off without asking at the next pause in the talk with the user, never in the middle of a question: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
 }
 
-export function backlogNudge(/** @type {number} */ size, /** @type {number} */ soft) {
+/** The dispatcher's second notice; past `urgent` (when given) it says hand off unasked, as the urgent reminder does. */
+export function backlogNudge(
+  /** @type {number} */ size,
+  /** @type {number} */ soft,
+  /** @type {number | undefined} */ urgent = undefined,
+) {
+  if (urgent !== undefined && size > urgent)
+    return `Context watch, second notice: this session is still at ${kilo(size)} tokens, past the urgent limit of ${kilo(urgent)}, and hasn't handed off. Hand off without asking at the next pause in the talk with the user, never in the middle of a question: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
   return `Context watch, second notice: this session is still at ${kilo(size)} tokens, well past the soft limit of ${kilo(soft)}. Never hand off on your own: at the next pause in the talk, never in the middle of a question, tell the user the size and ask whether to hand off or keep going; if they don't answer, keep going. The dispatcher also asks the user, and with no answer it leaves the session running. Only on the user's word to hand off: write the brief to the path \`${toolCmd.prd} rotate --self --brief-path\` prints and run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
 }
 
@@ -392,7 +399,12 @@ export function hookDecision(
     record.remindedAt = at;
     if (inbox) return { record, message: inboxNudge(size, limit, inbox) };
     if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.auto) };
-    return { record, message: backlog ? backlogNudge(size, limit) : orchestratorNudge(size, hard) };
+    return {
+      record,
+      message: backlog
+        ? backlogNudge(size, limit, overUrgent ? urgent : undefined)
+        : orchestratorNudge(size, hard),
+    };
   }
   // Past urgent and not past hard (a backlog session has no hard limit of its own): at the
   // crossing, then every remindMs.
