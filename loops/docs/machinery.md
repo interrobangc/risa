@@ -8,13 +8,13 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan, reopen, by row, capped, no hot clash), keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` per 6 h.
-- **The keep-alive** stands the inbox and first work repo's backlog session; others open on demand, close after 30 idle min.
-- **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
-- **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
-- **The fleet,** at home: each tick applies store answers, ranks and budget to the pick; writes the digest when due; the inbox keeper's, the machine's record. `{{prd}} fleet ready|machines|claims`.
+- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan, reopen, by row, capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h.
+- **The keep-alive** stands the inbox and first work repo's backlog session; others open on demand, close at 30 idle min.
+- **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land/start.
+- **The stuck watch** asks once per stalled managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn in 10 min).
+- **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims first or the digest offers it; lane claims renew, land, drop; the inbox keeper, the machine's. `{{prd}} fleet ready|machines|claims`.
 - **A start's account:** most headroom (`headroomAccount`), as `account`; a dry one moves.
-- **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
+- **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; an unmarked gone pid crashed.
 
 ## The load gate
 
@@ -29,7 +29,7 @@ A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goe
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe (never dirty or unmerged work, the main checkout, sessions).
-- `rm.sh <name>` removes worktree, stack, test DB, slot, merged branch; dirty work or leftover slices need `--force`.
+- `rm.sh <name>` removes worktree, stack, test DB, slot, merged branch; dirty work, leftover slices need `--force`.
 - **A cross-repo side** (`loops/cross.mjs`): worktrees `<home>-<topic>[-<n>]`, its slices note the home's backlog; the home's `rm` ends both.
 - **`{{prd}} cost [<topic>]`**: tokens by model per slice (`.loops/.cost/`).
 - **Landing batches** queue in `.loops/.batch/`, led by the oldest live member.
