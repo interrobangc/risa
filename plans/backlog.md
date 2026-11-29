@@ -125,7 +125,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1177 | bug | live | central-backlog |  | Fleet tests (loops/fleet.test.mjs, fleet-brief.test.mjs, fleet-asks.test.mjs) fail on CI Linux and pass on macOS: main red since 7029fa46 |
 | RISA-1178 | bug | triaged | fixes-bug |  | Inbox hand-off with risa rotate --self: the fresh session didn't take over (from Caretook B-1045) |
 | RISA-1179 | bug | triaged | fixes-bug |  | risa serve and browser checks run on a stack whose applied migrations are behind the repo's, so a missing column fails a check far from its cause: check the stack's migrations before serving or browsing (from Caretook B-954) |
-| RISA-1180 | change | triaged | fixes-perf |  | CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863) |
+| RISA-1180 | change | dropped | fixes-perf |  | CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863) |
 | RISA-1181 | bug | ready | fixes-tooling | prd/fixes-tooling | Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main |
 
 ## Items
@@ -985,10 +985,13 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1180 · change · CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863)
 
-- status: triaged
+- status: dropped
 - prd: fixes-perf
 - owner:
 - commit:
+
+- 2026-11-29 (prd/fixes-perf): fixes-perf (Capt Shaw, 2026-11-29): its files (scripts/ci/shards.mjs, component-durations.json) exist only in Caretook; Risa has no unit shards, so no Risa slice can do it. Asked the backlog session to send it back to Caretook B-863.
+- 2026-11-29 (Robert Bo Davis): Dropped 2026-11-29: shards.mjs and component-durations.json live only in Caretook; Risa has no unit-N CI jobs. Sent back to Caretook as B-863.
 
 ### RISA-1181 · bug · Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main
 
