@@ -110,6 +110,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1162 | bug | triaged | fixes-bug |  | risa install accepts a fresh clone without checking it is the tag: git clone --branch v<x> picks a same-named branch over the tag, so a source with a branch v<x> installs that branch's commit; verify HEAD against refs/tags/v<x>^{} after the clone, as the reuse path does (loops/install.mjs) |
 | RISA-1163 | bug | triaged | fixes-bug |  | Run from a release in a project the machine config doesn't list, the loader takes the project's config (risa-next-5 slice 1) but lib.sh find_repo still sets main and .loops to the release folder, so risa plan and other main-operating commands act on the release checkout with the project's settings; align find_repo's repo choice with configPath's (or refuse such commands until the project is listed) |
 | RISA-1164 | chore | triaged | fixes-nit |  | The dispatcher's two 'needs iTerm2' refusals (loops/dispatch.mjs), the recover prompt's 'an iTerm2 tab' (loops/prompts/recover.sh) and the 'macOS notification' wording in loops/prd.sh's help and dispatch.mjs's header name only macOS: name tmux and notify-send too, once risa-next-5-2 lands (after self-recovery-3, whose hot files these are) |
+| RISA-1165 | bug | triaged | fixes-bug |  | risa ship cuts a release branch: release/vX.Y.Z from main, the version bump committed there, CI on that fixed commit, the tag on the same commit, the bump merged back to main; main keeps moving |
 
 ## Items
 
@@ -821,3 +822,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (plan/risa-next-5-2): Filed by plan/risa-next-5-2 (2026-11-29): wording left out of risa-next-5-2 to keep off self-recovery-3's hot files (PRD Decisions).
+
+### RISA-1165 · bug · risa ship cuts a release branch: release/vX.Y.Z from main, the version bump committed there, CI on that fixed commit, the tag on the same commit, the bump merged back to main; main keeps moving
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the user 2026-11-29: ship keeps chasing main's moving tip (v0.3.0 took three CI runs while sessions landed docs commits). The user chose the release-branch flow (release/vX.Y.Z, CI on it, tag that commit, merge the bump back) over an rc tag or accepting green CI behind Markdown-only commits. Reverses the 2026-11-28 decline of a release-branch policy. AGENTS.md's branch list (prd/ slice/ plan/ hotfix/) gains release/. In fixes-bug with RISA-1158 and RISA-1103, which own release/ship.
