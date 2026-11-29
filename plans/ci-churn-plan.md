@@ -20,7 +20,7 @@
 | 4     | 3    | —      | —                         |
 | 5     | 1    | merged | 22bb8c2                   |
 
-**Backlog:** claim RISA-968 as slice 1 starts and RISA-1190 as slice 2 starts; each `done` at the landing that holds its last slice (1; 4). RISA-1118 and RISA-1119 were moved to `ci-churn-2` (its row after `ci-churn`) when this plan landed. When slice 5 lands, note on RISA-1118 and RISA-1119 that `risa cost --ci` prices them, with the numbers for this topic's own run.
+**Backlog:** RISA-968 done (wave 1). RISA-1190 claimed; `done` at slice 4's landing. RISA-1118 and RISA-1119 (`ci-churn-2`) noted with `risa cost --ci`'s numbers at wave 1 (1.84M CI tokens, 12.2%, 7 runs, 263k per run).
 
 ## Architectural decisions
 
