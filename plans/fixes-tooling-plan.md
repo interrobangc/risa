@@ -18,7 +18,7 @@
 
 | Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
 | ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 81    | 22   | RISA-1193 | opus  | merged | a3e7f98d                       |
+| 81    | 22   | RISA-1193 | opus  | merged | a3e7f98d, fix 98623a94         |
 
 Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. The user overrode ask a232 (urgent exemption): no fixes minimum, default fixesMin 1, the gate kept for an explicit RISA_FIXES_MIN; the fix is with slice 81's agent, and wave 22's CI unit run goes again once it's merged. Hot files: loops/dispatch-pick, loops/land-idle.
 
