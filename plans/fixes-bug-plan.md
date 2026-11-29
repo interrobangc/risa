@@ -30,6 +30,7 @@
 | 60    | 21   | RISA-1186 | opus  | merged | 621f18d                    |
 | 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
 | 62    | 23   | RISA-722  | opus  | merged | 4a33af7                    |
+| 63    | 24   | RISA-1192 | opus  | merged | 2a78b9d                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -43,7 +44,9 @@ Waves 18–21 (slices 56–60, RISA-1178/1179/1183/1184/1186) landed 2026-11-29 
 
 **Wave 22** (slice 61, RISA-1187): landed 2026-11-29 in main as 201aee4 through PR #119 (tier unit, run 46277146442 on f23a0ab9; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 13 commits shared no file); to-test file `to-test/2026-11-29-1023-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: `loops/docs/machinery.md` is at its budget and session.sh's comment records the cleared variables.
 
-**Wave 23** (slice 62, RISA-722, routed here by the backlog session 2026-11-29; the gate code lives in Risa's `ci/`): planned 2026-11-29. Worktree `.loops/fixes-bug-62` made and its agent spawned on opus 2026-11-29; main synced into prd/fixes-bug first. Hot files: `ci/release-gate`. Handed off 0d22c9d (check passed); merged as 4a33af7; RISA-722 done. Gate green: unit run 46284602859 on 210d800a. Sync: up to date. Slice worktree removed. PR #124 open; Codex review waiting.
+**Wave 23** (slice 62, RISA-722): landed 2026-11-29 in main as 0f20141 through PR #124 (tier unit, run 46284602859 on 210d800a; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1139-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: no doc names `ci override`; the header comment in `ci/release-gate.mjs` records that an override stands against a run that doesn't pass.
+
+**Wave 24** (slice 63, RISA-1192, the fleet digest blanking ask text past 64 KB): worktree `.loops/fixes-bug-63` made, agent spawned on opus 2026-11-29; hot files set to loops/fleet-digest, loops/fleet.mjs, loops/fleet-brief. Sync at wave start skipped (main shares no file). Merged as 2a78b9d (one change shared with later readers: `digestText` writes each ask on one line, still valid JSON). Gate: `risa ci run unit --wait`.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -678,3 +681,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`ci/release-gate.test.mjs`): a failing release run on a commit whose `release-gate` is an OVERRIDE writes no status and says the override stands; a passing one writes; with no override it writes the failure as before; an unreadable status writes nothing.
+
+## Slice 63: The fleet digest keeps report and question text when the 64 KB cut bites
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/fleet-digest.test.mjs loops/fleet.test.mjs
+
+**Build (RISA-1192):** `fit()` (`loops/fleet-digest.mjs`) shortens every ask's text to 80 characters once a digest passes 64 KB, then blanks every one if it still doesn't fit. A project with about 240 unread reports (Caretook) therefore publishes every ask, questions included, with empty text, and `risa fleet` and `risa fleet brief` on another machine show nothing to read or acknowledge. Make the cut go by worth instead of all at once: questions keep their text (capped at 300 characters as now) before any report does, and among reports the newest keep theirs longest. Past the 80-character step, drop the text of the oldest reports first, one at a time or in batches, until the digest fits; only when every report's text is gone may questions shorten, and then oldest first too. An ask whose text was cut away carries a marker (for example `textCut: true`, keeping the digest's `v` readable by today's parser), and the readers (`loops/fleet.mjs`'s listing and `loops/fleet-brief.mjs`'s prompt) show it as "(text cut from the digest: read it on <machine>)" rather than an empty line. `cut` still names `asks`. Keep `digestOf` pure and the cut order the header comment gives (item titles, then ask texts), and update that comment.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/fleet-digest.test.mjs`): a digest with one question and about 300 long reports fits in 64 KB, the question keeps its full text, the newest reports keep text and the oldest carry the marker; a digest that fits is unchanged.
+- Unit test (`loops/fleet.test.mjs`): an ask carrying the marker prints the "text cut" line, never an empty text.

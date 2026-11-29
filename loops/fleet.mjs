@@ -55,7 +55,7 @@ import {
   sharesOf,
   sharesText,
 } from "./fleet-budget.mjs";
-import { DigestError, parseDigest, statusFileFor } from "./fleet-digest.mjs";
+import { DigestError, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.mjs";
 import {
   LEDGER_FILE,
   RANKS_FILE,
@@ -330,7 +330,7 @@ function block(
       if (def) extra.push(`default ${def}`);
       const where = [a.kind, a.topic].filter(Boolean).join(", ");
       lines.push(
-        `    ${a.id}${where ? ` (${where})` : ""}: ${a.text}${extra.length ? ` [${extra.join("; ")}]` : ""}`,
+        `    ${a.id}${where ? ` (${where})` : ""}: ${askTextOf(a, d.machine)}${extra.length ? ` [${extra.join("; ")}]` : ""}`,
       );
     }
   } else lines.push("  asks waiting on you: none");
