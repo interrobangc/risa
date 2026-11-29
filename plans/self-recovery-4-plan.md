@@ -13,10 +13,10 @@
 | Slice | Wave | State   | Merge into `prd/self-recovery-4` |
 | ----- | ---- | ------- | -------------------------------- |
 | 1     | 1    | landed  | 116de6f (main 1f3d266)           |
-| 2     | 2    | landed  | (main 6dae3fc)                   |
-| 3     | 2    | landed  | (main 6dae3fc)                   |
-| 4     | 2    | landed  | (main 6dae3fc)                   |
-| 5     | 2    | landed  | (main 6dae3fc)                   |
+| 2     | 2    | landed  | 752f42c (main 6dae3fc)           |
+| 3     | 2    | landed  | f5e3676 (main 6dae3fc)           |
+| 4     | 2    | landed  | 19122c9 (main 6dae3fc)           |
+| 5     | 2    | landed  | cd3496e (main 6dae3fc)           |
 | 6     | 3    | planned |                                  |
 
 ## Architectural decisions
