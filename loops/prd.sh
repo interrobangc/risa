@@ -211,6 +211,10 @@ ${prd_cmd} <command>
     fleet ready [<project>] [--json] [--no-fetch]   can each repo the machine config lists (or the one named)
                               run a start here: checkout, config, work switch, pinned release, a clean trunk
                               equal to origin's after a fetch; every reason when not; exit 1 when any can't
+    fleet machines [--json] [--no-fetch]   each machine's record: load, lanes, accounts' percents, tags,
+                              the projects it can't run and why; one not written for 60 minutes marked stale
+    fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
+                              a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)

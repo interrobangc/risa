@@ -13,15 +13,17 @@
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
 | 1     | 1    | landed      | 74575ea0, fix 43412f76, b4fd8726 |
-| 2     | 2    | merged      | dc6f59f8                         |
-| 3     | 3    | not started |                                  |
-| 4     | 3    | not started |                                  |
+| 2     | 2    | landed      | dc6f59f8                         |
+| 3     | 3    | green       | 54d588e5                         |
+| 4     | 3    | green       | a3e3e1df                         |
 | 5     | 4    | not started |                                  |
 | 6     | 5    | not started |                                  |
 
 **Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
 
-**Wave 2:** started 2026-11-29 after `risa sync` (no merge needed). Slice 2 (opus) handed off on 3ff2e98d, merged dc6f59f8; CI unit run 46309150936 green on db0eac4a; slice 2 worktree removed; sync needed no merge; docs folded (machinery, inbox). Now: PR, review, land. Notes for 3/4: `machinesNow` returns records keyed by machine; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` 12 (plan) vs PRD's dispatcher cap 19. Backlog ingest: nothing new for this topic. Slice 2 imports `readyAll({ fetch: false })` from `loops/ready.mjs`; its entries carry an extra `main` field (drop it from the record's `projects`).
+**Wave 2:** landed in main through PR #147 as b14b06ab (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46309150936 green), report a246. Slice 2 worktree removed. Docs folded: machinery (the fleet bullet), inbox (the fleet's files).
+
+**Wave 3:** started 2026-11-29 (sync: no merge needed): slice 3 merged (54d588e5; inbox.md _The fleet's files_ needs `fleet-claims.json` worded in at landing, the doc is at budget), slice 4 merged (a3e3e1df; for slice 5: `autoSwapOf`'s `moving` and `context.mjs` must pass the session name to `claudeChoiceFor`; `headroomAccount` has no exclude-current, filter `accounts`). Wave 3 CI unit green on 7cfb109e (run 46311036931); slice worktrees removed; synced main (merge), unit run on the synced tip out; PR #150, Codex out of credits (land `--no-review`); docs folded (inbox: `fleet-claims.json`; machinery: fleet verbs, a start's account). agents on opus, worktrees fleet-placement-3 and -4. Facts from slice 2 for them: `machinesNow` returns records keyed by machine name; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` is 12 (the plan) though the PRD says the dispatcher's highest cap (19): leave it unless the user says otherwise.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 

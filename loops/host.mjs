@@ -45,12 +45,13 @@
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.mjs node-dir <version>        prints the bin folder of nvm's newest
 //       Node <version> (24, 24.22 or 24.22.3); exit 1 when nvm has none.
-//   node host.mjs claude-session <kind> <main>   for session.sh: two lines, the
+//   node host.mjs claude-session <kind> <main> [<session>]   for session.sh: two lines, the
 //       variable that gives the session's claude its config folder (`NAME=<dir>`:
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings file its kind
-//       runs with (empty: none). Exit 2 on a machine config that doesn't load or
-//       a bad RISA_CLAUDE_CONFIG_DIR.
+//       runs with (empty: none). SESSION: the session's name, whose record's `account`
+//       (a listed one) comes before the current account. Exit 2 on a machine config
+//       that doesn't load or a bad RISA_CLAUDE_CONFIG_DIR.
 //
 // Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
 // stub); NVM_DIR (default ~/.nvm); RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
@@ -509,14 +510,16 @@ export function accountKey(dir, env = process.env) {
  * The config folder from its sources, first found wins. Null when none names one.
  * Pure. Throws on a RISA_CLAUDE_CONFIG_DIR that isn't an absolute path.
  * @param {{ env?: Record<string, string | undefined>, machine?: string | null,
+ *   session?: { name: string, dir: string } | null,
  *   account?: { name: string, dir: string } | null, project?: unknown }} sources
  *   machine: the machine config's folder for this repo and role (claudeConfigDirOf),
  *   null when it names folders only for other roles, undefined when it names none;
+ *   session: the account the session's record names (a listed one);
  *   account: the current account (none without the machine config's `accounts`);
  *   project: risa.json's claude.configDir
  * @returns {ClaudeChoice | null}
  */
-export function claudeConfigDir({ env = process.env, machine, account, project } = {}) {
+export function claudeConfigDir({ env = process.env, machine, session, account, project } = {}) {
   const set = env[CONFIG_DIR_VAR];
   if (set) {
     const dir = folderOf(set, env);
@@ -526,6 +529,7 @@ export function claudeConfigDir({ env = process.env, machine, account, project }
   }
   // A pin naming Claude Code's default folder is the default: CLAUDE_CONFIG_DIR unset.
   if (machine !== undefined) return { dir: accountKey(machine, env), from: "the machine config" };
+  if (session) return { dir: accountKey(session.dir, env), from: `the session's account (${session.name})` };
   if (account) return { dir: accountKey(account.dir, env), from: `the current account (${account.name})` };
   const dir = folderOf(project, env);
   return dir ? { dir, from: "risa.json's claude.configDir" } : null;
@@ -544,17 +548,39 @@ const sibling = (/** @type {string} */ name) => {
 };
 
 /**
+ * The account NAME's session record (in MAIN's `.loops/.sessions`, RISA_SESSIONS_DIR's when
+ * set) names in its `account`, when ACCOUNTS lists it; else null.
+ * @param {string | null | undefined} main @param {string | null | undefined} name
+ * @param {{ name: string, dir: string }[]} accounts
+ */
+function sessionAccount(main, name, accounts, env = process.env) {
+  if (!name || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || !accounts.length) return null;
+  const dir = env.RISA_SESSIONS_DIR || (main ? join(main, ".loops", ".sessions") : null);
+  if (!dir) return null;
+  let account;
+  try {
+    account = JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"))?.account;
+  } catch {
+    return null;
+  }
+  return typeof account === "string" ? (accounts.find((a) => a.name === account) ?? null) : null;
+}
+
+/**
  * The config folder for a claude started for MAIN's repo as ROLE, its sources read
- * now. Throws on a machine config that doesn't load.
- * @param {{ main?: string | null, role?: string, env?: Record<string, string | undefined> }} at
+ * now: SESSION (a session's name) puts its record's `account` after a repo's pin and
+ * before the current account. Throws on a machine config that doesn't load.
+ * @param {{ main?: string | null, role?: string, session?: string | null,
+ *   env?: Record<string, string | undefined> }} at
  * @returns {ClaudeChoice | null}
  */
-export function claudeChoiceFor({ main, role, env = process.env } = {}) {
+export function claudeChoiceFor({ main, role, session, env = process.env } = {}) {
   if (env[CONFIG_DIR_VAR]) return claudeConfigDir({ env });
   const machineMod = sibling("./machine.mjs");
   const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
   const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
   const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;
+  const own = machine && session ? sessionAccount(main, session, machineMod.accountsOf(machine), env) : null;
   let project;
   try {
     project = sibling("./config.mjs")?.loadConfig({ env }).config.claude?.configDir;
@@ -564,6 +590,7 @@ export function claudeChoiceFor({ main, role, env = process.env } = {}) {
   return claudeConfigDir({
     env,
     machine: entry?.claudeConfigDir ? machineMod.claudeConfigDirOf(entry, role) : undefined,
+    session: own,
     account,
     project,
   });
@@ -751,9 +778,14 @@ function mainOf(/** @type {string} */ dir) {
   return r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") || null : null;
 }
 
-/** session.sh's two lines for a session of KIND in MAIN's repo (the CLI's claude-session). */
-export function sessionLines(/** @type {string} */ kind, /** @type {string} */ main, env = process.env) {
-  const choice = claudeChoiceFor({ main, role: roleOfKind(kind), env });
+/** session.sh's two lines for a session of KIND in MAIN's repo, named SESSION (the CLI's claude-session). */
+export function sessionLines(
+  /** @type {string} */ kind,
+  /** @type {string} */ main,
+  env = process.env,
+  /** @type {string | null} */ session = null,
+) {
+  const choice = claudeChoiceFor({ main, role: roleOfKind(kind), session, env });
   const set = !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${choice.dir}` : CLAUDE_DIR;
   return `${set}\n${settingsFor(kind) ?? ""}\n`;
 }
@@ -762,16 +794,23 @@ if (isMain(import.meta.url)) {
   const [cmd, line, title, background, ...rest] = process.argv.slice(2);
   const usage = () => {
     console.error(
-      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main>",
+      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session>]",
     );
     process.exit(2);
   };
   if (cmd && CLIS.includes(cmd)) process.exit(runCli(cmd, process.argv.slice(3)));
   if (cmd === "claude-session") {
-    if (!line || !title || background !== undefined) usage();
+    if (!line || !title || rest.length) usage();
     try {
       // exitCode, not exit: the lines reach a pipe before the process ends.
-      process.stdout.write(sessionLines(/** @type {string} */ (line), /** @type {string} */ (title)));
+      process.stdout.write(
+        sessionLines(
+          /** @type {string} */ (line),
+          /** @type {string} */ (title),
+          process.env,
+          background || null,
+        ),
+      );
     } catch (e) {
       console.error(`host: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 2;

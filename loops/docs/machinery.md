@@ -8,12 +8,12 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan or reopen, by row, under the cap, no hot clash), the keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` each 6 h.
+- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan or reopen, by row, under the cap, no hot clash), keep-alive, session requests, context and stuck follow-ups, the pickup, `tidy` each 6 h.
 - **The keep-alive** stands the inbox and first work repo's backlog session; others open on a message or session request, close after 30 idle min.
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since landing or start.
 - **The stuck watch** asks once per stall of a managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn for 10 min).
-- **The fleet,** at the project's home: each tick applies store answers to asks, then its ranks and budget cap to the pick; writes the digest when due; the inbox keeper's, the machine's record (load, lanes, accounts, ready repos).
-- **`{{prd}} fleet ready`:** can each repo start here, and why not.
+- **The fleet,** at home: each tick applies store answers, ranks and budget to the pick; writes the digest when due; the inbox keeper's, the machine's record. `{{prd}} fleet ready|machines|claims`.
+- **A start's account:** the most headroom (`headroomAccount`), in the session record's `account`.
 - **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; a gone pid with no mark crashed.
 
 ## The load gate
