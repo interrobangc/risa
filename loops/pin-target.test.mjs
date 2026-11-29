@@ -2,7 +2,7 @@
 // under a temp HOME and temp projects, then bin/risa following it from two fake
 // releases (copies of this checkout's bin/, loops/ and backlog/). No network, no real
 // ~/.risa, never this checkout's config: RISA_* cleared, the machine config empty.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,6 +111,41 @@ describe("pinTarget", () => {
       kind: "missing",
       line: MISSING,
     });
+  });
+
+  it("reads a linked worktree's main checkout's config when it has none of its own (RISA-1161)", () => {
+    const home = fresh("home");
+    const tool = release(home, "v0.2.0");
+    const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) =>
+      execFileSync("git", ["-C", cwd, ...args], { stdio: "pipe" });
+    /** A repo whose untracked risa.json pins PIN, and a linked worktree of it (none of its own). */
+    const linked = (/** @type {string} */ pin) => {
+      const main = project(pin);
+      rmSync(join(main, ".git"), { recursive: true });
+      git(main, "init", "-q", "-b", "main");
+      writeFileSync(join(main, "README.md"), "# Fictional\n");
+      git(main, "add", "README.md");
+      git(main, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "init");
+      const tree = join(fresh("tree"), "wt");
+      git(main, "worktree", "add", "-q", "-b", "side", tree);
+      return { main, tree };
+    };
+    const missing = linked("0.1.0");
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: missing.tree, home })).toEqual({
+      kind: "missing",
+      line: MISSING,
+    });
+    const older = release(home, "v0.1.0");
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: linked("0.1.0").tree, home })).toEqual({
+      kind: "run",
+      root: older,
+    });
+    // A worktree with its own config reads its own, not the main checkout's.
+    const own = linked("0.1.0");
+    const raw = JSON.parse(readFileSync(join(own.main, "risa.json"), "utf8"));
+    raw.risaVersion = "0.2.0";
+    writeFileSync(join(own.tree, "risa.json"), `${JSON.stringify(raw)}\n`);
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: own.tree, home })).toEqual({ kind: "none" });
   });
 
   it("is none for a config that doesn't load", () => {

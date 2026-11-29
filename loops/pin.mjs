@@ -17,7 +17,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configIn, configPath, loadConfig } from "./config.mjs";
+import { checkoutRoot, configPath, loadConfig } from "./config.mjs";
+import { configFor, mainOf } from "./machine.mjs";
 
 /** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). @param {string} v */
 const bare = (v) => String(v).trim().replace(/^v/, "");
@@ -80,14 +81,16 @@ const PASS_MISSING = new Set(["ask", "asks"]);
 /**
  * The config this run's pin comes from: RISA_CONFIG when it is a pin (one equal to
  * RISA_CONFIG_FOUND is an inherited found mark, as lib.sh's find_repo reads it, and
- * counts as unset), else CWD's checkout's config, else null.
+ * counts as unset), else CWD's checkout's config, else its main checkout's (RISA-1161:
+ * configFor, as `machine.mjs repo` reads a worktree with none of its own), else null
+ * (outside a checkout).
  * @param {Record<string, string | undefined>} env @param {string} cwd
  */
 function pinnedConfig(env, cwd) {
   if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND)
     return configPath({ RISA_CONFIG: env.RISA_CONFIG }, cwd);
   const at = checkoutRoot(cwd);
-  return at && configIn(at);
+  return at && configFor({ top: at, main: mainOf(at) ?? at });
 }
 
 /**

@@ -321,7 +321,7 @@ export const workOffLine = (who, sw) =>
   `${who}: the work switch is off (${sw.why}); ${WORK_VAR}=1 turns it on for one shell or session`;
 
 /** The main checkout of the repo DIR is in, or null outside one. @param {string} dir */
-function mainOf(dir) {
+export function mainOf(dir) {
   try {
     const out = execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
       encoding: "utf8",
