@@ -14,7 +14,9 @@
 // checkout) and the arguments. Its verbs are VERBS' entries and its usage is USAGE;
 // later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.mjs).
 // `answer`: an answer to a project's ask, through the store (fleet-asks.mjs); the view
-// shows each one not yet applied and each refused one under its project.
+// shows each one not yet applied and each refused one under its project. `rank`,
+// `ranks`, `prefer`, `prefs`: the records (fleet-records.mjs), each write one store write;
+// the view shows each project's ranks beside its rows and a **Decided for you** section.
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
@@ -30,6 +32,25 @@ import {
 } from "./fleet-asks.mjs";
 import { runClaude, writeBrief } from "./fleet-brief.mjs";
 import { DigestError, parseDigest, statusFileFor } from "./fleet-digest.mjs";
+import {
+  LEDGER_FILE,
+  RANKS_FILE,
+  FleetError as RecordError,
+  addPref,
+  checkTarget,
+  closedIn,
+  decidedForYou,
+  dropPref,
+  dropRank,
+  parseLedger,
+  parseRanks,
+  placeOf,
+  ranksFor,
+  renderLedger,
+  renderRanks,
+  setRank,
+  settingsOf,
+} from "./fleet-records.mjs";
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
@@ -39,6 +60,8 @@ import { storeNameOf } from "./peers.mjs";
 export const STALE_MS = 45 * 60_000;
 /** A status file's suffix: `<project>.status.json`. */
 const STATUS_SUFFIX = ".status.json";
+/** The records' files, read into the fleet when the store has them. */
+const RECORD_FILES = [RANKS_FILE, LEDGER_FILE];
 /** An answers file's suffix: `<project>.answers.json` (fleet-asks.mjs). */
 const ANSWERS_SUFFIX = ".answers.json";
 
@@ -60,6 +83,20 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 store, applied by its home dispatcher within about a tick; refused when
                                 the digest lists no such ask, shows it answered or defaulted, for a reply
                                 to a report, or while another entry for it waits
+  fleet rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why "<text>"
+             --source user|opus|fable [--cites <pref id>]
+                                set a rank (one row per project and topic; a set replaces it): order
+                                and hold on a topic row, lanes (0-19) and hold on a project row; refused
+                                for a project or topic the digests don't list, and for a model's write
+                                over a user's row
+  fleet rank drop <id> --source user|opus|fable
+                                drop a rank (a model can't drop a user's)
+  fleet ranks [--for <project>] [--json]
+                                the ranks, closed ones (topic no longer open) marked
+  fleet prefer "<the user's words>" [--scope <project>]
+                                record the user's words about priority in the ledger, verbatim
+  fleet prefer drop <id>        drop a ledger entry (kept, marked dropped)
+  fleet prefs [--json]          the ledger's live entries
   fleet help                    this text
   --json                        the digests as JSON; --no-fetch reads the store's last fetched copy`;
 
@@ -107,7 +144,8 @@ function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @t
 /**
  * @typedef {import("./fleet-digest.mjs").Digest} Digest
  * @typedef {{ store: string | null, projects: Record<string, Digest>, problems: string[],
- *   outside: string[], answers?: Record<string, import("./fleet-asks.mjs").Answers> }} Fleet
+ *   outside: string[], answers?: Record<string, import("./fleet-asks.mjs").Answers>,
+ *   ranks?: import("./fleet-records.mjs").Ranks, ledger?: import("./fleet-records.mjs").Ledger }} Fleet
  */
 
 /**
@@ -153,7 +191,19 @@ export function fleetOf({ main, env = process.env, fetch = true }) {
       problems.push(e.message);
     }
   }
-  return { store: repo, projects, problems, outside, answers };
+  /** @type {Pick<Fleet, "ranks" | "ledger">} */
+  const records = {};
+  for (const file of RECORD_FILES.filter((n) => names.includes(n))) {
+    try {
+      const text = store.read(file, { fetch: false });
+      if (file === RANKS_FILE) records.ranks = parseRanks(text, file);
+      else records.ledger = parseLedger(text, file);
+    } catch (e) {
+      if (!(e instanceof RecordError)) throw e;
+      problems.push(e.message);
+    }
+  }
+  return { store: repo, projects, problems, outside, answers, ...records };
 }
 
 const ago = (/** @type {string | null | undefined} */ iso, /** @type {number} */ now) => {
@@ -177,6 +227,7 @@ function block(
   /** @type {number} */ now,
   full = false,
   /** @type {import("./fleet-asks.mjs").Answers | undefined} */ answers = undefined,
+  /** @type {import("./fleet-records.mjs").Marked[]} */ ranks = [],
 ) {
   const age = ago(d.at, now);
   const head = [
@@ -216,6 +267,10 @@ function block(
       lines.push(`    ${parts.join("  ")}`);
     }
   } else lines.push("  rows: none open");
+  if (ranks.length) {
+    lines.push("  ranks:");
+    for (const r of ranks) lines.push(`    ${rankLine(r, false)}`);
+  }
   const n = d.next;
   lines.push(
     `  next: ${n ? `${n.action}${n.topic ? ` ${n.topic}` : ""}${n.why ? ` (${n.why})` : ""}` : "none"}`,
@@ -270,6 +325,43 @@ function block(
   return lines;
 }
 
+/** A rank's line: "r2 bakery-2: order 1 (opus): why [cites p1] (closed)". */
+function rankLine(/** @type {import("./fleet-records.mjs").Marked} */ r, withProject = true) {
+  const place = withProject ? placeOf(r) : (r.topic ?? "(project)");
+  const cites = r.cites?.length ? ` [cites ${r.cites.join(", ")}]` : "";
+  return `${r.id} ${place}: ${settingsOf(r)} (${r.source}): ${r.why}${cites}${r.closed ? " (closed)" : ""}`;
+}
+
+/** Each project's ranks, marked closed, in ranksFor's order. */
+function ranksByProject(/** @type {Fleet} */ fleet) {
+  if (!fleet.ranks) return {};
+  const marked = new Map(closedIn(fleet.ranks, fleet.projects).map((r) => [r.id, r]));
+  /** @type {Record<string, import("./fleet-records.mjs").Marked[]>} */
+  const out = {};
+  for (const name of new Set(fleet.ranks.ranks.map((r) => r.project)))
+    out[name] = ranksFor(fleet.ranks, name).map((r) => /** @type {any} */ (marked.get(r.id)));
+  return out;
+}
+
+/** The **Decided for you** section's lines (no ranks file: none). Pure. */
+function decidedLines(/** @type {Fleet} */ fleet, /** @type {number} */ now) {
+  if (!fleet.ranks) return [];
+  const ledger = fleet.ledger ?? parseLedger(null);
+  const rows = decidedForYou(fleet.ranks, ledger, fleet.projects);
+  if (!rows.length) return ["Decided for you: none"];
+  const lines = [
+    `Decided for you (ranks a model set; veto one with ${toolCmd.prd} fleet rank drop <id> --source user):`,
+  ];
+  for (const { rank, cites } of rows) {
+    const when = ago(rank.at, now);
+    lines.push(
+      `  ${rank.id} ${placeOf(rank)}: ${settingsOf(rank)} (${rank.source}, ${byText(rank.by)}${when === null ? "" : `, ${span(when)} ago`}): ${rank.why}`,
+    );
+    for (const p of cites) lines.push(`    cites ${p.id}: "${p.text}"`);
+  }
+  return lines;
+}
+
 /**
  * The fleet's text. Pure. With PROJECT, that project's block alone, with its charter's
  * text and its item list (the caller refuses a project with no digest).
@@ -278,12 +370,17 @@ function block(
 export function formatFleet(fleet, { now = Date.now(), project = null } = {}) {
   if (project) {
     const d = fleet.projects[project];
-    return d ? block(project, d, now, true, fleet.answers?.[project]).join("\n") : `no digest for ${project}`;
+    return d
+      ? block(project, d, now, true, fleet.answers?.[project], ranksByProject(fleet)[project]).join("\n")
+      : `no digest for ${project}`;
   }
   const names = Object.keys(fleet.projects).sort();
+  const ranks = ranksByProject(fleet);
   const out = names.length
-    ? names.map((n) => block(n, fleet.projects[n], now, false, fleet.answers?.[n]).join("\n"))
+    ? names.map((n) => block(n, fleet.projects[n], now, false, fleet.answers?.[n], ranks[n]).join("\n"))
     : ["no project has written a digest to the inbox store yet"];
+  const decided = decidedLines(fleet, now);
+  if (decided.length) out.push(decided.join("\n"));
   const tail = [
     ...fleet.problems.map((p) => `unreadable: ${p}`),
     ...(fleet.outside.length ? [`not in the fleet (no inbox store): ${fleet.outside.join(", ")}`] : []),
@@ -433,11 +530,290 @@ function answer({ main, args, env }) {
   );
 }
 
+// ---- the records ---------------------------------------------------------------
+
+/**
+ * ARGS read against SPEC (option name: "flag" | "value" | "list"); the rest are the
+ * positional words. A usage error names VERB.
+ * @param {string} verb @param {string[]} args @param {Record<string, "flag" | "value" | "list">} spec
+ */
+function options(verb, args, spec) {
+  /** @type {Record<string, any>} */
+  const opts = {};
+  /** @type {string[]} */
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith("--")) {
+      rest.push(a);
+      continue;
+    }
+    const kind = Object.hasOwn(spec, a) ? spec[a] : null;
+    if (!kind) throw new UsageError(`${verb}: unknown option ${a}`);
+    if (kind === "flag") {
+      opts[a] = true;
+      continue;
+    }
+    const v = args[++i];
+    if (v === undefined) throw new UsageError(`${verb}: ${a} needs a value`);
+    if (kind === "list") opts[a] = [...(opts[a] ?? []), ...v.split(",").filter(Boolean)];
+    else if (a in opts) throw new UsageError(`${verb}: ${a} given twice`);
+    else opts[a] = v;
+  }
+  return { opts, rest };
+}
+
+/** A whole number option, or null when not given. */
+function count(/** @type {string} */ verb, /** @type {string} */ name, /** @type {string | undefined} */ v) {
+  if (v === undefined) return null;
+  if (!/^[0-9]+$/.test(v)) throw new UsageError(`${verb}: ${name} takes a whole number, not ${v}`);
+  return Number(v);
+}
+
+/** This checkout's config (or null), the store, and who writes from here. */
+function recordsStore(/** @type {string} */ main, /** @type {Record<string, string | undefined>} */ env) {
+  /** @type {Record<string, any> | null} */
+  let config = null;
+  try {
+    config = configAt(main, env);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+  }
+  const repo = storeRepoFor(config, env);
+  if (!repo)
+    throw new FleetError(
+      `no inbox store: no repo in the machine config has an \`inbox\` group (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    );
+  const by = {
+    machine: machineName(env),
+    project: config ? storeNameOf(config) : null,
+    session: env.RISA_SESSION || null,
+  };
+  return { store: storeFor(repo, { env }), by };
+}
+
+/** One store write of FILE whose edit runs EDIT on the tip's copy; a refusal is one line. */
+function recordWrite(
+  /** @type {ReturnType<typeof storeFor>} */ store,
+  /** @type {string} */ file,
+  /** @type {(text: string | null) => string} */ edit,
+  /** @type {string} */ message,
+) {
+  try {
+    store.write(file, edit, message, { log: () => {} });
+  } catch (e) {
+    if (e instanceof RecordError) throw new FleetError(`not recorded: ${e.message}`);
+    throw e;
+  }
+}
+
+/** The digests by project, fetched first; a project whose digest doesn't read is refused. */
+function digestsFor(
+  /** @type {string} */ main,
+  /** @type {Record<string, string | undefined>} */ env,
+  /** @type {string | null} */ project,
+) {
+  const fleet = fleetOf({ main, env, fetch: true });
+  const bad = project && fleet.problems.find((p) => p.startsWith(`${project}${STATUS_SUFFIX}:`));
+  if (bad) throw new FleetError(`not recorded: ${project}'s digest can't be read: ${bad}`);
+  return fleet.projects;
+}
+
+/**
+ * `rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why <text>
+ * --source <s> [--cites <id>]`, and `rank drop <id> --source <s>`. One store write each,
+ * the edit running setRank (dropRank) on the tip's copy; a set reads the ledger and the
+ * digests first, for the cite, the project and the topic.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function rank({ main, args, env }) {
+  if (args[0] === "drop") {
+    const { opts, rest } = options("fleet rank drop", args.slice(1), { "--source": "value" });
+    if (rest.length !== 1) throw new UsageError("fleet rank drop needs one rank id");
+    if (!opts["--source"]) throw new UsageError("fleet rank drop needs --source user|opus|fable");
+    const { store, by } = recordsStore(main, env);
+    /** @type {any} */
+    let dropped = null;
+    recordWrite(
+      store,
+      RANKS_FILE,
+      (t) => {
+        const r = dropRank(parseRanks(t, RANKS_FILE), rest[0], opts["--source"]);
+        dropped = r.dropped;
+        return renderRanks(r.ranks);
+      },
+      `fleet: drop rank ${rest[0]} from ${by.machine}`,
+    );
+    console.log(
+      `dropped ${dropped.id} (${placeOf(dropped)}: ${settingsOf(dropped)}, set by ${dropped.source})`,
+    );
+    return;
+  }
+  const { opts, rest } = options("fleet rank", args, {
+    "--order": "value",
+    "--hold": "flag",
+    "--no-hold": "flag",
+    "--lanes": "value",
+    "--why": "value",
+    "--source": "value",
+    "--cites": "list",
+  });
+  if (rest.length !== 1) throw new UsageError("fleet rank needs one <project>[/<topic>]");
+  if (opts["--hold"] && opts["--no-hold"])
+    throw new UsageError("fleet rank takes --hold or --no-hold, not both");
+  if (!opts["--source"]) throw new UsageError("fleet rank needs --source user|opus|fable");
+  const [project, ...topicParts] = rest[0].split("/");
+  const topic = topicParts.length ? topicParts.join("/") : null;
+  if (!project || topic === "") throw new UsageError(`fleet rank: ${rest[0]} isn't <project>[/<topic>]`);
+  const row = {
+    project,
+    topic,
+    order: count("fleet rank", "--order", opts["--order"]),
+    hold: opts["--hold"] ? true : opts["--no-hold"] ? false : null,
+    lanes: count("fleet rank", "--lanes", opts["--lanes"]),
+    why: opts["--why"] ?? "",
+    cites: opts["--cites"] ?? [],
+    source: opts["--source"],
+  };
+  const { store, by } = recordsStore(main, env);
+  const digests = digestsFor(main, env, project);
+  /** @type {import("./fleet-records.mjs").Ledger} */
+  let ledger;
+  try {
+    checkTarget(digests, project, topic);
+    ledger = parseLedger(store.read(LEDGER_FILE, { fetch: false }), LEDGER_FILE);
+  } catch (e) {
+    if (e instanceof RecordError) throw new FleetError(`not recorded: ${e.message}`);
+    throw e;
+  }
+  /** @type {any} */
+  let got = null;
+  recordWrite(
+    store,
+    RANKS_FILE,
+    (t) => {
+      got = setRank(parseRanks(t, RANKS_FILE), ledger, { ...row, by, now: Date.now() });
+      return renderRanks(got.ranks);
+    },
+    `fleet: rank ${placeOf(row)} (${row.source}) from ${by.machine}`,
+  );
+  const r = got.rank;
+  console.log(
+    `${got.replaced ? "replaced" : "set"} ${r.id} ${placeOf(r)}: ${settingsOf(r)} (${r.source}, ${byText(by)}): ${r.why}`,
+  );
+}
+
+/**
+ * `ranks [--for <project>] [--json]`: the ranks, closed ones marked.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function ranks({ main, args, env }) {
+  const { opts, rest } = options("fleet ranks", args, { "--for": "value", "--json": "flag" });
+  if (rest.length) throw new UsageError(`fleet ranks: unexpected ${rest.join(" ")}`);
+  const fleet = fleetOf({ main, env, fetch: true });
+  if (!fleet.store) recordsStore(main, env);
+  const bad = fleet.problems.find((p) => p.startsWith(`${RANKS_FILE}:`));
+  if (bad) throw new FleetError(bad);
+  const all = fleet.ranks ?? parseRanks(null);
+  const marked = new Map(closedIn(all, fleet.projects).map((r) => [r.id, r]));
+  const projects = opts["--for"] ? [opts["--for"]] : [...new Set(all.ranks.map((r) => r.project))].sort();
+  const list = projects.flatMap((p) => ranksFor(all, p).map((r) => /** @type {any} */ (marked.get(r.id))));
+  if (opts["--json"]) {
+    console.log(JSON.stringify(list, null, 2));
+    return;
+  }
+  if (!list.length) {
+    console.log(opts["--for"] ? `no ranks for ${opts["--for"]}` : "no ranks");
+    return;
+  }
+  for (const r of list) console.log(`${rankLine(r)}  (${byText(r.by)}, ${r.at})`);
+}
+
+/**
+ * `prefer "<the user's words>" [--scope <project>]` and `prefer drop <id>`: one store
+ * write each, the edit running addPref (dropPref) on the tip's copy. A scope other than
+ * `all` must be a project the digests know.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function prefer({ main, args, env }) {
+  if (args[0] === "drop") {
+    const { rest } = options("fleet prefer drop", args.slice(1), {});
+    if (rest.length !== 1) throw new UsageError("fleet prefer drop needs one entry id");
+    const { store, by } = recordsStore(main, env);
+    /** @type {any} */
+    let got = null;
+    recordWrite(
+      store,
+      LEDGER_FILE,
+      (t) => {
+        got = dropPref(parseLedger(t, LEDGER_FILE), rest[0], Date.now());
+        return renderLedger(got.ledger);
+      },
+      `fleet: drop preference ${rest[0]} from ${by.machine}`,
+    );
+    console.log(`dropped ${got.pref.id}: "${got.pref.text}"`);
+    return;
+  }
+  const { opts, rest } = options("fleet prefer", args, { "--scope": "value" });
+  if (rest.length !== 1)
+    throw new UsageError('fleet prefer needs the user\'s words in one argument: "<words>"');
+  const scope = opts["--scope"] && opts["--scope"] !== "all" ? opts["--scope"] : "all";
+  const { store, by } = recordsStore(main, env);
+  if (scope !== "all") {
+    try {
+      checkTarget(digestsFor(main, env, scope), scope, null);
+    } catch (e) {
+      if (e instanceof RecordError) throw new FleetError(`not recorded: ${e.message}`);
+      throw e;
+    }
+  }
+  /** @type {any} */
+  let got = null;
+  recordWrite(
+    store,
+    LEDGER_FILE,
+    (t) => {
+      got = addPref(parseLedger(t, LEDGER_FILE), { text: rest[0], scope, by, now: Date.now() });
+      return renderLedger(got.ledger);
+    },
+    `fleet: preference (${scope}) from ${by.machine}`,
+  );
+  console.log(`recorded ${got.pref.id} (${scope}): "${got.pref.text}"`);
+}
+
+/**
+ * `prefs [--json]`: the ledger's live entries (--json: every entry, dropped ones too).
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function prefs({ main, args, env }) {
+  const { opts, rest } = options("fleet prefs", args, { "--json": "flag" });
+  if (rest.length) throw new UsageError(`fleet prefs: unexpected ${rest.join(" ")}`);
+  const fleet = fleetOf({ main, env, fetch: true });
+  if (!fleet.store) recordsStore(main, env);
+  const bad = fleet.problems.find((p) => p.startsWith(`${LEDGER_FILE}:`));
+  if (bad) throw new FleetError(bad);
+  const all = (fleet.ledger ?? parseLedger(null)).prefs;
+  if (opts["--json"]) {
+    console.log(JSON.stringify(all, null, 2));
+    return;
+  }
+  const live = all.filter((p) => !p.droppedAt);
+  if (!live.length) {
+    console.log("no preferences in the ledger");
+    return;
+  }
+  for (const p of live) console.log(`${p.id} (${p.scope}, ${byText(p.by)}, ${p.at}): "${p.text}"`);
+}
+
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS =
   /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
     answer,
     brief,
+    prefer,
+    prefs,
+    rank,
+    ranks,
     help: ({ args }) => {
       if (args.length) throw new UsageError(`fleet help takes no arguments`);
       console.log(USAGE);
