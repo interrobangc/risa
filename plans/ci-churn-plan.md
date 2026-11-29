@@ -10,9 +10,9 @@
 
 **Wave 1** (slices 1, 2, 5): landed in main 2026-11-29 through PR #127 at tier unit (CI green bf6f1a5, run 46287402134; Codex out of credits, `--no-review`; unsynced tip, 1 main commit sharing no file). Report filed; to-test 2026-11-29-1214-ci-churn.md. RISA-968 done. Slice 1 changed one `loops/time-gate.test.mjs` case (`e2e` refused, now open names accept it; became the bad-name case). Slice worktrees removed.
 
-**Wave 2** (slice 3, opus): synced 2026-11-29 (no merge needed); slice 3 (opus) handed off 0740409, merged f52bf7b; CI green at unit (d354ca2, run 46288930479); sync needed no merge; PR #128; Codex out of credits again, landing `--no-review`; ci-churn-3 removed. `trunkTier` is documented in `ci/tier-data.mjs`'s header (no other doc to fold this wave). RISA-1190 stays in progress until slice 4.
+**Wave 2** (slice 3, opus): landed in main 2026-11-29 as 5272551 through PR #128 at tier unit (CI green d354ca2, run 46288930479; Codex out of credits, `--no-review`; unsynced tip, 2 main commits sharing no file). Report filed; to-test 2026-11-29-1228-ci-churn.md. Slice 3 merged f52bf7b; worktree removed. `findTrunkVerdict` gives `{ verdict: null }` both for no match and for a run still going; the trunk name comes from the config (`branchKinds().trunk`), not `ci-blame.mjs`, to avoid a circular import.
 
-**Next:** Then wave 3, slice 4 (opus); at its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. Codex was out of credits at wave 1: if `review` exits 4 again, land with `--no-review`. Push with `risa pr ci-churn` before `land` (land refuses a PR head behind the tip).
+**Next (wave 3):** `risa sync` first, then slice 4 alone (opus). Its agent should call `findTrunkVerdict` with an `accept` that checks `verdictMeets` the declared tier and `carries`. At its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. If `review` exits 4 (Codex out of credits), land with `--no-review`. Push with `risa pr ci-churn` before `land`. It's the last wave: `risa rm ci-churn` after.
 
 | Slice | Wave | State  | Merge into `prd/ci-churn` |
 | ----- | ---- | ------ | ------------------------- |
