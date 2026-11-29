@@ -16,7 +16,7 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
 | ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-| 79 | 20 | RISA-1188 | opus | started | — |
+| 79 | 20 | RISA-1188 | opus | working (agent spawned) | — |
 
 **Wave 20** (2026-11-29): slice 79 started (worktree, opus agent). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
