@@ -8,47 +8,50 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
-| 31    | 9    | RISA-1097       | opus   | merged | 8c50bda                    |
-| 32    | 9    | RISA-1100       | opus   | merged | cb5dbc2                    |
-| 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
-| 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
-| 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
-| 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
-| 37    | 12   | RISA-1111       | opus   | merged | 2183949                    |
-| 38    | 12   | RISA-1139       | opus   | merged | 400cfcf                    |
-| 39    | 12   | RISA-1113       | opus   | merged | eb09a4c                    |
+| Slice | Wave | Item            | Model  | State   | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ------- | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged  | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged  | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged  | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged  | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged  | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged  | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged  | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged  | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged  | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged  | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged  | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged  | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged  | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged  | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged  | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged  | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged  | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged  | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged  | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged  | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged  | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged  | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged  | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged  | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged  | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged  | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged  | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged  | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged  | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged  | 97aa3ca, f53eb6e           |
+| 31    | 9    | RISA-1097       | opus   | merged  | 8c50bda                    |
+| 32    | 9    | RISA-1100       | opus   | merged  | cb5dbc2                    |
+| 33    | 9    | RISA-1099       | opus   | merged  | e3519a7                    |
+| 34    | 9    | RISA-1104       | opus   | merged  | 14663bf                    |
+| 35    | 10   | RISA-1106       | opus   | merged  | 0eb7765                    |
+| 36    | 11   | RISA-1108       | opus   | merged  | 043eb2f                    |
+| 37    | 12   | RISA-1111       | opus   | merged  | 2183949                    |
+| 38    | 12   | RISA-1139       | opus   | merged  | 400cfcf                    |
+| 39    | 12   | RISA-1113       | opus   | merged  | eb09a4c                    |
+| 40    | 13   | RISA-1156       | opus   | started |                            |
+| 41    | 13   | RISA-1157       | opus   | started |                            |
+| 42    | 13   | RISA-1151       | opus   | started |                            |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -56,9 +59,9 @@ Waves 8–11 (slices 30–36) landed 2026-11-28 (PRs #52, #55, #58, #59); their 
 
 **Wave 12** (slices 37–39, RISA-1111/1139/1113): landed 2026-11-29 in main as decd02f (PR #75, tier unit, run 46226953319; Codex clean on 47ca3e5 after two findings filed as RISA-1156/1157; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-0007-fixes-bug.md`; report filed. Follow-up for a later topic: the inbox and backlog prompts, `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (hot for usage-aware-drain now).
 
-**For the next session:** no slice in flight; wave 13 is yours. First `risa backlog ingest`, `risa backlog list` and `risa sync`. Ready to write: RISA-1156 and RISA-1157 (both `ci/blame.mjs`/`ci/ci-status.mjs`, slice 39's follow-ups).
+**Wave 13** (slices 40–42, RISA-1156/1157/1151), started 2026-11-29 on opus; sync skipped (main shared no file). Gate: `risa ci run unit --wait`.
 
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) and RISA-1151 (`loops/host.mjs`) wait while usage-aware-drain (running) holds those prefixes; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -460,3 +463,33 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`ci/blame.test.mjs` for the rule; `ci/ci.test.mjs` or the ci test beside the caller, with a fake board and backlog, and a throwaway git repo for ancestry): a notice whose item's commit is on the tip and whose job passed is withdrawn; one whose commit isn't on the tip, whose item has no commit, or whose job didn't run (a narrowed run of other files) stays; a notice worded with `dev` clears as well; a failing board read withdraws nothing and warns.
+
+## Slice 40: A quarantined test that was skipped doesn't clear its brake notice
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1156):** `clearsBrakeNotice` (`ci/blame.mjs`, its `ranAndPassed`) reads a test on the verdict's `quarantineList` with no `quarantined` result as passed, so a notice on a quarantined test that never ran is withdrawn (`ci/verdict.fixtures/dev-quarantined-skipped.json`: `quarantined` empty, `quarantineList` naming `scripts/loops/a.test.mjs: one`). For a listed test, require an explicit passing result, as `splitFailures` does; a listed test with no result keeps its notice. Touch only `ci/blame.mjs` and its test (and a fixture if one is needed); slice 41 works in `ci/ci-status.mjs` beside it.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs`): a notice on a quarantined test that was skipped stays; one on a quarantined test with a passing result clears; an unlisted test that passed clears as before.
+
+## Slice 41: ci status retries a brake-notice sweep that failed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci.test.mjs
+
+**Build (RISA-1157):** `ci/ci-status.mjs` runs `clearFixedNotices` only when a trunk verdict is first read (inside the `if (!v …)` branch, after `cache.write`), so a sweep whose backlog or board read failed then is never retried while the verdict stays cached. Track the sweep apart from the verdict cache: record a sweep as done for a run and attempt only when it read the board and backlog (a failed read leaves it to retry on the next `ci status`), and run it for a cached trunk verdict whose sweep isn't done. `clearFixedNotices` (`ci/ci-blame.mjs`) may return whether its reads succeeded; keep its warning. Don't edit `ci/blame.mjs` (slice 40).
+
+**Acceptance criteria:**
+
+- Unit test (`ci/ci.test.mjs` or the test beside `ci/ci-status.mjs`, fake board and backlog): a first `ci status` whose board read fails warns and withdraws nothing; a second with the verdict cached and the board readable withdraws the fixed notice; a third doesn't sweep again.
+
+## Slice 42: RISA_CLAUDE_CONFIG_DIR naming ~/.claude leaves CLAUDE_CONFIG_DIR unset
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/host.test.mjs
+
+**Build (RISA-1151):** `claudeConfigDir` (`loops/host.mjs`) returns the `RISA_CLAUDE_CONFIG_DIR` folder as given, so one naming `~/.claude` (or `$HOME/.claude/`) exports `CLAUDE_CONFIG_DIR=~/.claude`, while a machine-config pin or account naming the same folder gives `dir: null` (Claude Code's default, the variable unset) through `accountKey`. Run the override's folder through `accountKey` too, so every source treats the default folder alike; keep the refusal of a path that isn't absolute. Check the callers of `claudeConfigDir` and `claudeChoiceFor` that read `dir` for an override (the usage and context readings) still find the default folder when `dir` is null. Touch only `loops/host.mjs` and its test.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): `RISA_CLAUDE_CONFIG_DIR` naming `~/.claude`, `$HOME/.claude` or `$HOME/.claude/` gives `dir: null` from `RISA_CLAUDE_CONFIG_DIR`, and the env built from it has no `CLAUDE_CONFIG_DIR`; another folder is kept as before; a relative path still throws.
