@@ -13,7 +13,7 @@
 //      is fetched and rebuilt, TRIES times (the store write again, which adds only
 //      what is new, and takes back a line an earlier try copied that the new tip's
 //      inbox has filed meanwhile: matched by line key, tag aside). `paths.inbox`
-//      stays, unread while `inbox` is set.
+//      leaves the config with its file: the project-data check needs neither.
 //
 // It touches no working tree, index or HEAD: the pickup (dev-sync) is the caller's.
 import { execFileSync } from "node:child_process";
@@ -262,11 +262,48 @@ export function moveToRepo(url, o) {
 }
 
 /**
- * The config's text with `"inbox": { "repo": URL }` as its last key, the rest as written.
+ * The config's text with `"inbox": { "repo": URL }` as its last key and no `paths.inbox`,
+ * the rest as written.
  * @param {string} text @param {string} url
  */
 export function withInbox(text, url) {
-  const body = text.replace(/\s*\}\s*$/, "");
+  const body = withoutTrunkInbox(text).replace(/\s*\}\s*$/, "");
   const empty = /\{\s*$/.test(body);
   return `${body}${empty ? "" : ","}\n  "inbox": { "repo": ${JSON.stringify(url)} }\n}\n`;
+}
+
+const STR = String.raw`"(?:[^"\\]|\\.)*"`;
+const MEMBER = String.raw`"inbox"\s*:\s*${STR}`;
+
+/**
+ * The config's text without `paths.inbox`, the rest as written: the member goes from the
+ * `paths` group with its comma. A text this can't edit cleanly is written again whole.
+ * @param {string} text a config's JSON
+ */
+export function withoutTrunkInbox(text) {
+  const want = JSON.parse(text);
+  if (want.paths?.inbox === undefined) return text;
+  delete want.paths.inbox;
+  const open = /"paths"\s*:\s*\{/.exec(text);
+  const end = open ? text.indexOf("}", open.index) : -1;
+  if (open && end !== -1) {
+    const start = open.index + open[0].length;
+    const group = text.slice(start, end);
+    const out = [
+      new RegExp(String.raw`\n?[ \t]*${MEMBER}[ \t]*,`),
+      new RegExp(String.raw`\s*,\s*${MEMBER}`),
+      new RegExp(MEMBER),
+    ]
+      .map((re) => group.replace(re, ""))
+      .find((g) => g !== group);
+    if (out !== undefined) {
+      const edited = text.slice(0, start) + out + text.slice(end);
+      try {
+        if (JSON.stringify(JSON.parse(edited)) === JSON.stringify(want)) return edited;
+      } catch {
+        // written again whole, below
+      }
+    }
+  }
+  return `${JSON.stringify(want, null, 2)}\n`;
 }

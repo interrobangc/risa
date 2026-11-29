@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -32,6 +33,7 @@ import {
   loadConfig,
   toolCommands,
 } from "./config.mjs";
+import { projectProblems } from "./project-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -427,6 +429,38 @@ describe("the inbox group", () => {
     const problems = configProblems(changed(change));
     expect(problems.join("\n")).toContain(problem);
     expect(problems).toHaveLength(1);
+  });
+
+  /** The project-data check on a copy of the fixture project with its config changed and no trunk inbox file. */
+  const checked = (/** @type {(c: any) => void} */ change) => {
+    const dir = realpathSync(mkdtempSync(join(tmp, "inbox-check-")));
+    cpSync(dirname(FIXTURE_PROJECT), dir, { recursive: true });
+    rmSync(join(dir, "plans/inbox.md"), { force: true });
+    writeFileSync(join(dir, CONFIG_NAME), JSON.stringify(changed(change)));
+    try {
+      return projectProblems(loadConfig({ path: join(dir, CONFIG_NAME) }));
+    } catch (e) {
+      return e instanceof ConfigError
+        ? e.problems.map((p) => p.replace(`${dir}/${CONFIG_NAME}: `, ""))
+        : [String(e)];
+    }
+  };
+
+  it("needs neither paths.inbox nor its file with inbox.repo set", () => {
+    expect(checked((c) => ((c.inbox = { repo: REPO }), delete c.paths.inbox))).toEqual([]);
+    expect(checked((c) => (c.inbox = { repo: REPO }))).toEqual([]);
+  });
+
+  it("names the missing inbox with neither", () => {
+    expect(checked((c) => delete c.paths.inbox)).toEqual(["paths.inbox: missing"]);
+    expect(checked(() => {})).toEqual(["plans/inbox.md: missing (paths.inbox)"]);
+  });
+
+  it("gives readers a trunk inbox path when a store holds the inbox and paths.inbox is left out", () => {
+    const path = join(tmp, "store-only.json");
+    writeFileSync(path, JSON.stringify(changed((c) => ((c.inbox = { repo: REPO }), delete c.paths.inbox))));
+    expect(loadConfig({ path }).config.paths.inbox).toBe("plans/inbox.md");
+    expect(loadConfig({ path: FILE }).config).toEqual(JSON.parse(readFileSync(FILE, "utf8")));
   });
 });
 
