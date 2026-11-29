@@ -10,14 +10,14 @@
 
 **Models:** slices on opus.
 
-| Slice | Wave | State   | Merge into `prd/central-backlog-2` |
-| ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | started | —                                  |
-| 4     | 1    | started | —                                  |
-| 2     | 2    | planned | —                                  |
-| 5     | 2    | planned | —                                  |
-| 3     | 3    | planned | —                                  |
-| 6     | 4    | planned | —                                  |
+| Slice | Wave | State                | Merge into `prd/central-backlog-2` |
+| ----- | ---- | -------------------- | ---------------------------------- |
+| 1     | 1    | agent spawned (opus) | —                                  |
+| 4     | 1    | agent spawned (opus) | —                                  |
+| 2     | 2    | planned              | —                                  |
+| 5     | 2    | planned              | —                                  |
+| 3     | 3    | planned              | —                                  |
+| 6     | 4    | planned              | —                                  |
 
 **Backlog:** RISA-1169 is `done` when slices 1, 2, 3 and 6 have landed; RISA-1170 when slices 4 and 5 have; RISA-1123 at the PRD's landing, with the note the PRD's _Decisions_ table gives (no code: the inbox home and asks through the store already cover it).
 
