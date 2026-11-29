@@ -13,13 +13,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                 | Model | State                   | Merge into `prd/fixes-tooling`             |
-| ----- | ---- | -------------------- | ----- | ----------------------- | ------------------------------------------ |
-| 69    | 17   | RISA-1112            | opus  | working (agent spawned) | —                                          |
-| 70    | 17   | RISA-1127, RISA-1145 | opus  | merged                  | 0ac5b02                                    |
-| 71    | 17   | RISA-1128            | opus  | merged                  | 3b8e843 (conflict in anchors.mjs resolved) |
-| 72    | 17   | RISA-1138            | opus  | merged                  | aa713ae                                    |
-| 73    | 17   | RISA-1143            | opus  | merged                  | 45c2115                                    |
+| Slice | Wave | Item                 | Model | State  | Merge into `prd/fixes-tooling`             |
+| ----- | ---- | -------------------- | ----- | ------ | ------------------------------------------ |
+| 69    | 17   | RISA-1112            | opus  | merged | 9de5cc2                                    |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | merged | 0ac5b02                                    |
+| 71    | 17   | RISA-1128            | opus  | merged | 3b8e843 (conflict in anchors.mjs resolved) |
+| 72    | 17   | RISA-1138            | opus  | merged | aa713ae                                    |
+| 73    | 17   | RISA-1143            | opus  | merged | 45c2115                                    |
 
 Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
 
