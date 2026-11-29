@@ -8,15 +8,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions). Models: slices 1, 2, 5 on opus (real logic).
 
-**Wave 1** (slices 1, 2, 5): starting 2026-11-29.
+**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed.
 
 | Slice | Wave | State | Merge into `prd/ci-churn` |
 | ----- | ---- | ----- | ------------------------- |
-| 1     | 1    | —     | —                         |
-| 2     | 1    | —     | —                         |
+| 1     | 1    | working | —                         |
+| 2     | 1    | working | —                         |
 | 3     | 2    | —     | —                         |
 | 4     | 3    | —     | —                         |
-| 5     | 1    | —     | —                         |
+| 5     | 1    | working | —                         |
 
 **Backlog:** claim RISA-968 as slice 1 starts and RISA-1190 as slice 2 starts; each `done` at the landing that holds its last slice (1; 4). RISA-1118 and RISA-1119 were moved to `ci-churn-2` (its row after `ci-churn`) when this plan landed. When slice 5 lands, note on RISA-1118 and RISA-1119 that `risa cost --ci` prices them, with the numbers for this topic's own run.
 
