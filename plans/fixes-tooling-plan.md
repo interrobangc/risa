@@ -16,7 +16,7 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
 | ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-No slice in flight (idle hand-over; this session ended with `risa bye`, not a rotation, on the user's word under _From the user_: the next orchestrator starts fresh on opus). Waiting, triaged: RISA-1056 (wave 16, below), RISA-1109, RISA-1110.
+No slice in flight (idle hand-over; this session closed the topic's worktree with `risa rm` (`risa bye` refuses while it is out), not a rotation, on the user's word under _From the user_: the next orchestrator starts fresh on opus). Waiting, triaged: RISA-1056 (wave 16, below), RISA-1109, RISA-1110.
 
 **Wave 15 landed** 2026-11-28 in main as af94953 through PR #61: slices 60, 61, 64 on sonnet, 62, 63 on opus (RISA-1093, RISA-1095; merges d7ee519, e267922, c96873d, 84bcdde, ac8b29d, and the fix 2a38164). All 38 entry points use `isMain`; the five in usage-aware-drain's hot files went in with Capt Janeway's agreement (told at landing). The first gate failed (run 46208747794): twelve test fixtures copy loops modules by name and lacked `is-main.mjs`. CI unit green on b9df86a (run 46210658182); Codex clean on 2a8fb05; landed on an unsynced tip (main's 5 commits shared no file). Report filed; to-test/2026-11-28-2029-fixes-tooling.md; slice worktrees removed. The backlog session (Adm Hayes) was told at once and cuts the tag. No doc to fold: `loops/is-main-guards.test.mjs` holds the rule. Filed: RISA-1110 (`risa ci blame`: "could not fetch dev"), RISA-1111 (ship notify's edge, fixes-bug).
 
