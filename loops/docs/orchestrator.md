@@ -29,6 +29,10 @@ PRDs run side by side and land alone, so each slice keeps out of the others' way
 
 `{{prd}} tier` proposes a landing's CI tier and why; `{{prd}} ci run <tier> --wait` runs it, and `land` and `pr` wait for it. Tier none (docs and tooling only) needs just the tooling tests.
 
+## Docs at landing
+
+At each landing, fold the wave's lasting decisions into the docs: the area doc they touch (the core's _Area index_; a new area gets a doc and a row), the role doc for how a role works, the core only for rules and pointers. Trim at least what you fold in: the docs budget holds each doc to size. Then `{{prd}} status-trim <topic>`.
+
 ## Starting and steering
 
 - **Starting (the user):** `{{prd}} start <topic>`, then the command it prints.
