@@ -7,14 +7,22 @@
 // The role: a slice/ branch is a loop (a subagent, whatever claude it runs
 // under); else the live record of the shell's ancestor claude (prd, plan,
 // backlog, inbox, hotfix, recovery); else the branch (prd/, plan/, hotfix/);
-// else an unrecorded session.
+// else an unrecorded session. A shell left in a worktree `rm` removed (RISA-1200:
+// lib.sh moves the command to the nearest folder still there and names the gone
+// one in RISA_GONE_CWD) reads the role the same way, the gone folder's name
+// standing in for its branch: <topic>-<n> a slice (when that slice branch is
+// there), plan-<t>, hotfix-<t>, else the prd <name>.
 //
 // Open things (each blocks the close):
 //   - uncommitted work in the role's worktree (the backlog session: the backlog
 //     files in the main checkout; never the user's other edits there);
 //   - commits on no remote and not in the trunk (prd, plan, hotfix);
 //   - the role's worktrees and unmerged branches still out (prd: the PRD and
-//     its slices; plan; hotfix);
+//     its slices; plan; hotfix). A prd session whose own worktree is gone reads
+//     its branch past its last landing (landed.mjs tailOf) and its registry
+//     row instead: a branch with nothing past the landing but its own plan
+//     counts as landed; Markdown past it is open (rm lands it), code is open,
+//     and a landed branch whose row isn't done (nor standing) is open;
 //   - a stack still up or a dev server running (a slice or hotfix worktree;
 //     a running server in any role's worktree);
 //   - a lease whose holder is still running (a check, a browser run): the
@@ -57,6 +65,7 @@ export const OPEN = 3;
  *   worktree: { path: string, branch: string, dirty: string[], unpushed: number, stack: boolean,
  *     server: boolean } | null,
  *   left: { worktrees: string[], branches: string[] },
+ *   landing?: { branch: string, kind: string, commits: number, row: "done" | "open" | "none" } | null,
  *   leases: Lease[], jobs: { pid: number, args: string }[],
  *   asks: { id: string, text: string }[], notices: { id: string, session: string | null, text: string }[],
  * }} Facts
@@ -99,6 +108,25 @@ export function byeVerdict(f) {
     });
   for (const b of f.left.branches)
     open.push({ what: "a branch not merged into the trunk", detail: b, clear: "land it, or hand it off" });
+  const l = f.landing;
+  if (l && l.kind === "docs")
+    open.push({
+      what: "Markdown past its last landing",
+      detail: `${count(l.commits, "commit")} on ${l.branch}`,
+      clear: `from the main checkout: ${toolCmd.prd} start ${f.topic} && ${toolCmd.prd} rm ${f.topic} (rm lands a docs tail)`,
+    });
+  else if (l && (l.kind === "code" || l.kind === "unlanded"))
+    open.push({
+      what: "a branch not merged into the trunk",
+      detail: `${l.branch} (${count(l.commits, "commit")} ${l.kind === "code" ? "past its last landing, not Markdown only" : "never landed"})`,
+      clear: `land it (${toolCmd.prd} land ${f.topic}), or hand it off`,
+    });
+  else if (l && l.row === "open")
+    open.push({
+      what: "a landed PRD whose row isn't done",
+      detail: `${f.topic} in the PRD registry`,
+      clear: `mark it done (${toolCmd.backlog} prd set ${f.topic} flags=done) once nothing is left, or hand it off`,
+    });
   const release = [];
   for (const l of f.leases) {
     if (l.alive && l.pid !== f.sessionPid)
@@ -273,13 +301,80 @@ export function openAsksOf(/** @type {string} */ asksDir, /** @type {string} */ 
     .map((a) => ({ id: a.id, text: a.text }));
 }
 
-/** @returns {Facts} */
-export function gather({ cwd = process.cwd(), env = process.env } = {}) {
+/**
+ * The branch a worktree folder NAME under .loops stood for, by new.sh's names: for a
+ * shell whose worktree is gone. A <topic>-<n> name is a slice only when that slice
+ * branch is there.
+ */
+export function goneBranch(/** @type {string} */ name, /** @type {(b: string) => boolean} */ has) {
+  const k = branchKinds();
+  const slice = /^(.+)-(\d+)$/.exec(name);
+  if (slice && has(k.branch("slice", slice[1], slice[2]))) return k.branch("slice", slice[1], slice[2]);
+  if (name.startsWith("plan-")) return k.branch("plan", name.slice(5));
+  if (name.startsWith("hotfix-")) return k.branch("hotfix", name.slice(7));
+  return k.branch("prd", name);
+}
+
+/**
+ * TOPIC's prd/ branch past its last landing and its registry row, for a prd
+ * session whose worktree is gone; null with no such branch. The modules load
+ * lazily: the registry's exits on a broken config, and a throwaway repo may lack them.
+ * @returns {Promise<Facts["landing"]>}
+ */
+async function landingOf(
+  /** @type {string} */ main,
+  /** @type {string} */ topic,
+  /** @type {string} */ trunk,
+) {
+  const branch = branchKinds().branch("prd", topic);
+  if (!git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return null;
+  /** @type {string} */
+  let kind;
+  /** @type {number} */
+  let commits;
+  try {
+    const { tailOf } = await import("./landed.mjs");
+    ({ kind, commits } = tailOf(main, branch, trunk, topic));
+  } catch {
+    commits = Number(git(main, "rev-list", "--count", `${trunk}..${branch}`) ?? 0);
+    kind = commits ? "unlanded" : "merged";
+  }
+  /** @type {"done" | "open" | "none"} */
+  let row = "none";
+  try {
+    const { parseRegistry, archivedRowsOf } = await import("../backlog/registry.mjs");
+    const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
+    const config = loadConfig().config;
+    const text = backlogText(config, main, { fetch: false });
+    const reg = text === null ? null : parseRegistry(text);
+    const rows = [
+      ...(reg?.format === "new" ? reg.rows : []),
+      ...archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
+    ];
+    const r = rows.find((x) => x.topic === topic);
+    if (r) row = r.flags.includes("done") || r.flags.includes("standing") ? "done" : "open";
+  } catch {
+    /* an unreadable registry: no row to read */
+  }
+  return { branch, kind, commits, row };
+}
+
+/** @returns {Promise<Facts>} */
+export async function gather({ cwd = process.cwd(), env = process.env } = {}) {
   const main = mainCheckout();
   const loops = join(main, ".loops");
   const trunk = env.TRUNK || "dev";
-  const top = git(cwd, "rev-parse", "--show-toplevel");
-  const branch = top ? (git(top, "branch", "--show-current") ?? "") : "";
+  // A shell in a removed worktree: lib.sh ran this from the nearest folder still
+  // there (in the main checkout), so the gone folder's name stands in for its branch.
+  const gone = env.RISA_GONE_CWD && dirname(env.RISA_GONE_CWD) === loops ? env.RISA_GONE_CWD : "";
+  const top = gone ? null : git(cwd, "rev-parse", "--show-toplevel");
+  const branch = gone
+    ? goneBranch(basename(gone), (b) =>
+        Boolean(git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${b}`)),
+      )
+    : top
+      ? (git(top, "branch", "--show-current") ?? "")
+      : "";
   const table = processTable();
   const sessionPid = ancestorClaude(process.pid, table, claudeName());
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
@@ -364,6 +459,13 @@ export function gather({ cwd = process.cwd(), env = process.env } = {}) {
       .split("\n")
       .filter((b) => b && !out.has(b));
   }
+  // A prd session's own worktree gone: its branch is read past its last landing, with its row.
+  /** @type {Facts["landing"]} */
+  let landing = null;
+  if (role === "prd" && topic && own && !worktrees.includes(own)) {
+    landing = await landingOf(main, topic, trunk);
+    if (landing) left.branches = left.branches.filter((b) => b !== landing?.branch);
+  }
 
   // Leases: the worktree's (by name), and any held under the session's claude.
   const under = sessionPid && role !== "slice" ? descendants(sessionPid, table) : new Set();
@@ -403,6 +505,7 @@ export function gather({ cwd = process.cwd(), env = process.env } = {}) {
     recorded: Boolean(rec),
     worktree,
     left,
+    landing,
     leases,
     jobs,
     asks,
@@ -433,7 +536,7 @@ if (isMain(import.meta.url)) {
   }
   let facts;
   try {
-    facts = gather();
+    facts = await gather();
   } catch (e) {
     console.error(`bye: couldn't gather the facts: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
