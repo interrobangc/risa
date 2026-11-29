@@ -24,6 +24,8 @@ import {
   highestTag,
   parseTags,
   rawStoreName,
+  releaseMessage,
+  releaseReport,
   requireCi,
 } from "./ship.mjs";
 
@@ -120,6 +122,24 @@ afterEach(() => {
 });
 
 describe("the helpers", () => {
+  it("tells a pinned project to install the release before pinning it (RISA-1103)", () => {
+    const dir = "/opt/risa";
+    for (const text of [releaseReport("0.3.0", "0.2.5", dir), releaseMessage("0.3.0")]) {
+      expect(text).not.toContain("\n");
+      expect(text).not.toContain("install the tag");
+      const read = text.indexOf("v0.3.0 in ");
+      const install = text.indexOf("risa install 0.3.0");
+      const pin = text.indexOf("set risaVersion to 0.3.0");
+      expect(read).toBeGreaterThan(-1);
+      expect(install).toBeGreaterThan(read);
+      expect(pin).toBeGreaterThan(install);
+    }
+    expect(releaseReport("0.3.0", "0.2.5", dir)).toBe(
+      "Risa v0.3.0 is out; this project pins 0.2.5 (risaVersion). To take it: read v0.3.0 in " +
+        "/opt/risa/CHANGELOG.md, run risa install 0.3.0, then set risaVersion to 0.3.0 in the project config.",
+    );
+  });
+
   it("reads a config's store name without validating it (RISA-1111)", () => {
     const dir = mkdtempSync(join(tmpdir(), "ship-name-"));
     const at = (/** @type {string} */ text) => {

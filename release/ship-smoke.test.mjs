@@ -188,6 +188,7 @@ describe("notify", () => {
     expect(old).toHaveLength(1);
     expect(old[0]).toMatchObject({ kind: "report", topic: NOTIFY_TOPIC });
     expect(old[0].text).toMatch(`Risa v${VERSION} is out; this project pins 0.1.0`);
+    expect(old[0].text).toMatch(`run risa install ${VERSION}, then set risaVersion to ${VERSION}`);
     expect(asksIn(join(root, "current"))).toEqual([]);
     expect(existsSync(shipAsks) ? readdirSync(shipAsks) : []).toEqual([]);
     expect(existsSync(join(repo, ".loops", ".asks"))).toBe(false);
@@ -238,6 +239,7 @@ describe("notify", () => {
       from: { project: "sample-ship" },
     });
     expect(m.text).toMatch("If this project pins a lower risaVersion");
+    expect(m.text).toMatch(`run risa install ${VERSION}, then set risaVersion to ${VERSION}`);
     expect(queued(remote, "sample-old")).toEqual([]);
     expect(queued(remote, "sample-ship")).toEqual([]);
     expect(asksIn(join(root, "old"))).toHaveLength(before + 1);

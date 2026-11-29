@@ -468,13 +468,14 @@ export const releaseReport = (
   /** @type {string} */ dir,
 ) =>
   `Risa v${version} is out; this project pins ${theirs} (risaVersion). To take it: read ` +
-  `v${version} in ${dir}/CHANGELOG.md, then set risaVersion to ${version} in the project config.`;
+  `v${version} in ${dir}/CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
+  `${version} in the project config.`;
 
 /** The message a project on another machine gets (ship can't read its pin). */
 export const releaseMessage = (/** @type {string} */ version) =>
   `Risa v${version} is out. If this project pins a lower risaVersion, to take it: read ` +
-  `v${version} in Risa's CHANGELOG.md, install the tag, then set risaVersion to ${version} ` +
-  `in the project config.`;
+  `v${version} in Risa's CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
+  `${version} in the project config.`;
 
 /** The errors a store read or a send refuses with. */
 const sendError = (/** @type {unknown} */ e) =>
