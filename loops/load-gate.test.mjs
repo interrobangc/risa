@@ -205,7 +205,12 @@ describe("the scripts that wait or warn", () => {
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
     for (const f of readdirSync(HERE).filter(
-      (f) => f.endsWith(".sh") || f === "slice-fields.mjs" || f === "config.mjs" || f === "load-gate.mjs",
+      (f) =>
+        f.endsWith(".sh") ||
+        f === "slice-fields.mjs" ||
+        f === "config.mjs" ||
+        f === "load-gate.mjs" ||
+        f === "is-main.mjs",
     ))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     // The stack and test DB hooks: the sample project's stub.

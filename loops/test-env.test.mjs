@@ -1,6 +1,7 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { hermeticEnv } from "./test-env.mjs";
+import { NO_CLAUDE_STATE, hermeticEnv } from "./test-env.mjs";
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -39,6 +40,12 @@ describe("hermeticEnv", () => {
   it("drops an inherited CLAUDE_CONFIG_DIR (RISA-1076)", () => {
     const env = hermeticEnv({ ...SESSION, CLAUDE_CONFIG_DIR: "/home/sam/.claude-second" });
     expect(env).not.toHaveProperty("CLAUDE_CONFIG_DIR");
+  });
+
+  it("reads no Claude state file, never the machine's ~/.claude.json, whatever the shell held", () => {
+    for (const input of [SESSION, { ...SESSION, RISA_CLAUDE_CONFIG: "/home/sam/.claude.json" }])
+      expect(hermeticEnv(input).RISA_CLAUDE_CONFIG).toBe(NO_CLAUDE_STATE);
+    expect(existsSync(NO_CLAUDE_STATE)).toBe(false);
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {

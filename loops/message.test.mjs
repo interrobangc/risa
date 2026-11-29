@@ -36,11 +36,16 @@ describe("routeFor", () => {
       faraway: { machine: "mac-b" },
       ghost: { machine: "mac-a" },
       inbox: { machine: "mac-a" },
+      elsewhere: { machine: "mac-b" },
+      settled: { machine: "mac-a" },
     },
     peers: [
-      { name: "sample", main: "/repos/sample", inbox: true },
-      { name: "plain", main: "/repos/plain", inbox: false },
-      { name: "fixture-ideas", main: "/repos/fixture", inbox: true },
+      { name: "sample", main: "/repos/sample", inbox: true, backlog: false },
+      { name: "plain", main: "/repos/plain", inbox: false, backlog: true },
+      { name: "fixture-ideas", main: "/repos/fixture", inbox: true, backlog: false },
+      { name: "idle", main: "/repos/idle", inbox: false, backlog: false },
+      { name: "elsewhere", main: "/repos/elsewhere", inbox: false, backlog: true },
+      { name: "settled", main: "/repos/settled", inbox: false, backlog: false },
     ],
     storeProjects: ["risa", "sample", "faraway", "newbie", "fixture-ideas", "ghost"],
   };
@@ -49,11 +54,30 @@ describe("routeFor", () => {
     expect(routeFor("sample", facts)).toEqual({ kind: "local", main: "/repos/sample" });
   });
 
-  it("a peer here without inbox goes to its mailbox", () => {
+  it("a peer here without inbox or a home, its checkout showing a backlog session, goes to its mailbox", () => {
     expect(routeFor("plain", { ...facts, storeProjects: null })).toEqual({
       kind: "local",
       main: "/repos/plain",
     });
+  });
+
+  it("a peer here without inbox, a home or a backlog session is refused with no store, else goes through it", () => {
+    const r = routeFor("idle", { ...facts, storeProjects: null });
+    expect(r.kind).toBe("refused");
+    expect(r.why).toContain("idle's backlog doesn't run on this machine and there is no inbox store");
+    expect(r.why).toContain("inbox to-repo");
+    expect(routeFor("idle", facts)).toEqual({ kind: "store", home: null });
+  });
+
+  it("a peer whose home is another machine goes through the store, though it has a checkout here", () => {
+    expect(routeFor("elsewhere", facts)).toEqual({ kind: "store", home: "mac-b" });
+    const r = routeFor("elsewhere", { ...facts, storeProjects: null });
+    expect(r.kind).toBe("refused");
+    expect(r.why).toContain("elsewhere's backlog doesn't run on this machine");
+  });
+
+  it("a peer whose home is this machine stays local, backlog record or not", () => {
+    expect(routeFor("settled", facts)).toEqual({ kind: "local", main: "/repos/settled" });
   });
 
   it("a home elsewhere goes through the store, naming the home", () => {
@@ -118,8 +142,18 @@ describe("the CLI", () => {
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
     sender = project("sender", { repo: remote });
     peer = project("plain", null);
+    // plain's backlog runs here: its checkout has a backlog session record (ended).
+    mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
+    writeFileSync(
+      join(peer, ".loops", ".sessions", "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
+    );
+    project("idle", null);
     const machineFile = join(root, "machine.json");
-    writeFileSync(machineFile, JSON.stringify({ repos: [{ path: sender }, { path: peer }] }));
+    writeFileSync(
+      machineFile,
+      JSON.stringify({ repos: [{ path: sender }, { path: peer }, { path: join(root, "idle") }] }),
+    );
     env = {
       ...process.env,
       HOME: join(root, "home"),
@@ -177,6 +211,14 @@ describe("the CLI", () => {
       encoding: "utf8",
     }).trim();
     expect(subject).toBe("message: sender to faraway");
+  });
+
+  it("a peer with a checkout here but no backlog session here goes through the store", () => {
+    const r = run(sender, ["message", "idle", "is this read anywhere"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe("sent to idle through the inbox store (home: no home yet)");
+    expect(listMessages(mailboxDir(join(root, "idle")))).toEqual([]);
   });
 
   it("refuses an unknown project and its own", () => {

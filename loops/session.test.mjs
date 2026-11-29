@@ -34,6 +34,7 @@ const SCRIPTS = [
   "session.sh",
   "sessions.mjs",
   "host.mjs",
+  "is-main.mjs",
   "captain.mjs",
   "flavor.mjs",
   "session-names.mjs",
@@ -136,6 +137,22 @@ describe("session.sh's project", () => {
     expect(session(outside).status).toBe(0);
     expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/tool");
     expect(record(tool)).toMatchObject({ kind: "inbox", dir: outside });
+  });
+});
+
+describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
+  it("finds its own folder, not CDPATH's match, and gets past sourcing lib.sh", () => {
+    // A decoy folder that also holds a loops/: CDPATH's match for `cd loops`.
+    const decoy = join(root, "decoy");
+    mkdirSync(join(decoy, "loops"), { recursive: true });
+    const r = spawnSync("bash", ["loops/session.sh", "inbox", "--", "a prompt"], {
+      cwd: tool,
+      encoding: "utf8",
+      env: { ...env, CDPATH: decoy },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(record(tool)).toMatchObject({ kind: "inbox", dir: tool, exit: 0 });
   });
 });
 

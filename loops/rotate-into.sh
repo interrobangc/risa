@@ -154,9 +154,8 @@ if [[ $kind == backlog ]]; then
   args+=(--remote-control "${remote:-$name}" "$prompt")
   exec "$bin/session.sh" "$name" --kind backlog ${managed:+--managed} -- "${args[@]}"
 fi
-# The record's model carries over (a by-hand Fable orchestrator stays on Fable).
+# The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
 model=$(field "$before" model)
-args=()
-[[ -z $model ]] || args+=(--model "$model")
+args=(--model "${model:-opus}")
 args+=(--remote-control "$name" "$("$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
 exec "$bin/session.sh" "$name" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

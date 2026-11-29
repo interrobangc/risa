@@ -21,17 +21,10 @@
 // CLI read; the CLI only reads, and writes only the ledger (a temp file, then a
 // rename). The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
 import { branchKinds, loadConfig } from "./config.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
@@ -437,5 +430,4 @@ function main() {
   for (const t of all) console.log(formatTotal(t.topic, t));
 }
 
-if (existsSync(process.argv[1] ?? "") && import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  main();
+if (isMain(import.meta.url)) main();

@@ -22,8 +22,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { parseQueue, storeFileFor } from "../loops/messages.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
-import { NOTIFY_TOPIC, installDir } from "./ship.mjs";
+import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
 const HERE = fileURLToPath(new URL("..", import.meta.url));
@@ -181,7 +183,7 @@ describe("notify", () => {
     });
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
-    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=cross-machine-messages (RISA-1055)\n");
+    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=none\n");
     const old = asksIn(join(root, "old"));
     expect(old).toHaveLength(1);
     expect(old[0]).toMatchObject({ kind: "report", topic: NOTIFY_TOPIC });
@@ -192,12 +194,76 @@ describe("notify", () => {
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
 
+  /** Git's identity for the store's commits (HOME is a temp folder). */
+  const ident = {
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  /** A fresh inbox store holding FILES' inboxes, and the clones folder that has its one clone. */
+  const store = (/** @type {string[]} */ ...files) => {
+    const id = Math.random().toString(36).slice(2);
+    const remote = join(root, `store-${id}.git`);
+    const clones = join(root, `clones-${id}`);
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    const s = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: clones } });
+    for (const f of files) s.write(f, () => `# ${f}\n`, `seed ${f}`, { log: () => {} });
+    return { remote, clones };
+  };
+  /** The messages in REMOTE's store file for PROJECT, read through a fresh clone. */
+  const queued = (/** @type {string} */ remote, /** @type {string} */ project) => {
+    const file = storeFileFor(project);
+    const probe = {
+      ...process.env,
+      RISA_INBOX_STORE: join(root, `probe-${Math.random().toString(36).slice(2)}`),
+    };
+    return parseQueue(storeFor(remote, { env: probe }).read(file), file);
+  };
+
+  it("messages each store project with no checkout here, and files the local checkout's report", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    // faraway is on another machine; sample-old has a checkout here; sample-ship is this one.
+    const { remote, clones } = store("faraway.md", "sample-old.md", "sample-ship.md");
+    const before = asksIn(join(root, "old")).length;
+    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=faraway\n");
+    const [m, ...more] = queued(remote, "faraway");
+    expect(more).toEqual([]);
+    expect(m).toMatchObject({
+      to: "faraway",
+      text: releaseMessage(VERSION),
+      from: { project: "sample-ship" },
+    });
+    expect(m.text).toMatch("If this project pins a lower risaVersion");
+    expect(queued(remote, "sample-old")).toEqual([]);
+    expect(queued(remote, "sample-ship")).toEqual([]);
+    expect(asksIn(join(root, "old"))).toHaveLength(before + 1);
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
+
+  it("fails the phase when a send fails, after filing the local report", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const { remote, clones } = store("faraway.md");
+    const before = asksIn(join(root, "old")).length;
+    rmSync(remote, { recursive: true, force: true });
+    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
+    expect(r.status).toBe(1);
+    expect(r.out).toBe("notified=sample-old (0.1.0)\n");
+    expect(r.err).toMatch("ship notify: messaging faraway failed: ");
+    expect(r.err).toMatch("ship notify: no report or message reached faraway");
+    expect(asksIn(join(root, "old"))).toHaveLength(before + 1);
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
+
   it("prints only elsewhere= with no other repo", () => {
     expect(smoke(VERSION).status).toBe(0);
     machine(repo);
     const r = hook("notify", VERSION);
     expect(r.status).toBe(0);
-    expect(r.out).toBe("elsewhere=cross-machine-messages (RISA-1055)\n");
+    expect(r.out).toBe("elsewhere=none\n");
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
 

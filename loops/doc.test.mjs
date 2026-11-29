@@ -19,7 +19,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { DocError, GENERIC_DIR, fillNames, mergeAdditions, roleDoc, sectionOf } from "./doc.mjs";
+import { DocError, GENERIC_DIR, dropPointer, fillNames, mergeAdditions, roleDoc, sectionOf } from "./doc.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -110,6 +110,23 @@ describe("prd doc on the sample project", () => {
     expect(roleDoc("planner", { config, root: repo, genericDir: join(repo, "loops/docs") })).toBe(
       `${GENERIC_PLANNER}\n${ADDITIONS}`,
     );
+  });
+
+  it("leaves out an additions file's pointer back to this command, keeping its title", () => {
+    const config = { roles: { planner: { additions: "pointer.md" } } };
+    writeFileSync(
+      join(repo, "pointer.md"),
+      "# The sample's planner additions\n\nRead after the generic planner doc (`risa doc planner`).\n\n## Fields\n\nThe sample's fields.\n",
+    );
+    const text = roleDoc("planner", { config, root: repo, genericDir: join(repo, "loops/docs") });
+    expect(text).not.toMatch(/Read after/);
+    expect(text).toMatch(/The sample's fields\.\n\n# The sample's planner additions\n$/);
+    // A paragraph naming another role's doc, or more than a line, is the reader's: it stays.
+    const other = "# T\n\nSee `risa doc loop` too.\n\n## A\n";
+    expect(dropPointer(other, "planner")).toBe(other);
+    expect(dropPointer(other, "loop")).toBe("# T\n\n## A\n");
+    const long = "# T\n\nRead after `risa doc loop`,\nthen act.\n";
+    expect(dropPointer(long, "loop")).toBe(long);
   });
 
   it("puts an additions ## section at the end of the generic section it names; the rest follow the doc", () => {

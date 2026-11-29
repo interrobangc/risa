@@ -61,8 +61,8 @@ describe("rotate-into.sh", () => {
     const [settingsFlag, settingsFile, ...args] = stateFile("args").split("\n");
     expect(settingsFlag).toBe("--settings");
     expect(settingsFile).toMatch(/context-settings\.json$/);
-    expect(args.slice(0, 2)).toEqual(["--remote-control", shown("prd-w", "prd", "prd-w")]);
-    const prompt = args.slice(2).join("\n");
+    expect(args.slice(0, 4)).toEqual(["--model", "opus", "--remote-control", shown("prd-w", "prd", "prd-w")]);
+    const prompt = args.slice(4).join("\n");
     expect(prompt).toContain('You are the PRD orchestrator for "w".');
     expect(prompt).toContain("**You're taking over after an interruption**");
     expect(prompt).not.toContain("**Landing mode: run everything through.**");
@@ -111,7 +111,7 @@ describe("rotate-into.sh", () => {
     expect(JSON.parse(stateFile("record-at-start")).managed).toBe(false);
   });
 
-  it("carries the record's model over, and passes none when none was recorded", async () => {
+  it("carries the record's model over, and passes opus when none was recorded (RISA-1109)", async () => {
     const first = await liveSession({ model: "fable" });
     expect(runLine(printedLine(run("prd.sh", ["rotate", "w"]).stdout)).status).toBe(0);
     await first.s.done;
@@ -130,7 +130,7 @@ describe("rotate-into.sh", () => {
     const second = await liveSession();
     expect(runLine(printedLine(run("prd.sh", ["rotate", "w"]).stdout)).status).toBe(0);
     await second.s.done;
-    expect(stateFile("args")).not.toContain("--model");
+    expect(stateFile("args").split("\n").slice(2, 4)).toEqual(["--model", "opus"]);
   });
 
   it("kills a session that ignores TERM after the wait, making a record when there was none", async () => {

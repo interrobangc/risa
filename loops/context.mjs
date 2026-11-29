@@ -9,21 +9,20 @@
 // it, it adds a reminder to the agent's context. It never blocks a tool call
 // and any error in it is swallowed (exit 0, no output).
 //
-// An orchestrator has two limits: past the soft one (RISA_CONTEXT_LIMIT,
-// 120k for an orchestrator, 160k for the others) a reminder tells it to rotate
-// unasked between waves only (at the next wave boundary, never --mid-wave), again
-// every further 25k; past the hard one (RISA_CONTEXT_HARD_LIMIT, 225k) it is
-// told to rotate at the next safe point, mid-wave if need be, at the crossing and every RISA_CONTEXT_REMIND_MIN
-// (10). A backlog session has only the soft one, and it is never a forced close: past it the
-// session tells the user its size and asks whether to hand off or keep going,
-// and no answer means keep going. The inbox session has one limit, the soft one
-// (its hard limit equals it): past it, it hands off unasked, at the crossing and
-// every RISA_CONTEXT_REMIND_MIN. The dispatcher's follow-up starts at the hard
-// limit (`hardOverAt`). A planner (kind `plan`: `plan <topic> --open`, the
-// dispatcher's) has the soft and hard limits of any kind but an orchestrator, at the
-// same times as an orchestrator's, in a planner's words: past soft, head for landing
-// the plan; past hard, land it if that is the next step, else hand over (commit what
-// is written with a _Hand-over_ note, for a fresh planner on the same worktree).
+// Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
+// orchestrator, 160k/200k/225k for the others). Past soft a reminder comes every further
+// 25k; past urgent (`urgentOverAt`) and past hard (`hardOverAt`) at the crossing and every
+// RISA_CONTEXT_REMIND_MIN (10). An orchestrator: past soft, rotate unasked at the next wave
+// boundary, never --mid-wave; past urgent, start no new slice and rotate once those in
+// flight are merged; past hard, rotate at the next safe point, mid-wave if need be. A
+// backlog session has no hard limit: past soft it tells the user its size and asks whether
+// to hand off (no answer: keep going); past urgent it hands off unasked at the next pause.
+// The inbox session's one limit is its soft one (urgent and hard equal it): past it, it
+// hands off unasked. The dispatcher's follow-up starts at the hard limit. A planner (kind
+// `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
+// for landing the plan; past urgent, hand over at the next commit; past hard, land it if
+// that is the next step, else hand over (commit what is written with a _Hand-over_ note,
+// for a fresh planner on the same worktree).
 //
 // A subagent's call (the hook input has `agent_id`) is sized from that agent's
 // own transcript, and its state is kept apart, so it never counts as the
@@ -33,11 +32,21 @@
 // the soft one a reminder asks it to judge, again every further 25k; past the
 // hard one it is told to hand off, on every tool call.
 //
+// An account swap (account.mjs swap; the machine config's `accounts`): an orchestrator,
+// planner, backlog or inbox session whose own account (host.mjs claudeAccount) isn't the
+// folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
+// or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
+// (account.mjs handOffLine; a hand-opened planner, with no managed record, is told it
+// carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
+// (swapToldAt). Its subagents are never told.
+//
 // Records, in .context beside the sessions folder (the main checkout's .loops):
 //   <name>.json            pid, size, readAt, firstOverAt (past soft), remindedAt,
 //                          remindedSize (where the next soft reminder counts
-//                          from), hardOverAt (past hard), nudgeAt (a nudge is
-//                          waiting), nudgeDeliveredAt, keep { reason, until }.
+//                          from), urgentOverAt (past urgent), hardOverAt (past
+//                          hard), nudgeAt (a nudge is waiting), nudgeDeliveredAt,
+//                          keep { reason, until }, swapToldAt (the swap whose
+//                          hand-off line it was given).
 //                          One whose pid isn't the live session's is stale and
 //                          ignored.
 //   .agents/<name>/<id>.json   the same for one subagent of that session, with
@@ -47,11 +56,13 @@
 //   context --keep "<why>"     leave it alone for RISA_CONTEXT_KEEP_MIN (30)
 //   context --all [--json]     every live session
 //
-// RISA_CONTEXT_LIMIT (the soft limit for every kind; else 120000 tokens for an
-// orchestrator, 160000 for the others), RISA_CONTEXT_HARD_LIMIT
-// (225000; never below the soft one) and RISA_CONTEXT_REMIND_MIN (10) are for
-// orchestrators, planners, backlog and inbox sessions; a subagent's limits are constants.
+// A project sets any of the three per role in risa.json (roles.<role>.context.{soft,urgent,hard}:
+// orchestrator, planner, backlog, inbox). Env is the last word, for every kind: RISA_CONTEXT_LIMIT
+// (soft), RISA_CONTEXT_URGENT_LIMIT (urgent, kept between soft and hard), RISA_CONTEXT_HARD_LIMIT
+// (hard, never below soft) and RISA_CONTEXT_REMIND_MIN (10) are for orchestrators, planners,
+// backlog and inbox sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   closeSync,
   fstatSync,
@@ -66,14 +77,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { recordHeartbeat } from "./heartbeat.mjs";
-import { claudeInput } from "./host.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox } from "./messages.mjs";
 
+const require = createRequire(import.meta.url);
 const MIN_MS = 60_000;
 /** How much of a transcript's end is read first; it doubles until a usage is found. */
 const TAIL_BYTES = 256 * 1024;
@@ -89,19 +101,50 @@ const positive = (/** @type {string | undefined} */ value, /** @type {number} */
   const n = Number(value);
   return value && Number.isFinite(n) && n > 0 ? n : fallback;
 };
-/** An orchestrator's (kind `prd`) default soft limit: it rotates early, at the next safe point. */
-const ORCHESTRATOR_SOFT = 120_000;
-/** The default soft limit of a backlog or inbox session (and any kind but an orchestrator). */
-const OTHER_SOFT = 160_000;
-/** A session kind's soft limit; the soft-limit variable (above) overrides it for every kind. */
-export const limitOf = (env = process.env, /** @type {string | undefined} */ kind = undefined) =>
-  positive(env.RISA_CONTEXT_LIMIT, kind === "prd" ? ORCHESTRATOR_SOFT : OTHER_SOFT);
-/** An orchestrator's hard limit, never below the soft one. */
-export const hardLimitOf = (env = process.env) =>
-  Math.max(positive(env.RISA_CONTEXT_HARD_LIMIT, 225_000), limitOf(env));
-/** A session kind's hard limit: a backlog session has none (null); the inbox session's one limit is the soft one. */
-export const hardLimitFor = (/** @type {string | undefined} */ kind, env = process.env) =>
-  kind === "backlog" ? null : kind === "inbox" ? limitOf(env) : hardLimitOf(env);
+/**
+ * The default limits by session kind: an orchestrator (`prd`) rotates early. The inbox
+ * session's one limit is its soft one (its hard equals it); a backlog session has no hard one.
+ */
+const LIMITS = {
+  prd: { soft: 120_000, urgent: 175_000, hard: 225_000 },
+  plan: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+  inbox: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+  backlog: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+};
+/** The role name risa.json uses for a session kind (`roles.<role>.context`). */
+const ROLE_OF = { prd: "orchestrator", plan: "planner", inbox: "inbox", backlog: "backlog" };
+/** The project's config, or null when it doesn't load: the hook never fails on it. */
+const configOrNull = (/** @type {NodeJS.ProcessEnv} */ env) => {
+  try {
+    return loadConfig({ env }).config;
+  } catch {
+    return null;
+  }
+};
+/**
+ * A session kind's limits: the defaults, then the project's `roles.<role>.context`, then
+ * the env variables (above) for every kind. Hard never below soft; urgent between the two.
+ * `config` unset: the project's, read now (null: none).
+ * @param {string | undefined} kind
+ * @param {{ env?: NodeJS.ProcessEnv, config?: Record<string, any> | null }} [opts]
+ * @returns {{ soft: number, urgent: number, hard: number | null }}
+ */
+export function limitsFor(kind, { env = process.env, config } = {}) {
+  const role = ROLE_OF[/** @type {keyof typeof ROLE_OF} */ (kind)];
+  const base = LIMITS[/** @type {keyof typeof LIMITS} */ (kind)] ?? LIMITS.plan;
+  const set = role ? ((config === undefined ? configOrNull(env) : config)?.roles?.[role]?.context ?? {}) : {};
+  const pick = (/** @type {"soft" | "urgent" | "hard"} */ k, /** @type {string} */ name) =>
+    positive(env[name], Number.isInteger(set[k]) && set[k] > 0 ? set[k] : base[k]);
+  const soft = pick("soft", "RISA_CONTEXT_LIMIT");
+  const hard =
+    kind === "backlog"
+      ? null
+      : kind === "inbox"
+        ? soft
+        : Math.max(pick("hard", "RISA_CONTEXT_HARD_LIMIT"), soft);
+  const urgent = Math.min(Math.max(pick("urgent", "RISA_CONTEXT_URGENT_LIMIT"), soft), hard ?? Infinity);
+  return { soft, urgent, hard };
+}
 const remindMsOf = (env = process.env) => positive(env.RISA_CONTEXT_REMIND_MIN, 10) * MIN_MS;
 const keepMsOf = (env = process.env) => positive(env.RISA_CONTEXT_KEEP_MIN, 30) * MIN_MS;
 
@@ -174,6 +217,14 @@ export function orchestratorSoftReminder(
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Rotate unasked between waves only: at the next wave boundary (the wave landed and its docs done, no slice in flight), write _Status_ as the brief for the fresh session, commit it and run \`${toolCmd.prd} rotate\`, without asking. Not mid-wave: \`--mid-wave\` stays for the user's word or past the hard limit.`;
 }
 
+export function orchestratorUrgentReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ urgent,
+  /** @type {number} */ hard,
+) {
+  return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Start no new slice: once the slices in flight are merged, commit _Status_ as the brief for the fresh session and run \`${toolCmd.prd} rotate\`, without asking. With none in flight, rotate now, before the wave's CI run if need be. Not \`--mid-wave\`: that stays for the user's word or past the hard limit.`;
+}
+
 export function orchestratorReminder(/** @type {number} */ size, /** @type {number} */ hard) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Finish the step in hand, commit _Status_, then run \`${toolCmd.prd} rotate --mid-wave --reason "context"\` (plain \`${toolCmd.prd} rotate\` with no slice in flight), without asking. Only a step that can't resume from _Status_ may finish first: run \`${toolCmd.prd} context --keep "<why>"\` and write the reason in _Status_.`;
 }
@@ -186,7 +237,18 @@ export function backlogReminder(/** @type {number} */ size, /** @type {number} *
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)}. This limit is soft: never hand off on your own. At the next pause in the talk with the user, never in the middle of a question, tell them the size and ask whether to hand off or keep going; if they don't answer, keep going. Only on their word to hand off: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), then run \`${toolCmd.prd} rotate --self --brief <that file>\`. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
-export function backlogNudge(/** @type {number} */ size, /** @type {number} */ soft) {
+export function backlogUrgentReminder(/** @type {number} */ size, /** @type {number} */ urgent) {
+  return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)}. Hand off without asking at the next pause in the talk with the user, never in the middle of a question: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
+}
+
+/** The dispatcher's second notice; past `urgent` (when given) it says hand off unasked, as the urgent reminder does. */
+export function backlogNudge(
+  /** @type {number} */ size,
+  /** @type {number} */ soft,
+  /** @type {number | undefined} */ urgent = undefined,
+) {
+  if (urgent !== undefined && size > urgent)
+    return `Context watch, second notice: this session is still at ${kilo(size)} tokens, past the urgent limit of ${kilo(urgent)}, and hasn't handed off. Hand off without asking at the next pause in the talk with the user, never in the middle of a question: run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
   return `Context watch, second notice: this session is still at ${kilo(size)} tokens, well past the soft limit of ${kilo(soft)}. Never hand off on your own: at the next pause in the talk, never in the middle of a question, tell the user the size and ask whether to hand off or keep going; if they don't answer, keep going. The dispatcher also asks the user, and with no answer it leaves the session running. Only on the user's word to hand off: write the brief to the path \`${toolCmd.prd} rotate --self --brief-path\` prints and run \`${toolCmd.prd} rotate --self --brief <that file>\`.`;
 }
 
@@ -207,6 +269,16 @@ export function plannerSoftReminder(
   auto = false,
 ) {
   return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic, auto)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+}
+
+export function plannerUrgentReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ urgent,
+  /** @type {number} */ hard,
+  /** @type {string} */ topic,
+  auto = false,
+) {
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic, auto)}`;
 }
 
 export function plannerReminder(
@@ -280,22 +352,43 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
 }
 
 /**
- * What the hook does with a new size. Pure. `limit` is the soft limit and `hard` the
- * orchestrator's hard one (a backlog session has none).
+ * What the hook does with a new size. Pure. `limit` is the soft limit, `urgent` the urgent
+ * one (unset: none) and `hard` the orchestrator's hard one (a backlog session has none).
  * @param {any} current the record, or null
- * @param {{ pid: number, size: number, now: number, limit: number, hard?: number, remindMs: number,
+ * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
  *   loop?: boolean, backlog?: boolean, inbox?: string, plan?: { topic: string, auto?: boolean } | null }} facts
  *   `inbox`: the inbox session's hand-off command; its one limit is the soft one (`hard` is ignored).
  *   `plan`: a planner's topic and whether it runs unattended; its reminders are a planner's
+ *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
+ *   null; its line leads the message once, until another swap's `at`
  * @returns {{ record: any, message: string | null }}
  */
 export function hookDecision(
+  current,
+  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string } | null }} */ facts,
+) {
+  const d = sizeDecision(current, facts);
+  const swap = facts.loop ? null : facts.swap;
+  if (!swap || d.record.swapToldAt === swap.at) return d;
+  d.record.swapToldAt = swap.at;
+  return { record: d.record, message: [swap.line, d.message].filter(Boolean).join("\n\n") };
+}
+
+/**
+ * hookDecision's size part. Pure.
+ * @param {any} current
+ * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
+ *   loop?: boolean, backlog?: boolean, inbox?: string, plan?: { topic: string, auto?: boolean } | null }} facts
+ * @returns {{ record: any, message: string | null }}
+ */
+function sizeDecision(
   current,
   {
     pid,
     size,
     now,
     limit,
+    urgent,
     hard = Math.max(limit, 225_000),
     remindMs,
     loop = false,
@@ -313,6 +406,7 @@ export function hookDecision(
       "firstOverAt",
       "remindedAt",
       "remindedSize",
+      "urgentOverAt",
       "hardOverAt",
       "nudgeAt",
       "nudgeDeliveredAt",
@@ -326,13 +420,34 @@ export function hookDecision(
   const overHard = size > (inbox ? limit : Math.max(hard, limit));
   if (overHard) record.hardOverAt ??= at;
   else for (const k of ["hardOverAt", "nudgeAt", "nudgeDeliveredAt"]) delete record[k];
+  // Past urgent: the inbox session's urgent is its one limit, so it has none of its own.
+  const overUrgent = !inbox && urgent !== undefined && size > urgent;
+  if (overUrgent) record.urgentOverAt ??= at;
+  else delete record.urgentOverAt;
   if (record.keep) return { record, message: null };
   if (record.nudgeAt && !record.nudgeDeliveredAt) {
     record.nudgeDeliveredAt = at;
     record.remindedAt = at;
     if (inbox) return { record, message: inboxNudge(size, limit, inbox) };
     if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.auto) };
-    return { record, message: backlog ? backlogNudge(size, limit) : orchestratorNudge(size, hard) };
+    return {
+      record,
+      message: backlog
+        ? backlogNudge(size, limit, overUrgent ? urgent : undefined)
+        : orchestratorNudge(size, hard),
+    };
+  }
+  // Past urgent and not past hard (a backlog session has no hard limit of its own): at the
+  // crossing, then every remindMs.
+  if (overUrgent && (backlog || !overHard)) {
+    const crossed = record.urgentOverAt === at;
+    if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
+      return { record, message: null };
+    record.remindedAt = at;
+    const u = /** @type {number} */ (urgent);
+    if (backlog) return { record, message: backlogUrgentReminder(size, u) };
+    if (plan) return { record, message: plannerUrgentReminder(size, u, hard, plan.topic, plan.auto) };
+    return { record, message: orchestratorUrgentReminder(size, u, hard) };
   }
   if (backlog)
     return { record, message: softMessage(record, size, at) ? backlogReminder(size, limit) : null };
@@ -405,7 +520,10 @@ export function sizeRecord(/** @type {string} */ dir, /** @type {string} */ name
  * past the hard one. `hard` null: the session has none (a backlog session).
  * @param {any} record @param {{ limit?: number, hard?: number | null, now?: number }} [opts]
  */
-export function sizeNote(record, { limit = limitOf(), hard = hardLimitOf(), now = Date.now() } = {}) {
+export function sizeNote(
+  record,
+  { limit = limitsFor(undefined).soft, hard = limitsFor(undefined).hard, now = Date.now() } = {},
+) {
   if (typeof record?.size !== "number") return "no size yet";
   const over = hard !== null && record.size > hard ? " OVER hard" : record.size > limit ? " over soft" : "";
   const kept = record.keep && Date.parse(record.keep.until) > now ? `, kept: ${record.keep.reason}` : "";
@@ -542,8 +660,10 @@ function sizeReminder(
   if (typeof transcript !== "string") return null;
   const size = readSize(transcript, { agent: loop });
   if (size === null) return null;
+  const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
+  const limits = limitsFor(session.kind, { env });
   /** @type {string | null} */
   let message = null;
   updateRecord(file, (current) => {
@@ -554,13 +674,16 @@ function sizeReminder(
       pid,
       size,
       now,
-      limit: limitOf(env, session.kind),
-      hard: inbox ? limitOf(env, session.kind) : hardLimitOf(env),
+      limit: limits.soft,
+      urgent: limits.urgent,
+      // A backlog session's hard limit for the dispatcher's follow-up is the orchestrator's.
+      hard: limits.hard ?? limitsFor("prd", { env }).hard ?? undefined,
       remindMs: remindMsOf(env),
       loop,
       backlog,
       inbox,
       plan,
+      swap,
     });
     message = d.message;
     return d.record;
@@ -568,12 +691,69 @@ function sizeReminder(
   return message;
 }
 
+/** A hand-opened planner's swap line: it carries on here, or reopens on the new account. */
+export function planCarryOnLine(
+  /** @type {string} */ topic,
+  /** @type {string} */ from,
+  /** @type {string} */ to,
+) {
+  let branch = `plan/${topic}`;
+  try {
+    branch = branchKinds().branch("plan", topic);
+  } catch {
+    /* no project config here: the default form */
+  }
+  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary commit the PRD and plan as they stand on ${branch} with a _Hand-over_ section at the top of the plan, then tell the user in one line that \`${toolCmd.prd} plan ${topic} --open\` in a new terminal reopens it on ${to}, and only then run \`${toolCmd.prd} end\`.`;
+}
+
+/**
+ * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
+ * when its own account isn't the current account's folder it would open on now (a pin
+ * or RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap). Never throws.
+ * @param {any} session @param {string} name @param {string} sessions
+ * @param {NodeJS.ProcessEnv} env @param {string} inbox the inbox session's rotate command
+ * @returns {{ at: string, line: string } | null}
+ */
+export function swapNotice(session, name, sessions, env, inbox = "") {
+  try {
+    // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
+    // test's) has no accounts.
+    /** @type {typeof import("./account.mjs")} */
+    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("./account.mjs");
+    /** @type {typeof import("./machine.mjs")} */
+    const { accountsOf, loadMachineConfig } = require("./machine.mjs");
+    const machine = loadMachineConfig({ env });
+    const accounts = accountsOf(machine);
+    const current = currentAccountOf(machine, env);
+    if (!accounts.length || !current) return null;
+    // The folder it would open on now: the current account's, unless a pin chose another.
+    const main = dirname(dirname(sessions));
+    const choice = claudeChoiceFor({ main, role: roleOfKind(session.kind), env });
+    const to = accountKey(current.dir, env);
+    if (accountKey(choice?.dir, env) !== to) return null;
+    const own = claudeAccount(env);
+    if (own === to) return null;
+    const of = (/** @type {string | null} */ key) =>
+      accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
+    const state = readAccountState(accountStatePath(env));
+    const topic = session.topic || name.replace(/^(prd|plan)-/, "");
+    // A hand-opened planner (no managed record) is never ended with no replacement.
+    const line =
+      session.kind === "plan" && !session.managed
+        ? planCarryOnLine(topic, of(own), current.name)
+        : handOffLine(session.kind, topic, of(own), current.name, { inbox });
+    return line ? { at: state?.at ?? "", line } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Every live session with its size and limits (`hard` null for a backlog session, the soft
  * limit for the inbox session). `limit` unset: each session's kind's own.
  * @param {string} sessions @param {{ limit?: number, hardLimit?: number, now?: number }} [opts]
  */
-export function liveSizes(sessions, { limit: fixed, hardLimit = hardLimitOf(), now = Date.now() } = {}) {
+export function liveSizes(sessions, { limit: fixed, hardLimit, now = Date.now() } = {}) {
   const dir = contextDirOf(sessions);
   // Each process's start by its own ps call's clock: a `now` taken before every call
   // would date the later ones earlier by however long the calls took under load.
@@ -582,8 +762,10 @@ export function liveSizes(sessions, { limit: fixed, hardLimit = hardLimitOf(), n
     .map(({ name, record }) => {
       const size = sizeRecord(dir, name, record.pid ?? 0);
       const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
-      const limit = fixed ?? limitOf(process.env, record.kind);
-      const hard = record.kind === "backlog" ? null : record.kind === "inbox" ? limit : hardLimit;
+      const own = limitsFor(record.kind);
+      const limit = fixed ?? own.soft;
+      const hard =
+        record.kind === "backlog" ? null : record.kind === "inbox" ? limit : (hardLimit ?? own.hard);
       return {
         name,
         pid: record.pid,
@@ -603,7 +785,7 @@ function cli(/** @type {string[]} */ args) {
   const sessions = defaultDir();
   const dir = contextDirOf(sessions);
   if (args[0] === "--all") {
-    const rows = liveSizes(sessions, { hardLimit: hardLimitOf() });
+    const rows = liveSizes(sessions);
     if (args.includes("--json")) console.log(JSON.stringify(rows));
     else for (const r of rows) console.log(`${r.name}  ${r.note}`);
     return 0;
@@ -649,14 +831,13 @@ function cli(/** @type {string[]} */ args) {
     return 0;
   }
   const record = sizeRecord(dir, name, pid);
-  const limit = limitOf(process.env, session.kind);
-  const hard = hardLimitFor(session.kind);
+  const { soft: limit, hard } = limitsFor(session.kind);
   const limits = `soft ${kilo(limit)}, ${hard === null ? "no hard limit" : `hard ${kilo(hard)}`}`;
   console.log(`${name}: ${sizeNote(record, { limit, hard })} (${limits})`);
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args[0] === "hook") {
     // The hook can never hurt a session: no output and exit 0 on any error.

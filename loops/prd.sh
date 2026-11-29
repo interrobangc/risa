@@ -123,6 +123,12 @@ ${prd_cmd} <command>
                               and weekly (a gateway's spend limit too) use and reset times, unknown when no
                               reading is newer than \$RISA_USAGE_STALE_MIN (15) min, and the sessions
                               stopped on a rate limit (.loops/.usage/<session>.json)
+    account [status] [--json]   the machine config's Claude accounts: each one's folder, plan and usage, which is
+                              current (sessions open on it unless their repo pins a folder; ~/.risa/account.json), the pins
+    account setup <name>      link backup account NAME's Claude folder to the main one's shared entries (settings,
+                              CLAUDE.md, skills, each project's memory, …); real files are skipped, never replaced
+    account swap [<name>] [--why <text>]   make another account current (no name: the other one with the
+                              lowest usage); sessions still on the old one are told how to hand off, none ended
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or
@@ -550,7 +556,7 @@ case $cmd in
       echo "Worktree $topic already exists at $loops/$topic."
       echo
       echo "Open its orchestrator in a new terminal:"
-      echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
+      echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --model $agent_model --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
     else
       exec "$bin/new.sh" prd "$@"
     fi
@@ -688,6 +694,7 @@ case $cmd in
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
+  account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;

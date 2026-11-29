@@ -86,6 +86,7 @@ const TYPES = {
     want: "an id prefix (capitals: B, RISA)",
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
+  count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
@@ -113,7 +114,9 @@ export const SHAPE = [
   ["tool.self", "flag?"],
   // Paths, from the repo's root.
   ["paths.backlog", "path"],
-  ["paths.inbox", "path"],
+  // The trunk inbox: needed unless inbox.repo is set (then unread, and the loader fills it
+  // as <paths.plans>/inbox.md when left out, so no reader goes without a value).
+  ["paths.inbox", "path?"],
   ["paths.archive", "path"],
   ["paths.plans", "path"],
   ["paths.docs", "path"],
@@ -135,6 +138,10 @@ export const SHAPE = [
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
+  // A role's context limits in tokens (orchestrator, planner, backlog, inbox; context.mjs limitsFor).
+  ["roles.*.context.soft", "count?"],
+  ["roles.*.context.urgent", "count?"],
+  ["roles.*.context.hard", "count?"],
   // Branches.
   ["branches.trunk", "branch"],
   // Long-lived branches besides the trunk (none: the trunk is the only one, as in Risa's own repo).
@@ -313,6 +320,16 @@ export function configProblems(raw) {
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
   }
+  // A role's context limits rise: urgent not below soft, hard not below urgent (else soft).
+  for (const [key, value] of found) {
+    const [, role, limit] = /^roles\.([^.]+)\.context\.(urgent|hard)$/.exec(key) ?? [];
+    if (!role || typeof value !== "number") continue;
+    const lower = (limit === "hard" ? ["urgent", "soft"] : ["soft"]).find(
+      (k) => typeof has.get(`roles.${role}.context.${k}`) === "number",
+    );
+    if (lower && value < Number(has.get(`roles.${role}.context.${lower}`)))
+      problems.push(`${key}: must not be below roles.${role}.context.${lower}`);
+  }
   const trunk = has.get("branches.trunk");
   const guarded = has.get("branches.protected");
   if (Array.isArray(guarded) && guarded.includes(trunk))
@@ -320,6 +337,8 @@ export function configProblems(raw) {
   const idPrefix = has.get("backlog.idPrefix");
   if (has.has("backlog.formerIdPrefix") && has.get("backlog.formerIdPrefix") === idPrefix)
     problems.push("backlog.formerIdPrefix: must differ from backlog.idPrefix");
+  // The trunk inbox is needed unless the store holds the inbox.
+  if (!has.has("paths.inbox") && !has.has("inbox.repo")) problems.push("paths.inbox: missing");
   // The inbox group needs its repo; its file is a name at the store's root.
   if (isObject(/** @type {Record<string, unknown>} */ (raw).inbox) && !has.has("inbox.repo"))
     problems.push("inbox.repo: missing");
@@ -421,8 +440,19 @@ export function loadConfig({ path, env = process.env } = {}) {
   const problems = configProblems(raw);
   if (problems.length) throw new ConfigError(problems.map((p) => `${file}: ${p}`));
   const root = rootOf(file);
-  return { config: root === dirname(file) ? raw : withRuleFiles(raw, root), path: file, root };
+  const config = withTrunkInbox(raw);
+  return { config: root === dirname(file) ? config : withRuleFiles(config, root), path: file, root };
 }
+
+/**
+ * A valid config with `paths.inbox` set: as given, else (a store holds the inbox) a copy
+ * with `<paths.plans>/inbox.md`, which nothing reads while `inbox` is set.
+ * @param {Record<string, any>} raw a valid config
+ */
+const withTrunkInbox = (raw) =>
+  raw.paths.inbox === undefined
+    ? { ...raw, paths: { ...raw.paths, inbox: `${raw.paths.plans}/inbox.md` } }
+    : raw;
 
 /**
  * The test rules and gates the folder form finds by name: an unset key of these is

@@ -4,7 +4,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { anchorsOf, asPath, checkAnchors, codeSpans, mergedSlices } from "./anchors.mjs";
+import {
+  anchorsOf,
+  asPath,
+  checkAnchors,
+  codeSpans,
+  mergedSlices,
+  missLines,
+  summaryLine,
+  warningLines,
+} from "./anchors.mjs";
 
 const CLI = new URL("./anchors.mjs", import.meta.url).pathname;
 
@@ -83,6 +92,29 @@ describe("mergedSlices", () => {
       "| Slice | Wave | State | Merge into `prd/x` (slice commits) |\n| - | - | - | - |\n| 4 | 1 | planned | — |\n| 5 | 1 | ok | `deadbeef` (`1234567`) |";
     expect([...mergedSlices([status, other])].sort()).toEqual([1, 3, 5]);
   });
+
+  it("counts a slice a merge subject scoped to the topic names, not another topic's", () => {
+    const subjects = [
+      "feat(t): a thing (slice 3, RISA-9)",
+      "fix(t)!: another (slice 6)",
+      "feat(other): theirs (slice 4, RISA-9)",
+      "docs(t): status: slice 7 merged",
+      "feat: no scope (slice 8)",
+    ].join("\n");
+    const status = "| Slice | State | Merge |\n| - | - | - |\n| 1 | merged | abc1234 |\n| 2 | started | |";
+    const merged = mergedSlices([status], { subjects, topic: "t" });
+    expect([...merged].sort()).toEqual([1, 3, 6]);
+    expect([...mergedSlices([status], { subjects, topic: "other" })].sort()).toEqual([1, 4]);
+    expect([...mergedSlices([status], { subjects })]).toEqual([1]);
+  });
+
+  it("ignores a subject whose items the slice doesn't name (an older run's slice of that number)", () => {
+    const planText = `${plan("Build (RISA-12): x.", 3)}\n### Slice 4: other\n\nBuild: y.\n`;
+    const subjects = "feat(t): old run (slice 3, B-875)\nfeat(t): new (slice 4, RISA-40)\n";
+    expect([...mergedSlices([planText], { subjects, topic: "t" })]).toEqual([4]);
+    const now = `${subjects}fix(t): this run (slice 3, RISA-12)\n`;
+    expect([...mergedSlices([planText], { subjects: now, topic: "t" })].sort()).toEqual([3, 4]);
+  });
 });
 
 describe("checkAnchors", () => {
@@ -116,6 +148,55 @@ describe("checkAnchors", () => {
       { slice: 2, text: 'line-number anchor "land.sh ~158": name the file and function instead' },
     ]);
   });
+
+  it("skips a slice with no table row that a merge subject for its topic names", () => {
+    const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
+    const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
+    const r = checkAnchors({ planText, subjects, topic: "t", base });
+    expect(r.checked).toEqual([4]);
+    expect(r.misses).toEqual([{ slice: 4, kind: "path", path: "scripts/loops/gone.mjs" }]);
+  });
+});
+
+describe("the output lines", () => {
+  it("names each warning's text once, its slices together", () => {
+    expect(
+      warningLines([
+        { slice: 2, text: "no Check field" },
+        { slice: 3, text: "too big" },
+        { slice: 3, text: "no Check field" },
+        { slice: 3, text: "no Check field" },
+      ]),
+    ).toEqual(["warning: slices 2, 3: no Check field", "warning: slice 3: too big"]);
+  });
+
+  it("puts a slice's missing paths on one line and a file's missing symbols on one", () => {
+    expect(
+      missLines(
+        [
+          { slice: 1, kind: "path", path: "a.mjs" },
+          { slice: 1, kind: "symbol", path: "b.mjs", symbol: "f" },
+          { slice: 1, kind: "path", path: "c.mjs" },
+          { slice: 2, kind: "symbol", path: "b.mjs", symbol: "g" },
+        ],
+        "main",
+      ),
+    ).toEqual([
+      "slice 1: not on main: `a.mjs`, `c.mjs`",
+      "slice 1: not in `b.mjs` on main: `f`",
+      "slice 2: not in `b.mjs` on main: `g`",
+    ]);
+  });
+
+  it("counts the slices in the summary", () => {
+    const budget = { warnings: [], wavesFrom: "w" };
+    expect(summaryLine({ ref: "main", checked: [], misses: 0, budget })).toBe(
+      "anchors ok on main (no unmerged slices)",
+    );
+    expect(
+      summaryLine({ ref: "main", checked: [1, 2], misses: 1, budget: { warnings: [1], wavesFrom: "w" } }),
+    ).toBe("1 anchor(s) missing on main (2 unmerged slices; budget w): fix the plan before the first slice");
+  });
 });
 
 describe("the command line", () => {
@@ -133,31 +214,82 @@ describe("the command line", () => {
   });
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
-  it("exits 0 whether or not an anchor is missing, naming each miss", () => {
-    writeFileSync(join(repo, "plans/t-plan.md"), plan("`scripts/a.mjs` `here`"));
-    let r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+  const withCheck = (/** @type {string} */ body, n = 1) =>
+    `### Slice ${n}: thing\n\nStack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: scripts/a.test.mjs\n\n${body}\n`;
+
+  it("prints the single summary line when every anchor resolves, nothing per anchor found", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `# Plan\n\n## Wave 1\n\n${withCheck("Edit `scripts/a.mjs` `here`, `scripts/a.mjs` and `scripts/`.")}`,
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe("anchors ok on dev (slices 1)\n");
-    writeFileSync(join(repo, "plans/t-plan.md"), plan("`scripts/a.mjs` `gone` and `scripts/b.mjs`"));
-    r = spawnSync("node", [CLI, "t", "--repo", repo, "--base", "dev"], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
+  });
+
+  it("prints a miss and the summary, exiting 0 whether or not an anchor is missing", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `# Plan\n\n## Wave 1\n\n${withCheck("`scripts/a.mjs` `gone` and `scripts/b.mjs`, `scripts/c.mjs`")}`,
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo, "--base", "dev"], { encoding: "utf8" });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("slice 1: `scripts/b.mjs` is not on dev\n");
-    expect(r.stdout).toContain("slice 1: `gone` is not in `scripts/a.mjs` on dev\n");
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe(
+      "slice 1: not on dev: `scripts/b.mjs`, `scripts/c.mjs`\n" +
+        "slice 1: not in `scripts/a.mjs` on dev: `gone`\n" +
+        "3 anchor(s) missing on dev (1 unmerged slice): fix the plan before the first slice\n",
+    );
+  });
+
+  it("prints a budget warning once, naming each slice it holds for, and where the waves came from in the summary", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `${plan("`scripts/a.mjs`")}\n### Slice 2: more\n\n\`scripts/a.mjs\`\n`,
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe("warning: slices 1, 2: no Check field (its one test file)\n");
+    expect(r.stdout).toMatch(/^anchors ok on dev \(2 unmerged slices; budget .+\)\n$/);
   });
 
   it("prints an unmerged slice's unknown Model after the anchor lines and exits 1", () => {
     const withModel = (/** @type {string} */ m) =>
-      plan(`Stack: no · Reads: x.md · Tests: unit · Model: ${m}\n\n\`scripts/a.mjs\` \`here\``);
+      plan(
+        `Stack: no · Reads: x.md · Tests: unit · Check: scripts/a.test.mjs · Model: ${m}\n\n\`scripts/a.mjs\` \`here\``,
+      );
     writeFileSync(join(repo, "plans/t-plan.md"), withModel("haiku"));
     let r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
     expect(r.status).toBe(1);
-    expect(r.stdout).toBe("anchors ok on dev (slices 1)\n");
+    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
     expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"$/m);
     writeFileSync(join(repo, "plans/t-plan.md"), withModel("sonnet"));
     r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe("anchors ok on dev (slices 1)\n");
+    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
     expect(r.stderr).not.toMatch(/error/);
+  });
+
+  it("skips a slice the base's history names merged for this topic", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `${plan("`scripts/gone.mjs`")}\n### Slice 2: next\n\n\`scripts/a.mjs\`\n`,
+    );
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "feat(t): a thing (slice 1, RISA-9)",
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^anchors ok on dev \(1 unmerged slice[;)]/);
   });
 
   it("refuses a missing plan or ref with exit 2", () => {

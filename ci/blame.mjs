@@ -1,23 +1,36 @@
 // Whose failure it is: pure, so `ci blame` and `ci file` (ci.mjs) and the
 // tests share it.
 //
-// A branch's failures are compared with a run on dev's tip. Failing there too is
-// dev's; passing there is the branch's; a test file dev doesn't have is the
-// branch's. A dev result that can't prove either (infra, cut short, a flake on
-// dev, a quarantined test that didn't pass there, a named test in a file dev
-// couldn't load) leaves the failure unknown: it is never assigned, and never green.
+// A branch's failures are compared with a run on the trunk's tip (the config's
+// branches.trunk; "dev" in names and fields). Failing there too is the trunk's;
+// passing there is the branch's; a test file the trunk doesn't have is the
+// branch's. A trunk result that can't prove either (infra, cut short, a flake on
+// the trunk, a quarantined test that didn't pass there, a named test in a file the
+// trunk couldn't load) leaves the failure unknown: it is never assigned, and never
+// green. The words a user reads name the trunk, passed in by the command (or read
+// from the config when a caller passes none), never read at import.
 import { dirname } from "node:path";
 
-import { backlogIds } from "../loops/config.mjs";
+import { backlogIds, branchKinds } from "../loops/config.mjs";
 import { findingKey, keyMark } from "./filing.mjs";
 import { isQuarantined } from "./ci-lists.mjs";
 import { ciFailureTopic } from "./release.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
-/** A dev-brake notice: its item and key. */
-const BRAKE_NOTICE = new RegExp(`^dev brake ${backlogIds().lookupPattern} \\[ci-key ([^\\]]+)\\]`);
+/** The config's trunk, read when called. */
+const configTrunk = () => branchKinds().trunk;
 
-/** The whole tier a failed check job needs on dev. */
+/**
+ * A trunk-brake notice: its item and key. It reads the trunk's name or dev: notices
+ * posted before the wording named the trunk say dev.
+ * @param {string} trunk
+ */
+const brakeNoticePattern = (trunk) => {
+  const names = [...new Set([trunk, "dev"])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^(?:${names.join("|")}) brake ${backlogIds().lookupPattern} \\[ci-key ([^\\]]+)\\]`);
+};
+
+/** The whole tier a failed check job needs on the trunk. */
 const CHECK_JOB_TIER = /** @type {const} */ ({ static: "static", build: "full" });
 const MAX_TITLE = 120;
 const MAX_NOTICE = 200;
@@ -193,34 +206,41 @@ const title = (/** @type {string} */ text) => {
 };
 
 /**
- * One finding per dev failure, in the config's CI failure topic (release.mjs's ciFailureTopic).
+ * One finding per trunk failure, in the config's CI failure topic (release.mjs's ciFailureTopic).
  * @param {Placed[]} failures
- * @param {{ branch: string, url?: string, topic?: string }} from
+ * @param {{ branch: string, url?: string, topic?: string, trunk?: string }} from
  */
-export const devFindings = (failures, { branch, url, topic }) => {
+export const devFindings = (failures, { branch, url, topic, trunk }) => {
   if (!failures.length) return [];
   const prd = topic ?? ciFailureTopic();
+  const on = trunk ?? configTrunk();
   return failures.map((f) => ({
     key: f.key,
-    title: title(`CI: ${label(f)} fails on dev`),
+    title: title(`CI: ${label(f)} fails on ${on}`),
     prd,
-    note: `Fails on dev too${f.brake ? " (a brake)" : ""}; found by ${branch}${url ? ` in ${url}` : ""}.${messageNote(f)}`,
+    note: `Fails on ${on} too${f.brake ? " (a brake)" : ""}; found by ${branch}${url ? ` in ${url}` : ""}.${messageNote(f)}`,
     quarantine: null,
   }));
 };
 
 /**
- * The board's line for a dev brake.
+ * The board's line for a trunk brake.
  * @param {string} id
  * @param {Placed} f
+ * @param {string} [trunk] the config's when not given
  */
-export function brakeNotice(id, f) {
-  const text = `dev brake ${id} ${keyMark(f.key)}: ${label(f)}`.replace(/\s+/g, " ");
+export function brakeNotice(id, f, trunk = configTrunk()) {
+  const text = `${trunk} brake ${id} ${keyMark(f.key)}: ${label(f)}`.replace(/\s+/g, " ");
   return text.length > MAX_NOTICE ? `${text.slice(0, MAX_NOTICE - 1)}…` : text;
 }
 
-/** The key a dev-brake notice carries, or null for any other notice. */
-export const noticeKey = (/** @type {string} */ text) => BRAKE_NOTICE.exec(text)?.[1] ?? null;
+/**
+ * The key a trunk-brake notice carries (worded with the trunk's name or dev), or
+ * null for any other notice.
+ * @param {string} text
+ * @param {string} [trunk] the config's when not given
+ */
+export const noticeKey = (text, trunk = configTrunk()) => brakeNoticePattern(trunk).exec(text)?.[1] ?? null;
 
 /**
  * Sort a verdict's flakes: a file the branch touched is the branch's and nothing

@@ -137,6 +137,7 @@ beforeAll(() => {
     "open-session.sh",
     "open-session.mjs",
     "host.mjs",
+    "is-main.mjs",
     "planner-model.mjs",
     "sessions.mjs",
     "captain.mjs",
@@ -376,8 +377,34 @@ describe("choosing the command", () => {
       mode: "continue",
       auto: true,
       managed: false,
-      command: `${W} --auto -- --continue --remote-control prd-t`,
+      command: `${W} --auto -- --model opus --continue --remote-control prd-t`,
     });
+  });
+
+  it("starts, continues and rotates an orchestrator on its recorded model, else opus (RISA-1109)", () => {
+    const choose = (conversation, record) =>
+      chooseCommand({
+        dir: "/w/.loops/t",
+        branch: "prd/t",
+        conversation,
+        runThrough: false,
+        record,
+        wrapper: SESSION_SH,
+      }).command;
+    expect(choose(false, null)).toBe(
+      `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+    );
+    expect(choose(true, {})).toBe(`${W} -- --model opus --continue --remote-control prd-t`);
+    expect(choose(true, { rotating: true })).toBe(
+      `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+    );
+    expect(choose(false, { model: "fable" })).toBe(
+      `${W} -- --model fable --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+    );
+    expect(choose(true, { model: "fable" })).toBe(`${W} -- --model fable --continue --remote-control prd-t`);
+    expect(choose(true, { model: "fable", rotating: true })).toBe(
+      `${W} -- --model fable --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+    );
   });
 
   it("starts a fresh orchestrator with the resume prompt, --auto only for run-through", () => {
@@ -390,10 +417,10 @@ describe("choosing the command", () => {
         wrapper: SESSION_SH,
       }).command;
     expect(fresh(false)).toBe(
-      `${W} -- --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(fresh(true)).toBe(
-      `${W} --auto -- --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      `${W} --auto -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     );
   });
 
@@ -409,7 +436,7 @@ describe("choosing the command", () => {
       });
     expect(choose({ auto: true })).toMatchObject({
       auto: true,
-      command: `${W} --auto -- --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      command: `${W} --auto -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     });
     expect(choose({ auto: false }).auto).toBe(false);
     expect(choose(null).auto).toBe(false);
@@ -427,7 +454,7 @@ describe("choosing the command", () => {
       }),
     ).toMatchObject({
       mode: "fresh",
-      command: `${W} --auto -- --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      command: `${W} --auto -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     });
   });
 
@@ -459,10 +486,10 @@ describe("choosing the command", () => {
       });
     expect(choose("prd/t", true, { managed: true })).toMatchObject({
       managed: true,
-      command: `${W} --managed -- --continue --remote-control prd-t`,
+      command: `${W} --managed -- --model opus --continue --remote-control prd-t`,
     });
     expect(choose("prd/t", false, { managed: true, auto: true }).command).toBe(
-      `${W} --auto --managed -- --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      `${W} --auto --managed -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     );
     expect(choose("prd/t", false, { auto: true }).managed).toBe(false);
     expect(choose("plan/u", false, { managed: true, auto: true })).toMatchObject({
@@ -483,7 +510,7 @@ describe("choosing the command", () => {
         carryOn: true,
       });
     expect(choose("prd/t", true).command).toBe(
-      `${W} --managed -- --continue --remote-control prd-t '${carryOnPrompt("prd", "t").replace(/'/g, "'\\''")}'`,
+      `${W} --managed -- --model opus --continue --remote-control prd-t '${carryOnPrompt("prd", "t").replace(/'/g, "'\\''")}'`,
     );
     expect(carryOnPrompt("prd", "t")).toMatch(
       /usage limit, and the limit has now reset\. .*pnpm prd land --resume/,
@@ -492,7 +519,7 @@ describe("choosing the command", () => {
       `--continue --remote-control plan-u '${carryOnPrompt("plan", "u")}'`,
     );
     expect(choose("prd/t", false).command).toBe(
-      `${W} --managed -- --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} --managed -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(choose("prd/t", true, { managed: true, rotating: true }).mode).toBe("fresh");
   });
@@ -549,7 +576,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "auto",
         "prd-auto --auto",
-        `--remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
+        `--model opus --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
       ),
     );
     const script = tabScript();
@@ -619,7 +646,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "asks",
         "prd-asks --auto",
-        `--remote-control prd-asks "$(${join(main, "loops/prompt.sh")} orchestrator asks --resume --auto)"`,
+        `--model opus --remote-control prd-asks "$(${join(main, "loops/prompt.sh")} orchestrator asks --resume --auto)"`,
       ),
     );
     saveConversation("plan-v");
@@ -691,7 +718,9 @@ describe("pnpm prd open", () => {
     saveConversation("asks");
     const out = ok(["asks"]);
     expect(out).toMatch(/continuing its saved conversation/);
-    expect(tabCommand()).toBe(tabLine("asks", "prd-asks", "--continue --remote-control prd-asks"));
+    expect(tabCommand()).toBe(
+      tabLine("asks", "prd-asks", "--model opus --continue --remote-control prd-asks"),
+    );
   });
 
   it("ignores a projects folder with no transcript in it", () => {
@@ -710,11 +739,11 @@ describe("pnpm prd open", () => {
     const out = ok(["auto"], { RISA_ITERM_APP: join(root, "no-such-app") });
     expect(out).toMatch(/iTerm2 isn't here/);
     expect(out).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
+      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
     );
     saveConversation("auto");
     expect(ok(["auto", "--print"])).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --continue --remote-control prd-auto`,
+      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --continue --remote-control prd-auto`,
     );
     expect(calls()).not.toMatch(/osascript/);
   });

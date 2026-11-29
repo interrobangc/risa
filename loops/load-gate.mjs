@@ -15,7 +15,7 @@
 // the 1, 5 and 15 minute loads (one number alone is the 5-minute load).
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean }} Gate */
@@ -92,7 +92,7 @@ export function sayGate(g, env = {}) {
     : `load gate: 5-minute load ${fmt(g.load)} against ${against}: not busy`;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const arg = process.argv[2];
   const g = readLoadGate();
   if (arg === "--json") console.log(JSON.stringify({ state: stateOf(g), ...g }));

@@ -189,6 +189,7 @@ export function useDispatchRepo() {
       "session-requests.mjs",
       "notices.mjs",
       "messages.mjs",
+      "is-main.mjs",
       "asks.mjs",
       "ask.mjs",
       "skeptics.mjs",
@@ -212,6 +213,7 @@ export function useDispatchRepo() {
       "finish.mjs",
       "landed.mjs",
       "resume.mjs",
+      "account.mjs",
     ])
       copyFileSync(join(HERE, f), scripts(f));
     writeFileSync(scripts("new.sh"), NEW_SH);

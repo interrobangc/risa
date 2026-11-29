@@ -144,7 +144,14 @@ beforeAll(() => {
   loops = join(main, ".loops");
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "plans"), { recursive: true });
-  for (const f of ["prompt.sh", "lib.sh", "config.mjs", "slice-fields.mjs", "slice-brief.mjs"]) {
+  for (const f of [
+    "prompt.sh",
+    "lib.sh",
+    "config.mjs",
+    "slice-fields.mjs",
+    "slice-brief.mjs",
+    "is-main.mjs",
+  ]) {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   }
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
@@ -196,7 +203,7 @@ describe("orchestrator", () => {
       const out = ok("orchestrator", "T", ...flags);
       expect(out).toContain("**Code lands through a GitHub PR into dev, reviewed by Codex.**");
       expect(out).toContain("`pnpm prd pr T`");
-      expect(out).toContain("`pnpm prd review T --wait` in the background");
+      expect(out).toContain("run `pnpm prd review T --wait`.");
       expect(out).toContain("push a real one off to the backlog");
       expect(out).toContain(
         "when `add` stops on a look-alike (exit 3), `note` the item it names if that covers the finding, or rerun with `--anyway` if it doesn't",
@@ -273,7 +280,7 @@ describe("orchestrator", () => {
       const out = ok("orchestrator", "T", ...flags);
       expect(out).toContain("`pnpm prd ask --topic T --question");
       expect(out).toContain("PushNotification tool yourself");
-      expect(out).toContain("`pnpm prd ask --wait <id>` in the background");
+      expect(out).toContain("Then run `pnpm prd ask --wait <id>` and carry on");
       expect(out).toContain("`pnpm prd answer <id>");
       expect(out).toContain("`pnpm prd ask --topic T --report");
       expect(out).toContain("never pushed: no PushNotification for a report");
@@ -305,7 +312,7 @@ describe("orchestrator", () => {
   it("carries the watch steps in every variant: mark first, confirm a stop, a stall skeptic", () => {
     for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
       const out = ok("orchestrator", "T", ...flags);
-      expect(out).toContain("keep one `pnpm prd watch T --wait` running in the background");
+      expect(out).toContain("keep one `pnpm prd watch T --wait` running.");
       expect(out).toContain("**marking first** (`pnpm prd watch T --mark <n> <mark>`)");
       expect(out).toMatch(/\*\*nudge:\*\* mark `nudged`, then SendMessage .*mark `replied`/);
       expect(out).toMatch(
@@ -328,9 +335,7 @@ describe("orchestrator", () => {
   it("--resume restarts the watch after respawning", () => {
     const out = ok("orchestrator", "T", "--resume");
     const respawn = out.indexOf("**Respawn each in-flight slice**");
-    expect(
-      out.indexOf("Then start the watch again: `pnpm prd watch T --wait` in the background"),
-    ).toBeGreaterThan(respawn);
+    expect(out.indexOf("Then start the watch again: `pnpm prd watch T --wait`")).toBeGreaterThan(respawn);
     expect(ok("orchestrator", "T")).not.toContain("start the watch again");
   });
 
@@ -489,7 +494,7 @@ describe("sending failures back", () => {
     const out = ok("orchestrator", "T");
     expect(out).toContain("no local quick check after a merge or dev sync when a CI run follows");
     expect(out).not.toContain('`pnpm prd check --quick "slice <n> merged"`');
-    expect(out).toContain("`pnpm prd ci run <tier> --wait` in the background");
+    expect(out).toContain("`pnpm prd ci run <tier> --wait`, with the tier");
     expect(out).toContain(
       "the tier `pnpm prd tier` proposes (it prints the tier and why) unless you have a reason",
     );
@@ -536,6 +541,36 @@ describe("waiting on a check", () => {
       expect(out).toContain("never `pgrep -f`");
     }
   });
+
+  it("orchestrator and slice prompts carry the one-wait rule once and name no polling step (RISA-1117)", () => {
+    const never =
+      "never by polling it with `sleep`, a loop of status calls or a repeated `pnpm prd status`/`gh run view` turn.";
+    const orchestrators = [[], ["--auto"], ["--resume"], ["--resume", "--auto"]].map((flags) =>
+      ok("orchestrator", "T", ...flags),
+    );
+    const slices = [ok("slice", "T", "1"), ok("slice", "T", "1", "--continue")];
+    for (const out of [...orchestrators, ...slices]) {
+      const rule = out.match(/^- \*\*Wait, never poll\.\*\*.*$/gm) ?? [];
+      expect(rule).toHaveLength(1);
+      expect(rule[0]).toContain(never);
+      // Outside the rule: no polling step, and no per-command "in the background" left to fold.
+      const rest = out.replace(rule[0], "");
+      expect(rest).not.toMatch(/\bsleep\b|gh run view|Bash loop|\bpoll/i);
+      expect(rest).not.toMatch(/--wait`? in the background/);
+    }
+    for (const out of orchestrators) {
+      expect(out).toContain(
+        "with its one background wait (`run_in_background`; start it again each time it exits, 75 included)",
+      );
+      expect(out).toContain(
+        "A turn woken by nothing new restarts the wait that woke it, if it exited, and ends at once.",
+      );
+    }
+    for (const out of slices) {
+      expect(out).toContain("(`pnpm prd wait check` for a check, run again each time it exits 75)");
+      expect(out).toContain("After your hand-off, a turn woken by nothing new ends at once.");
+    }
+  });
 });
 
 describe("helpers", () => {
@@ -556,6 +591,16 @@ describe("plan and backlog", () => {
     expect(plan).toContain("**Decide, then report: no interview.**");
     expect(plan).not.toContain("begin the interview");
     expect(plan).not.toContain(RESUME);
+    // The draft's mechanical rules run as a script before the skeptic (RISA-1121).
+    expect(plan).toMatch(
+      /\*\*Check the draft before its skeptic:\*\* `node \S+\/check-plan\.mjs --plan plans\/T-plan\.md`.*exits 1 on any\./,
+    );
+    expect(plan.indexOf("check-plan.mjs --plan")).toBeLessThan(plan.indexOf("prompt skeptic plan"));
+    // One rerun, then a flag judged wrong goes to the skeptic with its reason: no loop.
+    expect(plan).toContain(
+      "run it once more. A flag still left that you judge wrong, name in the plan for the skeptic with your reason",
+    );
+    expect(plan).not.toContain("until it prints `plan ok`");
     expect(ok("backlog")).toContain("You are the new backlog/inbox planning agent.");
   });
 

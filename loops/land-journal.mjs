@@ -23,7 +23,7 @@
 //   node land-journal.mjs list <dir>                        the records, as JSON
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "end"];
 export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "end"];
@@ -195,4 +195,4 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (isMain(import.meta.url)) main();
