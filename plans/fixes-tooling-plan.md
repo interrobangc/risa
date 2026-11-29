@@ -10,6 +10,7 @@
 - 2026-11-28 (relayed by the backlog session; asked how to get RISA-1093 moving, since fixes-test won't start with 1 item waiting, the user picked the option): "Into fixes-tooling (Recommended)" (the option read: "Move RISA-1093 to the running fixes-tooling topic as a later wave of two slices.")
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
 - 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
+- 2026-11-28 (relayed by the backlog session, Adm Hayes; about orchestrators running on Fable, the account default, which a rotation carries over; the user picked the option): "Restart on opus at wave end"
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
@@ -23,7 +24,7 @@
 
 **Wave 15's first gate failed** (CI unit, run 46208747794 on d9abe646): the test fixtures' copy lists lacked `is-main.mjs`. Fixed by 7b3ce2c on slice/fixes-tooling/64 (12 fixture lists; slice check passed), merged again as 2a38164; then `risa sync` and a second `risa ci run unit --wait` on the synced tip. `risa ci blame` read "unknown (could not fetch dev)": file it. Slice worktrees stay until green.
 
-**At wave 15's landing:** send the backlog session a line at once (it relayed, 2026-11-28, that on the user's word the next release tag is cut as soon as this wave is in main), and Capt Janeway (prd-usage-aware-drain) the landing notice.
+**At wave 15's landing:** send the backlog session (now Adm Hayes · backlog (risa)) a line at once (the tag, under _From the user_), and Capt Janeway (prd-usage-aware-drain) the landing notice. Then write _Status_ as the hand-over, tell Adm Hayes, and end this session without `risa rotate` (under _From the user_: the next orchestrator starts fresh on opus; Adm Hayes checks its command line). RISA-1109 (the dispatcher starts orchestrators with no `--model`) is filed in fixes-tooling: wave 16 beside RISA-1056 if it fits, the fresh session decides.
 
 **Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095, slice 64 closes RISA-1093 with the five in usage-aware-drain's hot files (`loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs`, `loops/rotate.mjs`): the backlog session advised agreeing it, and Capt Janeway (prd-usage-aware-drain) agreed for all five, guard and import only, and asks for a notice when it lands. Tell the backlog session too when RISA-1093 is in main.
 
