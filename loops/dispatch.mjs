@@ -54,7 +54,8 @@
 //
 // Each tick also catches a stuck managed, run-through orchestrator (dispatch-stuck.mjs):
 // one question per stall that never defaults ("rotate it now", the mid-wave
-// rotation, or "leave it"). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
+// rotation, or "leave it"; an idle standing topic's offers "close it out", a plain
+// rotate whose standing close removes it, RISA-1124). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
 // notification with no turn after it); RISA_STUCK_WATCH=off stops it.
 //
 // Every RISA_PICKUP_EVERY seconds (300; `off` never), on a tick that isn't
@@ -184,7 +185,6 @@ import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
 import {
-  STUCK_OPTIONS,
   STUCK_SESSION,
   busyUnder,
   stuckClock,
@@ -220,7 +220,7 @@ import {
   landedWithCode,
 } from "./finish.mjs";
 import { doneFlags, landedTopics } from "./landed.mjs";
-import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "./land-idle.mjs";
+import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
 import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
@@ -1233,6 +1233,8 @@ function stuckStep(
     notifiedMs,
     now,
     gates,
+    // An idle standing topic's question offers a close, not a mid-wave rotation (RISA-1124).
+    idleWhy: (topic) => standingIdleWhy(g.facts, topic, { main: p.main }),
   });
   if (dryRun) {
     for (const a of actions)
@@ -1284,7 +1286,7 @@ function stuckStep(
         const e = st.sessions?.[a.session];
         if (e) e.answer = a.answer;
       });
-      out(`stuck: ask ${a.askId} means ${a.answer === "rotate" ? "rotate" : "leave it"} for ${a.session}`);
+      out(`stuck: ask ${a.askId} means ${a.answer === "leave" ? "leave it" : a.answer} for ${a.session}`);
     } else if (a.type === "report") {
       const r = askTool(["ask", "--topic", "dispatch", "--report", a.text, "--session", STUCK_SESSION]);
       if (!r.ok) {
@@ -1303,7 +1305,7 @@ function stuckStep(
         a.text,
         "--session",
         STUCK_SESSION,
-        ...STUCK_OPTIONS.flatMap((o) => ["--option", o]),
+        ...a.options.flatMap((o) => ["--option", o]),
         "--waits",
       ]);
       const id = r.ok ? r.out.split("\n")[0].trim() : "";
@@ -1312,7 +1314,12 @@ function stuckStep(
         continue;
       }
       setStuck((st) => {
-        /** @type {any} */ (st.sessions)[a.session] = { pid: a.pid, since: a.since, askId: id };
+        /** @type {any} */ (st.sessions)[a.session] = {
+          pid: a.pid,
+          since: a.since,
+          askId: id,
+          ...(a.idle ? { idle: true } : {}),
+        };
       });
       out(`stuck: ${a.session} asked (${id})`);
       const push =
@@ -1333,8 +1340,10 @@ function stuckStep(
         { cwd: p.main },
       );
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
-    } else if (a.type === "rotate") {
-      const r = run("bash", [join(HERE, "rotate.sh"), a.topic, "--mid-wave", "--reason", "stuck"], {
+    } else if (a.type === "rotate" || a.type === "close") {
+      // A close: plain rotate, whose standing close removes the idle topic (rm.sh) and ends it.
+      const mid = a.type === "rotate" ? ["--mid-wave"] : [];
+      const r = run("bash", [join(HERE, "rotate.sh"), a.topic, ...mid, "--reason", "stuck"], {
         cwd: p.main,
       });
       const reported = entries[a.session]?.reported === true;
@@ -1342,7 +1351,7 @@ function stuckStep(
         const e = st.sessions?.[a.session];
         if (e) Object.assign(e, { triedAt: now, gated: undefined }, r.ok ? {} : { reported: true });
       });
-      if (r.ok) out(`stuck: ${a.session} rotating`);
+      if (r.ok) out(`stuck: ${a.session} ${a.type === "close" ? "closing" : "rotating"}`);
       else {
         out(`stuck: rotating ${a.session} was refused: ${lastLine(r)}`);
         if (!reported)

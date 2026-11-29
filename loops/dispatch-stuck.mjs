@@ -29,7 +29,15 @@
 // defaults; a restart burns usage). "rotate it now": the mid-wave rotation
 // (rotate.sh <topic> --mid-wave, its own guards); a refusal is reported once and
 // tried again only after the limit. "leave it", an unclear answer or a dismissal:
-// nothing more for that stall. A stall that ends (the session is active again,
+// nothing more for that stall.
+//
+// An idle standing topic (RISA-1124): its stall's question, when the land-idle
+// backstop's test (land-idle.mjs standingIdleWhy: a standing row, no slice
+// worktree, none of its items claimed, nothing runnable) holds for it, says it is
+// idle and holding a lane, and offers STUCK_IDLE_OPTIONS: "close it out" runs
+// rotate.sh <topic> (no --mid-wave), whose standing close removes it (rm.sh) and
+// ends the session, its own guards deciding; mid-wave is never offered for it.
+// A topic with a slice in flight asks as above. A stall that ends (the session is active again,
 // ends or rotates) clears its entry and dismisses its open question.
 //
 // A tick gap over the gap (RISA_STUCK_GAP seconds, 600, at least three ticks;
@@ -47,6 +55,8 @@ import { rotationGate, runsPrdCommand } from "./dispatch-context.mjs";
 export const STUCK_SESSION = "dispatch-stuck";
 /** The answers a stuck question offers. */
 export const STUCK_OPTIONS = ["rotate it now", "leave it"];
+/** The answers the question about an idle standing topic offers (RISA-1124): no mid-wave rotation. */
+export const STUCK_IDLE_OPTIONS = ["close it out", "leave it"];
 
 const MIN = 60_000;
 
@@ -63,11 +73,16 @@ export function stuckSettings(/** @type {NodeJS.ProcessEnv} */ env = {}, /** @ty
   };
 }
 
-/** What a stuck question's answer means; anything unclear leaves the stall alone. */
-export function stuckAnswer(/** @type {string | null | undefined} */ answer) {
+/**
+ * What a stuck question's answer means; anything unclear leaves the stall alone. IDLE:
+ * the question was an idle standing topic's (STUCK_IDLE_OPTIONS), whose first is a close.
+ * @returns {"rotate" | "close" | "leave"}
+ */
+export function stuckAnswer(/** @type {string | null | undefined} */ answer, idle = false) {
   const a = String(answer ?? "")
     .trim()
     .toLowerCase();
+  if (idle) return a === STUCK_IDLE_OPTIONS[0] || /^(1|close)\b/.test(a) ? "close" : "leave";
   return a === STUCK_OPTIONS[0] || /^(1|rotate)\b/.test(a) ? "rotate" : "leave";
 }
 
@@ -181,16 +196,19 @@ export function transcriptNotifiedAt(/** @type {unknown} */ file) {
 const mins = (/** @type {number} */ n) => `${Math.max(0, Math.round(n / MIN))}m`;
 
 /**
- * @typedef {{ pid: number, since: number, askId?: string, answer?: "rotate" | "leave",
- *   triedAt?: number, reported?: boolean, gated?: string }} StuckEntry
+ * @typedef {{ pid: number, since: number, askId?: string, answer?: "rotate" | "close" | "leave",
+ *   idle?: boolean, triedAt?: number, reported?: boolean, gated?: string }} StuckEntry
+ *   `idle`: its question was an idle standing topic's (STUCK_IDLE_OPTIONS)
  * @typedef {{ name: string, pid: number, kind?: string, topic?: string, managed?: boolean,
  *   auto?: boolean, live: boolean, rotating?: boolean, notifiedAt?: number | null }} StuckSession
  *   `notifiedAt`: notifiedAtOf its transcript's end
  * @typedef {{ actions?: Record<string, { action: string, since: string }> } | null} WatchState
  * @typedef {{ type: "clear", session: string, askId: string | null }
- *   | { type: "ask", session: string, pid: number, topic: string, text: string, since: number }
- *   | { type: "answered", session: string, answer: "rotate" | "leave", askId: string }
+ *   | { type: "ask", session: string, pid: number, topic: string, text: string, since: number,
+ *       options: string[], idle: boolean }
+ *   | { type: "answered", session: string, answer: "rotate" | "close" | "leave", askId: string }
  *   | { type: "rotate", session: string, pid: number, topic: string }
+ *   | { type: "close", session: string, pid: number, topic: string }
  *   | { type: "gated", session: string, why: string }
  *   | { type: "report", key: string, sessions: string[], text: string }} StuckAction
  */
@@ -262,10 +280,12 @@ export function stallOf(
  *   watch?: Record<string, { state: WatchState, marks: { slice: string, at: string }[] }>,
  *   entries?: Record<string, StuckEntry>, reported?: string[], paused?: boolean,
  *   clockFrom?: number | null, limitMs: number, notifiedMs?: number, now: number,
- *   gates?: import("./dispatch-context.mjs").RotationGates }} facts `heartbeats`: every
+ *   gates?: import("./dispatch-context.mjs").RotationGates,
+ *   idleWhy?: (topic: string) => string | null }} facts `heartbeats`: every
  *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
  *   them; `asks`: every ask; `watch`: each topic's watch state and marks; `gates`: what stops
- *   a rotation on this machine (rotationGate)
+ *   a rotation on this machine (rotationGate); `idleWhy`: why a standing topic sits idle
+ *   (land-idle.mjs standingIdleWhy), or null; asked only for a question about to be filed
  * @returns {StuckAction[]}
  */
 export function stuckDecision({
@@ -282,6 +302,7 @@ export function stuckDecision({
   notifiedMs = 10 * MIN,
   now,
   gates = {},
+  idleWhy = () => null,
 }) {
   if (paused) return [];
   /** @type {StuckAction[]} */
@@ -328,15 +349,15 @@ export function stuckDecision({
     if (!answer && e.askId) {
       const a = byId.get(e.askId);
       if (a && awaitsAnswer(a)) continue;
-      answer = a?.answeredAt ? stuckAnswer(a.answer) : "leave";
+      answer = a?.answeredAt ? stuckAnswer(a.answer, e.idle === true) : "leave";
       actions.push({ type: "answered", session: s.name, answer, askId: e.askId });
     }
-    if (answer === "rotate" && !(e.triedAt && now - e.triedAt < limitMs)) {
+    if ((answer === "rotate" || answer === "close") && !(e.triedAt && now - e.triedAt < limitMs)) {
       const gated = rotationGate(s.kind, gates);
       actions.push(
         gated
           ? { type: "gated", session: s.name, why: gated }
-          : { type: "rotate", session: s.name, pid: s.pid, topic },
+          : { type: answer, session: s.name, pid: s.pid, topic },
       );
     }
   }
@@ -366,13 +387,19 @@ export function stuckDecision({
   }
   for (const { s, stall } of fresh) {
     if (together.some((t) => t.s === s)) continue;
+    const topic = /** @type {string} */ (s.topic);
+    const idle = idleWhy(topic);
     actions.push({
       type: "ask",
       session: s.name,
       pid: s.pid,
-      topic: /** @type {string} */ (s.topic),
+      topic,
       since: stall.since,
-      text: `${s.name} looks stuck: ${stall.why}. Rotate it now (mid-wave), or leave it?`,
+      text: idle
+        ? `${s.name} is idle and holding a lane: ${topic} is a standing topic with no slice in flight and nothing runnable (${idle}); ${stall.why}. Close it out (risa rm), or leave it?`
+        : `${s.name} looks stuck: ${stall.why}. Rotate it now (mid-wave), or leave it?`,
+      options: idle ? STUCK_IDLE_OPTIONS : STUCK_OPTIONS,
+      idle: !!idle,
     });
   }
   return actions;
