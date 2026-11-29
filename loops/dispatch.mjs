@@ -200,6 +200,10 @@
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
+//
+// The machine record (fleet-machine.mjs, loaded with it): the inbox keeper's dispatcher
+// (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
+// each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -267,8 +271,10 @@ import {
   MACHINE_DIR,
   accountsOf,
   headlessKinds,
+  laneCapOf,
   loadMachineConfig,
   repoEntry,
+  tagsOf,
   workSwitch,
 } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
@@ -323,7 +329,7 @@ import {
 } from "./session-requests.mjs";
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
-import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
+import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
 import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -657,6 +663,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   inboxReported?: boolean,
  *   home?: import("./home.mjs").HomeState,
  *   fleet?: import("./fleet-digest.mjs").DigestState,
+ *   machine?: import("./fleet-machine.mjs").MachineState,
  *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
  *   finish?: { reported?: string[] },
  *   landIdle?: import("./land-idle.mjs").LandIdleState,
@@ -826,7 +833,9 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
  *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
  *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
- *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">>} FleetDigest
+ *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+ *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes">> &
+ *   Partial<Pick<typeof import("./ready.mjs"), "readyAll">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -871,12 +880,22 @@ async function loadFleet() {
   const answers = await import("./fleet-asks.mjs").catch(() => null);
   const overlay = await import("./fleet-overlay.mjs").catch(() => null);
   const budget = await import("./fleet-budget.mjs").catch(() => null);
+  const machine = await import("./fleet-machine.mjs").catch(() => null);
+  const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
     ...(budget
       ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
+    ...(machine && ready
+      ? {
+          readyAll: ready.readyAll,
+          machineStep: machine.machineStep,
+          machineRecordOf: machine.machineRecordOf,
+          runningLanes: machine.runningLanes,
+        }
       : {}),
   };
 }
@@ -2997,6 +3016,48 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
   return r.lines;
 }
 
+/**
+ * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
+ * gathers the load gate, the lane cap and running lanes, each account's merged reading over
+ * every configured repo's usage folder, the tags and each repo's readiness (last fetched
+ * copy), only when the step calls it. Writes the step's state (not on a dry run).
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
+ *   machine: string }} opts
+ */
+function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
+  const { machineStep, machineRecordOf, runningLanes, readyAll } = fleet;
+  if (!machineStep || !machineRecordOf || !runningLanes || !readyAll) return [];
+  const target = fleet.targetOf(loadConfig({ env }).config, env);
+  if (!target) return [];
+  const build = () => {
+    const m = loadMachineConfig({ env });
+    const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
+    const readings = dirs.flatMap((d) => (d ? readReadings(d) : []));
+    const merged = (/** @type {string | null} */ key) =>
+      mergeReadings(
+        readings.filter((r) => (r.account ?? null) === key),
+        { now, staleMs: staleMsOf(env) },
+      );
+    const listed = accountsOf(m);
+    const accounts = listed.length
+      ? listed.map((a) => ({ name: a.name, usage: merged(accountKey(a.dir, env)) }))
+      : [{ name: accountNameOf(accountsNow(env).account, env), usage: merged(accountsNow(env).account) }];
+    return machineRecordOf({
+      machine,
+      now,
+      load: g.gate,
+      lanes: { cap: laneCapOf(m), running: runningLanes(m, { now }) },
+      accounts,
+      tags: tagsOf(m),
+      projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
+    });
+  };
+  const r = machineStep({ store: target.store, machine, state: g.state.machine, build, now, dryRun });
+  if (!dryRun && r.state !== g.state.machine) updateState(p.state, (s) => void (s.machine = r.state));
+  return r.lines;
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /**
@@ -3204,6 +3265,8 @@ export function tick(
   /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
   /** @type {Record<string, { machine: string }> | null} */
   let homeClaims = null;
+  /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
+  let keepsInbox = false;
   if (home)
     try {
       const h = home.homeTick({
@@ -3238,6 +3301,7 @@ export function tick(
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
         homeClaims = h.homes ?? null;
+        keepsInbox = h.keepsInbox === true;
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -3427,6 +3491,13 @@ export function tick(
       lines.push(
         ...fleetStep(p, g, { fleet, env, now, dryRun, machine: homeMe, choice, account: acct.account }),
       );
+    } catch (e) {
+      out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  // The machine record (fleet-machine.mjs): the inbox keeper's dispatcher only, home held or not.
+  if (fleet?.machineStep && home && keepsInbox)
+    try {
+      lines.push(...machineTick(p, g, { fleet, env, now, dryRun, machine: homeMe }));
     } catch (e) {
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
