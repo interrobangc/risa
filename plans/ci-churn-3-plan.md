@@ -8,16 +8,16 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 2 landed in main as 96e1cc9f (PR #146, unit run 46308253996, --no-review: Codex out of credits; landed on an unsynced tip, main's 5 commits shared no file; report filed). Docs at landing: none this wave (the plan folds them in slice 6). Wave 3 (session 3, 2026-11-29): sync skipped (main shares no file); slice 4 (opus) handed off (dfc686bd, check passed) and merged as 778162c8; wave 3 green (unit run 46310329064 on 3dec0c29); slice worktree removed; sync skipped; PR #149 open, Codex review out. Slice 4's notes for 5: `decide` reads a `batch` record (its first step, `batch=<stamp>`) as pre-merge; the notice and to-test 'landed as' name the candidate's sha; tier `none` never batches. Wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 4 edits only the PR path's fork before `run_gate`. Slice 3's hand-off notes for slice 4: run `loops/land-batch.sh lead <stamp>` when `wait` prints `lead` (a takeover is the same call); a `land` outcome carries `sha`, `run`, `tier`, `kind`, `ranTier`, `merged[]` and maybe `sync`, `flakes`, a member `note`; members with no PR number keep their remote branch; the lead test copies `backlog/lock.mjs` into the land fixture.
+**Now (2026-11-29):** wave 4 green (unit run 46313301051 on 9286b15d; sync needed no merge; slice worktrees removed), PR and review next (slice 5 bdb8b9a5; slice 6 3aa3a5fa, its fix a03a23af after being sent back to drop the risa.json key: installed v0.4.0 refuses `land: unknown key`, so turning batching on waits for a release that knows it; the backlog session agreed: the key is RISA-1203 (fixes-tooling), blocked on that tag; name RISA-1203 in the landing report): slices 5 and 6 started at once (worktrees ci-churn-3-5, ci-churn-3-6 off prd/ci-churn-3 at 7f51190d; agents on opus, slice 6 isn't marked sonnet). Wave-4 boundary: backlog ingest/list brought nothing new for ci-churn-3; `risa sync` needed no merge. Wave 3 landed in main as 2429207 (PR #149, --no-review: Codex out of credits). Wave 2: 96e1cc9f (PR #146); wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 5 edits only `resume_landing`. Slice 4's notes for 5: a batched record's first step is `batch` (field `batch=<stamp>`), and `decide` still reads it as pre-merge; `land_log_end` keeps the record when killed while waiting; tier `none` never batches; `land-batch.mjs eligible` and `outcome <stamp> <branch>` (with `note=`) are CLI verbs. Last wave: after it lands, docs fold (slice 6 does them), RISA-1118 `done`, then `risa rm ci-churn-3`.
 
-| Slice | Wave | State   | Merge into `prd/ci-churn-3` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | landed  | eb69a3f5                    |
-| 2     | 1    | landed  | 67538e90                    |
-| 3     | 2    | landed  | 5328e331                    |
-| 4     | 3    | merged  | 778162c8                    |
-| 5     | 4    | planned |                             |
-| 6     | 4    | planned |                             |
+| Slice | Wave | State  | Merge into `prd/ci-churn-3` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | landed | eb69a3f5                    |
+| 2     | 1    | landed | 67538e90                    |
+| 3     | 2    | landed | 5328e331                    |
+| 4     | 3    | landed | 778162c8                    |
+| 5     | 4    | merged | bdb8b9a5                    |
+| 6     | 4    | fixing |                             |
 
 ## Architectural decisions
 

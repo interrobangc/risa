@@ -14,7 +14,7 @@
 // and are atomic (a temp file renamed in).
 //
 // The rules are pure: eligible, join, windowState, closeTakes, leaderOf, leave,
-// outcomeFor and recordOutcome; the file layer and the CLI only call them.
+// outcomeFor, resumeState and recordOutcome; the file layer and the CLI only call them.
 //
 //   node land-batch.mjs join <branch> tip=… [msg=… tier=… pr=… pid=…]
 //       joins the open window (or opens one: RISA_BATCH_WINDOW_MS, else
@@ -31,7 +31,7 @@
 //   node land-batch.mjs outcome <stamp> [branch]  the outcome as key=value lines (stamp,
 //       sha, run, tier, kind, ranTier, sync, flakes, merged=<branches, space-separated>,
 //       member=…; with a branch, that member's: outcome=, why=, note=); exit 1 when
-//       none is written
+//       none is written (with a branch, after outcome=running|none: resumeState)
 //
 // The leader's verbs (land-batch.sh lead): its state is <dir>/<stamp>.lead.json (the
 // batch's file: { stamp, state, base, members, dropped, sha, tier, merged, setAside,
@@ -248,6 +248,23 @@ export function recordOutcome(queue, outcome) {
     .map((m) => `${m.branch}@${m.tip}`);
   const fallen = [...q.fallen.filter((f) => !fell.includes(f)), ...fell].slice(-FALLEN_KEPT);
   return { windows: q.windows.filter((w) => w.stamp !== outcome.stamp), fallen };
+}
+
+/**
+ * BRANCH's part of batch STAMP for `land --resume`: its outcome (`land`, `fallback`),
+ * else `running` while the window is open or another member is alive (it leads, or
+ * takes over), else `none` (no outcome and nobody left to write one).
+ * @param {{ outcome: Outcome|null, queue: Queue, lead: Lead|null, branch: string, stamp: string,
+ *   now: number, alive: (pid: number|undefined) => boolean }} facts
+ * @returns {"land"|"fallback"|"running"|"none"}
+ */
+export function resumeState({ outcome, queue, lead, branch, stamp, now, alive }) {
+  const settled = outcomeFor(outcome, branch);
+  if (settled) return settled.outcome;
+  const w = whole(queue).windows.find((x) => x.stamp === stamp);
+  if (w && now < Date.parse(w.closesAt)) return "running";
+  const others = [...(w?.members ?? []), ...(lead?.members ?? [])].filter((m) => m.branch !== branch);
+  return others.some((m) => alive(m.pid)) ? "running" : "none";
 }
 
 /**
@@ -541,6 +558,14 @@ async function main() {
     const [stamp, branch] = rest;
     if (!stamp) throw new Error("outcome <stamp> [branch]");
     const o = readOutcome(dir, stamp);
+    if (branch && !outcomeFor(o, branch)) {
+      const queue = readQueue(dir);
+      const lead = readLead(dir, stamp);
+      console.log(
+        `outcome=${resumeState({ outcome: o, queue, lead, branch, stamp, now: Date.now(), alive })}`,
+      );
+      process.exit(1);
+    }
     if (!o) process.exit(1);
     if (branch) {
       const m = /** @type {NonNullable<ReturnType<typeof outcomeFor>>} */ (outcomeFor(o, branch));
