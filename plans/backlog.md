@@ -27,7 +27,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `self-recovery-4` | — | `self-recovery-3` | — | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
 | `asks-relay` | hold | — | `loops/ask`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/dispatch`, `loops/prd.sh`, `loops/heartbeat`, `loops/context`, `loops/host.mjs`, `loops/docs`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
 | `risa-next-5` | done | — | `loops/config`, `loops/setup`, `loops/install`, `loops/pin`, `bin/risa`, `loops/docs/project-config.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json` | — |
-| `risa-next-5-2` | — | `risa-next-5` | — | — |
+| `risa-next-5-2` | — | `risa-next-5` | `loops/host`, `loops/open-session.sh`, `loops/ask.mjs`, `loops/autostart`, `README.md`, `CHANGELOG.md` | — |
 | `fixes-nit` | standing | — | — | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `queue-tender` | — | `asks-relay` | — | — |
@@ -109,6 +109,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1161 | bug | triaged | fixes-bug |  | The pin skips the main checkout's config for a worktree with none: pinTarget (loops/pin.mjs pinnedConfig) reads only the cwd checkout's config, while machine.mjs configFor falls back to the main checkout's, so such a worktree runs the linked release, not its pin, and misses the refusal |
 | RISA-1162 | bug | triaged | fixes-bug |  | risa install accepts a fresh clone without checking it is the tag: git clone --branch v<x> picks a same-named branch over the tag, so a source with a branch v<x> installs that branch's commit; verify HEAD against refs/tags/v<x>^{} after the clone, as the reuse path does (loops/install.mjs) |
 | RISA-1163 | bug | triaged | fixes-bug |  | Run from a release in a project the machine config doesn't list, the loader takes the project's config (risa-next-5 slice 1) but lib.sh find_repo still sets main and .loops to the release folder, so risa plan and other main-operating commands act on the release checkout with the project's settings; align find_repo's repo choice with configPath's (or refuse such commands until the project is listed) |
+| RISA-1164 | chore | triaged | fixes-nit |  | The dispatcher's two 'needs iTerm2' refusals (loops/dispatch.mjs), the recover prompt's 'an iTerm2 tab' (loops/prompts/recover.sh) and the 'macOS notification' wording in loops/prd.sh's help and dispatch.mjs's header name only macOS: name tmux and notify-send too, once risa-next-5-2 lands (after self-recovery-3, whose hot files these are) |
 
 ## Items
 
@@ -559,6 +560,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (plan/risa-next-5): Cut from RISA-1017 by plan/risa-next-5 (2026-11-28): risa-next-5 ships install, pins and outsider docs; this is the hosts half.
+- 2026-11-29 (plan/risa-next-5-2): Planned by plan/risa-next-5-2 (2026-11-29): slices 1-3 (tmux tabs and notify-send; systemd user units; README and CHANGELOG).
 
 ### RISA-1103 · bug · risa ship notify (release/ship.mjs): the report to an older-pinned project says only to set risaVersion; once risa-next-5's pin refuses an uninstalled release, it should say to run risa install <version> first
 
@@ -810,3 +812,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/risa-next-5): Codex on PR #78 (risa-next-5), thread PRRT_kwDOV9ctaM69LXwJ; loops/config.mjs:434 configPath vs loops/lib.sh find_repo
+
+### RISA-1164 · chore · The dispatcher's two 'needs iTerm2' refusals (loops/dispatch.mjs), the recover prompt's 'an iTerm2 tab' (loops/prompts/recover.sh) and the 'macOS notification' wording in loops/prd.sh's help and dispatch.mjs's header name only macOS: name tmux and notify-send too, once risa-next-5-2 lands (after self-recovery-3, whose hot files these are)
+
+- status: triaged
+- prd: fixes-nit
+- owner:
+- commit:
+
+- 2026-11-29 (plan/risa-next-5-2): Filed by plan/risa-next-5-2 (2026-11-29): wording left out of risa-next-5-2 to keep off self-recovery-3's hot files (PRD Decisions).
