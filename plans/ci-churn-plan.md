@@ -10,16 +10,20 @@
 
 **Wave 1** (slices 1, 2, 5): landed in main 2026-11-29 through PR #127 at tier unit (CI green bf6f1a5, run 46287402134; Codex out of credits, `--no-review`; unsynced tip, 1 main commit sharing no file). Report filed; to-test 2026-11-29-1214-ci-churn.md. RISA-968 done. Slice 1 changed one `loops/time-gate.test.mjs` case (`e2e` refused, now open names accept it; became the bad-name case). Slice worktrees removed.
 
-**Wave 2** (slice 3, opus): synced 2026-11-29 (no merge needed); slice 3 (opus) handed off 0740409, merged f52bf7b; CI green at unit (d354ca2, run 46288930479); sync needed no merge; PR #128; Codex out of credits again, landing `--no-review`; ci-churn-3 removed. `trunkTier` is documented in `ci/tier-data.mjs`'s header (no other doc to fold this wave). RISA-1190 stays in progress until slice 4.
+**Wave 2** (slice 3, opus): landed in main 2026-11-29 as 5272551 through PR #128 at tier unit (CI green d354ca2, run 46288930479; Codex out of credits, `--no-review`; unsynced tip, 2 main commits sharing no file). Report filed; to-test 2026-11-29-1228-ci-churn.md. Slice 3 merged f52bf7b; worktree removed. `findTrunkVerdict` gives `{ verdict: null }` both for no match and for a run still going; the trunk name comes from the config (`branchKinds().trunk`), not `ci-blame.mjs`, to avoid a circular import.
 
-**Next:** Then wave 3, slice 4 (opus); at its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. Codex was out of credits at wave 1: if `review` exits 4 again, land with `--no-review`. Push with `risa pr ci-churn` before `land` (land refuses a PR head behind the tip).
+**Wave 3** (slice 4, opus): 2026-11-29 resumed after interruption; sync needed no merge; slice 4 started.
+
+**Wave 3** gate: CI unit green 44ad49d9 (run 46290179636). Sync needed no merge. Docs: one check-gate sentence in `loops/docs/orchestrator.md`, trimmed to fit. RISA-1118/1119 noted (3.30M CI tokens, 16.3%, 12 runs, 275k per run).
+
+**Next:** ci-churn-4 removed; PR #129 open; `risa review ci-churn --wait` (exit 4: `--no-review`), `risa land ci-churn --tier unit`, RISA-1190 done, report, `risa rm ci-churn` (last wave).
 
 | Slice | Wave | State  | Merge into `prd/ci-churn` |
 | ----- | ---- | ------ | ------------------------- |
 | 1     | 1    | merged | 1ec8ad7                   |
 | 2     | 1    | merged | de49946                   |
 | 3     | 2    | merged | f52bf7b                   |
-| 4     | 3    | —      | —                         |
+| 4     | 3    | merged | 7739ab0                   |
 | 5     | 1    | merged | 22bb8c2                   |
 
 **Backlog:** RISA-968 done (wave 1). RISA-1190 claimed; `done` at slice 4's landing. RISA-1118 and RISA-1119 (`ci-churn-2`) noted with `risa cost --ci`'s numbers at wave 1 (1.84M CI tokens, 12.2%, 7 runs, 263k per run).
@@ -93,7 +97,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 2, 3 · Check: ci/ci.test
 
 **Acceptance criteria:**
 
-- Unit test (`ci/ci.test.mjs`, `ci gate and ci file`): with a fake git (a sync merge bringing `app/x.ts`, a branch touching `app/y.ts`) and a green push-run verdict on the trunk for the merge's second parent, the gate lands on the pre-sync verdict with no run requested, prints the carried line and writes `ranTier=` with `(carried past`; the same sync bringing `app/y.ts` requests a run as today; a second parent with no verdict requests a run as today; a second parent that is a backlog-only commit over a green trunk commit carries; `RISA_SYNC_CARRY=off` requests a run as today.
+- Unit test (`ci/ci.test.mjs`, `ci gate and ci file`): with a fake git (a sync merge bringing a fake file x.ts, a branch touching a fake file y.ts) and a green push-run verdict on the trunk for the merge's second parent, the gate lands on the pre-sync verdict with no run requested, prints the carried line and writes `ranTier=` with `(carried past`; the same sync bringing y.ts requests a run as today; a second parent with no verdict requests a run as today; a second parent that is a backlog-only commit over a green trunk commit carries; `RISA_SYNC_CARRY=off` requests a run as today.
 - The existing `carrying its green, with a recheck at integration` case passes unchanged.
 
 **Blocked by:** 2, 3. **Blocks:** nothing.
