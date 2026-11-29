@@ -1,7 +1,14 @@
 // ci-commits.mjs: part of `ci` (ci.mjs has the map). The throwaway
 // commits a run can be asked for: a narrowed run (`ci run --files`) and a proof
 // run (`ci run candidate --force-flake`). Plumbing only, so the worktree, the
-// index and the branch stay as they are.
+// index and the branch stay as they are. The added JSON file is written as
+// prettier formats it (`prettierJson`): an array or object that fits in the
+// target's print width on one line, otherwise one entry per line, so a project's
+// `prettier --check` passes it whatever the tier data names it, with no
+// prettier call at run time. The width is the numeric `printWidth` of the
+// target commit's `.prettierrc` or `.prettierrc.json` when it parses as JSON,
+// else 80; other config forms (`.prettierrc.yaml`, `.prettierrc.js`, the
+// `prettier` key of package.json) fall back to 80.
 import { ciTiers } from "./tier-data.mjs";
 
 /** @typedef {import("./ci-io.mjs").Io} Io */
@@ -31,6 +38,67 @@ export function narrowedCommit({ tier, sha, files }, io) {
   );
 }
 
+/**
+ * JSON as prettier's default (80 columns, two-space indent) prints it: an array
+ * or object that fits on its line stays on it, otherwise one entry per line; an
+ * array of two or more objects (or arrays) of two or more entries always breaks.
+ * @param {unknown} value
+ * @param {number=} width
+ */
+export function prettierJson(value, width = 80) {
+  /** @returns {string} */
+  const print = (/** @type {unknown} */ v, /** @type {string} */ indent, /** @type {number} */ used) => {
+    if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
+    const array = Array.isArray(v);
+    const entries = array
+      ? v.map((item) => ["", item])
+      : Object.entries(/** @type {Record<string, unknown>} */ (v));
+    const [open, close] = array ? ["[", "]"] : ["{", "}"];
+    if (entries.length === 0) return `${open}${close}`;
+    const head = (/** @type {string} */ key) => (array ? "" : `${JSON.stringify(key)}: `);
+    const bulky = (/** @type {unknown} */ item) =>
+      item !== null && typeof item === "object" && Object.keys(item).length > 1;
+    const mustBreak =
+      array &&
+      entries.length > 1 &&
+      entries.every(([, item]) => bulky(item) && Array.isArray(item) === Array.isArray(entries[0]?.[1]));
+    if (!mustBreak) {
+      const pad = array ? "" : " ";
+      const flat = `${open}${pad}${entries.map(([k, item]) => `${head(k)}${print(item, "", -Infinity)}`).join(", ")}${pad}${close}`;
+      if (!flat.includes("\n") && used + flat.length <= width) return flat;
+    }
+    const inner = `${indent}  `;
+    const lines = entries.map(([k, item], i) => {
+      const lead = `${inner}${head(k)}`;
+      const comma = i < entries.length - 1 ? 1 : 0;
+      return `${lead}${print(item, inner, lead.length + comma)}${comma ? "," : ""}`;
+    });
+    return `${open}\n${lines.join("\n")}\n${indent}${close}`;
+  };
+  return print(value, "", 0);
+}
+
+/**
+ * The target commit's prettier print width: the numeric `printWidth` of its
+ * `.prettierrc` or `.prettierrc.json` when that parses as JSON, else 80.
+ * @param {Io} io
+ * @param {string} sha
+ */
+function printWidth(io, sha) {
+  for (const file of [".prettierrc", ".prettierrc.json"]) {
+    const r = io.git(["show", `${sha}:${file}`]);
+    if (!r.ok || !r.out) continue;
+    try {
+      const width = JSON.parse(r.out)?.printWidth;
+      if (typeof width === "number" && width > 0) return width;
+    } catch {
+      // not JSON (a YAML .prettierrc): the default
+    }
+    return 80;
+  }
+  return 80;
+}
+
 /** A commit on top of `sha` that adds one JSON file, at the root or one directory down. Plumbing only. */
 function throwawayCommit(
   /** @type {Io} */ io,
@@ -44,7 +112,7 @@ function throwawayCommit(
     if (!r.ok || !r.out) throw new Error(`git ${args[0]} failed for the throwaway commit`);
     return r.out;
   };
-  const blob = step(["hash-object", "-w", "--stdin"], `${JSON.stringify(content, null, 2)}\n`);
+  const blob = step(["hash-object", "-w", "--stdin"], `${prettierJson(content, printWidth(io, sha))}\n`);
   const withEntry = (
     /** @type {string} */ treeish,
     /** @type {string} */ name,

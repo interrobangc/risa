@@ -2,9 +2,11 @@
 // ref for each tier, reuse and re-push, the wait's exit codes, when the ref goes,
 // and what reads as unknown. The verdict is read only as a file; how the
 // project's CI builds one is its own test (verdict.test.mjs).
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -413,6 +415,76 @@ describe("a narrowed run", () => {
     expect(mktrees[0]).toContain("100644 blob blob1\tci-force-flake.json");
     expect(mktrees[1]).toContain("040000 tree tree1\t.github");
     expect(() => forcedFlakeCommit({ sha: SHA, check: "../x" }, w.io)).toThrow(/no browser check/);
+  });
+
+  it("writes the throwaway file as prettier formats it, short or long, narrowed or forced-flake", () => {
+    const prettier = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", ".bin", "prettier");
+    const dir = mkdtempSync(join(tmpdir(), "ci-throwaway-"));
+    try {
+      const long = Array.from({ length: 6 }, (_, i) => `packages/web/src/features/area-${i}/widget.test.ts`);
+      const cases = [
+        {
+          name: ".ci-narrowed.json",
+          make: (/** @type {any} */ io) =>
+            narrowedCommit({ tier: "unit", sha: SHA, files: ["a.test.ts"] }, io),
+          want: { target: SHA, files: ["a.test.ts"] },
+        },
+        {
+          name: ".ci-narrowed.json",
+          make: (/** @type {any} */ io) => narrowedCommit({ tier: "unit", sha: SHA, files: long }, io),
+          want: { target: SHA, files: long },
+        },
+        {
+          name: "ci-force-flake.json",
+          make: (/** @type {any} */ io) => forcedFlakeCommit({ sha: SHA, check: "sign-in" }, io),
+          want: { check: "sign-in" },
+        },
+      ];
+      cases.forEach(({ name, make, want }, i) => {
+        const w = narrowing();
+        make(w.io);
+        const text = w.inputs["hash-object"] ?? "";
+        expect(JSON.parse(text)).toEqual(want);
+        const file = join(dir, String(i), name);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, text);
+        execFileSync(prettier, ["--check", "--no-config", file], { stdio: "pipe" });
+      });
+      expect(readFileSync(join(dir, "0", ".ci-narrowed.json"), "utf8")).toContain('"files": ["a.test.ts"]');
+      expect(readFileSync(join(dir, "1", ".ci-narrowed.json"), "utf8")).toContain(`\n    "${long[0]}",\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the throwaway file to the target's .prettierrc print width", () => {
+    const prettier = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", ".bin", "prettier");
+    const dir = mkdtempSync(join(tmpdir(), "ci-throwaway-width-"));
+    try {
+      const rc = JSON.stringify({ printWidth: 110 });
+      const files = ["packages/web/src/features/area-one/widget.test.ts", "packages/web/src/b.test.ts"];
+      const w = narrowing();
+      const git = w.io.git;
+      w.io.git = (args, input) =>
+        args[0] === "show" && args[1] === `${SHA}:.prettierrc` ? { ok: true, out: rc } : git(args, input);
+      narrowedCommit({ tier: "unit", sha: SHA, files }, w.io);
+      const text = w.inputs["hash-object"] ?? "";
+      const line = text.split("\n").find((l) => l.includes('"files"')) ?? "";
+      expect(line.length).toBeGreaterThan(90);
+      expect(line.length).toBeLessThanOrEqual(110);
+      expect(JSON.parse(text)).toEqual({ target: SHA, files });
+      writeFileSync(join(dir, ".prettierrc"), rc);
+      writeFileSync(join(dir, ".ci-narrowed.json"), text);
+      execFileSync(
+        prettier,
+        ["--check", "--config", join(dir, ".prettierrc"), join(dir, ".ci-narrowed.json")],
+        {
+          stdio: "pipe",
+        },
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("starts only its files' jobs, the components in one", () => {
