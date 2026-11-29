@@ -10,14 +10,18 @@
 
 **Models:** slices on opus.
 
-| Slice | Wave | State                             | Merge into `prd/central-backlog-2` |
-| ----- | ---- | --------------------------------- | ---------------------------------- |
-| 1     | 1    | agent spawned (opus)              | —                                  |
-| 4     | 1    | handed off (92039fb, check green) | —                                  |
-| 2     | 2    | planned                           | —                                  |
-| 5     | 2    | planned                           | —                                  |
-| 3     | 3    | planned                           | —                                  |
-| 6     | 4    | planned                           | —                                  |
+**Now:** wave 1 merged; its gate `risa ci run unit` is out. Worktrees for 1 and 4 kept until green.
+
+**For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
+
+| Slice | Wave | State   | Merge into `prd/central-backlog-2` |
+| ----- | ---- | ------- | ---------------------------------- |
+| 1     | 1    | merged  | 03d3d0d                            |
+| 4     | 1    | merged  | 253a9f1                            |
+| 2     | 2    | planned | —                                  |
+| 5     | 2    | planned | —                                  |
+| 3     | 3    | planned | —                                  |
+| 6     | 4    | planned | —                                  |
 
 **Backlog:** RISA-1169 is `done` when slices 1, 2, 3 and 6 have landed; RISA-1170 when slices 4 and 5 have; RISA-1123 at the PRD's landing, with the note the PRD's _Decisions_ table gives (no code: the inbox home and asks through the store already cover it).
 
