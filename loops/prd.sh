@@ -362,7 +362,7 @@ case $cmd in
       --flake-log "${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}" "$@" ;;
   land) exec "$bin/land.sh" "$@" ;;
   # The project's dev server and test database, through the config's hooks.
-  serve) stack_hook serve "$@"; exit $? ;;
+  serve) serve_stack "$@"; exit $? ;;
   browser) exec "$bin/browser.sh" "$@" ;;
   rm) exec "$bin/rm.sh" "$@" ;;
   stack) exec "$bin/stack.sh" "$@" ;;
