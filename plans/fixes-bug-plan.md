@@ -59,7 +59,9 @@ Waves 8–11 (slices 30–36) landed 2026-11-28 (PRs #52, #55, #58, #59); their 
 
 **Wave 12** (slices 37–39, RISA-1111/1139/1113): landed 2026-11-29 in main as decd02f (PR #75, tier unit, run 46226953319; Codex clean on 47ca3e5 after two findings filed as RISA-1156/1157; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-0007-fixes-bug.md`; report filed. Follow-up for a later topic: the inbox and backlog prompts, `loops/context.mjs`'s `messagesNote`, `loops/prd.sh`'s message usage and `loops/docs/inbox.md` could say a session can message its own project (hot for usage-aware-drain now).
 
-**Wave 13** (slices 40–42, RISA-1156/1157/1151), merged 2026-11-29 (74186a4, cd891af, 5b70e6b; all opus); sync skipped (main shared no file). Gate, in flight: `risa ci run unit --wait`.
+**Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
+
+**For the next session:** no slice in flight (idle hand-over); wave 14 is yours. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list` and `risa sync`.
 
 **Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
 
