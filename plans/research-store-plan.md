@@ -8,11 +8,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-| Slice | Wave | State                                                                                                | Merge into `prd/research-store` |
-| ----- | ---- | ---------------------------------------------------------------------------------------------------- | ------------------------------- |
-| 1     | 1    | landed in main as 47349d9 (PR #99, tier none, `--no-review`: Codex out of credits); worktree removed | b104dd2                         |
-| 2     | 2    | handed off (50deb51, slice check passed), merged; tier none: `pnpm test` gate                        | c6f8ffa                         |
-| 3     | 3    | planned                                                                                              | —                               |
+| Slice | Wave | State                                                                                                                       | Merge into `prd/research-store` |
+| ----- | ---- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| 1     | 1    | landed in main as 47349d9 (PR #99, tier none, `--no-review`: Codex out of credits); worktree removed                        | b104dd2                         |
+| 2     | 2    | handed off (50deb51, slice check passed), merged; `pnpm test` green (3311); worktree removed; PR #102, Codex review waiting | c6f8ffa                         |
+| 3     | 3    | planned                                                                                                                     | —                               |
 
 **Backlog:** RISA-1149 claimed (2026-11-29); it is `done` when slice 3 lands.
 
