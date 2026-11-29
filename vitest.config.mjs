@@ -6,9 +6,9 @@
 //                    checks that hang on purpose
 // Each reads the fixture project's config (loops/test-setup.mjs), never a checkout's.
 // The test (20 s) and hook (10 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
-// up to three times, as the check budget does (loops/test-limits.mjs; RISA_TEST_LOAD sets it). Above that load
-// the workers drop by the same scale, from Vitest's own count (the cores less one): a busy machine's run stops
-// adding to its own load (RISA-1096).
+// twice as steeply as the check budget, up to five times; above that load the workers drop by the check budget's
+// scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
+// (loops/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";

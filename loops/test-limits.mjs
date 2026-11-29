@@ -1,8 +1,12 @@
 // The Vitest limits (vitest.config.mjs): each test's and each hook's time limit,
-// scaled for the machine's load the way the check budget scales (loadScale in
-// check-budget.mjs: the load against 15, at least 1 and at most 3 times), so a
-// busy machine's slow git commands don't time out files that pass alone. At a
-// load of 15 or under they are the fixed 20 s and 10 s.
+// scaled for the machine's load, so a busy machine's slow git commands don't
+// time out files that pass alone. At a load of 15 or under they are the fixed
+// 20 s and 10 s. Above it the scale is twice as steep as the check budget's
+// (loadScale in check-budget.mjs: the load against 15): 1 + 2 × (load/15 − 1),
+// at most 5 times (RISA-1096). The load is read once, before the run, which then
+// adds its own: beside a CPU burner, ten of the slowest files took a 1-minute
+// load of 27-33 past 200 within two minutes, and their tests and waits slowed
+// far more than the load read at the start said.
 //
 // The load: the higher of the 1-minute and 5-minute loads (RISA-1088: the
 // 5-minute alone lags a second check starting beside this one, so a run at a
@@ -13,16 +17,26 @@
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a
 // script's wait knob), whose fixed clock the Vitest limits don't reach.
 //
-// testWorkers is the Vitest worker count for the same load (RISA-1096): Vitest's
-// own (the cores less one) at a load of 15 or under, divided by the scale above
-// it, so a busy machine's run stops adding to its own load. Beside a full check
-// at a load of 33-40 the tests slowed far faster than the limits grew, and its
-// fifteen workers, each running git by the dozen, were most of that load.
+// testWorkers is the Vitest worker count for the load (RISA-1096): Vitest's own
+// (the cores less one) at a load of 15 or under, divided by the check budget's
+// scale above it (at a load of 38 on 16 cores, 6), so a busy machine's run adds
+// less to its own load: its workers each run git by the dozen.
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { loadScale } from "./check-budget.mjs";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 10_000 });
+/** The test scale's steepness against the check budget's, and its cap. */
+export const STEEP = Object.freeze({ slope: 2, max: 5 });
+
+/**
+ * The scale for the test limits and waits: 1 at a load of 15 or under or unread,
+ * then 1 + 2 × (load/15 − 1), at most 5.
+ * @param {number | null | undefined} load
+ */
+export function testScale(load) {
+  return Math.min(STEEP.max, 1 + STEEP.slope * (loadScale(load, undefined, Infinity) - 1));
+}
 
 /**
  * The load the limits scale for from a loadavg-style text ("1m 5m 15m", or one
@@ -53,7 +67,7 @@ export function testLoad(env = process.env) {
  * @returns {{ testTimeout: number, hookTimeout: number, scale: number }}
  */
 export function testLimits({ load = null } = {}) {
-  const scale = loadScale(load);
+  const scale = testScale(load);
   return {
     testTimeout: Math.round(BASE.testTimeout * scale),
     hookTimeout: Math.round(BASE.hookTimeout * scale),
@@ -63,18 +77,18 @@ export function testLimits({ load = null } = {}) {
 
 /**
  * MS, a test's own wait, scaled as the limits are: unchanged at a load of 15 or
- * under, up to three times above it. The load is read at each call unless given.
+ * under, up to five times above it. The load is read at each call unless given.
  * @param {number} ms
  * @param {{ load?: number | null }} [facts]
  */
 export function scaledWait(ms, { load = testLoad() } = {}) {
-  return Math.round(ms * loadScale(load));
+  return Math.round(ms * testScale(load));
 }
 
 /**
  * The Vitest worker count for the load: null (Vitest's own, the cores less one)
  * at a load of 15 or under or unread; above it that count divided by the
- * limits' scale, at least 2.
+ * check budget's scale (at most 3), at least 2.
  * @param {{ load?: number | null, cores?: number }} [facts]
  * @returns {number | null}
  */
