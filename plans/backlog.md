@@ -122,7 +122,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1174 | bug | live | fixes-nit | prd/fixes-nit | The planner prompt (loops/prompts/plan.sh) cites handbook sections that don't exist: _Decisions_ (planner.md has 'The Decisions table'), _Landing a plan branch_ (no heading), _What to ask_ (only in Risa's docs/planner.md, not the generic planner doc) |
 | RISA-1175 | bug | ready | fixes-tooling | prd/fixes-tooling | loops/land-unsynced.test.mjs and loops/recover-down-stuck.test.mjs fail under a loaded full pnpm test, pass alone |
 | RISA-1176 | bug | ready | fixes-tooling | prd/fixes-tooling | A plan slice's Check field of the form 'none (…)' is run as a shell command by check-hook.sh's eval (syntax error near 'Markdown'), failing risa check --quick for a Markdown-only slice; 'none …' should mean no check command |
-| RISA-1177 | bug | triaged | central-backlog |  | Fleet tests (loops/fleet.test.mjs, fleet-brief.test.mjs, fleet-asks.test.mjs) fail on CI Linux and pass on macOS: main red since 7029fa46 |
+| RISA-1177 | bug | live | central-backlog |  | Fleet tests (loops/fleet.test.mjs, fleet-brief.test.mjs, fleet-asks.test.mjs) fail on CI Linux and pass on macOS: main red since 7029fa46 |
 | RISA-1178 | bug | triaged | fixes-bug |  | Inbox hand-off with risa rotate --self: the fresh session didn't take over (from Caretook B-1045) |
 | RISA-1179 | bug | triaged | fixes-bug |  | risa serve and browser checks run on a stack whose applied migrations are behind the repo's, so a missing column fails a check far from its cause: check the stack's migrations before serving or browsing (from Caretook B-954) |
 | RISA-1180 | change | triaged | fixes-perf |  | CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863) |
@@ -962,10 +962,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1177 · bug · Fleet tests (loops/fleet.test.mjs, fleet-brief.test.mjs, fleet-asks.test.mjs) fail on CI Linux and pass on macOS: main red since 7029fa46
 
-- status: triaged
+- status: live
 - prd: central-backlog
 - owner:
-- commit:
+- commit: 13a37f9
 
 - 2026-11-29 (Robert Bo Davis): Reported by prd-fixes-bug 2026-11-29: last green b1223f85, first red 7029fa46. Blocks other topics' landings (fixes-bug wave 17, RISA-1172). Owner: central-backlog's orchestrator, already told.
 
