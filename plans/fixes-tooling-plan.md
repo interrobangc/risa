@@ -16,36 +16,25 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---- | ----- | ----- | ------------------------------ |
-| No slice in flight (2026-11-29, hand-over after wave 22). **Next, wave 23:** RISA-1196 (a hung slice test run went unflagged: the watch should flag a slice whose commits and edits are stale even while a process lives, and the dispatch tests' `ok()` helper needs a hard spawn timeout) and RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), both triaged prd=fixes-tooling. Write one slice each (from 82), check hot files, then run the wave. |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+
+No slice in flight (2026-11-29, hand-over after wave 22). **Next, wave 23:** RISA-1196 (a hung slice test run went unflagged: the watch should flag a slice whose commits and edits are stale even while a process lives, and the dispatch tests' `ok()` helper needs a hard spawn timeout) and RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), both triaged prd=fixes-tooling. Write one slice each (from 82), check hot files, then run the wave.
 
 **Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
 
-**Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
-
-**Wave 20 landed** 2026-11-29 in main as 5db1969 through PR #117: slice 79, opus (RISA-1188; merge 2a34d4e, with fix 4f6c4bc reading the target's `.prettierrc` printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 24 commits shared no file). Report a188; to-test/2026-11-29-1010-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
-
-**Wave 19 landed** 2026-11-29 in main as 80117ad through PR #98: slice 78, opus (RISA-1181; merge 5682317). First unit run (46249077116) failed on main's fleet tests (the branch lacked 13a37f9); `risa sync --force` (54531ce), then CI unit green (run 46249577554). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0501-fixes-tooling.md; slice worktree removed. From now on a landing here that touches code under loops/, backlog/, bin/, ci/ or release/ proposes unit, not none (risa-check-plan.json's byPath). Takes effect with the next release tag.
-
-Waves 1 to 18: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 16 to 18 in brief: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 21: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
 **For the next session:**
 
 - **A new `loops/` module that entry points import** must join the test fixtures' copy lists (`loops/dispatch-fixture.mjs` and eleven test files list `is-main.mjs`): a slice's own Check file won't show the miss, the wave's CI run does.
-- **`loops/context.mjs` is usage-aware-drain's hot file:** their slice 4 edits `hookDecision` and `runHook` next; agree any edit there with their orchestrator first.
-- **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
 - **Dispatcher tests live in `loops/dispatch-*.test.mjs` by group** (slice 56): a sync that conflicts in `loops/dispatch.test.mjs` means main added tests there; move them to the group's file.
 - **Slice checks under load** often run out of budget; the CI run is the gate.
 - **The workflow's concurrency block is tested by `render` in `ci/workflow.test.mjs`**, which knows only contexts, string literals, `==`, `!=`, `&&`, `||` and `format`: other expression syntax there needs it extended.
-- **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
-
-| Slice | Item | State | Merge |
-| ----- | ---- | ----- | ----- |
 
 ## How to run this plan
 
