@@ -61,7 +61,7 @@ Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the histor
 
 **Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
 
-**For the next session:** no slice in flight (idle hand-over); wave 14 is yours. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list` and `risa sync`.
+**Now (2026-11-29):** no slice in flight (idle); wave 14 has nothing runnable: every waiting item is blocked (below). Asked prd-self-recovery-3 and prd-risa-next-5 to message when they land; a background wait on `risa backlog prd list` returns when either reads done. Then `risa sync` and write wave 14 from the freed items.
 
 **Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
 
