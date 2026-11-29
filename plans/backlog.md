@@ -79,7 +79,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1200 | bug | triaged | fixes-bug |  | risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook,… |
 | RISA-1201 | feature | triaged | planner-context |  | Planners delegate exploration and landing to save context |
 | RISA-1202 | plan | triaged | self-recovery-7 |  | Long work as jobs, part 2: side agents as headless sessions (risa job agent, a side kind the machine config lists), triggers the dispatcher fires (re-arming a job a reboot left lost, time triggers), the dispatcher's usage kill, account swap and reopen for headless slice records, job cleanup in risa tidy, and the risa --help lines for risa job, slice --restart and watch --handoff |
-| RISA-1203 | chore | triaged | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
+| RISA-1203 | chore | inbox | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
 
 ## Items
 
@@ -385,9 +385,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1203 · chore · risa.json: land.batchWindow 15 once an installed release knows the key
 
-- status: triaged
+- status: inbox
 - prd: fixes-tooling
 - owner:
 - commit:
 
 - 2026-11-29 (prd/ci-churn-3): From ci-churn-3 wave 4 (RISA-1118): installed v0.4.0 refuses risa.json with 'land: unknown key', and risa.json pins no risaVersion, so the key was held out of slice 6. Blocked on the release tag that carries the land schema (in main since ci-churn-3 wave 1). Add "land": { "batchWindow": 15 } to risa.json once that tag is installed.
+- 2026-11-29 (Robert Bo Davis): Parked at inbox by the backlog session (2026-11-29) so no fixes-tooling lane opens on it before the tag: re-triage to fixes-tooling once a release with the land schema is installed on every machine.
