@@ -23,7 +23,7 @@
 
 **Slice 1 hand-off (b4dc393):** slice check passed on its second run (the first timed out 18 tests at load 20). For later slices: `planOf` follows `RISA_CLAUDE_CONFIG` when set, so per-account plan tests leave it unset; it honors `env.HOME` only for a `~/` account, so tests stub the process `HOME`; slice 5 may swap `planOf`'s inline `claudeAccount` check for `accountKey`.
 
-**Now:** wave 1 merged (slices 1 and 2); its CI run is out. Next: on green, sync, PR, Codex review, land, docs, then rotate; wave 2 is slices 3 and 4.
+**Now:** wave 1 merged (slices 1 and 2) and green: `pnpm check` passed on 95dff8e (tier none; `risa sync` needed no merge). PR https://github.com/interrobangc/risa/pull/60 is open and Codex's review is out. Next: triage the review, land, docs, then rotate; wave 2 is slices 3 and 4.
 
 ## Architectural decisions
 
