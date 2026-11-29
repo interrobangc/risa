@@ -12,7 +12,7 @@
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-6` |
 | ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | started | —                                |
+| 1     | 1    | agent spawned (opus) | —                                |
 | 2     | 2    | pending | —                                |
 | 3     | 2    | pending | —                                |
 | 4     | 3    | pending | —                                |
