@@ -8,44 +8,44 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State                        | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ---------------------------- | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged                       | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged                       | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged                       | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged                       | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged                       | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged                       | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged                       | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged                       | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged                       | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged                       | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged                       | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged                       | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged                       | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged                       | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged                       | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged                       | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged                       | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged                       | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged                       | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged                       | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged                       | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged                       | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged                       | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged                       | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged                       | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged                       | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged                       | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged                       | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged                       | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | merged                       | 97aa3ca, f53eb6e           |
-| 31    | 9    | RISA-1097       | opus   | merged                       | 8c50bda                    |
-| 32    | 9    | RISA-1100       | opus   | merged                       | cb5dbc2                    |
-| 33    | 9    | RISA-1099       | opus   | merged                       | e3519a7                    |
-| 34    | 9    | RISA-1104       | opus   | merged                       | 14663bf                    |
-| 35    | 10   | RISA-1106       | opus   | merged                       | 0eb7765                    |
-| 36    | 11   | RISA-1108       | opus   | worktree made, agent spawned |                            |
+| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
+| 31    | 9    | RISA-1097       | opus   | merged | 8c50bda                    |
+| 32    | 9    | RISA-1100       | opus   | merged | cb5dbc2                    |
+| 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
+| 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
+| 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
+| 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -55,7 +55,7 @@ Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-hi
 
 **Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
 
-**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Gate: `risa ci run unit --wait`, then PR, Codex review, land at tier unit.
+**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Slice 36 handed off (bf9b0d6, slice check green) and merged; its worktree stays until the verdict. Gate out: `risa ci run unit --wait` on the merged tip; then PR, Codex review, land at tier unit.
 
 **Waiting, not in this wave:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
 
