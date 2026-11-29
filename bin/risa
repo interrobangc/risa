@@ -43,4 +43,10 @@ fi
 if [[ ${1:-} == init || ${1:-} == config ]]; then
   exec node "$root/loops/setup.mjs" "$@"
 fi
+# `risa research …` (loops/research.mjs) reads and writes the store's research notes from
+# any folder, in a repo or not, so it goes before prd.sh too.
+if [[ ${1:-} == research ]]; then
+  shift
+  exec node "$root/loops/research.mjs" "$@"
+fi
 exec bash "$root/loops/prd.sh" "$@"
