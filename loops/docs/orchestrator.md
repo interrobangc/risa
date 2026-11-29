@@ -27,11 +27,11 @@ PRDs run side by side and land alone; each slice keeps out of the others' way:
 
 ## The check gate
 
-`{{prd}} tier` proposes a landing's CI tier and why; `{{prd}} ci run <tier> --wait` runs it, and `land` and `pr` wait for it. Tier none (docs and tooling only) needs just the tooling tests.
+`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait for it. Tier none (docs, tooling) runs tooling tests only. A sync sharing no file from a green trunk tip keeps the verdict (`RISA_SYNC_CARRY=off`: no).
 
 ## Docs at landing
 
-At each landing, fold the wave's lasting decisions into the docs: the area doc they touch (the core's _Area index_; a new area gets a doc and a row), the role doc for how a role works, the core only for rules and pointers. Trim at least what you fold in: the docs budget holds each doc to size. Then `{{prd}} status-trim <topic>`.
+At each landing, fold the wave's lasting decisions into the docs: the area doc they touch (_Area index_; a new area gets a doc and a row), the role doc for how a role works, the core only for rules and pointers. Trim at least what you add. Then `{{prd}} status-trim <topic>`.
 
 ## Starting and steering
 
@@ -43,4 +43,4 @@ At each landing, fold the wave's lasting decisions into the docs: the area doc t
 - **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` and a full `check` there (land's gate checks); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
 - **Bye** (just 'bye'): first _Status_ committed and current, no slice agent working, no CI run or review out; then `{{prd}} bye` (`{{prd}} doc machinery "Recorded sessions"`).
 - **Update _Status_ at every step:** slice started, handed off, merged (SHA), wave landed; what's ready, issues, the landing mode. Commit it with merges and checks, and the plan before `{{prd}} slice` (it refuses an uncommitted slice). _Status_ stays under 6 KB (`status-trim`).
-- **Capacity:** every check is `{{prd}} check`, in one of two leases (confirm it). Checks and slice starts wait out the load gate (`{{prd}} doc machinery "The load gate"`). Wait on a job with its one background wait, never poll; a turn woken by nothing new ends at once.
+- **Capacity:** every check is `{{prd}} check`, in one of two leases. Checks and slice starts wait out the load gate (`{{prd}} doc machinery "The load gate"`). Wait on a job with its one background wait, never poll; a turn woken by nothing new ends at once.

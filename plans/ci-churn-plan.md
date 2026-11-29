@@ -14,15 +14,17 @@
 
 **Wave 3** (slice 4, opus): 2026-11-29 resumed after interruption; sync needed no merge; slice 4 started.
 
-**Next (wave 3):** slice 4 handed off (76c043e, check passed) and merged 7739ab0; CI unit run requested. Its agent should call `findTrunkVerdict` with an `accept` that checks `verdictMeets` the declared tier and `carries`. At its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. If `review` exits 4 (Codex out of credits), land with `--no-review`. Push with `risa pr ci-churn` before `land`. It's the last wave: `risa rm ci-churn` after.
+**Wave 3** gate: CI unit green 44ad49d9 (run 46290179636). Sync needed no merge. Docs: one check-gate sentence in `loops/docs/orchestrator.md`, trimmed to fit. RISA-1118/1119 noted (3.30M CI tokens, 16.3%, 12 runs, 275k per run).
 
-| Slice | Wave | State   | Merge into `prd/ci-churn` |
-| ----- | ---- | ------- | ------------------------- |
-| 1     | 1    | merged  | 1ec8ad7                   |
-| 2     | 1    | merged  | de49946                   |
-| 3     | 2    | merged  | f52bf7b                   |
-| 4     | 3    | started | —                         |
-| 5     | 1    | merged  | 22bb8c2                   |
+**Next:** `risa rm ci-churn-4`, `risa pr ci-churn`, `risa review ci-churn --wait` (exit 4: `--no-review`), `risa land ci-churn --tier unit`, RISA-1190 done, report, `risa rm ci-churn` (last wave).
+
+| Slice | Wave | State  | Merge into `prd/ci-churn` |
+| ----- | ---- | ------ | ------------------------- |
+| 1     | 1    | merged | 1ec8ad7                   |
+| 2     | 1    | merged | de49946                   |
+| 3     | 2    | merged | f52bf7b                   |
+| 4     | 3    | merged | 7739ab0                   |
+| 5     | 1    | merged | 22bb8c2                   |
 
 **Backlog:** RISA-968 done (wave 1). RISA-1190 claimed; `done` at slice 4's landing. RISA-1118 and RISA-1119 (`ci-churn-2`) noted with `risa cost --ci`'s numbers at wave 1 (1.84M CI tokens, 12.2%, 7 runs, 263k per run).
 
