@@ -8,50 +8,51 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
-| 31    | 9    | RISA-1097       | opus   | merged | 8c50bda                    |
-| 32    | 9    | RISA-1100       | opus   | merged | cb5dbc2                    |
-| 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
-| 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
-| 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
-| 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
-| 37    | 12   | RISA-1111       | opus   | merged | 2183949                    |
-| 38    | 12   | RISA-1139       | opus   | merged | 400cfcf                    |
-| 39    | 12   | RISA-1113       | opus   | merged | eb09a4c                    |
-| 40    | 13   | RISA-1156       | opus   | merged | 74186a4                    |
-| 41    | 13   | RISA-1157       | opus   | merged | cd891af                    |
-| 42    | 13   | RISA-1151       | opus   | merged | 5b70e6b                    |
+| Slice | Wave | Item            | Model  | State   | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ------- | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged  | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged  | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged  | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged  | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged  | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged  | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged  | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged  | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged  | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged  | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged  | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged  | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged  | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged  | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged  | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged  | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged  | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged  | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged  | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged  | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged  | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged  | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged  | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged  | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged  | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged  | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged  | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged  | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged  | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged  | 97aa3ca, f53eb6e           |
+| 31    | 9    | RISA-1097       | opus   | merged  | 8c50bda                    |
+| 32    | 9    | RISA-1100       | opus   | merged  | cb5dbc2                    |
+| 33    | 9    | RISA-1099       | opus   | merged  | e3519a7                    |
+| 34    | 9    | RISA-1104       | opus   | merged  | 14663bf                    |
+| 35    | 10   | RISA-1106       | opus   | merged  | 0eb7765                    |
+| 36    | 11   | RISA-1108       | opus   | merged  | 043eb2f                    |
+| 37    | 12   | RISA-1111       | opus   | merged  | 2183949                    |
+| 38    | 12   | RISA-1139       | opus   | merged  | 400cfcf                    |
+| 39    | 12   | RISA-1113       | opus   | merged  | eb09a4c                    |
+| 40    | 13   | RISA-1156       | opus   | merged  | 74186a4                    |
+| 41    | 13   | RISA-1157       | opus   | merged  | cd891af                    |
+| 42    | 13   | RISA-1151       | opus   | merged  | 5b70e6b                    |
+| 43    | 14   | RISA-1103       | opus   | started | —                          |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -61,9 +62,9 @@ Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the histor
 
 **Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
 
-**Now (2026-11-29):** no slice in flight (idle); wave 14 has nothing runnable: every waiting item is blocked (below). Asked prd-self-recovery-3 and prd-risa-next-5 to message when they land; a background wait on `risa backlog prd list` returns when either reads done. Then `risa sync` and write wave 14 from the freed items.
+**Wave 14** (slice 43, RISA-1103, opus): synced main d4ddf7b (risa-next-5 landed); slice started. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
 
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 (`release/ship.mjs` notify wording: land after risa-next-5 slice 4, not written).
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 now slice 43.
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -495,3 +496,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/host.test.mjs`): `RISA_CLAUDE_CONFIG_DIR` naming `~/.claude`, `$HOME/.claude` or `$HOME/.claude/` gives `dir: null` from `RISA_CLAUDE_CONFIG_DIR`, and the env built from it has no `CLAUDE_CONFIG_DIR`; another folder is kept as before; a relative path still throws.
+
+## Slice 43: ship notify tells an older-pinned project to install the release before pinning it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs release/ship-smoke.test.mjs
+
+**Build (RISA-1103):** since risa-next-5's pin (main d4ddf7b), a project whose `risaVersion` names a release that isn't installed is refused (`risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`). `releaseReport` (`release/ship.mjs`) still says only to read the CHANGELOG and set `risaVersion`, and `releaseMessage` says "install the tag". Make both name the step in order: read `v<version>` in the CHANGELOG, run `risa install <version>`, then set `risaVersion` to `<version>`. Keep both one line each and the same in shape. Update every test that pins the old text (`release/ship.test.mjs`, `release/ship-smoke.test.mjs`; grep the tree for `To take it`). Touch only `release/ship.mjs` and those tests.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): `releaseReport("0.3.0", "0.2.5", dir)` and `releaseMessage("0.3.0")` each name `risa install 0.3.0` before `set risaVersion to 0.3.0`, and neither says "install the tag".
+- `release/ship-smoke.test.mjs` still shows notify reaching an older-pinned project, with the new wording.
