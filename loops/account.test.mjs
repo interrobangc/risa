@@ -7,7 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
-import { accountStatePath, currentAccount, readAccountState, writeAccountState } from "./account.mjs";
+import {
+  accountStatePath,
+  accountStatus,
+  currentAccount,
+  readAccountState,
+  statusText,
+  writeAccountState,
+} from "./account.mjs";
+import { drainSettings } from "./drain.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
 const ACCOUNTS = [
@@ -100,6 +108,8 @@ describe("risa account status", () => {
       RISA_USAGE_DIR: usage,
     };
     delete env.CLAUDE_CONFIG_DIR;
+    // The temp HOME's .claude.json, not the tests' missing one (test-env.mjs).
+    delete env.RISA_CLAUDE_CONFIG;
     const run = (/** @type {string[]} */ args) =>
       spawnSync(process.execPath, [ACCOUNT, ...args], { encoding: "utf8", env });
     const r = run(["status", "--json"]);
@@ -119,6 +129,35 @@ describe("risa account status", () => {
     expect(text.stdout).toMatch(/^\* work /m);
     expect(text.stdout).toMatch(/^ {2}\/repos\/app {2}\/acct\/app$/m);
     expect(run(["swap"]).status).toBe(2);
+  });
+
+  it("shows the drain line the gates enforce: RISA_USAGE_DRAIN over the plan's, capped at the stop line", () => {
+    const machine = {
+      path: "/fictional/machine.json",
+      repos: [],
+      accounts: [{ name: "solo", dir: "/acct/solo" }],
+    };
+    const pro = { key: "default_claude_pro", label: "Pro" };
+    const status = (/** @type {Record<string, string>} */ extra, plan = pro) =>
+      accountStatus({
+        machine: /** @type {any} */ (machine),
+        env: { HOME: "/h", RISA_ACCOUNT_STATE: "", ...extra },
+        usage: () => null,
+        planOf: () => plan,
+        drainSettings,
+      });
+    const shown = (/** @type {ReturnType<typeof status>} */ s) =>
+      statusText(s, () => "no reading")
+        .split("\n")[1]
+        .replace(/^. solo {2}\/acct\/solo {2}/, "");
+    let s = status({});
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([90, "Pro: drain line 90%"]);
+    s = status({ RISA_USAGE_DRAIN: "80" });
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([80, "Pro, RISA_USAGE_DRAIN: drain line 80%"]);
+    s = status({ RISA_USAGE_STOP: "85" });
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([85, "Pro: drain line 85%"]);
+    s = status({}, null);
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([95, "plan unknown, drain line 95%"]);
   });
 
   it("is routed from risa account, with a usage line", () => {

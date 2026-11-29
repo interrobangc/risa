@@ -13,7 +13,8 @@
 //
 // host.mjs requires this module (synchronously) while it may itself be running as the
 // CLI, so nothing here imports host.mjs, or a module that does, at load: `hostLayer`
-// requires it when first used, and the CLI imports the rest.
+// requires it when first used, and the CLI imports the rest (drain.mjs's planOf and
+// drainSettings among them, injected into accountStatus).
 //
 //   node account.mjs [status] [--json]   each account (the current one marked), its plan
 //                                        and drain line, its merged usage reading, and each
@@ -90,31 +91,17 @@ export const currentAccountOf = (machine, env = process.env) =>
   currentAccount(accountsOf(machine), readAccountState(accountStatePath(env)));
 
 /**
- * An account's plan from its .claude.json (host.mjs claudeState), raw
- * (`organizationRateLimitTier`, else `organizationType`), for status while drain.mjs
- * has no planOf; null on any miss.
- * @param {string | null} key accountKey's
- */
-function rawPlanOf(key) {
-  try {
-    const o = JSON.parse(
-      readFileSync(hostLayer().claudeState(key ? { CLAUDE_CONFIG_DIR: key } : {}), "utf8"),
-    );
-    const plan = o?.oauthAccount?.organizationRateLimitTier ?? o?.oauthAccount?.organizationType;
-    return typeof plan === "string" ? { key: plan, label: plan } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * `status`'s facts: each account, the current one, and the repos pinned to a folder.
+ * `status`'s facts: each account, the current one, and the repos pinned to a folder. An
+ * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
+ * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
  * @param {{ machine: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
- *   usage: (account: string | null) => any, planOf?: (account: string | null) => any,
- *   drainLineFor?: (plan: any) => number | null }} facts USAGE: an account's merged reading
- *   (usage.mjs readUsage); PLANOF and DRAINLINEFOR: drain.mjs's, when it has them
+ *   usage: (account: string | null) => any,
+ *   planOf: (account: string | null) => { key: string, label: string } | null,
+ *   drainSettings: (env: Record<string, string | undefined>, plan: { key: string, label: string } | null) =>
+ *     { drain: number, line: string | null } }} facts USAGE: an account's merged reading
+ *   (usage.mjs readUsage); PLANOF and DRAINSETTINGS: drain.mjs's (the CLI loads them)
  */
-export function accountStatus({ machine, env = process.env, usage, planOf, drainLineFor }) {
+export function accountStatus({ machine, env = process.env, usage, planOf, drainSettings }) {
   const accounts = accountsOf(machine);
   const file = accountStatePath(env);
   const state = readAccountState(file);
@@ -126,14 +113,16 @@ export function accountStatus({ machine, env = process.env, usage, planOf, drain
     current: current?.name ?? null,
     accounts: accounts.map((a) => {
       const key = hostLayer().accountKey(a.dir, env);
-      const plan = planOf ? planOf(key) : rawPlanOf(key);
+      const plan = planOf(key);
+      const { drain, line } = drainSettings(env, plan);
       return {
         name: a.name,
         dir: a.dir,
         account: key,
         current: a.name === current?.name,
         plan,
-        drainLine: plan && drainLineFor ? drainLineFor(plan) : null,
+        drainLine: drain,
+        drainWhy: line,
         usage: usage(key),
       };
     }),
@@ -153,9 +142,10 @@ export function statusText(s, usageLine) {
     return `No accounts: ${s.machine ?? "the machine config"} names none (its "accounts" key), so sessions open on the folder each repo or risa.json names.\n`;
   const lines = [`Accounts (current: ${s.current}; ${s.stateFile ?? "no state file"}):`];
   for (const a of s.accounts) {
-    const plan = a.plan
-      ? `${a.plan.label}${a.drainLine == null ? "" : `: drain line ${a.drainLine}%`}`
-      : "plan unknown";
+    // "Max 5x: drain line 95%"; an override or an unknown plan after the plan's name.
+    const label = a.plan?.label ?? "plan unknown";
+    const why = a.drainWhy ?? `drain line ${a.drainLine}%`;
+    const plan = why.startsWith(`${label}:`) ? why : `${label}, ${why}`;
     lines.push(`${a.current ? "*" : " "} ${a.name}  ${a.dir}  ${plan}`, `    ${usageLine(a.usage)}`);
   }
   if (s.pinned.length) {
@@ -192,14 +182,14 @@ async function main() {
     process.exit(2);
   }
   const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./usage.mjs");
-  const drain = /** @type {any} */ (await import("./drain.mjs"));
+  const { planOf, drainSettings } = await import("./drain.mjs");
   const now = Date.now();
   const dir = usageDirOf();
   const s = accountStatus({
     machine,
     usage: (account) => readUsage(dir, { now, account }),
-    planOf: typeof drain.planOf === "function" ? (account) => drain.planOf(account, process.env) : undefined,
-    drainLineFor: typeof drain.drainLineFor === "function" ? drain.drainLineFor : undefined,
+    planOf: (account) => planOf(account, process.env),
+    drainSettings,
   });
   if (args.includes("--json")) process.stdout.write(`${JSON.stringify(s, null, 2)}\n`);
   else process.stdout.write(statusText(s, (u) => statusLine(u, { now, staleMs: staleMsOf() })));
