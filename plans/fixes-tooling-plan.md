@@ -7,28 +7,18 @@
 **From the user:**
 
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
-- 2026-11-28 (relayed by the backlog session; asked how to get RISA-1093 moving, since fixes-test won't start with 1 item waiting, the user picked the option): "Into fixes-tooling (Recommended)" (the option read: "Move RISA-1093 to the running fixes-tooling topic as a later wave of two slices.")
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
 - 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
 - 2026-11-28 (relayed by the backlog session, Adm Hayes; about orchestrators running on Fable, the account default, which a rotation carries over; the user picked the option): "Restart on opus at wave end"
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model  | State                          | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ------ | ------------------------------ | ------------------------------ |
-| 60    | 15   | RISA-1093 | sonnet | merged (1ea4a40, check passed) | d7ee519                        |
-| 61    | 15   | RISA-1093 | sonnet | merged (c23daa9, check passed) | e267922                        |
-| 62    | 15   | RISA-1093 | opus   | merged (902ae45, check passed) | c96873d                        |
-| 63    | 15   | RISA-1095 | opus   | merged (6f3bb58, check passed) | 84bcdde                        |
-| 64    | 15   | RISA-1093 | sonnet | merged (28a6fb4, check passed) | ac8b29d                        |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-**Wave 15 is green** (CI unit on b9df86a, run 46210658182; main needed no sync). Next: `risa pr fixes-tooling`, Codex's review (`risa review fixes-tooling --wait`), then land with `risa land fixes-tooling --tier unit`, the report, the docs, `risa rm` of the five slice worktrees and `risa status-trim`. To file at review triage: slice 63's edge (a machine-config repo whose config doesn't load is messaged if the store knows it) and `risa ci blame`'s answer below.
+No slice in flight (idle hand-over; this session ended with `risa bye`, not a rotation, on the user's word under _From the user_: the next orchestrator starts fresh on opus). Waiting, triaged: RISA-1056 (wave 16, below), RISA-1109, RISA-1110.
 
-**Wave 15's first gate failed** (CI unit, run 46208747794 on d9abe646): the test fixtures' copy lists lacked `is-main.mjs`. Fixed by 7b3ce2c on slice/fixes-tooling/64 (12 fixture lists; slice check passed), merged again as 2a38164; then `risa sync` and a second `risa ci run unit --wait` on the synced tip. `risa ci blame` read "unknown (could not fetch dev)": file it. Slice worktrees stay until green.
-
-**At wave 15's landing:** send the backlog session (now Adm Hayes · backlog (risa)) a line at once (the tag, under _From the user_), and Capt Janeway (prd-usage-aware-drain) the landing notice. Then write _Status_ as the hand-over, tell Adm Hayes, and end this session without `risa rotate` (under _From the user_: the next orchestrator starts fresh on opus; Adm Hayes checks its command line). RISA-1109 (the dispatcher starts orchestrators with no `--model`) is filed in fixes-tooling: wave 16 beside RISA-1056 if it fits, the fresh session decides.
-
-**Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095, slice 64 closes RISA-1093 with the five in usage-aware-drain's hot files (`loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs`, `loops/rotate.mjs`): the backlog session advised agreeing it, and Capt Janeway (prd-usage-aware-drain) agreed for all five, guard and import only, and asks for a notice when it lands. Tell the backlog session too when RISA-1093 is in main.
+**Wave 15 landed** 2026-11-28 in main as af94953 through PR #61: slices 60, 61, 64 on sonnet, 62, 63 on opus (RISA-1093, RISA-1095; merges d7ee519, e267922, c96873d, 84bcdde, ac8b29d, and the fix 2a38164). All 38 entry points use `isMain`; the five in usage-aware-drain's hot files went in with Capt Janeway's agreement (told at landing). The first gate failed (run 46208747794): twelve test fixtures copy loops modules by name and lacked `is-main.mjs`. CI unit green on b9df86a (run 46210658182); Codex clean on 2a8fb05; landed on an unsynced tip (main's 5 commits shared no file). Report filed; to-test/2026-11-28-2029-fixes-tooling.md; slice worktrees removed. The backlog session (Adm Hayes) was told at once and cuts the tag. No doc to fold: `loops/is-main-guards.test.mjs` holds the rule. Filed: RISA-1110 (`risa ci blame`: "could not fetch dev"), RISA-1111 (ship notify's edge, fixes-bug).
 
 **Wave 14 landed** 2026-11-28 in main as e058adf through PR #57: slices 57, 58, 59, opus (RISA-1096, RISA-1101, RISA-1105; merges c6666ba, a118f38, 97d8f14). Synced with main twice (fc4a149 before, 27d8d4f after the merges, PR #54's `messages.mjs` line kept in the dispatch copy lists); CI unit green on 27d8d4f (run 46205328508); Codex clean on 83577ac. Report filed (a92); to-test/2026-11-28-1921-fixes-tooling.md; slice worktrees removed. No doc to fold: the limits and worker rule live in the header comments of `loops/test-limits.mjs` and `vitest.config.mjs`. Slice 57 measured each setting once (10 files beside a burner, 187/187): if full checks still time out at load 30-40, reopen it. A CI failure of `loops/dispatch-lock.test.mjs` (run 46198798378) is noted on RISA-1098.
 
@@ -44,8 +34,8 @@ Waves 1 to 10: in git history (`git log -p -- plans/fixes-tooling-plan.md`).
 
 **For the next session:**
 
+- **A new `loops/` module that entry points import** must join the test fixtures' copy lists (`loops/dispatch-fixture.mjs` and eleven test files list `is-main.mjs`): a slice's own Check file won't show the miss, the wave's CI run does.
 - **Wave 16 is RISA-1056** (per-role context limits, moved in from self-recovery-4 on the user's word, under _From the user_; check `risa backlog show RISA-1056` reads prd=fixes-tooling). `loops/context.mjs` is usage-aware-drain's hot file: agree the edit with Capt Janeway (prd-usage-aware-drain) before writing the slices. If it is over 12 files or needs a plan, tell the backlog session, which gives it its own topic.
-- **RISA-1093 in a release tag:** Caretook's B-1069 waits on it: tell the backlog session when it is in main.
 - **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
