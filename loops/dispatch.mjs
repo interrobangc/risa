@@ -160,7 +160,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { dismissAsk, getAsk, listAsks, settleDue } from "./asks.mjs";
 import { CAPTAIN_SESSION, nextCaptain } from "./captain.mjs";
-import { contextDirOf, hardLimitOf, limitOf, sizeRecord, updateRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
 import {
@@ -304,7 +304,7 @@ export function sessionLine(
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
     ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
-    : `${head}--remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
+    : `${head}--model opus --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
 }
 
 /** The helper's whole prompt: push LINE, then end. */
@@ -910,7 +910,7 @@ function contextStep(
   const now = g.facts.now;
   const dir = contextDirOf(p.sessions);
   // The follow-up starts at the hard limit; the hook alone handles the soft one.
-  const limit = hardLimitOf(env);
+  const limit = limitsFor("prd", { env }).hard ?? 225_000;
   const waitMs = positive(env.RISA_CONTEXT_NUDGE_MIN, 15) * 60_000;
   const entries = readState(p.state).context ?? {};
   const sessions = g.records.map((r) => ({
@@ -958,7 +958,7 @@ function contextStep(
     paused: g.facts.paused,
     limit,
     // The inbox session's one limit is the soft one: its follow-up starts there.
-    inboxLimit: limitOf(env),
+    inboxLimit: limitsFor("inbox", { env }).soft,
     waitMs,
     now,
     gates,

@@ -115,7 +115,7 @@ describe("the loader", () => {
     expect(new Set(keys).size).toBe(keys.length);
     for (const [key, type] of SHAPE)
       expect(type, key).toMatch(
-        /^(slug|text|command|path|branch|prefix|heading|item|idPrefix|flag|version)(\[\])?\??$/,
+        /^(slug|text|command|path|branch|prefix|heading|item|idPrefix|flag|count|version)(\[\])?\??$/,
       );
   });
 
@@ -147,6 +147,21 @@ describe("the loader", () => {
       "roles.loop.additions: must be a path",
     ],
     ["roles.*", (c) => (c.roles = { loop: { extra: "a.md" } }), "roles.loop.extra: unknown key"],
+    [
+      "roles.*.context.urgent",
+      (c) => (c.roles = { orchestrator: { context: { soft: 150_000, urgent: 140_000 } } }),
+      "roles.orchestrator.context.urgent: must not be below roles.orchestrator.context.soft",
+    ],
+    [
+      "roles.*.context.hard",
+      (c) => (c.roles = { planner: { context: { soft: 150_000, urgent: 200_000, hard: 180_000 } } }),
+      "roles.planner.context.hard: must not be below roles.planner.context.urgent",
+    ],
+    [
+      "roles.*.context.soft",
+      (c) => (c.roles = { backlog: { context: { soft: 1.5 } } }),
+      "roles.backlog.context.soft: must be a whole number above 0",
+    ],
     ["branches.trunk", (c) => (c.branches.trunk = "de v"), "branches.trunk: must be a branch name"],
     ["branches.protected", (c) => (c.branches.protected = "main"), "branches.protected: must be a list"],
     ["branches.protected", (c) => (c.branches.protected = []), "branches.protected: must be a list"],
@@ -235,7 +250,8 @@ describe("the loader", () => {
       });
       c.roles = {
         loop: { additions: "docs/agents/loop.md" },
-        planner: { replacement: "docs/agents/planner.md" },
+        planner: { replacement: "docs/agents/planner.md", context: { soft: 150_000, urgent: 190_000 } },
+        orchestrator: { context: { soft: 100_000, urgent: 150_000, hard: 200_000 } },
       };
       Object.assign(c.commands, { quickCheck: "pnpm check:quick", projectTests: "pnpm test:project" });
       c.testProjects = { tooling: ["tooling:unit", "scripts:unit"], browserHarness: "tooling:browser" };

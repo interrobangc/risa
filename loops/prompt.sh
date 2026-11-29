@@ -2,7 +2,7 @@
 # Print the first prompt for a session, so starting one is a single command.
 #
 #   prompt.sh orchestrator <topic>     paste into a new session in .loops/<topic>:
-#     cd .loops/<topic> && claude --remote-control prd-<topic> "$(loops/prompt.sh orchestrator <topic>)"
+#     cd .loops/<topic> && claude --model opus --remote-control prd-<topic> "$(loops/prompt.sh orchestrator <topic>)"
 #     (prd start <topic> prints this)
 #   prompt.sh orchestrator <topic> --auto   the same, landing every wave without asking (the dispatcher uses it)
 #   prompt.sh orchestrator <topic> --resume [--auto]   take over after an interruption: reconcile

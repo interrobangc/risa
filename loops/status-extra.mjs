@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
-import { contextDirOf, hardLimitFor, limitOf, sizeNote, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
 import {
   codeHash,
   codeTarget,
@@ -196,8 +196,8 @@ export function statusParts(sessionsDir, asksDir, { now = Date.now(), live } = {
       record.managed ? "managed" : "by hand",
       up
         ? sizeNote(sizeRecord(contextDirOf(sessionsDir), name, record.pid ?? 0), {
-            limit: limitOf(process.env, record.kind),
-            hard: hardLimitFor(record.kind),
+            limit: limitsFor(record.kind).soft,
+            hard: limitsFor(record.kind).hard,
             now,
           })
         : "",
