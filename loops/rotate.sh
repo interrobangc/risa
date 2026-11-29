@@ -90,15 +90,34 @@ refuse() {
   die "$@"
 }
 
-# handoff LINE TITLE NAME PID → --self's opening: the tab, then the truth of it (RISA-1082). The
+# shown NAME KIND REMOTE → the name the fresh session NAME will wear on Remote Control, as
+# session.sh qualifies it (session-names.mjs display; REMOTE as rotate-into.sh passes it), quoted
+# for a line: ` as "<name>" on Remote Control`; "" when it can't be worked out, and the lines keep
+# their old wording: the rotation never fails over it (RISA-1131). The old session, still running,
+# never steps the fresh one's persona off its hash: the draw skips the record of NAME itself
+# (captain.mjs machineHeld), so this names the hash's one (or the one that record keeps), as
+# session.sh's draw will; the draw itself is session.sh's, unchanged.
+shown() {
+  local d
+  d=$(node "$bin/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
+  [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
+}
+# record_remote NAME → the Remote Control name NAME's record keeps, or "".
+record_remote() {
+  node -e 'try { const r = JSON.parse(process.argv[1]); if (typeof r.remote === "string") process.stdout.write(r.remote) } catch {}' \
+    "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)" 2>/dev/null || true
+}
+
+# handoff LINE TITLE NAME PID AS → --self's opening: the tab, then the truth of it (RISA-1082). The
 # opener's "Opened … tab" only says a tab opened; rotate-into.sh in it may still refuse. So wait
 # up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
 # marks the record rotating, or the record is already replaced: rotate.mjs handoff-wait); none,
 # and this says so, with rotate-into's reason when it left one, and exits 1. With no tab (neither iTerm2 nor tmux), the
 # printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
-# opened once started (or printed), failed when the opener fails or no start is seen.
+# opened once started (or printed), failed when the opener fails or no start is seen. AS is shown's
+# phrase for the fresh session, or "" (the old wording).
 handoff() {
-  local line=$1 title=$2 name=$3 pid=$4 out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30} theirs ours
+  local line=$1 title=$2 name=$3 pid=$4 as=${5:-} out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30} theirs ours
   # The tab starts in a fresh shell: its rotate-into finds the record under the repo the line cd's
   # to, never this session's RISA_SESSIONS_DIR. Another folder than this one's, and it would refuse
   # where no one reads it (RISA-1178): say so now, before anything ends.
@@ -110,14 +129,22 @@ handoff() {
   out=$("$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
   [[ -z $out ]] || echo "$out"
   ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
-  [[ $out == Opened* ]] || { rotate_log opened; exit 0; }
+  if [[ $out != Opened* ]]; then
+    [[ -z $as ]] || echo "Once that runs, the fresh session opens$as."
+    rotate_log opened
+    exit 0
+  fi
   rc=0
   why=$(node "$bin/rotate.mjs" handoff-wait "$name" "$pid" "$secs") || rc=$?
   case $rc in
     0)
       # Logged at once: rotate-into is about to end this session, maybe taking this script with it.
       rotate_log opened
-      echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab."
+      if [[ -n $as ]]; then
+        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh session opens in that tab$as."
+      else
+        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab."
+      fi
       ;;
     1)
       rotate_log failed "the hand-off did not start: $why"
@@ -186,16 +213,26 @@ if [[ -n $self ]]; then
         title=$(node "$bin/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
-      echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}${title:+, as $title}."
-      handoff "$line" "${title:-$self_name}" "$self_name" "$self_pid"
+      # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.
+      remote=$title
+      [[ -n $remote ]] || remote=$(record_remote "$self_name")
+      as=$(shown "$self_name" backlog "${remote:-$self_name}")
+      if [[ -n $as ]]; then
+        echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: the fresh session opens$as."
+      else
+        echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}${title:+, as $title}."
+      fi
+      handoff "$line" "${title:-$self_name}" "$self_name" "$self_pid" "$as"
       ;;
     inbox)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is the inbox session"
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: the inbox session hands off with no brief (its lines are on origin/dev)"
       line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
-      echo "Rotating $self_name: pid $self_pid (the calling session)."
-      handoff "$line" "$self_name" "$self_name" "$self_pid"
+      remote=$(record_remote "$self_name")
+      as=$(shown "$self_name" inbox "${remote:-$self_name}")
+      echo "Rotating $self_name: pid $self_pid (the calling session)${as:+: the fresh session opens$as}."
+      handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
       ;;
     prd)
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: an orchestrator hands over through _Status_, not a brief"
@@ -324,6 +361,8 @@ fi
 
 line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
-echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}."
-[[ -z $self ]] || handoff "$line" "$name" "$name" "$pid"
+# rotate-into.sh opens an orchestrator under its own name.
+as=$(shown "$name" prd "$name")
+echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${as:+: the fresh session opens$as}."
+[[ -z $self ]] || handoff "$line" "$name" "$name" "$pid" "$as"
 open_tab "$line" "$name"
