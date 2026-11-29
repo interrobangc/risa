@@ -23,6 +23,13 @@
 // The repo's work switch (machine.mjs's workSwitch, the dispatcher's
 // facts.work) off: no kind is opened, and the why says so. Session requests
 // (session-requests.mjs) read the same switch.
+//
+// On demand (on-demand.mjs, RISA-1169): the backlog kind's optional `onDemand`
+// fact. A checkout that isn't standing (not the front door) opens only when its
+// wake says so (an undelivered message), and then a pause or a drain doesn't hold
+// it (a standing session stays up through both); RISA_KEEP_SESSIONS=off, the work
+// switch and a stop still do, and the dispatcher passes no fact while limited. The
+// open carries `onDemand: true`. Absent: as before. The inbox kind ignores it.
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { runs } from "./sessions.mjs";
@@ -65,7 +72,8 @@ export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | unde
  * @typedef {Record<string, KeepEntry>} KeepState
  * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null }} KeepSession
  * @typedef {{ kind: string, action: "open" | "ask" | "none", why: string, deaths?: number,
- *   reset?: boolean, text?: string, options?: string[] }} KeepDecision
+ *   reset?: boolean, text?: string, options?: string[], onDemand?: true }} KeepDecision
+ * @typedef {{ standing: boolean, why: string, wake: { open: boolean, why: string } }} OnDemand
  */
 
 const asTime = (/** @type {number | string | null | undefined} */ t) =>
@@ -113,7 +121,8 @@ export function clearKeepStops(/** @type {KeepState | undefined} */ keep) {
 /**
  * One decision per kept kind.
  * @param {{ kinds?: string[], sessions?: KeepSession[], processes?: string[] | null, keep?: KeepState,
- *   paused?: boolean, off?: boolean, now: number, work?: { on: boolean, why: string } | null, claude?: string, unready?: Record<string, string> }} facts
+ *   paused?: boolean, off?: boolean, now: number, work?: { on: boolean, why: string } | null, claude?: string, unready?: Record<string, string>,
+ *   onDemand?: OnDemand }} facts ONDEMAND: the backlog kind's front door and wake (on-demand.mjs)
  * @returns {KeepDecision[]}
  */
 export function keepAliveDecision({
@@ -127,6 +136,7 @@ export function keepAliveDecision({
   claude = CLAUDE,
   unready = {},
   work = null,
+  onDemand,
 }) {
   const workOff = workOffWhy(work);
   return kinds.map((kind) => {
@@ -138,7 +148,9 @@ export function keepAliveDecision({
     });
     if (off) return none("RISA_KEEP_SESSIONS is off");
     if (workOff) return none(workOff);
-    if (paused) return none("the dispatcher is paused");
+    const demand = kind === "backlog" && onDemand && !onDemand.standing ? onDemand : null;
+    if (demand && !demand.wake.open) return none(`on demand: ${demand.wake.why} (${demand.why})`);
+    if (paused && !demand) return none("the dispatcher is paused");
     const e = keep[kind] ?? {};
     if (e.stopped) return none("stopped until the dispatcher next starts");
 
@@ -169,14 +181,17 @@ export function keepAliveDecision({
         deaths,
         text: `The ${kind} session died ${MAX_QUICK_DEATHS} times within ${QUICK_DEATH_MS / 60_000} minutes of opening. Open it again, or stop keeping it alive until the dispatcher next starts?`,
         options: KEEP_OPTIONS,
+        ...(demand ? { onDemand: /** @type {const} */ (true) } : {}),
       };
+    const why = deaths
+      ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
+      : `no live ${kind} session`;
     return {
       kind,
       action: /** @type {const} */ ("open"),
-      why: deaths
-        ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
-        : `no live ${kind} session`,
+      why: demand ? `on demand: ${demand.wake.why}${deaths ? `; ${why}` : ""}` : why,
       deaths,
+      ...(demand ? { onDemand: /** @type {const} */ (true) } : {}),
     };
   });
 }
