@@ -252,7 +252,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("prd.sh"), PRD_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
-    for (const f of ["registry.mjs", "format.mjs"])
+    for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
       copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
