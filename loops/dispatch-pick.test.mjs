@@ -428,13 +428,19 @@ describe("rule 5: fixes topics", () => {
     expect(whyOf(alone, "fixes-tooling")).toBe("fixes-ui runs alone");
   });
 
-  it("fewer than the minimum waiting never starts, even when nothing else may (RISA-1193)", () => {
+  it("by default one waiting starts: no minimum (RISA-1193)", () => {
+    expect(DEFAULT_CAPS.fixesMin).toBe(1);
+    expect(go({ rows: [fixes("fixes-ui", 1)] })).toMatchObject({ action: "start", why: "1 waiting fixes" });
+  });
+
+  it("fewer than a set minimum waiting never starts, even when nothing else may (RISA-1193)", () => {
+    const caps = { fixesMin: 3 };
     const rows = [fixes("fixes-ui", 2), row("a", "planned")];
-    const p = go({ rows });
+    const p = go({ rows, caps });
     expect(p.topic).toBe("a");
     expect(whyOf(p, "fixes-ui")).toBe("2 waiting, under the fixes minimum of 3");
 
-    const none = go({ rows: [fixes("fixes-ui", 2), row("a", "planned", { after: ["z"] })] });
+    const none = go({ rows: [fixes("fixes-ui", 2), row("a", "planned", { after: ["z"] })], caps });
     expect(none.action).toBe("none");
     expect(whyOf(none, "fixes-ui")).toBe("2 waiting, under the fixes minimum of 3");
 
@@ -444,9 +450,9 @@ describe("rule 5: fixes topics", () => {
     expect(go({ rows: [fixes("fixes-ui", 2)], caps: { fixesMin: 2 } }).topic).toBe("fixes-ui");
   });
 
-  it("three waiting starts in row order", () => {
-    expect(go({ rows: [fixes("fixes-ui", 3), row("a", "planned")] }).topic).toBe("fixes-ui");
-    expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 3)] }).topic).toBe("a");
+  it("enough waiting starts in row order", () => {
+    expect(go({ rows: [fixes("fixes-ui", 1), row("a", "planned")] }).topic).toBe("fixes-ui");
+    expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 1)] }).topic).toBe("a");
   });
 
   it("the minimum is a setting", () => {

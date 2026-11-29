@@ -65,7 +65,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     return { s, pid: stubPid() };
   };
   // Two lanes: w's worktree (the other tests') takes one, fx the other.
-  const caps = { RISA_MAX_PRDS: "2", RISA_FIXES_MIN: "" };
+  const caps = { RISA_MAX_PRDS: "2", RISA_FIXES_MIN: "3" };
   afterEach(() => {
     if (existsSync(fxDir())) git(main, "worktree", "remove", "--force", fxDir());
     if (git(main, "branch", "--list", "prd/fx")) git(main, "branch", "-D", "prd/fx");

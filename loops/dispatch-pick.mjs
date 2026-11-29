@@ -36,8 +36,8 @@
 //      all landed but its row stayed planned, RISA-1040) is never started; its reason says to mark it done
 //      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
-//      items: a gate, not a preference (RISA-1193: a lane started with one item
-//      held its slot). Two may run at once when rule 4 lets them (RISA-1032).
+//      items (1 by default: no minimum, the user's word on RISA-1193; a gate, not
+//      a preference, when RISA_FIXES_MIN sets one). Two may run at once when rule 4 lets them (RISA-1032).
 //   6. A `to-write` topic with waiting items, or a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), may be `plan`ned, in row order, when every
@@ -78,7 +78,7 @@ export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
 /** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, RISA_FIXES_MIN. */
-export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 3 };
+export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 1 };
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
