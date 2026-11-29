@@ -29,7 +29,12 @@
 // (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
-// and only this line). Either kind also shows a desktop notification
+// and only this line). A question from a headless session (RISA-438: the record of
+// RISA_SESSION_NAME, else of --session, is marked headless) has no tool to push with:
+// it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
+// pushes this question; nothing to send." in place of that line (the dispatcher's tick
+// sends it through its helper, asks.mjs toPush); a report or a decided one is as
+// for any session. Either kind also shows a desktop notification
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
@@ -53,6 +58,7 @@ import {
   getAsk,
   isDue,
   listAsks,
+  pushText,
   settleAsk,
   shorten,
   span,
@@ -153,6 +159,18 @@ function pushLabel(/** @type {string | null} */ session) {
   return lab ? `${lab} · ` : "";
 }
 
+/** Whether the asking session is headless: the record of RISA_SESSION_NAME, else of SESSION. */
+function askerHeadless(/** @type {string | null} */ session) {
+  const name = process.env.RISA_SESSION_NAME || session;
+  if (!name) return false;
+  try {
+    const record = readRecord(defaultDir(), name);
+    return record?.headless === true || record?.headless === "true";
+  } catch {
+    return false; // no records folder, or not a session name
+  }
+}
+
 /** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits (fractions allowed). */
 const waitMinutes = () => {
   const v = process.env.RISA_ASK_DEFAULT_MIN;
@@ -212,10 +230,12 @@ async function ask(argv) {
   const { chose } = validateAsk(input);
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
+  const headless = kind === "question" && !opts.decided && askerHeadless(session);
   const record = createAsk(dir, {
     ...input,
     session,
     skeptic,
+    push: headless ? "dispatcher" : null,
     now: nowOf(),
   });
   console.log(record.id);
@@ -226,12 +246,9 @@ async function ask(argv) {
     return;
   }
   if (kind === "question") {
-    const when = record.defaults
-      ? ` (takes "${shorten(record.recommended, 40)}" at ${clock(record.defaultAt)} unless answered)`
-      : "";
-    console.log(
-      `Now send a PushNotification: ${pushLabel(session)}${record.topic}: ${shorten(record.text, 120)}${when}`,
-    );
+    if (record.push === "dispatcher")
+      console.log("Headless session: the dispatcher pushes this question; nothing to send.");
+    else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
     console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
   } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
   await tell(record);

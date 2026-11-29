@@ -1,0 +1,214 @@
+// A headless session's questions reach the phone (RISA-438): `ask` from a headless
+// record's session files the question with push: "dispatcher" and prints the headless
+// line; asks.mjs toPush picks what to push; the dispatcher's tick (dispatch-fixture.mjs's
+// throwaway repo, its stub opener) sends one helper a tick and marks it pushed. Nothing
+// real is started. All projects and machines are fictional.
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createAsk, toPush } from "./asks.mjs";
+import { recordVerdict } from "./skeptics.mjs";
+import {
+  T0,
+  askFile,
+  asks,
+  calls,
+  env,
+  loops,
+  ok,
+  openCalls,
+  root,
+  scripts,
+  sessions,
+  useDispatchRepo,
+} from "./dispatch-fixture.mjs";
+
+const HEADLESS_LINE = "Headless session: the dispatcher pushes this question; nothing to send.";
+
+useDispatchRepo();
+
+/** A record for NAME: headless or a tab session's. */
+const recordFor = (/** @type {string} */ name, headless = true) => {
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(
+    join(sessions, `${name}.json`),
+    JSON.stringify({
+      pid: 999_999,
+      kind: "prd",
+      topic: name.replace(/^prd-/, ""),
+      ...(headless ? { headless: "true", sessionId: "s-1", bgId: "b1", configDir: "/c" } : {}),
+    }),
+  );
+};
+
+/** `ask` from session NAME (RISA_SESSION_NAME and --session), past a skeptic's ask verdict. */
+const askFrom = (/** @type {string} */ name, /** @type {string[]} */ args) => {
+  const skepticDir = mkdtempSync(join(root, "skeptic-"));
+  const question = args[args.indexOf("--question") + 1];
+  const extra = [];
+  if (args.includes("--question")) {
+    const id = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "ask",
+      why: "the user's call",
+      topic: "x",
+      question,
+      offers: [],
+      askerClass: "waits",
+    }).id;
+    extra.push("--skeptic", id, "--waits");
+  }
+  return spawnSync(
+    "node",
+    [scripts("ask.mjs"), "ask", "--topic", "x", ...args, "--session", name, ...extra],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...env, RISA_ASKS_DIR: asks, RISA_SKEPTIC_DIR: skepticDir, RISA_SESSION_NAME: name },
+    },
+  );
+};
+
+describe("ask from a headless session", () => {
+  it("files a question with push: dispatcher and prints the headless line, not the PushNotification one", () => {
+    recordFor("prd-x");
+    const r = askFrom("prd-x", ["--question", "Land wave 1 now?"]);
+    expect(r.status).toBe(0);
+    const lines = r.stdout.split("\n");
+    expect(lines[0]).toBe("a1");
+    expect(lines[1]).toBe(HEADLESS_LINE);
+    expect(r.stdout).not.toContain("Now send a PushNotification");
+    expect(askFile("a1").push).toBe("dispatcher");
+    expect(askFile("a1")).not.toHaveProperty("pushedAt");
+  });
+
+  it("from a tab record, as before: no push field, the PushNotification line", () => {
+    recordFor("prd-x", false);
+    const r = askFrom("prd-x", ["--question", "Land wave 1 now?"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout.split("\n")[1]).toMatch(/^Now send a PushNotification: .*x: Land wave 1 now\?$/);
+    expect(r.stdout).not.toContain(HEADLESS_LINE);
+    expect(askFile("a1")).not.toHaveProperty("push");
+  });
+
+  it("a report from a headless one has no push", () => {
+    recordFor("prd-x");
+    const r = askFrom("prd-x", ["--report", "Wave 1 landed."]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain(HEADLESS_LINE);
+    expect(askFile("a1")).not.toHaveProperty("push");
+  });
+});
+
+describe("toPush", () => {
+  it("the open unpushed ones, oldest first; answered, dismissed and pushed ones skipped", () => {
+    const base = { kind: "question", session: "prd-x", topic: "x", options: [], recommended: null };
+    const a = (/** @type {string} */ id, /** @type {number} */ min, extra = {}) => ({
+      ...base,
+      id,
+      text: id,
+      askedAt: new Date((T0 + min * 60) * 1000).toISOString(),
+      answer: null,
+      answeredAt: null,
+      doneAt: null,
+      push: "dispatcher",
+      ...extra,
+    });
+    const list = [
+      a("a1", 5),
+      a("a2", 1),
+      a("a3", 0, { answeredAt: "2027-01-01T00:00:00.000Z", answer: "yes" }),
+      a("a4", 0, { doneAt: "2027-01-01T00:00:00.000Z" }),
+      a("a5", 0, { pushedAt: "2027-01-01T00:00:00.000Z" }),
+      a("a6", 0, { push: undefined }),
+      { ...a("a7", 0), kind: "report" },
+    ];
+    expect(toPush(list).map((x) => x.id)).toEqual(["a2", "a1"]);
+  });
+});
+
+describe("the tick pushes a headless session's question", () => {
+  const usageDir = () => join(loops, ".usage");
+  beforeEach(() => rmSync(usageDir(), { recursive: true, force: true }));
+
+  /** File a question as `ask` does from prd-x (tab record, so its line is printed), then mark it headless. */
+  const fileTwo = () => {
+    recordFor("prd-x", false);
+    const shown = askFrom("prd-x", ["--question", "Land wave 1 now?"]).stdout.split("\n")[1];
+    const line = shown.slice("Now send a PushNotification: ".length);
+    execFileSync("node", [scripts("ask.mjs"), "asks", "--done", "a1"], {
+      env: { ...env, RISA_ASKS_DIR: asks },
+    });
+    recordFor("prd-x");
+    expect(askFrom("prd-x", ["--question", "Land wave 1 now?"]).stdout).toContain(HEADLESS_LINE);
+    askFrom("prd-x", ["--question", "Rotate now?"]);
+    return line;
+  };
+  const helperOpens = () => openCalls().filter((c) => c[c.indexOf("--title") + 1] === "dispatch-push");
+
+  it("one helper a tick, oldest first, with the line ask would have printed; marked pushedAt", () => {
+    const line = fileTwo();
+    const out = ok(["--once"]);
+    expect(out).toContain("push: pushed a2 (x) for prd-x");
+    const opened = helperOpens();
+    expect(opened).toHaveLength(1);
+    const command = opened[0][opened[0].indexOf("--command") + 1];
+    expect(command).toContain(JSON.stringify(line).slice(1, -1));
+    expect(askFile("a2").pushedAt).toBe(new Date(T0 * 1000).toISOString());
+    expect(askFile("a3")).not.toHaveProperty("pushedAt");
+    ok(["--once"]);
+    expect(helperOpens()).toHaveLength(2);
+    expect(askFile("a3").pushedAt).toBeTruthy();
+    ok(["--once"]);
+    expect(helperOpens()).toHaveLength(2);
+  });
+
+  it("sends none while limited", () => {
+    fileTwo();
+    mkdirSync(usageDir(), { recursive: true });
+    writeFileSync(
+      join(usageDir(), "reader.json"),
+      JSON.stringify({
+        session: "reader",
+        windows: {
+          fiveHour: {
+            percent: 99,
+            at: new Date(T0 * 1000).toISOString(),
+            resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
+          },
+        },
+      }),
+    );
+    const out = ok(["--once"], { RISA_USAGE_WATCH: "" });
+    expect(out).toContain("usage: now limited");
+    expect(out).not.toContain("push:");
+    expect(helperOpens()).toEqual([]);
+    expect(askFile("a2")).not.toHaveProperty("pushedAt");
+  });
+
+  it("a helper that didn't start leaves it unpushed, and the next tick sends it", () => {
+    fileTwo();
+    const out = ok(["--once"], { STUB_OPEN_FAIL: "dispatch-push" });
+    expect(out).toContain("push: dispatch-push didn't start for a2 (tried again next tick): no tab");
+    expect(askFile("a2")).not.toHaveProperty("pushedAt");
+    expect(ok(["--once"])).toContain("push: pushed a2 (x) for prd-x");
+    expect(askFile("a2").pushedAt).toBeTruthy();
+  });
+
+  it("a dry run says what it would push and writes nothing", () => {
+    createAsk(asks, {
+      kind: "question",
+      topic: "x",
+      text: "Go?",
+      session: "prd-y",
+      push: "dispatcher",
+      now: T0 * 1000,
+    });
+    const out = ok(["--once", "--dry-run"]);
+    expect(out).toContain("push: would push a1 for prd-y: x: Go?");
+    expect(helperOpens()).toEqual([]);
+    expect(JSON.parse(readFileSync(join(asks, "a1.json"), "utf8"))).not.toHaveProperty("pushedAt");
+    expect(calls("open")).toEqual([]);
+  });
+});
