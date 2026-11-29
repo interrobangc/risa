@@ -29,5 +29,5 @@ Each turn costs its whole context:
 - **Background** `{{prd}} check` and all past 2 min (`run_in_background`); wait with `{{prd}} wait check` (160 s; again on 75). Never end your turn before the hand-off.
 - **Hand off** after `{{prd}} stack down`, then wait: a CI failure may come back.
 - **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye`; send your orchestrator what it lists.
-- **A fix request is only** your prompt's steps: one `--no-ff` merge of `prd/<topic>`, a new commit, `{{prd}} check --quick "slice fix"`, a new hand-off line.
+- **A fix request is only:** your prompt's steps, one `--no-ff` merge of `prd/<topic>`, a new commit, `{{prd}} check --quick "slice fix"`, a new hand-off line.
 - **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, write a brief and run `{{prd}} rotate --self --brief <file>` instead of handing off unfinished.
