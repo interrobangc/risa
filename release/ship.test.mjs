@@ -198,8 +198,8 @@ describe("the helpers", () => {
 
   describe("requireCi on a cancelled base (RISA-1127)", () => {
     const sha = "b".repeat(40);
-    /** @param {string} conclusion @param {number} code */
-    const fake = (conclusion, code) => {
+    /** @param {string} conclusion @param {number} code @param {string[]} [tiers] */
+    const fake = (conclusion, code, tiers = ["unit", "components", "full"]) => {
       /** @type {any[]} */
       const requests = [];
       /** @type {string[]} */
@@ -207,6 +207,7 @@ describe("the helpers", () => {
       const io = /** @type {any} */ ({ log: (/** @type {string} */ l) => logged.push(l) });
       const deps = /** @type {any} */ ({
         io: () => io,
+        tiers: () => tiers,
         listRuns: () => [{ databaseId: 1, headSha: sha, status: "completed", conclusion, createdAt: "1" }],
         requestRun: async (/** @type {any} */ request, /** @type {any} */ withIo) => {
           requests.push(request);
@@ -253,6 +254,22 @@ describe("the helpers", () => {
       await expect(requireCi(sha, "0.2.8", failed.deps)).rejects.toThrow(/didn't pass on b{8} \(failure/);
       expect([...ok.requests, ...failed.requests]).toEqual([]);
       expect(out).toEqual([]);
+    });
+
+    describe("the rerun's tier (RISA-1158)", () => {
+      it("asks for the only tier when the tier data has one", async () => {
+        const f = fake("cancelled", 0, ["unit"]);
+        await requireCi(sha, "0.2.8", f.deps);
+        expect(f.requests).toEqual([expect.objectContaining({ tier: "unit" })]);
+        expect(out.join("")).toMatch(/running it again as release-v0\.2\.8 \(tier unit\)/);
+      });
+
+      it("asks for the highest of several tiers", async () => {
+        const f = fake("cancelled", 0, ["unit", "components", "full"]);
+        await requireCi(sha, "0.2.8", f.deps);
+        expect(f.requests).toEqual([expect.objectContaining({ tier: "full" })]);
+        expect(out.join("")).toMatch(/\(tier full\)/);
+      });
     });
   });
 
