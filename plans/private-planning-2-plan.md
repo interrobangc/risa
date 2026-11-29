@@ -8,7 +8,7 @@
 
 | Slice | Wave | State       | Merge into `prd/private-planning-2` |
 | ----- | ---- | ----------- | ----------------------------------- |
-| 1     | 1    | merged      | 357b761a                            |
+| 1     | 1    | landed      | 357b761a                            |
 | 2     | 2    | not started |                                     |
 | 3     | 2    | not started |                                     |
 | 4     | 3    | not started |                                     |
@@ -16,7 +16,9 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** slice 1 merged at 357b761a; CI unit green (run 46325005616); PR #165; Codex out of credits, so landing with `--no-review` (2026-11-29). Next: wave 2 (slices 2 and 3) in a fresh session after rotate.
+**Wave 1:** landed in main through PR #165 (2026-11-29; unit green, run 46325005616; `--no-review`, Codex out of credits). Slice 1 worktree removed. Report filed.
+
+**Next (fresh session):** wave 2: start slices 2 and 3 at once (both blocked only by 1, merged), agents on opus. Then wave 3 (slices 4 and 5). For slices 2-3: `planText`'s `ref` defaults to HEAD; pass the reader's ref (check-plan: `head`; cross gate: `opts.branch`). No docs at landing until part 3; slice 2 adds the changelog line.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
