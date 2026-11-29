@@ -19,7 +19,9 @@
 
 **Wave 1:** landed in main as 756f960 through PR #118 (CI unit green, run 46276911219; Codex out of credits, so `--no-review`, said in report a190). Slice 1's worktree removed. Docs at landing: nothing folded yet; the hard kind's doc lines come with slice 3 (`loops/docs/inbox.md`).
 
-**Wave 2:** started 2026-11-29 after a takeover: sync needed no merge; slices 2 and 4 worktrees made, agents spawned on opus. Both merged. Slice 2 changed one row of `loops/fleet-records.test.mjs` (a `--source fable` rank with no record, now refused by design) to `opus`: accepted. Gate green (unit, run 46278307920, a2b7191); sync needed no merge; slice worktrees removed. PR #120 open, Codex review waiting. Next: triage, land.
+**Wave 2:** landed in main through PR #120 (CI unit green, run 46278307920; Codex out of credits, so `--no-review`, said in the report). Slice 2 changed one row of `loops/fleet-records.test.mjs` (a `--source fable` rank with no record, now refused by design) to `opus`. Slice worktrees removed. Docs at landing: nothing folded; the inbox doc's fleet entry (a Fable rank carries `source: fable` and `(HARD <trigger>, <id>)` in its why) comes with slice 3. Slice 4 noted that the asks heading "DECIDED FOR YOU (by a skeptic, …)" doesn't name Fable: left as is, out of the plan.
+
+**Next (fresh session):** wave 3: slice 3 (blocked by 2, merged), on opus. Sync first (main moved).
 
 **Backlog:** RISA-1160 is `done` when slices 3 and 4 have landed.
 
