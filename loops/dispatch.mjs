@@ -168,6 +168,11 @@
 // project's home, each tick after the pick writes the project's digest to the inbox store
 // when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
+//
+// The answers (fleet-asks.mjs, loaded with it): while this machine holds the home, each
+// tick before the pick applies the answers given on other machines (`risa fleet answer`)
+// to this project's asks and marks them in the store (`fleet:` lines with the home lines);
+// the pick then sees the answered asks.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -733,7 +738,10 @@ let homeModule = /** @type {typeof import("./home.mjs") | null} */ (null);
 /** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
 let fleetModule = /** @type {FleetDigest | null} */ (null);
 
-/** @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf">} FleetDigest */
+/**
+ * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
+ *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep }} FleetDigest
+ */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen = /** @type {string | null} */ ("");
@@ -764,9 +772,18 @@ export async function loadHome(env = process.env) {
   }
   homeSeen = seen;
   homeModule = gated ? await import("./home.mjs") : null;
-  // A copy of loops/ without the digest's module runs without the digest.
-  fleetModule = gated ? await import("./fleet-digest.mjs").catch(() => null) : null;
+  // A copy of loops/ without the digest's module runs without the digest (and without
+  // the answers' module, without the answers step).
+  fleetModule = gated ? await loadFleet() : null;
   return homeModule;
+}
+
+/** The digest's module with the answers step beside it; null without the digest's. */
+async function loadFleet() {
+  const digest = await import("./fleet-digest.mjs").catch(() => null);
+  if (!digest) return null;
+  const answers = await import("./fleet-asks.mjs").catch(() => null);
+  return { ...digest, ...(answers ? { answersStep: answers.answersStep } : {}) };
 }
 
 /**
@@ -2901,6 +2918,25 @@ export function tick(
       homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
     }
   }
+  // The answers given on other machines (fleet-asks.mjs), only while this machine holds
+  // the home: applied before the pick, so this tick's pick sees them.
+  if (fleet?.answersStep && home && holds === true)
+    try {
+      const target = fleet.targetOf(loadConfig({ env }).config, env);
+      if (target) {
+        const r = fleet.answersStep({
+          store: target.store,
+          project: target.project,
+          asksDir: p.asks,
+          now,
+          dryRun,
+        });
+        homeLines.push(...r.lines);
+        if (r.applied) facts.asks = listAsks(p.asks);
+      }
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(facts);
   // A resume takes the tick's action: the pick's waits a tick.

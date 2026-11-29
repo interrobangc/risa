@@ -13,12 +13,24 @@
 // The command line is this module's: prd.sh's `fleet)` passes --main (the main
 // checkout) and the arguments. Its verbs are VERBS' entries and its usage is USAGE;
 // later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.mjs).
+// `answer`: an answer to a project's ask, through the store (fleet-asks.mjs); the view
+// shows each one not yet applied and each refused one under its project.
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import {
+  FleetError as AnswerError,
+  addAnswer,
+  answersFileFor,
+  byText,
+  parseAnswers,
+  renderAnswers,
+  resolveReply,
+} from "./fleet-asks.mjs";
 import { runClaude, writeBrief } from "./fleet-brief.mjs";
-import { DigestError, parseDigest } from "./fleet-digest.mjs";
+import { DigestError, parseDigest, statusFileFor } from "./fleet-digest.mjs";
+import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
@@ -27,6 +39,8 @@ import { storeNameOf } from "./peers.mjs";
 export const STALE_MS = 45 * 60_000;
 /** A status file's suffix: `<project>.status.json`. */
 const STATUS_SUFFIX = ".status.json";
+/** An answers file's suffix: `<project>.answers.json` (fleet-asks.mjs). */
+const ANSWERS_SUFFIX = ".answers.json";
 
 /** The family's usage; a later step adds its lines. */
 export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
@@ -40,6 +54,12 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 ledger): written first when none is stored or something changed since
                                 (--force: write one anyway), else the stored one; refused while this
                                 account's usage is limited
+  fleet answer <project> <ask id> <option number or text…>
+  fleet answer <project> <ask id> --done
+                                answer (or, --done, dismiss) a project's ask from here: one entry in the
+                                store, applied by its home dispatcher within about a tick; refused when
+                                the digest lists no such ask, shows it answered or defaulted, for a reply
+                                to a report, or while another entry for it waits
   fleet help                    this text
   --json                        the digests as JSON; --no-fetch reads the store's last fetched copy`;
 
@@ -87,7 +107,7 @@ function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @t
 /**
  * @typedef {import("./fleet-digest.mjs").Digest} Digest
  * @typedef {{ store: string | null, projects: Record<string, Digest>, problems: string[],
- *   outside: string[] }} Fleet
+ *   outside: string[], answers?: Record<string, import("./fleet-asks.mjs").Answers> }} Fleet
  */
 
 /**
@@ -110,9 +130,20 @@ export function fleetOf({ main, env = process.env, fetch = true }) {
   const repo = storeRepoFor(config, env);
   /** @type {Record<string, Digest>} */
   const projects = {};
-  if (!repo) return { store: null, projects, problems, outside };
+  /** @type {Record<string, import("./fleet-asks.mjs").Answers>} */
+  const answers = {};
+  if (!repo) return { store: null, projects, problems, outside, answers };
   const store = storeFor(repo, { env });
-  for (const file of store.names({ fetch }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
+  const names = store.names({ fetch });
+  for (const file of names.filter((n) => n.endsWith(ANSWERS_SUFFIX))) {
+    try {
+      answers[file.slice(0, -ANSWERS_SUFFIX.length)] = parseAnswers(store.read(file, { fetch: false }), file);
+    } catch (e) {
+      if (!(e instanceof AnswerError)) throw e;
+      problems.push(e.message);
+    }
+  }
+  for (const file of names.filter((n) => n.endsWith(STATUS_SUFFIX))) {
     const text = store.read(file, { fetch: false });
     if (text === null) continue;
     try {
@@ -122,7 +153,7 @@ export function fleetOf({ main, env = process.env, fetch = true }) {
       problems.push(e.message);
     }
   }
-  return { store: repo, projects, problems, outside };
+  return { store: repo, projects, problems, outside, answers };
 }
 
 const ago = (/** @type {string | null | undefined} */ iso, /** @type {number} */ now) => {
@@ -140,7 +171,13 @@ const ahead = (/** @type {string | null | undefined} */ iso, /** @type {number} 
 const pct = (/** @type {number | null | undefined} */ n) => (typeof n === "number" ? `${n}%` : "?");
 
 /** One project's block. Pure. */
-function block(/** @type {string} */ name, /** @type {Digest} */ d, /** @type {number} */ now, full = false) {
+function block(
+  /** @type {string} */ name,
+  /** @type {Digest} */ d,
+  /** @type {number} */ now,
+  full = false,
+  /** @type {import("./fleet-asks.mjs").Answers | undefined} */ answers = undefined,
+) {
   const age = ago(d.at, now);
   const head = [
     d.machine || "?",
@@ -201,6 +238,17 @@ function block(/** @type {string} */ name, /** @type {Digest} */ d, /** @type {n
       );
     }
   } else lines.push("  asks waiting on you: none");
+  for (const e of answers?.answers ?? []) {
+    if (e.applied?.ok) continue;
+    const what = e.kind === "done" ? `dismiss of ${e.id}` : `answer to ${e.id} ("${e.reply}")`;
+    const when = ago(e.at, now);
+    const who = `${byText(e.by)}${when === null ? "" : ` ${span(when)} ago`}`;
+    lines.push(
+      e.applied
+        ? `  refused: ${what} from ${who}: ${e.applied.line}`
+        : `  not yet applied: ${what} from ${who}`,
+    );
+  }
   const counts = Object.entries(d.items?.counts ?? {});
   lines.push(`  items: ${counts.length ? counts.map(([s, c]) => `${c} ${s}`).join(", ") : "none open"}`);
   lines.push(`  charter: ${d.charter ? `yes${d.charter.cut ? " (cut)" : ""}` : "none"}`);
@@ -230,11 +278,11 @@ function block(/** @type {string} */ name, /** @type {Digest} */ d, /** @type {n
 export function formatFleet(fleet, { now = Date.now(), project = null } = {}) {
   if (project) {
     const d = fleet.projects[project];
-    return d ? block(project, d, now, true).join("\n") : `no digest for ${project}`;
+    return d ? block(project, d, now, true, fleet.answers?.[project]).join("\n") : `no digest for ${project}`;
   }
   const names = Object.keys(fleet.projects).sort();
   const out = names.length
-    ? names.map((n) => block(n, fleet.projects[n], now).join("\n"))
+    ? names.map((n) => block(n, fleet.projects[n], now, false, fleet.answers?.[n]).join("\n"))
     : ["no project has written a digest to the inbox store yet"];
   const tail = [
     ...fleet.problems.map((p) => `unreadable: ${p}`),
@@ -311,9 +359,84 @@ function brief({ main, args, env }) {
   if (!r.ok) process.exitCode = 1;
 }
 
+/**
+ * The answer: `<project> <ask id> <option number or text…> | --done`. One store write
+ * whose edit runs addAnswer on the tip's copy, with the project's digest read first.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function answer({ main, args, env }) {
+  const done = args.includes("--done");
+  const bad = args.find((a) => a.startsWith("--") && a !== "--done");
+  if (bad) throw new UsageError(`fleet answer: unknown option ${bad}`);
+  const [project, id, ...words] = args.filter((a) => a !== "--done");
+  if (!project || !id) throw new UsageError("fleet answer needs a project and an ask id");
+  if (done && words.length) throw new UsageError("fleet answer takes a reply or --done, not both");
+  if (!done && !words.length) throw new UsageError("fleet answer needs an option number or text, or --done");
+  /** @type {Record<string, any> | null} */
+  let config = null;
+  try {
+    config = configAt(main, env);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+  }
+  const repo = storeRepoFor(config, env);
+  if (!repo)
+    throw new FleetError(
+      `no inbox store: no repo in the machine config has an \`inbox\` group (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    );
+  const store = storeFor(repo, { env });
+  const statusFile = statusFileFor(project);
+  const text = store.read(statusFile);
+  let digest = null;
+  try {
+    digest = text === null ? null : parseDigest(text, statusFile);
+  } catch (e) {
+    if (!(e instanceof DigestError)) throw e;
+    throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
+  }
+  const by = {
+    machine: machineName(env),
+    project: config ? storeNameOf(config) : null,
+    session: env.RISA_SESSION || null,
+  };
+  const file = answersFileFor(project);
+  const kind = /** @type {"answer" | "done"} */ (done ? "done" : "answer");
+  const reply = words.join(" ");
+  /** @type {number | null} */
+  let n = null;
+  try {
+    store.write(
+      file,
+      (t) => {
+        const next = addAnswer(parseAnswers(t, file), digest, {
+          id,
+          kind,
+          reply,
+          by,
+          project,
+          now: Date.now(),
+        });
+        n = next.seq;
+        return renderAnswers(next);
+      },
+      `fleet: ${done ? "dismiss" : "answer"} ${project} ${id} from ${by.machine}`,
+      { log: () => {} },
+    );
+  } catch (e) {
+    if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+    throw e;
+  }
+  const ask = digest?.asks?.find((/** @type {any} */ a) => a.id === id);
+  const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
+  console.log(
+    `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
+  );
+}
+
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS =
   /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
+    answer,
     brief,
     help: ({ args }) => {
       if (args.length) throw new UsageError(`fleet help takes no arguments`);
