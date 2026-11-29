@@ -1,0 +1,232 @@
+// Linking a backup account's Claude config folder to the main one (the machine config's
+// `accounts`: the first is the main account, every other a backup), so memory and
+// settings are the same whichever account a session opens on.
+//
+// What is shared, and why: what the user writes once and every session reads. CLAUDE.md,
+// settings.json, keybindings.json and the skills, agents, commands, plugins and hooks
+// folders are the user's own setup; each projects/<slug>/memory the main folder has is a
+// project's auto-memory, which a session on either account must see and add to. A
+// backup's projects/<slug> is made as a real folder, so only its memory is shared.
+//
+// What stays per account, and why: the sign-in and account state (.claude.json,
+// .credentials.json; the keychain is never touched), and what a session writes as it
+// runs, which names that account's sessions (the rest of projects/, history.jsonl,
+// file-history, session-env, sessions, shell-snapshots, backups, cache, statsig, todos,
+// ide, plans, downloads). Anything else is named as unknown and left alone; a real file
+// or folder where a link would go is skipped and reported, never replaced, so nothing
+// in a backup folder is lost.
+//
+// linkPlan is pure over two folders' listings (readEntries); applyLinks makes the
+// links; linkProblems is `machine.mjs check`'s. account.mjs routes `setup <name>` here.
+import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { accountsOf } from "./machine.mjs";
+
+/** The entries a backup links to the main folder's. */
+export const SHARED = Object.freeze([
+  "CLAUDE.md",
+  "settings.json",
+  "keybindings.json",
+  "skills",
+  "agents",
+  "commands",
+  "plugins",
+  "hooks",
+]);
+
+/** The entries that stay per account (projects/: all but each slug's memory). */
+export const OWN = Object.freeze([
+  ".claude.json",
+  ".credentials.json",
+  "projects",
+  "history.jsonl",
+  "file-history",
+  "session-env",
+  "sessions",
+  "shell-snapshots",
+  "backups",
+  "cache",
+  "statsig",
+  "todos",
+  "ide",
+  "plans",
+  "downloads",
+]);
+
+/**
+ * @typedef {{ name: string, kind: "file" | "dir" | "link", target?: string }} Entry NAME
+ *   relative to the folder (`projects/<slug>/memory` for a project's memory); TARGET, a
+ *   link's, as readlink gives it
+ * @typedef {{ dir: string, entries: Entry[] }} Folder
+ * @typedef {{ name: string, action: "link" | "linked" | "skip" | "own" | "unknown",
+ *   path: string, target?: string, why?: string }} LinkRow PATH, the entry in the
+ *   backup; TARGET, the main folder's entry a link or linked row points at
+ */
+
+/** An entry's kind, without following a link; null when it isn't there. @param {string} p */
+function kindOf(p) {
+  try {
+    const s = lstatSync(p);
+    return s.isSymbolicLink() ? "link" : s.isDirectory() ? "dir" : "file";
+  } catch {
+    return null;
+  }
+}
+
+/** @param {string} p @param {string} name @returns {Entry | null} */
+function entryAt(p, name) {
+  const kind = kindOf(p);
+  if (!kind) return null;
+  return kind === "link" ? { name, kind, target: readlinkSync(p) } : { name, kind };
+}
+
+/**
+ * A folder's top-level entries, and each projects/<slug>/memory in it; none when the
+ * folder isn't there.
+ * @param {string} dir
+ * @returns {Entry[]}
+ */
+export function readEntries(dir) {
+  /** @type {Entry[]} */
+  const out = [];
+  let names;
+  try {
+    names = readdirSync(dir).sort();
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    const e = entryAt(join(dir, name), name);
+    if (e) out.push(e);
+  }
+  if (kindOf(join(dir, "projects")) === "dir")
+    for (const slug of readdirSync(join(dir, "projects")).sort()) {
+      const name = `projects/${slug}/memory`;
+      const e = entryAt(join(dir, name), name);
+      if (e) out.push(e);
+    }
+  return out;
+}
+
+/**
+ * The link plan: for each shared entry the main folder has (and each of its project
+ * memories), `link` when the backup lacks it, `linked` when the backup's is a link to
+ * the main one, `skip` when it is anything else (reported, never replaced); for each
+ * other entry of the backup's, `own` when it stays per account, else `unknown`. Pure.
+ * @param {{ main: Folder, backup: Folder }} folders
+ * @returns {LinkRow[]}
+ */
+export function linkPlan({ main, backup }) {
+  const has = new Map(backup.entries.map((e) => [e.name, e]));
+  /** @type {LinkRow[]} */
+  const rows = [];
+  const shared = main.entries.filter(
+    (e) => SHARED.includes(e.name) || (/^projects\/[^/]+\/memory$/.test(e.name) && e.kind !== "file"),
+  );
+  for (const m of shared) {
+    const path = join(backup.dir, m.name);
+    const target = join(main.dir, m.name);
+    const b = has.get(m.name);
+    if (!b) rows.push({ name: m.name, action: "link", path, target });
+    else if (b.kind === "link" && b.target && resolve(dirname(path), b.target) === resolve(target))
+      rows.push({ name: m.name, action: "linked", path, target });
+    else
+      rows.push({
+        name: m.name,
+        action: "skip",
+        path,
+        target,
+        why: b.kind === "link" ? `a link to ${b.target}` : `a real ${b.kind === "dir" ? "folder" : "file"}`,
+      });
+  }
+  const planned = new Set(rows.map((r) => r.name));
+  for (const b of backup.entries) {
+    if (planned.has(b.name) || b.name.includes("/")) continue;
+    const path = join(backup.dir, b.name);
+    if (OWN.includes(b.name)) rows.push({ name: b.name, action: "own", path });
+    else if (!SHARED.includes(b.name)) rows.push({ name: b.name, action: "unknown", path });
+  }
+  return rows;
+}
+
+/**
+ * Make the plan's `link` rows: the backup's projects/<slug> folders they need, and the
+ * links. Nothing else is touched.
+ * @param {LinkRow[]} plan
+ */
+export function applyLinks(plan) {
+  for (const r of plan) {
+    if (r.action !== "link" || !r.target) continue;
+    mkdirSync(dirname(r.path), { recursive: true });
+    symlinkSync(r.target, r.path);
+  }
+}
+
+/** A config folder value as a path: `~/…` from the home. @param {string} dir */
+export const folderPath = (dir, env = process.env) =>
+  resolve(dir.startsWith("~/") ? join(env.HOME || homedir(), dir.slice(2)) : dir);
+
+/**
+ * The link plan for the backup account NAME of MACHINE (its folder and the main one's,
+ * read now), or a refusal: no accounts, an unknown name, or the main account.
+ * @param {import("./machine.mjs").Machine | null} machine @param {string} name
+ * @returns {{ plan: LinkRow[], main: string, backup: string } | { error: string }}
+ */
+export function backupPlan(machine, name, env = process.env) {
+  const accounts = accountsOf(machine);
+  if (!accounts.length) return { error: "the machine config names no accounts" };
+  const acct = accounts.find((a) => a.name === name);
+  if (!acct)
+    return { error: `no account named ${name} (the accounts: ${accounts.map((a) => a.name).join(", ")})` };
+  if (acct === accounts[0])
+    return { error: `${name} is the main account (the first): setup links a backup to it` };
+  const main = folderPath(accounts[0].dir, env);
+  const backup = folderPath(acct.dir, env);
+  const plan = linkPlan({
+    main: { dir: main, entries: readEntries(main) },
+    backup: { dir: backup, entries: readEntries(backup) },
+  });
+  return { plan, main, backup };
+}
+
+/** One row in words. @param {LinkRow} r */
+export const rowLine = (r) =>
+  r.action === "link" || r.action === "linked"
+    ? `${r.action}  ${r.path} -> ${r.target}`
+    : r.action === "skip"
+      ? `skip  ${r.path}: ${r.why}, not replaced; move it aside and run setup again to share ${r.target}`
+      : r.action === "own"
+        ? `own  ${r.path} (stays per account)`
+        : `unknown  ${r.path}: not an entry setup knows; left alone`;
+
+/**
+ * `machine.mjs check`'s: for every account but the first, its missing links and skips
+ * (problems) and its unknown entries (notes), each one line naming the account.
+ * @param {import("./machine.mjs").Machine | null} machine
+ * @returns {{ problems: string[], notes: string[] }}
+ */
+export function linkProblems(machine, env = process.env) {
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {string[]} */
+  const notes = [];
+  for (const acct of accountsOf(machine).slice(1)) {
+    const p = backupPlan(machine, acct.name, env);
+    if ("error" in p) continue;
+    if (!existsSync(p.backup)) {
+      problems.push(`accounts: ${acct.name}'s folder ${p.backup} isn't there`);
+      continue;
+    }
+    for (const r of p.plan) {
+      const line = `accounts: ${acct.name}: ${rowLine(r)}`;
+      if (r.action === "link")
+        problems.push(
+          `accounts: ${acct.name}: ${r.path} isn't linked to ${r.target} (risa account setup ${acct.name})`,
+        );
+      else if (r.action === "skip") problems.push(line);
+      else if (r.action === "unknown") notes.push(line);
+    }
+  }
+  return { problems, notes };
+}
