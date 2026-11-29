@@ -21,7 +21,9 @@
 
 **Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
 
-**Wave 2 (session 2):** started 2026-11-29; sync skipped (no shared file); slices 2 and 3 worktrees made, one opus subagent each; both merged; gate is the wave's CI run. Open: `risa slice … --restart`/`--continue` refused by prd.sh's flag filter (hot file of asks-relay; one-line fix `slice:--restart | slice:--continue`), slice 4's restart line needs it: backlog filed RISA-1195 (fixes-tooling, after asks-relay); prd.sh stays untouched here and slice 4 prints `risa slice <topic> <n> --restart` as planned. RISA-1195 must land before the user lists `slice`. Backlog boundary: nothing new for this topic; no hot-file clash (asks-relay, fixes-tooling).
+**Wave 2:** slices 2 and 3 merged; CI unit green (run 46297385412 on 9fd0a0eb); sync skipped (no shared file); PR #134; Codex out of credits, landing `--no-review`. Docs fold: none this wave (the plan gives `loop.md` and `orchestrator.md` to slice 6). RISA-1195 (prd.sh flag filter for `risa slice --restart`/`--continue`, fixes-tooling, after asks-relay) must land before the user lists `slice`; prd.sh stays untouched here.
+
+**Next (fresh session):** wave 3: slices 4 and 5 at once, both opus; `risa backlog ingest`/`list` and `risa backlog prd list` first. Notes for slice 4: read hand-offs with `slice-handoff.mjs` `readHandoff`; `slice-session.mjs` also has a `handoffPath` (dedupe if cheap); the SendMessage name of a headless slice is its record name `slice-<topic>-<n>`.
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
