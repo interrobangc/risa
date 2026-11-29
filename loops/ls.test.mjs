@@ -59,7 +59,9 @@ const repoAt = (/** @type {string} */ dir) => {
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
   mkdirSync(join(dir, "loops"));
-  for (const f of readdirSync(HERE).filter((f) => f.endsWith(".sh") || f === "config.mjs" || f === "pin.mjs"))
+  // pin.mjs and what it imports (config.mjs, machine.mjs and its flavor.mjs).
+  const mjs = new Set(["config.mjs", "pin.mjs", "machine.mjs", "flavor.mjs"]);
+  for (const f of readdirSync(HERE).filter((f) => f.endsWith(".sh") || mjs.has(f)))
     copyFileSync(join(HERE, f), join(dir, "loops", f));
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {
     recursive: true,

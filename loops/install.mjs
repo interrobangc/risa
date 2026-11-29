@@ -1,6 +1,9 @@
 // `risa install <version>` (RISA-1017): a release, cloned (shallow, at its tag) into
 // ~/.risa/releases/v<version> from `--from`, else the running tool's own `origin`; a
-// folder already at that tag's commit is reused, one at any other commit refused.
+// folder already at that tag's commit is reused, one at any other commit refused. The
+// tag's commit is read first (a source without the tag is refused before cloning), and
+// a fresh clone at any other commit (`--branch` takes a same-named branch over the tag)
+// is removed and refused (RISA-1162).
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
 // machine config). It prints the folder and the line that links it, and never
 // touches ~/.local/bin: relinking moves every running session, so that is the user's
@@ -102,17 +105,20 @@ function install(/** @type {string[]} */ args, /** @type {string} */ tool) {
   });
   if ("refusal" in plan) refuse(plan.refusal);
   const { tag, folder, source } = plan;
-  let verb = "install";
-  if (existsSync(folder)) {
+  const exists = existsSync(folder);
+  if (exists) {
     const top = git(["rev-parse", "--show-toplevel"], folder);
     if (!top.ok || real(top.out) !== real(folder))
       refuse(`risa install: ${folder} is there but isn't a checkout: move it aside`);
-    // Both refs: ls-remote matches a pattern against the whole ref's tail, so the
-    // peeled `^{}` line needs its own.
-    const remote = git(["ls-remote", "--tags", source, `refs/tags/${tag}`, `refs/tags/${tag}^{}`]);
-    if (!remote.ok) refuse(`risa install: can't read ${source}'s tags: ${gitLine(remote.err)}`);
-    const want = tagCommit(remote.out, tag);
-    if (!want) refuse(`risa install: ${source} has no tag ${tag}`);
+  }
+  // Both refs: ls-remote matches a pattern against the whole ref's tail, so the
+  // peeled `^{}` line needs its own.
+  const remote = git(["ls-remote", "--tags", source, `refs/tags/${tag}`, `refs/tags/${tag}^{}`]);
+  if (!remote.ok) refuse(`risa install: can't read ${source}'s tags: ${gitLine(remote.err)}`);
+  const want = tagCommit(remote.out, tag);
+  if (!want) refuse(`risa install: ${source} has no tag ${tag}`);
+  let verb = "install";
+  if (exists) {
     const at = git(["rev-parse", "HEAD"], folder).out;
     if (at !== want)
       refuse(
@@ -136,6 +142,14 @@ function install(/** @type {string[]} */ args, /** @type {string} */ tool) {
     if (!clone.ok) {
       rmSync(folder, { recursive: true, force: true });
       refuse(`risa install: can't clone ${tag} from ${source}: ${gitLine(clone.err)}`);
+    }
+    // `--branch` takes a branch named like the tag over the tag itself.
+    const at = git(["rev-parse", "HEAD"], folder).out;
+    if (at !== want) {
+      rmSync(folder, { recursive: true, force: true });
+      refuse(
+        `risa install: the clone of ${tag} from ${source} is at ${at.slice(0, 8) || "no commit"}, not the tag's ${want.slice(0, 8)} (a branch named ${tag}?): nothing installed`,
+      );
     }
   }
   const check = spawnSync(process.execPath, [join(folder, "loops", "machine.mjs"), "check"], {

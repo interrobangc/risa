@@ -54,18 +54,22 @@
 | 42    | 13   | RISA-1151       | opus   | merged | 5b70e6b                    |
 | 43    | 14   | RISA-1103       | opus   | merged | fc837e1                    |
 | 44    | 14   | RISA-1158       | opus   | merged | ea9e51a                    |
+| 45    | 15   | RISA-1161       | opus   | merged | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162       | opus   | merged | 6c62a8e                    |
+| 47    | 15   | RISA-1163       | opus   | merged | d737d2a                    |
+| 48    | 15   | RISA-1165       | opus   | merged | 5400ecc, 5b69545           |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-Waves 8–11 (slices 30–36) landed 2026-11-28 (PRs #52, #55, #58, #59); their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
+Waves 8–12 (slices 30–39) landed 2026-11-28/29; their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
-Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the history.
+Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
-**Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
+**Wave 14** (slices 43–44, RISA-1103/1158): landed 2026-11-29 in main as 0cef4ae (PR #79, tier unit, run 46231349740, Codex clean on 657834c; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0107-fixes-bug.md`. Folded into `loops/docs/ship.md`: the cancelled-base rerun takes the tier data's highest tier.
 
-**Wave 14** (slice 43, RISA-1103; slice 44, RISA-1158, moved from fixes-tooling by the backlog session; both opus): synced main d4ddf7b (risa-next-5 landed); both merged (fc837e1, ea9e51a). Gate green: unit, run 46231349740 on 9c17ba4 (tier proposes none; unit for code, per the standing lesson). Sync: no merge needed. PR #79 open; Codex review out. Then land. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
+**Wave 15** (slices 45–48, RISA-1161/1162/1163/1165), started 2026-11-29 on opus; all four merged; unit run 46232941131 red on loops/ls.test.mjs (pin warning), bisected to slice 45 (900b3bc): fix merged as 915fd8b (fixture copied too few modules); unit run 46233760531 green on b1c0671; synced main (34cbc22, a release bump and backlog); unit run 46234188457 green on 34cbc22. PR #81 open; Codex P2 (thread PRRT_kwDOV9ctaM69LvGc): docs-headings check misses the bumped `## v<version>` section on the release commit; fix merged as 5b69545; thread answered and resolved; Codex clean on 5de0c4d; unit run on 5de0c4d out, then land. RISA-1165 is the user's release-branch choice (its note); the backlog row already had fixes-bug hot on `release/ship`.
 
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 now slice 43.
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them. prd-self-recovery-3 promised to message when it lands.
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -518,3 +522,44 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`release/ship.test.mjs`, a new describe block): with tier data `["unit"]`, a cancelled base reruns with `tier: "unit"` and the line says "(tier unit)"; with `["unit", "components", "full"]` it asks for `full`.
+
+## Slice 45: A worktree with no config of its own takes its pin from the main checkout's
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/pin-target.test.mjs loops/pin.test.mjs
+
+**Build (RISA-1161):** `pinnedConfig` (`loops/pin.mjs`) reads only the cwd checkout's config (`configIn(checkoutRoot(cwd))`), while `configFor` (`loops/machine.mjs`) falls back to the main checkout's config for a worktree that has none. So a worktree without its own `risa.json` runs the linked release, not the project's pin, and misses the "isn't installed" refusal. Use the same fallback: the cwd checkout's config, else its main checkout's (reuse `configFor` or the helper it uses; don't copy the logic). Keep the RISA_CONFIG / RISA_CONFIG_FOUND handling as it is. Touch only `loops/pin.mjs` (and `loops/machine.mjs` only to export a helper) and the pin tests.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/pin-target.test.mjs`): a linked worktree with no config of its own, whose main checkout's config pins a version, gets `run` for an installed pin and `missing` for one that isn't; a worktree with its own config still reads its own.
+
+## Slice 46: risa install checks a fresh clone is at the tag
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/install.test.mjs
+
+**Build (RISA-1162):** `risa install` (`loops/install.mjs`) clones with `git clone --branch v<x>`, which takes a same-named branch over the tag, so a source with a branch `v<x>` installs that branch's commit. The reuse path already reads the tag's commit with `ls-remote` (`tagCommit`). Read it once before either path, and after a fresh clone compare `HEAD` with it: on a mismatch remove the clone and refuse with a line naming both commits (the reuse path's wording, in shape). A source with no such tag is refused before cloning. Touch only `loops/install.mjs` and its test.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/install.test.mjs`, a local source repo): with both a tag `v9.9.9` and a branch `v9.9.9` at another commit, install refuses and leaves no folder; with the tag alone it installs as before; with neither it refuses without cloning.
+
+## Slice 47: A release run in an unlisted project doesn't act on the release checkout
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/config.test.mjs loops/machine.test.mjs
+
+**Build (RISA-1163):** run from a release (`~/.risa/releases/<tag>/`) in a project the machine config doesn't list, `configPath` (`loops/config.mjs`, about line 430: `installed(toolRoot)` → the cwd checkout's config) takes the project's config, but `find_repo` (`loops/lib.sh`) falls back to the repo this file is in, so `main` and `.loops` are the release folder and commands that act on main (`risa plan` and the like) act on the release checkout with the project's settings. Align `find_repo`'s repo choice with `configPath`'s: when this lib.sh is an installed release (the same test `installed` makes; add a small CLI to `loops/config.mjs` if bash needs it) and the cwd is inside a git checkout with a config, take that checkout's repo; outside one, keep today's fallback. Say in the hand-off which commands you ran to see it. Touch `loops/lib.sh` find_repo, `loops/config.mjs` only for a helper, and the tests. `loops/lib.sh` is listed hot by staging-ship, which is on hold: keep the change inside find_repo.
+
+**Acceptance criteria:**
+
+- Unit test (the test that covers `find_repo`; `loops/config.test.mjs` or `loops/machine.test.mjs`): with lib.sh in a fake release folder under a fake HOME and the cwd in an unlisted project with a `risa.json`, `find_repo` sets `main` to the project's main checkout and `RISA_MAIN` with it; with the cwd outside any repo it keeps the release folder; a listed project is as before.
+
+## Slice 48: risa ship cuts a release branch, so main keeps moving
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs release/ship-smoke.test.mjs
+
+**Build (RISA-1165):** the user's choice (2026-11-29): ship stops chasing main's moving tip. `release/ship.mjs`'s `ship` phase today commits the bump in a worktree at origin/main and pushes it to main, so CI ran on one commit and the tag lands on another, and each docs landing meanwhile buys a rerun (v0.3.0 took three). New flow: `check` keeps choosing the release base (`releaseBase`) and its CI gate as now. `ship` then creates `release/v<version>` at that base (in the temporary worktree as now), commits the bump there (`chore(release): v<version>`, package.json and CHANGELOG as now), pushes the branch, requests CI on that exact commit (the `ci/<top tier>/release-v<version>` ref the cancelled-base rerun already uses: same helper, the tier data's highest tier), waits for its verdict and refuses on red, then tags that same commit and pushes the tag, then merges the branch back into main (`--no-ff`, pushed without force; a fast-forward when main hasn't moved is fine). A merge-back that conflicts, or a push main refuses, leaves the tag standing: print a line naming the branch and the one command to finish by hand, and exit non-zero for that step only. A retry: a tag already on origin is done as now (then finish the merge-back if main lacks the tag's commit); a release branch already pushed with the bump commit is reused, not re-committed. Update the header comment and `loops/docs/ship.md` (in budget), and AGENTS.md's branch list (`prd/`, `slice/`, `plan/`, `hotfix/` gain `release/`). Keep `releaseReport`/`releaseMessage` and the smoke and notify phases as they are.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`, fake git and CI through `deps` or a local bare origin): the tag's commit is the release branch's bump commit and CI was asked for that commit; main gets the bump by merge; main moving during CI doesn't change the tagged commit; red CI on the branch tags nothing; a conflicting merge-back leaves the tag and prints the finish line; a retry with the branch already pushed commits nothing new.
+- `release/ship-smoke.test.mjs` passes unchanged or with only the expected wording.

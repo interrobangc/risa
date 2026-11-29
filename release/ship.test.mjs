@@ -27,6 +27,7 @@ import {
   releaseMessage,
   releaseReport,
   requireCi,
+  ship,
 } from "./ship.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
@@ -35,16 +36,10 @@ const PKG = (/** @type {string} */ v) =>
 const CHANGELOG = "# Changelog\n\n## Unreleased\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.\n";
 
 // gh run list --commit <sha>: the runs $GH_RUNS (a JSON file: sha → runs) holds for it.
-// $GH_ON_LIST, when set, runs once (a marker beside the file) before it answers.
 const GH = `#!/usr/bin/env node
-const { execSync } = require("node:child_process");
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { readFileSync } = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] !== "run" || args[1] !== "list") { console.error("unexpected gh " + args.join(" ")); process.exit(1); }
-if (process.env.GH_ON_LIST && !existsSync(process.env.GH_RUNS + ".moved")) {
-  writeFileSync(process.env.GH_RUNS + ".moved", "");
-  execSync(process.env.GH_ON_LIST, { stdio: "ignore" });
-}
 const sha = args[args.indexOf("--commit") + 1];
 const runs = JSON.parse(readFileSync(process.env.GH_RUNS, "utf8"))[sha] ?? [];
 console.log(JSON.stringify(runs.map((r, i) => ({ databaseId: i + 1, headSha: sha, headBranch: "main",
@@ -349,149 +344,251 @@ describe("check", () => {
   });
 });
 
-describe("ship", () => {
-  it("bumps, commits, tags and pushes, leaving the main checkout alone", () => {
+describe("ship: a release branch (RISA-1165)", () => {
+  /** @type {string[]} */
+  let out = [];
+  /** @type {any} */
+  let write;
+  beforeEach(() => {
+    out = [];
+    write = process.stdout.write;
+    process.stdout.write = /** @type {any} */ ((/** @type {string} */ s) => out.push(s));
+  });
+  afterEach(() => {
+    process.stdout.write = write;
+  });
+
+  /**
+   * Fake CI: listRuns reads `runs`; requestRun records the request, runs DURING (main
+   * moving while CI runs), marks the commit green unless CODE is red, and returns CODE.
+   * @param {{ code?: number, during?: () => void }} [opts]
+   */
+  const fakeCi = ({ code = 0, during } = {}) => {
+    /** @type {any[]} */
+    const requests = [];
+    const deps = /** @type {any} */ ({
+      cwd: () => repo,
+      io: () => ({ log: () => {} }),
+      tiers: () => ["unit", "full"],
+      listRuns: (/** @type {any} */ _io, /** @type {string[]} */ args) => {
+        const sha = args[args.indexOf("--commit") + 1];
+        return (runs[sha] ?? []).map((/** @type {any} */ r) => ({
+          databaseId: 1,
+          headSha: sha,
+          status: "completed",
+          conclusion: r.conclusion ?? "success",
+          createdAt: "1",
+        }));
+      },
+      requestRun: async (/** @type {any} */ request, /** @type {any} */ io) => {
+        requests.push(request);
+        during?.();
+        io.log("https://example.test/run/7");
+        if (!code) green(request.sha);
+        return code;
+      },
+    });
+    return { deps, requests };
+  };
+  /** A commit pushed to origin's main from another clone. */
+  const elsewhere = (/** @type {Record<string, string>} */ files, /** @type {string} */ msg) => {
+    const other = join(root, "other");
+    execFileSync("git", ["clone", "-q", origin, other]);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(other, path)), { recursive: true });
+      writeFileSync(join(other, path), text);
+    }
+    const o = (/** @type {string[]} */ ...a) =>
+      execFileSync("git", ["-C", other, "-c", "user.name=o", "-c", "user.email=o@example.com", ...a], {
+        stdio: "pipe",
+      });
+    o("add", "-A");
+    o("commit", "-qm", msg);
+    o("push", "-q", "origin", "main");
+    rmSync(other, { recursive: true, force: true });
+    return bare("rev-parse", "main");
+  };
+  const branchOn = () => bare("for-each-ref", "--format=%(objectname)", "refs/heads/release/v0.2.1");
+  const tagOn = () => bare("for-each-ref", "--format=%(*objectname)", "refs/tags/v0.2.1");
+  const worktrees = () => git("worktree", "list", "--porcelain").match(/^worktree /gm)?.length;
+
+  it("tags the branch's bump commit CI ran on and merges it into main, leaving the main checkout alone", async () => {
     const before = git("rev-parse", "HEAD");
     green(before);
     writeFileSync(join(repo, "src/a.mjs"), "an edit in progress\n");
     const status = git("status", "--porcelain");
-    const r = hook("ship", "0.2.1");
-    expect(r.err).toBe("");
-    expect(r.status).toBe(0);
-    const head = bare("rev-parse", "main");
-    expect(r.out).toBe(`tag=v0.2.1\ncommit=${head}\n`);
-    expect(bare("log", "-1", "--format=%s%n%P", "main")).toBe(`chore(release): v0.2.1\n${before}`);
-    expect(bare("diff", "--name-only", before, head).split("\n")).toEqual(["CHANGELOG.md", "package.json"]);
-    expect(bare("show", `${head}:package.json`)).toBe(PKG("0.2.1").trim());
-    expect(bare("show", `${head}:CHANGELOG.md`)).toBe(bumpChangelog(CHANGELOG, "0.2.1").trim());
+    const ci = fakeCi();
+    await ship("0.2.1", ci.deps);
+    const release = branchOn();
+    expect(bare("log", "-1", "--format=%s%n%P", release)).toBe(`chore(release): v0.2.1\n${before}`);
+    expect(bare("diff", "--name-only", before, release).split("\n")).toEqual([
+      "CHANGELOG.md",
+      "package.json",
+    ]);
+    expect(bare("show", `${release}:package.json`)).toBe(PKG("0.2.1").trim());
+    expect(bare("show", `${release}:CHANGELOG.md`)).toBe(bumpChangelog(CHANGELOG, "0.2.1").trim());
+    expect(ci.requests).toEqual([
+      expect.objectContaining({ tier: "full", branch: "release-v0.2.1", sha: release }),
+    ]);
     expect(bare("cat-file", "-t", "v0.2.1")).toBe("tag");
-    expect(bare("rev-parse", "v0.2.1^{commit}")).toBe(head);
+    expect(tagOn()).toBe(release);
+    // Main gets the bump by a merge.
+    const merge = bare("rev-parse", "main");
+    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${release}`);
+    expect(bare("show", "main:package.json")).toBe(PKG("0.2.1").trim());
+    expect(out.join("")).toContain(`tag=v0.2.1\ncommit=${release}\nmerge=${merge}\n`);
     // The main checkout: its branch, HEAD, index and files as they were; no worktree left.
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("main");
     expect(git("rev-parse", "HEAD")).toBe(before);
     expect(git("status", "--porcelain")).toBe(status);
     expect(readFileSync(join(repo, "src/a.mjs"), "utf8")).toBe("an edit in progress\n");
-    expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(worktrees()).toBe(1);
 
-    // Again: done already, no new commit.
-    const again = hook("ship", "0.2.1");
-    expect(again.status).toBe(0);
-    expect(again.out).toMatch(`tag=v0.2.1\ncommit=${head}\n`);
-    expect(bare("rev-parse", "main")).toBe(head);
-    // And the check now refuses it as tagged.
-    expect(hook("check", "0.2.1").err).toMatch(/already tagged/);
+    // Again: done already, nothing committed or requested.
+    out = [];
+    const again = fakeCi();
+    await ship("0.2.1", again.deps);
+    expect(out.join("")).toContain(`tag=v0.2.1\ncommit=${release}\n`);
+    expect(again.requests).toEqual([]);
+    expect(bare("rev-parse", "main")).toBe(merge);
   });
 
-  it("pushes no tag when origin's main moves before the push", () => {
+  it("branches at the release base, under backlog commits on main", async () => {
+    const base = git("rev-parse", "HEAD");
+    green(base);
+    const backlog = elsewhere(
+      { "plans/backlog.md": "# Backlog\n\n- RISA-1: an item\n" },
+      "docs(backlog): an item",
+    );
+    await ship("0.2.1", fakeCi().deps);
+    expect(bare("log", "-1", "--format=%P", branchOn())).toBe(base);
+    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${backlog} ${branchOn()}`);
+  });
+
+  it("tags the same commit when main moves during CI", async () => {
     green(git("rev-parse", "HEAD"));
-    // A second clone pushes to main while the hook reads CI (after the worktree started).
-    const other = join(root, "other");
-    const move = `git clone -q ${origin} ${other} && cd ${other} && git -c user.name=o -c user.email=o@example.com commit -q --allow-empty -m "feat: elsewhere" && git push -q origin main`;
-    const r = hook("ship", "0.2.1", { GH_ON_LIST: move });
-    expect(r.status).toBe(1);
-    expect(r.err).toMatch(/pushing the release to main/);
-    expect(bare("log", "-1", "--format=%s", "main")).toBe("feat: elsewhere");
-    expect(bare("tag", "--list", "v0.2.1")).toBe("");
-    expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    /** @type {string} */
+    let moved = "";
+    const ci = fakeCi({ during: () => (moved = elsewhere({ "src/b.mjs": "b\n" }, "feat: elsewhere")) });
+    await ship("0.2.1", ci.deps);
+    const release = branchOn();
+    expect(ci.requests.map((r) => r.sha)).toEqual([release]);
+    expect(tagOn()).toBe(release);
+    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${moved} ${release}`);
+    expect(bare("show", "main:src/b.mjs")).toBe("b");
   });
 
-  it("refuses a tip whose CI didn't pass, pushing nothing", () => {
+  it("tags nothing and merges nothing when CI on the branch is red", async () => {
+    const before = git("rev-parse", "HEAD");
+    green(before);
+    await expect(ship("0.2.1", fakeCi({ code: 1 }).deps)).rejects.toThrow(
+      /CI didn't pass on the release commit \w{8} \(exit 1\): https:\/\/example\.test\/run\/7: nothing is tagged/,
+    );
+    expect(tagOn()).toBe("");
+    expect(bare("rev-parse", "main")).toBe(before);
+    expect(branchOn()).not.toBe("");
+    expect(worktrees()).toBe(1);
+  });
+
+  it("reuses a release branch already pushed, committing nothing new", async () => {
+    green(git("rev-parse", "HEAD"));
+    await expect(ship("0.2.1", fakeCi({ code: 1 }).deps)).rejects.toThrow(/nothing is tagged/);
+    const release = branchOn();
+    const count = bare("rev-list", "--count", "--all");
+    out = [];
+    const ci = fakeCi();
+    await ship("0.2.1", ci.deps);
+    expect(out.join("")).toMatch(
+      /release\/v0\.2\.1 is already on origin with the release commit \w{8}: reusing it/,
+    );
+    expect(branchOn()).toBe(release);
+    expect(ci.requests.map((r) => r.sha)).toEqual([release]);
+    expect(tagOn()).toBe(release);
+    // The merge is the one new commit.
+    expect(Number(bare("rev-list", "--count", "--all"))).toBe(Number(count) + 1);
+    expect(bare("show", "main:CHANGELOG.md").match(/^## v0\.2\.1$/gm)).toHaveLength(1);
+  });
+
+  it("leaves the tag standing when the merge-back conflicts, naming the branch and the finishing command", async () => {
+    green(git("rev-parse", "HEAD"));
+    /** @type {string} */
+    let moved = "";
+    const ci = fakeCi({
+      during: () => (moved = elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin")),
+    });
+    await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
+      "v0.2.1 is tagged, but release/v0.2.1 didn't merge back into main (a conflict in package.json): " +
+        "finish it on an up-to-date main with git pull --no-ff origin release/v0.2.1 && git push origin main",
+    );
+    expect(tagOn()).toBe(branchOn());
+    expect(out.join("")).toContain(`tag=v0.2.1\ncommit=${branchOn()}\n`);
+    expect(bare("rev-parse", "main")).toBe(moved);
+    expect(worktrees()).toBe(1);
+  });
+
+  it("finishes the merge-back on a retry after main refused the push", async () => {
+    green(git("rev-parse", "HEAD"));
+    const hookFile = join(origin, "hooks", "pre-receive");
+    writeFileSync(
+      hookFile,
+      '#!/bin/sh\nwhile read o n ref; do [ "$ref" = refs/heads/main ] && { echo "main is closed" >&2; exit 1; }; done; exit 0\n',
+    );
+    chmodSync(hookFile, 0o755);
+    const before = bare("rev-parse", "main");
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(
+      /didn't merge back into main \(origin refused the push: .*main is closed/,
+    );
+    const release = branchOn();
+    expect(tagOn()).toBe(release);
+    expect(bare("rev-parse", "main")).toBe(before);
+    rmSync(hookFile);
+    out = [];
+    const ci = fakeCi();
+    await ship("0.2.1", ci.deps);
+    expect(ci.requests).toEqual([]);
+    expect(out.join("")).toMatch(/v0\.2\.1 is already on origin\n[^]*merge=/);
+    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${release}`);
+  });
+
+  it("refuses a base whose CI didn't pass, pushing nothing", async () => {
     const before = bare("rev-parse", "main");
     runs[before] = [{ conclusion: "failure" }];
-    const r = hook("ship", "0.2.1");
-    expect(r.status).toBe(1);
-    expect(r.err).toMatch(/CI didn't pass/);
+    const ci = fakeCi();
+    await expect(ship("0.2.1", ci.deps)).rejects.toThrow(/CI didn't pass/);
+    expect(ci.requests).toEqual([]);
     expect(bare("rev-parse", "main")).toBe(before);
-    expect(bare("tag", "--list", "v0.2.1")).toBe("");
+    expect(branchOn()).toBe("");
+    expect(tagOn()).toBe("");
   });
 
-  it("refuses a tag on origin whose package.json has another version", () => {
+  it("refuses a release branch on origin that isn't the release commit", async () => {
+    git("push", "-q", "origin", "HEAD:refs/heads/release/v0.2.1");
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(
+      /release\/v0\.2\.1 is on origin at \w{8}, which isn't v0\.2\.1's release commit/,
+    );
+    expect(tagOn()).toBe("");
+  });
+
+  it("refuses a local tag left at another commit, naming both", async () => {
+    green(git("rev-parse", "HEAD"));
+    await expect(ship("0.2.1", fakeCi({ code: 1 }).deps)).rejects.toThrow(/nothing is tagged/);
+    git("tag", "-a", "v0.2.1", "-m", "v0.2.1", "HEAD~1");
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(
+      `not the release commit ${branchOn().slice(0, 8)}`,
+    );
+    expect(tagOn()).toBe("");
+  });
+
+  it("refuses a tag on origin whose package.json has another version", async () => {
     git("tag", "-a", "v0.3.0", "-m", "v0.3.0");
     git("push", "-q", "origin", "v0.3.0");
-    const r = hook("ship", "0.3.0");
-    expect(r.status).toBe(1);
-    expect(r.err).toMatch(/v0\.3\.0 is on origin at \w+, whose package\.json says 0\.2\.0/);
+    await expect(ship("0.3.0", fakeCi().deps)).rejects.toThrow(
+      /v0\.3\.0 is on origin at \w+, whose package\.json says 0\.2\.0/,
+    );
   });
+});
 
-  describe("a retry after the tag push failed (RISA-1099)", () => {
-    /** Ships 0.2.1 with origin refusing tags, so the release commit lands on main and its tag doesn't. */
-    const failTagPush = () => {
-      green(git("rev-parse", "HEAD"));
-      const hookFile = join(origin, "hooks", "pre-receive");
-      writeFileSync(
-        hookFile,
-        '#!/bin/sh\nwhile read o n ref; do case "$ref" in refs/tags/*) echo "no tags" >&2; exit 1;; esac; done\n',
-      );
-      chmodSync(hookFile, 0o755);
-      const r = hook("ship", "0.2.1");
-      rmSync(hookFile);
-      expect(r.status).toBe(1);
-      expect(r.err).toMatch(/pushing v0\.2\.1/);
-      expect(bare("tag", "--list", "v0.2.1")).toBe("");
-      git("pull", "-q", "--ff-only", "origin", "main");
-      return bare("rev-parse", "main");
-    };
-    const onTop = (/** @type {Record<string, string>} */ files, /** @type {string} */ msg) => {
-      commit(files, msg);
-      git("push", "-q", "origin", "main");
-      return bare("rev-parse", "main");
-    };
-    const headings = () => (bare("show", "main:CHANGELOG.md").match(/^## v0\.2\.1$/gm) ?? []).length;
-
-    for (const keepTag of [false, true])
-      it(`tags the release commit under a backlog commit${keepTag ? ", reusing the failed try's local tag" : ""}`, () => {
-        const release = failTagPush();
-        if (!keepTag) git("tag", "-d", "v0.2.1");
-        else expect(git("rev-parse", "v0.2.1^{commit}")).toBe(release);
-        const tip = onTop(
-          { "plans/backlog.md": "# Backlog\n\n- RISA-2: an item\n" },
-          "docs(backlog): an item",
-        );
-        const r = hook("ship", "0.2.1");
-        expect(r.err).toBe("");
-        expect(r.status).toBe(0);
-        expect(r.out).toMatch(`tag=v0.2.1\ncommit=${release}\n`);
-        expect(bare("rev-parse", "v0.2.1^{commit}")).toBe(release);
-        expect(bare("rev-parse", "main")).toBe(tip);
-        expect(headings()).toBe(1);
-      });
-
-    it("refuses a release commit under a code commit, changing nothing", () => {
-      failTagPush();
-      git("tag", "-d", "v0.2.1");
-      const tip = onTop({ "src/a.mjs": "3\n" }, "feat: after the release");
-      green(tip);
-      const r = hook("ship", "0.2.1");
-      expect(r.status).toBe(1);
-      expect(r.err).toMatch(
-        /main moved past v0\.2\.1's release commit \w+ with code \(\w+\): ship a new version/,
-      );
-      expect(bare("rev-parse", "main")).toBe(tip);
-      expect(bare("tag", "--list", "v0.2.1")).toBe("");
-      expect(git("tag", "--list", "v0.2.1")).toBe("");
-    });
-
-    it("tags a release commit still at the tip", () => {
-      const release = failTagPush();
-      const r = hook("ship", "0.2.1");
-      expect(r.status).toBe(0);
-      expect(r.out).toMatch(/already the release commit/);
-      expect(bare("rev-parse", "v0.2.1^{commit}")).toBe(release);
-      expect(bare("rev-parse", "main")).toBe(release);
-      expect(headings()).toBe(1);
-    });
-
-    it("refuses a local tag left at another commit, naming both", () => {
-      const release = failTagPush();
-      git("tag", "-d", "v0.2.1");
-      git("tag", "-a", "v0.2.1", "-m", "v0.2.1", "HEAD~1");
-      const r = hook("ship", "0.2.1");
-      expect(r.status).toBe(1);
-      expect(r.err).toMatch(`not the release commit ${release.slice(0, 8)}`);
-      expect(bare("tag", "--list", "v0.2.1")).toBe("");
-    });
-  });
-
+describe("usage", () => {
   it("refuses usage it can't read", () => {
     expect(hook("deploy", "0.2.1").status).toBe(2);
     expect(hook("check", "next").status).toBe(2);
