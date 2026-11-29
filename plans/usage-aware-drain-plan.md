@@ -19,15 +19,14 @@
 | 3     | 2    | landed a722185; merged 2026-11-28 (opus, df12c25)              | 052ab11                            |
 | 4     | 2    | landed a722185; merged 2026-11-28 (opus)                       | (wave 2, PR #64)                   |
 | 5     | 3    | landed 6cb43d1; merged 2026-11-29 (opus, 82bd10f; fix 1d51372) | 53bee71                            |
-| 6     | 4    | —                                                              | —                                  |
+| 6     | 4    | started 2026-11-29 (opus)                                      | —                                  |
+| 7     | 4    | started 2026-11-29 (opus)                                      | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
 
 **Slice 1 hand-off (b4dc393):** slice check passed on its second run (the first timed out 18 tests at load 20). For later slices: `planOf` follows `RISA_CLAUDE_CONFIG` when set, so per-account plan tests leave it unset; it honors `env.HOME` only for a `~/` account, so tests stub the process `HOME`; slice 5 may swap `planOf`'s inline `claudeAccount` check for `accountKey`.
 
-**Now:** wave 3 (slice 5) landed in main as 6cb43d1 (PR #69, tier none, Codex clean after two rounds; report filed; slice 5's worktree removed). Nothing in flight: no check, CI run or review out. This session rotates at the wave boundary. **Next: wave 4, slice 6** (ready: slice 5 merged), its agent on opus. At start: `risa sync`, `risa backlog ingest`/`list`, `risa backlog prd list` for hot-file clashes. Keep out of `loops/dispatch-pick.mjs` (fixes-bug-urgent's slice 9, RISA-1032; told the backlog session).
-
-**For wave 4 (slice 6):** fold these into slice 6's brief (or a slice beside it if over budget: slice 6 already names 5 files): RISA-1137 (urgent; moved here by the backlog session 2026-11-29): a `claudeConfigDir` naming `~/.claude` skips `accountKey`'s default-folder case in `loops/host.mjs`. RISA-1147 (Codex P1): with a swap named, sessions the limited stop ends on the old account during the grace keep a `limited` mark and wait for the old reset; slice 6's backup-draining rule is the place. RISA-1146 (Codex P2): `swapOf`'s hold doesn't reach `resumePrep`'s drain, so a resume reopens during the hold. RISA-1148 (Codex P2): with `RISA_CLAUDE_CONFIG_DIR` set in the dispatcher's env, `accountsNow` should use `claudeAccount(env)` for the drain. RISA-1140 (a hand-opened planner's hand-off line ends it with no replacement) and RISA-1141 (README: sign in before `risa account setup`). RISA-1002 is `done` after slice 6 (it was set back to in-progress after an early `done`).
+**Now:** wave 4 running: slices 6 and 7 started 2026-11-29, agents on opus. Synced with main at start (nothing to merge). The six triaged items are split between them: slice 6 takes RISA-1147, 1146, 1148 (drain, dispatch); slice 7 (new, beside it, no shared file) takes RISA-1137, 1140, 1141 (host, context, README). Keep out of `loops/dispatch-pick.mjs` (fixes-bug-urgent, RISA-1032). Wave 4 is the last: land, then `risa rm usage-aware-drain`. RISA-1002 is `done` after slice 6.
 
 **Slice 5 notes for slice 6:** `accountsNow(env)` (dispatch.mjs) is exported; `swapActions` takes an `expected` map (each session's own folder choice via `claudeChoiceFor`); an ended session's swap mark has `resetsAt = now`; the backlog/inbox/hand-opened report is filed only past the grace. The dispatcher's test fixtures copy a subset of `loops/` (`dispatch-fixture.mjs`), so new modules load lazily; `hermeticEnv` forces `RISA_CLAUDE_CONFIG` to a missing file. Slice checks under load (~25) time out unrelated files: rerun the failed files alone.
 
@@ -44,7 +43,7 @@
 
 ## How to run this plan
 
-- **Waves:** wave 1 runs slices 1 and 2 (no shared file). Wave 2 runs 3 and 4 (both after 2; 3 owns `loops/account-links.mjs` and `loops/machine.mjs`, 4 owns `loops/account.mjs` and `loops/context.mjs`). Wave 3 is slice 5 (after 1 and 4). Wave 4 is slice 6 (after 5: both change `loops/drain.mjs`, `loops/dispatch.mjs` and their tests; 6 also changes `loops/account.mjs`).
+- **Waves:** wave 1 runs slices 1 and 2 (no shared file). Wave 2 runs 3 and 4 (both after 2; 3 owns `loops/account-links.mjs` and `loops/machine.mjs`, 4 owns `loops/account.mjs` and `loops/context.mjs`). Wave 3 is slice 5 (after 1 and 4). Wave 4 is slices 6 and 7 (both after 5; 6 changes `loops/drain.mjs`, `loops/dispatch.mjs`, `loops/account.mjs` and their tests, 7 `loops/host.mjs`, `loops/context.mjs`, their tests and `README.md`: no shared file).
 - **Gate:** `risa check --quick "slice hand-off"` before each hand-off; `pnpm check` once on the merged tip at landing.
 - **Other topics:** this row's hot files (`loops/drain`, `loops/dispatch`, `loops/resume`, `loops/host`, `loops/machine`, `loops/account`, `loops/context`, `loops/rotate`, `loops/docs`, `loops/prd.sh`, `README.md`) collide with `fixes-tooling` (`loops/drain`, `loops/dispatch`, `loops/rotate`) and `self-recovery-2` (`loops/dispatch`, `loops/resume`, `loops/docs`, `loops/prd.sh`), so the dispatcher starts it only when neither runs. At each wave boundary read `risa backlog prd list`; no slice starts that would touch two running topics' hot files.
 - **Docs:** the account commands are written up in `README.md` (no budget); each module's header comment says the rest. No role doc grows, except one clause in `loops/docs/recovery.md` (slice 5).
@@ -129,7 +128,7 @@ Stack: no · Reads: loops/docs/recovery.md · Tests: unit · Blocked by: slices 
 
 ## Slice 6: The automatic swap at 99%
 
-Stack: no · Reads: none · Tests: unit · Blocked by: slice 5
+Stack: no · Reads: none · Tests: unit · Blocked by: slice 5 · Check: loops/dispatch.test.mjs
 
 **User stories:** US 13, 14.
 
@@ -139,5 +138,20 @@ Stack: no · Reads: none · Tests: unit · Blocked by: slice 5
 
 - Unit test (`loops/account.test.mjs`): `autoSwapDecision` at 98% → null; at 99% on the 5-hour window with an unknown backup → swap; with the backup at its drain line → null; with the backup left by an automatic swap whose reset is ahead → null, and past that reset → swap. Unit test (`loops/drain.test.mjs`): `drainDecision` at 98% with `backup` → draining, without → limited; at 100% with `backup` → limited.
 - Tick test (`loops/dispatch.test.mjs`): readings at 99% on the current account and a second account listed → the tick writes the state with `auto: true` and files one report; the next tick files none.
+
+**Also (Codex findings on wave 3, the same files):** RISA-1147: with a backup named, sessions the limited stop ends on the old account during a swap's grace get a `swap` mark (not `limited`), so they resume at once on the new account; slice 6's backup-draining rule is the place. RISA-1146: `swapOf`'s hold reaches `resumePrep`'s drain, so no managed session is reopened while old-account sessions still hand off. RISA-1148: with `RISA_CLAUDE_CONFIG_DIR` set in the dispatcher's env, `accountsNow` takes `claudeAccount(env)` for the drain (the folder `claudeChoiceFor` opens new sessions on). Each gets a unit or tick test beside the ones above.
+
+**Blocked by:** slice 5. **Blocks:** nothing.
+
+## Slice 7: Account pins, hand-opened planners and the README steps
+
+Stack: no · Reads: README.md · Tests: unit · Blocked by: slice 5 · Check: loops/host.test.mjs
+
+**Build:** three small fixes, no file shared with slice 6. RISA-1137 (urgent): in `loops/host.mjs`, a machine-config `claudeConfigDir` (the repo pin) naming `~/.claude` goes through `accountKey`'s default-folder case, so it gives `dir: null` and `claudeEnv` unsets `CLAUDE_CONFIG_DIR` (today it exports `~/.claude`, and Claude Code reads `~/.claude/.claude.json` and stalls at first-run setup). RISA-1140: in `loops/context.mjs`'s hook, a hand-opened planner (no managed record) on the old account isn't told to end: it gets a line saying the swap happened and that it carries on here, or reopens with `plan --open` on the new account (never ended with no replacement); a managed planner keeps `handOffLine`'s line. RISA-1141: `README.md`'s _Accounts_ steps sign in to the backup folder before `risa account setup` (setup refuses a missing folder; say so).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): a repo pin of `~/.claude` and of `~/.claude/` (a temp `HOME`) gives `dir: null`, and `claudeEnv` unsets `CLAUDE_CONFIG_DIR`; another folder pin is unchanged.
+- Unit test (`loops/context.test.mjs`): a hand-opened planner on the old account gets the carry-on line, not the end line; a managed planner still gets `handOffLine`'s.
 
 **Blocked by:** slice 5. **Blocks:** nothing.
