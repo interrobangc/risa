@@ -274,6 +274,22 @@ describe("Claude Code's files", () => {
     expect(() => claudeConfigDir({ env: { [CONFIG_DIR_VAR]: "rel" } })).toThrow(/absolute/);
   });
 
+  it("takes RISA_CLAUDE_CONFIG_DIR naming Claude Code's default folder as the default: the variable unset", () => {
+    const home = join(root, "home-var");
+    for (const set of ["~/.claude", join(home, ".claude"), `${home}/.claude/`]) {
+      const e = { HOME: home, [CONFIG_DIR_VAR]: set };
+      const choice = claudeConfigDir({ env: e, machine: "/b" });
+      expect(choice).toEqual({ dir: null, from: CONFIG_DIR_VAR });
+      expect(claudeChoiceFor({ main: join(root, "one"), env: e })).toEqual(choice);
+      expect(claudeEnv({ CLAUDE_CONFIG_DIR: "/inherited", X: "1" }, choice)).toEqual({ X: "1" });
+      expect(claudeEnvPrefix(choice)).toBe("env -u CLAUDE_CONFIG_DIR ");
+    }
+    const other = claudeConfigDir({ env: { HOME: home, [CONFIG_DIR_VAR]: "~/.claude-work" } });
+    expect(other).toEqual({ dir: join(home, ".claude-work"), from: CONFIG_DIR_VAR });
+    expect(claudeEnv({}, other)).toEqual({ CLAUDE_CONFIG_DIR: join(home, ".claude-work") });
+    expect(() => claudeConfigDir({ env: { HOME: home, [CONFIG_DIR_VAR]: ".claude" } })).toThrow(/absolute/);
+  });
+
   it("reads the machine config's entry for the repo, per role", () => {
     const e = { ...env, RISA_MACHINE_CONFIG: machine };
     const at = (/** @type {string} */ repo, /** @type {string} */ role) =>

@@ -9,6 +9,8 @@ Each release's changes a project may need to act on. A change to a generic role 
 - `risa init --prefix <kind>=<prefix>` (repeatable; kinds `prd`, `slice`, `plan`, `hotfix`) sets `branches.prefixes`, and `risa config check` checks the current repo's config and prints `config ok: <file>`; run from a release, the loader reads the current repo's config, not Risa's own (RISA-1092).
 - Risa is MIT licensed (`LICENSE`), and the README is rewritten for someone new to it (RISA-1017).
 
+## v0.2.8
+
 ## v0.2.7
 
 ## v0.2.6

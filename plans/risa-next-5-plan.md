@@ -18,6 +18,8 @@
 | 4     | 2    | merged | 74eb765                      |
 | 5     | 3    | merged | 6198ad7                      |
 
+**On landing:** message `prd-fixes-bug` (Capt Saru) that the pin is in main: RISA-1103 waits on it.
+
 **Slice models:** all five opus (each is real logic or prose judgment).
 
 **Backlog:** claim each slice's item as it starts. Slices 1 and 2: RISA-1092 (`done` after 2). Slices 3, 4 and 5: RISA-1017 (`done` after 5).
