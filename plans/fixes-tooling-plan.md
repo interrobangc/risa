@@ -16,7 +16,9 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
 | ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-No slice in flight (rotation hand-over, 2026-11-29). Nothing waiting for fixes-tooling; RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+| 79 | 20 | RISA-1188 | opus | started | — |
+
+**Wave 20** (2026-11-29): slice 79 started (worktree, opus agent). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
 **Wave 19 landed** 2026-11-29 in main as 80117ad through PR #98: slice 78, opus (RISA-1181; merge 5682317). First unit run (46249077116) failed on main's fleet tests (the branch lacked 13a37f9); `risa sync --force` (54531ce), then CI unit green (run 46249577554). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0501-fixes-tooling.md; slice worktree removed. From now on a landing here that touches code under loops/, backlog/, bin/, ci/ or release/ proposes unit, not none (risa-check-plan.json's byPath). Takes effect with the next release tag.
 
@@ -837,3 +839,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit tests in `check-plan.test.mjs`: with Risa's tier data, a diff touching `loops/fleet.mjs` proposes `unit`, a diff touching only `loops/docs/*.md` still proposes `none`; a project whose data names no such path still proposes `none` for a tooling-only diff.
 - `risa tier` on a branch that changes a `loops/*.mjs` file in this repo prints `unit` (check by hand in the slice worktree and say so in the hand-off).
+
+## Slice 79: A narrowed run's throwaway JSON passes the format check
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci.test.mjs
+
+**Build (RISA-1188):** `throwawayCommit` in `ci/ci-commits.mjs` writes its file with `JSON.stringify(content, null, 2)`, which puts each entry of a short array on its own line; prettier joins such an array onto one line, so the narrowed commit's `.ci-narrowed.json` fails the workflow's `prettier --check` and the run stops there, never reaching the tests (fixes-bug wave 21: run 46275038937, ref `ci/unit/main-narrowed-b685f440`), and `ci blame` reads every failure as unknown. Make the throwaway file (the narrowed file and the forced-flake file alike) pass a project's format check whatever its name in the tier data: write it as prettier would format it (an array or object that fits in 80 columns on one line, otherwise one entry per line), with no new dependency and no prettier call at run time. Say so in the file's header comment.
+
+**Acceptance criteria:**
+
+- Unit tests in `ci/ci.test.mjs`: the narrowed commit's file for one short test file and for a list too long for one line, and the forced-flake file, each pass `prettier --check` (the dev dependency, run from the test) and still parse to the same `target`, `files` and `check`.
