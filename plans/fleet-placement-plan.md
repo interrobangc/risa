@@ -33,7 +33,7 @@ Slice 6 handed off (4ecdb66f, check passed) and merged as 89a8ffc4.
 
 CI unit run 46315031757 green on 74fd9295; slice 6 worktree removed; sync not needed; PR #155 open; Codex out of credits (no review). Docs folded: machinery (the fleet bullet: claims, offers, lane claims).
 
-**Next:** `risa land fleet-placement --tier unit --no-review`, then `risa rm fleet-placement`. Then the last landing and `risa rm fleet-placement`. Facts for it: `laneAccountsTick(p, …)` in `loops/dispatch.mjs` runs each tick after the machine-record step, before the pickup (put `laneStep` near it); it writes only this repo's own session records. `accountFactsOf` (private) gathers readings, drains, lanes per account, fleet records and this repo's live managed lanes. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
+Synced main (7c88594b, machinery doc conflict resolved), CI unit run 46316111535 green; landed in main through PR #155 as 829f9b8b (`--no-review`: Codex out of credits), to-test 2026-11-29-1715. **The PRD is done**; next is `fleet-placement-2`. Then the last landing and `risa rm fleet-placement`. Facts for it: `laneAccountsTick(p, …)` in `loops/dispatch.mjs` runs each tick after the machine-record step, before the pickup (put `laneStep` near it); it writes only this repo's own session records. `accountFactsOf` (private) gathers readings, drains, lanes per account, fleet records and this repo's live managed lanes. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
