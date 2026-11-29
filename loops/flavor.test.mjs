@@ -83,9 +83,11 @@ describe("the starfleet pack", () => {
   it("is the default, and the machine config's flavor picks one", () => {
     expect(DEFAULT_FLAVOR).toBe("starfleet");
     expect([...FLAVORS].sort()).toEqual([
+      "dune",
       "empire",
       "galactica",
       "jedi",
+      "middle-earth",
       "none",
       "rebel",
       "starfleet",
@@ -123,6 +125,19 @@ describe("the Star Wars packs", () => {
     expect(poolOf("plan", "starwars").every((p) => p.rank === "Master")).toBe(true);
     expect(namesOf("plan", "starwars")).toEqual(["Yoda", "Windu", "Kenobi", "Jinn", "Yaddle"]);
     expect(poolOf("inbox", "starwars").every((p) => p.rank === "Droid")).toBe(true);
+  });
+});
+
+describe("the Dune and Lord of the Rings packs", () => {
+  it("wear their own ranks, addresses and logs", () => {
+    expect(sessionPersona("backlog", "Elrond", "middle-earth")).toEqual({ rank: "Lord", name: "Elrond" });
+    expect(label(sessionPersona("backlog", "Elrond", "middle-earth"))).toBe("Lord Elrond");
+    expect(label(sessionPersona("backlog", "Radagast", "middle-earth"))).toBe("Wizard Radagast");
+    expect([PACKS.dune.address, PACKS.dune.log]).toEqual(["Padishah Emperor", "chronicle"]);
+    expect([PACKS["middle-earth"].address, PACKS["middle-earth"].log]).toEqual(["White Wizard", "Red Book"]);
+    const line = flavorLine("prd", personaFor("prd", "prd-x", "dune"), "dune");
+    expect(line).toContain("Padishah Emperor");
+    expect(line).toContain("chronicle");
   });
 });
 
@@ -324,16 +339,16 @@ describe("label and flavorLine", () => {
 
 describe("the machine config's flavor", () => {
   it("accepts every pack and none, and refuses anything else", () => {
-    for (const flavor of ["galactica", "rebel", "jedi", "empire", "starwars"])
+    for (const flavor of ["galactica", "rebel", "jedi", "empire", "starwars", "dune", "middle-earth"])
       expect(machineProblems({ flavor, repos: [] })).toEqual([]);
     expect(machineProblems({ flavor: "starfleet", repos: [] })).toEqual([]);
     expect(machineProblems({ flavor: "none", repos: [] })).toEqual([]);
     expect(machineProblems({ repos: [] })).toEqual([]);
     expect(machineProblems({ flavor: "klingon", repos: [] })).toEqual([
-      "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, none",
+      "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, dune, middle-earth, none",
     ]);
     expect(machineProblems({ flavor: true, repos: [] })).toEqual([
-      "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, none",
+      "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, dune, middle-earth, none",
     ]);
   });
 });
