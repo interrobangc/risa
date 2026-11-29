@@ -8,7 +8,7 @@
 
 | Slice | Wave | State       | Merge into `prd/private-planning-2` |
 | ----- | ---- | ----------- | ----------------------------------- |
-| 1     | 1    | not started |                                     |
+| 1     | 1    | working     |                                     |
 | 2     | 2    | not started |                                     |
 | 3     | 2    | not started |                                     |
 | 4     | 3    | not started |                                     |
@@ -16,7 +16,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** slice 1 starting (2026-11-29), agent on opus.
+**Wave 1:** slice 1 working (2026-11-29): worktree `.loops/private-planning-2-1`, agent on opus.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
