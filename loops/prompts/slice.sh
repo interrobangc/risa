@@ -24,6 +24,30 @@ node "$fields_cli" "$n" --get model <<<"$plan_text" >/dev/null 2>&1 || {
 fields=$(node "$fields_cli" "$n" <<<"$plan_text" 2>/dev/null | sed 's/^/  - /')
 warnings=$(node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | sed 's/^warning: slice [0-9]*: //' | paste -sd ';' - | sed 's/;/; /g')
 stack=$(node "$fields_cli" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
+# Where the slice works: this repo's worktree and branches; for a slice whose Repo
+# names another configured project (a side, cross.mjs), the side's slice worktree
+# and branches, run with this worktree's own command (plain risa there runs the
+# subproject's pinned release), and the side's check, formatter and stack port.
+# A lookup that refuses prints its line and exits 1. No Repo: today's names.
+wt=$loops/$topic-$n slice_branch=$slice_prefix$topic/$n prd_branch=$prd_prefix$topic
+side_line="" side_config=""
+cross_cli=$(dirname "$0")/cross.mjs
+repo=$(node "$cross_cli" repo "$n" <<<"$plan_text") || exit 1
+if [[ -n $repo && $repo != "$project_name" ]]; then
+  side_project=$(node "$cross_cli" project "$repo") || exit 1
+  side_main=$(sed -n 's/^main=//p' <<<"$side_project")
+  side_config=$(sed -n 's/^config=//p' <<<"$side_project")
+  side_names=$(node "$cross_cli" names "$project_name" "$topic" --main "$side_main" --slice "$n") || exit 1
+  wt=$(sed -n 's/^sliceWorktree=//p' <<<"$side_names")
+  slice_branch=$(sed -n 's/^slice=//p' <<<"$side_names")
+  prd_branch=$(sed -n 's/^prd=//p' <<<"$side_names")
+  prd_cmd=$here/bin/risa
+  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config.mjs" get "$1" 2>/dev/null || true; }
+  side_check=$(side_get commands.check)
+  check_cmd=${side_check:-$check_cmd}
+  format_cmd=$(side_get commands.format)
+  side_line=$'\n'"- **This slice is in $repo, a subproject:** run every Risa command there as \`$prd_cmd\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release)."
+fi
 # The slice's section and what it needs from the plan and PRD; empty when the
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
@@ -40,12 +64,12 @@ else
   read_line="Then read ${prd_read}slice $n in $plans_dir/$topic-plan.md${no_prd:-}, then the docs its Reads field names."
 fi
 # Once the worktree exists, what it really has wins (new.sh decides).
-if [[ -f $loops/$topic-$n/.env.loop ]]; then
-  if grep -q '^SLOT=[0-9]' "$loops/$topic-$n/.env.loop"; then stack=yes; else stack=no; fi
+if [[ -f $wt/.env.loop ]]; then
+  if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
 fi
 if [[ $stack == yes ]]; then
   # Where the stack puts the dev server's port, when the config says.
-  port_env=$(config_get stack.portEnv 2>/dev/null || true)
+  if [[ -n $side_config ]]; then port_env=$(side_get stack.portEnv); else port_env=$(config_get stack.portEnv 2>/dev/null || true); fi
   stack_line="- Your stack's slot and ports are in \`.env.loop\`${port_env:+ and \`$port_env\` (\`WEB_PORT\`)}. \`$prd_cmd serve\` runs your dev server in the background."
 else
   stack_line="- Your worktree has no Docker stack. \`$prd_cmd check\` still runs everything it needs: integration tests use your own database on the shared test Postgres (created on first use). The dev server and browser checks need a stack: \`$prd_cmd stack up\` adds one and \`$prd_cmd stack down\` removes it when you're done (tell your orchestrator)."
@@ -53,11 +77,11 @@ fi
 # The formatter's line, after the check's, when the config names one.
 format_line=""
 [[ -z $format_cmd ]] ||
-  format_line=$'\n'"- **Before each check, format the files you changed and commit what it changes:** \`$format_cmd \$(git diff --name-only --diff-filter=d $prd_prefix$topic)\` (a format failure is the slice check's commonest miss)."
+  format_line=$'\n'"- **Before each check, format the files you changed and commit what it changes:** \`$format_cmd \$(git diff --name-only --diff-filter=d $prd_branch)\` (a format failure is the slice check's commonest miss)."
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
-- Your worktree is $loops/$topic-$n, on branch $slice_prefix$topic/$n (from $prd_prefix$topic). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it.
+- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it.$side_line
 - $agents_doc (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. $read_line A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means that role's doc command: \`$prd_cmd doc <role>\`. $agents_doc's _Area index_ finds any other rule you need.
 - This slice's fields, from the plan:
 $fields
@@ -80,13 +104,13 @@ $stack_line Delete any scratch scripts before you commit.
 - You may update your backlog items' notes (\`$backlog_cmd note ${backlog_id_prefix}<n> "..."\`). Don't claim, land or reassign items; your orchestrator does that.
 - **Your hand-off releases your stack:** run \`$prd_cmd stack down\` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
 - **A message of just 'bye'**: first the checks $(role_doc loop) names under _Bye_, then run \`$prd_cmd bye\` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
-- **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_prefix$topic for a fix" $prd_prefix$topic\` (the one merge you make); a new commit with the fix; \`$prd_cmd check --quick "slice fix"\` on your own tests; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
+- **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd check --quick "slice fix"\` on your own tests; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
 EOF
 if [[ -n $continuing ]]; then
   cat <<EOF
 
 **You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost. Before writing any code:
-- Read what it did: \`$log_cmd --oneline $prd_prefix$topic..HEAD\`, \`git status\`, \`git diff $prd_prefix$topic...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken.
+- Read what it did: \`$log_cmd --oneline $prd_branch..HEAD\`, \`git status\`, \`git diff $prd_branch...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken.
 - Check that against the slice's acceptance criteria and finish what's missing from there. Don't start over, and don't redo committed work.
 - If everything is committed and \`$prd_cmd check\` (or \`--quick\`) passes, don't rebuild: run whatever the slice's checks still need, and write the hand-off from the branch (its commits are the record).
 EOF
