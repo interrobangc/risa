@@ -13,15 +13,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                 | Model | State    | Merge into `prd/fixes-tooling` |
-| ----- | ---- | -------------------- | ----- | -------- | ------------------------------ |
-| 69    | 17   | RISA-1112            | opus  | starting | —                              |
-| 70    | 17   | RISA-1127, RISA-1145 | opus  | starting | —                              |
-| 71    | 17   | RISA-1128            | opus  | starting | —                              |
-| 72    | 17   | RISA-1138            | opus  | starting | —                              |
-| 73    | 17   | RISA-1143            | opus  | starting | —                              |
+| Slice | Wave | Item                 | Model | State                   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | -------------------- | ----- | ----------------------- | ------------------------------ |
+| 69    | 17   | RISA-1112            | opus  | working (agent spawned) | —                              |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | working (agent spawned) | —                              |
+| 71    | 17   | RISA-1128            | opus  | working (agent spawned) | —                              |
+| 72    | 17   | RISA-1138            | opus  | working (agent spawned) | —                              |
+| 73    | 17   | RISA-1143            | opus  | working (agent spawned) | —                              |
 
-Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Left for later: RISA-1142 (loops/account, usage-aware-drain's hot file), RISA-1149 (a feature: a new command), RISA-1134 and RISA-1135 (no rotation-introduction code in Risa; RISA-1135 looks covered by d3dec1c's peer rule; asked the backlog session).
+Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
 
 **Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
 

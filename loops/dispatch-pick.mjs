@@ -25,9 +25,9 @@
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
 //      it has no open question (one awaiting an answer; a defaulted one
 //      doesn't count).
-//   5. A fixes topic (`standing`) also needs no other fixes topic running, and
-//      at least caps.fixesMin waiting items, or fewer when no other topic may
-//      start this tick.
+//   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
+//      items, or fewer when no other topic may start this tick. Two may run at
+//      once when rule 4 lets them (RISA-1032).
 //   6. A `to-write` topic with waiting items may be `plan`ned when every
 //      `After` topic is `done` and no planner runs, other than ones whose
 //      topic has an open question (at most caps.planners + 1 planners), and
@@ -235,7 +235,6 @@ export function pick(facts) {
 
   // ---- rules 4 and 5: who may start ----
   const aloneRunning = runningRows.find((r) => flags(r).includes("alone"));
-  const fixesRunning = runningRows.find((r) => flags(r).includes("standing"));
   const slotFree = running.size < caps.prds;
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
@@ -253,8 +252,6 @@ export function pick(facts) {
       const hot = hotCollision(r.hot, o.hot);
       if (hot) return `shares ${hot} with ${o.topic}`;
     }
-    if (flags(r).includes("standing") && fixesRunning)
-      return `another fixes topic (${fixesRunning.topic}) is running`;
     return null;
   };
 

@@ -54,6 +54,29 @@ describe("the pool", () => {
   });
 });
 
+describe("the backlog's last name under every pack (flavor-packs)", () => {
+  it("isCaptain takes a galactica backlog name, refuses another role's and a non-string", () => {
+    for (const n of ["Adama", "Ross", "Picard"]) expect(isCaptain(n)).toBe(true);
+    for (const n of ["Starbuck", null, 7, {}]) expect(isCaptain(n)).toBe(false);
+  });
+
+  it("a record whose remote is Adama gives lastCaptain Adama, and the next draw is never Adama", () => {
+    const dir = join(root, "galactica");
+    writeRecord(dir, "backlog", { kind: "backlog", remote: "Adama" });
+    expect(lastCaptain(dir)).toBe("Adama");
+    const pool = namesOf("backlog", "galactica");
+    for (let i = 0; i <= 20; i++) {
+      const c = pickCaptain("Adama", fixed(i / 20), "galactica");
+      expect(pool).toContain(c);
+      expect(c).not.toBe("Adama");
+    }
+  });
+
+  it("wornBy reads Adama as the main backlog session's name", () => {
+    expect(wornBy("backlog", { kind: "backlog", remote: "Adama" })).toBe("Adama");
+  });
+});
+
 describe("pickCaptain", () => {
   it("is deterministic with a fixed random source", () => {
     expect(pickCaptain(null, fixed(0))).toBe("Nechayev");

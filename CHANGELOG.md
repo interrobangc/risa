@@ -4,6 +4,10 @@ Each release's changes a project may need to act on. A change to a generic role 
 
 ## Unreleased
 
+## v0.2.7
+
+## v0.2.6
+
 ## v0.2.5
 
 - A new generic doc, `ship.md` (`risa doc ship`), for `risa ship <version>`: the title _# Ship_ only, no `##` headings, so _Ship_ is its last section (RISA-1053).

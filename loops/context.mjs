@@ -32,12 +32,20 @@
 // the soft one a reminder asks it to judge, again every further 25k; past the
 // hard one it is told to hand off, on every tool call.
 //
+// An account swap (account.mjs swap; the machine config's `accounts`): an orchestrator,
+// planner, backlog or inbox session whose own account (host.mjs claudeAccount) isn't the
+// folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
+// or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
+// (account.mjs handOffLine), whatever its size; the record keeps the swap's `at` it told
+// (swapToldAt). Its subagents are never told.
+//
 // Records, in .context beside the sessions folder (the main checkout's .loops):
 //   <name>.json            pid, size, readAt, firstOverAt (past soft), remindedAt,
 //                          remindedSize (where the next soft reminder counts
 //                          from), urgentOverAt (past urgent), hardOverAt (past
-//                          hard), nudgeAt (a nudge is
-//                          waiting), nudgeDeliveredAt, keep { reason, until }.
+//                          hard), nudgeAt (a nudge is waiting), nudgeDeliveredAt,
+//                          keep { reason, until }, swapToldAt (the swap whose
+//                          hand-off line it was given).
 //                          One whose pid isn't the live session's is stale and
 //                          ignored.
 //   .agents/<name>/<id>.json   the same for one subagent of that session, with
@@ -53,6 +61,7 @@
 // (hard, never below soft) and RISA_CONTEXT_REMIND_MIN (10) are for orchestrators, planners,
 // backlog and inbox sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   closeSync,
   fstatSync,
@@ -69,12 +78,13 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { recordHeartbeat } from "./heartbeat.mjs";
-import { claudeInput } from "./host.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox } from "./messages.mjs";
 
+const require = createRequire(import.meta.url);
 const MIN_MS = 60_000;
 /** How much of a transcript's end is read first; it doubles until a usage is found. */
 const TAIL_BYTES = 256 * 1024;
@@ -348,9 +358,29 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  *   loop?: boolean, backlog?: boolean, inbox?: string, plan?: { topic: string, auto?: boolean } | null }} facts
  *   `inbox`: the inbox session's hand-off command; its one limit is the soft one (`hard` is ignored).
  *   `plan`: a planner's topic and whether it runs unattended; its reminders are a planner's
+ *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
+ *   null; its line leads the message once, until another swap's `at`
  * @returns {{ record: any, message: string | null }}
  */
 export function hookDecision(
+  current,
+  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string } | null }} */ facts,
+) {
+  const d = sizeDecision(current, facts);
+  const swap = facts.loop ? null : facts.swap;
+  if (!swap || d.record.swapToldAt === swap.at) return d;
+  d.record.swapToldAt = swap.at;
+  return { record: d.record, message: [swap.line, d.message].filter(Boolean).join("\n\n") };
+}
+
+/**
+ * hookDecision's size part. Pure.
+ * @param {any} current
+ * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
+ *   loop?: boolean, backlog?: boolean, inbox?: string, plan?: { topic: string, auto?: boolean } | null }} facts
+ * @returns {{ record: any, message: string | null }}
+ */
+function sizeDecision(
   current,
   {
     pid,
@@ -629,6 +659,7 @@ function sizeReminder(
   if (typeof transcript !== "string") return null;
   const size = readSize(transcript, { agent: loop });
   if (size === null) return null;
+  const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
   const limits = limitsFor(session.kind, { env });
@@ -651,11 +682,50 @@ function sizeReminder(
       backlog,
       inbox,
       plan,
+      swap,
     });
     message = d.message;
     return d.record;
   });
   return message;
+}
+
+/**
+ * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
+ * when its own account isn't the current account's folder it would open on now (a pin
+ * or RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap). Never throws.
+ * @param {any} session @param {string} name @param {string} sessions
+ * @param {NodeJS.ProcessEnv} env @param {string} inbox the inbox session's rotate command
+ * @returns {{ at: string, line: string } | null}
+ */
+export function swapNotice(session, name, sessions, env, inbox = "") {
+  try {
+    // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
+    // test's) has no accounts.
+    /** @type {typeof import("./account.mjs")} */
+    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("./account.mjs");
+    /** @type {typeof import("./machine.mjs")} */
+    const { accountsOf, loadMachineConfig } = require("./machine.mjs");
+    const machine = loadMachineConfig({ env });
+    const accounts = accountsOf(machine);
+    const current = currentAccountOf(machine, env);
+    if (!accounts.length || !current) return null;
+    // The folder it would open on now: the current account's, unless a pin chose another.
+    const main = dirname(dirname(sessions));
+    const choice = claudeChoiceFor({ main, role: roleOfKind(session.kind), env });
+    const to = accountKey(current.dir, env);
+    if (accountKey(choice?.dir, env) !== to) return null;
+    const own = claudeAccount(env);
+    if (own === to) return null;
+    const of = (/** @type {string | null} */ key) =>
+      accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
+    const state = readAccountState(accountStatePath(env));
+    const topic = session.topic || name.replace(/^(prd|plan)-/, "");
+    const line = handOffLine(session.kind, topic, of(own), current.name, { inbox });
+    return line ? { at: state?.at ?? "", line } : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

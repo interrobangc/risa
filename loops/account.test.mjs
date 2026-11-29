@@ -11,10 +11,13 @@ import {
   accountStatePath,
   accountStatus,
   currentAccount,
+  handOffLine,
   readAccountState,
   statusText,
+  swapTarget,
   writeAccountState,
 } from "./account.mjs";
+import { toolCmd } from "./config.mjs";
 import { drainSettings } from "./drain.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
@@ -52,6 +55,101 @@ describe("the current account", () => {
     expect(readAccountState(file)).toEqual(state);
     writeFileSync(file, "{");
     expect(readAccountState(file)).toBeNull();
+  });
+});
+
+describe("the swap's target", () => {
+  const NOW = Date.parse("2026-11-28T10:00:00Z");
+  const three = [...ACCOUNTS, { name: "spare", dir: "/acct/spare" }];
+  const at = (/** @type {number} */ percent, resetsAt = NOW + 3_600_000) => ({
+    fiveHour: { percent, resetsAt, at: NOW },
+    sevenDay: null,
+  });
+
+  it("takes a named account, refusing the current one and one not listed", () => {
+    expect(swapTarget(ACCOUNTS, ACCOUNTS[0], {}, { name: "work", now: NOW })).toEqual({
+      account: ACCOUNTS[1],
+    });
+    expect(swapTarget(ACCOUNTS, ACCOUNTS[0], {}, { name: "main", now: NOW })).toEqual({
+      error: "main is already the current account",
+    });
+    expect(swapTarget(ACCOUNTS, ACCOUNTS[0], {}, { name: "gone", now: NOW })).toEqual({
+      error: "no account named gone (main, work)",
+    });
+    expect(swapTarget([], null, {}, { name: "work", now: NOW })).toHaveProperty("error");
+  });
+
+  it("with no name takes the other account with the lowest reading, one with none counting as usable", () => {
+    const readings = { main: at(99), work: at(60), spare: null };
+    expect(swapTarget(three, three[0], readings, { now: NOW })).toEqual({ account: three[2] });
+    // Known readings: the lowest; a window past its reset no longer counts.
+    const known = { main: at(99), work: at(60), spare: at(80) };
+    expect(swapTarget(three, three[0], known, { now: NOW })).toEqual({ account: three[1] });
+    const reset = { main: at(99), work: at(60), spare: at(80, NOW - 1) };
+    expect(swapTarget(three, three[0], reset, { now: NOW })).toEqual({ account: three[2] });
+    // Never the current one, however low.
+    expect(swapTarget(three, three[1], known, { now: NOW })).toEqual({ account: three[2] });
+  });
+});
+
+describe("the hand-off line", () => {
+  it("names the move and each kind's own hand-off; none for another kind", () => {
+    const p = toolCmd.prd;
+    const prd = handOffLine("prd", "x", "main", "work");
+    expect(prd).toContain("moved from main to work");
+    expect(prd).toContain("Commit _Status_");
+    expect(prd).toContain(`\`${p} rotate --mid-wave --reason swap\``);
+    const plan = handOffLine("plan", "x", "main", "work");
+    expect(plan).toMatch(/on plan\/x .*push the branch, then run `[^`]+ end`/);
+    expect(handOffLine("backlog", "", "main", "work")).toContain(
+      `\`${p} rotate --self --brief <that file>\``,
+    );
+    expect(handOffLine("inbox", "", "main", "work")).toContain(`\`${p} rotate --self\``);
+    expect(handOffLine("inbox", "", "main", "work", { inbox: "cd /m && x rotate --self" })).toContain(
+      "`cd /m && x rotate --self`",
+    );
+    expect(handOffLine("loop", "", "main", "work")).toBeNull();
+  });
+});
+
+describe("risa account swap", () => {
+  it("writes the state with from and why, refuses the current account, and prints what follows", () => {
+    const machine = join(tmp, "swap-machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], accounts: ACCOUNTS }));
+    const state = join(tmp, "swap/account.json");
+    const usage = join(tmp, "swap-usage");
+    mkdirSync(usage, { recursive: true });
+    const env = {
+      ...process.env,
+      HOME: join(tmp, "swap-home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_USAGE_DIR: usage,
+    };
+    const run = (/** @type {string[]} */ args) =>
+      spawnSync(process.execPath, [ACCOUNT, ...args], { encoding: "utf8", env });
+    const before = Date.now();
+    const r = run(["swap", "work", "--why", "main at 97%"]);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toMatch(/^Swapped to work \(\/acct\/work\) from main: main at 97%\.$/m);
+    expect(r.stdout).toContain("still on main is told");
+    const s = readAccountState(state);
+    expect(s).toMatchObject({ account: "work", from: "main", why: "main at 97%", auto: false });
+    expect(Date.parse(s?.at ?? "")).toBeGreaterThanOrEqual(before - 1000);
+    const again = run(["swap", "work"]);
+    expect([again.status, again.stderr]).toEqual([1, "account swap: work is already the current account\n"]);
+    // No name: the other one (main), back again.
+    const back = run(["swap"]);
+    expect(back.status).toBe(0);
+    expect(readAccountState(state)).toMatchObject({ account: "main", from: "work", why: "by hand" });
+  });
+
+  it("refuses with no accounts", () => {
+    const r = spawnSync(process.execPath, [ACCOUNT, "swap", "work"], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_MACHINE_CONFIG: "", RISA_ACCOUNT_STATE: join(tmp, "none.json") },
+    });
+    expect([r.status, r.stderr]).toEqual([1, expect.stringMatching(/names no accounts/)]);
   });
 });
 
@@ -128,7 +226,8 @@ describe("risa account status", () => {
     expect(text.status).toBe(0);
     expect(text.stdout).toMatch(/^\* work /m);
     expect(text.stdout).toMatch(/^ {2}\/repos\/app {2}\/acct\/app$/m);
-    expect(run(["swap"]).status).toBe(2);
+    expect(run(["bogus"]).status).toBe(2);
+    expect(run(["swap", "--why"]).status).toBe(2);
   });
 
   it("shows the drain line the gates enforce: RISA_USAGE_DRAIN over the plan's, capped at the stop line", () => {
