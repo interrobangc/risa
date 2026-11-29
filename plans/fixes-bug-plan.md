@@ -19,32 +19,32 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------- | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
-| 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
-| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
-| 58    | 19   | RISA-1183 | opus  | merged  | 85d100b                    |
-| 59    | 20   | RISA-1184 | opus  | merged  | bbad3fd                    |
-| 60    | 21   | RISA-1186 | opus  | merged  | 621f18d                    |
-| 61    | 22   | RISA-1187 | opus  | merged  | fb82656                    |
-| 62    | 23   | RISA-722  | opus  | merged  | 4a33af7                    |
-| 63    | 24   | RISA-1192 | opus  | merged  | 2a78b9d                    |
-| 64    | 25   | RISA-1197 | opus  | merged  | 766f014                    |
-| 65    | 25   | RISA-1200 | opus  | merged  | ffbd458                    |
-| 66    | 26   | RISA-1205 | opus  | working |                            |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------ | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | merged | 25331dd                    |
+| 57    | 18   | RISA-1179 | opus  | merged | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | merged | 85d100b                    |
+| 59    | 20   | RISA-1184 | opus  | merged | bbad3fd                    |
+| 60    | 21   | RISA-1186 | opus  | merged | 621f18d                    |
+| 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
+| 62    | 23   | RISA-722  | opus  | merged | 4a33af7                    |
+| 63    | 24   | RISA-1192 | opus  | merged | 2a78b9d                    |
+| 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
+| 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
+| 66    | 26   | RISA-1205 | opus  | merged | 5dffabaa                   |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -60,7 +60,7 @@ Waves 22–24 (slices 61–63, RISA-1187/722/1192) landed 2026-11-29 in main as 
 
 **Wave 25** (slices 64, 65; RISA-1197, RISA-1200): landed 2026-11-29 in main as 0b9c35d0 through PR #161 (tier unit, run 46320740514 on eb18fc56; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-1809-fixes-bug.md`; report filed. Slice worktrees removed. No doc fold: no doc describes bye's or land's gone-worktree handling or the landed guard's no-table case; the comments in `loops/lib.sh`, `loops/bye.mjs` and `loops/landed.mjs` record them. Both items came from caretook, which wants word when they ship: the backlog session (Adm Komack) was asked to tell it at the release tag carrying 0b9c35d0. Filed RISA-1205 (fixes-bug, triaged): `risa rm` refuses a plan with no slice table and needs a worktree to land a docs tail.
 
-**Wave 26** (slice 66, RISA-1205): worktree `fixes-bug-66` made 2026-11-29, agent spawned on opus; hot files set to loops/rm.sh, loops/rm-done.test.mjs, loops/land.sh, loops/landed.mjs. Next: merge its hand-off, `risa ci run <tier> --wait`, land.
+**Wave 26** (slice 66, RISA-1205): worktree `fixes-bug-66` made 2026-11-29, agent spawned on opus; handed off 5a0ea15d, merged as 5dffabaa; hot files set to loops/rm.sh, loops/rm-done.test.mjs, loops/land.sh, loops/landed.mjs. Next: `risa ci run unit --wait` (out), then land. Slice notes: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
