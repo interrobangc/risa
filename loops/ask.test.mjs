@@ -363,7 +363,20 @@ describe("pnpm prd asks", () => {
     const help = prd(["help"]).stdout;
     const group = help.slice(help.indexOf("\n  Asks"));
     expect(group).toMatch(/^\n {2}Asks /);
-    for (const c of ["ask --topic", "ask --wait", "asks [--json]", "asks --done", "answer <id>"])
+    for (const c of [
+      "ask --topic",
+      "--blocks now|soon|no",
+      "the relay line",
+      "ask --wait",
+      "76:",
+      "asks [--json]",
+      "asks --done",
+      "asks --go-between",
+      "asks --relay",
+      "asks --relayed",
+      "asks --watch",
+      "answer <id>",
+    ])
       expect(group.split("\n\n")[0]).toContain(c);
   });
 });
@@ -675,9 +688,16 @@ describe("the go-between (asks-relay)", () => {
       expect(raw(["asks", "--go-between"], extra).stdout).toBe("live\n");
     });
 
-  it("a headless asker's question stays push: dispatcher with a go-between live", () => {
+  it("a headless asker's question goes to a live go-between too: push go-between, the relay line", () => {
     headless();
     goBetween();
+    const r = fileAs("prd-demo");
+    expect(lines(r)[1]).toBe(RELAY_LINE);
+    expect(stored("a1").push).toBe("go-between");
+  });
+
+  it("a headless asker's question with no go-between live stays push: dispatcher", () => {
+    headless();
     const r = fileAs("prd-demo");
     expect(lines(r)[1]).toBe("Headless session: the dispatcher pushes this question; nothing to send.");
     expect(stored("a1").push).toBe("dispatcher");
@@ -701,8 +721,7 @@ describe("the go-between (asks-relay)", () => {
     headless();
     goBetween();
     fileAs("prd-demo");
-    // As slice 4 will file it: a go-between took a headless asker's question.
-    writeFileSync(join(dir, "a1.json"), JSON.stringify({ ...stored("a1"), push: "go-between" }));
+    expect(stored("a1").push).toBe("go-between");
     env.RISA_ASK_RELAY_MIN = "0";
     expect(await start(["ask", "--wait", "a1", "--timeout", "1"]).exit).toBe(75);
     expect(stored("a1").pushedAt).toBeUndefined();
