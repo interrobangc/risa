@@ -14,8 +14,8 @@
 | ----- | ---- | ----------- | -------------------------------- |
 | 1     | 1    | landed      | 74575ea0, fix 43412f76, b4fd8726 |
 | 2     | 2    | landed      | dc6f59f8                         |
-| 3     | 3    | green       | 54d588e5                         |
-| 4     | 3    | green       | a3e3e1df                         |
+| 3     | 3    | landed      | 54d588e5                         |
+| 4     | 3    | landed      | a3e3e1df                         |
 | 5     | 4    | not started |                                  |
 | 6     | 5    | not started |                                  |
 
@@ -23,7 +23,9 @@
 
 **Wave 2:** landed in main through PR #147 as b14b06ab (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46309150936 green), report a246. Slice 2 worktree removed. Docs folded: machinery (the fleet bullet), inbox (the fleet's files).
 
-**Wave 3:** started 2026-11-29 (sync: no merge needed): slice 3 merged (54d588e5; inbox.md _The fleet's files_ needs `fleet-claims.json` worded in at landing, the doc is at budget), slice 4 merged (a3e3e1df; for slice 5: `autoSwapOf`'s `moving` and `context.mjs` must pass the session name to `claudeChoiceFor`; `headroomAccount` has no exclude-current, filter `accounts`). Wave 3 CI unit green on 7cfb109e (run 46311036931); slice worktrees removed; synced main (merge), unit run on the synced tip out; PR #150, Codex out of credits (land `--no-review`); docs folded (inbox: `fleet-claims.json`; machinery: fleet verbs, a start's account). agents on opus, worktrees fleet-placement-3 and -4. Facts from slice 2 for them: `machinesNow` returns records keyed by machine name; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` is 12 (the plan) though the PRD says the dispatcher's highest cap (19): leave it unless the user says otherwise.
+**Wave 3:** landed in main through PR #150 as 64e85d57 (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46311719543 green), to-test 2026-11-29-1631. Slice 3 and 4 worktrees removed. Docs folded: inbox (`fleet-claims.json`), machinery (fleet verbs, a start's account).
+
+**Next:** wave 4, slice 5 (the lane's account follows the swap), on opus. Ingest and list the backlog, `risa sync`, then start it. Facts for it from slice 4: `autoSwapOf`'s `moving` set in `loops/dispatch.mjs` decides on `from.startsWith("the current account")` and calls `claudeChoiceFor` without a session; once records carry `account`, pass the session name there and in `context.mjs`. `headroomAccount` has no exclude-current option: filter `accounts` before calling it. Budget lanes compare with this machine's live lanes per account. `startAccountOf(p, …)` in dispatch.mjs gathers readings, drains, lanes per account and fleet records. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
