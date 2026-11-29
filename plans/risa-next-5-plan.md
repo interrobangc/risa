@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1 running: slices 1 and 3 started 2026-11-29 (worktrees `.loops/risa-next-5-1`, `-3`; opus agents spawned). RISA-1092 and RISA-1017 claimed. Slice 1 handed off (7ec8771, quick check passed) and merged. Note for slice 4: `loops/docs/project-config.md` is at 1022/1024 B, so its `risaVersion` line needs a trim there first.
+**Now:** slices 1 (bb80276) and 3 (f9e5e41) merged; slices 2 and 4 started early 2026-11-29 (their blockers merged; run-through starts every ready slice), opus agents in `.loops/risa-next-5-2`, `-4`. Gate: one CI run on the tip with 1-4 merged, then land; slice 5 after. Main has two landings to sync at the boundary (fixes-bug b4b57d6, cross-machine-messages 522c6bf). Note for slice 4: `loops/docs/project-config.md` is at 1022/1024 B (told the agent).
 
 | Slice | Wave | State   | Merge into `prd/risa-next-5` |
 | ----- | ---- | ------- | ---------------------------- |
 | 1     | 1    | merged  | bb80276                      |
-| 3     | 1    | running |                              |
-| 2     | 2    | planned |                              |
-| 4     | 2    | planned |                              |
+| 3     | 1    | merged  | f9e5e41                      |
+| 2     | 2    | running |                              |
+| 4     | 2    | running |                              |
 | 5     | 3    | planned |                              |
 
 **Slice models:** all five opus (each is real logic or prose judgment).
