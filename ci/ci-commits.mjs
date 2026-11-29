@@ -2,10 +2,13 @@
 // commits a run can be asked for: a narrowed run (`ci run --files`) and a proof
 // run (`ci run candidate --force-flake`). Plumbing only, so the worktree, the
 // index and the branch stay as they are. The added JSON file is written as
-// prettier formats it (`prettierJson`): an array or object that fits in 80
-// columns on one line, otherwise one entry per line, so a project's
+// prettier formats it (`prettierJson`): an array or object that fits in the
+// target's print width on one line, otherwise one entry per line, so a project's
 // `prettier --check` passes it whatever the tier data names it, with no
-// prettier call at run time.
+// prettier call at run time. The width is the numeric `printWidth` of the
+// target commit's `.prettierrc` or `.prettierrc.json` when it parses as JSON,
+// else 80; other config forms (`.prettierrc.yaml`, `.prettierrc.js`, the
+// `prettier` key of package.json) fall back to 80.
 import { ciTiers } from "./tier-data.mjs";
 
 /** @typedef {import("./ci-io.mjs").Io} Io */
@@ -75,6 +78,27 @@ export function prettierJson(value, width = 80) {
   return print(value, "", 0);
 }
 
+/**
+ * The target commit's prettier print width: the numeric `printWidth` of its
+ * `.prettierrc` or `.prettierrc.json` when that parses as JSON, else 80.
+ * @param {Io} io
+ * @param {string} sha
+ */
+function printWidth(io, sha) {
+  for (const file of [".prettierrc", ".prettierrc.json"]) {
+    const r = io.git(["show", `${sha}:${file}`]);
+    if (!r.ok || !r.out) continue;
+    try {
+      const width = JSON.parse(r.out)?.printWidth;
+      if (typeof width === "number" && width > 0) return width;
+    } catch {
+      // not JSON (a YAML .prettierrc): the default
+    }
+    return 80;
+  }
+  return 80;
+}
+
 /** A commit on top of `sha` that adds one JSON file, at the root or one directory down. Plumbing only. */
 function throwawayCommit(
   /** @type {Io} */ io,
@@ -88,7 +112,7 @@ function throwawayCommit(
     if (!r.ok || !r.out) throw new Error(`git ${args[0]} failed for the throwaway commit`);
     return r.out;
   };
-  const blob = step(["hash-object", "-w", "--stdin"], `${prettierJson(content)}\n`);
+  const blob = step(["hash-object", "-w", "--stdin"], `${prettierJson(content, printWidth(io, sha))}\n`);
   const withEntry = (
     /** @type {string} */ treeish,
     /** @type {string} */ name,

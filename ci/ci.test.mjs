@@ -457,6 +457,36 @@ describe("a narrowed run", () => {
     }
   });
 
+  it("writes the throwaway file to the target's .prettierrc print width", () => {
+    const prettier = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", ".bin", "prettier");
+    const dir = mkdtempSync(join(tmpdir(), "ci-throwaway-width-"));
+    try {
+      const rc = JSON.stringify({ printWidth: 110 });
+      const files = ["packages/web/src/features/area-one/widget.test.ts", "packages/web/src/b.test.ts"];
+      const w = narrowing();
+      const git = w.io.git;
+      w.io.git = (args, input) =>
+        args[0] === "show" && args[1] === `${SHA}:.prettierrc` ? { ok: true, out: rc } : git(args, input);
+      narrowedCommit({ tier: "unit", sha: SHA, files }, w.io);
+      const text = w.inputs["hash-object"] ?? "";
+      const line = text.split("\n").find((l) => l.includes('"files"')) ?? "";
+      expect(line.length).toBeGreaterThan(90);
+      expect(line.length).toBeLessThanOrEqual(110);
+      expect(JSON.parse(text)).toEqual({ target: SHA, files });
+      writeFileSync(join(dir, ".prettierrc"), rc);
+      writeFileSync(join(dir, ".ci-narrowed.json"), text);
+      execFileSync(
+        prettier,
+        ["--check", "--config", join(dir, ".prettierrc"), join(dir, ".ci-narrowed.json")],
+        {
+          stdio: "pipe",
+        },
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("starts only its files' jobs, the components in one", () => {
     expect(narrowedJobs(["a.test.ts", "b.browser.test.tsx"])).toEqual(["unit-1", "components-1"]);
     expect(narrowedJobs(["loops/browser.test.mjs"])).toEqual(["integration"]);
