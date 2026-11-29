@@ -14,7 +14,7 @@
 | Slice | Wave | Item                                               | Model  | State                                                                                             | Merge into `prd/fixes-perf` |
 | ----- | ---- | -------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------- | --------------------------- |
 | 5     | 2    | RISA-1132 (urgent)                                 | opus   | agent spawned                                                                                     |                             |
-| 6     | 2    | RISA-1133 (urgent)                                 | opus   | agent spawned                                                                                     |                             |
+| 6     | 2    | RISA-1133 (urgent)                                 | opus   | handed off 3210c8f (static, unit green; tooling stops on RISA-1132)                               |                             |
 | 7     | 2    | RISA-1120, RISA-1116, RISA-1117 doc, RISA-1121 doc | sonnet | handed off 5a6e74c (docs checks green; quick check unit step fails on the Check field, RISA-1143) |                             |
 | 8     | 2    | RISA-1117 prompts                                  | opus   | agent spawned                                                                                     |                             |
 | 9     | 2    | RISA-1129                                          | opus   | agent spawned                                                                                     |                             |
