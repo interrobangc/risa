@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // watchdog: decide whether the machine needs `recover`, and
-// run it unattended when it does. The LaunchAgent (`autostart
-// install`) runs it at login and every five minutes from the main checkout.
+// run it unattended when it does. The LaunchAgent or systemd units (`autostart
+// install`) run it at login and every five minutes from the main checkout.
 //
 //   node watchdog.mjs [--main DIR]            decide; on `recover`, run
 //                                             recover.sh --unattended, then
