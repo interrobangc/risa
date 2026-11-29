@@ -17,7 +17,7 @@
 | 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
 | 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
 
-Slices 1–42 (waves 1–13) are merged and landed; their rows and lines are in [`fixes-bug-history.md`](fixes-bug-history.md). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
+Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
 Waves 8–12 (slices 30–39) landed 2026-11-28/29; their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
