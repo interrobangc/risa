@@ -48,6 +48,14 @@
 # the branch's files lands and is filed after the merge; a failure lands only when
 # blame gives all of it to dev, and a dev brake only with --fixes <its item>.
 # Infra and unknown refuse with how to retry; a refusal exits with the verdict's code.
+# The batch (land.batchWindow; land-batch.mjs, land-batch.sh): a synced prd/ landing on
+# the PR path, with a tier to wait for and neither --force nor --fixes, joins the
+# window's batch instead of the gate, after every refusal and the skeptic report, and
+# waits (the journal's batch step); as the batch's oldest live member it leads it. Its
+# leader pushes one candidate of every member's merge through one CI run. `land`: it
+# finishes from mark, its check line and report naming the batch, its members, tier
+# and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
+# again, and that tip lands alone through the gate.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -662,7 +670,7 @@ journal_start() {
   journal_step "$1" "branch=$branch" "path=$path" "tip=$(git -C "$main" rev-parse "$branch")" "msg=$msg" \
     "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
-    "gateRun=$gate_run" "pid=$$"
+    "gateRun=$gate_run" "pid=$$" "${@:2}"
 }
 # finish_from STEP → the steps after the merge, from STEP on, each recorded
 # first; then the journal goes. Exits: 0, or 5 when the flakes weren't all filed.
@@ -807,10 +815,66 @@ else
 fi
 repo=$(gh_repo) || die "gh couldn't name origin's repository"
 merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
+# land_in_batch → the batch (the header): returns when this landing doesn't join one, so
+# today's gate and merge go on; else it ends the landing with the batch's outcome.
+reported=""
+land_in_batch() {
+  local batch_bin out stamp closes said leads=0 k v sha="" run="" btier="" kind="" ran="" sync="" flakes="" merged="" note="" b others=""
+  batch_bin="$(dirname "$0")/land-batch.mjs"
+  [[ -n $tier && $tier != none ]] || return 0
+  (cd "$main" && node "$batch_bin" eligible "$branch" "tip=$tip" "path=$path" "force=$force" "fixes=$fixes" \
+    "unsynced=$unsynced" "throwaway=$([[ ${RISA_PR_THROWAWAY:-} != 1 ]] || echo 1)") > /dev/null 2>&1 || return 0
+  skeptic_report
+  reported=1
+  if ! out=$(cd "$main" && node "$batch_bin" join "$branch" "tip=$tip" "msg=$msg" "tier=$tier" "pr=$number" "pid=$$"); then
+    echo "warning: couldn't join a landing batch: landing alone" >&2
+    return 0
+  fi
+  stamp=$(sed -n 's/^stamp=//p' <<< "$out") closes=$(sed -n 's/^closesAt=//p' <<< "$out")
+  journal_start batch "batch=$stamp"
+  echo "joined batch $stamp (its window closes at $closes): waiting for its outcome"
+  while :; do
+    said=$(cd "$main" && node "$batch_bin" wait "$branch" "$stamp") || said="fallback the wait for batch $stamp stopped (exit $?)"
+    [[ $said == lead ]] || break
+    leads=$((leads + 1))
+    if ((leads > 3)); then said="fallback its leader stopped $((leads - 1)) times without an outcome"; break; fi
+    echo "leading batch $stamp"
+    bash "$(dirname "$0")/land-batch.sh" lead "$stamp" || echo "warning: batch $stamp's leader exited $?" >&2
+  done
+  if [[ $said != "land $stamp" ]]; then
+    journal_drop
+    (cd "$main" && node "$batch_bin" leave "$branch") > /dev/null 2>&1 || true
+    echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
+    exit 75
+  fi
+  while IFS='=' read -r k v; do
+    case $k in
+      sha) sha=$v ;; run) run=$v ;; tier) btier=$v ;; kind) kind=$v ;; ranTier) ran=$v ;;
+      sync) sync=$v ;; flakes) flakes=$v ;; merged) merged=$v ;;
+    esac
+  done < <(cd "$main" && node "$batch_bin" outcome "$stamp")
+  note=$(cd "$main" && node "$batch_bin" outcome "$stamp" "$branch" | sed -n 's/^note=//p') || note=""
+  landed=true
+  gate_kind=$kind gate_run=$run
+  checkline="CI $kind at ${ran:-$btier} on ${sha:0:7} (run $run), in batch $stamp"
+  echo "check: $checkline"
+  # The to-test body again, now with the batch's check line.
+  render_to_test "${url:-}"
+  journal_note "toTest=$to_test_file"
+  for b in $merged; do [[ $b == "$branch" ]] || others+="${others:+, }$b"; done
+  echo
+  echo "Landed $branch in $trunk in batch $stamp with ${others:-no other landing} at ${btier:-$tier} (run $run): $msg"
+  [[ -z $tierline ]] || echo "Landed at $tierline"
+  [[ -z $note ]] || echo "batch $stamp: $note"
+  [[ -z $sync ]] || echo "batch $stamp: $sync"
+  [[ -z $flakes ]] || echo "batch $stamp: the flakes were $flakes"
+  finish_from mark
+}
+land_in_batch
 run_gate
 land_unsynced
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
-skeptic_report
+[[ -n $reported ]] || skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
   echo "RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push $trunk, then run:"
   printf ' %q' "${merge[@]:1}"; echo # the gh command, without host_cli
