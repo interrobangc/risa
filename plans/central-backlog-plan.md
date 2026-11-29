@@ -12,7 +12,7 @@
 | ----- | ---- | ------- | -------------------------------- |
 | 1     | 1    | landed  | 3eac23d                          |
 | 2     | 2    | landed  | 01df32c                          |
-| 3     | 3    | planned | —                                |
+| 3     | 3    | started | —                                |
 | 4     | 4    | planned | —                                |
 | 5     | 5    | planned | —                                |
 | 6     | 6    | planned | —                                |
@@ -22,7 +22,7 @@
 
 **Wave 2 (2026-11-29, new session):** ingest found nothing new; sync: no merge needed. Slice 2 started: worktree `.loops/central-backlog-2`, agent spawned on opus; watch running. Handed off d49ee72 (quick check passed), merged 01df32c. Tier none; sync: no merge needed. `pnpm test` on the merged tip: first run 12 failed (load, another PRD's checks), rerun green (3182). **Landed** in main as 0b367fd through PR #84 (`--no-review`: Codex out of credits), tier none, on an unsynced tip (main's 2 commits shared no file); report a148; worktree removed.
 
-**Next (wave 3):** slice 3 (the fleet brief), blocked by 2 only: ready. Start it at the next session (sync first). Slice 2's notes for later slices: add a verb as a `VERBS` entry plus its `USAGE` lines; a first argument that isn't a verb is a project name; `--json` sends problems to stderr; the store lookup in `fleet.mjs` copies `message.mjs`'s (`storeRepoFor` isn't exported). Note: slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
+**Wave 3 (2026-11-29, new session):** ingest found nothing new; sync: no merge needed. Slice 3 started: worktree `.loops/central-backlog-3`, agent on opus. Slice 2's notes for later slices: add a verb as a `VERBS` entry plus its `USAGE` lines; a first argument that isn't a verb is a project name; `--json` sends problems to stderr; the store lookup in `fleet.mjs` copies `message.mjs`'s (`storeRepoFor` isn't exported). Slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 
