@@ -9,6 +9,20 @@
 unset CDPATH
 loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
+# A shell left in a folder that's gone (RISA-1200: a worktree `rm` removed): git
+# finds no repo there and Node can't start in it (process.cwd() throws), so the
+# command runs from the nearest folder up that's still there, and RISA_GONE_CWD
+# names the gone one (bin/risa may have moved first; one that exists is stale and
+# goes). bye reads it; prd.sh refuses the commands that would act on that folder.
+if [[ -n ${RISA_GONE_CWD:-} && -d $RISA_GONE_CWD ]]; then unset RISA_GONE_CWD; fi
+if [[ ! -d $PWD ]]; then
+  export RISA_GONE_CWD=$PWD
+  _at=$PWD
+  while [[ -n $_at && ! -d $_at ]]; do _at=${_at%/*}; done
+  cd "${_at:-/}" || exit 1
+  unset _at
+fi
+
 # machine_file → the machine config (machine.mjs, its loader, says what it holds):
 # RISA_MACHINE_CONFIG (empty: none), else ~/.risa/machine.json. Read here only to
 # see whether it is there, so a machine without one never starts Node for it.

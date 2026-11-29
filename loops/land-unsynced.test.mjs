@@ -203,6 +203,43 @@ exit 0
     expect(steps()).toEqual([]);
   });
 
+  // RISA-1200: with the branch's worktree gone, the refusal names what to run from
+  // the main checkout, never a command in the missing folder.
+  describe("with no worktree, --local", () => {
+    const refused = () => {
+      const r = landWith({ ...env(), RISA_UNSYNCED: "off" }, "--local");
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(
+        "has moved since prd/throwaway-x last synced (RISA_UNSYNCED=off), and its worktree is gone",
+      );
+      expect(r.stderr).not.toContain(".loops/throwaway-x");
+      expect(existsSync(wt())).toBe(false);
+      return r.stderr;
+    };
+
+    it("names the main-checkout command that puts it back", () => {
+      branch({ [OWN]: "own" });
+      toDev({ "web/dev.ts": "d" });
+      expect(refused()).toMatch(
+        new RegExp(`from the main checkout, run \`cd ${repo} && .+ start throwaway-x\` to put it back`),
+      );
+    });
+
+    it("points a Markdown tail past the last landing at rm", () => {
+      branch({ [OWN]: "own" });
+      git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): land", "prd/throwaway-x");
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "docs/after.md": "status" }, "docs(throwaway-x): after");
+      git("checkout", "-q", "dev");
+      toDev({ "web/dev.ts": "d" });
+      expect(refused()).toMatch(
+        new RegExp(
+          `all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${repo} && .+ start throwaway-x && .+ rm throwaway-x\``,
+        ),
+      );
+    });
+  });
+
   describe("on the branch's CI verdict", () => {
     const TEST = "web/x.test.ts";
     const failing = { job: "unit", file: TEST, name: "fails" };

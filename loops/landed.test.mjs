@@ -107,8 +107,36 @@ describe("landedTopics, the dispatcher's guard", () => {
     git("checkout", "-qb", "prd/unlanded", "dev");
     commit({ "plans/unlanded-plan.md": plan(DONE) }, "docs: plan");
     git("checkout", "-q", "dev");
-    expect(landedTopics(repo, ["fin", "open", "coded", "notable", "unlanded", "nobranch"], "dev")).toEqual({
+    // A landing of the plan alone, with no table yet: its work hasn't started.
+    landed("planonly", { "plans/planonly-plan.md": "# Plan\n\n## Status\n\nPlanned.\n" });
+    expect(
+      landedTopics(repo, ["fin", "open", "coded", "notable", "unlanded", "planonly", "nobranch"], "dev"),
+    ).toEqual({
       fin: { sha: merge },
+      notable: { sha: expect.any(String) },
+    });
+  });
+
+  // RISA-1197: med-intervals landed every wave, then its orchestrator committed a
+  // docs-only close-out ("Topic closed" in _Status_) and the dispatcher restarted it.
+  it("names a topic whose docs-only close-out dropped its slice table or kept it all merged", () => {
+    const status = (body) => `# Plan: T\n\n## Status\n\n${body}\n\n## Architectural decisions\n\nNone.\n`;
+    const two = `${DONE}\n| 2 | 2 | todo | |`;
+    const dropped = landed("dropped", { "dropped.ts": "1", "plans/dropped-plan.md": status(plan(two)) });
+    onBranch("prd/dropped", {
+      "plans/dropped-plan.md": status("**Topic closed:** every wave landed; `risa rm dropped` next."),
+    });
+    const kept = landed("kept", { "kept.ts": "1", "plans/kept-plan.md": plan(two) });
+    onBranch("prd/kept", {
+      "plans/kept-plan.md": `${plan(`${DONE}\n| 2 | 2 | landed | def |`)}\n**Topic closed.**\n`,
+    });
+    landed("todo", { "todo.ts": "1", "plans/todo-plan.md": plan(DONE) });
+    onBranch("prd/todo", { "plans/todo-plan.md": `${plan(two)}\n**Topic closed.**\n` });
+    landed("tailcode", { "tailcode.ts": "1", "plans/tailcode-plan.md": plan(two) });
+    onBranch("prd/tailcode", { "plans/tailcode-plan.md": status("**Topic closed.**"), "tailcode.ts": "2" });
+    expect(landedTopics(repo, ["dropped", "kept", "todo", "tailcode"], "dev")).toEqual({
+      dropped: { sha: dropped },
+      kept: { sha: kept },
     });
   });
 
