@@ -12,9 +12,9 @@
 
 | Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-ui` |
 | ----- | ---- | --------- | ----- | ------- | ------------------------- |
-| 1     | 1    | RISA-1131 | opus  | written |                           |
+| 1     | 1    | RISA-1131 | opus  | started |                           |
 
-**Wave 1** (slice 1: RISA-1131), 2026-11-29: first session; no plan existed, so this one was written from the item. Ingest empty. RISA-1131 is one line from the inbox ("The hand-off doesn't tell me which session took over"); read as rotate's hand-off, whose lines say "a fresh $name opens" by its internal name, never the Remote Control name the user sees on the phone (the main backlog's is a new captain). Hot files: loops/prompts/orchestrator.sh and loops/sample-project/prompt-golden.txt are central-backlog-2's (running), so the slice leaves the prompts and the golden alone.
+**Wave 1** (slice 1: RISA-1131), 2026-11-29: first session; no plan existed, so this one was written from the item. Ingest empty. RISA-1131 is one line from the inbox ("The hand-off doesn't tell me which session took over"); read as rotate's hand-off, whose lines say "a fresh $name opens" by its internal name, never the Remote Control name the user sees on the phone (the main backlog's is a new captain). Hot files: loops/prompts/orchestrator.sh and loops/sample-project/prompt-golden.txt are central-backlog-2's (running), so the slice leaves the prompts and the golden alone. Item claimed, hot files set (loops/rotate, loops/session-names). Slice 1 started (worktree `.loops/fixes-ui-1`, opus).
 
 ## How to run this plan
 
