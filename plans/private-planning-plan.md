@@ -11,14 +11,14 @@
 | Slice | Wave | State                                   | Merge into `prd/private-planning` |
 | ----- | ---- | --------------------------------------- | --------------------------------- |
 | 1     | 1    | landed (wave 1, PR #156, main 048fb959) | fa57606f                          |
-| 2     | 2    | agent spawned (opus) 2026-11-29         |                                   |
+| 2     | 2    | merged (check ok, 36ea309b)             | 2f1987b4                          |
 | 3     | 2    | agent spawned (opus) 2026-11-29         |                                   |
 | 4     | 3    | planned                                 |                                   |
 | 5     | 4    | planned                                 |                                   |
 
 **Wave 1 landed** 2026-11-29 through PR #156 as 048fb959, tier unit, `--no-review` (Codex out of credits); worktree removed. Docs fold: none this wave (slice 5 carries the docs). Hand-over from slice 1: `inbox-store.mjs` and `backlog-home.mjs` import each other statically on purpose (a dynamic import deadlocked on top-level await): neither may call the other at load. `writeBacklog(config, edit, message, { log, env })` takes an edit of `{ backlog, archive }` texts and throws with the setting off; every backlog-home function takes `env` for hermetic tests.
 
-**Wave 2 running:** slices 2 and 3 started 2026-11-29 after a no-op sync (worktrees `private-planning-2`, `-3`), agents on opus. **Next:** merge 2 then 3, CI run, land.
+**Wave 2 running:** slices 2 and 3 started 2026-11-29 after a no-op sync (worktrees `private-planning-2`, `-3`), agents on opus. Slice 2 hand-over for slice 4: `backlog.mjs` loads `backlog-home.mjs` dynamically, only with the setting on; the trunk's branch and merge checks are now `checkTrunk()`; `writeBacklog` takes `{ inbox: true }` (the store inbox as a third file) and `message` may be a function; with the setting `afterCommit` gets whether a trunk commit was made; `backlog path` still prints trunk paths. **Next:** merge 3, CI run, land.
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
