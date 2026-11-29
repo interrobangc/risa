@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 merged (slices 1, 2 on opus; worktrees kept until the verdict is green); wave gate CI run next.
+**Now (2026-11-29):** wave 1 green (unit, run 46306345895 on 4c0d9bce); sync skipped (no shared files); slice worktrees removed; PR and Codex review next.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
