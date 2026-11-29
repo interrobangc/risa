@@ -21,13 +21,13 @@
 | 5     | 3    | landed 6cb43d1; merged 2026-11-29 (opus, 82bd10f; fix 1d51372) | 53bee71                            |
 | 6     | 4    | landed (PR #72); merged 2026-11-29 (opus, f06ac31)             | 345ad42                            |
 | 7     | 4    | landed (PR #72); merged 2026-11-29 (opus, 6e932f3)             | 7d3e22a                            |
-| 8     | 5    | —                                                              | —                                  |
+| 8     | 5    | started 2026-11-28 (opus); worktree usage-aware-drain-8        | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
 
 **Slice 1 hand-off (b4dc393):** slice check passed on its second run (the first timed out 18 tests at load 20). For later slices: `planOf` follows `RISA_CLAUDE_CONFIG` when set, so per-account plan tests leave it unset; it honors `env.HOME` only for a `~/` account, so tests stub the process `HOME`; slice 5 may swap `planOf`'s inline `claudeAccount` check for `accountKey`.
 
-**Now:** wave 4 (slices 6, 7) landed in main 2026-11-29 through PR #72 (tier none, Codex clean after one round: its four P2s are RISA-1152 to 1155); report filed; slice worktrees removed. Nothing in flight. **Next: wave 5, slice 8** (`risa account use`, RISA-1142, moved here by the backlog session 2026-11-29, plus RISA-1152 to 1155), its agent on opus; claim those five at start. Wave 5 is the last: after its landing, `risa rm usage-aware-drain`. At start: `risa sync`, `risa backlog ingest`/`list`, `risa backlog prd list`. Keep out of `loops/dispatch-pick.mjs` (fixes-bug-urgent, RISA-1032). Gate: full `pnpm check` under load times out unrelated files (land-unsynced, stack, status-extra, tidy-cli, recover-unattended): rerun them alone.
+**Now:** wave 5 (the last) under way 2026-11-28: slice 8 started (worktree `.loops/usage-aware-drain-8`, agent on opus); RISA-1142 and RISA-1152 to 1155 claimed. `risa sync` needed no merge. After its landing: `risa rm usage-aware-drain`. Keep out of `loops/dispatch-pick.mjs` (fixes-bug-urgent, RISA-1032). Gate: full `pnpm check` under load times out unrelated files (land-unsynced, stack, status-extra, tidy-cli, recover-unattended): rerun them alone.
 
 **Slice 5 notes for slice 6:** `accountsNow(env)` (dispatch.mjs) is exported; `swapActions` takes an `expected` map (each session's own folder choice via `claudeChoiceFor`); an ended session's swap mark has `resetsAt = now`; the backlog/inbox/hand-opened report is filed only past the grace. The dispatcher's test fixtures copy a subset of `loops/` (`dispatch-fixture.mjs`), so new modules load lazily; `hermeticEnv` forces `RISA_CLAUDE_CONFIG` to a missing file. Slice checks under load (~25) time out unrelated files: rerun the failed files alone.
 
