@@ -30,6 +30,7 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-367 | chore | live | fixes-tooling | prd/fixes-tooling | Agent tooling: tests for the merge path (land.sh, pr.sh, ready.sh, review.sh: 465 lines, none), and with_backlog_lock removes a stale lock without re-checking, so two waiters can both take it |
 | RISA-438 | plan | live | self-recovery-4 | prd/self-recovery-4 | Headless orchestrator sessions: runs that need no terminal tab, so a helper cannot outlive or die with its window |
 | RISA-459 | chore | dropped | fixes-bug-later |  | Backlog: 151 items read 'live' because the dev-into-staging-into-main release merge (cc3e1d8b, B-33) put their commits on origin/main, though production hasn't launched; give live a real meaning (a production marker such as a tag or a recorded deploy) or show main as staging until launch |
+| RISA-467 | feature | live | asks-relay | prd/asks-relay | The backlog session is the go-between for every agent's questions: agents file to the asks queue and wait, the backlog session ranks them by how soon an answer blocks real work, asks the user itself and decides which ones ping the phone |
 | RISA-477 | change | live | fixes-tooling | prd/fixes-tooling | PRD registry: a hold carries its reason |
 | RISA-560 | feature | live | self-recovery-2 | prd/self-recovery-2 | A cost record: tokens by model per PRD and slice, from session and subagent transcripts, in pnpm prd cost |
 | RISA-681 | bug | live | fixes-tooling | prd/fixes-tooling | Promotion prints a passing flake's tests but doesn't file them in the backlog |
@@ -56,6 +57,8 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-886 | change | live | fixes-tooling | prd/fixes-tooling | Backlog agent shouldn't ask the handoff question; sending a summary or not is the agent's call |
 | RISA-889 | feature | live | fixes-tooling | prd/fixes-tooling | Backlog agent can hand off with instructions the next agent actually follows, continuing the work… |
 | RISA-911 | chore | live | fixes-tooling | prd/fixes-tooling | pnpm prd wait check's default timeout outlasts the harness's ~170 s foreground limit, so a foreground wait is itself moved to the background; default it under 170 s (or say so in the loop doc) |
+| RISA-912 | plan | live | self-recovery-5 | prd/self-recovery-5 | Slices as their own headless sessions: started by a prd command, hand-offs to a file the orchestrator watches, so a slice survives an orchestrator rotation and can rotate or resume mid-slice itself |
+| RISA-913 | plan | live | self-recovery-6 | prd/self-recovery-6 | Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming |
 | RISA-914 | plan | live | risa-next | prd/risa-next | Flavor packs: every role gets a rank and a name from a swappable pack (default starfleet): backlog Admiral, orchestrator Captain, slice Pilot, inbox a random officer, hotfix chief engineer, planner science officer, recovery doctor; the user is the President |
 | RISA-915 | bug | dropped | fixes-tooling |  | A finished PRD whose last session ends before its registry row is marked done gets restarted by the dispatcher every tick: worktree, stack and a new orchestrator each time |
 | RISA-926 | bug | live | fixes-tooling | prd/fixes-tooling | The dispatcher's keep-alive and session requests ignore the machine config's work switch: a repo with work off still gets its backlog and inbox sessions opened |
@@ -67,6 +70,7 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-952 | chore | live | fixes-tooling | prd/fixes-tooling | Standing PRD with only blocked items (held, waiting on another topic) holds a lane idle: after a landing with nothing runnable it should close itself (prd rm) so the dispatcher starts the next topic |
 | RISA-953 | bug | live | after-split | prd/after-split | Tooling test loops/stack.test.mjs 'rm.sh from inside the worktree it removes (B-812)' fails 2 of 3 on dev: the orchestrator session isn't ended (expected SIGTERM, got null) |
 | RISA-967 | chore | dropped |  |  | Reserved: ids up to 967 are Caretook's (B-n), so Risa's own new ids start at 968 |
+| RISA-968 | feature | live | ci-churn | prd/ci-churn | Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config) |
 | RISA-969 | chore | live | fixes-tooling | prd/fixes-tooling | CI workflow on GitHub: lint, prettier and the tests on push and on PRs to main |
 | RISA-970 | change | live | after-split | prd/after-split | Export ci/ci-runs.mjs and a verdict fixtures path, so a project's verdict test reaches them without a file URL beside tier-data.mjs (Caretook's verdict.test does today) |
 | RISA-971 | change | live | after-split | prd/after-split | docs-budget.mjs runs on import: export BUDGETS without side effects, so a project can check its role halves add up to the figures |
@@ -215,6 +219,8 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-1115 | change | dropped | fixes-perf |  | Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers |
 | RISA-1116 | change | live | fixes-perf | prd/fixes-perf | Models rule: run PRD orchestrators on Sonnet (merging, landing, waiting: about 16% of spend), send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend |
 | RISA-1117 | change | live | fixes-perf | prd/fixes-perf | Waiting costs turns: price the turns orchestrators and slices spend checking CI and slice state, and replace repeated checks with one background wait that wakes the agent when the job ends |
+| RISA-1118 | feature | live | ci-churn-3 | prd/ci-churn-3 | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
+| RISA-1119 | feature | live | ci-churn-2 | prd/ci-churn-2 | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
 | RISA-1120 | change | live | fixes-perf | prd/fixes-perf | Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth |
 | RISA-1121 | change | live | fixes-perf | prd/fixes-perf | Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold |
 | RISA-1122 | chore | dropped | fixes-perf |  | Calibrate the usage meter: run one read-heavy hour and one write-heavy hour, compare the weekly meter's movement with list-price spend, and record what each token kind weighs; this decides which cost levers matter and the true weekly limit per account |
@@ -283,6 +289,12 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-1185 | chore | live | fixes-nit | prd/fixes-nit | cross.mjs names prints the side's trunk (trunk=), so rm.sh stops reading it through config.mjs get |
 | RISA-1186 | bug | live | fixes-bug | prd/fixes-bug | risa open hotfix-<name> after risa hotfix --open from a backlog session exits at once: the saved conversation is a fork of the backlog session's, so claude --continue finds none; resume by the recorded session id instead (from Caretook) |
 | RISA-1187 | bug | live | fixes-bug | prd/fixes-bug | A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by |
+| RISA-1188 | bug | live | fixes-tooling | prd/fixes-tooling | risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown |
+| RISA-1189 | bug | live | fixes-tooling | prd/fixes-tooling | Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled) |
+| RISA-1190 | change | live | ci-churn | prd/ci-churn | Dev-sync rechecks: when a sync shares no file with the branch and dev's tip has a green verdict at that tier, carry the pre-sync verdict (blame dev's tip on a later failure), or recheck once per landing after the last sync (Caretook: 31% of prd/ runs, ~620 CI min in 2.5 days) |
+| RISA-1193 | bug | live | fixes-tooling | prd/fixes-tooling | Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls… |
+| RISA-1195 | bug | live | fixes-tooling | prd/fixes-tooling | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
+| RISA-1196 | bug | live | fixes-tooling | prd/fixes-tooling | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
 
 ## Items
 
@@ -342,6 +354,18 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 - 2026-11-27 (the Risa move, B-543): Was B-459 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (prd/fixes-tooling): The user, 2026-11-27 (overriding a6, relayed by risa-c9): move to Caretook's backlog; not fixed in fixes-tooling. Caretook's repo isn't on this machine, so it was taken out of fixes-tooling here, to be filed in Caretook's backlog.
 - 2026-11-29 (Robert Bo Davis): Dropped 2026-11-29: misfiled to a Risa fix lane on 2026-11-28; sent to Caretook by risa message per the user's 2026-11-27 word; Caretook reopened it as its own B-item
+
+### RISA-467 · feature · The backlog session is the go-between for every agent's questions: agents file to the asks queue and wait, the backlog session ranks them by how soon an answer blocks real work, asks the user itself and decides which ones ping the phone
+
+- status: live
+- prd: asks-relay
+- owner: prd/asks-relay
+- commit: 9d0bc077
+
+- 2026-11-21 (Robert Bo Davis): User, 2026-11-21 (backlog session): the user keeps a backlog session (fable) and an inbox session (opus) running while available, and handles their context and restarts. Agreed shape: the asks queue is the transport, not a broadcast message (a broadcast misses agents started later and is lost over a restart). Prompts change so no agent pushes or asks in its own tab, by-hand 'asks first' sessions included: all file with pnpm prd ask and wait. The asker states how blocking the ask is (blocked now, blocked soon, not blocking); the backlog session checks that against pnpm prd status (is the session waiting, does it hold a slot, is a planner or topic queued behind it). On startup it reads the open questions, ranks them and asks whether the user is free to answer; it watches the queue after that. Phone push only for blocked-now asks when the user hasn't been active in the backlog session; the rest are batched into the next poll, reports as a digest with no push. It relays the question and options verbatim, records the answer with pnpm prd answer and never answers for the user. Planner to ask the user: (1) the fallback when no backlog session is live or a blocking ask goes unanswered (proposed: the ask pushes itself as today, after some minutes); (2) a question already settled by docs/agents/preferences.md or an earlier answer: one-tap confirm (proposed) or answered outright. Sits with B-425 (the inbox agent) and B-429 (asks queue hygiene). Triage: tooling feature on the asks queue and the backlog prompt, the inbox-agent topic's hot files.
+- 2026-11-21 (plan/inbox-agent): Moved out of inbox-agent by its planner (2026-11-21) to keep that PRD at six slices; the new topic asks-relay sits in the row after it. Planner's sketch for the next planner, none of it decided: (1) pnpm prd ask gains how blocking the question is (blocked now, blocked soon, not blocking), stated by the asker; (2) a pure ranking of open asks from the session records, worktrees and registry (is the asker live and waiting, does it hold a slot, is a topic queued behind it), shown by pnpm prd asks; (3) each ask records when it was relayed and when the phone was pushed, and the backlog session marks itself live and the user active, so a push goes out only for a blocked-now question the user hasn't seen; (4) the fallback with no go-between live: after some minutes the waiting command tells its asker to push for itself, and the dispatcher's helper pushes for an asker that has died; (5) every prompt but the backlog and inbox sessions files and waits instead of asking in its tab; (6) hygiene: reports expire after a few days and the go-between re-checks an old one against pnpm prd status before showing it, answered and dismissed asks move to an archive folder after a day with ids never reused and still found by id (the dispatcher reads answers by id), a reopened session lists its topic's answered asks. The two questions B-467's note names for its planner (the fallback, and a question already settled by preferences) are still open: both look cheap to change, so the handbook's list says decide them.
+- 2026-11-27 (the Risa move, B-543): Was B-467 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
+- 2026-11-29 (plan/asks-relay): Replanned 2026-11-29 on self-recovery-4's push fields (push, pushedAt, toPush, the dispatcher's push step); runs after self-recovery-4. plans/asks-relay-plan.md.
 
 ### RISA-477 · change · PRD registry: a hold carries its reason
 
@@ -638,6 +662,39 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 - 2026-11-26 (prd/fixes-tooling): Found in fixes-tooling slice 86 (B-903, 2026-11-26): a foreground wait --timeout 590 went to the background at 180 s; --timeout 160 rerun on each 75 worked.
 - 2026-11-27 (the Risa move, B-543): Was B-911 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 
+### RISA-912 · plan · Slices as their own headless sessions: started by a prd command, hand-offs to a file the orchestrator watches, so a slice survives an orchestrator rotation and can rotate or resume mid-slice itself
+
+- status: live
+- prd: self-recovery-5
+- owner: prd/self-recovery-5
+- commit: 79426921
+
+- 2026-11-26 (Robert Bo Davis): 2026-11-26: the user's word. Builds on B-438 headless sessions. Cause it addresses: B-877 (subagent slices died with a mid-wave orchestrator rotation; fbcf69b2 only refuses that rotation). Also lets a slice start its own helpers (B-882 model per role). Covers the hand-off half of B-881. Touches session/open-session/dispatch: after orchestration-split-3.
+- 2026-11-27 (the Risa move, B-543): Was B-912 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
+- 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
+- 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
+- 2026-11-29 (plan/self-recovery-4): Moved to self-recovery-5 by the self-recovery-4 planner (2026-11-29) to keep that PRD at six slices; it builds on self-recovery-4's session.sh --headless (plans/self-recovery-4-prd.md, Notes).
+- 2026-11-29 (plan/self-recovery-5): Planned in self-recovery-5 (2026-11-29): plans/self-recovery-5-prd.md and -plan.md, six slices; headless slices off until a machine's headless key lists slice.
+- 2026-11-29 (prd/self-recovery-5): slices 4 and 5 merged (wave 3), CI unit green run 46298887993
+
+### RISA-913 · plan · Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming
+
+- status: live
+- prd: self-recovery-6
+- owner: prd/self-recovery-6
+- commit: e43a9aa2
+
+- 2026-11-26 (Robert Bo Davis): 2026-11-26: the user's word. Every role: orchestrator, slice, backlog, inbox, hotfix, watchers, side work at the user's request. Companion to B-912 (slices as headless sessions) and B-438. Seen: prd sessions own their pnpm prd check/land/watch commands, so a mid-run rotation cuts them off; the backlog session's staging-deploy watch survives only by the brief re-arming it. Builds on the check leases. Risa work for the work account.
+- 2026-11-27 (the Risa move, B-543): Was B-913 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
+- 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
+- 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
+- 2026-11-29 (plan/self-recovery-4): Moved to self-recovery-5 by the self-recovery-4 planner (2026-11-29) to keep that PRD at six slices; it builds on self-recovery-4's session.sh --headless (plans/self-recovery-4-prd.md, Notes).
+- 2026-11-29 (plan/self-recovery-5): Moved to self-recovery-6 by the self-recovery-5 planner (2026-11-29) to keep that PRD at six slices; it builds on self-recovery-5's headless slices (plans/self-recovery-5-prd.md, Out of scope).
+- 2026-11-29 (prd/self-recovery-5): From self-recovery-5 slice 1's dispatcher audit: an unmanaged kind-slice record is outside starts (dispatch.mjs:3624,3670), reopens (dispatch-pick.mjs:209-260, resume.mjs:53-55,107,117), usage kill (drain.mjs:426-433) and account swap (drain.mjs:519-528). It is still read by gather (dispatch.mjs:1026), the limited-tick test (:2207), auto-swap prep and expected-account (:2011-2024, :2097-2110, role 'slice'), landing detection (:2082,:2236,:2470) and the question push label (:1325-1344). Risk: a managed:true slice record would be ended by the usage kill (only KEPT_KINDS backlog/inbox spared). A slice's config folder comes from roleOfKind('slice'), which no machine config names.
+- 2026-11-29 (plan/self-recovery-6): Planned by plan/self-recovery-6 (2026-11-29): commands as jobs (risa job), follow-up actions (--then) and the role prompts here; side agents as headless sessions, dispatcher triggers, its handling of headless slice records, job cleanup and the --help lines go to self-recovery-7 (its own item). See plans/self-recovery-6-prd.md.
+
 ### RISA-914 · plan · Flavor packs: every role gets a rank and a name from a swappable pack (default starfleet): backlog Admiral, orchestrator Captain, slice Pilot, inbox a random officer, hotfix chief engineer, planner science officer, recovery doctor; the user is the President
 
 - status: live
@@ -753,6 +810,16 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 - commit:
 
 - 2026-11-27 (the Risa move, B-543): A placeholder, never work. Items moved from Caretook kept their numbers (B-n became RISA-n); this keeps a new item from reusing a number Caretook gave to something else.
+
+### RISA-968 · feature · Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config)
+
+- status: live
+- prd: ci-churn
+- owner: prd/ci-churn
+- commit: bf6f1a5
+
+- 2026-11-27 (Robert Bo Davis): 2026-11-27, the user's word: out of fixes-tooling (a feature, not a fix), unassigned until it's better understood.
+- 2026-11-29 (plan/ci-churn): Planned 2026-11-29 in plans/ci-churn-prd.md and -plan.md (5 slices; skeptics s62 send-back, s63 go).
 
 ### RISA-969 · chore · CI workflow on GitHub: lint, prettier and the tests on push and on PRs to main
 
@@ -2194,6 +2261,34 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Each check re-reads ~100k context ($0.02-0.05 on Opus) for no work.
 - 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Estimate corrected: check-only turns 361, $14.66 (7.6%, upper bound incl. git status and risa asks); strict waits ~4%; orchestrator short wake-ups $7.64. Realistic saving 5% or less; risa wait already exists, so this is about using it.
 
+### RISA-1118 · feature · Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing
+
+- status: live
+- prd: ci-churn-3
+- owner: prd/ci-churn-3
+- commit: 78def895
+
+- 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 42 of 101 CI tier runs were rechecks on a dev-merge tip after another topic landed (components 29/58, full 6/22, integration 7/19). Needs a PRD: touches land and dispatch.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
+- 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
+- 2026-11-29 (prd/ci-churn): risa cost [<topic>] --ci (ci-churn slice 5, landed 2026-11-29; in the release after it) prices the CI turns per topic. ci-churn's own wave 1: CI turns 1.84M tokens (12.2% of the topic), 7 runs, 263k tokens per run. Run it on a few landed topics here and in Caretook before planning ci-churn-2.
+- 2026-11-29 (prd/ci-churn): risa cost report --ci at ci-churn's last wave (2026-11-29): CI turns 3.30M tokens, 16.3% of the topic, 12 runs, 275k per run (wave 1: 1.84M, 12.2%, 7 runs). The sync carry (RISA-1190) lands now; remeasure after it.
+- 2026-11-29 (plan/ci-churn-2): ci-churn-2's planner (2026-11-29): the user chose to build the batch now (a212); its own topic ci-churn-3, after ci-churn, so it plans beside ci-churn-2 (a PRD stays small). The option as worded: landings queue for a window, the queued tips merge into one trunk candidate, one CI run lands them all, a failing batch falls back to landing each alone.
+
+### RISA-1119 · feature · Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun
+
+- status: live
+- prd: ci-churn-2
+- owner: prd/ci-churn-2
+- commit: c78fffea
+
+- 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 22 full-tier runs (5 failed, 3 cancelled), 58 components runs; about 14 failed or cancelled runs drove reruns. Needs a PRD: touches the checks and CI tiers.
+- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
+- 2026-11-29 (plan/ci-churn): Moved to ci-churn-2 by the ci-churn planner (2026-11-29): its PRD prices CI turns first (risa cost --ci, ci-churn slice 5). Measured while planning: 8.4%-22% of Risa orchestrator tokens sit around CI and sync commands, about 0.27M-0.7M tokens per CI run.
+- 2026-11-29 (prd/ci-churn): risa cost [<topic>] --ci (ci-churn slice 5, landed 2026-11-29; in the release after it) prices the CI turns per topic. ci-churn's own wave 1: CI turns 1.84M tokens (12.2% of the topic), 7 runs, 263k tokens per run. Run it on a few landed topics here and in Caretook before planning ci-churn-2.
+- 2026-11-29 (prd/ci-churn): risa cost report --ci at ci-churn's last wave (2026-11-29): CI turns 3.30M tokens, 16.3% of the topic, 12 runs, 275k per run (wave 1: 1.84M, 12.2%, 7 runs). The sync carry (RISA-1190) lands now; remeasure after it.
+- 2026-11-29 (plan/ci-churn-2): ci-churn-2 plans its rest: a waveTier cap with the full suite at a PRD's last wave (standing rows exempt), Risa's CI rerun and flake verdict, and Risa's own quarantine.
+
 ### RISA-1120 · change · Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth
 
 - status: live
@@ -2830,3 +2925,58 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 - commit: fb82656
 
 - 2026-11-29 (prd/fixes-bug): From slice 60 (RISA-1186): hotfixes now record and resume by id; the cause, the inherited env, is uncleared. Check what those variables control before clearing them.
+
+### RISA-1188 · bug · risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: 2a34d4e
+
+- 2026-11-29 (prd/fixes-bug): Seen in fixes-bug wave 21: narrowed run 46275038937 (ref ci/unit/main-narrowed-b685f440) failed at prettier.
+
+### RISA-1189 · bug · Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled)
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: 4f92765
+
+### RISA-1190 · change · Dev-sync rechecks: when a sync shares no file with the branch and dev's tip has a green verdict at that tier, carry the pre-sync verdict (blame dev's tip on a later failure), or recheck once per landing after the last sync (Caretook: 31% of prd/ runs, ~620 CI min in 2.5 days)
+
+- status: live
+- prd: ci-churn
+- owner: prd/ci-churn
+- commit: 1fba6bc
+
+- 2026-11-29 (plan/ci-churn): Planned 2026-11-29 in plans/ci-churn-prd.md and -plan.md (5 slices; skeptics s62 send-back, s63 go).
+
+### RISA-1193 · bug · Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls…
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: a94a6c7c
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls back to mayStart[0], so a standing lane starts with 1 item), a reopen skips the item count (dispatch-pick.mjs:255), and land-idle never catches a lane that hasn't landed since its session started (land-idle.mjs:94,117); also the dry run calls a session 'died' when ps fails in a sandbox (inbox key 93bbec079376)
+- 2026-11-29 (Robert Bo Davis): The user, 2026-11-29: 'figure out why the fix for fixes holding lanes isn't working'. Earlier fixes RISA-1040 (land-idle) and RISA-1124 (stuck ask) act only after a landing or 30 minutes stuck. Fix: make fixesMin a real gate, check items on reopen, close a standing lane idle since start, say 'liveness unknown' when ps fails.
+
+### RISA-1195 · bug · prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:…
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: af9018d3
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice: unknown flag --restart'): allow slice:--restart | slice:--continue in that case. Needed before headless slices are turned on (self-recovery-5 slice 4 prints the --restart line); prd.sh is an asks-relay hot file, so land after asks-relay. (inbox key 23e3930e52ea)
+- 2026-11-29 (Robert Bo Davis): From self-recovery-5's orchestrator: one line in prd.sh's new.sh flag filter. prd.sh is an asks-relay hot file, so it lands after asks-relay; needed before headless slices are turned on.
+
+### RISA-1196 · bug · A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare…
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: b2e12001
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare background vitest run hit a dispatch test that dropped --once and looped forever. Gaps: risa watch --wait treats a live child as busy; nothing bounds a background test run (no vitest overall timeout, dispatch tests' ok() helper has no spawn timeout); nothing enforces risa check over bare vitest. Fix: watch flags a slice whose newest commit and edits are older than N minutes even while a process lives; ok() gets a hard spawn timeout. (inbox key 0ea9eac573c0)
+- 2026-11-29 (Robert Bo Davis): From fixes-tooling's orchestrator, sent at the user's request; that lane takes it in its next wave.
