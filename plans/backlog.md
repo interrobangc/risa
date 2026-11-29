@@ -104,7 +104,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1156 | bug | live | fixes-bug | prd/fixes-bug | A trunk brake notice is withdrawn when its test is quarantined and skipped: clearsBrakeNotice (ci/blame.mjs ranAndPassed) treats a quarantineList entry with no quarantined result as a pass; require an explicit passing result for listed tests, as splitFailures does |
 | RISA-1157 | bug | live | fixes-bug | prd/fixes-bug | ci status skips the brake-notice sweep for a cached trunk verdict, so a sweep that failed on its first read (backlog or board unreadable) is never retried: ci/ci-status.mjs caches the verdict before clearFixedNotices; track the sweep apart from the verdict cache |
 | RISA-1158 | bug | live | fixes-bug | prd/fixes-bug | ship's rerun of a cancelled release base (RISA-1145, release/ship.mjs:238) asks for tier "full", which Risa's risa-tiers.json doesn't define (its only tier is unit), so risa ship crashes: 'Error: unknown tier "full" (unit)' at ci/tier-data.mjs ciRefName. Use the config's highest tier, not a literal |
-| RISA-1159 | plan | ready | central-backlog | prd/central-backlog | Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher |
+| RISA-1159 | plan | live | central-backlog | prd/central-backlog | Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher |
 | RISA-1160 | plan | triaged | central-backlog-3 |  | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
 | RISA-1161 | bug | live | fixes-bug | prd/fixes-bug | The pin skips the main checkout's config for a worktree with none: pinTarget (loops/pin.mjs pinnedConfig) reads only the cwd checkout's config, while machine.mjs configFor falls back to the main checkout's, so such a worktree runs the linked release, not its pin, and misses the refusal |
 | RISA-1162 | bug | live | fixes-bug | prd/fixes-bug | risa install accepts a fresh clone without checking it is the tag: git clone --branch v<x> picks a same-named branch over the tag, so a source with a branch v<x> installs that branch's commit; verify HEAD against refs/tags/v<x>^{} after the clone, as the reuse path does (loops/install.mjs) |
@@ -788,7 +788,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1159 · plan · Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher
 
-- status: ready
+- status: live
 - prd: central-backlog
 - owner: prd/central-backlog
 - commit: 8ba45a5
