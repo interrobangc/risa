@@ -13,10 +13,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State                                                         | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------------------------------------------------- | ------------------------------ |
+| 78    | 19   | RISA-1181 | opus  | started 2026-11-29 (worktree fixes-tooling-78, agent spawned) | —                              |
 
-No slice in flight (rotation hand-over, 2026-11-29). Waiting for fixes-tooling: RISA-1181 (triaged: tier none lands tooling changes on a local macOS pnpm test only, so Linux-only failures reach main); write it as slice 78 next wave. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+Wave 19 in flight (orchestrator on opus). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says). Hot files: loops/check-plan, risa-tiers.json.
 
 **Wave 18 landed** 2026-11-29 in main as b2500a3 through PR #95: slices 74 to 77, all opus (RISA-1171 with a fix, RISA-1173, RISA-1175, RISA-1176; merges d5a1dba and 32fd00e, fc85ebb, a2c508f, 40b67e5). CI unit green on 5b58c6c (run 46247562652); synced main (d9f5a7a, an ask.mjs conflict: kept both sides); full `pnpm test` green on the synced tip. Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0442-fixes-tooling.md; slice worktrees removed. Docs: the planner doc's Check line names its three forms. Slice 75: no race in `with_backlog_lock`, the test now catches an unguarded takeover; run 46239189440's overlap stays unexplained. Takes effect with the next release tag.
 
