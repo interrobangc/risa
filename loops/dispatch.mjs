@@ -303,7 +303,7 @@ export function sessionLine(
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
     ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
-    : `${head}--remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
+    : `${head}--model opus --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
 }
 
 /** The helper's whole prompt: push LINE, then end. */

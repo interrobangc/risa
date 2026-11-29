@@ -80,7 +80,7 @@ describe("the pure parts", () => {
       `cd /l/plan-t && /b/session.sh plan-t --auto --managed -- --model opus --remote-control plan-t "$(/b/prompt.sh plan t --auto)"`,
     );
     expect(sessionLine({ kind: "prd", topic: "t", dir: "/l/t", wrapper: "/b/session.sh" })).toBe(
-      `cd /l/t && /b/session.sh prd-t --auto --managed -- --remote-control prd-t "$(/b/prompt.sh orchestrator t --auto)"`,
+      `cd /l/t && /b/session.sh prd-t --auto --managed -- --model opus --remote-control prd-t "$(/b/prompt.sh orchestrator t --auto)"`,
     );
     const h = helperLine({ main: "/m", claude: "claude", line: "a: it's dead" });
     expect(h).toMatch(/^cd \/m && claude --model haiku --remote-control dispatch-push '/);
@@ -98,7 +98,7 @@ describe("one tick per action", () => {
     const [open] = openCalls();
     expect(open).toEqual([
       "--command",
-      `cd ${join(loops, "a")} && ${scripts("session.sh")} prd-a --auto --managed -- --remote-control prd-a "$(${scripts("prompt.sh")} orchestrator a --auto)"`,
+      `cd ${join(loops, "a")} && ${scripts("session.sh")} prd-a --auto --managed -- --model opus --remote-control prd-a "$(${scripts("prompt.sh")} orchestrator a --auto)"`,
       "--title",
       "prd-a",
       "--background",

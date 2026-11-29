@@ -4,9 +4,9 @@
 //
 //   - a saved Claude conversation for that path (a transcript in the projects
 //     folder of the Claude config folder that session's claude gets, host.mjs):
-//       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- --continue --remote-control <session>
+//       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- [--model <m>] --continue --remote-control <session>
 //   - otherwise a fresh session with the resume prompt:
-//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --remote-control prd-<topic> \
+//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <recorded, else opus> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
 //       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design` row> --remote-control plan-<topic> \
 //               "$(loops/prompt.sh plan <topic> [--auto])"
@@ -85,7 +85,7 @@ const sh = (/** @type {string} */ s) =>
 /** The wrapper beside this file: the opener's own checkout, which every worktree may not have yet. */
 const ownSessionSh = fileURLToPath(new URL("./session.sh", import.meta.url));
 
-/** The model backlog and hotfix sessions start on when none is recorded (prd.sh's agent_model). */
+/** The model orchestrator, backlog and hotfix sessions start on when none is recorded (prd.sh's agent_model). */
 const DEFAULT_MODEL = "opus";
 /** The recorded sessions with no worktree of their own, and the prompt.sh role each opens with. */
 const MAIN_PROMPTS = /** @type {Record<string, string>} */ ({
@@ -163,14 +163,11 @@ export function chooseCommand({
   const session = `${kind}-${topic}`;
   const auto = statusAuto || record?.auto === true;
   const managed = record?.managed === true;
-  // A hotfix keeps the model it was started on (prd.sh's default when none is recorded).
+  // A hotfix or orchestrator keeps the model it was started on (prd.sh's default when none
+  // is recorded, so a model-less orchestrator comes back on opus, not the account default).
   // A planner runs on its row's model, continued or fresh (opus, or Fable for a `design` row).
   const modelArg =
-    kind === "hotfix"
-      ? `--model ${sh(record?.model ?? DEFAULT_MODEL)} `
-      : kind === "plan"
-        ? `--model ${sh(plannerModel)} `
-        : "";
+    kind === "plan" ? `--model ${sh(plannerModel)} ` : `--model ${sh(record?.model ?? DEFAULT_MODEL)} `;
   const wrap = `cd ${sh(dir)} && ${sh(wrapper)} ${session}${auto ? " --auto" : ""}${managed ? " --managed" : ""} -- `;
   if (conversation && !record?.rotating)
     return {
