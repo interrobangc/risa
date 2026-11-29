@@ -47,6 +47,7 @@ describe("routeFor", () => {
       { name: "elsewhere", main: "/repos/elsewhere", inbox: false, backlog: true },
       { name: "settled", main: "/repos/settled", inbox: false, backlog: false },
     ],
+    own: { main: "/repos/risa", backlog: false },
     storeProjects: ["risa", "sample", "faraway", "newbie", "fixture-ideas", "ghost"],
   };
 
@@ -104,8 +105,51 @@ describe("routeFor", () => {
     expect(r.why).toContain("sample");
   });
 
-  it("refuses its own project", () => {
-    expect(routeFor("risa", facts)).toEqual({ kind: "refused", why: "risa is this project" });
+  describe("its own project (RISA-1139)", () => {
+    const away = { ...facts, homes: { ...facts.homes, risa: { machine: "mac-b" } } };
+    const noHome = { ...facts, homes: { sample: { machine: "mac-a" } } };
+
+    it("goes to its own main checkout's mailbox when its home is this machine", () => {
+      expect(routeFor("risa", facts)).toEqual({ kind: "local", main: "/repos/risa" });
+      expect(routeFor("risa", { ...facts, storeProjects: null })).toEqual({
+        kind: "local",
+        main: "/repos/risa",
+      });
+    });
+
+    it("with no homes entry, goes local when its checkout has a backlog record, else through the store", () => {
+      const here = { ...noHome, own: { main: "/repos/risa", backlog: true } };
+      expect(routeFor("risa", here)).toEqual({ kind: "local", main: "/repos/risa" });
+      expect(routeFor("risa", { ...here, storeProjects: null })).toEqual({
+        kind: "local",
+        main: "/repos/risa",
+      });
+      expect(routeFor("risa", noHome)).toEqual({ kind: "store", home: null });
+    });
+
+    it("goes through the store when its home is another machine, a backlog record here or not", () => {
+      expect(routeFor("risa", away)).toEqual({ kind: "store", home: "mac-b" });
+      expect(routeFor("risa", { ...away, own: { main: "/repos/risa", backlog: true } })).toEqual({
+        kind: "store",
+        home: "mac-b",
+      });
+    });
+
+    it("is refused, saying why, when its backlog runs elsewhere and there is no store", () => {
+      const r = routeFor("risa", { ...away, storeProjects: null });
+      expect(r.kind).toBe("refused");
+      expect(r.why).toContain("risa's backlog runs on mac-b and there is no inbox store");
+      expect(r.why).toContain("inbox to-repo");
+      const n = routeFor("risa", { ...noHome, storeProjects: null });
+      expect(n.kind).toBe("refused");
+      expect(n.why).toContain("risa's backlog has no session on this machine and there is no inbox store");
+    });
+
+    it("leaves the unknown-project refusal's known list without itself", () => {
+      const r = routeFor("smaple", facts);
+      expect(r.why).toMatch(/\(known: [^)]*\)/);
+      expect(r.why.match(/\(known: ([^)]*)\)/)?.[1].split(", ")).not.toContain("risa");
+    });
   });
 
   it("refuses a store route when there is no store, naming inbox to-repo", () => {
@@ -221,11 +265,50 @@ describe("the CLI", () => {
     expect(listMessages(mailboxDir(join(root, "idle")))).toEqual([]);
   });
 
-  it("refuses an unknown project and its own", () => {
+  it("refuses an unknown project, naming the known ones but not itself", () => {
     const r = run(sender, ["message", "nobody", "hello"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("no project nobody");
-    expect(run(sender, ["message", "sender", "hello"]).stderr).toContain("sender is this project");
+    expect(r.stderr).toContain("plain");
+    expect(r.stderr.match(/\(known: ([^)]*)\)/)?.[1].split(", ")).not.toContain("sender");
+  });
+
+  it("a send to its own project, its backlog here, lands in its own mailbox naming the sending session", () => {
+    const own = project("own", null);
+    mkdirSync(join(own, ".loops", ".sessions"), { recursive: true });
+    writeFileSync(
+      join(own, ".loops", ".sessions", "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
+    );
+    const machineFile = join(root, "machine-own.json");
+    writeFileSync(machineFile, JSON.stringify({ repos: [{ path: own }, { path: peer }] }));
+    const box = join(root, "own-box");
+    const r = run(own, ["message", "own", "the triage found two duplicates", "--session", "inbox"], {
+      RISA_MACHINE_CONFIG: machineFile,
+      RISA_INBOX_STORE: join(root, "own-clones"),
+      RISA_MESSAGES_DIR: box,
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe("sent m1 to own (this machine)");
+    const [m] = listMessages(box);
+    expect(m).toMatchObject({
+      id: "m1",
+      to: "own",
+      text: "the triage found two duplicates",
+      storeId: null,
+      from: { project: "own", machine: "mac-a", session: "inbox" },
+    });
+    // Without RISA_MESSAGES_DIR, its own mailbox is its main checkout's.
+    const plainBox = run(own, ["message", "own", "a second note"], {
+      RISA_MACHINE_CONFIG: machineFile,
+      RISA_INBOX_STORE: join(root, "own-clones"),
+      RISA_MESSAGES_DIR: "",
+    });
+    expect(plainBox.status).toBe(0);
+    expect(listMessages(mailboxDir(own))).toMatchObject([
+      { text: "a second note", from: { project: "own", session: "backlog" } },
+    ]);
   });
 
   it("refuses when a store is needed and there is none, naming inbox to-repo", () => {
