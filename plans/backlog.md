@@ -41,6 +41,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `ci-churn-2` | done | `ci-churn` | `ci/write-verdict.mjs`, `ci/tier-data.mjs`, `loops/check-plan.mjs`, `loops/landed.mjs`, `loops/lib.sh`, `loops/test-quarantine`, `vitest.config.mjs`, `risa.json`, `.github/workflows/ci.yml`, `ci/workflow.test.mjs` | — |
 | `fleet-placement-2` | — | `fleet-placement` | — | — |
 | `ci-churn-3` | — | `ci-churn` | `loops/land-batch`, `loops/land-candidate`, `loops/land.sh`, `loops/land-journal.mjs`, `loops/config.mjs`, `risa.json`, `loops/docs/project-config.md`, `loops/docs/machinery.md` | — |
+| `private-planning` | — | — | `backlog/`, `plans/`, `loops/research`, `risa.json` | — |
+| `private-planning-2` | — | `private-planning` | — | — |
 
 ## Summary
 
@@ -70,7 +72,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1195 | bug | triaged | fixes-tooling |  | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
 | RISA-1196 | bug | triaged | fixes-tooling |  | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
 | RISA-1197 | bug | triaged | fixes-bug |  | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
-| RISA-1198 | feature | inbox |  |  | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
+| RISA-1198 | feature | triaged | private-planning |  | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1199 | feature | inbox |  |  | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
 
 ## Items
@@ -327,8 +329,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1198 · feature · Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in…
 
-- status: inbox
-- prd:
+- status: triaged
+- prd: private-planning
 - owner:
 - commit:
 
