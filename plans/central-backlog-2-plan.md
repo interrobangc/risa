@@ -6,10 +6,14 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Models:** slices on opus.
+
 | Slice | Wave | State   | Merge into `prd/central-backlog-2` |
 | ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | planned | —                                  |
-| 4     | 1    | planned | —                                  |
+| 1     | 1    | started | —                                  |
+| 4     | 1    | started | —                                  |
 | 2     | 2    | planned | —                                  |
 | 5     | 2    | planned | —                                  |
 | 3     | 3    | planned | —                                  |
