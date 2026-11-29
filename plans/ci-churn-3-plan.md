@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 green (unit, run 46306345895 on 4c0d9bce); sync skipped (no shared files); slice worktrees removed; PR and Codex review next.
+**Now (2026-11-29):** wave 1 green (unit, run 46306345895); PR #143; Codex out of credits, landing wave 1 with --no-review. Docs at landing: slice 6 carries them (plan). Next: rotate; the fresh session starts wave 2 (slice 3, opus).
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
