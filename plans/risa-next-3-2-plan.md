@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** wave 1: slice 1 merged (2efbc4a), worktree removed; CI unit green (run 46252828675, 77c7808); sync needed no merge; PR #104 open, Codex review out. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]`, `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
+**Now:** wave 1 landed in main as b637873 (PR #104, CI unit green run 46252828675; `--no-review`: Codex out of credits). Next: wave 2, slices 2–5 in parallel, all opus, all ready (slice 1 merged). Docs fold-in (planner `Repo` field, orchestrator cross order, machinery names/marker) waits for the last landing: nothing consumes `Repo` until wave 2. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]` (prints topic, worktree, prd, slice, sliceWorktree), `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
 | ----- | ---- | ------- | ------------------------------ |
