@@ -7,7 +7,10 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, rows, asks, items, charter, cut }
+//     usage, lanes: { running, cap }, next, offer, rows, asks, items, charter, cut }
+//
+// `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
+// busy, or the machine's lane cap full), `{ topic, at, needs }`, or null; an urgent part.
 //
 // with the caps (an ask's text 300 characters, an item's title 100, the charter 4,000)
 // and then the 64 KB cut: item titles go first (the counts stay), then ask texts by worth
@@ -19,7 +22,7 @@
 // `cut` names each part the cut shortened.
 //
 // digestStep writes it when one is due (digestDue, pure): the urgent parts (asks, each
-// row's state and flags, lanes, the drain state, paused) differ from the last written
+// row's state and flags, lanes, the drain state, paused, the offer) differ from the last written
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (`fleet` in .dispatch.json). A dry run prints
@@ -87,6 +90,7 @@ const CLOSED = new Set(["done", "live", "dropped"]);
  *   usage: { fiveHour: number | null, sevenDay: number | null, resetsAt: string | null } | null,
  *   lanes: { running: string[], cap: number | null },
  *   next: { action: string, topic: string | null, why: string | null } | null,
+ *   offer: { topic: string, at: string, needs: string[] } | null,
  *   rows: Record<string, any>[], asks: Record<string, any>[],
  *   items: { counts: Record<string, number>, list: Record<string, any>[] },
  *   charter: { text: string, cut: boolean } | null, cut: string[] }} Digest
@@ -97,13 +101,25 @@ const CLOSED = new Set(["done", "live", "dropped"]);
  * @param {{ project: string, machine: string, account?: string | null, release?: string | null,
  *   now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
  *   usage?: Record<string, any> | null, items?: Record<string, any>[] | null,
- *   charter?: string | null }} input
+ *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null }} input
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
  *   merged reading (usage.mjs mergeReadings); items: `backlog list --json`'s rows; charter:
- *   charter.md's text
+ *   charter.md's text; offer: the home's offer (homeStep)
  * @returns {Digest}
  */
-export function digestOf({ project, machine, account, release, now, facts, choice, usage, items, charter }) {
+export function digestOf({
+  project,
+  machine,
+  account,
+  release,
+  now,
+  facts,
+  choice,
+  usage,
+  items,
+  charter,
+  offer,
+}) {
   const rows = (facts.rows ?? [])
     .filter((/** @type {any} */ r) => r.state !== "done")
     .map((/** @type {any} */ r) => ({
@@ -160,6 +176,7 @@ export function digestOf({ project, machine, account, release, now, facts, choic
       cap: prds,
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,
+    offer: offer ? { topic: offer.topic, at: offer.at, needs: offer.needs ?? [] } : null,
     rows,
     asks,
     items: {
@@ -295,6 +312,8 @@ export function digestHashes(d) {
       lanes: d.lanes,
       drain: d.dispatcher.drain,
       paused: d.dispatcher.paused,
+      // Only when there is one: a digest with none hashes as before the offer.
+      ...(d.offer ? { offer: d.offer } : {}),
     }),
     all: hash(rest),
   };
