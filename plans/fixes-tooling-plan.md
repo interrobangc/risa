@@ -16,7 +16,7 @@
 | Slice | Wave | Item                 | Model | State                   | Merge into `prd/fixes-tooling` |
 | ----- | ---- | -------------------- | ----- | ----------------------- | ------------------------------ |
 | 69    | 17   | RISA-1112            | opus  | working (agent spawned) | —                              |
-| 70    | 17   | RISA-1127, RISA-1145 | opus  | working (agent spawned) | —                              |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | handed off 909acd6      | —                              |
 | 71    | 17   | RISA-1128            | opus  | handed off c4280e9      | —                              |
 | 72    | 17   | RISA-1138            | opus  | handed off d4f7d4d      | —                              |
 | 73    | 17   | RISA-1143            | opus  | handed off cd41e98      | —                              |
