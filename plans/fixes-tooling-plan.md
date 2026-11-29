@@ -16,11 +16,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------------------------- | ------------------------------ |
-| 84    | 25   | RISA-1204 | opus  | merged; CI unit on synced tip 0f5b8bf1 | 9e39248b                       |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 25 reopened the lane on RISA-1204 (land-gate/land-batch flakes). RISA-1203 stays parked at inbox until a tag with the land schema is installed. Synced main at 0f5b8bf1 (land-batch.test.mjs auto-merged with main's batch changes); the CI run is the gate.
+No slice in flight (2026-11-29, lane closed after wave 25: only RISA-1203 waits, parked at inbox until a tag with the land schema is installed).
+
+**Wave 25 landed** 2026-11-29 in main as 770c12a through PR #164: slice 84, opus (RISA-1204; merge 9e39248b). land-batch's outcome waits pass the window's stamp (the spawned wait raced the outcome write), pinned by an in-process test; land-gate's three-landing dev-brake test split into three. CI unit green on the synced tip ca01df1c (run 46323910127). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (tests only). Report a269; to-test/2026-11-29-1843-fixes-tooling.md; slice worktree removed. When land.sh starts calling `land-batch.mjs wait`, it must pass join's stamp.
 
 **Wave 24 landed** 2026-11-29 in main as 372d570b through PR #148: slice 83, opus (RISA-1195; merge af9018d3). `risa slice` takes its own `--restart` and `--continue` (one case line in `loops/prd.sh`, a fleet-placement hot file, on the backlog session's word). CI unit green on the synced tip f1ae99f4 (run 46309593140). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold. Report filed; to-test/2026-11-29-1610-fixes-tooling.md; slice worktree removed.
 
