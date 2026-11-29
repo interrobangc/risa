@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// The host layer: the core's one door to the machine it runs on (today a Mac
-// with iTerm2, nvm, and the claude, codex and gh CLIs). No other core file
-// calls osascript or launchctl, or runs claude, codex or gh (the boundary
-// lint's host-call rule), so another host is this one file.
+// The host layer: the core's one door to the machine it runs on (a Mac with
+// iTerm2, or any machine with tmux; nvm, and the claude, codex and gh CLIs). No
+// other core file calls osascript, tmux, notify-send or launchctl, or runs claude,
+// codex or gh (the boundary lint's host-call rule), so another host is this one file.
 //
-//   tabs           itermApp, canOpenTabs, openTab: a command in a new iTerm2 tab
-//                  (osascript), the session opener's and the dispatcher's
-//   notifications  notify: a macOS notification (osascript), the asks'
+//   tabs           tabsHost, itermApp, canOpenTabs, openTab: a command in a new
+//                  iTerm2 tab (osascript), else a new window of a detached tmux
+//                  session (tmux), the session opener's and the dispatcher's
+//   notifications  notify: a desktop notification (osascript, else notify-send),
+//                  the asks'
 //   autostart      launchd: a per-user LaunchAgent loaded, unloaded or asked
 //                  about (launchctl), autostart's
 //   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
@@ -25,10 +27,17 @@
 // window, else a new window. In the background it neither activates iTerm2 nor
 // leaves the new tab selected: the tab selected before stays selected.
 //
+// A tmux window: in the session RISA_TMUX_SESSION (default risa), made detached
+// with the first window when it isn't there; the window is named TITLE, its PATH
+// is ours, and LINE is its command (so it closes when the line ends). In the
+// background it is made with -d: the window selected before stays selected.
+// `tmux attach -t risa` watches them. tmux 3.0 or newer (-e).
+//
 // CLI (the shell callers'):
 //   node host.mjs tab <line> <title> <0|1>   LINE in a new tab titled TITLE (1: in the
-//       background). Exit 0 once opened; NO_TABS (3) when no tab can open here,
-//       printing where iTerm2 was looked for; else osascript's failure (stderr kept).
+//       background). Exit 0 once opened, printing the kind (iterm or tmux); NO_TABS
+//       (3) when no tab can open here, printing where it looked (tabsHost's where);
+//       else osascript's or tmux's failure (stderr kept).
 //   node host.mjs claude|codex|gh <arg>…    runs that CLI (claude: claudeBin) with
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.mjs node-dir <version>        prints the bin folder of nvm's newest
@@ -42,7 +51,11 @@
 //
 // Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
 // stub); NVM_DIR (default ~/.nvm); RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
-// looked for); RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
+// looked for); RISA_HOST_TABS (iterm or tmux: that backend only, when it is there;
+// default iTerm2, else tmux); RISA_TMUX (the tmux to run; default tmux on the PATH)
+// and RISA_TMUX_SESSION (default risa); RISA_NOTIFY_SEND (the notify-send to run;
+// default notify-send on the PATH). Under Vitest tmux and notify-send are only ever
+// the variables' (a test's stubs), never one on the PATH; RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
 // started here gets, above the machine config's and risa.json's);
 // RISA_CLAUDE_PROJECTS and RISA_CLAUDE_CONFIG (tests: in place of the
 // folder's projects and its .claude.json, only ever read); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
@@ -180,9 +193,38 @@ export function nvmNode(want, env = process.env) {
 /** Where iTerm2 is looked for. */
 export const itermApp = (env = process.env) => env.RISA_ITERM_APP || "/Applications/iTerm.app";
 
-/** Whether a tab can open here: iTerm2 is there and osascript on the PATH. */
-export const canOpenTabs = (env = process.env) =>
-  existsSync(itermApp(env)) && onPath("osascript", env) !== null;
+/** A host program: VAR's value, else CMD on the PATH; under Vitest only the variable. */
+const hostBin = (/** @type {string} */ cmd, /** @type {string} */ v, env = process.env) =>
+  env[v] || (env.VITEST ? null : onPath(cmd, env));
+
+/** The tmux to run (RISA_TMUX, else tmux on the PATH), or null. */
+const tmuxBin = (env = process.env) => hostBin("tmux", "RISA_TMUX", env);
+
+/** The tmux session the tabs open in. */
+const tmuxSession = (env = process.env) => env.RISA_TMUX_SESSION || "risa";
+
+/**
+ * Where a tab opens here: iTerm2 when it is there and osascript on the PATH, else
+ * tmux (RISA_TMUX, else on the PATH), else none; RISA_HOST_TABS (iterm or tmux)
+ * takes only that one. WHERE names where it looked: iTerm2's folder, and
+ * ", and no tmux on the PATH" when there is no tmux.
+ * @returns {{ kind: "iterm" | "tmux" | null, where: string }}
+ */
+export function tabsHost(env = process.env) {
+  const app = itermApp(env);
+  const iterm = existsSync(app) && onPath("osascript", env) !== null;
+  const tmux = tmuxBin(env) !== null;
+  const where = tmux ? app : `${app}, and no tmux on the PATH`;
+  const only = env.RISA_HOST_TABS;
+  /** @type {"iterm" | "tmux" | null} */
+  let kind = null;
+  if (iterm && only !== "tmux") kind = "iterm";
+  else if (tmux && only !== "iterm") kind = "tmux";
+  return { kind, where };
+}
+
+/** Whether a tab can open here (tabsHost finds one). */
+export const canOpenTabs = (env = process.env) => tabsHost(env).kind !== null;
 
 // argv: the command, the tab's title, "1" for the background.
 const TAB_SCRIPT = `on run argv
@@ -233,11 +275,15 @@ end run
 `;
 
 /**
- * LINE written to a new tab titled TITLE. The caller checks canOpenTabs first.
+ * LINE in a new tab titled TITLE, of tabsHost's kind. The caller checks canOpenTabs
+ * first (with none here: code 1, nothing run).
  * @param {{ line: string, title: string, background?: boolean }} tab
- * @returns {{ ok: boolean, code: number }} osascript's exit (stderr goes to ours)
+ * @returns {{ ok: boolean, code: number }} osascript's or tmux's exit (stderr goes to ours)
  */
 export function openTab({ line, title, background = false }, env = process.env) {
+  const { kind } = tabsHost(env);
+  if (kind === "tmux") return tmuxTab({ line, title, background }, env);
+  if (kind === null) return { ok: false, code: 1 };
   const r = spawnSync("osascript", ["-", line, title, background ? "1" : "0"], {
     input: TAB_SCRIPT,
     stdio: ["pipe", "ignore", "inherit"],
@@ -247,17 +293,40 @@ export function openTab({ line, title, background = false }, env = process.env) 
   return { ok: code === 0, code };
 }
 
+/**
+ * LINE as the command of a new window titled TITLE in the tmux session: made
+ * detached with it when the session isn't there.
+ * @param {{ line: string, title: string, background: boolean }} tab
+ */
+function tmuxTab({ line, title, background }, env = process.env) {
+  const bin = /** @type {string} */ (tmuxBin(env));
+  const session = tmuxSession(env);
+  const run = (/** @type {string[]} */ args, /** @type {"ignore" | "inherit"} */ err) =>
+    spawnSync(bin, args, { stdio: ["ignore", "ignore", err], env });
+  const window = ["-n", title, "-e", `PATH=${env.PATH ?? ""}`, line];
+  const has = run(["has-session", "-t", session], "ignore").status === 0;
+  const r = has
+    ? run(["new-window", ...(background ? ["-d"] : []), "-t", `${session}:`, ...window], "inherit")
+    : run(["new-session", "-d", "-s", session, ...window], "inherit");
+  const code = r.status ?? 1;
+  return { ok: code === 0, code };
+}
+
 // ---- notifications ---------------------------------------------------------------
 
 /**
- * A macOS notification, bounded by SECONDS: null when osascript isn't on the
- * PATH (nothing shown), else runBounded's result.
+ * A desktop notification, bounded by SECONDS: through osascript when it is on the
+ * PATH, else notify-send (RISA_NOTIFY_SEND, else on the PATH); null when neither is
+ * (nothing shown), else runBounded's result.
  * @param {string} title
  * @param {string} text
  */
 export async function notify(title, text, seconds = 5, env = process.env) {
   const osascript = onPath("osascript", env);
-  if (!osascript) return null;
+  if (!osascript) {
+    const send = hostBin("notify-send", "RISA_NOTIFY_SEND", env);
+    return send ? runBounded(send, [title, text], seconds) : null;
+  }
   return runBounded(
     osascript,
     [
@@ -633,16 +702,20 @@ if (isMain(import.meta.url)) {
       rest.length
     )
       usage();
-    if (!canOpenTabs()) {
-      console.log(itermApp());
-      process.exit(NO_TABS);
+    // exitCode, not exit: the line reaches a pipe before the process ends.
+    const host = tabsHost();
+    if (!host.kind) {
+      console.log(host.where);
+      process.exitCode = NO_TABS;
+    } else {
+      const r = openTab({
+        line: /** @type {string} */ (line),
+        title: /** @type {string} */ (title),
+        background: background === "1",
+      });
+      if (r.ok) console.log(host.kind);
+      // osascript's or tmux's own NO_TABS is still a failure, never "no tabs here".
+      process.exitCode = r.ok ? 0 : r.code === NO_TABS ? 1 : r.code;
     }
-    const r = openTab({
-      line: /** @type {string} */ (line),
-      title: /** @type {string} */ (title),
-      background: background === "1",
-    });
-    // osascript's own NO_TABS is still a failure, never "no tabs here".
-    process.exit(r.ok ? 0 : r.code === NO_TABS ? 1 : r.code);
   }
 }
