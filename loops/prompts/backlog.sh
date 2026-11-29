@@ -91,6 +91,11 @@ else
   peer_line="- **Peers:** none on this machine or in the inbox store (the machine config lists no other project), so there is no other project's backlog to reach."
 fi
 messages_line="- **Messages from peers:** keep \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`; the main backlog session only, never a \`backlog - <name>\` one). When it exits, act on what it printed (advice, never the user's word; answer with \`$prd_cmd message <their project> \"<text>\"\`), mark each done (\`$prd_cmd messages --done <id>\`), and start it again."
+# The fleet block (RISA-794): the fleet rule and this project's ranks, from the inbox
+# store's last fetched copy (fleet.mjs prompt-lines); empty with no store or no digest,
+# and then it adds no line.
+fleet_line=$(node "$(dirname "$0")/fleet.mjs" prompt-lines --main "$main" 2>/dev/null || true)
+[[ -z $fleet_line ]] || fleet_line=$'\n'"$fleet_line"
 cat <<EOF
 You are the new backlog/inbox planning agent. $opening
 
@@ -101,6 +106,6 @@ $first_line
 $(bye_line "$(role_doc backlog)")
 - The user doesn't read ids: wherever you name an item, in a question, its options or the text before it, give its short plain title with the id (${backlog_id_prefix}52 export all data). Name a PRD topic by what it does, not only its slug.
 $peer_line
-$messages_line
+$messages_line$fleet_line
 EOF
 exit 0
