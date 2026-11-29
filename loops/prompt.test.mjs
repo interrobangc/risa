@@ -979,7 +979,8 @@ describe("plan and backlog", () => {
 
   it("backlog reads the open asks and the PRD registry, and leads with what waits on the user", () => {
     const text = ok("backlog", "--guide");
-    expect(text).toContain("`pnpm prd asks`");
+    expect(text).toContain("`pnpm prd asks --relay`");
+    expect(text).not.toContain("`pnpm prd asks` (the full text)");
     expect(text).toContain("`pnpm backlog prd list`");
     expect(text).toContain("what waits on the user");
   });
@@ -995,6 +996,58 @@ describe("plan and backlog", () => {
     expect(text).toContain("**Decide what to run next**");
     expect(text).toContain("**Triage a new issue or idea**");
     expect(ok("backlog", "--guide")).toContain("Never ask about a task they didn't pick");
+  });
+});
+
+describe("the go-between", () => {
+  it("both backlog openings read asks --relay, ask whether the user is free, and relay by the rules", () => {
+    const quoted = join(root, "relay-quoted-brief.md");
+    writeFileSync(quoted, '## From the user\n\n- 2026-01-05: "File the fictional export bug."\n');
+    for (const text of [ok("backlog"), ok("backlog", "--brief", quoted)]) {
+      // The relay read comes right after the short line, before the poll or the brief's lines.
+      expect(text).toContain("Then read `pnpm prd asks --relay` (the main backlog session only)");
+      expect(text.indexOf("`pnpm prd asks --short`")).toBeLessThan(text.indexOf("`pnpm prd asks --relay`"));
+      expect(text).toContain(
+        "whether the user is free to answer them now: on yes, relay them at once; on no, at the next pause",
+      );
+      expect(text).toContain(
+        "Keep one `pnpm prd asks --watch` running in the background (`run_in_background`)",
+      );
+      expect(text).toContain("start it again each time it exits");
+      expect(text).toContain(
+        "Relay each question verbatim in AskUserQuestion: its text, its options in their order, the recommendation marked; a blocked-now one at once, the rest batched into your next poll.",
+      );
+      expect(text).toContain("`pnpm prd answer <id> <option>`, then `pnpm prd asks --relayed <id>`");
+      expect(text).toContain("**Push only a question `--relay` marks push:**");
+      expect(text).toContain("`pnpm prd asks --relayed <id> --pushed`; no other push");
+      expect(text).toContain("or an earlier answer already settles is a one-tap confirm naming that source");
+      expect(text).toContain("**Never answer for the user:**");
+      expect(text).toContain("a digest for your next pause, never pushed");
+      // Beside the messages watch, the main backlog session only.
+      expect(text.indexOf("- **Messages from peers:**")).toBeLessThan(text.indexOf("- **The go-between**"));
+      expect(text).toContain(
+        "- **The go-between** (the main backlog session only, never a `backlog - <name>` one)",
+      );
+    }
+    // After a brief, the free-to-answer question is its own one AskUserQuestion, before the brief's lines.
+    const brief = ok("backlog", "--brief", quoted);
+    expect(brief).toContain("With questions open, first ask one AskUserQuestion: whether the user is free");
+    expect(brief.indexOf("whether the user is free")).toBeLessThan(
+      brief.indexOf("carry out the brief's _From the user_ lines"),
+    );
+    // Without one, it leads the opening poll.
+    expect(ok("backlog")).toContain(
+      "With questions open, that AskUserQuestion's first question asks whether the user is free",
+    );
+  });
+
+  it("an --auto planner and a run-through orchestrator state --blocks and push on --wait's exit 76", () => {
+    for (const text of [ok("plan", "T", "--auto", "B-1"), ok("orchestrator", "T", "--auto")]) {
+      expect(text).toContain("**State how blocking each question is** with `--blocks now|soon|no`");
+      expect(text).toContain(
+        "**When `--wait` exits 76** (the backlog session hasn't relayed it in time), send the PushNotification line it printed, then run `--wait <id>` again as it says.",
+      );
+    }
   });
 });
 
