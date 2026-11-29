@@ -8,16 +8,16 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 3 (slice 6, opus) started: worktree self-recovery-4-6 made, agent spawned on opus, watch running after ingest/list, prd list (fixes-nit idle, so dispatch.mjs is free) and sync (no merge needed). Wave 2 landed in main as 6dae3fc (PR #125, Codex out of credits, --no-review; to-test/2026-11-29-1145-self-recovery-4.md); wave 1 as 1f3d266. Notes for slice 6: dispatch.mjs has an `endSession` helper (headless records stopped via `headless.mjs stop`, run from the dispatcher's own `loops/`); a headless reopen prints `Reopened <name> headless (…)`; session.sh's tab path does not clear headless fields (callers clear them). Open: RISA-1191 (triaged, prd=self-recovery-4, for the user to review: `risa context` CLI needs RISA_SESSION_PID, empty in headless shells); rotate-into.sh still refuses plan-_, so only prd-_ rotates headless; the dispatcher's end-before-resume path has no test. RISA-438 stays in progress until wave 3 lands.
+**Now (2026-11-29):** wave 3: slice 6 (opus) handed off (check passed on c2db541) and merged; CI gate next after ingest/list, prd list (fixes-nit idle, so dispatch.mjs is free) and sync (no merge needed). Wave 2 landed in main as 6dae3fc (PR #125, Codex out of credits, --no-review; to-test/2026-11-29-1145-self-recovery-4.md); wave 1 as 1f3d266. Notes for slice 6: dispatch.mjs has an `endSession` helper (headless records stopped via `headless.mjs stop`, run from the dispatcher's own `loops/`); a headless reopen prints `Reopened <name> headless (…)`; session.sh's tab path does not clear headless fields (callers clear them). Open: RISA-1191 (triaged, prd=self-recovery-4, for the user to review: `risa context` CLI needs RISA_SESSION_PID, empty in headless shells); rotate-into.sh still refuses plan-_, so only prd-_ rotates headless; the dispatcher's end-before-resume path has no test. RISA-438 stays in progress until wave 3 lands.
 
-| Slice | Wave | State   | Merge into `prd/self-recovery-4` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | landed  | 116de6f (main 1f3d266)           |
-| 2     | 2    | landed  | 752f42c (main 6dae3fc)           |
-| 3     | 2    | landed  | f5e3676 (main 6dae3fc)           |
-| 4     | 2    | landed  | 19122c9 (main 6dae3fc)           |
-| 5     | 2    | landed  | cd3496e (main 6dae3fc)           |
-| 6     | 3    | started |                                  |
+| Slice | Wave | State  | Merge into `prd/self-recovery-4` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | landed | 116de6f (main 1f3d266)           |
+| 2     | 2    | landed | 752f42c (main 6dae3fc)           |
+| 3     | 2    | landed | f5e3676 (main 6dae3fc)           |
+| 4     | 2    | landed | 19122c9 (main 6dae3fc)           |
+| 5     | 2    | landed | cd3496e (main 6dae3fc)           |
+| 6     | 3    | merged | 6c67378                          |
 
 ## Architectural decisions
 
