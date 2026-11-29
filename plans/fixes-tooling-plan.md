@@ -14,10 +14,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
+| 81    | 22   | RISA-1193 | opus  | started | —                              |
 
-No slice in flight (idle, 2026-11-29, Opus session after wave 21's rotation). Nothing to build: the only waiting item, RISA-780, was moved to Caretook's backlog by the user (2026-11-27 note) and the backlog session has now dropped it here and sent it to Caretook (2026-11-29). RISA-1134 is dropped (the user, 2026-11-28).
+Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; the lane closes again (`risa rm`) once it lands. Hot files: loops/dispatch-pick, loops/land-idle.
 
 **Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
@@ -857,3 +858,19 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit tests in `ci/workflow.test.mjs`: the workflow's concurrency group differs for two pushes to `main` with different SHAs (or main runs never cancel in progress), and stays per-ref with cancel-in-progress for a `ci/` ref and a pull request.
+
+## Slice 81: Idle standing lanes stop holding slots
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-pick.test.mjs loops/land-idle.test.mjs
+
+**Build (RISA-1193):** the user asked why the earlier fixes for fixes lanes holding slots (RISA-1040's land-idle, RISA-1124's stuck ask) aren't working: they act only after a landing or 30 minutes stuck. Four gaps, each its own fix:
+
+- `loops/dispatch-pick.mjs` (~311): `startPick = strong[0] ?? mayStart[0]` falls back to a short standing lane, so `caps.fixesMin` is only a preference and a standing lane starts with one item. Make it a gate: a standing row under `fixesMin` waiting items doesn't start (its `why` says so), unless an escape the code already has (an urgent lane, an age limit) applies; keep that escape.
+- `loops/dispatch-pick.mjs` (~255): a died session's `reopen` skips the item count. A standing lane with nothing waiting isn't reopened; its why says so.
+- `loops/land-idle.mjs` (~94, ~117): a standing topic that hasn't landed since its session started is never caught (`!t.landedAt` and `started > landed` both skip it). Close a standing lane idle since its session started, with nothing waiting and no slice or question, over the same idle window, as it closes one idle since a landing.
+- The dry run calls a session "died" when `ps` fails (a sandbox): say "liveness unknown" instead, and take no reopen on it.
+
+**Acceptance criteria:**
+
+- Unit tests in `loops/dispatch-pick.test.mjs`: a standing row with 1 waiting and `fixesMin` 2 doesn't start, and its why names the minimum; a died standing session with 0 waiting isn't reopened; a `ps` failure reads "liveness unknown" and reopens nothing.
+- Unit tests in `loops/land-idle.test.mjs`: a live standing session with no landing since it started, idle past the window with nothing waiting, gets the close action; one with a waiting item, a slice or a question doesn't.
