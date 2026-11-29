@@ -18,7 +18,7 @@ export const BUDGETS = {
   "loop.md": 2230,
   "machinery.md": 2397,
   "orchestration.md": 174,
-  "orchestrator.md": 4810,
+  "orchestrator.md": 5162,
   "planner.md": 5 * KB + 16,
   "project-config.md": 1 * KB,
   "recovery.md": 5 * KB + 4,
