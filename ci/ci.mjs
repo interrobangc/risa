@@ -70,7 +70,7 @@
 //   candidate.mjs, promote.mjs, release-gate.mjs   ci candidate, promote,
 //                   release, override and release-test
 import { toolCmd } from "../loops/config.mjs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../loops/is-main.mjs";
 
 import { parseGateArgs, parseReadArgs, parseRunArgs, resolve } from "./ci-args.mjs";
 import { blame } from "./ci-blame.mjs";
@@ -191,5 +191,4 @@ export async function main(/** @type {string[]} */ argv, io = realIo()) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  process.exit(await main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(await main(process.argv.slice(2)));
