@@ -6,9 +6,9 @@
 
 **From the user:** (none yet)
 
-**Landing mode:** (not set)
+**Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** planned; nothing started.
+**Now:** wave 1: slice 1 starting (2026-11-29). Anchor warnings at start are new files and out-of-repo paths only; plan unchanged.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
 | ----- | ---- | ------- | ------------------------------ |
