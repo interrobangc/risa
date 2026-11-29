@@ -206,6 +206,9 @@ export const SHAPE = [
   ["hooks.stackEngine", "command?"],
   ["hooks.stackLeftovers", "command?"],
   ["hooks.serve", "command?"],
+  // Called with a checkout's path: exits 0 when its stack's migrations are current, else
+  // non-zero with a line naming what's missing; serve and the browser checks then refuse.
+  ["hooks.migrationsBehind", "command?"],
   ["hooks.testDb", "command?"],
   ["hooks.lease", "command?"],
   ["hooks.browser", "command?"],

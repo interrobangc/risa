@@ -8,21 +8,23 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------ | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------- | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | working | —                          |
+| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -36,9 +38,11 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 16** (slices 49–54, RISA-1107/1124/1166/1167/1168/1125): landed 2026-11-29 in main as f5f03c5 through PR #86 (tier unit, run 46239779104 on 27dff758; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's two commits shared no file); to-test file `to-test/2026-11-29-0258-fixes-bug.md`. Slice worktrees removed. Folded into `loops/docs/machinery.md`: the stuck watch offers an idle standing topic "close it out". A CI red on the synced tip was main's `loops/backlog-lock.test.mjs` race (blame reproduced it on main), filed as RISA-1173 (fixes-tooling); its rerun was green. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code (launches are correct now).
 
-**Wave 17** (slice 55, RISA-1172, opus): slice 55 merged as a862813 (check passed on e2a3243). First unit gate (run 46245796320) was red only on main's fleet-test break (RISA-1177, central-backlog's), fixed in main as 13a37f9 (PR #94). `risa sync --force` merged main as 7c6fac0 (plain sync skipped it, but the gate tests our tip); unit gate green (run 46248456119 on 7c6fac08); PR #96 open, Codex review waiting. Tier proposes none; land at unit (standing lesson). Hot files loops/host.mjs, loops/host.test.mjs.
+**Wave 17** (slice 55, RISA-1172): landed 2026-11-29 in main as 5a35757 through PR #96 (tier unit, run 46248456119 on 7c6fac08; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0447-fixes-bug.md`. Slice worktree removed. It waited on main's red fleet tests (RISA-1177, central-backlog's), fixed in main as 13a37f9.
 
-**Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
+**Wave 18** (slices 56–57, RISA-1178/1179, opus): planned 2026-11-29; sync skipped (main shares no file). Both started 2026-11-29 (worktrees .loops/fixes-bug-56, -57; agents on opus). Both merged (25331dd, bc309de); CI unit green on 48a38709 (run 46250159411), synced with main, green again on 059af5ee (run 46250758489); slice worktrees removed; PR #100 open, Codex review out. Follow-up idea: `loops/recover.sh` still calls `stack_hook serve` directly (slice 57 left it).
+
+**Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -600,3 +604,23 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/host.test.mjs`): the tmux commands the host runs to open a tab name the session as `=<session>` for `has-session` and `=<session>:` for `new-window`; a fake tmux that has only a `risa-x` session reports `risa` missing, so a new `risa` session is made rather than a window in `risa-x`.
+
+## Slice 56: An inbox session's rotate --self hand-off is taken over by the fresh session
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rotate-self.test.mjs
+
+**Build (RISA-1178):** In Caretook (its B-1045), the inbox session ran `risa rotate --self` and the fresh session it opened didn't take over: the hand-off read as done, yet no new session carried on. The cause isn't known. Trace the `--self` path for the inbox session (`loops/rotate.sh`'s `--self` and `handoff`, `loops/rotate-into.sh`, `loops/rotate.mjs`'s `handoffOutcome`, the session-finding by ancestor claude pid) under a project that installs Risa from a release (`~/.risa/releases/<tag>/`) rather than Risa's own checkout, and find where the inbox session's hand-off differs from a backlog or orchestrator one (its name, its brief, the session it opens with, the record it waits on). Fix the cause; if the old session can't be sure the fresh one started, it must say so and carry on, never end. Say in the hand-off what the cause was. Don't edit `loops/prd.sh`, `loops/dispatch.mjs` or `loops/prompts/backlog.sh` (central-backlog's hot files); if the fix needs them, stop and say so.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rotate-self.test.mjs`, with `loops/rotate-fixture.mjs`): an inbox session's `rotate --self` opens a fresh session that takes over (the case that failed, reproduced first), and a hand-off whose fresh session never starts leaves the old session running with a line saying so.
+
+## Slice 57: serve and browser checks refuse a stack whose migrations trail the repo's
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/browser.test.mjs loops/stack.test.mjs
+
+**Build (RISA-1179):** In Caretook (its B-954), `risa serve` and the browser checks ran against a stack whose applied migrations were behind the repo's, so a missing column failed a check far from its cause. Risa knows a project's stack only through its hooks (`stack_hook`, `has_hook` in `loops/lib.sh`; serve is called from `loops/browser.sh` line ~294, `loops/prd.sh`'s `serve` case, `loops/recover.sh`), so add an optional hook (say `hooks.migrationsBehind`, documented in `loops/docs/project-config.md` beside the other stack hooks): exit 0 when the stack's migrations are current, non-zero with a line naming what's missing when they trail. Before serving or running a browser check, when the hook is set, run it and refuse with its line and the fix (`commands.datastoreReset`, as `prd.sh`'s sync message names it); with no hook, behave as today. Put the check in one shared function both callers use (in `loops/stack-lib.sh` or `loops/lib.sh`), and keep `loops/prd.sh`'s edit to the one call in its `serve` case (central-backlog's hot file).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/stack.test.mjs` or `loops/browser.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, serve and a browser check refuse with its line and the reset command, and never start the server; with the hook reporting current, or with no hook, both run as before.

@@ -28,10 +28,18 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
 # (rm.sh re-points it). False, main empty, outside a repo; a machine config that
 # doesn't load stops the command with its loader's line.
+# Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
+# session's project) stands in for the current directory, and names the repo when
+# nothing else does, its config with it: from an installed release the tool's own
+# folder is a clone, which the inbox's `rotate --self` once took for the project,
+# cd'ing its hand-off tab there, so no fresh session came (RISA-1178).
 find_repo() {
-  local from=${1:-} listed="" rc=0 listed_config=""
+  local from=${1:-} listed="" rc=0 listed_config="" cwd=$PWD pinned=""
+  if [[ -z $from && -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$PWD" rev-parse --git-dir > /dev/null 2>&1; then
+    cwd=$RISA_MAIN pinned=$RISA_MAIN
+  fi
   if [[ -z $from && -n $machine_file && -f $machine_file ]]; then
-    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$PWD") || rc=$?
+    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
@@ -48,9 +56,18 @@ find_repo() {
   fi
   if [[ -z $from ]] && [[ /$loops_lib_dir/ == */node_modules/* \
     || (-n $releases && ${tool%/*} == "$releases") ]]; then
-    at=$PWD
+    at=$cwd
     while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
     if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
+  fi
+  # RISA_MAIN's stand-in: config.mjs reads the current directory, still outside any repo, so the
+  # repo's config goes to Node as RISA_CONFIG (a found one, by the mark) when no listing gave one.
+  if [[ -n $pinned ]]; then
+    from=${from:-$pinned}
+    local c
+    for c in "$from/.risa/config.json" "$from/risa.json"; do
+      [[ -n $listed_config || ! -f $c ]] || listed_config=$c
+    done
   fi
   main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   loops=$main/.loops
@@ -332,6 +349,35 @@ topic_of() {
 # web_port DIR → the dev server port of a stacked worktree, or nothing (the
 # stack status hook's web_port).
 web_port() { fact web_port "$(stack_hook stackStatus "$1" 2>/dev/null || true)"; }
+
+# migrations_current DIR → true unless the config's migrationsBehind hook (run
+# with DIR, a checkout's absolute path) says DIR's stack trails the repo's
+# migrations: then its line and the fix (commands.datastoreReset) on stderr, and
+# false. No hook: true, as before (RISA-1179).
+migrations_current() {
+  has_hook migrationsBehind || return 0
+  local out rc=0 fix
+  out=$(stack_hook migrationsBehind "$1" </dev/null 2>&1) || rc=$?
+  ((rc == 0)) && return 0
+  fix=$(project_command datastoreReset 2>/dev/null) || fix="the project's datastore reset"
+  echo "Refusing to serve $(basename "$1"): its stack's migrations trail the repo's (hooks.migrationsBehind):" >&2
+  echo "  ${out:-the hook exited $rc}" >&2
+  echo "Reset its datastore in $1 first: $fix" >&2
+  return 1
+}
+
+# serve_stack [NAME] [ARG…] → the serve hook for the .loops worktree NAME (else
+# the checkout the shell is in), ARGs passed on as given; refused, the server
+# never started, while its migrations trail (migrations_current). A --stop is
+# never refused. `serve` and the browser checks both start servers through it.
+serve_stack() {
+  local name=${1:-} dir a
+  [[ -z $name || $name == -* ]] && name=$(here_name)
+  if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
+  for a in "$@"; do [[ $a == --stop ]] && { stack_hook serve "$@"; return; }; done
+  migrations_current "$dir" || return 1
+  stack_hook serve "$@"
+}
 
 # server_pids PORT → pids listening on PORT.
 server_pids() { lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true; }
