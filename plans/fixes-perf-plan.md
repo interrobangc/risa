@@ -11,20 +11,24 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                | Merge into `prd/fixes-perf` |
-| ----- | ---- | --------- | ----- | -------------------- | --------------------------- |
-| 1     | 1    | RISA-1031 | opus  | merged               | 1ecbbe8                     |
-| 2     | 1    | RISA-1114 | opus  | merged               | a2759f3                     |
-| 3     | 1    | RISA-1121 | opus  | merged (fix 2e299db) | d19b5a0                     |
-| 4     | 1    | RISA-1114 | opus  | merged               | 5c296cd                     |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-perf` |
+| ----- | ---- | ---- | ----- | ----- | --------------------------- |
 
-**Wave 1** (2026-11-28): the first plan for this topic. Slices 1, 2, 3, 4, all opus (RISA-1114 split in two: slice 2 anchors and doc, slice 4 the prompts). Worktrees made and agents spawned 2026-11-28; items claimed; hot files set; all four merged; `pnpm test` green on 5c296cd (156 files, 2918 tests); synced with main (7557e6d: backlog, CHANGELOG, package.json, risa.json only), `pnpm test` there hit 16 failures at load 24 (15 timeouts, and the RISA-1031 test filed as RISA-1138); all 13 files green on rerun (258 tests). PR #65: Codex had one P2 (RISA-1136, replied and resolved), then clean on 7557e6d. Landing. Gate: `risa tier` (tooling only: likely none, so `pnpm test`). Left for a later wave, in usage-aware-drain's hot files (`loops/docs`, `loops/prd.sh`, `loops/dispatch`): RISA-1116 (the Models rule, in `loops/docs/orchestrator.md`; it also runs against the user's 2026-11-28 choice for fixes-tooling, "Restart on opus at wave end", so it needs the user), RISA-1117 (waiting turns), RISA-1120 (slice sizing, `loops/docs/planner.md`). RISA-1122 (calibrate the usage meter) is a chore of two deliberate hours of spend, not code: it needs the user.
+No slice in flight (idle hand-over: wave 1 landed, wave 2 not yet written).
 
-**Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten, in `loops/docs/orchestrator.md`'s _Models_, a wave 2 region).
+**Wave 1 landed** 2026-11-28 in main (f35cdf0) through PR #65: slices 1 (RISA-1031, merge 1ecbbe8), 2 (RISA-1114 anchors and doc, a2759f3), 3 (RISA-1121, d19b5a0 with fix 2e299db), 4 (RISA-1114 prompts, 5c296cd), all opus. Synced with main (7557e6d) first. Tier none: `pnpm test` green on 5c296cd (2918 tests); on the synced tip 16 failures at load 24 (15 timeouts), all 13 files green on rerun. Codex: one P2, filed as RISA-1136, then clean. Report filed; to-test/2026-11-28-2156-fixes-perf.md; slice worktrees removed. Filed along the way: RISA-1128 (fixes-tooling: anchors treats trimmed slices as unmerged), RISA-1129, RISA-1130 (fixes-nit: the prompt cites a missing _Docs at landing_ heading), RISA-1136, RISA-1138 (fixes-tooling: the RISA-1031 test is load-sensitive). No doc folded at landing: the planner.md line moves to wave 2.
 
-**Wave 2 regions agreed** with Capt Janeway (usage-aware-drain), 2026-11-28: their slices stay out of `loops/docs/planner.md`, `loops/docs/orchestrator.md`'s _Models_ section and its background-waits line, and `loops/prompts/orchestrator.sh`; message them before touching anything else in `loops/docs`. So RISA-1120 (planner sizing), RISA-1117 (waits) and RISA-1121's planner.md line can go into wave 2; RISA-1116 waits for a106.
+**Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten, in `loops/docs/orchestrator.md`'s _Models_).
 
-**Wave 2 starts with RISA-1132 and RISA-1133** (asked by the backlog session, Adm Hayes, 2026-11-28: urgent, main's project-data check fails since 4a62cb2, so no tooling test runs past it, Caretook's too; fixes-bug-urgent can't start while this topic runs). Write them as the first slices, ahead of the perf items, and tell Adm Hayes when they land. Then the perf items: RISA-1120, RISA-1117, RISA-1116 (Models: slice and helper rules only), the planner.md line for RISA-1121 (from slice 3's hand-off: in _The skeptic pass_, drop "or missing a `Blocked by`" and "or test budget", and say the planner runs `check-plan --plan` first), RISA-1129 (ls.sh's unbounded steps), RISA-1136 (Codex P2 on check-plan's keep-out sentences).
+**Wave 2 regions agreed** with Capt Janeway (usage-aware-drain), 2026-11-28: their slices stay out of `loops/docs/planner.md`, `loops/docs/orchestrator.md`'s _Models_ section and its background-waits line, and `loops/prompts/orchestrator.sh`; message them before touching anything else in `loops/docs` (their slice 5 adds a clause to `loops/docs/recovery.md`'s _Resume after a limit_).
+
+**Wave 2 starts with RISA-1132 and RISA-1133** (asked by the backlog session, Adm Hayes, 2026-11-28: urgent, main's project-data check fails since 4a62cb2, so no tooling test runs past it, Caretook's too; fixes-bug-urgent can't start while this topic runs). Write them as the first slices, ahead of the perf items, and tell Adm Hayes when they land. Then the perf items: RISA-1120 (planner sizing, `loops/docs/planner.md`), RISA-1117 (waits), RISA-1116 (Models: slice and helper rules only), the planner.md line for RISA-1121 (from slice 3's hand-off: in _The skeptic pass_, drop "or missing a `Blocked by`" and "or test budget", and say the planner runs `check-plan --plan` first), RISA-1129 (ls.sh's unbounded steps), RISA-1136 (Codex P2 on check-plan's keep-out sentences). Slice 4 found the orchestrator prompt's long stretches pinned word for word by `loops/prompt.test.mjs`.
+
+**For the next session:**
+
+- **Run `node loops/check-plan.mjs --plan plans/fixes-perf-plan.md` on new slices** (wave 1 added it): it exits 1 on a missing `Blocked by`, a running topic's hot file, or a slice over budget.
+- **Commit _Status_ before `risa land`:** land refuses uncommitted changes; a docs-only commit keeps Codex's clean verdict.
+- **Merge slices that regenerate `loops/sample-project/prompt-golden.txt` one after another,** and expect a full test run under high load to time out: rerun the failed files before calling it red.
 
 ## How to run this plan
 
