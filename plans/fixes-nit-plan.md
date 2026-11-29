@@ -53,7 +53,18 @@ Touch no other file.
 - Unit test (`loops/open-session.test.mjs`): with no tab host, the printed line starts `No terminal tab here` and names both iTerm2 and tmux.
 - `loops/rotate-self.test.mjs` passes with the new prefix; no "Without iTerm2" left in `loops/rotate.sh` (grep).
 
-**For the next session:** wave 5 landed (e46171e); no slice in flight. No waiting fixes-nit item.
+**Wave 6** (slice 14: RISA-1185), 2026-11-29: wave boundary: ingest empty; RISA-1185 waiting (loops/cross.mjs, loops/rm.sh: no running topic holds them; fixes-bug holds loops/prompts/slice.sh, loops/prompt.test.mjs). Synced with `--force` (6c1ceb4) for main's cross.mjs (risa-next-3-2). Slice 14 written (sonnet: spelled out).
+
+## Slice 14: cross.mjs names prints the side's trunk
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/cross.test.mjs
+
+**Build (RISA-1185):** `loops/rm.sh` (~140) reads a side's trunk with a second Node call, `RISA_CONFIG=$side_config … config.mjs get branches.trunk`, right after `cross.mjs names` has loaded the same side config. Have `sideNames` (`loops/cross.mjs`) also return `trunk` (from `branchKinds(sideConfig).trunk`), and the CLI's `names` verb print it as a `trunk=` line after `prd=`. In `rm.sh`, read `s_trunk` from `$side_names` (`sed -n 's/^trunk=//p'`) beside `s_topic`/`s_prd`, and drop the `config.mjs get` call and its die; keep a die if the line comes back empty ("rm: couldn't read side $side's trunk …"). No other behaviour change. Update `loops/cross.test.mjs`'s `names` expectations (the sideNames test and the CLI's key=value test) for the new field. Touch no other file unless `loops/rm-cross.test.mjs` pins the old call.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/cross.test.mjs`): `sideNames` returns the side's own trunk, and `names` prints `trunk=<side trunk>` after `prd=`.
+- `loops/rm-cross.test.mjs` passes; no `config.mjs" get branches.trunk` left in `loops/rm.sh` (grep).
 
 ## How to run this plan
 
