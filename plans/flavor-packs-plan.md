@@ -4,9 +4,15 @@
 
 ## Status
 
+**From the user:** none yet.
+
+**Landing mode:** run everything through (started run-through by the dispatcher, 2026-11-28).
+
+**Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
+
 | Slice | Wave | State   | Merge into `prd/flavor-packs` |
 | ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | planned | —                             |
+| 1     | 1    | started | —                             |
 | 2     | 2    | planned | —                             |
 | 3     | 2    | planned | —                             |
 | 4     | 3    | planned | —                             |
