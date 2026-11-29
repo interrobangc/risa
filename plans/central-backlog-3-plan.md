@@ -15,13 +15,13 @@
 | 1     | 1    | merged (hand-off ce05dc8) | a65187b                            |
 | 2     | 2    | merged (hand-off 8e78a92) | 0b7c4f9                            |
 | 4     | 2    | merged (hand-off 12e9511) | 1467c2d                            |
-| 3     | 3    | started (agent on opus)   |                                    |
+| 3     | 3    | merged (hand-off 218796f) | c88f8dd                            |
 
 **Wave 1:** landed in main as 756f960 through PR #118 (CI unit green, run 46276911219; Codex out of credits, so `--no-review`, said in report a190). Slice 1's worktree removed. Docs at landing: nothing folded yet; the hard kind's doc lines come with slice 3 (`loops/docs/inbox.md`).
 
 **Wave 2:** landed in main through PR #120 (CI unit green, run 46278307920; Codex out of credits, so `--no-review`, said in the report). Slice 2 changed one row of `loops/fleet-records.test.mjs` (a `--source fable` rank with no record, now refused by design) to `opus`. Slice worktrees removed. Docs at landing: nothing folded; the inbox doc's fleet entry (a Fable rank carries `source: fable` and `(HARD <trigger>, <id>)` in its why) comes with slice 3. Slice 4 noted that the asks heading "DECIDED FOR YOU (by a skeptic, …)" doesn't name Fable: left as is, out of the plan.
 
-**Wave 3:** sync skipped (main shares no file); slice 3 worktree `central-backlog-3-3` made, agent spawned on opus (2026-11-29).
+**Wave 3:** sync skipped (main shares no file); slice 3 worktree `central-backlog-3-3` made, agent spawned on opus (2026-11-29); merged as c88f8dd. Slice 3 raised the `inbox.md` docs budget (`loops/docs-budget.mjs`, +156 B) to fit the fleet entry. Gate: `risa ci run unit`.
 
 **Backlog:** RISA-1160 is `done` when slices 3 and 4 have landed.
 
