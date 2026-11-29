@@ -2,7 +2,7 @@
 // backlog: `ci file` (a verdict's flakes) and `ci zone-file` (a release verdict's
 // second-zone failures; the release gate files through fileZoneVerdict).
 import { sortFlakes } from "./blame.mjs";
-import { failureLabel, logFailure } from "./ci-blame.mjs";
+import { failureLabel, logFailure, trunkBranch } from "./ci-blame.mjs";
 import { EXIT } from "./ci-io.mjs";
 import { findVerdict, readVerdict, unknown } from "./ci-runs.mjs";
 import { zoneFindings } from "./release.mjs";
@@ -14,13 +14,15 @@ import { zoneFindings } from "./release.mjs";
 
 /**
  * `ci file`: file a verdict's flakes: the given run's, else the commit's latest. The
- * landing passes --run and --base (dev before its merge), since after the merge the
+ * landing passes --run and --base (the trunk before its merge), since after the merge the
  * branch's diff is empty, and --no-push on a local landing. A list of runs (1,2: a
- * recheck and the verdict it carried) files each one's; the worst exit wins.
+ * recheck and the verdict it carried) files each one's; the worst exit wins. The
+ * branch's diff is against the config's trunk (branches.trunk), read once here.
  * @param {{ branch: string, sha: string, base?: string | null, runId?: string | null, noPush?: boolean }} request
  * @param {Io} io
  */
-export function fileFlakes({ runId = null, ...request }, io) {
+export function fileFlakes({ runId = null, ...given }, io) {
+  const request = { ...given, trunk: trunkBranch() };
   if (!runId?.includes(",")) return fileRunFlakes({ ...request, runId }, io);
   let code = EXIT.green;
   for (const id of runId.split(",")) code = Math.max(code, fileRunFlakes({ ...request, runId: id }, io));
@@ -29,10 +31,10 @@ export function fileFlakes({ runId = null, ...request }, io) {
 
 /**
  * One run's flakes (fileFlakes).
- * @param {{ branch: string, sha: string, base?: string | null, runId?: string | null, noPush?: boolean }} request
+ * @param {{ branch: string, sha: string, trunk: string, base?: string | null, runId?: string | null, noPush?: boolean }} request
  * @param {Io} io
  */
-function fileRunFlakes({ branch, sha, base = null, runId = null, noPush = false }, io) {
+function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush = false }, io) {
   const given = runId ? readVerdict(io, Number(runId)) : null;
   if (runId && (!given || given.narrowed)) return unknown(io, `no whole-tier verdict in run ${runId}`);
   const found = given ? { verdict: given, run: null } : findVerdict({ sha }, io);
@@ -43,8 +45,9 @@ function fileRunFlakes({ branch, sha, base = null, runId = null, noPush = false 
     io.log("no flakes to file");
     return EXIT.green;
   }
-  if (!base && !io.git(["fetch", "--quiet", "origin", "dev"]).ok) return unknown(io, "could not fetch dev");
-  const diff = io.git(["diff", "--name-only", `${base ?? "refs/remotes/origin/dev"}...${sha}`]);
+  if (!base && !io.git(["fetch", "--quiet", "origin", trunk]).ok)
+    return unknown(io, `could not fetch ${trunk}`);
+  const diff = io.git(["diff", "--name-only", `${base ?? `refs/remotes/origin/${trunk}`}...${sha}`]);
   // Without the diff, nothing says whose the flake is: nothing is written.
   if (!diff.ok) return unknown(io, "could not read what the branch changed");
   const touched = diff.out ? diff.out.split("\n") : [];
@@ -56,7 +59,8 @@ function fileRunFlakes({ branch, sha, base = null, runId = null, noPush = false 
     if (!out) return unknown(io, "could not file the flakes");
     for (const f of out.filed) io.log(`  ${f.created ? "filed" : "noted on"} ${f.id}`);
     for (const line of out.removed) io.log(`  left the quarantine: ${line.replaceAll("\t", " ")}`);
-    if (push && out.pushed === false) return unknown(io, "the quarantine commit is on dev but wasn't pushed");
+    if (push && out.pushed === false)
+      return unknown(io, `the quarantine commit is on ${trunk} but wasn't pushed`);
   }
   return sorted.branch.length ? EXIT.file : EXIT.green;
 }
