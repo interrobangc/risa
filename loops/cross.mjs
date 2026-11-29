@@ -21,7 +21,7 @@
 //                                          empty line; a bad Repo: the error, exit 1
 //   node cross.mjs repos                   the plan on stdin: each side, one a line
 //   node cross.mjs names <home> <topic> --main <side main> [--slice <n>]
-//                                          topic=, worktree=, prd= (and slice=,
+//                                          topic=, worktree=, prd=, trunk= (and slice=,
 //                                          sliceWorktree= with --slice), from the
 //                                          side's config
 //   node cross.mjs mark <home> <topic> --main <side main> --home-main <home main>
@@ -139,7 +139,7 @@ export function sideRepos(planText) {
 /**
  * The side's names for HOME's TOPIC, from the side's own prefixes: its topic
  * (`<home>-<topic>`), its worktree (under `.loops`, relative to the side's main
- * checkout) and prd branch, and each slice's branch and worktree.
+ * checkout), prd branch and trunk, and each slice's branch and worktree.
  * @param {string} home the home project's name @param {string} topic
  * @param {Record<string, any>} sideConfig the side's project config
  */
@@ -150,6 +150,7 @@ export function sideNames(home, topic, sideConfig) {
     topic: sideTopic,
     worktree: join(LOOPS, sideTopic),
     prd: b.branch("prd", sideTopic),
+    trunk: b.trunk,
     /** @param {number | string} n */
     slice: (n) => b.branch("slice", sideTopic, n),
     /** @param {number | string} n */
@@ -258,7 +259,7 @@ export function run(argv, { stdin = () => readFileSync(0, "utf8"), env = process
       );
     if (verb === "names" && args.length === 2 && opts.main) {
       const n = sideNames(args[0], args[1], sideConfig(opts.main));
-      const out = { topic: n.topic, worktree: join(opts.main, n.worktree), prd: n.prd };
+      const out = { topic: n.topic, worktree: join(opts.main, n.worktree), prd: n.prd, trunk: n.trunk };
       if (opts.slice)
         Object.assign(out, {
           slice: n.slice(opts.slice),

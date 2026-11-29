@@ -39,15 +39,23 @@ let side = "";
 let sideConfig = {};
 let n = 0;
 
-/** A repo folder at DIR with a risa.json: the fixture's, named NAME, with PREFIXES. */
-const repo = (/** @type {string} */ name, /** @type {Record<string, string>} */ prefixes = {}) => {
+/** A repo folder at DIR with a risa.json: the fixture's, named NAME, with PREFIXES (and TRUNK). */
+const repo = (
+  /** @type {string} */ name,
+  /** @type {Record<string, string>} */ prefixes = {},
+  /** @type {string | undefined} */ trunk = undefined,
+) => {
   const dir = join(tmp, name);
   mkdirSync(dir, { recursive: true });
   const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   const config = {
     ...base,
     name,
-    branches: { ...base.branches, prefixes: { ...base.branches.prefixes, ...prefixes } },
+    branches: {
+      ...base.branches,
+      ...(trunk ? { trunk } : {}),
+      prefixes: { ...base.branches.prefixes, ...prefixes },
+    },
   };
   // The fixture's data files are named relative to its folder; none is read here.
   writeFileSync(join(dir, "risa.json"), JSON.stringify(config, null, 2));
@@ -64,7 +72,7 @@ const machine = (/** @type {unknown[]} */ repos) => {
 beforeAll(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), "cross-")));
   home = repo("home").dir;
-  const s = repo("side", { prd: "feature/", slice: "task/" });
+  const s = repo("side", { prd: "feature/", slice: "task/" }, "develop");
   side = s.dir;
   sideConfig = s.config;
 });
@@ -160,9 +168,10 @@ describe("the Repo field", () => {
 });
 
 describe("sideNames", () => {
-  it("names the side's topic, worktrees and branches from its own prefixes", () => {
+  it("names the side's topic, worktrees, branches and trunk from its own config", () => {
     const names = sideNames("home", "t", sideConfig);
     expect([names.topic, names.worktree, names.prd]).toEqual(["home-t", ".loops/home-t", "feature/home-t"]);
+    expect(names.trunk).toBe("develop");
     expect([names.slice(3), names.sliceWorktree(3)]).toEqual(["task/home-t/3", ".loops/home-t-3"]);
   });
 });
@@ -207,6 +216,7 @@ describe("the command line", () => {
         "topic=home-t",
         `worktree=${side}/.loops/home-t`,
         "prd=feature/home-t",
+        "trunk=develop",
         "slice=task/home-t/3",
         `sliceWorktree=${side}/.loops/home-t-3`,
         "",
