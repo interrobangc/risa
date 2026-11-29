@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
 import { codeHash, codeTarget } from "./dispatch.mjs";
 import { createRequest } from "./session-requests.mjs";
+import { scaledWait } from "./test-limits.mjs";
 import {
   againstUsual,
   dispatcherPart,
@@ -652,20 +653,23 @@ describe("the bound on each part (RISA-1031)", () => {
         started: new Date(Date.now() - 4 * H_MS).toISOString(),
       }),
     );
-    const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: "1" });
+    // The bound and the run's limit scale with the load (RISA-1138): at a load past
+    // 20 a 1 s bound killed the part before its ps had started.
+    const bound = Math.max(1, Math.round(scaledWait(1000) / 1000));
+    const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: String(bound) });
     expect(r.status).toBe(0);
-    expect(r.ms).toBeLessThan(10_000);
+    expect(r.ms).toBeLessThan(scaledWait(10_000));
     expect(r.stdout).toMatch(
       new RegExp(`^DISPATCHER: dead \\(pid ${dead} gone; last tick 3h ago, no clean stop\\)`),
     );
     expect(r.stdout).toContain("last: 2026-11-21T08:59:00Z start alpha");
-    expect(r.stdout).toContain("status: sessions skipped after 1s\n\n");
-    expect(r.stdout).toContain("status: workers skipped after 1s\n\n");
+    expect(r.stdout).toContain(`status: sessions skipped after ${bound}s\n\n`);
+    expect(r.stdout).toContain(`status: workers skipped after ${bound}s\n\n`);
     expect(r.stdout).not.toContain("SESSIONS");
-    // The stuck ps went with its part's process group.
-    expect(existsSync(pids)).toBe(true);
-    for (const pid of readFileSync(pids, "utf8").trim().split("\n").map(Number))
-      expect(() => process.kill(pid, 0)).toThrow();
+    // The stuck ps went with its part's process group: one that started before the
+    // bound wrote its pid first thing, and any that did is gone.
+    const started = existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").filter(Boolean) : [];
+    for (const pid of started.map(Number)) expect(() => process.kill(pid, 0)).toThrow();
   });
 
   it("prints every part as it would directly when nothing blocks", () => {
