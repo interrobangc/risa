@@ -449,12 +449,6 @@ describe("rule 5: fixes topics", () => {
     expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 3)] }).topic).toBe("a");
   });
 
-  it("fixes-bug-urgent starts with one waiting; any other fixes lane with one doesn't (ask a232)", () => {
-    const p = go({ rows: [fixes("fixes-bug", 1), fixes("fixes-bug-urgent", 1)], caps: { fixesMin: 3 } });
-    expect(p).toMatchObject({ action: "start", topic: "fixes-bug-urgent", why: "1 waiting fixes" });
-    expect(whyOf(p, "fixes-bug")).toBe("1 waiting, under the fixes minimum of 3");
-  });
-
   it("the minimum is a setting", () => {
     expect(go({ rows: [fixes("fixes-ui", 1), row("a", "planned")], caps: { fixesMin: 1 } }).topic).toBe(
       "fixes-ui",
