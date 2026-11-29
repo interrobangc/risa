@@ -16,7 +16,7 @@
 | 2     | 2    | landed      | dc6f59f8                         |
 | 3     | 3    | landed      | 54d588e5                         |
 | 4     | 3    | landed      | a3e3e1df                         |
-| 5     | 4    | started     |                                  |
+| 5     | 4    | merged      | 484ce5c0                         |
 | 6     | 5    | not started |                                  |
 
 **Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
@@ -25,7 +25,7 @@
 
 **Wave 3:** landed in main through PR #150 as 64e85d57 (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46311719543 green), to-test 2026-11-29-1631. Slice 3 and 4 worktrees removed. Docs folded: inbox (`fleet-claims.json`), machinery (fleet verbs, a start's account).
 
-**Wave 4:** started 2026-11-29: backlog ingested (nothing new for this topic), main merged (d9b89aec), slice 5 started on opus (worktree fleet-placement-5, agent spawned). **Facts for slice 5:** Facts for it from slice 4: `autoSwapOf`'s `moving` set in `loops/dispatch.mjs` decides on `from.startsWith("the current account")` and calls `claudeChoiceFor` without a session; once records carry `account`, pass the session name there and in `context.mjs`. `headroomAccount` has no exclude-current option: filter `accounts` before calling it. Budget lanes compare with this machine's live lanes per account. `startAccountOf(p, …)` in dispatch.mjs gathers readings, drains, lanes per account and fleet records. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
+**Wave 4:** started 2026-11-29: backlog ingested (nothing new for this topic), main merged (d9b89aec), slice 5 handed off (11c9db3c, quick check green) and merged as 484ce5c0; wave CI `unit` run requested. Hand-off notes: `laneAccountsTick` in dispatch.mjs writes only this repo's records; lanes with a record account no longer follow the machine's swap in `autoSwapOf`/`swapOf`. **Facts for slice 5:** Facts for it from slice 4: `autoSwapOf`'s `moving` set in `loops/dispatch.mjs` decides on `from.startsWith("the current account")` and calls `claudeChoiceFor` without a session; once records carry `account`, pass the session name there and in `context.mjs`. `headroomAccount` has no exclude-current option: filter `accounts` before calling it. Budget lanes compare with this machine's live lanes per account. `startAccountOf(p, …)` in dispatch.mjs gathers readings, drains, lanes per account and fleet records. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
