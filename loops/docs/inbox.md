@@ -18,3 +18,7 @@ A session that helps the dev keeper add to and edit the inbox (`plans/inbox.md`)
 - **Ingest from a store:** `{{backlog}} ingest` files new lines (none twice) and drops a line from the store only once its item is on origin's trunk; the doctor names any left.
 - **The fleet's files** (`{{prd}} fleet help`): beside `<name>.md`, `<name>.status.json` (its home dispatcher's digest) and `<name>.answers.json` (answers from anywhere, applied at home); `fleet-brief.json`, `fleet-ranks.json` and `fleet-ledger.json` from any checkout. A `charter.md` beside a project's backlog file is the user's.
 - **Its settings:** `loops/inbox-settings.json`, the context hook's (`context-settings.json`) plus `effortLevel: low` and `fastMode: false`.
+
+## Research notes
+
+Notes are `research/<topic>.md` in the inbox store, shared by every project and machine: `{{prd}} research list|show|edit|append`. Ingest and `projects` never read them; a brief names the notes it rests on, never pastes one.
