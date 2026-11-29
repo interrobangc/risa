@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 2 landed in main as 96e1cc9f (PR #146, unit run 46308253996, --no-review: Codex out of credits; landed on an unsynced tip, main's 5 commits shared no file; report filed). Docs at landing: none this wave (the plan folds them in slice 6). Wave 3 (session 3, 2026-11-29): sync skipped (main shares no file); slice 4 started, worktree ci-churn-3-4, agent on opus. Wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 4 edits only the PR path's fork before `run_gate`. Slice 3's hand-off notes for slice 4: run `loops/land-batch.sh lead <stamp>` when `wait` prints `lead` (a takeover is the same call); a `land` outcome carries `sha`, `run`, `tier`, `kind`, `ranTier`, `merged[]` and maybe `sync`, `flakes`, a member `note`; members with no PR number keep their remote branch; the lead test copies `backlog/lock.mjs` into the land fixture.
+**Now (2026-11-29):** wave 2 landed in main as 96e1cc9f (PR #146, unit run 46308253996, --no-review: Codex out of credits; landed on an unsynced tip, main's 5 commits shared no file; report filed). Docs at landing: none this wave (the plan folds them in slice 6). Wave 3 (session 3, 2026-11-29): sync skipped (main shares no file); slice 4 (opus) handed off (dfc686bd, check passed) and merged as 778162c8; wave CI run next. Slice 4's notes for 5: `decide` reads a `batch` record (its first step, `batch=<stamp>`) as pre-merge; the notice and to-test 'landed as' name the candidate's sha; tier `none` never batches. Wave 1: 05d8b4e8 (PR #143). Watch: `loops/land.sh` hot for staging-ship (held); slice 4 edits only the PR path's fork before `run_gate`. Slice 3's hand-off notes for slice 4: run `loops/land-batch.sh lead <stamp>` when `wait` prints `lead` (a takeover is the same call); a `land` outcome carries `sha`, `run`, `tier`, `kind`, `ranTier`, `merged[]` and maybe `sync`, `flakes`, a member `note`; members with no PR number keep their remote branch; the lead test copies `backlog/lock.mjs` into the land fixture.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
 | 1     | 1    | landed  | eb69a3f5                    |
 | 2     | 1    | landed  | 67538e90                    |
 | 3     | 2    | landed  | 5328e331                    |
-| 4     | 3    | started |                             |
+| 4     | 3    | merged  | 778162c8                    |
 | 5     | 4    | planned |                             |
 | 6     | 4    | planned |                             |
 
