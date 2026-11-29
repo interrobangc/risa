@@ -6,7 +6,7 @@
 // backlog.mjs asks it.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../loops/config.mjs";
+import { inboxStore, planningStore } from "../loops/config.mjs";
 import { storeFor } from "./inbox-store.mjs";
 
 /**
@@ -51,25 +51,38 @@ export const archiveText = (config, main, opts = {}) => textOf(config, main, "ar
 /**
  * The store write of the backlog and archive (`inbox.planning` only): EDIT gets the
  * store tip's `{ backlog, archive }` (null: no file yet) and returns their new texts
- * (null: unchanged), run again on the new tip when another push came first. One
- * commit changes both; null when nothing changed. Throws without the setting: the
- * trunk's backlog is backlog.mjs's to write.
+ * (null: unchanged), run again on the new tip when another push came first. With
+ * `inbox`, the project's store inbox file is a third (`texts.inbox`; ingest drops its
+ * filed lines in the same commit). One commit changes them all; null when nothing
+ * changed. MESSAGE may be a function, called after each EDIT. Throws without the
+ * setting: the trunk's backlog is backlog.mjs's to write.
  * @param {Record<string, any>} config a valid config
- * @param {(texts: { backlog: string | null, archive: string | null }) =>
- *   { backlog?: string | null, archive?: string | null }} edit
- * @param {string} message the commit message
- * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined> }} [opts]
+ * @param {(texts: { backlog: string | null, archive: string | null, inbox?: string | null }) =>
+ *   { backlog?: string | null, archive?: string | null, inbox?: string | null }} edit
+ * @param {string | (() => string)} message the commit message
+ * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
+ *   inbox?: boolean }} [opts]
  * @returns {string | null} the store commit
  */
-export function writeBacklog(config, edit, message, { env = process.env, ...opts } = {}) {
+export function writeBacklog(config, edit, message, { env = process.env, inbox = false, ...opts } = {}) {
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: the backlog is on the trunk (no inbox.planning)`);
   const { backlog, archive } = planning;
+  const inboxFile = inbox ? /** @type {{ file: string }} */ (inboxStore(config)).file : null;
   return storeFor(planning.repo, { env }).writeFiles(
-    [backlog, archive],
+    inboxFile ? [backlog, archive, inboxFile] : [backlog, archive],
     (texts) => {
-      const next = edit({ backlog: texts[backlog] ?? null, archive: texts[archive] ?? null }) ?? {};
-      return { [backlog]: next.backlog ?? null, [archive]: next.archive ?? null };
+      const next =
+        edit({
+          backlog: texts[backlog] ?? null,
+          archive: texts[archive] ?? null,
+          ...(inboxFile ? { inbox: texts[inboxFile] ?? null } : {}),
+        }) ?? {};
+      return {
+        [backlog]: next.backlog ?? null,
+        [archive]: next.archive ?? null,
+        ...(inboxFile ? { [inboxFile]: next.inbox ?? null } : {}),
+      };
     },
     message,
     opts,
