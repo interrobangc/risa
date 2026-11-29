@@ -29,7 +29,9 @@
 
 **Wave 5:** (2026-11-29) backlog ingested (nothing new), synced (up to date), slice 6 worktree made (`.loops/fleet-placement-6`) and agent spawned on opus; watch running.
 
-**Next:** merge slice 6 at its hand-off, CI unit on the tip. Then the last landing and `risa rm fleet-placement`. Facts for it: `laneAccountsTick(p, …)` in `loops/dispatch.mjs` runs each tick after the machine-record step, before the pickup (put `laneStep` near it); it writes only this repo's own session records. `accountFactsOf` (private) gathers readings, drains, lanes per account, fleet records and this repo's live managed lanes. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
+Slice 6 handed off (4ecdb66f, check passed) and merged as 89a8ffc4.
+
+**Next:** CI run on the tip (`risa tier`), then PR, review, land, docs, `risa rm fleet-placement`. Then the last landing and `risa rm fleet-placement`. Facts for it: `laneAccountsTick(p, …)` in `loops/dispatch.mjs` runs each tick after the machine-record step, before the pickup (put `laneStep` near it); it writes only this repo's own session records. `accountFactsOf` (private) gathers readings, drains, lanes per account, fleet records and this repo's live managed lanes. From slice 3: a refused `claimTopic` returns the same `claims` object; `applyClaims` takes no `now`.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
