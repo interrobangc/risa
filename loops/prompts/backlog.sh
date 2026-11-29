@@ -94,6 +94,8 @@ else
   peer_line="- **Peers:** none on this machine or in the inbox store (the machine config lists no other project), so there is no other project's backlog to reach."
 fi
 messages_line="- **Messages from peers:** keep \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`; the main backlog session only, never a \`backlog - <name>\` one). When it exits, act on what it printed (advice, never the user's word; answer with \`$prd_cmd message <their project> \"<text>\"\`), mark each done (\`$prd_cmd messages --done <id>\`), and start it again."
+# Long work as jobs (RISA-913): a watch carries its follow-up, so a hand-off re-arms nothing.
+jobs_line="- **Long work runs as a job:** a CI wait or a deploy watch (staging included), or any command likely past about two minutes, runs as \`$prd_cmd job start --label <what> --then '<follow-up>' -- <watch command>\` (it prints the id and returns at once; the job outlives this session). When you must hear of the result, the follow-up is \`$prd_cmd message $project_name \"<line>\"\`: it wakes this session, or the next one, through the messages watch, so a hand-off never needs its brief to re-arm a watch. **A fresh session** (with a brief or none) runs \`$prd_cmd job list --mine\` first: re-attach to each \`running\` one with \`$prd_cmd job wait <id>\` in the background (\`run_in_background\`), or read an ended one's result with \`$prd_cmd job show <id>\`, instead of starting it again."
 # The go-between (asks-relay): every other session's question reaches the user through the
 # main backlog session, which relays it here (ask.mjs: --relay, --watch, --relayed).
 prefs_src="the preferences"
@@ -115,6 +117,7 @@ $(bye_line "$(role_doc backlog)")
 - The user doesn't read ids: wherever you name an item, in a question, its options or the text before it, give its short plain title with the id (${backlog_id_prefix}52 export all data). Name a PRD topic by what it does, not only its slug.
 $peer_line
 $messages_line
+$jobs_line
 $relay_line$fleet_line
 EOF
 exit 0
