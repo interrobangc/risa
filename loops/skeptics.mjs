@@ -372,8 +372,13 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
   };
 }
 
-/** The slice-size cap (B-596), which the plan brief carries beside the handbook's skeptic pass. */
-export const SLICE_SIZE_RULE = `**A slice too big:** one that would change more than about 4 files, need more than one test file (its fields line's \`Check:\` names the one), share its \`Check:\` file with another slice in the wave, or touch more than one running topic's hot file (\`${toolCmd.backlog} prd list\`), is a send-back: split it into slices that each land on their own.`;
+/**
+ * The slice-size check the plan brief carries beside the handbook's skeptic pass:
+ * judgement only. Its counts (B-596: about 4 files, one Check file, a running
+ * topic's hot file) and a missing Blocked by are `check-plan.mjs --plan`'s,
+ * which the planner runs clean before the skeptic (RISA-1121).
+ */
+export const SLICE_SIZE_RULE = `**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a send-back: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (\`check-plan --plan\`), which the planner ran clean on this draft: don't recount them.`;
 
 const JOB = {
   ask: (r) =>

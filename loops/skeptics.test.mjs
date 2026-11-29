@@ -340,14 +340,23 @@ describe("the brief", () => {
     for (const word of words) expect(brief).toContain(word);
   });
 
-  it("the plan brief carries the slice-size cap; the others don't", () => {
+  it("the plan brief judges a slice's size but leaves the mechanical rules to check-plan; the others don't", () => {
     const brief = (kind) => skepticBrief(kind, { evidence: "x", rules: rules() });
-    expect(brief("plan")).toContain(SLICE_SIZE_RULE);
-    expect(SLICE_SIZE_RULE).toContain("more than about 4 files");
-    expect(SLICE_SIZE_RULE).toContain("one test file (its fields line's `Check:` names the one)");
-    expect(SLICE_SIZE_RULE).toContain("share its `Check:` file with another slice in the wave");
-    expect(SLICE_SIZE_RULE).not.toContain("8 files");
+    const plan = brief("plan");
+    expect(plan).toContain(SLICE_SIZE_RULE);
+    expect(SLICE_SIZE_RULE).toContain("judge its scope, not its counts");
     expect(SLICE_SIZE_RULE).toContain("split it into slices that each land on their own");
+    expect(SLICE_SIZE_RULE).toContain("`check-plan --plan`");
+    // The counts and the hot files are check-plan.mjs's (RISA-1121); a missing Blocked by
+    // still reaches it through the handbook's skeptic pass until loops/docs/planner.md follows.
+    for (const rule of [
+      "about 4 files",
+      "`Check:` names the one",
+      "share its `Check:` file",
+      "running topic's hot file",
+      "prd list",
+    ])
+      expect(plan).not.toContain(rule);
     for (const kind of ["ask", "land"]) expect(brief(kind)).not.toContain(SLICE_SIZE_RULE);
   });
 

@@ -114,7 +114,9 @@ export const SHAPE = [
   ["tool.self", "flag?"],
   // Paths, from the repo's root.
   ["paths.backlog", "path"],
-  ["paths.inbox", "path"],
+  // The trunk inbox: needed unless inbox.repo is set (then unread, and the loader fills it
+  // as <paths.plans>/inbox.md when left out, so no reader goes without a value).
+  ["paths.inbox", "path?"],
   ["paths.archive", "path"],
   ["paths.plans", "path"],
   ["paths.docs", "path"],
@@ -335,6 +337,8 @@ export function configProblems(raw) {
   const idPrefix = has.get("backlog.idPrefix");
   if (has.has("backlog.formerIdPrefix") && has.get("backlog.formerIdPrefix") === idPrefix)
     problems.push("backlog.formerIdPrefix: must differ from backlog.idPrefix");
+  // The trunk inbox is needed unless the store holds the inbox.
+  if (!has.has("paths.inbox") && !has.has("inbox.repo")) problems.push("paths.inbox: missing");
   // The inbox group needs its repo; its file is a name at the store's root.
   if (isObject(/** @type {Record<string, unknown>} */ (raw).inbox) && !has.has("inbox.repo"))
     problems.push("inbox.repo: missing");
@@ -436,8 +440,19 @@ export function loadConfig({ path, env = process.env } = {}) {
   const problems = configProblems(raw);
   if (problems.length) throw new ConfigError(problems.map((p) => `${file}: ${p}`));
   const root = rootOf(file);
-  return { config: root === dirname(file) ? raw : withRuleFiles(raw, root), path: file, root };
+  const config = withTrunkInbox(raw);
+  return { config: root === dirname(file) ? config : withRuleFiles(config, root), path: file, root };
 }
+
+/**
+ * A valid config with `paths.inbox` set: as given, else (a store holds the inbox) a copy
+ * with `<paths.plans>/inbox.md`, which nothing reads while `inbox` is set.
+ * @param {Record<string, any>} raw a valid config
+ */
+const withTrunkInbox = (raw) =>
+  raw.paths.inbox === undefined
+    ? { ...raw, paths: { ...raw.paths, inbox: `${raw.paths.plans}/inbox.md` } }
+    : raw;
 
 /**
  * The test rules and gates the folder form finds by name: an unset key of these is

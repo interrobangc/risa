@@ -8,7 +8,8 @@
 // whose ## heading is one of the generic doc's ## headings goes at the end of that
 // section; the rest follow the generic doc's last line (mergeAdditions). One
 // that opens with an HTML comment (`<!-- … -->`, a pointer for someone reading the
-// file itself) has it left out. With a section, only that heading's text: the
+// file itself) has it left out, and so does a one-line paragraph under its # title
+// that sends the reader to this command for the role (dropPointer). With a section, only that heading's text: the
 // heading line through the line before the next heading of its level or higher,
 // from the merged doc. The tool's own commands are `{{prd}}` and `{{backlog}}` in the
 // generic docs, filled from the config's tool names (the additions may use them too).
@@ -29,6 +30,20 @@ export class DocError extends Error {}
 
 /** An additions file's opening HTML comment, with the blank lines after it. */
 const LEADING_COMMENT = /^<!--[\s\S]*?-->[ \t]*\n(\s*\n)*/;
+
+/**
+ * An additions file's opening pointer, for someone reading the file itself: under
+ * its # title, a one-line paragraph sending them to the doc command (`Read after
+ * the generic planner doc (\`risa doc planner\`).`). The merged doc already is
+ * what it points to, so it is left out; the title stays.
+ * @param {string} additions
+ * @param {string} role
+ */
+export const dropPointer = (additions, role) =>
+  additions.replace(
+    /^(# [^\n]*\n\s*\n)[^\n#][^\n]*`[^`\n]*\bdoc ([\w-]+)`[^\n]*(?:\n(?:[ \t]*\n)+|\n?$)/,
+    (m, title, named) => (named === role ? title : m),
+  );
 
 const read = (file, what) => {
   try {
@@ -204,7 +219,7 @@ export function roleDoc(role, { config, root, section, genericDir = GENERIC_DIR 
         join(root, entry.additions),
         `the ${role} role's additions, ${entry.additions},`,
       );
-      text = mergeAdditions(text, additions.replace(LEADING_COMMENT, ""));
+      text = mergeAdditions(text, dropPointer(additions.replace(LEADING_COMMENT, ""), role));
     }
   }
   text = fillNames(text, config);

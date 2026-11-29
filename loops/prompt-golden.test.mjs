@@ -8,7 +8,12 @@
 // `pnpm exec vitest run --project tooling:unit loops/prompt-golden.test.mjs -u`, the
 // project's with `node loops/project-check.mjs --write-golden`, and review
 // their diffs.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 
@@ -45,4 +50,35 @@ describe("the prompts, byte for byte, for every kind and flag", () => {
     for (const name of ["pnpm", "docs/agents/", "AGENTS.md is", "B-<n>", "plans/inbox.md", "on dev"])
       expect(out, name).not.toContain(name);
   }, 60_000);
+});
+
+describe("the inbox prompt rendered for a project with an inbox store (RISA-1133)", () => {
+  // The rendered repo is a copy of loops/ with no backlog/: the store CLI is the install's.
+  it("succeeds and names the store CLI by its path in Risa's install", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-golden-inbox-")));
+    try {
+      const remote = join(root, "store.git");
+      execFileSync("git", ["init", "-q", "--bare", remote]);
+      const config = join(root, "risa.json");
+      const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+      writeFileSync(config, JSON.stringify({ ...sample, inbox: { repo: remote } }, null, 2));
+      const env = {
+        RISA_INBOX_STORE: join(root, "clones"),
+        GIT_AUTHOR_NAME: "T",
+        GIT_AUTHOR_EMAIL: "t@example.com",
+        GIT_COMMITTER_NAME: "T",
+        GIT_COMMITTER_EMAIL: "t@example.com",
+      };
+      storeFor(remote, { env }).write("far.md", () => "# Inbox\n", "inbox: start far.md", { log: () => {} });
+      const out = renderPrompts(config, { cases: [["inbox"]], env });
+      expect(out).toMatch(/^===== inbox \(exit 0\)\n/);
+      expect(out).toContain(`one file per project in their inbox store (${remote})`);
+      expect(out).toContain("- `far`, no checkout on this machine\n");
+      expect(out).toContain("`node <risa>/backlog/inbox-store.mjs add --project <name>");
+      expect(out).not.toContain("<root>/main/backlog");
+      expect(existsSync(new URL("../backlog/inbox-store.mjs", import.meta.url))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
