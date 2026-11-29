@@ -1,12 +1,15 @@
 // A backlog session's peers (peers.mjs, RISA-984): the machine config's other
-// repos by their own configs' names, its CLI's lines, and the backlog prompt's peer
-// rule rendered from them. Temp repos and a temp machine config; never ~/.risa.
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+// repos by their own configs' names, the inbox store's projects with their homes, its
+// CLI's lines, and the backlog prompt's peer rule rendered from them. Temp repos, a
+// temp machine config and a temp bare repo as the store; never ~/.risa.
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { HOMES_FILE } from "./home.mjs";
 import { peersOf } from "./peers.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 
@@ -22,25 +25,88 @@ const repo = (/** @type {string} */ dir, /** @type {string} */ name, text = "") 
   writeFileSync(join(path, "risa.json"), text || JSON.stringify({ ...sample, name }));
   return path;
 };
+/** makeRepo copies loops/ alone; peers.mjs reads the store through backlog/ beside it. */
+const withBacklog = (/** @type {string} */ path) =>
+  cpSync(fileURLToPath(new URL("../backlog", import.meta.url)), join(path, "backlog"), {
+    recursive: true,
+    filter: (src) => !src.endsWith(".test.mjs"),
+  });
 const main = join(root, "main");
 makeRepo(main);
+withBacklog(main);
 const alpha = repo("alpha", "alpha-app");
 const beta = repo("beta", "beta-site");
 const broken = repo("broken", "", "{ not json");
 
-/** A machine config listing REPOS (paths), as RISA_MACHINE_CONFIG. */
+/** A machine config listing REPOS (paths), as RISA_MACHINE_CONFIG (and an empty store root). */
 const machine = (/** @type {string} */ file, /** @type {string[]} */ repos) => {
   const path = join(root, file);
   writeFileSync(path, JSON.stringify({ repos: repos.map((p) => ({ path: p })) }));
-  return { RISA_MACHINE_CONFIG: path };
+  return { RISA_MACHINE_CONFIG: path, RISA_INBOX_STORE: join(root, "no-clones") };
 };
 
-/** peersOf MAIN on ENV, with the warnings it gave. */
-const peers = (/** @type {Record<string, string>} */ env) => {
+/** peersOf FROM (main) on ENV, with the warnings it gave. */
+const peers = (/** @type {Record<string, string>} */ env, from = main) => {
   /** @type {string[]} */
   const warnings = [];
-  return { peers: peersOf(main, env, (l) => void warnings.push(l)), warnings };
+  return { peers: peersOf(from, env, (l) => void warnings.push(l)), warnings };
 };
+/** A peer here with no store and no home. */
+const local = (/** @type {string} */ name, /** @type {string} */ path) => ({
+  name,
+  main: path,
+  backlog: sample.tool.backlog,
+  home: null,
+  store: false,
+});
+
+// The store: a temp bare repo holding inbox files for the first repo (sample.md) and
+// for sample-peer and gamma (gamma.md: the inbox stem of the gamma-app repo here), and a
+// homes file naming another machine for sample-peer and this one for gamma.
+const remote = join(root, "store.git");
+execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+const storeEnv = {
+  ...process.env,
+  HOME: join(root, "home"),
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+  RISA_INBOX_STORE: join(root, "clones"),
+};
+const store = storeFor(remote, { env: storeEnv });
+for (const [file, text] of [
+  ["sample.md", "# sample\n"],
+  ["sample-peer.md", "# sample-peer\n"],
+  ["gamma.md", "# gamma\n"],
+  [
+    HOMES_FILE,
+    JSON.stringify({
+      "sample-peer": { machine: "mac-b", since: "2026-11-28T10:00:00Z" },
+      gamma: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
+      sample: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
+      inbox: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
+    }),
+  ],
+])
+  store.write(file, () => text, `seed ${file}`, { log: () => {} });
+store.files(); // the clone holds the last fetched copy, which peersOf reads
+const inboxed = { ...sample, inbox: { repo: remote } };
+const first = join(root, "first");
+const firstConfig = join(root, "first.json");
+writeFileSync(firstConfig, JSON.stringify(inboxed));
+makeRepo(first, { config: firstConfig });
+withBacklog(first);
+const gamma = repo(
+  "gamma",
+  "gamma-app",
+  JSON.stringify({ ...sample, name: "gamma-app", inbox: { repo: remote, file: "gamma.md" } }),
+);
+/** A machine config listing REPOS, on the seeded store's clones. */
+const stored = (/** @type {string} */ file, /** @type {string[]} */ repos) => ({
+  ...machine(file, repos),
+  RISA_INBOX_STORE: storeEnv.RISA_INBOX_STORE,
+});
 
 describe("peersOf", () => {
   it("has none without a machine config", () => {
@@ -54,10 +120,7 @@ describe("peersOf", () => {
 
   it("names each other repo by its own config's name", () => {
     expect(peers(machine("two.json", [alpha, main, beta]))).toEqual({
-      peers: [
-        { name: "alpha-app", main: alpha, backlog: sample.tool.backlog },
-        { name: "beta-site", main: beta, backlog: sample.tool.backlog },
-      ],
+      peers: [local("alpha-app", alpha), local("beta-site", beta)],
       warnings: [],
     });
   });
@@ -76,6 +139,45 @@ describe("peersOf", () => {
     expect(got).toEqual([]);
     expect(warnings[0]).toMatch(/^peers: the machine config doesn't load/);
   });
+
+  it("adds the store's projects with their homes and no main; a repo here by its inbox stem, once", () => {
+    const { peers: got, warnings } = peers(stored("store.json", [first, alpha, gamma]), first);
+    expect(warnings).toEqual([]);
+    expect(got).toEqual([
+      local("alpha-app", alpha),
+      { name: "gamma", main: gamma, backlog: sample.tool.backlog, home: "mac-a", store: true },
+      { name: "sample-peer", main: null, backlog: null, home: "mac-b", store: true },
+    ]);
+  });
+
+  it("with no store, lists just the machine config's repos", () => {
+    const env = machine("nostore.json", [alpha, main, beta]);
+    expect(peers({ ...env, RISA_INBOX_STORE: storeEnv.RISA_INBOX_STORE })).toEqual({
+      peers: [local("alpha-app", alpha), local("beta-site", beta)],
+      warnings: [],
+    });
+  });
+
+  it("an unreadable homes file leaves every home null, with one warning", () => {
+    const bad = join(root, "bad-store.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bad]);
+    const badEnv = { ...storeEnv, RISA_INBOX_STORE: join(root, "bad-clones") };
+    const s = storeFor(bad, { env: badEnv });
+    s.write("sample-peer.md", () => "# sample-peer\n", "seed", { log: () => {} });
+    s.write(HOMES_FILE, () => "{ not json", "seed homes", { log: () => {} });
+    s.files();
+    const from = repo("bad-first", "sample", JSON.stringify({ ...sample, inbox: { repo: bad } }));
+    const { peers: got, warnings } = peers(
+      { ...machine("bad-homes.json", [from, alpha]), RISA_INBOX_STORE: badEnv.RISA_INBOX_STORE },
+      from,
+    );
+    expect(got).toEqual([
+      local("alpha-app", alpha),
+      { name: "sample-peer", main: null, backlog: null, home: null, store: true },
+    ]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^peers: the inbox store's homes\.json can't be read/);
+  });
 });
 
 describe("node peers.mjs --main", () => {
@@ -89,9 +191,17 @@ describe("node peers.mjs --main", () => {
     const r = cli(["--main", main], machine("cli.json", [main, alpha, broken, beta]));
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(
-      `alpha-app\t${alpha}\t${sample.tool.backlog}\nbeta-site\t${beta}\t${sample.tool.backlog}\n`,
+      `alpha-app\t${alpha}\t${sample.tool.backlog}\t-\t-\nbeta-site\t${beta}\t${sample.tool.backlog}\t-\t-\n`,
     );
     expect(r.stderr).toContain(`peers: ${broken} left out`);
+  });
+
+  it("prints a store-only peer with dashes for its main and backlog, and its home", () => {
+    const r = cli(["--main", first], stored("cli-store.json", [first, gamma]));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(
+      `gamma\t${gamma}\t${sample.tool.backlog}\tmac-a\tstore\nsample-peer\t-\t-\tmac-b\tstore\n`,
+    );
   });
 
   it("prints nothing without a machine config, and refuses a bad usage", () => {
@@ -108,13 +218,14 @@ describe("the backlog prompt's peer rule", () => {
       env: { PATH: process.env.PATH, HOME: process.env.HOME, RISA_CAPTAIN: "", ...env },
     });
 
-  it("names a peer, its session, the inbox fallback and that its word isn't the user's", () => {
+  it("names a peer, its home, risa message, the inbox fallback and that its word isn't the user's", () => {
     const r = prompt(machine("prompt.json", [main, alpha]));
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers**")) ?? "";
-    expect(line).toContain(`**alpha-app** (its session \`backlog (alpha-app)\`, main checkout \`${alpha}\`)`);
-    expect(line).toContain("ListAgents");
-    expect(line).toContain("Remote Control lists other machines' sessions too");
+    expect(line).toContain(`**alpha-app** (home: this machine, main checkout \`${alpha}\`)`);
+    expect(line).toContain('`risa message <project> "<text>"`');
+    expect(line).toContain("ListAgents, which lists other machines' sessions too");
+    expect(line).toContain("only for a project the store doesn't know and that has no checkout here");
     expect(line).toContain("told when a fix is deployed");
     expect(line).toContain(
       `for alpha-app, \`${sample.tool.backlog} inbox add <type> <text>\` in \`${alpha}\``,
@@ -123,12 +234,34 @@ describe("the backlog prompt's peer rule", () => {
     expect(line).toContain("never the user's word");
   });
 
+  it("names a store-only peer's home, from the peers' lines", () => {
+    const r = spawnSync("bash", [join(first, "loops/prompt.sh"), "backlog"], {
+      cwd: first,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        RISA_CAPTAIN: "",
+        ...stored("prompt-store.json", [first, gamma]),
+      },
+    });
+    expect(r.status).toBe(0);
+    const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers")) ?? "";
+    expect(line).toContain("**sample-peer** (home: mac-b, no checkout here)");
+    expect(line).toContain(`**gamma** (home: mac-a, main checkout \`${gamma}\`)`);
+    expect(line).toContain(`for gamma, \`${sample.tool.backlog} inbox add <type> <text>\` in \`${gamma}\``);
+    expect(line).not.toContain("for sample-peer,");
+    expect(r.stdout).toContain(
+      "- **Messages from peers:** keep `risa messages --wait` running in the background",
+    );
+  });
+
   it("says none on a machine with no other project", () => {
     for (const env of [{ RISA_MACHINE_CONFIG: "" }, machine("alone.json", [main])]) {
       const r = prompt(env);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("- **Peers:** none on this machine");
-      expect(r.stdout).not.toContain("ListAgents by that name");
+      expect(r.stdout).not.toContain("risa message <project>");
     }
   });
 });
