@@ -13,13 +13,13 @@
 | Slice | Wave | State                     | Merge into `prd/central-backlog-3` |
 | ----- | ---- | ------------------------- | ---------------------------------- |
 | 1     | 1    | merged (hand-off ce05dc8) | a65187b                            |
-| 2     | 2    | started (agent on opus)   |                                    |
-| 4     | 2    | handed off (12e9511)      |                                    |
+| 2     | 2    | merged (hand-off 8e78a92) | 0b7c4f9                            |
+| 4     | 2    | merged (hand-off 12e9511) | 1467c2d                            |
 | 3     | 3    | —                         |                                    |
 
 **Wave 1:** landed in main as 756f960 through PR #118 (CI unit green, run 46276911219; Codex out of credits, so `--no-review`, said in report a190). Slice 1's worktree removed. Docs at landing: nothing folded yet; the hard kind's doc lines come with slice 3 (`loops/docs/inbox.md`).
 
-**Wave 2:** started 2026-11-29 after a takeover: sync needed no merge; slices 2 and 4 worktrees made, agents spawned on opus. Next: merge 2 then 4, `risa ci run unit` on the tip, land.
+**Wave 2:** started 2026-11-29 after a takeover: sync needed no merge; slices 2 and 4 worktrees made, agents spawned on opus. Both merged. Slice 2 changed one row of `loops/fleet-records.test.mjs` (a `--source fable` rank with no record, now refused by design) to `opus`: accepted. Next: wave gate `risa ci run unit`, then PR, review, land.
 
 **Backlog:** RISA-1160 is `done` when slices 3 and 4 have landed.
 
