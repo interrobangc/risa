@@ -10,9 +10,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug-urgent` |
-| ----- | ---- | --------- | ----- | ------- | --------------------------------- |
-| 10    | 4    | RISA-1150 | opus  | started |                                   |
+| Slice | Wave | Item      | Model | State                | Merge into `prd/fixes-bug-urgent` |
+| ----- | ---- | --------- | ----- | -------------------- | --------------------------------- |
+| 10    | 4    | RISA-1150 | opus  | agent spawned (opus) |                                   |
 
 **Wave 4** (2026-11-29): slice 10 (RISA-1150, urgent for Caretook: blocks every Caretook landing; they want word when it's tagged). Hot: loops/prompt-render.
 
