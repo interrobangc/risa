@@ -40,7 +40,9 @@ Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #
 
 **Wave 19** (slice 58, RISA-1183): landed 2026-11-29 in main as dcd2916 through PR #103 (tier unit, run 46252502521 on 50c2167f; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-0535-fixes-bug.md`. Slice worktree removed. Folded into `loops/docs/project-config.md`: recover's server restarts take the migrations check too.
 
-**Wave 20** (slice 59, RISA-1184): green at tier unit (run 46257761677 on ff1b13eb); PR #109; Codex out of credits, so landing `--no-review`. Slice worktree removed. Folded into `loops/docs/machinery.md` (side slices' scope and backlog notes).
+**Wave 20** (slice 59, RISA-1184): landed 2026-11-29 in main as 8330b50 through PR #109 (tier unit, run 46257761677 on ff1b13eb; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-0640-fixes-bug.md`. Slice worktree removed. Folded into `loops/docs/machinery.md`: side slices commit as `<home>-<topic>` and note the home's backlog.
+
+**For the next session:** no slice in flight (idle hand-over after wave 20 landed). No triaged fixes-bug item waits. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
