@@ -188,8 +188,8 @@ describe("a hold's reason", () => {
 
 describe("stateOf", () => {
   const facts = {
-    plans: new Set(["planned", "held", "running"]),
-    worktrees: new Set(["running", "held-running"]),
+    plans: new Set(["planned", "held", "running", "replan-planned"]),
+    worktrees: new Set(["running", "held-running", "replan-running"]),
     waiting: new Map([["fixes-a", 2]]),
   };
   const cases = [
@@ -202,6 +202,13 @@ describe("stateOf", () => {
     [row("fixes-a", { flags: ["standing"] }), "planned"],
     [row("fixes-b", { flags: ["standing"] }), "idle"],
     [row("fixes-c", { flags: ["standing", "hold"] }), "hold"],
+    [row("replan-unwritten", { flags: ["replan"] }), "replan"],
+    [row("replan-planned", { flags: ["replan"] }), "replan"],
+    [row("replan-running", { flags: ["replan"] }), "running"],
+    [row("replan-done", { flags: ["replan", "done"] }), "done"],
+    [row("replan-held", { flags: ["replan", "hold"] }), "hold"],
+    [row("fixes-a", { flags: ["standing", "replan"] }), "replan"],
+    [row("fixes-d", { flags: ["standing", "replan"] }), "replan"],
   ];
   it.each(cases)("%o is %s", (r, state) => expect(reg.stateOf(r, facts)).toBe(state));
 });
@@ -224,9 +231,22 @@ describe("findings", () => {
     expect(reg.plannerModel(undefined)).toBe("opus");
   });
 
+  it("accepts the replan flag: added and removed alone, round-tripped, and no finding", () => {
+    const base = row("a", { flags: ["standing", "alone"], notes: "kept" });
+    const set = reg.setRow(base, ["flags+=replan"]);
+    expect(set).toEqual(row("a", { flags: ["standing", "alone", "replan"], notes: "kept" }));
+    expect(reg.setRow(set, ["flags-=replan"])).toEqual(base);
+    const preamble = reg.withRows(NEW, [set]);
+    expect(preamble).toContain("| `a` | standing, alone, replan | — | — | kept |");
+    expect(reg.rowsOf(preamble)).toEqual([set]);
+    expect(reg.withRows(preamble, reg.rowsOf(preamble))).toBe(preamble);
+    expect(problems([set, reg.setRow(row("b"), ["flags=replan"])])).toEqual([]);
+    expect(reg.STATES).toContain("replan");
+  });
+
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, replan)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });
