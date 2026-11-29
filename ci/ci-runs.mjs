@@ -1,14 +1,15 @@
 // ci-runs.mjs: part of `ci` (ci.mjs has the map). Runs on GitHub:
 // requesting one (a push to its ci/ ref), waiting for it (an infra verdict is
 // rerun once), reading its verdict artifact, writing the commit status, and
-// finding a commit's verdict (findVerdict, latestVerdict, findTipVerdict).
+// finding a commit's verdict (findVerdict, latestVerdict, findTipVerdict,
+// findTrunkVerdict).
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
-import { sharedNames, toolCmd } from "../loops/config.mjs";
+import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -273,6 +274,32 @@ export function findVerdict({ sha, accept = () => true }, io) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const going = ours.find((r) => r.status !== "completed");
   if (going) io.log(`a run is going: ${going.url ?? going.databaseId} (${going.headBranch})`);
+  for (const r of ours) {
+    if (r.status !== "completed" || r.conclusion === "cancelled") continue;
+    const verdict = readVerdict(io, r.databaseId);
+    if (!verdict || verdict.commit !== sha || verdict.narrowed || verdict.forcedFlake || !accept(verdict))
+      continue;
+    return { verdict, run: r };
+  }
+  return { verdict: null, run: null };
+}
+
+/**
+ * The newest whole-tier verdict of a commit from the trunk's own push runs (the CI
+ * workflow on the trunk branch itself, never a `ci/` ref) that `accept` takes, and
+ * its run: as findVerdict, a run still going is no verdict, a cancelled one is
+ * passed over. Null when GitHub can't be read.
+ * @param {{ sha: string, accept?: (v: any) => boolean, trunk?: string }} request
+ *   trunk: the trunk branch (default: the config's branches.trunk)
+ * @param {Io} io
+ * @returns {{ verdict: any, run: Run | null } | null}
+ */
+export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds().trunk }, io) {
+  const runs = listRuns(io, ["--commit", sha]);
+  if (runs === null) return null;
+  const ours = runs
+    .filter((r) => r.headSha === sha && r.headBranch === trunk)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   for (const r of ours) {
     if (r.status !== "completed" || r.conclusion === "cancelled") continue;
     const verdict = readVerdict(io, r.databaseId);
