@@ -60,6 +60,7 @@
 // (225000; never below the soft one) and RISA_CONTEXT_REMIND_MIN (10) are for
 // orchestrators, planners, backlog and inbox sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   closeSync,
   fstatSync,
@@ -77,13 +78,12 @@ import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { recordHeartbeat } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
-import { accountStatePath, currentAccountOf, handOffLine, readAccountState } from "./account.mjs";
-import { accountsOf, loadMachineConfig } from "./machine.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox } from "./messages.mjs";
 
+const require = createRequire(import.meta.url);
 const MIN_MS = 60_000;
 /** How much of a transcript's end is read first; it doubles until a usage is found. */
 const TAIL_BYTES = 256 * 1024;
@@ -610,6 +610,12 @@ function sizeReminder(
  */
 export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
+    // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
+    // test's) has no accounts.
+    /** @type {typeof import("./account.mjs")} */
+    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("./account.mjs");
+    /** @type {typeof import("./machine.mjs")} */
+    const { accountsOf, loadMachineConfig } = require("./machine.mjs");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     const current = currentAccountOf(machine, env);
