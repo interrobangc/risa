@@ -46,7 +46,7 @@
 | 34    | 9    | RISA-1104       | opus   | merged        | 14663bf                    |
 | 35    | 10   | RISA-1106       | opus   | merged        | 0eb7765                    |
 | 36    | 11   | RISA-1108       | opus   | merged        | 043eb2f                    |
-| 37    | 12   | RISA-1111       | opus   | agent spawned |                            |
+| 37    | 12   | RISA-1111       | opus   | merged        | 2183949                    |
 | 38    | 12   | RISA-1139       | opus   | merged        | 400cfcf                    |
 | 39    | 12   | RISA-1113       | opus   | agent spawned |                            |
 
