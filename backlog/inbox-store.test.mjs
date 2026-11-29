@@ -5,7 +5,9 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   renameSync,
@@ -16,7 +18,18 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BRANCH, StoreError, TRIES, cloneName, findStoreRepo, storeFor, storeRoot } from "./inbox-store.mjs";
+import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
+import {
+  BRANCH,
+  StoreError,
+  TRIES,
+  cloneName,
+  findStoreRepo,
+  storeFor,
+  storeProjectList,
+  storeProjects,
+  storeRoot,
+} from "./inbox-store.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -214,5 +227,56 @@ describe("finding the store", () => {
     expect(findStoreRepo({ env })).toBe(remote);
     storeFor(join(root, "other.git"), { env }).read(FILE);
     expect(() => findStoreRepo({ env })).toThrow(/holds 2 clones/);
+  });
+});
+
+describe("the store's projects, a repo with the folder-form config (RISA-1108)", () => {
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  /** A folder at ROOT/DIR with CONFIG in each of FORMS (risa.json, .risa/config.json). */
+  const repoWith = (/** @type {string} */ dir, /** @type {Record<string, any>} */ config, forms) => {
+    const path = join(root, dir);
+    mkdirSync(join(path, ".risa"), { recursive: true });
+    for (const form of forms) writeFileSync(join(path, form), JSON.stringify(config));
+    return path;
+  };
+
+  it("lists it by its folder-form file, beside a risa.json repo, leaving out one with none or both", () => {
+    const folder = repoWith(
+      "folder",
+      { ...sample, name: "folder-app", inbox: { repo: remote, file: "folder.md" } },
+      [".risa/config.json"],
+    );
+    const file = repoWith("file", { ...sample, name: "file-app", inbox: { repo: remote } }, ["risa.json"]);
+    const none = repoWith("none", {}, []);
+    const both = repoWith("both", { ...sample, name: "both-app", inbox: { repo: remote } }, [
+      "risa.json",
+      ".risa/config.json",
+    ]);
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [none, folder, both, file].map((p) => ({ path: p })) }));
+    const env = { RISA_MACHINE_CONFIG: machine, RISA_INBOX_STORE: join(root, "clones-p") };
+    const got = storeProjects({ env }).map(({ config, ...p }) => ({ ...p, config: config.name }));
+    expect(got).toEqual([
+      {
+        name: "folder-app",
+        file: "folder.md",
+        repo: remote,
+        main: folder,
+        configPath: join(folder, ".risa", "config.json"),
+        config: "folder-app",
+      },
+      {
+        name: "file-app",
+        file: "file-app.md",
+        repo: remote,
+        main: file,
+        configPath: join(file, "risa.json"),
+        config: "file-app",
+      },
+    ]);
+    expect(storeProjectList(remote, { env })).toEqual([
+      { project: "folder", name: "folder-app", main: folder },
+      { project: "file-app", name: "file-app", main: file },
+    ]);
   });
 });
