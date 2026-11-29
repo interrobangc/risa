@@ -21,6 +21,7 @@
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
+// `ready`: each repo's readiness on this machine (ready.mjs).
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
@@ -78,6 +79,7 @@ import {
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
+import { readyCli } from "./ready.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { checkFable, getRecord } from "./skeptics.mjs";
 
@@ -132,6 +134,9 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 over a user's budget; --source fable takes --hard <id>, as for a rank
   fleet budget <account> --drop --source user|opus|fable
                                 drop an account's budget (a model can't drop a user's)
+  fleet ready [<project>] [--json] [--no-fetch]
+                                can each repo the machine config lists (or the one named) run a start
+                                on this machine (ready.mjs): every reason when not; exit 1 when any can't
   fleet prompt-lines            the backlog prompt's fleet rule and this project's ranks, from the store's
                                 last fetched copy (nothing when the store holds no digest)
   fleet help                    this text
@@ -1075,6 +1080,12 @@ export const VERBS =
     "prompt-lines": promptLinesVerb,
     rank,
     ranks,
+    ready: ({ args, env }) => {
+      const r = readyCli(args, { env });
+      for (const line of r.out) console.log(line);
+      for (const line of r.err) console.error(line);
+      process.exitCode = r.code;
+    },
     help: ({ args }) => {
       if (args.length) throw new UsageError(`fleet help takes no arguments`);
       console.log(USAGE);

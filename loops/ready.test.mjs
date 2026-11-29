@@ -286,11 +286,28 @@ describe("ready.mjs, a project's readiness here", () => {
       code: 0,
     });
     expect(readyCli(["nowhere"], { env }).code).toBe(2);
-    const cli = spawnSync("node", [fileURLToPath(new URL("./ready.mjs", import.meta.url))], {
+  });
+
+  // The command: `risa fleet ready` is fleet.mjs's `ready` verb, which wins over a
+  // project named "ready" as the other verbs do.
+  const fleet = (/** @type {string[]} */ args) =>
+    spawnSync("node", [fileURLToPath(new URL("./fleet.mjs", import.meta.url)), ...args, "--main", main], {
       encoding: "utf8",
       env,
     });
-    expect(cli.status).toBe(1);
-    expect(cli.stdout).toBe(`✓ harbor  ${main}\n✗ gone  ${gone}\n  - no checkout at ${gone}\n`);
+
+  it("runs as `fleet ready`: its lines, and exit 1 on any unready", () => {
+    const gone = join(t, "gone");
+    writeFileSync(env.RISA_MACHINE_CONFIG ?? "", JSON.stringify({ repos: [{ path: main }, { path: gone }] }));
+    const r = fleet(["ready", "--no-fetch"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe(`✓ harbor  ${main}\n✗ gone  ${gone}\n  - no checkout at ${gone}\n`);
+    const named = fleet(["ready", "harbor", "--json"]);
+    expect(named.status).toBe(0);
+    expect(named.stdout).toBe(`${JSON.stringify({ project: "harbor", main, ready: true, why: [] })}\n`);
+    const unknown = fleet(["ready", "nowhere"]);
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toBe(`ready: no project nowhere in ${env.RISA_MACHINE_CONFIG}\n`);
   });
 });

@@ -9,13 +9,14 @@
 // real. The project is named as the fleet names it (peers.mjs storeNameOf), else the
 // checkout's folder.
 //
-// Not `ready.sh`, the ready-to-land report for a PRD branch: `risa ready <topic>` runs
-// that one while prd/<topic> exists, and this one otherwise (prd.sh's `ready)`).
+// Not `ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
+// this one is `risa fleet ready` (fleet.mjs's `ready` verb, through readyCli).
 //
-//   node ready.mjs [<project>] [--json] [--no-fetch]   each repo the machine config
+//   risa fleet ready [<project>] [--json] [--no-fetch]   each repo the machine config
 //       lists (or the one named): `✓ <project>  <main>`, or `✗ …` and a `- <why>` line
 //       per reason; --json one object per repo per line; exit 1 when any is unready,
-//       2 on a usage error, an unknown project or no machine config
+//       2 on a usage error, an unknown project or no machine config. `node ready.mjs …`
+//       runs the same.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -173,7 +174,7 @@ export const readinessLines = (r) => [
  * @returns {{ out: string[], err: string[], code: number }}
  */
 export function readyCli(args, { env = process.env, probes } = {}) {
-  const usage = "usage: ready.mjs [<project>] [--json] [--no-fetch]";
+  const usage = "usage: risa fleet ready [<project>] [--json] [--no-fetch]";
   const json = args.includes("--json");
   const fetch = !args.includes("--no-fetch");
   const rest = args.filter((a) => a !== "--json" && a !== "--no-fetch");
@@ -200,9 +201,7 @@ export function readyCli(args, { env = process.env, probes } = {}) {
     if (!all.length)
       return {
         out: [],
-        err: [
-          `ready: no project ${name} in ${machine.path} (and no prd/${name} branch here for the ready-to-land report)`,
-        ],
+        err: [`ready: no project ${name} in ${machine.path}`],
         code: 2,
       };
   }
