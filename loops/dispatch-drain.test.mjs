@@ -259,6 +259,112 @@ describe("the drain", () => {
     expect(reports[0].text).toContain("The usage reading is unknown");
   });
 
+  describe("the accounts (machine config) and the account swap", () => {
+    // Fictional account folders: the main one and the backup, neither Claude Code's default.
+    const mainDir = () => join(root, "acct-main");
+    const backupDir = () => join(root, "acct-backup");
+    const accountsEnv = (state) => {
+      const machine = join(root, "machine-accounts.json");
+      writeFileSync(
+        machine,
+        JSON.stringify({
+          repos: [],
+          accounts: [
+            { name: "main", dir: mainDir() },
+            { name: "backup", dir: backupDir() },
+          ],
+        }),
+      );
+      const file = join(root, "account-state.json");
+      writeFileSync(file, JSON.stringify(state));
+      return { ...on, RISA_MACHINE_CONFIG: machine, RISA_ACCOUNT_STATE: file };
+    };
+    /** A current 5-hour reading of ACCOUNT's, from a session of its own. */
+    const accountReading = (name, percent, account, extra = {}) => {
+      mkdirSync(usageDir(), { recursive: true });
+      writeFileSync(
+        join(usageDir(), `${name}.json`),
+        JSON.stringify({
+          session: name,
+          account,
+          windows: {
+            fiveHour: {
+              percent,
+              at: new Date(T0 * 1000).toISOString(),
+              resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
+            },
+          },
+          ...extra,
+        }),
+      );
+    };
+
+    it("the dispatcher's drain judges the current account, never its own environment's (PR #64's P1)", () => {
+      // The dispatcher runs with no CLAUDE_CONFIG_DIR; the main account is draining, the backup isn't.
+      accountReading("reader-main", 96, mainDir());
+      accountReading("reader-backup", 20, backupDir());
+      reading(96);
+      setRows([{ topic: "a", state: "planned" }]);
+      const onMain = accountsEnv({ account: "main" });
+      expect(ok(["--dry-run"], onMain)).toMatch(/^nothing: usage is draining: 5h 96%/);
+      // Swapped to the backup: judged by its reading, so a start goes ahead.
+      const onBackup = accountsEnv({
+        account: "backup",
+        from: "main",
+        at: new Date(T0 * 1000).toISOString(),
+      });
+      expect(ok(["--dry-run"], onBackup)).toMatch(/^start a:/);
+      // Without accounts, the environment's own (the default account's reader: draining).
+      expect(ok(["--dry-run"], on)).toMatch(/^nothing: usage is draining: 5h 96%/);
+    });
+
+    it("a swap: an orchestrator still on the old account holds every start; past the grace it is ended, marked swap, and resumed at once", async () => {
+      worktree("x", "prd/x");
+      setRows([
+        { topic: "x", state: "running" },
+        { topic: "a", state: "planned" },
+      ]);
+      const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+      accountReading("prd-x", 40, mainDir(), { pid: x.pid });
+      const env = accountsEnv({
+        account: "backup",
+        from: "main",
+        at: new Date((T0 - 60) * 1000).toISOString(),
+        why: "by hand",
+        auto: false,
+      });
+      const first = ok(["--once"], env);
+      expect(first).toMatch(
+        /^\S+Z nothing: usage is draining: the account swap to backup: prd-x still on main \(ended at .* unless handed off first\)/,
+      );
+      expect(first).toContain("  a: no start while usage is draining: the account swap");
+      expect(calls("new")).toEqual([]);
+      expect(gone(x)).toBe(false);
+
+      // Past the 15-minute grace: ended, its mark the swap's (its old account kept).
+      setClock(T0 + 15 * 60);
+      const past = ok(["--once"], env);
+      expect(past).toMatch(
+        new RegExp(`account swap: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\): reopened on backup`),
+      );
+      expect(calls("new")).toEqual([]);
+      await until(() => gone(x));
+      expect(readingOf("prd-x")).toMatchObject({
+        account: mainDir(),
+        stalled: { error: "swap", pid: x.pid },
+      });
+
+      // The next tick: no wait for main's reset; it reopens with the carry-on prompt.
+      setClock(T0 + 16 * 60);
+      const next = ok(["--once"], env);
+      expect(next).toMatch(/^\S+Z resume prd-x: ended by the account swap/);
+      expect(next).toContain(
+        "resume: claimed prd-x (ended by the account swap: resumed at once on the current account)",
+      );
+      expect(openCalls()).toEqual([["x", "--background", "--carry-on"]]);
+    });
+  });
+
   describe("the resume after a limit", () => {
     /** A stall whose reset passed a minute ago (by the fake clock). */
     const stalled = (name, extra = {}) => {

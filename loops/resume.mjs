@@ -4,8 +4,10 @@
 // (open-session.sh --carry-on), one per tick. A resume never counts toward the reopen limit.
 //
 // resumeDecision (pure), each tick:
-//   - claims each managed prd-/plan- session whose mark's reset has passed (never while the
-//     drain says limited): the dispatcher's state records the claim, then the mark is cleared,
+//   - claims each managed prd-/plan- session whose mark's reset has passed, or whose mark is
+//     an account swap's (`swap`: counted as reset at once, never waiting for the old
+//     account's reset, so it reopens with --carry-on on the current account, where
+//     open-session finds no transcript and opens fresh) (never while the drain says limited): the dispatcher's state records the claim, then the mark is cleared,
 //     so the pick sees it as resuming, never as a death to count;
 //   - a mark on a session opened by hand is only reported (once: the mark is cleared after the
 //     report is filed); one on another managed session (a kept backlog or inbox session) is
@@ -20,7 +22,7 @@
 //     the branch and `land --resume <branch>`) and records it (`journalReported`: the journal's
 //     branch and start), so that journal is never reported again; a live journal only waits, and
 //     a new journal for the branch (another start) reports again.
-import { END_WAIT_MS, drainHolds } from "./drain.mjs";
+import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { stallHolds, timeOf } from "./usage.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
@@ -98,7 +100,8 @@ export function resumeDecision({
   const hand = [];
   if (drain.state !== "limited")
     for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
-      if (!m.stalled || stallHolds(m.stalled, now)) continue;
+      // A swap's mark is reset at once: the session moves to the current account.
+      if (!m.stalled || (m.stalled.error !== SWAP_ERROR && stallHolds(m.stalled, now))) continue;
       const rec = records.get(m.session);
       if (claims[m.session]) out.clear.push(m.session);
       else if (trees.has(m.session) && rec?.managed) {
@@ -121,7 +124,7 @@ export function resumeDecision({
     };
 
   // ---- each claim ----
-  /** @type {{ session: string, worktree: string, at: number }[]} */
+  /** @type {{ session: string, worktree: string, at: number, swap: boolean }[]} */
   const ready = [];
   for (const [session, c] of Object.entries(claims)) {
     const rec = records.get(session);
@@ -162,7 +165,7 @@ export function resumeDecision({
       const rotatedAt = timeOf(rec.rotatingAt ?? null);
       if (rec.rotating && (rotatedAt === null || now - rotatedAt < ROTATING_GRACE_MS))
         out.waits.push({ session, why: "it is being rotated" });
-      else ready.push({ session, worktree, at: c.at });
+      else ready.push({ session, worktree, at: c.at, swap: c.error === SWAP_ERROR });
     }
   }
   ready.sort((a, b) => a.at - b.at || a.session.localeCompare(b.session));
@@ -172,7 +175,9 @@ export function resumeDecision({
       type: "open",
       session: first.session,
       worktree: first.worktree,
-      why: `stopped on a usage limit that has reset: --continue with the carry-on prompt (not counted toward the reopen limit)`,
+      why: first.swap
+        ? `ended by the account swap: the carry-on prompt on the current account (not counted toward the reopen limit)`
+        : `stopped on a usage limit that has reset: --continue with the carry-on prompt (not counted toward the reopen limit)`,
     });
   for (const r of rest)
     out.waits.push({ session: r.session, why: `one resume a tick: ${first?.session} first` });
