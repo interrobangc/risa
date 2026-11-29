@@ -896,3 +896,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test in `loops/new.test.mjs`, beside the RISA-1086 one: `slice <topic> <n> --restart` and `--continue` don't print "unknown flag"; an unknown flag to `slice` is still refused.
+
+## Slice 84: The land-gate and land-batch tests stop flaking under load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-gate.test.mjs loops/land-batch.test.mjs
+
+**Build (RISA-1204):** two tests fail only in a full or loaded run and pass alone (62/62): `loops/land-gate.test.mjs` 'a dev brake refuses naming its item…' timed out at 21 s, and `loops/land-batch.test.mjs` 'prints fallback with why when the outcome falls back' got 'fallback prd/a is in no batch' instead of 'fallback a batch of one'. Find each cause before changing anything: a shared temp dir, lease or env leak between files run in parallel, a clock- or window-dependent batch, or a spawn too slow for its timeout. Fix the cause (isolate the state, inject the clock, or raise one timeout with the reason in a comment); don't retry tests. Leave `loops/land.sh` alone (a hot file of fixes-bug); say in the hand-off what each cause was.
+
+**Acceptance criteria:**
+
+- Both files pass under load: run them together with the dispatch tests in parallel (`vitest run loops/land-gate.test.mjs loops/land-batch.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- Where the batch outcome depended on the clock or shared state, a unit test pins it.
