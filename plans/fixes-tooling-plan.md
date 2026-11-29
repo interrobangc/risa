@@ -13,10 +13,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
+| 80    | 21   | RISA-1189 | opus  | started |                                |
 
-No slice in flight (rotation hand-over, 2026-11-29). Nothing waiting for fixes-tooling; RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+Wave 21 (2026-11-29): slice 80 alone. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
 **Wave 20 landed** 2026-11-29 in main as 5db1969 through PR #117: slice 79, opus (RISA-1188; merge 2a34d4e, with fix 4f6c4bc reading the target's `.prettierrc` printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 24 commits shared no file). Report a188; to-test/2026-11-29-1010-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
 
@@ -843,3 +844,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit tests in `ci/ci.test.mjs`: the narrowed commit's file for one short test file and for a list too long for one line, and the forced-flake file, each pass `prettier --check` (the dev dependency, run from the test) and still parse to the same `target`, `files` and `check`.
+
+## Slice 80: Main's CI runs each commit to the end
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/workflow.test.mjs
+
+**Build (RISA-1189):** `.github/workflows/ci.yml`'s concurrency group is `ci-${{ github.ref }}` with `cancel-in-progress: true`, so on `main` the backlog commits that follow a landing cancel the landing's own run (48 of 60 recent main runs were cancelled). Keep cancelling superseded runs on `ci/**` refs and pull requests, but give each push to `main` a group of its own (its commit SHA in the group name, or `cancel-in-progress` false on main), so every main commit's run reaches a verdict. Say why in the workflow's header comment.
+
+**Acceptance criteria:**
+
+- Unit tests in `ci/workflow.test.mjs`: the workflow's concurrency group differs for two pushes to `main` with different SHAs (or main runs never cancel in progress), and stays per-ref with cancel-in-progress for a `ci/` ref and a pull request.
