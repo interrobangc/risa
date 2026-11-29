@@ -23,7 +23,8 @@
 // comes first stands and the other reports it. Reading never settles: only a
 // waiting session (`ask --wait`) and the dispatcher's tick call settleAsk.
 //
-// A question that went past a skeptic carries `skeptic: { id, verdict, why }`.
+// A question that went past a skeptic carries `skeptic: { id, verdict, why }`,
+// plus `kind: "hard"` and its `trigger` when Fable made the call.
 // One the skeptic decided is filed already settled (`chose`): its answer is the
 // option, `defaulted` is true so it lists and dismisses with the defaulted ones
 // under "decided for you", and it is never pushed.
@@ -130,7 +131,8 @@ export function validateAsk({
  * skeptic: the verdict it went past. chose: the option a skeptic decided (files it settled).
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
- *   skeptic?: { id: string, verdict: string, why: string } | null, chose?: string | null,
+ *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
+ *   chose?: string | null,
  *   now?: number }} ask
  */
 export function createAsk(
@@ -500,7 +502,11 @@ export function formatAsks(asks, now = Date.now()) {
     a.options.forEach((o, i) =>
       lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
     );
-    if (a.defaulted && a.skeptic?.verdict === "decide")
+    if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
+      lines.push(
+        `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,
+      );
+    else if (a.defaulted && a.skeptic?.verdict === "decide")
       lines.push(
         `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
       );

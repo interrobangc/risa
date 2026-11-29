@@ -268,8 +268,9 @@ function spendVerdict(opts, input, chose) {
         askerClass: opts.defaults ? "defaults" : "waits",
         question: input.text,
       };
-  const { id, verdict, why } = useRecord(dir, opts.skeptic, wanted);
-  return { id, verdict, why };
+  const { id, kind, verdict, why, trigger } = useRecord(dir, opts.skeptic, wanted);
+  // A hard record (Fable's call) keeps its kind and trigger, so the listing names it.
+  return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
 }
 
 async function wait(dir, id, timeout) {
