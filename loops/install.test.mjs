@@ -95,13 +95,32 @@ describe("risa install", () => {
     expect(existsSync(join(home, ".local", "bin"))).toBe(false);
   });
 
-  it("refuses an unknown tag with git's line and leaves no folder", () => {
+  it("refuses an unknown tag before cloning", () => {
     const home = newHome();
     const r = risa(home, "install", "9.9.8", "--from", `file://${src}`);
     expect(r.status).toBe(2);
     expect(r.err.trim().split("\n")).toHaveLength(1);
-    expect(r.err).toMatch(/^risa install: can't clone v9\.9\.8 from .*: fatal: /);
-    expect(existsSync(join(home, ".risa", "releases", "v9.9.8"))).toBe(false);
+    expect(r.err).toMatch(/^risa install: .* has no tag v9\.9\.8$/m);
+    // Not even the releases folder: the refusal comes before the clone makes it.
+    expect(existsSync(join(home, ".risa", "releases"))).toBe(false);
+    expect(existsSync(join(home, ".local", "bin"))).toBe(false);
+  });
+
+  it("refuses a clone a same-named branch took off the tag, and leaves no folder (RISA-1162)", () => {
+    const forked = join(root, "forked");
+    execFileSync("git", ["clone", "-q", src, forked]);
+    // The clone's main is the commit after the release; a branch v9.9.9 points there.
+    gitIn(forked, "branch", "v9.9.9", "main");
+    const branchAt = gitIn(forked, "rev-parse", "refs/heads/v9.9.9");
+    const tagAt = gitIn(forked, "rev-parse", "refs/tags/v9.9.9^{commit}");
+    expect(branchAt).not.toBe(tagAt);
+    const home = newHome();
+    const r = risa(home, "install", "9.9.9", "--from", `file://${forked}`);
+    expect(r.status).toBe(2);
+    expect(r.err.trim().split("\n")).toHaveLength(1);
+    expect(r.err).toContain(`is at ${branchAt.slice(0, 8)}, not the tag's ${tagAt.slice(0, 8)}`);
+    expect(r.out).toBe("");
+    expect(existsSync(join(home, ".risa", "releases", "v9.9.9"))).toBe(false);
     expect(existsSync(join(home, ".local", "bin"))).toBe(false);
   });
 
