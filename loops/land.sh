@@ -711,6 +711,7 @@ finish_from() {
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
+  local stamp="" bstate=""
   if [[ ! -e $journal ]]; then
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0
@@ -720,7 +721,7 @@ resume_landing() {
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
-      pid) pid=$v ;; noticed) noticed=$v ;;
+      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;;
     esac
   done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
   if [[ -z $step ]]; then
@@ -743,8 +744,14 @@ resume_landing() {
     fi
   fi
   [[ -z $pid || $pid == "$$" ]] || ! kill -0 "$pid" 2>/dev/null || running=1
+  # A batched landing: its batch's outcome, or running, or none (land-batch.mjs resumeState).
+  if [[ -n $stamp ]]; then
+    bstate=$(cd "$main" && node "$(dirname "$0")/land-batch.mjs" outcome "$stamp" "$branch" 2>/dev/null | sed -n 's/^outcome=//p')
+    echo "its batch $stamp: ${bstate:-unknown}"
+  fi
   { read -r action; read -r from; read -r abort; read -r why; } < <(node "$journal_bin" decide "$journal" \
-    --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running")
+    --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running" \
+    --batch "$bstate")
   echo "$action: $why"
   case $action in
     done)
@@ -757,6 +764,7 @@ resume_landing() {
         git -C "$main" merge --abort || { echo "couldn't abort the merge in $main; the journal stays: ask the user" >&2; exit 3; }
         echo "aborted the cut-off merge of ${tip:0:7} in $main"
       fi
+      [[ -z $stamp ]] || (cd "$main" && node "$(dirname "$0")/land-batch.mjs" leave "$branch") > /dev/null 2>&1 || true
       journal_drop
       echo "undone: nothing of $branch landed. Land it again with \`${prd_cmd} land\`: every refusal and gate runs again."
       exit 0

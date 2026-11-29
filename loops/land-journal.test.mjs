@@ -68,6 +68,61 @@ describe("decide on the PR path", () => {
   });
 });
 
+describe("decide on a batched landing", () => {
+  const STAMP = "20261129T101500Z";
+  const batched = (step = "batch") => ({ ...rec("pr", step), batch: STAMP });
+
+  it("with the tip on origin, finishes from mark, also when the PR reads closed", () => {
+    for (const pr of ["open", "closed", "merged", "unknown"])
+      for (const batch of ["running", "land", "fallback", "none", undefined])
+        expect(decide(batched(), { pr, originHas: true, batch })).toMatchObject({
+          action: "finish",
+          from: "mark",
+        });
+  });
+
+  it("with the batch's outcome land but origin unread, finishes from mark", () => {
+    for (const originHas of [false, null])
+      expect(decide(batched(), { pr: "open", originHas, batch: "land" })).toMatchObject({
+        action: "finish",
+        from: "mark",
+      });
+  });
+
+  it("past the batch, its land outcome counts as merged", () => {
+    expect(decide(batched("to-test"), { pr: "open", originHas: null, batch: "land" })).toMatchObject({
+      action: "finish",
+      from: "to-test",
+    });
+  });
+
+  it("with the batch still running, asks naming its stamp", () => {
+    const d = decide(batched(), { pr: "open", originHas: false, batch: "running" });
+    expect(d.action).toBe("ask");
+    expect(d.why).toBe(`the batch ${STAMP} is still running: wait, then resume`);
+  });
+
+  it("with fallback or none and the tip not on origin, undoes, with nothing to abort", () => {
+    for (const batch of ["fallback", "none"])
+      for (const pr of ["open", "closed", "unknown"]) {
+        const d = decide(batched(), { pr, originHas: false, batch });
+        expect(d).toMatchObject({ action: "undo" });
+        expect(d.abort).toBeUndefined();
+        expect(d.why).toContain(STAMP);
+      }
+  });
+
+  it("with the batch's state unknown and origin without the tip, asks", () => {
+    expect(decide(batched(), { pr: "open", originHas: false }).action).toBe("ask");
+    expect(decide(batched(), { pr: "open", originHas: false, batch: null }).action).toBe("ask");
+  });
+
+  it("still asks while the landing runs, or the main checkout is mid-merge", () => {
+    expect(decide(batched(), { originHas: true, batch: "land", running: true }).action).toBe("ask");
+    expect(decide(batched(), { originHas: false, batch: "none", mergeHead: OTHER }).action).toBe("ask");
+  });
+});
+
 describe("decide on the local path", () => {
   it("at merge, a cut-off merge of the recorded tip is undone and aborted", () => {
     expect(decide(rec("local", "merge"), { mergeHead: TIP, devHas: false })).toMatchObject({
