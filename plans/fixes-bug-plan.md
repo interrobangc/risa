@@ -633,3 +633,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/recover.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, recover's serve step doesn't start the server, prints the hook's line, and lists the server as not recovered; with the hook reporting current, or with no hook, the server starts as before.
+
+## Slice 59: A subproject slice's prompt names the side's topic as commit scope and notes items in the home's backlog
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt.test.mjs
+
+**Build (RISA-1184):** `loops/prompts/slice.sh` gives a slice whose `Repo:` names a side (cross.mjs) the side's worktree, branches and command, but its commit-scope line still says `feat($topic): …` and its backlog line still says plain `$backlog_cmd note …`. In the side's worktree the side's commit-msg hook expects the side's own topic (`cross.mjs names` prints it as `topic=`, `<home>-<topic>`), and a backlog command run there finds the side's backlog, not the home's, where the slice's items live. For a side slice only: take the scope from the `topic=` line `names` already prints (it is read into `side_names`), and write the backlog line so the note reaches the home's backlog (run from the home's integration worktree, `$here`, e.g. `(cd $here && … note …)`, or whatever the backlog command takes to name its repo). A home slice's prompt stays word for word as today (the golden prompt must not change).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt.test.mjs`, the cross fixture the existing `Repo:` tests use): a side slice's prompt names `feat(<home>-<topic>): …` as its scope and a backlog note line that runs against the home's backlog; a home slice's prompt keeps `feat(<topic>): …` and the plain note line.
