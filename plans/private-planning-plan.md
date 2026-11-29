@@ -13,14 +13,14 @@
 | 1     | 1    | landed (wave 1, PR #156, main 048fb959) | fa57606f                          |
 | 2     | 2    | landed (wave 2, PR #159, main 333bc510) | 2f1987b4                          |
 | 3     | 2    | landed (wave 2, PR #159, main 333bc510) | fcb16bc9                          |
-| 4     | 3    | in progress (agent on opus)             |                                   |
+| 4     | 3    | merged (CI unit running)                | b4b5ecda                          |
 | 5     | 4    | planned                                 |                                   |
 
 **Wave 2 landed** 2026-11-29 through PR #159 as 333bc510, tier unit (CI run 46317407217), `--no-review` (Codex out of credits), on an unsynced tip (main's 4 newer commits shared no file); report a261 filed; slice worktrees removed. Docs fold: none (slice 5 carries the docs).
 
 Hand-over for slice 4 (from slices 1 and 2): `inbox-store.mjs` and `backlog-home.mjs` import each other statically (neither may call the other at load). `backlog.mjs` loads `backlog-home.mjs` dynamically, only with the setting on; the trunk's branch and merge checks are `checkTrunk()`; `writeBacklog(config, edit, message, { log, env, inbox })` takes `{ backlog, archive }` texts (`inbox: true` adds the store inbox file), `message` may be a function; `backlog path` still prints trunk paths. Slice 3: test fixtures copying `backlog/` also copy `backlog-home.mjs` and `inbox-store.mjs`; `registry.mjs` reads `prdsHeading` from the config loaded at module load (sample `## Topics`, this repo `## PRDs`): a test mixing in-process and CLI reads must match them.
 
-**Wave 3 started** 2026-11-29: `risa sync` needed no merge; slice 4 worktree `.loops/private-planning-4`, agent spawned on opus. Next: merge its hand-off, CI tier `risa tier`, PR, land.
+**Wave 3 started** 2026-11-29: `risa sync` needed no merge; slice 4 worktree `.loops/private-planning-4`, agent spawned on opus. Slice 4 handed off (check green; adds `backlog/backlog-move.mjs`, `to-store`, the guard `guardMoved` on every trunk write with an `inbox` group, the doctor's stranded check; `origin.mjs` exports `isBacklogOnly`) and merged as b4b5ecda. Next: CI unit, PR, review, land. Slice 5's docs must say: run the move with no topic running.
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
