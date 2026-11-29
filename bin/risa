@@ -10,6 +10,15 @@ root=$(cd "$(dirname "$self")/.." && pwd)
 if [[ ${1:-} == install ]]; then
   exec node "$root/loops/install.mjs" "$@"
 fi
+# The pin (loops/pin.mjs target): run from a release in a project whose risaVersion
+# names another, the pinned release runs instead, or the refusal naming its install
+# line exits 2. Before --root, so the dispatcher's `risa --root` follows the pin.
+pin_rc=0
+pinned=$(node "$root/loops/pin.mjs" target "${1:-}") || pin_rc=$?
+if ((pin_rc)); then exit "$pin_rc"; fi
+if [[ -n $pinned ]]; then
+  exec "$pinned/bin/risa" "$@"
+fi
 # `risa --root`: the folder this command runs from, by the resolution above. A
 # dispatcher run from a release asks it between ticks where `risa` now points.
 if [[ ${1:-} == --root ]]; then
