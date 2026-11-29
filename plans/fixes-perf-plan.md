@@ -11,16 +11,16 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                                               | Model  | State         | Merge into `prd/fixes-perf` |
-| ----- | ---- | -------------------------------------------------- | ------ | ------------- | --------------------------- |
-| 5     | 2    | RISA-1132 (urgent)                                 | opus   | agent spawned |                             |
-| 6     | 2    | RISA-1133 (urgent)                                 | opus   | merged        | c1adbe6                     |
-| 7     | 2    | RISA-1120, RISA-1116, RISA-1117 doc, RISA-1121 doc | sonnet | merged        | bb470ca                     |
-| 8     | 2    | RISA-1117 prompts                                  | opus   | merged        | aa39741                     |
-| 9     | 2    | RISA-1129                                          | opus   | merged        | 8e1701c                     |
-| 10    | 2    | RISA-1136                                          | opus   | merged        | 27099b8                     |
+| Slice | Wave | Item                                               | Model  | State  | Merge into `prd/fixes-perf` |
+| ----- | ---- | -------------------------------------------------- | ------ | ------ | --------------------------- |
+| 5     | 2    | RISA-1132 (urgent)                                 | opus   | merged | 29c92a2                     |
+| 6     | 2    | RISA-1133 (urgent)                                 | opus   | merged | c1adbe6                     |
+| 7     | 2    | RISA-1120, RISA-1116, RISA-1117 doc, RISA-1121 doc | sonnet | merged | bb470ca                     |
+| 8     | 2    | RISA-1117 prompts                                  | opus   | merged | aa39741                     |
+| 9     | 2    | RISA-1129                                          | opus   | merged | 8e1701c                     |
+| 10    | 2    | RISA-1136                                          | opus   | merged | 27099b8                     |
 
-**Wave 2** written 2026-11-28 (slices 5-10), all started at once, one agent each (models as the table), watch running. check-plan's remaining flags are known: slice 7's loops/docs files are in the regions agreed with usage-aware-drain; "shares its Check file with slice 3/4" counts landed wave-1 slices. Merge 6 and 8 one after another (both may touch prompt-golden.txt). Tell Adm Hayes when 5 and 6 land. Slice 5 kept `paths.inbox` in risa.json (eacec6d): the installed risa still requires it; drop it once a release with RISA-1132 is installed. Slice checks' tooling step runs the installed project-check, so it failed on every slice: the wave's CI run is the gate.
+**Wave 2** merged; gate: tier none, `pnpm test` on the merged tip. Written 2026-11-28 (slices 5-10), all started at once, one agent each (models as the table), watch running. check-plan's remaining flags are known: slice 7's loops/docs files are in the regions agreed with usage-aware-drain; "shares its Check file with slice 3/4" counts landed wave-1 slices. Merge 6 and 8 one after another (both may touch prompt-golden.txt). Tell Adm Hayes when 5 and 6 land. Slice 5 kept `paths.inbox` in risa.json (eacec6d): the installed risa still requires it; drop it once a release with RISA-1132 is installed. Slice checks' tooling step runs the installed project-check, so it failed on every slice: the wave's CI run is the gate.
 
 **Wave 1 landed** 2026-11-28 in main (f35cdf0) through PR #65: slices 1 (RISA-1031, merge 1ecbbe8), 2 (RISA-1114 anchors and doc, a2759f3), 3 (RISA-1121, d19b5a0 with fix 2e299db), 4 (RISA-1114 prompts, 5c296cd), all opus. Synced with main (7557e6d) first. Tier none: `pnpm test` green on 5c296cd (2918 tests); on the synced tip 16 failures at load 24 (15 timeouts), all 13 files green on rerun. Codex: one P2, filed as RISA-1136, then clean. Report filed; to-test/2026-11-28-2156-fixes-perf.md; slice worktrees removed. Filed along the way: RISA-1128 (fixes-tooling: anchors treats trimmed slices as unmerged), RISA-1129, RISA-1130 (fixes-nit: the prompt cites a missing _Docs at landing_ heading), RISA-1136, RISA-1138 (fixes-tooling: the RISA-1031 test is load-sensitive). No doc folded at landing: the planner.md line moves to wave 2.
 
