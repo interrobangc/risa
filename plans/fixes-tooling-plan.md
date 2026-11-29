@@ -13,14 +13,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
-| 74    | 18   | RISA-1171 | opus  | merged with its fix | d5a1dba, 32fd00e               |
-| 75    | 18   | RISA-1173 | opus  | merged              | fc85ebb                        |
-| 76    | 18   | RISA-1175 | opus  | merged              | a2c508f                        |
-| 77    | 18   | RISA-1176 | opus  | merged              | 40b67e5                        |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-**Wave 18** (2026-11-29, slices 74 to 77, all opus): four triaged flakes and the Check `none (…)` fix, written, worktrees made and one opus agent spawned per slice this session; all four merged (items done); CI unit green on 5b58c6c (run 46247562652); slice worktrees removed; synced main (d9f5a7a, one conflict in loops/ask.mjs: kept main's desktop-notification wording and slice 74's shared limit); full `pnpm test` green on the synced tip (165 files, 3267 tests). PR #95 open; Codex out of credits (review exit 4), so landing with `--no-review`. Docs: the planner doc's Check line names its three forms (file, command, `none (…)`). Slice 75 found the test, not the code: no race in `with_backlog_lock`; the one CI overlap (run 46239189440) stays unexplained, now caught by the test. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+No slice in flight (rotation hand-over, 2026-11-29). Waiting for fixes-tooling: RISA-1181 (triaged: tier none lands tooling changes on a local macOS pnpm test only, so Linux-only failures reach main); write it as slice 78 next wave. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+
+**Wave 18 landed** 2026-11-29 in main as b2500a3 through PR #95: slices 74 to 77, all opus (RISA-1171 with a fix, RISA-1173, RISA-1175, RISA-1176; merges d5a1dba and 32fd00e, fc85ebb, a2c508f, 40b67e5). CI unit green on 5b58c6c (run 46247562652); synced main (d9f5a7a, an ask.mjs conflict: kept both sides); full `pnpm test` green on the synced tip. Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0442-fixes-tooling.md; slice worktrees removed. Docs: the planner doc's Check line names its three forms. Slice 75: no race in `with_backlog_lock`, the test now catches an unguarded takeover; run 46239189440's overlap stays unexplained. Takes effect with the next release tag.
 
 **Wave 17 landed** 2026-11-28 in main as e7d5031 through PR #73: slices 69 to 73, all opus (RISA-1112; RISA-1127 with RISA-1145; RISA-1128; RISA-1138; RISA-1143; merges 9de5cc2, 0ac5b02, 3b8e843, aa713ae, 45c2115). Synced main in mid-wave (494dbc6, `--force`: slice 72's test came with fixes-perf); landed on an unsynced tip (main's 2 commits shared no file). CI unit green on 0c739d2 (run 46225613201); Codex clean. Report filed; to-test/2026-11-28-2346-fixes-tooling.md; slice worktrees removed. Docs: slice 70 folded its sentence into loops/docs/ship.md. Moved out on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c). Takes effect with the next release tag.
 
