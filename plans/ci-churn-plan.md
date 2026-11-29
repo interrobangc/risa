@@ -16,7 +16,7 @@
 | 2     | 1    | handed off (efcf558), merging after 1 | —                         |
 | 3     | 2    | —     | —                         |
 | 4     | 3    | —     | —                         |
-| 5     | 1    | working | —                         |
+| 5     | 1    | handed off (1e53eda), merging after 1 | —                         |
 
 **Backlog:** claim RISA-968 as slice 1 starts and RISA-1190 as slice 2 starts; each `done` at the landing that holds its last slice (1; 4). RISA-1118 and RISA-1119 were moved to `ci-churn-2` (its row after `ci-churn`) when this plan landed. When slice 5 lands, note on RISA-1118 and RISA-1119 that `risa cost --ci` prices them, with the numbers for this topic's own run.
 
