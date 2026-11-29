@@ -24,10 +24,10 @@ import {
 } from "./ci.mjs";
 import { brakeNotice } from "./blame.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
-import { isVerdict } from "./ci-runs.mjs";
+import { findTrunkVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
-import { tierData } from "./tier-data.mjs";
-import { sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
+import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
 import { backlogIds } from "../loops/config.mjs";
 
 // The made-up files sit in the sample project's folders: the check plan reads its rules there.
@@ -159,6 +159,57 @@ describe("the tiers", () => {
       ],
       ranTier: "candidate",
     });
+  });
+});
+
+describe("the trunk's verdicts", () => {
+  const trunkRun = (/** @type {any} */ over = {}) => ({
+    ...running,
+    databaseId: 9,
+    headBranch: trunkBranch(),
+    status: "completed",
+    conclusion: "success",
+    ...over,
+  });
+  const find = (/** @type {any} */ opts, accept = undefined) => {
+    const w = world(opts);
+    return { w, found: findTrunkVerdict({ sha: SHA, ...(accept ? { accept } : {}) }, w.io) };
+  };
+
+  it("finds a push run on the trunk for the commit and reads its verdict", () => {
+    const { w, found } = find({ runs: [trunkRun()] });
+    expect(found?.verdict).toEqual(green);
+    expect(found?.run?.databaseId).toBe(9);
+    expect(w.calls.filter((c) => c.startsWith("gh run download"))).toHaveLength(1);
+  });
+
+  it("never takes a ci/ ref's run on the same commit for the trunk's", () => {
+    const { found } = find({ runs: [trunkRun({ headBranch: REF })] });
+    expect(found).toEqual({ verdict: null, run: null });
+  });
+
+  it.each([
+    ["a cancelled run", { conclusion: "cancelled" }],
+    ["a run still going", { status: "in_progress", conclusion: null }],
+  ])("gives no verdict for %s", (_name, over) => {
+    const { found } = find({ runs: [trunkRun(over)] });
+    expect(found).toEqual({ verdict: null, run: null });
+  });
+
+  it("passes over a verdict the caller doesn't accept, or one for another commit", () => {
+    expect(find({ runs: [trunkRun()] }, () => false).found?.verdict).toBeNull();
+    expect(find({ runs: [trunkRun()], verdict: { ...green, commit: OTHER } }).found?.verdict).toBeNull();
+  });
+
+  it("reads an unreadable run list as null", () => {
+    expect(find({ runs: [trunkRun()], reachable: false }).found).toBeNull();
+  });
+
+  it("takes the tier data's trunkTier, else the first tier", () => {
+    const data = JSON.parse(fixtureTierData().text);
+    expect(tiersFrom(data).TRUNK_TIER).toBe(TIERS[0]);
+    expect(tiersFrom({ ...data, trunkTier: "unit" }).TRUNK_TIER).toBe("unit");
+    expect(tierDataProblems({ ...data, trunkTier: "nope" })).toEqual(["trunkTier: must be one of the tiers"]);
   });
 });
 
