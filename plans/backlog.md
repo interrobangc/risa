@@ -21,7 +21,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `central-backlog-3` | — | `central-backlog-2` | — | Step 5 of the fleet build order: Fable takes the HARD calls on checkable triggers. Cut from central-backlog's replan (2026-11-29). |
 | `risa-next-3` | hold (2026-11-28: held on the user's word (a76) after two skeptic send-backs; lift with flags-=hold) | — | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
 | `risa-next-3-2` | done | `central-backlog` | `loops/cross`, `loops/slice-fields.mjs`, `loops/new.sh`, `loops/prompts/slice.sh`, `loops/land.sh`, `loops/rm.sh` | — |
-| `fixes-bug` | standing | — | `loops/prompts/slice.sh`, `loops/prompt.test.mjs` | Fixes in Risa's repo at normal urgency (wrong behaviour or data, tooling included; plans/fixes-rules.md). Urgent ones go to fixes-bug-urgent, those that can wait to fixes-bug-later (the user 2026-11-28). |
+| `fixes-bug` | standing | — | — | Fixes in Risa's repo at normal urgency (wrong behaviour or data, tooling included; plans/fixes-rules.md). Urgent ones go to fixes-bug-urgent, those that can wait to fixes-bug-later (the user 2026-11-28). |
 | `staging-ship` | hold | — | `loops/review.sh`, `loops/codex-review`, `loops/prd.sh`, `loops/land.sh`, `loops/lib.sh`, `loops/prompt.sh`, `loops/dispatch`, `loops/ask`, `ci/candidate`, `ci/promote` | Held to be rethought (the user, 2026-11-28): written for Caretook's dev and staging branches, which Risa doesn't have (main is the only trunk). Items RISA-404, RISA-430, RISA-436, RISA-584; RISA-241 moved to fixes-bug. Cut from orchestration-3. |
 | `self-recovery-3` | done | — | `backlog/registry`, `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/rotate`, `loops/rm.sh`, `loops/new.sh`, `loops/run-log`, `loops/dispatch`, `loops/land-idle`, `loops/finish` | Replan state (RISA-998), the land-idle backstop (RISA-1040) and a background-session spike for self-recovery-4 |
 | `self-recovery-4` | hold (2026-11-29: two skeptic send-backs on its plan; waiting on the user) | `central-backlog` | — | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
@@ -61,7 +61,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1160 | plan | triaged | central-backlog-3 |  | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
 | RISA-1169 | plan | triaged | central-backlog-2 |  | Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it |
 | RISA-1170 | plan | triaged | central-backlog-2 |  | An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand |
-| RISA-1184 | bug | ready | fixes-bug | prd/fixes-bug | A subproject slice's prompt names the home topic as commit scope and runs plain risa backlog note, which from the side's worktree finds the side's backlog, not the home's |
+| RISA-1184 | bug | live | fixes-bug | prd/fixes-bug | A subproject slice's prompt names the home topic as commit scope and runs plain risa backlog note, which from the side's worktree finds the side's backlog, not the home's |
 | RISA-1185 | chore | ready | fixes-nit | prd/fixes-nit | cross.mjs names prints the side's trunk (trunk=), so rm.sh stops reading it through config.mjs get |
 
 ## Items
@@ -315,7 +315,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1184 · bug · A subproject slice's prompt names the home topic as commit scope and runs plain risa backlog note, which from the side's worktree finds the side's backlog, not the home's
 
-- status: ready
+- status: live
 - prd: fixes-bug
 - owner: prd/fixes-bug
 - commit: bbad3fd
