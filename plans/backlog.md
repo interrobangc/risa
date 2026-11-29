@@ -68,6 +68,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1186 | bug | live | fixes-bug | prd/fixes-bug | risa open hotfix-<name> after risa hotfix --open from a backlog session exits at once: the saved conversation is a fork of the backlog session's, so claude --continue finds none; resume by the recorded session id instead (from Caretook) |
 | RISA-1187 | bug | live | fixes-bug | prd/fixes-bug | A session started from inside a Claude session (session.sh) inherits CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID, so its conversation is saved as the parent's child and --continue can't find it; prd and plan sessions opened that way have no recorded id to resume by |
 | RISA-1188 | bug | live | fixes-tooling | prd/fixes-tooling | risa ci blame's narrowed run commits an unformatted .ci-narrowed.json, so the run stops at prettier --check and never reaches the tests; blame then reads every failure as unknown |
+| RISA-1189 | bug | triaged | fixes-tooling |  | Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled) |
 
 ## Items
 
@@ -368,3 +369,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit: 2a34d4e
 
 - 2026-11-29 (prd/fixes-bug): Seen in fixes-bug wave 21: narrowed run 46275038937 (ref ci/unit/main-narrowed-b685f440) failed at prettier.
+
+### RISA-1189 · bug · Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled)
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
