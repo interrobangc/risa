@@ -27,7 +27,7 @@
 - **The store is where machines meet.** Every new file is an inbox-store file written by the store module's `write` (a pure edit on the tip's copy, rebuilt on a moved tip, pushed without force): `<machine>.machine.json`, `fleet-claims.json`. Readers use the last fetched copy (`fetch: false`) in the tick.
 - **The pick doesn't change.** `loops/dispatch-pick.mjs` is `fixes-tooling`'s hot file: claims change the pick's facts (as `applyRanks` and `applyBudget` do) and offers read its choice.
 - **Deep modules, thin wiring.** Each slice puts its logic in one module with injected effects and tests it there; `loops/dispatch.mjs` only calls it in the tick.
-- **Off switch:** `RISA_FLEET_PLACEMENT=off` turns off offers, claims and placement (the records and `risa ready` still work); with it off, the tick is today's.
+- **Off switch:** `RISA_FLEET_PLACEMENT=off` turns off offers, claims, placement and the per-lane account (the records and `risa ready` still work); with it off, the tick is today's.
 - **Hermetic tests:** temporary bare stores, fictional projects, machines (`RISA_MACHINE_NAME`) and accounts; a test that commits under a temp HOME sets fictional `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
 
 ## How to run this plan
@@ -81,13 +81,13 @@ Stack: no · Reads: loops/docs/inbox.md · Tests: unit · Blocked by: 2 · Check
 
 **Build:** PRD _Implementation decisions_, _The claims_.
 
-- `loops/fleet-claims.mjs` (new): `CLAIMS_FILE`, `parseClaims`, `renderClaims`; the pure edits `claimTopic`, `renew`, `finish`, `drop` (each `(claims, args) → { claims, holder }`, never changing its input); `stale(claim, now)` (running, 20 minutes unrenewed); `applyClaims(facts, claims, { project, machine })` (pure, a note per effect); the store wrappers `claimIn(store, …)`, `renewIn`, `finishIn`, `dropIn`, each one `store.write`; `claimsNow({ store })` (last fetched copy).
+- `loops/fleet-claims.mjs` (new): `CLAIMS_FILE`, `parseClaims`, `renderClaims`; the pure edits `claimTopic`, `renew`, `land`, `drop` (each `(claims, args) → { claims, holder }`, never changing its input); `stale(claim, now)` (running, 20 minutes unrenewed); `applyClaims(facts, claims, { project, machine })` (pure, a note per effect); the store wrappers `claimIn(store, …)`, `renewIn`, `landIn`, `dropIn`, each one `store.write`; `claimsNow({ store })` (last fetched copy).
 - `loops/fleet.mjs`: verbs `machines` (each record: load, lanes, accounts' percents, tags, unready projects with their reasons, a stale one marked) and `claims [drop <project>/<topic>]` (each claim, stale ones marked); `USAGE` lines.
 - `loops/prd.sh`: the `fleet` help lines for the two verbs.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/fleet-claims.test.mjs`): each edit's cases (claim an unclaimed topic, refuse a held one naming the holder, take a done one past 7 days, renew and finish by the holder only, drop by anyone); `stale` at 19 and 21 minutes; `applyClaims` turns another machine's claim into a running row and a done claim into a done row, leaving this machine's own alone; two writers racing `claimIn` on a temp bare store, one holds; `fleet machines` and `fleet claims` print the fixtures; `fleet claims drop` removes one.
+- Unit test (`loops/fleet-claims.test.mjs`): each edit's cases (claim an unclaimed topic, refuse a held one naming the holder, replace a landed one, renew and land by the holder only, drop by anyone); `stale` at 19 and 21 minutes; `applyClaims` turns another machine's claim into a running row and a landed claim into a done row on a non-standing row and ignore it on a standing one, leaving this machine's own alone; a standing topic whose claim landed claims again; two writers racing `claimIn` on a temp bare store, one holds; `fleet machines` and `fleet claims` print the fixtures; `fleet claims drop` removes one.
 
 **Blocks:** 6.
 
@@ -136,13 +136,13 @@ Stack: no · Reads: loops/docs/machinery.md, loops/docs/inbox.md · Tests: unit 
 
 **Build:** PRD _Implementation decisions_, _Offers and the queue_ (the offer), _Starts_, _A placed lane's end_.
 
-- `loops/fleet-claims.mjs`: `homeStep({ choice, offered, gate, laneRoom, published, claim, now })` (pure, `claim` injected): a start the home can run claims first (a topic it offered needs the claim; one it never offered starts when the store can't be reached); a start it can't run (load gate busy, or a set lane cap full) becomes the offer when `published` (its plan file on origin's trunk), its `at` kept while the topic stays the same. `laneStep({ lanes, claims, machine, renew, finish, now })`: renews each live lane's claim due for it (5 minutes), finishes each gone lane's; `applyClaims` drops a done claim from the facts' effect once the row reads done.
+- `loops/fleet-claims.mjs`: `homeStep({ choice, offered, gate, laneRoom, published, claim, now })` (pure, `claim` injected): a start the home can run claims first (a topic it offered needs the claim; one it never offered starts when the store can't be reached); a start it can't run (load gate busy, or a set lane cap full) becomes the offer when `published` (its plan file on origin's trunk), its `at` kept while the topic stays the same. `laneStep({ lanes, claims, machine, renew, land, drop, merged, now })`: renews each live lane's claim due for it (5 minutes); for each gone lane, `land` when `merged` (its prd/ branch in origin's trunk), else `drop`; a landed claim is dropped once the home's row reads done.
 - `loops/fleet-digest.mjs`: `digestOf` takes `offer` (`{ topic, at, needs }` or null; `needs` `["stack"]` when the plan has a `Stack: yes` slice) and writes it; the offer is an urgent part in `digestHashes`.
 - `loops/dispatch.mjs`: at home, `applyClaims` on the pick's facts after the budget; `homeStep` before the `start` case (a refused claim skips the start, naming the holder); `laneStep` each tick; the offer into the digest; the offer's `at` in the dispatcher's state.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/fleet-home.test.mjs`): a free home claims and starts; a busy home offers and starts nothing, keeping `at` across ticks; an unpublished plan is never offered; an offered topic another machine claimed reads as running and isn't started; a done claim reads as done until the row does; an unreachable store starts a never-offered topic and refuses an offered one; `laneStep` renews at 5 minutes and finishes a gone lane; the digest carries the offer and a changed offer is urgent.
+- Unit test (`loops/fleet-home.test.mjs`): a free home claims and starts; a busy home offers and starts nothing, keeping `at` across ticks; an unpublished plan is never offered; an offered topic another machine claimed reads as running and isn't started; a landed claim reads as done until the row does, and a standing row ignores it; an unreachable store starts a never-offered topic and refuses an offered one; `laneStep` renews at 5 minutes, lands a gone lane whose branch is merged and drops one whose branch isn't; the digest carries the offer and a changed offer is urgent.
 
 **Blocks:** 7.
 
@@ -155,7 +155,7 @@ Stack: no · Reads: loops/docs/machinery.md, loops/docs/inbox.md · Tests: unit 
 **Build:** PRD _Implementation decisions_, _Offers and the queue_, _Starts_, _A placed lane's end_.
 
 - `loops/fleet-queue.mjs` (new): `fleetQueue({ digests, ranks, claims, now })` (pure; fresh digests, unclaimed offers, by `running / share` then `at`); `placeTick({ project, machine, queue, record, ready, effects, now })`: the first offer this machine can run (not its home, its project this repo's and ready here, its `needs` in the machine's tags, load clear, lane room if a cap is set); with one, `effects.claim`, then `effects.fastForward` (the trunk to origin's), then `effects.start`; a failed step after the claim calls `effects.drop`; one line per step.
-- `loops/dispatch.mjs`: on a project whose home is away (today's `homeBlocked`, for starts only), with placement on, the tick runs `placeTick` with real effects (`claimIn`, a fetch and `merge --ff-only` in the main checkout, the `start` case's own path with its account from slice 4), then `laneStep` keeps the lease and finishes it when `rm` removes the worktree; everything else stays blocked as today.
+- `loops/dispatch.mjs`: on a project whose home is away (today's `homeBlocked`, for starts only), with placement on, the tick runs `placeTick` with real effects (`claimIn`, a fetch and `merge --ff-only` in the main checkout, the `start` case's own path with its account from slice 4), then `laneStep` keeps the lease and lands or drops it when `rm` removes the worktree; everything else stays blocked as today.
 
 **Acceptance criteria:**
 
