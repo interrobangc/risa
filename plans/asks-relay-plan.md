@@ -8,15 +8,15 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 2 (slice 3) landed in main as 94fdd4b via PR #133 (CI unit green, run 46296350668; Codex out of credits, `--no-review`; report a223); slice 3 worktree removed. Next: wave 3 = slices 4 and 5 (both ready: 3 merged), opus each; then wave 4 slice 6, wave 5 slice 7. Notes for wave 3: with a go-between live the dispatcher's own asks get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (slice 4 fixes: no push line, no helper). A headless asker still gets `push: dispatcher` (slice 4 moves it). `--relay --json` items carry boolean `push` and `pushLine`, not the stored `push` (slice 5). Task sessions are named `backlog-<name>`. `markRelayed` takes two locks in sequence (relayedAt, then `markPushed`). `askerHeadless` reads sessions via `factsPaths`. No release (`risa ship`) until slices 4 and 5 are in.
+**Now:** wave 3 started 2026-11-29 (slices 4 and 5, opus agents; sync at the boundary needed no merge). Before: wave 2 (slice 3) landed in main as 94fdd4b via PR #133 (CI unit green, run 46296350668; Codex out of credits, `--no-review`; report a223); slice 3 worktree removed. Next: wave 3 = slices 4 and 5 (both ready: 3 merged), opus each; then wave 4 slice 6, wave 5 slice 7. Notes for wave 3: with a go-between live the dispatcher's own asks get `push: go-between` and the relay line, but dispatch.mjs (~l.1230) still falls back to `topic: text` and starts a helper (slice 4 fixes: no push line, no helper). A headless asker still gets `push: dispatcher` (slice 4 moves it). `--relay --json` items carry boolean `push` and `pushLine`, not the stored `push` (slice 5). Task sessions are named `backlog-<name>`. `markRelayed` takes two locks in sequence (relayedAt, then `markPushed`). `askerHeadless` reads sessions via `factsPaths`. No release (`risa ship`) until slices 4 and 5 are in.
 
 | Slice | Wave | State   | Merge into `prd/asks-relay` |
 | ----- | ---- | ------- | --------------------------- |
 | 1     | 1    | merged  | c380c9a                     |
 | 2     | 1    | merged  | 2110054                     |
-| 3     | 2    | working | —                           |
-| 4     | 3    | —       | —                           |
-| 5     | 3    | —       | —                           |
+| 3     | 2    | landed  | c51aa17 (main 94fdd4b)      |
+| 4     | 3    | working | —                           |
+| 5     | 3    | working | —                           |
 | 6     | 4    | —       | —                           |
 | 7     | 5    | —       | —                           |
 
