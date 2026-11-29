@@ -10,7 +10,7 @@
 
 Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
 
-Wave 1 (slices 1, 2, 3): worktrees made and agents spawned on opus, 2026-11-29 (slice agent briefs: `risa prompt slice ci-churn-2 <n>`).
+Wave 1 (slices 1, 2, 3): all merged 2026-11-29; wave gate `risa ci run unit --wait` requested (tier unit: `.github/workflows/ci.yml`). Slice worktrees kept until green.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------- | --------------------------- |
