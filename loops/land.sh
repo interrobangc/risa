@@ -24,6 +24,12 @@
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
+# Between the two, the cross-repo gates (cross-gate.mjs): the tool's own prd/
+# branch of a plan with sides (cross.mjs) refuses until each side's topic branch
+# is clean, synced with its trunk and fully checked on its tip; a side's branch
+# (one with a marker) until the home landed and its risaVersion names an installed
+# release whose tag carries that landing. --force keeps them; --force --by-user
+# skips them, and the report and the to-test file say so.
 # The unsynced landing: when dev's commits since the last sync share no file with
 # the branch and bring no risky one (dev-brought.mjs), land typechecks a temporary
 # merge in the branch's worktree (unsynced.sh, in a check lease; none for a
@@ -103,7 +109,7 @@ use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
-unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
+unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
@@ -280,6 +286,18 @@ if [[ -z $resume ]]; then
   if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || die "uncommitted changes in $dir"
+  fi
+  # The cross-repo gates (cross-gate.mjs): the tool's own prd/ branch of a plan
+  # with sides lands once each side is synced and fully checked; a side's branch
+  # (one with a marker) once the home landed and its risaVersion's release carries
+  # that. A branch with neither passes untouched. --force keeps them; --force
+  # --by-user skips them, and the report says so.
+  cross_rc=0
+  cross_line=$(node "$(dirname "$0")/cross-gate.mjs" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
+  if ((cross_rc)); then
+    [[ -n $force && -n $byuser ]] || die "${cross_line:-the cross-repo gate (cross-gate.mjs) failed (exit $cross_rc)}"
+    cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
+    echo "$cross_skipped"
   fi
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
@@ -462,6 +480,7 @@ render_to_test() {
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
   [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
+  [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
   [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
   unchecked+=("browser checks: land can't see which ran; the landing report says")
   # The topic's plain title: its PRD's (or plan's) first heading, on the branch.

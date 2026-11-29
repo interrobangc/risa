@@ -220,7 +220,7 @@ describe("pnpm prd rotate --self", () => {
     expect(old.code).toBe("1");
     expect(old.out).toMatch(why);
     expect(old.out).toContain("nothing was ended");
-    expect(old.out).not.toContain("iTerm2 isn't here");
+    expect(old.out).not.toContain("No terminal tab here");
     expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
     expect(record("backlog")).not.toHaveProperty("rotating");
 

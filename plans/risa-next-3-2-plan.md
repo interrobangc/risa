@@ -6,17 +6,19 @@
 
 **From the user:** (none yet)
 
-**Landing mode:** (not set)
+**Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** planned; nothing started.
+**Now:** wave 1 landed in main as b637873 (PR #104). Wave 2 (slices 2–5, opus) merged; slice 2's CI fix merged as 0180da5; CI unit green on run 46255793151 (2137164f); slice worktrees removed; sync needed no merge. Docs folded in (planner `Repo`, orchestrator cross order, machinery side names and marker; trimmed to budget). Next: CI on the docs tip, PR, review, land (last wave), then `risa rm risa-next-3-2`.
 
-| Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
-| ----- | ---- | ------- | ------------------------------ |
-| 1     | 1    | planned |                                |
-| 2     | 2    | planned |                                |
-| 3     | 2    | planned |                                |
-| 4     | 2    | planned |                                |
-| 5     | 2    | planned |                                |
+| Slice | Wave | State  | Merge into `prd/risa-next-3-2` |
+| ----- | ---- | ------ | ------------------------------ |
+| 1     | 1    | merged | 2efbc4a                        |
+| 2     | 2    | merged | 31cf5ed                        |
+| 3     | 2    | merged | c1e6b08                        |
+| 4     | 2    | merged | d2e0467                        |
+| 5     | 2    | merged | c5aed68                        |
+
+**Open from hand-offs:** slice 3: the prompt's backlog line (plain `risa backlog note`) would hit the side's backlog from a side worktree; the commit-scope line names the home topic, the side's hook may want `<home>-<topic>`; check both once slice 2 runs a real side. Slice 2: inside a side run, `RISA_CROSS_HOME` is the signal; the side's `RISA_CONFIG`/`RISA_CONFIG_FOUND` set, `TRUNK`/`RISA_MAIN` unset (slice 5's `rm.sh` needs the same).
 
 **Slice models:** all opus (cross-repo state and refusals to work out).
 
