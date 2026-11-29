@@ -1,0 +1,212 @@
+// The pulled copy: a store topic's plan files (plan-home.mjs) as files in a worktree, so a
+// session edits them as it edits a repo plan, and saves them back in one store commit.
+//
+// `pull` writes the store's copies into `<dir>/<paths.plans>/<topic>-<kind>.md`, adds those
+// paths to the repo's `info/exclude` (once), and records the base: one line per kind,
+// `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A local
+// copy that differs from its base is unsaved: `pull` refuses over it, `status` names it,
+// `save` writes it (one store commit, through the plan's home), refusing a file whose
+// store copy is no longer its base, and records the new bases. A blob is git's id of the
+// text (sha1 of `blob <length>\0<text>`), so no git runs in the store here.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { planningStore } from "../loops/config.mjs";
+import { BacklogError } from "./format.mjs";
+import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.mjs";
+import { storeFor } from "./inbox-store.mjs";
+
+/** @typedef {import("./plan-home.mjs").PlanKind} PlanKind */
+/** @typedef {{ env?: Record<string, string | undefined>, log?: (line: string) => void }} Opts */
+/** What a command prints, and its exit code. @typedef {{ code: number, lines: string[] }} Result */
+
+/** git's blob id of TEXT. @param {string} text */
+const blob = (text) => {
+  const body = Buffer.from(text, "utf8");
+  return createHash("sha1")
+    .update(Buffer.concat([Buffer.from(`blob ${body.length}\0`), body]))
+    .digest("hex");
+};
+const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
+  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const fileName = (/** @type {string} */ topic, /** @type {PlanKind} */ kind) => `${topic}-${kind}.md`;
+/** The worktree's copy of the KIND file. */
+const localPath = (config, dir, topic, kind) => join(dir, config.paths.plans, fileName(topic, kind));
+const readLocal = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+const basePath = (dir, topic) =>
+  resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]));
+
+/** The recorded base, kind to blob ("-": none); null when the worktree never pulled the topic. */
+function readBase(dir, topic) {
+  const path = basePath(dir, topic);
+  if (!existsSync(path)) return null;
+  /** @type {Record<string, string>} */
+  const base = {};
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const [kind, id] = line.trim().split(/\s+/);
+    if (kind && id) base[kind] = id;
+  }
+  return base;
+}
+function writeBase(dir, topic, /** @type {Record<string, string>} */ base) {
+  const path = basePath(dir, topic);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, PLAN_KINDS.map((kind) => `${kind} ${base[kind] ?? "-"}\n`).join(""));
+}
+
+/** Adds the topic's paths to the repo's info/exclude, each once. */
+function exclude(config, dir, topic) {
+  const path = join(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"])), "info", "exclude");
+  const have = new Set((readLocal(path) ?? "").split("\n"));
+  const lines = PLAN_KINDS.map((kind) => `/${config.paths.plans}/${fileName(topic, kind)}`).filter(
+    (l) => !have.has(l),
+  );
+  if (!lines.length) return;
+  mkdirSync(dirname(path), { recursive: true });
+  const text = readLocal(path) ?? "";
+  appendFileSync(path, `${text && !text.endsWith("\n") ? "\n" : ""}${lines.join("\n")}\n`);
+}
+
+/** The kinds whose local copy differs from its base (a missing copy is no change). */
+function unsaved(config, dir, topic) {
+  const base = readBase(dir, topic) ?? {};
+  return PLAN_KINDS.filter((kind) => {
+    const text = readLocal(localPath(config, dir, topic, kind));
+    return text !== null && blob(text) !== (base[kind] ?? "-");
+  });
+}
+
+/** The topic's three store texts, read once (fetching). */
+function storeTexts(config, topic, env) {
+  const planning = /** @type {{ repo: string }} */ (planningStore(config));
+  const store = storeFor(planning.repo, { env });
+  /** @type {Record<string, string | null>} */
+  const texts = {};
+  for (const kind of PLAN_KINDS)
+    texts[kind] = store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch: false });
+  return texts;
+}
+
+/**
+ * The store's copies of a store topic's files into DIR's paths.plans, excluded from git,
+ * with their bases recorded. Refuses over a local copy that differs from its base.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} topic
+ * @param {string} dir the worktree
+ * @param {Opts} [opts]
+ * @returns {Result}
+ */
+export function pull(config, topic, dir, { env = process.env } = {}) {
+  if (planHome(config, topic, { env }) === "repo")
+    return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
+  const texts = storeTexts(config, topic, env);
+  // A copy the same as the store's is no edit, pulled or not.
+  const local = unsaved(config, dir, topic).filter(
+    (kind) => readLocal(localPath(config, dir, topic, kind)) !== texts[kind],
+  );
+  if (local.length)
+    throw new BacklogError(
+      `${topic}'s ${local.map((k) => fileName(topic, k)).join(", ")} ${local.length === 1 ? "differs" : "differ"} from the pull: save it (plans save ${topic}) or remove it first`,
+    );
+  /** @type {Record<string, string>} */
+  const base = {};
+  const pulled = [];
+  for (const kind of PLAN_KINDS) {
+    const path = localPath(config, dir, topic, kind);
+    const text = texts[kind];
+    if (text === null) {
+      rmSync(path, { force: true });
+      base[kind] = "-";
+      continue;
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    base[kind] = blob(text);
+    pulled.push(fileName(topic, kind));
+  }
+  exclude(config, dir, topic);
+  writeBase(dir, topic, base);
+  return { code: 0, lines: [`pulled ${pulled.join(", ")} into ${join(dir, config.paths.plans)}`] };
+}
+
+/**
+ * The local files that differ from their base, as one store commit; refuses when the
+ * store's copy of one is no longer its base. Records the new bases.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} topic
+ * @param {string} dir the worktree
+ * @param {string | undefined} message the commit message
+ * @param {Opts} [opts]
+ * @returns {Result}
+ */
+export function save(config, topic, dir, message, { env = process.env, log } = {}) {
+  if (planHome(config, topic, { env }) === "repo")
+    throw new BacklogError(`${topic}'s plan is in the repo: commit it there`);
+  const base = readBase(dir, topic);
+  if (!base) throw new BacklogError(`this worktree hasn't pulled ${topic}: plans pull ${topic} first`);
+  const changed = unsaved(config, dir, topic);
+  if (!changed.length) return { code: 0, lines: [`nothing to save: ${topic}'s plan is saved`] };
+  /** @type {Partial<Record<PlanKind, string>>} */
+  const texts = {};
+  for (const kind of changed)
+    texts[kind] = /** @type {string} */ (readLocal(localPath(config, dir, topic, kind)));
+  const files = changed.map((k) => fileName(topic, k)).join(", ");
+  const sha = writePlans(
+    config,
+    topic,
+    (tip) => {
+      for (const kind of changed) {
+        const now = tip[kind];
+        if ((now === null ? "-" : blob(now)) !== base[kind])
+          throw new BacklogError(
+            `the store's ${fileName(topic, kind)} changed since the pull: pull again and redo`,
+          );
+      }
+      return texts;
+    },
+    message || `docs(${topic}): save ${files}`,
+    { env, ...(log ? { log } : {}) },
+  );
+  for (const kind of changed) base[kind] = blob(/** @type {string} */ (texts[kind]));
+  writeBase(dir, topic, base);
+  const planning = /** @type {{ repo: string }} */ (planningStore(config));
+  return { code: 0, lines: [`saved ${files} to ${planning.repo}${sha ? ` as ${sha.slice(0, 7)}` : ""}`] };
+}
+
+/**
+ * `saved`, `unsaved: <kinds>` (exit 1) or `in the repo`.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} topic
+ * @param {string} dir the worktree
+ * @param {Opts & { fetch?: boolean }} [opts]
+ * @returns {Result}
+ */
+export function status(config, topic, dir, { env = process.env, fetch = true } = {}) {
+  if (planHome(config, topic, { env, fetch }) === "repo") return { code: 0, lines: ["in the repo"] };
+  const changed = unsaved(config, dir, topic);
+  return changed.length
+    ? { code: 1, lines: [`unsaved: ${changed.join(", ")}`] }
+    : { code: 0, lines: ["saved"] };
+}
+
+/**
+ * The topic's KIND text (planText at REF), exit 1 when missing.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} main the project's main checkout
+ * @param {string} topic
+ * @param {string} kind
+ * @param {{ ref?: string, env?: Record<string, string | undefined> }} [opts]
+ * @returns {Result & { text: string | null }}
+ */
+export function show(config, main, topic, kind, { ref, env = process.env } = {}) {
+  if (!PLAN_KINDS.includes(/** @type {PlanKind} */ (kind)))
+    throw new BacklogError(`"${kind ?? ""}" isn't a plan kind (${PLAN_KINDS.join(", ")})`);
+  const text = planText(config, main, topic, /** @type {PlanKind} */ (kind), {
+    env,
+    ...(ref ? { ref } : {}),
+  });
+  return text === null
+    ? { code: 1, lines: [`no ${fileName(topic, /** @type {PlanKind} */ (kind))}`], text }
+    : { code: 0, lines: [], text };
+}
