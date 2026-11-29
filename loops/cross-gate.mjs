@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+// The land gates of a topic with sides (cross.mjs): what `land` asks after its
+// sync refusal and before its CI gate, so a topic never lands half working and a
+// side never pins a release without the topic's Risa change.
+//
+//   - homeGate({ homeMain, topic, planText }): the home's prd/ branch, in a
+//     `tool.self` repo, of a plan whose slices name sides. For each side (in plan
+//     order): it is found on this machine (cross.mjs projectNamed), its topic
+//     branch exists, its topic worktree is there and clean, the branch contains
+//     the side's trunk, and the worktree's full-check record (`<git dir>/<side
+//     name>-checked`, `<sha> full`, as `check` writes it and rm reads it) is on
+//     the branch's tip. Otherwise one line naming the side and the step to run
+//     there with the home's Risa command (`<home topic worktree>/bin/risa`).
+//   - sideGate({ sideMain, branch, releasesDir }): a side's branch, one with a
+//     marker. The home's trunk holds the topic's last landing (landed.mjs's
+//     lastLanding on the home's prd/ branch); the side's `risaVersion` at the
+//     branch's tip (its config file there: `.risa/config.json`, else
+//     `risa.json`) names a release whose tag `v<x>` in the home repo contains
+//     that landing, and that is installed (`<releasesDir>/v<x>`: default
+//     ~/.risa/releases, RISA_RELEASES_DIR for tests). Otherwise one line naming
+//     what's missing: land the home first, ship a release, bump `risaVersion`,
+//     `risa install <x>`.
+//   Each returns null (passes) or the refusal line. A branch with no sides and no
+//   marker passes both untouched. Both only read: the cross module and landed.mjs
+//   are read, never changed.
+//
+//   node cross-gate.mjs check --branch <b> [--main <main checkout>]
+//       the gates for the repo whose config this process loads (RISA_CONFIG, as
+//       land.sh's lib.sh sets it): exit 0, or 1 with the refusal on stdout; 2 on
+//       a usage error or a config that doesn't load. --main defaults to the
+//       current checkout's main one.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { isMain } from "./is-main.mjs";
+import { ConfigError, branchKinds, loadConfig } from "./config.mjs";
+import { configFor } from "./machine.mjs";
+import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.mjs";
+import { lastLanding } from "./landed.mjs";
+
+/** git in REPO: its trimmed output, or null when it fails. @param {string} repo @param {string[]} args */
+const git = (repo, args) => {
+  try {
+    return execFileSync("git", ["-C", repo, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+};
+/** Whether git in REPO exits 0. @param {string} repo @param {string[]} args */
+const gitOk = (repo, args) => git(repo, args) !== null;
+const hasBranch = (/** @type {string} */ repo, /** @type {string} */ b) =>
+  gitOk(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`]);
+
+/** A project's config, from its main checkout. @param {string} main @param {Record<string, string | undefined>} env */
+const configAt = (main, env) => loadConfig({ path: configFor({ top: main, main }), env }).config;
+
+/** The home's Risa command, from its topic worktree. @param {string} homeMain @param {string} topic */
+export const homeRisa = (homeMain, topic) => join(homeMain, ".loops", topic, "bin", "risa");
+
+/**
+ * The home gate: null, or the refusal line.
+ * @param {{ homeMain: string, topic: string, planText: string, homeConfig?: Record<string, any>,
+ *   env?: Record<string, string | undefined> }} facts HOMECONFIG: the home's config
+ *   (default: its main checkout's)
+ * @returns {string | null}
+ */
+export function homeGate({ homeMain, topic, planText, homeConfig, env = process.env }) {
+  let sides;
+  try {
+    sides = sideRepos(planText ?? "");
+  } catch (e) {
+    if (e instanceof CrossError) return `land: the plan's sides don't read: ${e.message}`;
+    throw e;
+  }
+  if (!sides.length) return null;
+  const home = homeConfig ?? configAt(homeMain, env);
+  const risa = homeRisa(homeMain, topic);
+  for (const name of sides) {
+    const p = projectNamed(name, { env, who: "land" });
+    if (!p.ok) return p.refusal;
+    const names = sideNames(home.name, topic, p.config);
+    const trunk = branchKinds(p.config).trunk;
+    const wt = join(p.main, names.worktree);
+    const at = `side ${name} (${wt})`;
+    if (!hasBranch(p.main, names.prd))
+      return `land: ${at} has no branch ${names.prd}: start its slices (\`${risa} slice ${topic} <n>\`), then sync and check there`;
+    if (!existsSync(wt) || git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]) !== names.prd)
+      return `land: ${at} isn't a worktree on ${names.prd}: put its topic worktree back, then \`${risa} sync\` and \`${risa} check\` there`;
+    if (git(wt, ["status", "--porcelain"]))
+      return `land: ${at} has uncommitted changes: commit them, then \`${risa} check\` there`;
+    if (!gitOk(p.main, ["merge-base", "--is-ancestor", trunk, names.prd]))
+      return `land: ${at} lags its trunk ${trunk}: \`${risa} sync\`, then \`${risa} check\` there`;
+    const tip = git(p.main, ["rev-parse", names.prd]);
+    const gitDir = git(wt, ["rev-parse", "--absolute-git-dir"]);
+    let record = "";
+    try {
+      record = gitDir ? readFileSync(join(gitDir, `${p.config.name}-checked`), "utf8").trim() : "";
+    } catch {
+      /* no record: never checked */
+    }
+    const [sha, mode] = record.split(/\s+/);
+    if (sha !== tip || mode !== "full")
+      return `land: ${at} has no full check on its tip ${(tip ?? "").slice(0, 8)}: \`${risa} check\` there (full, not --quick)`;
+  }
+  return null;
+}
+
+/**
+ * The `risaVersion` in a branch's config file at its tip, or null.
+ * @param {string} main @param {string} branch
+ */
+export function risaVersionAt(main, branch) {
+  for (const file of [".risa/config.json", "risa.json"]) {
+    const text = git(main, ["show", `${branch}:${file}`]);
+    if (text === null) continue;
+    try {
+      const v = JSON.parse(text).risaVersion;
+      return v ? String(v).replace(/^v/, "") : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * The side gate: null, or the refusal line.
+ * @param {{ sideMain: string, branch: string, releasesDir?: string, sideConfig?: Record<string, any>,
+ *   env?: Record<string, string | undefined> }} facts SIDECONFIG: the side's config
+ *   (default: its main checkout's)
+ * @returns {string | null}
+ */
+export function sideGate({ sideMain, branch, releasesDir, sideConfig, env = process.env }) {
+  const marker = markerFor(sideMain, branch, sideConfig ?? configAt(sideMain, env));
+  if (!marker) return null;
+  const dir = releasesDir ?? env.RISA_RELEASES_DIR ?? join(env.HOME || homedir(), ".risa", "releases");
+  const at = `${branch} is a side of ${marker.home}'s ${marker.topic}`;
+  let home;
+  try {
+    home = branchKinds(configAt(marker.homeMain, env));
+  } catch (e) {
+    if (e instanceof ConfigError)
+      return `land: ${at}, and its home's config (${marker.homeMain}) doesn't load: ${e.problems.join("; ")}`;
+    throw e;
+  }
+  const homePrd = home.branch("prd", marker.topic);
+  const landing = hasBranch(marker.homeMain, homePrd)
+    ? lastLanding(marker.homeMain, homePrd, home.trunk)
+    : null;
+  if (!landing)
+    return `land: ${at}, and ${home.trunk} there holds no landing of ${homePrd}: land the home first (\`risa land ${marker.topic}\` in ${marker.homeMain})`;
+  const short = landing.sha.slice(0, 8);
+  const x = risaVersionAt(sideMain, branch);
+  if (!x)
+    return `land: ${at}, and its config sets no risaVersion: ship a release carrying ${short}, then bump risaVersion to it`;
+  const tag = `v${x}`;
+  if (!gitOk(marker.homeMain, ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}`]))
+    return `land: ${at}, and its risaVersion ${x} has no tag ${tag} in ${marker.homeMain}: ship a release carrying ${short} (\`risa ship <version>\`), then bump risaVersion to it`;
+  if (!gitOk(marker.homeMain, ["merge-base", "--is-ancestor", landing.sha, tag]))
+    return `land: ${at}, and its risaVersion ${x} (${tag}) doesn't contain the home's landing ${short}: ship a release after it, then bump risaVersion to it`;
+  if (!existsSync(join(dir, tag)))
+    return `land: ${at}, and its risaVersion ${x} isn't installed (${join(dir, tag)}): \`risa install ${x}\``;
+  return null;
+}
+
+/** The main checkout of the checkout CWD is in. @param {string} cwd */
+const mainOf = (cwd) => {
+  const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return common ? dirname(common) : resolve(cwd);
+};
+
+/**
+ * The CLI: what it prints and its exit code.
+ * @param {string[]} argv
+ * @param {{ env?: Record<string, string | undefined>, cwd?: string }} [io]
+ * @returns {{ out: string, code: number }}
+ */
+export function run(argv, { env = process.env, cwd = process.cwd() } = {}) {
+  const [verb, ...rest] = argv;
+  /** @type {Record<string, string>} */
+  const opts = {};
+  for (let i = 0; i < rest.length; i++)
+    if (rest[i].startsWith("--")) opts[rest[i].slice(2)] = rest[++i] ?? "";
+  if (verb !== "check" || !opts.branch)
+    return { out: "usage: cross-gate.mjs check --branch <b> [--main <main checkout>]\n", code: 2 };
+  let config;
+  try {
+    config = loadConfig({ env }).config;
+  } catch (e) {
+    if (e instanceof ConfigError) return { out: `cross-gate: ${e.problems.join("; ")}\n`, code: 2 };
+    throw e;
+  }
+  const main = opts.main || mainOf(cwd);
+  const kinds = branchKinds(config);
+  let line = null;
+  const topic = kinds.nameOf(opts.branch, "prd");
+  if (config.tool?.self === true && topic) {
+    const planText = git(main, ["show", `${opts.branch}:${config.paths.plans}/${topic}-plan.md`]) ?? "";
+    line = homeGate({ homeMain: main, topic, planText, homeConfig: config, env });
+  }
+  line ??= sideGate({ sideMain: main, branch: opts.branch, sideConfig: config, env });
+  return line ? { out: `${line}\n`, code: 1 } : { out: "", code: 0 };
+}
+
+if (isMain(import.meta.url)) {
+  const r = run(process.argv.slice(2));
+  process.stdout.write(r.out);
+  process.exitCode = r.code;
+}

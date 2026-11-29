@@ -8,23 +8,24 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------- | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
-| 56    | 18   | RISA-1178 | opus  | working | —                          |
-| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------ | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | merged | 25331dd                    |
+| 57    | 18   | RISA-1179 | opus  | merged | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | merged | 85d100b                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -40,7 +41,9 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 17** (slice 55, RISA-1172): landed 2026-11-29 in main as 5a35757 through PR #96 (tier unit, run 46248456119 on 7c6fac08; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0447-fixes-bug.md`. Slice worktree removed. It waited on main's red fleet tests (RISA-1177, central-backlog's), fixed in main as 13a37f9.
 
-**Wave 18** (slices 56–57, RISA-1178/1179, opus): planned 2026-11-29; sync skipped (main shares no file). Both started 2026-11-29 (worktrees .loops/fixes-bug-56, -57; agents on opus). Both merged (25331dd, bc309de); CI unit green on 48a38709 (run 46250159411), synced with main, green again on 059af5ee (run 46250758489); slice worktrees removed; PR #100 open, Codex review out. Follow-up idea: `loops/recover.sh` still calls `stack_hook serve` directly (slice 57 left it).
+**Wave 18** (slices 56–57, RISA-1178/1179): landed 2026-11-29 in main as 2af0238 through PR #100 (tier unit, run 46250758489 on 059af5ee; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0515-fixes-bug.md`. Slice worktrees removed. Slice 56: `find_repo` (`loops/lib.sh`) outside any repo takes RISA_MAIN before the tool's own folder. Slice 57 documented `hooks.migrationsBehind` in `loops/docs/project-config.md`.
+
+**Wave 19** (slice 58, RISA-1183): started 2026-11-29 on opus (sync skipped: main shares no file). Hot files set to `loops/recover`. Handed off (check passed), merged as 85d100b. CI green at tier unit (run 46252064339 on c05ed438, after a format fix to _Status_); worktree removed; synced with main, CI on the synced tip next.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -624,3 +627,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/stack.test.mjs` or `loops/browser.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, serve and a browser check refuse with its line and the reset command, and never start the server; with the hook reporting current, or with no hook, both run as before.
+
+## Slice 58: risa recover restarts a dev server through the migrations check
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/recover.test.mjs
+
+**Build (RISA-1183):** Slice 57 (RISA-1179) put the migrations check (`hooks.migrationsBehind`) in `serve_stack` (`loops/lib.sh`), which `risa serve` and the browser checks call, but `loops/recover.sh`'s `serve)` step (line ~320) still calls `stack_hook serve "$target"` directly, so a recovered server starts on a stack whose migrations trail the repo's. Switch that call to `serve_stack "$target"`, keeping the indented output and the `failed+=("server $target")` on a non-zero exit (the script runs with `pipefail`), so a refusal shows its line and the reset command and counts as a step that didn't recover. Leave `loops/down.sh`'s `--stop` call as it is (`serve_stack` passes `--stop` straight through anyway).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/recover.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, recover's serve step doesn't start the server, prints the hook's line, and lists the server as not recovered; with the hook reporting current, or with no hook, the server starts as before.
