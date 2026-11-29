@@ -10,16 +10,18 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 1 landed in main as 995543c (PR #112, CI unit run 46268544398, `--no-review`: Codex out of credits; report a182). Docs for waves 1-3 fold in at slice 6, as the plan's slice 6 says. **Wave 2 running** (2026-11-29, new session after interruption): `risa sync` skipped (no shared file), backlog ingest empty; slices 2 and 5 started (worktrees `.loops/central-backlog-2-2`, `-5`), agents on opus. Slice 2 handed off (3ee6729), merged 7aa4a7a; its notes: the sleep now lists the mailbox once a second (listMessages' day-old cleanup runs that often too); `tick`'s returned `mail` has no test of its own. Slice 5 handed off (9a7fa0e), merged 626f5a1; shares come only from the ranks the overlay read (ranks off: shares count 0). Both merged; wave 2 CI unit green (run 46269875641 on 598dfa6); slice worktrees removed; sync skipped (no shared file). PR #113 open, Codex review waiting. Slice 3 (wave 3) must handle the notes below.
+**Now:** wave 2 landed in main via PR #113 (main 9b3d30f; CI unit run 46269875641 on 598dfa6; `--no-review`: Codex out of credits; report a183; to-test/2026-11-29-0904-central-backlog-2.md). RISA-1170 marked done (slices 4, 5 landed). Wave 1 landed as 995543c (PR #112, report a182). Docs for waves 1-3 fold in at slice 6, as the plan says. **Next: wave 3** — slice 3 alone, ready (1 and 2 merged), on opus; `risa sync` first. Gate: `risa ci run unit`.
+
+**Wave 2 notes for later slices:** the dispatcher's sleep lists the own mailbox once a second (listMessages' day-old cleanup runs that often); `tick` returns `mail` (undelivered ids) from every return, untested on its own. The budget block sits inside the ranks overlay's condition; shares come only from the ranks it read (ranks off: shares 0); `digestsNow` added to fleet-budget.mjs.
 
 **For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
 
 | Slice | Wave | State   | Merge into `prd/central-backlog-2` |
 | ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | merged  | 03d3d0d                            |
-| 4     | 1    | merged  | 253a9f1                            |
-| 2     | 2    | merged  | 7aa4a7a                            |
-| 5     | 2    | merged  | 626f5a1                            |
+| 1     | 1    | landed  | 03d3d0d                            |
+| 4     | 1    | landed  | 253a9f1                            |
+| 2     | 2    | landed  | 7aa4a7a                            |
+| 5     | 2    | landed  | 626f5a1                            |
 | 3     | 3    | planned | —                                  |
 | 6     | 4    | planned | —                                  |
 
