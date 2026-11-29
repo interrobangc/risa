@@ -6,13 +6,13 @@
 
 **From the user:** (none yet)
 
-**Landing mode:** (not set)
+**Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** planned; nothing started.
+**Now:** wave 1: slice 1 merged (2efbc4a), worktree removed; CI unit green (run 46252828675, 77c7808); sync needed no merge; PR #104 open, Codex review out. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]`, `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
 | ----- | ---- | ------- | ------------------------------ |
-| 1     | 1    | planned |                                |
+| 1     | 1    | merged  | 2efbc4a                        |
 | 2     | 2    | planned |                                |
 | 3     | 2    | planned |                                |
 | 4     | 2    | planned |                                |
