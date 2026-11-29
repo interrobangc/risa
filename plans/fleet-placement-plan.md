@@ -12,14 +12,16 @@
 
 | Slice | Wave | State       | Merge into `prd/fleet-placement` |
 | ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | merged      | 74575ea0, fix 43412f76, b4fd8726 |
-| 2     | 2    | not started |                                  |
+| 1     | 1    | landed      | 74575ea0, fix 43412f76, b4fd8726 |
+| 2     | 2    | merged      | dc6f59f8                         |
 | 3     | 3    | not started |                                  |
 | 4     | 3    | not started |                                  |
 | 5     | 4    | not started |                                  |
 | 6     | 5    | not started |                                  |
 
-**Wave 1:** green on the synced tip (unit, run 46307471921, 62351c2d); PR #144 open, Codex review out.
+**Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
+
+**Wave 2:** started 2026-11-29 after `risa sync` (no merge needed). Slice 2 (opus) handed off on 3ff2e98d, merged dc6f59f8; CI unit run 46309150936 green on db0eac4a; slice 2 worktree removed; sync needed no merge; docs folded (machinery, inbox). Now: PR, review, land. Notes for 3/4: `machinesNow` returns records keyed by machine; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` 12 (plan) vs PRD's dispatcher cap 19. Backlog ingest: nothing new for this topic. Slice 2 imports `readyAll({ fetch: false })` from `loops/ready.mjs`; its entries carry an extra `main` field (drop it from the record's `projects`).
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 

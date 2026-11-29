@@ -30,6 +30,11 @@
 // `slice` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
 // starts the slice as its own headless session); headlessKinds reads it, and with it
 // absent every session opens in a tab (and every slice as a subagent) as before.
+// `lanes` (optional, top level; fleet-placement): the machine-wide cap on running
+// orchestrator lanes, a whole number from 1 to MAX_LANES, across every repo listed
+// (laneCapOf; absent: no machine-wide cap). `tags` (optional, top level): what this
+// machine offers placement, a list of `[a-z0-9-]+` with no repeats (tagsOf; absent: none).
+// Both go into the machine's record in the inbox store (fleet-machine.mjs).
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -131,6 +136,26 @@ const ROLE = /^[a-z][a-z0-9-]*$/;
 /** The kinds `headless` may list: planners, orchestrators and slices (headless.mjs HEADLESS_KINDS). */
 const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice"]);
 
+/** The highest machine-wide lane cap `lanes` may set. */
+export const MAX_LANES = 12;
+const TAG = /^[a-z0-9-]+$/;
+
+/** The problems with the `tags` value, one line each. @param {unknown} v */
+function tagProblems(v) {
+  if (!Array.isArray(v)) return ["tags: must be a list of tags (letters a-z, digits and -)"];
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  v.forEach((t, i) => {
+    if (typeof t !== "string" || !TAG.test(t))
+      problems.push(`tags.${i}: must be a tag of letters a-z, digits and -`);
+    else if (seen.has(t)) problems.push(`tags.${i}: names ${t} twice`);
+    else seen.add(t);
+  });
+  return problems;
+}
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -170,10 +195,17 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts", "headless"].includes(k)) problems.push(`${k}: unknown key`);
+    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags"].includes(k))
+      problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
   if ("accounts" in top) problems.push(...accountProblems(top.accounts));
+  if (
+    "lanes" in top &&
+    !(Number.isInteger(top.lanes) && Number(top.lanes) >= 1 && Number(top.lanes) <= MAX_LANES)
+  )
+    problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
+  if ("tags" in top) problems.push(...tagProblems(top.tags));
   if (
     "headless" in top &&
     !(
@@ -232,7 +264,7 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
- *   headless?: ("plan" | "prd" | "slice")[] }} Machine
+ *   headless?: ("plan" | "prd" | "slice")[], lanes?: number, tags?: string[] }} Machine
  */
 
 /**
@@ -267,6 +299,8 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...(raw.flavor ? { flavor: raw.flavor } : {}),
     ...(raw.accounts ? { accounts: raw.accounts } : {}),
     ...(raw.headless ? { headless: raw.headless } : {}),
+    ...("lanes" in raw ? { lanes: raw.lanes } : {}),
+    ...("tags" in raw ? { tags: raw.tags } : {}),
   };
 }
 
@@ -283,6 +317,20 @@ export const accountsOf = (machine) => machine?.accounts ?? [];
  * @returns {("plan" | "prd" | "slice")[]}
  */
 export const headlessKinds = (machine) => machine?.headless ?? [];
+
+/**
+ * The machine-wide cap on running orchestrator lanes (`lanes`); null without one: no cap.
+ * @param {Machine | null | undefined} machine
+ * @returns {number | null}
+ */
+export const laneCapOf = (machine) => machine?.lanes ?? null;
+
+/**
+ * The tags this machine offers placement (`tags`); none without them.
+ * @param {Machine | null | undefined} machine
+ * @returns {string[]}
+ */
+export const tagsOf = (machine) => machine?.tags ?? [];
 
 /** A path with its symlinks resolved, when it exists. @param {string} p */
 const real = (p) => {
