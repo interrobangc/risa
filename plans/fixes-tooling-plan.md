@@ -16,10 +16,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State                                                                | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------------------------------------------------------------------- | ------------------------------ |
+| 84    | 25   | RISA-1204 | opus  | started 2026-11-29 (worktree .loops/fixes-tooling-84, agent spawned) | —                              |
 
-No slice in flight (2026-11-29, lane closed after wave 24: nothing runnable is waiting; the backlog session's word).
+Wave 25 reopened the lane on RISA-1204 (land-gate/land-batch flakes). RISA-1203 stays parked at inbox until a tag with the land schema is installed. Main moved since wave 24 (notices n132+): sync at this wave's boundary.
 
 **Wave 24 landed** 2026-11-29 in main as 372d570b through PR #148: slice 83, opus (RISA-1195; merge af9018d3). `risa slice` takes its own `--restart` and `--continue` (one case line in `loops/prd.sh`, a fleet-placement hot file, on the backlog session's word). CI unit green on the synced tip f1ae99f4 (run 46309593140). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold. Report filed; to-test/2026-11-29-1610-fixes-tooling.md; slice worktree removed.
 
