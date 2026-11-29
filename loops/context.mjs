@@ -40,7 +40,9 @@
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
 // (account.mjs handOffLine; a hand-opened planner, with no managed record, is told it
 // carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
-// (swapToldAt). Its subagents are never told.
+// (swapToldAt). A session whose record names its own `account` (the lane's, account.mjs
+// laneAccountStep) compares with that one instead and is told once per `accountAt`. Its
+// subagents are never told.
 //
 // Records, in .context beside the sessions folder (the main checkout's .loops):
 //   <name>.json            pid, size, readAt, firstOverAt (past soft), remindedAt,
@@ -711,8 +713,9 @@ export function planCarryOnLine(
 
 /**
  * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
- * when its own account isn't the current account's folder it would open on now (a pin
- * or RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap). Never throws.
+ * when its own account isn't the folder it would open on now: its record's `account` when
+ * listed (`at`: its `accountAt`), else the current account's (`at`: the swap's); a pin or
+ * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws.
  * @param {any} session @param {string} name @param {string} sessions
  * @param {NodeJS.ProcessEnv} env @param {string} inbox the inbox session's rotate command
  * @returns {{ at: string, line: string } | null}
@@ -727,25 +730,33 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
     const { accountsOf, loadMachineConfig } = require("./machine.mjs");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
-    const current = currentAccountOf(machine, env);
+    // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per
+    // `accountAt`; else the machine's current account, once per swap.
+    const lane = accounts.find((a) => a.name === session.account) ?? null;
+    const current = lane ?? currentAccountOf(machine, env);
     if (!accounts.length || !current) return null;
-    // The folder it would open on now: the current account's, unless a pin chose another.
+    // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
-    const choice = claudeChoiceFor({ main, role: roleOfKind(session.kind), env });
+    const choice = claudeChoiceFor({
+      main,
+      role: roleOfKind(session.kind),
+      session: lane ? name : undefined,
+      env,
+    });
     const to = accountKey(current.dir, env);
     if (accountKey(choice?.dir, env) !== to) return null;
     const own = claudeAccount(env);
     if (own === to) return null;
     const of = (/** @type {string | null} */ key) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
-    const state = readAccountState(accountStatePath(env));
+    const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
     const topic = session.topic || name.replace(/^(prd|plan)-/, "");
     // A hand-opened planner (no managed record) is never ended with no replacement.
     const line =
       session.kind === "plan" && !session.managed
         ? planCarryOnLine(topic, of(own), current.name)
-        : handOffLine(session.kind, topic, of(own), current.name, { inbox });
-    return line ? { at: state?.at ?? "", line } : null;
+        : handOffLine(session.kind, topic, of(own), current.name, { inbox, lane: Boolean(lane) });
+    return line ? { at, line } : null;
   } catch {
     return null;
   }
