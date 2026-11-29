@@ -40,7 +40,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `asks-relay-2` | — | `asks-relay` | — | — |
 | `ci-churn-2` | — | `ci-churn` | `ci/write-verdict.mjs`, `ci/tier-data.mjs`, `loops/check-plan.mjs`, `loops/landed.mjs`, `loops/lib.sh`, `loops/test-quarantine`, `vitest.config.mjs`, `risa.json`, `.github/workflows/ci.yml`, `ci/workflow.test.mjs` | — |
 | `fleet-placement-2` | — | `fleet-placement` | — | — |
-| `ci-churn-3` | hold | `ci-churn` | `loops/land-batch`, `loops/land-candidate`, `loops/land.sh`, `loops/land-journal.mjs`, `loops/config.mjs`, `risa.json`, `loops/docs/project-config.md`, `loops/docs/machinery.md` | — |
+| `ci-churn-3` | — | `ci-churn` | `loops/land-batch`, `loops/land-candidate`, `loops/land.sh`, `loops/land-journal.mjs`, `loops/config.mjs`, `risa.json`, `loops/docs/project-config.md`, `loops/docs/machinery.md` | — |
 
 ## Summary
 
