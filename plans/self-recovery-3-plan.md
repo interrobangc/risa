@@ -8,12 +8,12 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus.
+**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus. Slice 2 handed off (f6323a5), merged 30badab.
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-3` |
 | ----- | ---- | ------- | -------------------------------- |
 | 1     | 1    | merged  | af7bc91                          |
-| 2     | 1    | working | —                                |
+| 2     | 1    | merged  | 30badab                          |
 | 3     | 1    | working | —                                |
 | 4     | 1    | working | —                                |
 | 5     | 2    | planned | —                                |
