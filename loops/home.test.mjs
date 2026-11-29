@@ -158,7 +158,7 @@ beforeAll(() => {
   // One planned topic, for the dry runs and the ticks a home stops; none for the other ticks.
   writeFileSync(
     join(root, "planned.json"),
-    JSON.stringify([{ topic: "a", state: "planned", flags: [], after: [], hot: [], waiting: 0, notes: "" }]),
+    JSON.stringify([{ topic: "a", state: "planned", flags: [], after: [], hot: [], waiting: 1, notes: "" }]),
   );
   writeFileSync(join(root, "none.json"), "[]");
   mkdirSync(join(root, "state"));
