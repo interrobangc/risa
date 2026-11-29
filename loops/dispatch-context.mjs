@@ -14,7 +14,9 @@
 //   3. on "rotate it now", the rotation at the first tick with no `prd` or
 //      `backlog` command under the session (a backlog write commits in the
 //      main checkout). `ask --wait` doesn't count: it can wait for days, and the
-//      fresh session finds the answer in the asks queue. An orchestrator rotates
+//      fresh session finds the answer in the asks queue. Nor does the message
+//      waiter (`messages --wait`): the backlog session keeps it running for good,
+//      and the fresh one starts its own (the undelivered messages stay in the store). An orchestrator rotates
 //      mid-wave; a backlog session into a fresh one, with its brief only when it
 //      was written after the nudge's delivery; the inbox session into a fresh
 //      one, with no brief.
@@ -89,7 +91,7 @@ const PRD_COMMAND =
 
 /** Whether a command line runs a `prd` or `backlog` command that a rotation must not cut. */
 export function runsPrdCommand(/** @type {string} */ args) {
-  return [...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !/^\s+ask\s+--wait\b/.test(m[1]));
+  return [...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !/^\s+(?:ask|messages)\s+--wait\b/.test(m[1]));
 }
 
 /**
