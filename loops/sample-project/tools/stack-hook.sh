@@ -19,6 +19,8 @@
 #                                        (named PROJECT or PROJECT_…); engine down: a kept= line
 #   stack leftovers remove KIND ID       drops ID's line
 #   serve NAME [--stop|--restart|--built] its server: listens on its web_port
+#   migrations-behind DIR                exit 0, or $SAMPLE_STACK_STATE/migrations-behind's
+#                                        line and exit 1 when that file is there
 #   test-db facts|status|up|down|use NAME|drop NAME|drop-db DB|orphans [NAME…]|list|name NAME
 #
 # A worktree's stack is DIR/.sample-stack, its facts as key=value lines (project=,
@@ -158,6 +160,10 @@ case $kind in
     [[ ${2:-} == --stop ]] && exit 0
     echo "$port" >> "$st/listen"
     echo "$name is running at http://localhost:$port"
+    ;;
+  migrations-behind)
+    [[ -f $st/migrations-behind ]] || exit 0
+    cat "$st/migrations-behind"; exit 1
     ;;
   test-db)
     sub=${1:-status}
