@@ -146,3 +146,55 @@ describe("prd status: the pinned risa against the release running (RISA-1050)", 
     }
   });
 });
+
+describe("prd status: its own steps are bounded (RISA-1129)", () => {
+  /** A config whose stackReady and testDb hooks answer at once, or block for a minute under RISA_TEST_BLOCK=1. */
+  let hooked;
+  beforeAll(() => {
+    const hook = join(root, "slow-hook.sh");
+    writeFileSync(
+      hook,
+      [
+        "[[ ${RISA_TEST_BLOCK:-} != 1 ]] || sleep 60",
+        'case $1 in status) echo "test database: up (fixture)" ;; *) echo ready=1 ;; esac',
+        "",
+      ].join("\n"),
+    );
+    const raw = JSON.parse(readFileSync(configAt("risa-hooked.json"), "utf8"));
+    raw.hooks.stackReady = `bash '${hook}'`;
+    raw.hooks.testDb = `bash '${hook}'`;
+    hooked = join(root, "risa-hooked.json");
+    writeFileSync(hooked, `${JSON.stringify(raw, null, 2)}\n`);
+    git(main, "worktree", "add", "-q", join(main, ".loops", "feat"), "-b", "feat");
+  }, 60_000);
+  const run = (/** @type {Record<string, string>} */ extra) =>
+    spawnSync("bash", [join(main, "loops", "ls.sh")], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...env, RISA_CONFIG: hooked, RISA_STATUS_BOUND: "1", ...extra },
+      input: "",
+      timeout: 30_000,
+    });
+
+  it("a hook that blocks is cut off at the bound and named in its place", () => {
+    const started = Date.now();
+    const r = run({ RISA_TEST_BLOCK: "1" });
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    // Two hooks at a 1 s bound each, well under the minute they'd block.
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady hook \(feat\) skipped after 1s$/m);
+    expect(r.stdout).toMatch(/^status: testDb hook skipped after 1s$/m);
+    expect(r.stdout).not.toContain("test database: up");
+    expect(r.stdout).toMatch(/^load: /m);
+    expect(r.stdout).toMatch(/^disk: /m);
+  }, 30_000);
+
+  it("with nothing blocking, the output is as it was", () => {
+    const r = run({});
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(r.stdout).not.toContain("skipped after");
+    expect(r.stdout).toMatch(/^feat +- +feat +\+0 dev +clean +none +-$/m);
+    expect(r.stdout).toMatch(/\n\ntest database: up \(fixture\)\n\n/);
+    expect(r.stdout).toMatch(/\n\nload: .*\n(.*\n)?disk: /);
+  }, 30_000);
+});

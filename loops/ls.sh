@@ -10,9 +10,41 @@
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
 # or by hand), the open asks, the workers (status-extra.mjs: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
+# Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
+# lease.sh holders, the load gate and df) are bounded as status-extra.mjs's parts are:
+# one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
+# `status: <part> skipped after <n>s` in its place (RISA-1129).
 set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
+
+status_bound=${RISA_STATUS_BOUND:-15}
+[[ $status_bound =~ ^[1-9][0-9]*$ ]] || status_bound=15
+# bounded VAR CMD… → runs CMD (a function too) as a job of its own process group,
+# stdin closed, its stdout into VAR (trailing newlines dropped, as $(…) does) and its
+# exit code into bounded_rc; still running at status_bound seconds, the job is killed
+# with its group (a hung git, df or hook under it goes too) and bounded_rc is 124.
+# Not in $(…): job control is off in a subshell. macOS has no timeout command.
+bounded() {
+  local _var=$1 _out _pid _dog _rc=0 _m=$-
+  shift
+  _out=$(mktemp "${TMPDIR:-/tmp}/risa-status.XXXXXX")
+  set -m
+  "$@" >"$_out" </dev/null &
+  _pid=$!
+  { sleep "$status_bound"; : >"$_out.cut"; kill -KILL -- "-$_pid"; } >/dev/null 2>&1 &
+  _dog=$!
+  [[ $_m == *m* ]] || set +m
+  wait "$_pid" 2>/dev/null || _rc=$?
+  kill -KILL -- "-$_dog" 2>/dev/null || true
+  wait "$_dog" 2>/dev/null || true
+  printf -v "$_var" '%s' "$(<"$_out")"
+  bounded_rc=$_rc
+  [[ ! -e $_out.cut ]] || bounded_rc=124
+  rm -f "$_out" "$_out.cut"
+}
+# skipped PART → the line a step cut off at its bound prints in its place.
+skipped() { echo "status: $1 skipped after ${status_bound}s"; }
 
 # The project's pinned risa against the release running (pin.mjs): one warning line
 # when they differ, nothing otherwise (no pin, or a run from a checkout).
@@ -30,12 +62,21 @@ for dir in "$loops"/*/; do
   branch=$(git -C "$dir" branch --show-current)
   parent=$(parent_of "$branch")
   ahead=$(git -C "$dir" rev-list --count "$parent..HEAD" 2>/dev/null || echo '?')
-  dirty=$([[ -n $(git -C "$dir" status --porcelain) ]] && echo dirty || echo clean)
+  cut=""
+  bounded porcelain git -C "$dir" status --porcelain
+  if ((bounded_rc == 124)); then
+    dirty=? cut+="$(skipped "git status ($name)")"$'\n'
+  else
+    dirty=$([[ -n $porcelain ]] && echo dirty || echo clean)
+  fi
   # One stack hook call per worktree: its project, slot, containers, port and stopped-since.
-  rc=0; facts=$(stack_hook stackReady "$dir" 2>/dev/null) || rc=$?
+  bounded facts stack_hook stackReady "$dir" 2>/dev/null
+  rc=$bounded_rc
   proj=$(fact project "$facts")
+  if ((rc == 124)); then
+    slot=? stack=unknown web="?" proj="" cut+="$(skipped "stackReady hook ($name)")"$'\n'
   # ready= comes with every answer; without one (but no such hook, 127) the hook failed.
-  if ((rc != 127)) && [[ -z $(fact ready "$facts") ]]; then
+  elif ((rc != 127)) && [[ -z $(fact ready "$facts") ]]; then
     slot=? stack=unknown web="? (the stackReady hook failed)"
   elif [[ -n $proj ]]; then
     slot=$(fact slot "$facts"); slot=${slot:-?}
@@ -62,6 +103,7 @@ for dir in "$loops"/*/; do
   fi
   # shellcheck disable=SC2059
   printf "$fmt" "$name" "$slot" "$branch" "+$ahead $parent" "$dirty" "$stack" "$web"
+  [[ -z $cut ]] || printf '%s' "$cut"
 done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
@@ -120,13 +162,18 @@ done
 
 echo
 if has_hook testDb; then
-  stack_hook testDb status 2>/dev/null || echo "test database: unknown (the testDb hook failed)"
+  bounded db stack_hook testDb status 2>/dev/null
+  [[ -z $db ]] || printf '%s\n' "$db"
+  if ((bounded_rc == 124)); then skipped "testDb hook"
+  elif ((bounded_rc)); then echo "test database: unknown (the testDb hook failed)"; fi
 else
   echo "test database: none (no testDb hook)"
 fi
 
 echo
-"$(dirname "$0")/lease.sh" holders
+bounded holders "$(dirname "$0")/lease.sh" holders
+[[ -z $holders ]] || printf '%s\n' "$holders"
+((bounded_rc != 124)) || skipped "lease holders"
 
 echo
 # The load, against the cores and the 1-minute load browser checks treat as busy.
@@ -134,5 +181,8 @@ load=$(load_avg) cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || e
 busy=${RISA_BROWSER_BUSY:-40} l1=${load%% *}
 echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo " · BUSY: over $busy, browser checks will wait before retrying")"
 # The load gate checks and slice starts wait on (load-gate.mjs).
-node "$(dirname "$0")/load-gate.mjs" --say 2>/dev/null || true
-disk_line
+bounded gate node "$(dirname "$0")/load-gate.mjs" --say 2>/dev/null
+[[ -z $gate ]] || printf '%s\n' "$gate"
+((bounded_rc != 124)) || skipped "load gate"
+bounded disk disk_line
+if ((bounded_rc == 124)); then skipped "disk"; else printf '%s\n' "$disk"; fi
