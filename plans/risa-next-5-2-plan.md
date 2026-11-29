@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 1: slice 1 started 2026-11-29 (worktree .loops/risa-next-5-2-1, agent on opus), working.
+**Now:** wave 1: slice 1 handed off (404e7e4) and merged (d150a9f); wave 1 CI gate next.
 
-| Slice | Wave | State | Merge into `prd/risa-next-5-2` |
-| ----- | ---- | ----- | ------------------------------ |
-| 1     | 1    | started |                                |
-| 2     | 2    | ready |                                |
-| 3     | 3    | ready |                                |
+| Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
+| ----- | ---- | ------ | ------------------------------ |
+| 1     | 1    | merged | d150a9f                        |
+| 2     | 2    | ready  |                                |
+| 3     | 3    | ready  |                                |
 
 **Slice models:** 1 and 2 opus (backend logic and stubs to work out); 3 opus (prose for outsiders).
 
