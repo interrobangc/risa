@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 1: slice 1 handed off (404e7e4) and merged (d150a9f); wave 1 CI gate next.
+**Now:** wave 1 green on e4ca377 (sync: up to date; tier none; full check had 3 unnamed flakes under load, a pnpm test rerun passed 3178/3178); PR and Codex review next. Filed RISA-1172 (tmux session prefix match, fixes-bug) from slice 1's hand-off.
 
 | Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
 | ----- | ---- | ------ | ------------------------------ |
