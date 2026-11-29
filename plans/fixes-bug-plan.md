@@ -8,43 +8,44 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
-| 31    | 9    | RISA-1097       | opus   | merged | 8c50bda                    |
-| 32    | 9    | RISA-1100       | opus   | merged | cb5dbc2                    |
-| 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
-| 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
-| 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
+| Slice | Wave | Item            | Model  | State                        | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------------- | ------ | ---------------------------- | -------------------------- |
+| 1     | 1    | RISA-241        | opus   | merged                       | 5155c24                    |
+| 2     | 1    | RISA-980        | opus   | merged                       | 1e9259e                    |
+| 3     | 1    | RISA-991        | opus   | merged                       | 8316198                    |
+| 4     | 1    | RISA-1001 (1/2) | opus   | merged                       | c5163aa                    |
+| 5     | 1    | RISA-1001 (2/2) | opus   | merged                       | 3697271                    |
+| 6     | 2    | RISA-1023       | opus   | merged                       | e29fab7                    |
+| 7     | 2    | RISA-1024       | sonnet | merged                       | cf93d26                    |
+| 8     | 2    | RISA-1039       | opus   | merged                       | 9f14e04                    |
+| 9     | 2    | RISA-1049       | opus   | merged                       | c0751bb                    |
+| 10    | 3    | RISA-1061       | opus   | merged                       | fcb1dd3                    |
+| 11    | 3    | RISA-1063       | opus   | merged                       | 6e331aa                    |
+| 12    | 4    | RISA-1064       | opus   | merged                       | a04752b                    |
+| 13    | 4    | RISA-1065       | opus   | merged                       | 47c911a                    |
+| 14    | 5    | RISA-1070       | opus   | merged                       | 9b490d4                    |
+| 15    | 5    | RISA-1082       | opus   | merged                       | c8dac71                    |
+| 16    | 6    | RISA-1078       | opus   | merged                       | af6ee57                    |
+| 17    | 6    | RISA-1080       | opus   | merged                       | 57bd232                    |
+| 18    | 6    | RISA-1083       | opus   | merged                       | 29020ba                    |
+| 19    | 6    | RISA-1079       | opus   | merged                       | 50780f8                    |
+| 20    | 6    | RISA-1084       | opus   | merged                       | 1fdb50b                    |
+| 21    | 6    | RISA-1050       | opus   | merged                       | 2942e27                    |
+| 22    | 6    | RISA-1077       | opus   | merged                       | 5a22554                    |
+| 23    | 6    | RISA-1081       | opus   | merged                       | 69cd110                    |
+| 24    | 6    | RISA-1086       | opus   | merged                       | c3324f5                    |
+| 25    | 6    | RISA-1087       | opus   | merged                       | 4fbc7cf                    |
+| 26    | 7    | RISA-1089       | opus   | merged                       | a0ca4d7                    |
+| 27    | 7    | RISA-1090       | opus   | merged                       | 210789d                    |
+| 28    | 7    | RISA-1091       | opus   | merged                       | 24c2145                    |
+| 29    | 7    | RISA-1094       | opus   | merged                       | d56c7f4                    |
+| 30    | 8    | RISA-1098       | opus   | merged                       | 97aa3ca, f53eb6e           |
+| 31    | 9    | RISA-1097       | opus   | merged                       | 8c50bda                    |
+| 32    | 9    | RISA-1100       | opus   | merged                       | cb5dbc2                    |
+| 33    | 9    | RISA-1099       | opus   | merged                       | e3519a7                    |
+| 34    | 9    | RISA-1104       | opus   | merged                       | 14663bf                    |
+| 35    | 10   | RISA-1106       | opus   | merged                       | 0eb7765                    |
+| 36    | 11   | RISA-1108       | opus   | worktree made, agent spawned |                            |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -54,7 +55,11 @@ Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-hi
 
 **Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
 
-**For the next session:** no slice in flight; wave 11 is yours. First `risa backlog ingest`, `risa backlog list` and `risa sync`. Waiting, triaged: RISA-1108 (`storeProjects` in `backlog/inbox-store.mjs` reads only `risa.json`; found by slice 35; ready unless `backlog/inbox-store` is hot for a running topic); RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written). **Land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none:** macOS and the CI's Linux differ. The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
+**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Gate: `risa ci run unit --wait`, then PR, Codex review, land at tier unit.
+
+**Waiting, not in this wave:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
+
+**Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -414,3 +419,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/peers.test.mjs`, in throwaway repos in the OS temp dir): an asking project with only `.risa/config.json` and an `inbox` store gets the store's other projects as peers, read from its own store, and never itself; a machine-config repo with only `.risa/config.json` is a peer with its store name, checkout and backlog command, with no warning; a `risa.json` project behaves as before; a repo with no config is still left out with the one warning line.
+
+## Slice 36: The store's project list sees a repo with the folder-form config
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/inbox-store.test.mjs
+
+**Build (RISA-1108):** a follow-up of slice 35. `storeProjects` (`backlog/inbox-store.mjs`, around line 267) loads `join(r.path, CONFIG_NAME)` (`risa.json`) for each repo of the machine config and skips, silently, one that doesn't load. A repo whose config is the folder form (`.risa/config.json`) has no `risa.json`, so it is left out: `storeProjectList`, the `projects` command, the project lookup around line 410 and `peersOf`'s fallback store choice (`loops/peers.mjs`) never see it. Locate each repo's config with `configIn()` (`loops/config.mjs`, as `configOf` in `loops/peers.mjs` does since RISA-1106) before loading it, and set `configPath` to the file found. A repo with neither form, with both (`configIn` throws), or whose config won't load is still left out as today, without failing the others. Nothing else changes: the order, the `StoreProject` shape, the store choice. Check the file's other readers of a project config, and the other `backlog/inbox-*.mjs` modules, for the same `risa.json`-only assumption; fix one in `backlog/inbox-store.mjs`, and say in the hand-off what you found elsewhere. Don't edit `loops/config.mjs`, `loops/machine.mjs`, `loops/peers.mjs`, `loops/dispatch*`, `loops/context*`, `loops/prd.sh` or `loops/docs/` (hot for usage-aware-drain, or slice 35's).
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/inbox-store.test.mjs`, in throwaway repos in the OS temp dir): a machine-config repo with only `.risa/config.json` and an `inbox` group is in `storeProjects` with its name, file, store repo, main checkout and `configPath` naming the folder-form file, and in `storeProjectList` for its store; a `risa.json` repo beside it reads as before, in the machine config's order; a repo with no config, and one with both forms, are left out without an error.
