@@ -145,3 +145,25 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/planner.md, docs/planner.md
 **Acceptance criteria:**
 
 - Unit test (`loops/doc-sections.test.mjs`): every "the handbook's _<Section>_" citation in `loops/prompts/plan.sh` names a section of the generic `loops/docs/planner.md`.
+
+## Slice 11: Usage strings name the project's command (6: loops/dispatch.mjs)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch.test.mjs
+
+**Build (RISA-995, the rest):** the command-name rule above for `loops/dispatch.mjs` only, now that central-backlog has landed: its header comments (`prd dispatch …` usage block, `prd ask`, `prd end`, `prd dev-sync`, `prd tidy --yes`, `prd status`, `prd session requests`, `prd list`) name the subcommand alone; a message a user sees names the command through `${toolCmd.prd}` / `${toolCmd.backlog}`. `${toolCmd.backlog} prd list` (~896) is the backlog tool's registry subcommand: leave it. Wording only, no behaviour change; leave the iTerm2 and macOS wording alone (slice 12). Touch no other file.
+
+**Acceptance criteria:**
+
+- No literal `prd <command>` meaning the tool's own command left in `loops/dispatch.mjs` (`grep`).
+- Unit test (`loops/dispatch.test.mjs`, only if a user-facing message changed): it names the configured command.
+
+## Slice 12: Host wording names tmux, notify-send and systemd beside macOS
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: slice 11 · Check: loops/dispatch.test.mjs
+
+**Build (RISA-1164):** since risa-next-5-2 the host layer (`loops/host.mjs`'s header) opens tabs in iTerm2, else a detached tmux session, and notifies with osascript, else notify-send; autostart installs a LaunchAgent or systemd units. Wording that still names macOS only: the dispatcher's two "needs iTerm2" refusals (`loops/dispatch.mjs` ~3476 and ~3532) and its header's iTerm2 and "macOS notification" lines; `loops/prompts/recover.sh` (~15, "a new iTerm2 tab", "Without iTerm2"); `loops/prd.sh`'s help (`open` ~110–113, `rotate` ~137, the notification line ~158, `autostart` ~105, "the LaunchAgent"); `loops/watchdog.mjs`'s header ("The LaunchAgent"). Name both backends as host.mjs does (say "a terminal tab (iTerm2, else tmux)", "a desktop notification", "the LaunchAgent or systemd units"); read host.mjs and the autostart code for what each really does, and don't claim more. Wording only: the refusal still fires when neither backend is there. Update `loops/sample-project/prompt-golden.txt` for recover.sh's changed line, and any test that pins a changed message. Touch no other file.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch.test.mjs`): the no-tabs refusal names both iTerm2 and tmux.
+- No "needs iTerm2" or macOS-only notification wording left in those files (`grep`); the golden matches.
