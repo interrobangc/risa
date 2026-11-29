@@ -8,7 +8,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions). Models: slices 1, 2, 5 on opus (real logic).
 
-**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed. Slice 1 changed one existing `loops/time-gate.test.mjs` case ("an unknown measure" refused `e2e`, which open names now accept): it became the bad-name case; accepted. Slice 5 fixed `--ci` in prd.sh's help line (f11a9fd). Wave 1 merged; CI green at unit (run 46287402134, bf6f1a5; the first run failed on my table's format). Slice worktrees removed. Sync skipped (no shared file). PR #127 open; Codex out of credits, landing with --no-review. Docs: tier-data header done in slice 1; the check-gate sentence waits for slice 4 (the carry). RISA-968 marked done; RISA-1190 waits for slice 4.
+**Wave 1** (slices 1, 2, 5): landed in main 2026-11-29 through PR #127 at tier unit (CI green bf6f1a5, run 46287402134; Codex out of credits, `--no-review`; unsynced tip, 1 main commit sharing no file). Report filed; to-test 2026-11-29-1214-ci-churn.md. RISA-968 done. Slice 1 changed one `loops/time-gate.test.mjs` case (`e2e` refused, now open names accept it; became the bad-name case). Slice worktrees removed.
+
+**Next (wave 2):** `risa sync` first, then slice 3 alone (opus). Then wave 3, slice 4 (opus); at its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. Codex was out of credits at wave 1: if `review` exits 4 again, land with `--no-review`. Push with `risa pr ci-churn` before `land` (land refuses a PR head behind the tip).
 
 | Slice | Wave | State  | Merge into `prd/ci-churn` |
 | ----- | ---- | ------ | ------------------------- |
