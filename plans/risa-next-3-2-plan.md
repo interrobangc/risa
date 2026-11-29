@@ -14,9 +14,11 @@
 | ----- | ---- | ------- | ------------------------------ |
 | 1     | 1    | merged  | 2efbc4a                        |
 | 2     | 2    | working |                                |
-| 3     | 2    | working |                                |
+| 3     | 2    | handed off (1114423), merge after 2 |                                |
 | 4     | 2    | working |                                |
 | 5     | 2    | working |                                |
+
+**Open from hand-offs:** slice 3: the prompt's backlog line (plain `risa backlog note`) would hit the side's backlog from a side worktree; the commit-scope line names the home topic, the side's hook may want `<home>-<topic>`; check both once slice 2 runs a real side.
 
 **Slice models:** all opus (cross-repo state and refusals to work out).
 
