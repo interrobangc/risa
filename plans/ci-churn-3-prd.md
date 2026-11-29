@@ -19,7 +19,7 @@
 
 **The first plan skeptic (s73, send-back):** flakes were filed before the trunk sync; a leader killed after its push fell landed work back; an unsynced member skipped its own checks; windows could overlap; branches were deleted before GitHub read the PRs merged. Each fixed in the rows above and in slices 1, 3 and 4.
 
-**The second plan skeptic (s74, send-back):** a fallback let every member merge at once with no fresh sync check; a green push fell back whenever backlog commits moved origin; a batched to-test file lost its check and skeptic lines; the orchestrator doc's "land alone" goes stale. Fixed: a fallback exits for a rerun of `land` (the row above, slice 4); the leader replays backlog-only commits (slice 3); `land` prints the skeptic lines before joining and takes its check line from the batch (slice 4); the doc line is a follow-up (_Notes_). The plan was held for the user (two send-backs, a221).
+**The second plan skeptic (s74, send-back):** a fallback let every member merge at once with no fresh sync check; a green push fell back whenever backlog commits moved origin; a batched to-test file lost its check and skeptic lines; the orchestrator doc's "land alone" goes stale. Fixed: a fallback exits for a rerun of `land` (the row above, slice 4); the leader replays backlog-only commits (slice 3); `land` prints the skeptic lines before joining and takes its check line from the batch (slice 4); the doc line is a follow-up (_Notes_). The plan was held for the user (two send-backs); the user said to fix them and land without a hold (a221).
 
 **Asked:** nothing. Every row above is opt-in or new state; none renames a key, changes a project's config or data, or adds a dependency (_What to ask_).
 
