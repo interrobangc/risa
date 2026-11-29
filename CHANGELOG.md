@@ -4,6 +4,9 @@ Each release's changes a project may need to act on. A change to a generic role 
 
 ## Unreleased
 
+- Risa runs on Linux, or a Mac without iTerm2: sessions open as windows of a tmux session, `risa` (`tmux attach -t risa`), notifications go through `notify-send`, and `risa autostart` writes a systemd user service and timer; a Mac with iTerm2 is unchanged. `RISA_HOST_TABS=iterm|tmux` and `RISA_HOST_AUTOSTART=launchd|systemd` force a host (RISA-1102).
+- `orchestrator.md` gains _Docs at landing_, the section the orchestrator prompt already cited: where a wave's decisions go, trimming, the docs budget, then `status-trim` (RISA-1130).
+
 ## v0.3.0
 
 - **Breaking: the pin picks the release.** Run from a release, `risa` in a project whose config sets `risaVersion` runs `~/.risa/releases/v<pin>`, whatever `~/.local/bin/risa` links to; when that release isn't installed it refuses (exit 2) with `risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`. Before taking this release, a project pinning a release not installed on its machine runs `risa install <pin>` there or bumps its pin; `risa ask` and `risa asks` still run (RISA-1017).

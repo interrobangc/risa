@@ -6,13 +6,15 @@
 
 **From the user:** (none yet)
 
-**Now:** not started.
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-| Slice | Wave | State | Merge into `prd/risa-next-5-2` |
-| ----- | ---- | ----- | ------------------------------ |
-| 1     | 1    | ready |                                |
-| 2     | 2    | ready |                                |
-| 3     | 3    | ready |                                |
+**Now:** wave 3: slice 3 handed off (740a560) and merged as b22c4e4 after the forced sync ac1ef8f; format, docs budget and headings green; `pnpm test` on the tip running. Next: `risa pr`, land without `risa review` (docs only), `risa backlog done RISA-1102`, `risa rm risa-next-5-2`. Filed RISA-1176 (fixes-tooling: a Check of 'none (…)' is eval'd by check-hook.sh); noted RISA-1164 (prd.sh autostart help, watchdog.mjs header say LaunchAgent only). Earlier: wave 2 landed as b343e33 via PR #90 (--no-review, Codex out of credits). For slice 3: `loops/watchdog.mjs`'s header still says "The LaunchAgent" (code comment: leave it, or note RISA-1164). Known: the full check flakes under load (rerun green). RISA-1172 (tmux session prefix match) filed as fixes-bug.
+
+| Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
+| ----- | ---- | ------ | ------------------------------ |
+| 1     | 1    | landed | d150a9f (PR #85)               |
+| 2     | 2    | landed | e555374 (PR #90)               |
+| 3     | 3    | merged | b22c4e4                        |
 
 **Slice models:** 1 and 2 opus (backend logic and stubs to work out); 3 opus (prose for outsiders).
 

@@ -30,16 +30,21 @@
 # (git merge-tree), rm.sh --replan lands the Markdown tail past the last
 # landing (the _Status_ after it, any docs) in the trunk with a local merge,
 # removes the worktree and deletes the merged prd/<topic> (origin's too, by
-# rm's rule); then the session ends. The trunk then holds every landed slice
+# rm's rule); then the session ends. rm lands that tail before it removes
+# anything, so a merge that fails there keeps the worktree, the record and the
+# session (RISA-1167). The trunk then holds every landed slice
 # and the latest _Status_; the next start branches fresh from it. Otherwise one
 # line says why the replan waits, and rotate goes on as usual. When rm marks the
 # topic done instead (every slice landed, every item done), done wins: the
 # close says the replan is dropped. A failed rm leaves the session running.
 #
 # Every run, once it knows the topic (with --self, the session), appends one
-# rotate event to the run log (run-log.mjs): topic, name, outcome (opened, just
-# before the hand to the opener; closed; replan; refused, with its line), midWave
-# and the reason when given (RISA-1040: a landing with no rotation after it shows).
+# rotate event to the run log (run-log.mjs): topic, name, outcome (opened, once
+# the hand-off is confirmed: the opener's tab or printed command, and with --self
+# the hand-off seen to start; failed, with its line, when the opener fails or
+# --self's wait sees no start (RISA-1168); closed; replan; refused, with its
+# line), midWave and the reason when given (RISA-1040: a landing with no
+# rotation after it shows; land-idle.mjs counts neither failed nor refused).
 #
 # Then it opens rotate-into.sh in a background iTerm2 tab (the opener's
 # --background) and returns at once, so the calling session can say its last
@@ -89,22 +94,42 @@ refuse() {
 # up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
 # marks the record rotating, or the record is already replaced: rotate.mjs handoff-wait); none,
 # and this says so, with rotate-into's reason when it left one, and exits 1. Without iTerm2 the
-# printed command is the caller's to run: nothing to wait for.
+# printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
+# opened once started (or printed), failed when the opener fails or no start is seen.
 handoff() {
   local line=$1 title=$2 name=$3 pid=$4 out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30}
   rm -f "$RISA_SESSIONS_DIR/$name.refused"
   out=$("$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
   [[ -z $out ]] || echo "$out"
-  ((rc == 0)) || exit "$rc"
-  [[ $out == Opened* ]] || exit 0
+  ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
+  [[ $out == Opened* ]] || { rotate_log opened; exit 0; }
   rc=0
   why=$(node "$bin/rotate.mjs" handoff-wait "$name" "$pid" "$secs") || rc=$?
   case $rc in
-    0) echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab." ;;
-    1) die "rotate --self: the hand-off did not start: $why. This session carries on (pid $pid)" ;;
-    *) die "rotate --self: the hand-off did not start: no sign of rotate-into on $name within ${secs}s (look for the tab titled $title). This session carries on (pid $pid)" ;;
+    0)
+      # Logged at once: rotate-into is about to end this session, maybe taking this script with it.
+      rotate_log opened
+      echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab."
+      ;;
+    1)
+      rotate_log failed "the hand-off did not start: $why"
+      die "rotate --self: the hand-off did not start: $why. This session carries on (pid $pid)"
+      ;;
+    *)
+      rotate_log failed "the hand-off did not start within ${secs}s"
+      die "rotate --self: the hand-off did not start: no sign of rotate-into on $name within ${secs}s (look for the tab titled $title). This session carries on (pid $pid)"
+      ;;
   esac
   exit 0
+}
+
+# open_tab LINE NAME → plain rotate's opening: the tab (or the printed command), logged opened once
+# the opener has done it, failed when it fails (RISA-1168).
+open_tab() {
+  local rc=0
+  "$bin/open-session.sh" --command "$1" --title "$2" --background || rc=$?
+  ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
+  rotate_log opened
 }
 
 topic="" mid_wave="" reason="" self="" brief="" brief_path=""
@@ -115,7 +140,7 @@ while (($#)); do
     --self) self=1 ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
-    -h | --help) sed -n '2,63p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac
@@ -154,7 +179,6 @@ if [[ -n $self ]]; then
         line+=" --captain $title"
       fi
       echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}${title:+, as $title}."
-      rotate_log opened
       handoff "$line" "${title:-$self_name}" "$self_name" "$self_pid"
       ;;
     inbox)
@@ -163,7 +187,6 @@ if [[ -n $self ]]; then
       line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       echo "Rotating $self_name: pid $self_pid (the calling session)."
-      rotate_log opened
       handoff "$line" "$self_name" "$self_name" "$self_pid"
       ;;
     prd)
@@ -253,7 +276,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
       out=$(cd "$main" && "$bin/rm.sh" "$topic" --replan) || rc=$?
       if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
         echo "Replan dropped: $topic is done."
-      else
+      elif ((rc == 0)); then
         echo "Closing $name for a replan: the dispatcher plans $topic again from the trunk."
       fi
       [[ -z $out ]] || echo "$out"
@@ -294,6 +317,5 @@ fi
 line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}."
-rotate_log opened
 [[ -z $self ]] || handoff "$line" "$name" "$name" "$pid"
-exec "$bin/open-session.sh" --command "$line" --title "$name" --background
+open_tab "$line" "$name"
