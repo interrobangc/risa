@@ -750,7 +750,8 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
 /**
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
  *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
- *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">>} FleetDigest
+ *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
+ *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -794,10 +795,14 @@ async function loadFleet() {
   if (!digest) return null;
   const answers = await import("./fleet-asks.mjs").catch(() => null);
   const overlay = await import("./fleet-overlay.mjs").catch(() => null);
+  const budget = await import("./fleet-budget.mjs").catch(() => null);
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+    ...(budget
+      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
   };
 }
 
@@ -3025,11 +3030,14 @@ export function tick(
   // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
   // the overlay's facts; the digest step still gets the table's own rows (and this pick).
   let pickFacts = facts;
-  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true)
+  /** The ranks the overlay read: the budget's shares (null: none, or unreadable). */
+  let ranksRead = /** @type {import("./fleet-records.mjs").Ranks | null} */ (null);
+  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true) {
     try {
       const target = fleet.targetOf(loadConfig({ env }).config, env);
       const ranks = target ? fleet.ranksNow({ store: target.store, env }) : null;
       if (target && ranks) {
+        ranksRead = ranks;
         const r = fleet.applyRanks(facts, ranks, target.project);
         pickFacts = r.facts;
         if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
@@ -3037,6 +3045,29 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
     }
+    // The account budget (fleet-budget.mjs, RISA-1170), on the overlay's facts: a lower lane
+    // cap from the budget and the account's other projects' digests and shares (the store's
+    // last fetched copy). An unreadable budgets file is one line and nothing applied.
+    if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
+      try {
+        const target = fleet.targetOf(loadConfig({ env }).config, env);
+        const budgets = target ? fleet.budgetsNow({ store: target.store, env }) : null;
+        if (target && budgets) {
+          const r = fleet.applyBudget(pickFacts, {
+            project: target.project,
+            account: accountNameOf(acct.account, env),
+            budgets,
+            digests: fleet.digestsNow({ store: target.store }),
+            ranks: ranksRead,
+            now,
+          });
+          pickFacts = r.facts;
+          if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+        }
+      } catch (e) {
+        homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
+      }
+  }
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.

@@ -11,6 +11,15 @@
 // is `user`, `opus` or `fable`, and a model source never replaces or drops a `user` budget.
 // A budget names an account some digest names (the digest's `account`, `default` without
 // one). With a budget, a project's `lanes` rank row reads as its share of the budget.
+//
+// applyBudget (pure, RISA-1170) is the dispatcher's side: right after the ranks overlay, a
+// project's lane cap becomes max(its running lanes, min(its cap, budget - reserved)), where
+// reserved sums, over the account's other projects with a fresh digest (under 60 minutes),
+// the larger of each one's running lanes and its share. It only lowers: it never raises a
+// cap, stops a running lane or changes a row. budgetsNow and digestsNow read the store's
+// last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off.
+import { DEFAULT_CAPS, worktreeKind } from "./dispatch-pick.mjs";
+import { DigestError, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.mjs";
 
 /** The budgets file's store name. */
@@ -168,3 +177,95 @@ export const sharesText = (/** @type {ReturnType<typeof sharesOf>} */ shares) =>
  */
 export const modelBudgets = (budgets) =>
   budgets.budgets.filter((b) => isModel(b.source)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+
+/** A digest older than this is left out of the budget (two heartbeats). */
+export const DIGEST_FRESH_MS = 60 * 60_000;
+
+const lanesText = (/** @type {number} */ n) => `${n} lane${n === 1 ? "" : "s"}`;
+
+/**
+ * FACTS with ACCOUNT's budget applied to PROJECT's lane cap. Pure: FACTS is never changed,
+ * and only `caps` is ever replaced (a copy). With no budget for ACCOUNT, FACTS as given.
+ * DIGESTS: the store's, by project; RANKS: for the other projects' shares. NOTES: one line
+ * per effect (a stale digest left out, the cap lowered).
+ * @template {import("./dispatch-pick.mjs").PickFacts} F
+ * @param {F} facts
+ * @param {{ project: string, account: string, budgets: Budgets | null | undefined,
+ *   digests: Record<string, Record<string, any>>,
+ *   ranks?: import("./fleet-records.mjs").Ranks | null, now: number }} opts
+ * @returns {{ facts: F, notes: string[] }}
+ */
+export function applyBudget(facts, { project, account, budgets, digests, ranks, now }) {
+  const budget = budgets?.budgets.find((b) => b.account === account);
+  if (!budget) return { facts, notes: [] };
+  const name = `budget ${budget.id} (${budget.source})`;
+  /** @type {string[]} */
+  const notes = [];
+  let reserved = 0;
+  for (const other of Object.keys(digests).sort()) {
+    const d = digests[other];
+    if (other === project || (d.account || "default") !== account) continue;
+    const age = now - Date.parse(d.at);
+    if (!(age < DIGEST_FRESH_MS)) {
+      notes.push(
+        `${name} leaves out ${other}'s digest: ${Number.isFinite(age) ? `${Math.floor(age / 60_000)} minutes old` : "no time"}`,
+      );
+      continue;
+    }
+    const row = ranks?.ranks.find((r) => r.project === other && r.topic === null);
+    const share = typeof row?.lanes === "number" ? row.lanes : 0;
+    reserved += Math.max((d.lanes?.running ?? []).length, share);
+  }
+  // Running here as the pick counts it: a prd/ worktree or a running row.
+  const running = new Set([
+    ...(facts.worktrees ?? []).flatMap((w) => {
+      const k = worktreeKind(w.branch);
+      return k?.kind === "prd" ? [k.topic] : [];
+    }),
+    ...(facts.rows ?? []).filter((r) => r.state === "running").map((r) => r.topic),
+  ]).size;
+  const own = facts.caps?.prds ?? DEFAULT_CAPS.prds;
+  const cap = Math.max(running, Math.min(own, budget.lanes - reserved));
+  if (cap >= own) return { facts, notes };
+  const floor = cap === running && budget.lanes - reserved < running ? `, the ${running} it runs` : "";
+  notes.push(
+    `${name} caps ${project} at ${lanesText(cap)}${floor}: ${account} reserves ${reserved} of ${budget.lanes} elsewhere`,
+  );
+  return { facts: { ...facts, caps: { ...DEFAULT_CAPS, ...facts.caps, prds: cap } }, notes };
+}
+
+/**
+ * The budgets from the store's last fetched copy (no fetch); null with RISA_FLEET_BUDGET=off
+ * or no budgets file. Throws a FleetError naming the file when it can't be read.
+ * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null },
+ *   env?: NodeJS.ProcessEnv }} opts
+ * @returns {Budgets | null}
+ */
+export function budgetsNow({ store, env = process.env }) {
+  if (env.RISA_FLEET_BUDGET === "off") return null;
+  const text = store.read(BUDGET_FILE, { fetch: false });
+  if (text === null || text === undefined) return null;
+  return parseBudgets(text);
+}
+
+/**
+ * The digests by project from the store's last fetched copy (no fetch), as fleet.mjs
+ * fleetOf reads them; a digest that doesn't read is left out.
+ * @param {{ store: { names: (opts?: { fetch?: boolean }) => string[],
+ *   read: (file: string, opts?: { fetch?: boolean }) => string | null } }} opts
+ * @returns {Record<string, import("./fleet-digest.mjs").Digest>}
+ */
+export function digestsNow({ store }) {
+  /** @type {Record<string, import("./fleet-digest.mjs").Digest>} */
+  const out = {};
+  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(".status.json"))) {
+    const text = store.read(file, { fetch: false });
+    if (text === null) continue;
+    try {
+      out[file.slice(0, -".status.json".length)] = parseDigest(text, file);
+    } catch (e) {
+      if (!(e instanceof DigestError)) throw e;
+    }
+  }
+  return out;
+}
