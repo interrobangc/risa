@@ -2,7 +2,16 @@
 // setup (test-setup.mjs) runs it before any test. A shell that a risa command or a
 // session set up carries that session's config and state (every session has
 // RISA_CONFIG); none of it is a test's. This is the only place that knows the list.
+import { dirname, join } from "node:path";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+
+/**
+ * The Claude state file (.claude.json) every test reads in place of the machine's own
+ * (host.mjs claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
+ * (drain.mjs planOf: today's 95% line) and no trusted folders, whatever the developer's
+ * subscription. A test that reads a temp folder's .claude.json unsets it or sets its own.
+ */
+export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");
 
 /** A session's state variables, by name: none reaches a test. */
 export const SESSION_VARS = [
@@ -31,7 +40,8 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
 /**
  * The tests' environment from ENV (a new object; ENV is untouched): RISA_CONFIG is the
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
- * machine config; none of a session's state variables. Everything else passes through.
+ * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; none of a
+ * session's state variables. Everything else passes through.
  */
 export function hermeticEnv(env) {
   const out = {};
@@ -42,5 +52,6 @@ export function hermeticEnv(env) {
   }
   out.RISA_CONFIG = env.RISA_TEST_CONFIG || FIXTURE_CONFIG;
   out.RISA_MACHINE_CONFIG = "";
+  out.RISA_CLAUDE_CONFIG = NO_CLAUDE_STATE;
   return out;
 }
