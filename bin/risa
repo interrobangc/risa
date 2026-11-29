@@ -5,6 +5,11 @@
 set -euo pipefail
 self=$(readlink -f "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
+# `risa install <version>` (loops/install.mjs) goes first, before anything loads a
+# config or follows a pin: it must run in a project whose pinned release is missing.
+if [[ ${1:-} == install ]]; then
+  exec node "$root/loops/install.mjs" "$@"
+fi
 # `risa --root`: the folder this command runs from, by the resolution above. A
 # dispatcher run from a release asks it between ticks where `risa` now points.
 if [[ ${1:-} == --root ]]; then
