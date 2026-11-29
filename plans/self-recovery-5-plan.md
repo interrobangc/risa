@@ -19,7 +19,7 @@
 | 5     | 3    | —      | —                                |
 | 6     | 4    | —      | —                                |
 
-**Wave 1:** slice 1 merged (42e34da2); gate `risa ci run unit` out. Dispatcher audit for self-recovery-6 noted on RISA-913.
+**Wave 1:** slice 1 merged (42e34da2); first `unit` run failed (sessions.test.mjs kind list); fix merged (1d5980fc); gate rerun out. Dispatcher audit for self-recovery-6 noted on RISA-913.
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
