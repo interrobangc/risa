@@ -10,20 +10,22 @@
 
 **Models:** slices on opus (all carry real logic).
 
-| Slice | Wave | State  | Merge into `prd/self-recovery-5` |
-| ----- | ---- | ------ | -------------------------------- |
-| 1     | 1    | merged | 42e34da2                         |
-| 2     | 2    | merged | 6403e04a                         |
-| 3     | 2    | merged | f5c5d32f                         |
-| 4     | 3    | merged | df9d9a6f                         |
-| 5     | 3    | merged | 099e27e3                         |
-| 6     | 4    | —      | —                                |
+| Slice | Wave | State   | Merge into `prd/self-recovery-5` |
+| ----- | ---- | ------- | -------------------------------- |
+| 1     | 1    | merged  | 42e34da2                         |
+| 2     | 2    | merged  | 6403e04a                         |
+| 3     | 2    | merged  | f5c5d32f                         |
+| 4     | 3    | merged  | df9d9a6f                         |
+| 5     | 3    | merged  | 099e27e3                         |
+| 6     | 4    | working | —                                |
 
 **Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
 
 **Wave 2:** slices 2 and 3 merged; CI unit green (run 46297385412 on 9fd0a0eb); sync skipped (no shared file); landed in main as d4a10321 via PR #134 (Codex out of credits, `--no-review`; unsynced tip, no shared file); report filed; slice 2 and 3 worktrees removed. Docs fold: none this wave (the plan gives `loop.md` and `orchestrator.md` to slice 6). RISA-1195 (prd.sh flag filter for `risa slice --restart`/`--continue`, fixes-tooling, after asks-relay) must land before the user lists `slice`; prd.sh stays untouched here.
 
-**Wave 3 (2026-11-29):** sync skipped twice (no shared file); no new items at ingest. Slices 4 (c5fa9c63) and 5 (860801a4) built by subagents on opus, merged as df9d9a6f and 099e27e3; CI unit green (run 46298887993 on 24e5df7e); slice 4 and 5 worktrees removed; PR and review next, then land. Slice 4 also edited `loops/status-extra.mjs` (passes records so `risa status` doesn't read a headless slice as unknown) and dropped the duplicate `handoffPath` in `slice-session.mjs`. Slice 6 heads-up: slice 5 edited `rotate.sh`'s header and `--help` range (`2,73p`), expect a small conflict there; an orchestrator acknowledges a hand-off with `risa watch <topic> --handoff <n>`.
+**Wave 3:** slices 4 and 5 merged (df9d9a6f, 099e27e3); CI unit green (run 46298887993 on 24e5df7e); landed in main as 7ab3ca8b via PR #135 (Codex out of credits, `--no-review`; unsynced tip, no shared file); report filed; slice 4 and 5 worktrees removed. Docs fold: none this wave (`loop.md` and `orchestrator.md` go to slice 6). Slice 4 also edited `loops/status-extra.mjs` (records passed so `risa status` doesn't read a headless slice as unknown) and dropped the duplicate `handoffPath` in `slice-session.mjs`.
+
+**Wave 4 (this session):** sync skipped (no shared file); slice 6 worktree made, its agent spawned on opus (subagent, not headless); handed off (a10833c7, 0b3c3328; quick check green), merged as 466d1532; CI unit green (run 46301331254 on fb6e4804); sync skipped (no shared file); slice 6 worktree removed; PR #137 opened; Codex out of credits, landing `--no-review`. Docs fold: slice 6 wrote the headless-slice rules into `loop.md` and `orchestrator.md` (trimmed to budget). RISA-912 marked done. Notes given it: mind `rotate.sh`'s header and `--help` range (`2,73p`); the orchestrator.md rule names `risa watch <topic> --handoff <n>`. After slice 6 lands: `risa backlog done RISA-912`, then `risa rm self-recovery-5`.
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
