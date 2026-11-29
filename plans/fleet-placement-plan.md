@@ -21,6 +21,8 @@
 | 5     | 4    | not started |                                  |
 | 6     | 5    | not started |                                  |
 
+**Wave 1:** green on the synced tip (unit, run 46307471921, 62351c2d); PR #144 open, Codex review out.
+
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
 ## Architectural decisions
