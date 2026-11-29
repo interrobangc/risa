@@ -14,7 +14,7 @@
 
 **Wave 3** (slice 4, opus): 2026-11-29 resumed after interruption; sync needed no merge; slice 4 started.
 
-**Next (wave 3):** slice 4 alone, agent spawned on opus 2026-11-29 (worktree ci-churn-4); watch running. Its agent should call `findTrunkVerdict` with an `accept` that checks `verdictMeets` the declared tier and `carries`. At its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. If `review` exits 4 (Codex out of credits), land with `--no-review`. Push with `risa pr ci-churn` before `land`. It's the last wave: `risa rm ci-churn` after.
+**Next (wave 3):** slice 4 handed off (76c043e, check passed) and merged 7739ab0; CI unit run requested. Its agent should call `findTrunkVerdict` with an `accept` that checks `verdictMeets` the declared tier and `carries`. At its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. If `review` exits 4 (Codex out of credits), land with `--no-review`. Push with `risa pr ci-churn` before `land`. It's the last wave: `risa rm ci-churn` after.
 
 | Slice | Wave | State   | Merge into `prd/ci-churn` |
 | ----- | ---- | ------- | ------------------------- |
