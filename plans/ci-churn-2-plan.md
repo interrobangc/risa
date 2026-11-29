@@ -10,15 +10,17 @@
 
 Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
 
-Wave 1 (slices 1, 2, 3): merged; CI unit green on a4c9278e (run 46303169953); sync not needed; slice worktrees removed. PR #140: Codex out of credits (no review), landing with `--no-review` per the run-through mode. Wave 2 (slices 4, 5) not started: one session per wave, rotate after landing.
+Wave 1 (slices 1, 2, 3): landed in main as b500acf7 via PR #140, 2026-11-29 (CI unit green, run 46303169953; Codex out of credits, `--no-review`; landed on an unsynced tip, main's 1 commit shared no file). Report filed; to-test/2026-11-29-1500-ci-churn-2.md. Docs: slice 3's tier-data header; no other doc for wave 1 (orchestrator sentence comes with slice 4).
 
-| Slice | Wave | State   | Merge into `prd/ci-churn-2` |
-| ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | merged  | 0b83cd0b                    |
-| 2     | 1    | merged  | 0e29ceef                    |
-| 3     | 1    | merged  | d9365b63                    |
-| 4     | 2    | planned |                             |
-| 5     | 2    | planned |                             |
+Wave 2 (slices 4, 5): merged (5a159618, f6941a50); slice worktrees removed. CI unit green on 739ae1c9 (run 46304893186; the first run failed only on the plan's format). `risa sync`: no merge needed. PR #141 open; Codex review awaited. Then land (last wave): `risa backlog done RISA-1119`, docs (orchestrator sentence done in slice 4, `waveTier` header in slice 3), `status-trim`, `risa rm ci-churn-2`. Slice 4: `propose_tier` takes the branch as a 4th argument (3rd is DECLARED) and touched `loops/prd.sh` (one line; `staging-ship`'s hot file, held).
+
+| Slice | Wave | State  | Merge into `prd/ci-churn-2` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | merged | 0b83cd0b                    |
+| 2     | 1    | merged | 0e29ceef                    |
+| 3     | 1    | merged | d9365b63                    |
+| 4     | 2    | merged | 5a159618                    |
+| 5     | 2    | merged | f6941a50                    |
 
 ## Architectural decisions
 

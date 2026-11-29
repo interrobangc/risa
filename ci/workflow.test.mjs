@@ -6,9 +6,9 @@
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -465,5 +465,116 @@ describe("a verdict after the rerun", () => {
     expect(green.afterRerun).toBeNull();
     expect(green.flaky).toEqual([]);
     expect(green.failed.tests).toEqual([]);
+  });
+});
+
+describe("a verdict's quarantine", () => {
+  const SHA = "e".repeat(40);
+  const A = "ci/a.test.mjs";
+  const B = "ci/b.test.mjs";
+  const list = `# known flakes\n${A}\ta suite one\tB-7\n${B}\tb one\tB-8\n`;
+  const report = {
+    testResults: [
+      {
+        name: A,
+        status: "passed",
+        assertionResults: [
+          { fullName: "a suite one", status: "skipped" },
+          { fullName: "a suite two", status: "passed" },
+        ],
+      },
+    ],
+  };
+  const verdict = (/** @type {any} */ o) =>
+    buildVerdict({
+      commit: SHA,
+      runId: "3",
+      tier: "unit",
+      jobs: ["check"],
+      outcome: "success",
+      report,
+      ...o,
+    });
+
+  /** @type {string[]} */ const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("lists every entry, and gives a listed test the setup skipped its status", () => {
+    const v = verdict({ quarantine: list });
+    expect(v.quarantineList).toEqual([
+      { file: A, name: "a suite one", item: "B-7" },
+      { file: B, name: "b one", item: "B-8" },
+    ]);
+    expect(v.quarantined).toEqual([{ file: A, name: "a suite one", status: "skipped" }]);
+  });
+
+  it("keeps both empty with no list", () => {
+    for (const quarantine of [undefined, null]) {
+      const v = verdict({ quarantine });
+      expect(v.quarantineList).toEqual([]);
+      expect(v.quarantined).toEqual([]);
+    }
+  });
+
+  it("reads the checkout's list by risa.json's paths.quarantine, read back and printed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    dirs.push(dir);
+    const own = JSON.parse(readFileSync(new URL("risa.json", root), "utf8"));
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(own));
+    const listFile = join(dir, own.paths.quarantine);
+    mkdirSync(dirname(listFile), { recursive: true });
+    writeFileSync(listFile, `${A}\ta suite one\tRISA-7\n`);
+    const reportFile = join(dir, "vitest.json");
+    writeFileSync(reportFile, JSON.stringify(report));
+    const out = join(dir, "verdict", VERDICT_FILE);
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VERDICT_OUT: out,
+        VERDICT_COMMIT: SHA,
+        VERDICT_RUN_ID: "3",
+        VERDICT_REF: "main",
+        CHECK_OUTCOME: "success",
+        VERDICT_REPORT: reportFile,
+      },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const io = /** @type {any} */ ({
+      gh: (/** @type {string[]} */ args) => {
+        cpSync(out, join(args[args.indexOf("--dir") + 1] ?? "", VERDICT_FILE));
+        return { ok: true, out: "" };
+      },
+    });
+    const v = readVerdict(io, 3);
+    expect(v?.quarantineList).toEqual([{ file: A, name: "a suite one", item: "RISA-7" }]);
+    expect(v?.quarantined).toEqual([{ file: A, name: "a suite one", status: "skipped" }]);
+    expect(verdictLines(v)).toContain(`  quarantined (skipped): ${A}: a suite one`);
+  });
+
+  it("leaves both empty when the checkout's list file is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "risa.json"), readFileSync(new URL("risa.json", root), "utf8"));
+    const out = join(dir, "verdict.json");
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VERDICT_OUT: out,
+        VERDICT_COMMIT: SHA,
+        VERDICT_RUN_ID: "3",
+        CHECK_OUTCOME: "success",
+      },
+    });
+    expect(r.status).toBe(0);
+    const v = JSON.parse(readFileSync(out, "utf8"));
+    expect(v.quarantineList).toEqual([]);
+    expect(v.quarantined).toEqual([]);
   });
 });
