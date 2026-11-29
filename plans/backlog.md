@@ -49,7 +49,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-430 | feature | triaged | staging-ship |  | Codex findings on a PRD pull request become backlog items by tool: verified against the code, duplicates noted on the existing item, as B-404 does for the staging PR |
 | RISA-436 | feature | triaged | staging-ship |  | A to-test report for a staging ship, like the landing reports of B-410 |
 | RISA-438 | plan | in-progress | self-recovery-4 | prd/self-recovery-4 | Headless orchestrator sessions: runs that need no terminal tab, so a helper cannot outlive or die with its window |
-| RISA-459 | chore | triaged | fixes-bug-later |  | Backlog: 151 items read 'live' because the dev-into-staging-into-main release merge (cc3e1d8b, B-33) put their commits on origin/main, though production hasn't launched; give live a real meaning (a production marker such as a tag or a recorded deploy) or show main as staging until launch |
+| RISA-459 | chore | dropped | fixes-bug-later |  | Backlog: 151 items read 'live' because the dev-into-staging-into-main release merge (cc3e1d8b, B-33) put their commits on origin/main, though production hasn't launched; give live a real meaning (a production marker such as a tag or a recorded deploy) or show main as staging until launch |
 | RISA-467 | feature | triaged | asks-relay |  | The backlog session is the go-between for every agent's questions: agents file to the asks queue and wait, the backlog session ranks them by how soon an answer blocks real work, asks the user itself and decides which ones ping the phone |
 | RISA-584 | chore | triaged | staging-ship |  | Backlog prompt: "deploy staging" trigger that promotes dev and notifies my phone |
 | RISA-722 | bug | live | fixes-bug | prd/fixes-bug | A release run after a recorded override replaces the override's release-gate status, so a failing run blocks main again |
@@ -74,6 +74,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1189 | bug | live | fixes-tooling | prd/fixes-tooling | Main's CI no longer cancels a landing's run: each commit on main is its own concurrency group, so the backlog commits that follow a landing don't cancel it (48 of 60 main runs were cancelled) |
 | RISA-1190 | change | triaged | ci-churn |  | Dev-sync rechecks: when a sync shares no file with the branch and dev's tip has a green verdict at that tier, carry the pre-sync verdict (blame dev's tip on a later failure), or recheck once per landing after the last sync (Caretook: 31% of prd/ runs, ~620 CI min in 2.5 days) |
 | RISA-1191 | bug | triaged | self-recovery-4 |  | risa context CLI says 'isn't in a session' in a headless session's shell (RISA_SESSION_PID empty) |
+| RISA-1192 | bug | inbox |  |  | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
 
 ## Items
 
@@ -145,7 +146,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-459 · chore · Backlog: 151 items read 'live' because the dev-into-staging-into-main release merge (cc3e1d8b, B-33) put their commits on origin/main, though production hasn't launched; give live a real meaning (a production marker such as a tag or a recorded deploy) or show main as staging until launch
 
-- status: triaged
+- status: dropped
 - prd: fixes-bug-later
 - owner:
 - commit:
@@ -404,3 +405,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/self-recovery-4): Found by slice 2: context.mjs cli() (context, context --keep) still requires RISA_SESSION_PID; headless shells have it empty. Could match RISA_SESSION_ID against the record's sessionId via sessionPidFor.
+
+### RISA-1192 · bug · The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports…
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports with empty text, so reports from another machine can't be read or acknowledged with judgment from here (inbox key ac6e557e9fb3)
