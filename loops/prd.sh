@@ -193,6 +193,10 @@ ${prd_cmd} <command>
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
 
+  Fleet (every project's state, from the inbox store's digests)
+    fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
+                              asks and items; the family's usage: fleet help
+
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
     check [--quick "<why>"]   pnpm check (at most two at once machine-wide; RISA_CHECK_SLOTS), timed in
@@ -280,7 +284,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help "
-known_cmds+=" message messages "
+known_cmds+=" message messages fleet "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -698,6 +702,7 @@ case $cmd in
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
+  fleet) exec node "$bin/fleet.mjs" "$@" --main "$main" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac
