@@ -22,6 +22,10 @@
 # pid is the claude process itself: a shell that records its own pid, then
 # execs claude. Outside any repo, the project is RISA_MAIN's (RISA-1038).
 set -euo pipefail
+# Before the first `cd`: lib.sh unsets CDPATH too, but it is sourced from $bin,
+# and with CDPATH set a relative $0's `cd` prints its match, so bin would hold
+# it twice (RISA-1052).
+unset CDPATH
 bin=$(cd "$(dirname "$0")" && pwd)
 # Outside any repo (the inbox, in its own directory), find_repo would find this
 # script's own checkout, not the session's project: there RISA_MAIN (the
