@@ -824,3 +824,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit tests: `slice-fields.test.mjs`, a Check of `none (Markdown only: pnpm docs:budget)` gives an empty check list, a Check of `pnpm docs:budget` and one of a test file still parse as today; `check-hook.test.mjs`, a slice whose Check is `none (…)` runs the hook, not an eval.
+
+## Slice 78: A change to Risa's own code asks for the unit tier, not none
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-plan.test.mjs
+
+**Build (RISA-1181):** `fileProposal` in `loops/check-plan.mjs` proposes `none` for any file under the tooling folders (the core's `loops` and `backlog`, plus `paths.tooling`), so in Risa's own repo, where that tooling is the product, a wave of code lands on a local macOS `pnpm test` only and Linux-only failures reach main (central-backlog waves 2 to 4: fleet tests failed on Linux CI because Linux git won't guess an identity under a temp HOME). A project's tier data (`paths.tierData`, `risa-tiers.json` here) may name tooling paths that still ask for a tier; make Risa's own data ask for `unit` for a non-Markdown change under `loops/`, `backlog/`, `bin/`, `ci/` and `release/` (reuse the existing `byPath` rules if they already express it, which run before the tooling check; add a key only if they can't). Markdown stays `none`. A project with no such data keeps today's proposal. Say in `check-plan.mjs`'s header which rule wins.
+
+**Acceptance criteria:**
+
+- Unit tests in `check-plan.test.mjs`: with Risa's tier data, a diff touching `loops/fleet.mjs` proposes `unit`, a diff touching only `loops/docs/*.md` still proposes `none`; a project whose data names no such path still proposes `none` for a tooling-only diff.
+- `risa tier` on a branch that changes a `loops/*.mjs` file in this repo prints `unit` (check by hand in the slice worktree and say so in the hand-off).
