@@ -15,7 +15,7 @@
 | 3     | 3    | landed  | 77f6fd1                          |
 | 4     | 4    | landed  | c0c3c72                          |
 | 5     | 5    | landed  | a7a61af, fix 920c865             |
-| 6     | 6    | started | —                                |
+| 6     | 6    | merged  | 9e9e170                          |
 | 7     | 6    | started | —                                |
 
 **Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): `pnpm test` green on the merged tip (3171 tests); sync: up to date. **Landed** in main through PR #82 (`--no-review`: Codex out of credits), tier none; report a147; worktree removed.
@@ -32,7 +32,7 @@
 
 **Next (wave 6, the last):** slices 6 (dispatchers apply the ranks) and 7 (the fleet rule in the prompt, and the docs), at once; both blocked only by merged slices: ready. Sync first. **Gate wave 6 on `risa ci run unit` (Linux), never tier none:** waves 2-4's tier-none landings let Linux-only fleet test failures reach main (fixed in wave 5). Tell both slice agents: any test that runs a store-writing CLI under a temp HOME sets fictional `GIT_AUTHOR_NAME/EMAIL` and `GIT_COMMITTER_NAME/EMAIL` (Linux git won't guess an identity). After wave 6 lands: fold the docs, `risa backlog done RISA-794`, `risa rm central-backlog`.
 
-**Wave 6 (2026-11-29, new session):** no cut-off landing; git matches _Status_. Ingest found nothing new; sync: no merge needed. RISA-1177 (fleet tests red on Linux) marked ready at 13a37f9 (wave 5's fix). Slices 6 and 7 started: worktrees `.loops/central-backlog-6` and `-7`, one agent each on opus, told the Linux git-identity rule; watch running. Gate: `risa ci run unit`.
+**Wave 6 (2026-11-29, new session):** no cut-off landing; git matches _Status_. Ingest found nothing new; sync: no merge needed. RISA-1177 (fleet tests red on Linux) marked ready at 13a37f9 (wave 5's fix). Slices 6 and 7 started: worktrees `.loops/central-backlog-6` and `-7`, one agent each on opus, told the Linux git-identity rule; watch running. Slice 6 handed off 3612295 (quick check passed, 15 tests), merged 9e9e170; its notes: a topic `hold: false` exempts it from a project hold; holds cover `replan` rows too; machinery.md trimmed to exactly its budget. Gate: `risa ci run unit`.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 
