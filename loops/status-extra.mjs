@@ -8,7 +8,10 @@
 // agent, each with its age, its usual time (metrics.mjs) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
 // show; the dispatcher's always prints.
-// Ended sessions older than a day are left out to keep the list short.
+// Ended sessions older than a day are left out to keep the list short. Each part
+// runs in a child process of its own, side by side: one still running at its bound
+// (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
+// `status: <part> skipped after <n>s` in its place (RISA-1031).
 //
 //   node status-extra.mjs      RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
@@ -16,6 +19,7 @@
 //                              workers' worktrees, heartbeats, leases (RISA_LEASE_ROOT,
 //                              RISA_BROWSER_LEASES) and logs (RISA_RUN_LOG,
 //                              RISA_CHECK_LOG) are beside the sessions folder
+import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,12 +177,23 @@ export function dispatcherPart(
 }
 
 /**
+ * The sessions and open asks parts together.
  * @param {string} sessionsDir @param {string} asksDir
  * @param {{ now?: number, live?: (record: any) => boolean }} [opts] live: the liveness test (default: a pid check)
  * @returns {string} the parts, each ending in a newline, or ""
  */
-export function statusParts(sessionsDir, asksDir, { now = Date.now(), live } = {}) {
-  const isUp = live ?? ((/** @type {any} */ r) => isLive(r, processOf(r.pid ?? 0, now), now));
+export function statusParts(sessionsDir, asksDir, opts = {}) {
+  return sessionsPart(sessionsDir, opts) + asksPart(asksDir, opts);
+}
+
+/**
+ * The sessions part: "" when there are none. An ended record is never probed (its
+ * pid may be anyone's now).
+ * @param {string} sessionsDir
+ * @param {{ now?: number, live?: (record: any) => boolean }} [opts]
+ */
+export function sessionsPart(sessionsDir, { now = Date.now(), live } = {}) {
+  const isUp = live ?? ((/** @type {any} */ r) => !r.ended && isLive(r, processOf(r.pid ?? 0, now), now));
   const out = [];
 
   const rows = [];
@@ -215,7 +230,15 @@ export function statusParts(sessionsDir, asksDir, { now = Date.now(), live } = {
       );
     out.push("");
   }
+  return out.length ? out.join("\n") + "\n" : "";
+}
 
+/**
+ * The open asks part: "" when there are none.
+ * @param {string} asksDir @param {{ now?: number }} [opts]
+ */
+export function asksPart(asksDir, { now = Date.now() } = {}) {
+  const out = [];
   const asks = existsSync(asksDir) ? listAsks(asksDir) : [];
   if (asks.length) {
     // Questions awaiting an answer, reports, and the questions decided for you, counted apart.
@@ -408,7 +431,8 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
   /** @type {Map<number, string>} */
   const live = new Map();
   for (const { name, record } of readRecords(sessionsDir))
-    if (record.pid && isLive(record, processOf(record.pid, now), now)) live.set(record.pid, name);
+    if (record.pid && !record.ended && isLive(record, processOf(record.pid, now), now))
+      live.set(record.pid, name);
   const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
   const browserRoot = env.RISA_BROWSER_LEASES || undefined;
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
@@ -433,6 +457,87 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
   return workersPart({ facts, leases, commands, usual: (q) => usualTime(data, q), now });
 }
 
+/** How long each part may take before status skips it, in seconds (RISA_STATUS_BOUND; RISA-1031). */
+export const PART_BOUND_S = 15;
+
+/**
+ * The parts, in the order status prints them, each gathered from the environment: the
+ * folders (RISA_SESSIONS_DIR, RISA_ASKS_DIR) and the dispatcher's main checkout. A
+ * failure is no part.
+ * @type {Record<string, (env: NodeJS.ProcessEnv) => string>}
+ */
+export const PARTS = {
+  dispatcher: (env) => dispatcherPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout())),
+  sessions: (env) => sessionsPart(/** @type {string} */ (env.RISA_SESSIONS_DIR)),
+  asks: (env) => asksPart(/** @type {string} */ (env.RISA_ASKS_DIR)),
+  workers: (env) => gatherWorkers(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env }),
+  requests: (env) =>
+    pendingPart(
+      env.RISA_REQUESTS_DIR || join(dirname(/** @type {string} */ (env.RISA_SESSIONS_DIR)), ".requests"),
+    ),
+};
+
+/**
+ * One part's text, or "" when it fails (no git, an unreadable store).
+ * @param {string} name @param {NodeJS.ProcessEnv} [env]
+ */
+export function partText(name, env = process.env) {
+  try {
+    return PARTS[name](env);
+  } catch {
+    return "";
+  }
+}
+
+/** The line a part skipped at its bound prints in its place, a blank line after it. */
+export const skippedLine = (/** @type {string} */ name, /** @type {number} */ secs) =>
+  `status: ${name} skipped after ${secs}s\n\n`;
+
+/**
+ * Every part, each in a child process of its own run side by side, so none waits on
+ * another: a part still running at BOUND seconds is killed with its process group (a
+ * hung ps, lsof or git under it goes too) and prints skippedLine instead (RISA-1031).
+ * @param {{ bound?: number, env?: NodeJS.ProcessEnv, script?: string }} [opts]
+ * @returns {Promise<string>} the parts in PARTS' order
+ */
+export async function boundedParts({
+  bound = PART_BOUND_S,
+  env = process.env,
+  script = fileURLToPath(import.meta.url),
+} = {}) {
+  const run = (/** @type {string} */ name) =>
+    new Promise((/** @type {(text: string) => void} */ done) => {
+      let out = "";
+      let settled = false;
+      const finish = (/** @type {string} */ text) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        done(text);
+      };
+      const child = spawn(process.execPath, [script, "--part", name], {
+        env,
+        stdio: ["ignore", "pipe", "ignore"],
+        detached: true,
+      });
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (/** @type {string} */ d) => (out += d));
+      child.on("error", () => finish(""));
+      child.on("close", () => finish(out));
+      const timer = setTimeout(() => {
+        try {
+          if (child.pid) process.kill(-child.pid, "SIGKILL");
+        } catch {
+          /* gone already */
+        }
+        child.stdout.destroy();
+        finish(skippedLine(name, bound));
+      }, bound * 1000);
+    });
+  const texts = await Promise.all(Object.keys(PARTS).map(run));
+  return texts.join("");
+}
+
 if (isMain(import.meta.url)) {
   const s = process.env.RISA_SESSIONS_DIR;
   const a = process.env.RISA_ASKS_DIR;
@@ -440,23 +545,16 @@ if (isMain(import.meta.url)) {
     console.error("RISA_SESSIONS_DIR and RISA_ASKS_DIR must be set");
     process.exit(2);
   }
-  let dispatcher = "";
-  try {
-    dispatcher = dispatcherPart(pathsOf(process.env.RISA_DISPATCH_MAIN || mainCheckout()));
-  } catch {
-    /* no git here: no dispatcher part */
+  const at = process.argv.indexOf("--part");
+  if (at > 0) {
+    // One part, for boundedParts.
+    const name = process.argv[at + 1] ?? "";
+    if (!Object.hasOwn(PARTS, name)) process.exit(2);
+    process.stdout.write(partText(name));
+  } else {
+    const n = Number(process.env.RISA_STATUS_BOUND);
+    const text = await boundedParts({ bound: Number.isFinite(n) && n > 0 ? n : PART_BOUND_S });
+    // Exit now: an orphan a killed part left can't keep status waiting.
+    process.stdout.write(text, () => process.exit(0));
   }
-  let requests = "";
-  try {
-    requests = pendingPart(process.env.RISA_REQUESTS_DIR || join(dirname(s), ".requests"));
-  } catch {
-    /* an unreadable store: no requests part */
-  }
-  let workers = "";
-  try {
-    workers = gatherWorkers(s);
-  } catch {
-    /* unreadable: no workers part */
-  }
-  process.stdout.write(dispatcher + statusParts(s, a) + workers + requests);
 }
