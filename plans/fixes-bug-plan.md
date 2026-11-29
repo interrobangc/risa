@@ -50,7 +50,7 @@
 | 38    | 12   | RISA-1139       | opus   | merged               | 400cfcf                    |
 | 39    | 12   | RISA-1113       | opus   | merged               | eb09a4c                    |
 | 40    | 13   | RISA-1156       | opus   | started              |                            |
-| 41    | 13   | RISA-1157       | opus   | started              |                            |
+| 41    | 13   | RISA-1157       | opus   | handed off (04935e0) |                            |
 | 42    | 13   | RISA-1151       | opus   | handed off (86ac688) |                            |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
