@@ -11,13 +11,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 57    | 14   | RISA-1096 | opus  | merged | c6666ba                        |
-| 58    | 14   | RISA-1101 | opus  | merged | a118f38                        |
-| 59    | 14   | RISA-1105 | opus  | merged | 97d8f14                        |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 14 (2026-11-28): **green**: CI unit on 27d8d4f (run 46205328508), synced with main (27d8d4f, with PR #54's `messages.mjs` line kept in the dispatch copy lists). PR opened and Codex asked next; then land (`risa land fixes-tooling --tier unit`), docs, `risa rm fixes-tooling-57` to `-59`, rotate. Started from a first sync (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`, `loops/dispatch-restart.test.mjs`, `loops/dispatch-code.test.mjs`. RISA-1101 and RISA-1105 join this wave on the backlog session's advice (their test files sit under cross-machine-messages' hot prefix `loops/dispatch`, which that plan doesn't name; `loops/dispatch.mjs` stays untouched, `loops/dispatch-fixture.mjs` takes an added option only). Waiting, triaged: RISA-1095 (waits until cross-machine-messages lands; ship has landed).
+No slice in flight (idle hand-over). Waiting, triaged: RISA-1093 (wave 15, below) and RISA-1095 (ship and cross-machine-messages have both landed, so it can be written now; check `risa backlog prd list` for hot files first).
+
+**Wave 14 landed** 2026-11-28 in main as e058adf through PR #57: slices 57, 58, 59, opus (RISA-1096, RISA-1101, RISA-1105; merges c6666ba, a118f38, 97d8f14). Synced with main twice (fc4a149 before, 27d8d4f after the merges, PR #54's `messages.mjs` line kept in the dispatch copy lists); CI unit green on 27d8d4f (run 46205328508); Codex clean on 83577ac. Report filed (a92); to-test/2026-11-28-1921-fixes-tooling.md; slice worktrees removed. No doc to fold: the limits and worker rule live in the header comments of `loops/test-limits.mjs` and `vitest.config.mjs`. Slice 57 measured each setting once (10 files beside a burner, 187/187): if full checks still time out at load 30-40, reopen it. A CI failure of `loops/dispatch-lock.test.mjs` (run 46198798378) is noted on RISA-1098.
 
 **Wave 13 landed** 2026-11-28 in main as 149e822 through PR #48: slices 54, 55, 56, opus (RISA-1076, RISA-1085, RISA-1069). Synced with main (b23f2a9) first: the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) moved to `loops/dispatch-home.test.mjs` and `pin.mjs` joined the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests); Codex clean on ba6596c. Report filed; to-test/2026-11-28-1620-fixes-tooling.md; slice worktrees removed. Slice 56's own check failed only in untouched files at load 29-39 (RISA-1096's ground).
 
@@ -37,7 +36,7 @@ Wave 14 (2026-11-28): **green**: CI unit on 27d8d4f (run 46205328508), synced wi
 
 **For the next session:**
 
-- **Wave 15 is RISA-1093** (the user's pick, under _From the user_; check `risa backlog show RISA-1093` reads prd=fixes-tooling first). Switch the ~20 `loops/` entry points guarded by `pathToFileURL(process.argv[1]).href` to `isMain` from `loops/is-main.mjs`. Over 12 files: two slices at least. `loops/dispatch.mjs` is hot for cross-machine-messages (its slice 6 edits it): a slice of its own, or after PR #54 lands, agreed with Capt Janeway · prd-cross-machine-messages (risa) first. Caretook's B-1069 waits on it in a release tag: tell the backlog session when it is in main.
+- **Wave 15 is RISA-1093** (the user's pick, under _From the user_; check `risa backlog show RISA-1093` reads prd=fixes-tooling first). Switch the ~20 `loops/` entry points guarded by `pathToFileURL(process.argv[1]).href` to `isMain` from `loops/is-main.mjs`. Over 12 files: two slices at least. `loops/dispatch.mjs` was hot for cross-machine-messages, which is now done; if usage-aware-drain (hot `loops/dispatch`, `loops/drain`, `loops/context`, `loops/host`) is running by then, keep those files in a slice of their own for a later wave or agree it with that orchestrator and the backlog session first. Caretook's B-1069 waits on it in a release tag: tell the backlog session when it is in main.
 - **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
