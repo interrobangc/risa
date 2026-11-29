@@ -482,6 +482,8 @@ Intro.
       expect(r.stdout).toMatch(
         /Landed prd\/rp's 1 commit\(s\) past its last landing in dev as \w+, for a replan/,
       );
+      // The tail lands before the teardown (RISA-1167).
+      expect(r.stdout.indexOf("Landed prd/rp's")).toBeLessThan(r.stdout.indexOf("Removed rp"));
       expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
       expect(git(main, "log", "-1", "--format=%s", "dev")).toBe(
         "docs(rp): the Markdown after its last landing, for a replan",
@@ -533,6 +535,49 @@ Intro.
     commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
     await rotatesAsNow();
   });
+
+  it(
+    "keeps the worktree, the record and the session when the tail merge fails (RISA-1167)",
+    async () => {
+      landed();
+      commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
+      // merge-tree passes, but the main checkout's own edit to the plan stops the real merge.
+      const planFile = join(main, "plans/rp-plan.md");
+      const before = readFileSync(planFile, "utf8");
+      writeFileSync(planFile, `${before}\nA local edit.\n`);
+      const trunk = git(main, "rev-parse", "dev");
+      const { s, pid } = await rpSession();
+      try {
+        const log = runLog();
+        const r = run("prd.sh", ["rotate", "rp"], log.env);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toMatch(
+          /rm --replan: prd\/rp's 1 commit\(s\) past its last landing didn't merge into dev \(error: .*would be overwritten by merge.*\); nothing was removed/,
+        );
+        expect(r.stderr).toContain("rotate: closing rp for a replan failed (above); prd-rp was left running");
+        expect(r.stdout).not.toContain("Closing prd-rp for a replan");
+        expect(r.stdout).not.toContain("Ending prd-rp");
+        expect(existsSync(rpDir())).toBe(true);
+        expect(record("prd-rp").pid).toBe(pid);
+        expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
+        expect(git(main, "rev-parse", "dev")).toBe(trunk);
+        expect(git(main, "branch", "--list", "prd/rp")).not.toBe("");
+        expect(readFileSync(planFile, "utf8")).toBe(`${before}\nA local edit.\n`);
+        expect(log.rotations()).toEqual([
+          expect.objectContaining({
+            topic: "rp",
+            outcome: "refused",
+            line: expect.stringMatching(/replan failed/),
+          }),
+        ]);
+      } finally {
+        writeFileSync(planFile, before);
+        process.kill(pid, "SIGTERM");
+        await s.done;
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("rm --replan refuses a code tail before anything is removed", () => {
     landed();
