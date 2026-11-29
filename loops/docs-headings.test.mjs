@@ -2,11 +2,12 @@
 // needs a CHANGELOG.md line under "## Unreleased" naming the doc and the heading.
 // On throwaway git repos in the OS temp dir.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { headingDiff, unloggedHeadingChanges, unreleasedLines } from "./docs-headings.mjs";
+import { bumpChangelog, bumpPackage } from "../release/ship.mjs";
+import { headingDiff, pendingLines, unloggedHeadingChanges, unreleasedLines } from "./docs-headings.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "docs-headings-")));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -58,6 +59,48 @@ describe("unloggedHeadingChanges", () => {
     write(dir, "loops/docs/loop.md", LOOP.replace("## Hand-off", "## Handing off"));
     write(dir, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- loop.md: Hand-off is now Handing off.\n");
     expect(unloggedHeadingChanges(dir)).toEqual([]);
+  });
+
+  describe("the pending release on its bump commit (RISA-1165)", () => {
+    const PKG = (/** @type {string} */ v) => `{\n  "name": "sample-tool",\n  "version": "${v}"\n}\n`;
+    /** A repo at v0.1.0 whose loop.md renames Hand-off, CHANGELOG.md's Unreleased holding LINE. */
+    const renamed = (/** @type {string} */ line) => {
+      const dir = repo();
+      write(dir, "package.json", PKG("0.1.0"));
+      write(dir, "loops/docs/loop.md", LOOP.replace("## Hand-off", "## Handing off"));
+      write(dir, "CHANGELOG.md", `# Changelog\n\n## Unreleased\n\n- ${line}\n\n## v0.1.0\n\n- First.\n`);
+      return dir;
+    };
+    /** As ship's bump does: package.json at 0.2.0, Unreleased become ## v0.2.0, no tag yet. */
+    const bump = (/** @type {string} */ dir) => {
+      const read = (/** @type {string} */ f) => readFileSync(join(dir, f), "utf8");
+      write(dir, "package.json", bumpPackage(read("package.json"), "0.2.0"));
+      write(dir, "CHANGELOG.md", bumpChangelog(read("CHANGELOG.md"), "0.2.0"));
+    };
+
+    it("passes a documented rename under Unreleased, and after the bump moves its line", () => {
+      const dir = renamed("loop.md: Hand-off is now Handing off.");
+      expect(unloggedHeadingChanges(dir)).toEqual([]);
+      bump(dir);
+      expect(unreleasedLines(dir)).toEqual([]);
+      expect(pendingLines(dir)).toEqual(["- loop.md: Hand-off is now Handing off."]);
+      expect(unloggedHeadingChanges(dir)).toEqual([]);
+    });
+
+    it("still fails an undocumented rename after the bump", () => {
+      const dir = renamed("Something else.");
+      bump(dir);
+      expect(unloggedHeadingChanges(dir)).toHaveLength(2);
+    });
+
+    it("reads no released section once its tag is reachable", () => {
+      const dir = renamed("loop.md: Hand-off is now Handing off.");
+      bump(dir);
+      git(dir, "add", ".");
+      git(dir, "commit", "-qm", "chore(release): v0.2.0");
+      git(dir, "tag", "v0.2.0");
+      expect(pendingLines(dir)).toEqual([]);
+    });
   });
 
   it("passes any change when there is no tag", () => {
