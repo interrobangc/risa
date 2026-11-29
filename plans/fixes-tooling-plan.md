@@ -13,12 +13,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
-| 74    | 18   | RISA-1171 | opus  | started |                                |
-| 75    | 18   | RISA-1173 | opus  | started |                                |
-| 76    | 18   | RISA-1175 | opus  | started |                                |
-| 77    | 18   | RISA-1176 | opus  | started |                                |
+| Slice | Wave | Item      | Model | State                                           | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------------------------------------- | ------------------------------ |
+| 74    | 18   | RISA-1171 | opus  | started                                         |                                |
+| 75    | 18   | RISA-1173 | opus  | started                                         |                                |
+| 76    | 18   | RISA-1175 | opus  | started                                         |                                |
+| 77    | 18   | RISA-1176 | opus  | handed off c40ebf1, waits on 74-76 (plan order) |                                |
 
 **Wave 18** (2026-11-29, slices 74 to 77, all opus): four triaged flakes and the Check `none (…)` fix, written, worktrees made and one opus agent spawned per slice this session; `risa watch fixes-tooling --wait` running. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
