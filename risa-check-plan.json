@@ -17,5 +17,11 @@
       }
     ]
   },
-  "byPath": []
+  "byPath": [
+    {
+      "match": "^(loops|backlog|bin|ci|release)/",
+      "tier": "unit",
+      "why": "Risa's own code"
+    }
+  ]
 }
