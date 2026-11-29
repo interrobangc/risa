@@ -19,7 +19,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `after-split` | done | — | `loops/test-setup.mjs`, `loops/test-env`, `loops/stack.test.mjs`, `loops/dispatch`, `loops/drain.test.mjs`, `loops/usage.test.mjs`, `loops/machine`, `loops/ls.sh`, `loops/docs`, `loops/docs-budget.mjs`, `loops/doc.test.mjs`, `package.json`, `vitest.config.mjs` | Fixes left by the split into Risa's own repo (B-543) |
 | `fixes-tooling` | standing | — | — | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
 | `fixes-perf` | standing | — | `loops/ls.sh`, `loops/status-extra`, `loops/anchors`, `loops/doc.mjs`, `loops/doc.test.mjs`, `loops/prompt`, `loops/sample-project/prompt-golden.txt`, `loops/check-plan`, `loops/skeptic` | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
-| `central-backlog` | hold (2026-11-28: two skeptic send-backs (s47, retry): held for the user's call) | `risa-next-2` | — | One backlog session for every project on its machine (RISA-794, rescoped from risa-next-3 by the user 2026-11-28). Backlog only; inbox is its own item. |
+| `central-backlog` | hold (2026-11-28: two skeptic send-backs (s47, retry): held for the user's call) | `risa-next-2` | `loops/central`, `loops/dispatch.mjs`, `loops/prompts/backlog.sh`, `loops/prd.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `README.md` | One backlog session for every project on its machine (RISA-794, rescoped from risa-next-3 by the user 2026-11-28). Backlog only; inbox is its own item. |
 | `central-inbox` | — | `central-backlog` | — | One inbox session for every project on its machine (RISA-1123), after central-backlog. |
 | `risa-next` | done | — | `loops/flavor`, `loops/machine.mjs`, `loops/captain`, `loops/session.sh`, `loops/session-names`, `loops/ask.mjs`, `loops/prompt.sh`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/peers`, `loops/docs/backlog.md` | — |
 | `risa-next-2` | done | `risa-next` | `backlog/`, `loops/config`, `loops/docs/project-config.md`, `loops/docs/inbox.md`, `loops/prompts/inbox.sh`, `loops/prd.sh`, `loops/dispatch`, `loops/home` | — |
@@ -140,6 +140,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1134 | feature | triaged | fixes-tooling |  | A backlog rotation sends its new name only to peer sessions on the same machine; peers elsewhere reach the project through the store, which routes to the current session |
 | RISA-1135 | feature | triaged | fixes-tooling |  | The backlog prompt never routes a store-known project through Remote Control (ListAgents/SendMessage across machines): it stops working once the accounts split |
 | RISA-1136 | bug | triaged | fixes-perf |  | check-plan's hot-file rule (workFiles in loops/check-plan.mjs) drops every file in a sentence that also keeps the slice out of one ("Edit `a.mjs` and leave `b/` alone" loses a.mjs), so a hot work file there goes unflagged |
+| RISA-1137 | bug | triaged | fixes-bug-urgent |  | A machine-config claudeConfigDir naming ~/.claude exports CLAUDE_CONFIG_DIR=~/.claude, so Claude Code reads ~/.claude/.claude.json (no login, no trusted folders) and the session stalls at first-run setup; the pin skips accountKey's default-folder case |
+| RISA-1138 | bug | triaged | fixes-tooling |  | loops/status-extra.test.mjs's RISA-1031 bound test is load-sensitive: under load ~24 the stub ps hadn't written its pid file before the 1s bound killed its part, so 'expect(existsSync(pids))' failed; passes on rerun |
 
 ## Items
 
@@ -1072,3 +1074,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (prd/fixes-perf): Codex on PR #65 (P2, thread PRRT_kwDOV9ctaM69KTjE), 2026-11-28. Drop only the files in the keep-out clause, not the whole sentence.
+
+### RISA-1137 · bug · A machine-config claudeConfigDir naming ~/.claude exports CLAUDE_CONFIG_DIR=~/.claude, so Claude Code reads ~/.claude/.claude.json (no login, no trusted folders) and the session stalls at first-run setup; the pin skips accountKey's default-folder case
+
+- status: triaged
+- prd: fixes-bug-urgent
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): 2026-11-28: the user's switch back to the work account; the restarted inbox session (pid 15631) sat at onboarding. host.mjs claudeConfigDir returns resolve(machine) without accountKey. Interim: drop the pin; the dispatcher's env leaves CLAUDE_CONFIG_DIR unset.
+
+### RISA-1138 · bug · loops/status-extra.test.mjs's RISA-1031 bound test is load-sensitive: under load ~24 the stub ps hadn't written its pid file before the 1s bound killed its part, so 'expect(existsSync(pids))' failed; passes on rerun
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-28 (prd/fixes-perf): Seen 2026-11-28 on prd/fixes-perf 7557e6d (pnpm test, 16 failures, 15 of them timeouts at load 24; all 13 files green on rerun). Wait for the pid file before the bound starts, or raise the bound in that test.
