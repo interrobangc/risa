@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions). Models: slices 1, 2, 5 on opus (real logic).
 
-**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed. Slice 1 changed one existing `loops/time-gate.test.mjs` case ("an unknown measure" refused `e2e`, which open names now accept): it became the bad-name case; accepted. Slice 5 sent back for `--ci` in prd.sh's help line.
+**Wave 1** (slices 1, 2, 5): worktrees made and agents spawned (opus) 2026-11-29; RISA-968 and RISA-1190 claimed. Slice 1 changed one existing `loops/time-gate.test.mjs` case ("an unknown measure" refused `e2e`, which open names now accept): it became the bad-name case; accepted. Slice 5 fixed `--ci` in prd.sh's help line (f11a9fd). Wave 1 merged; CI gate next.
 
 | Slice | Wave | State | Merge into `prd/ci-churn` |
 | ----- | ---- | ----- | ------------------------- |
@@ -16,7 +16,7 @@
 | 2     | 1    | merged | de49946 |
 | 3     | 2    | —     | —                         |
 | 4     | 3    | —     | —                         |
-| 5     | 1    | handed off (1e53eda), merging after 1 | —                         |
+| 5     | 1    | merged | 22bb8c2 |
 
 **Backlog:** claim RISA-968 as slice 1 starts and RISA-1190 as slice 2 starts; each `done` at the landing that holds its last slice (1; 4). RISA-1118 and RISA-1119 were moved to `ci-churn-2` (its row after `ci-churn`) when this plan landed. When slice 5 lands, note on RISA-1118 and RISA-1119 that `risa cost --ci` prices them, with the numbers for this topic's own run.
 
