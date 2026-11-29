@@ -15,7 +15,7 @@
 //      push is fetched and rebuilt on the new tip, TRIES times in all; then it
 //      fails and nothing was written.
 //
-// The pickup (`prd dev-sync`) is the caller's, after this returns.
+// The pickup (`dev-sync`) is the caller's, after this returns.
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";

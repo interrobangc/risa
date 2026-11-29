@@ -1,4 +1,4 @@
-// The dispatcher's pick: what `prd dispatch` does this tick, and why it
+// The dispatcher's pick: what `dispatch` does this tick, and why it
 // passed every other topic over. Pure: the facts in (the dispatcher gathers
 // them), one action and its reasons out. No hold: a topic whose plan just
 // landed is `planned` like any other and may start on the next tick.
@@ -18,7 +18,7 @@
 //      dispatcher's is normal): the resume takes it after that reset.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (drain.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
-//      while draining the allowance's topic (facts.drain.allow: `prd dispatch --allow`)
+//      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
 //      still may (drain.mjs drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done`, no running topic shares a hot-file prefix with it, no
@@ -35,7 +35,7 @@
 //      `planned`, not `standing`, not `hold`, not running) plus the planners
 //      running number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
-//      one early stays possible by hand (`prd plan`).
+//      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order. `hold`, `done` and `idle`
 //      rows are never picked.
 //   8. A landed topic (facts.landed, landed.mjs's landedTopics: its last

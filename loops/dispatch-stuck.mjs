@@ -73,10 +73,10 @@ export function stuckAnswer(/** @type {string | null | undefined} */ answer) {
 
 const WAIT = /(?:\bprd(?:\.sh)?\s+watch\b[^;&|]*\s--wait\b|\bprd(?:\.sh)?\s+ask\s+--wait\b)/;
 
-/** Whether a command only waits (`prd watch … --wait`, `prd ask --wait`). */
+/** Whether a command only waits (`watch … --wait`, `ask --wait`). */
 export const onlyWaits = (/** @type {string | null | undefined} */ command) => WAIT.test(command ?? "");
 
-/** Whether a process command line is a `prd`/`backlog` command that isn't only a wait. */
+/** Whether a process command line is a tool or backlog command that isn't only a wait. */
 export const busyCommand = (/** @type {string} */ args) => runsPrdCommand(args) && !onlyWaits(args);
 
 /**
