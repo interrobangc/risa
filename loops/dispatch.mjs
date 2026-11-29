@@ -1582,7 +1582,9 @@ export function accountsNow(env) {
  * merged reading (through host.mjs accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
  * (drain.mjs drainDecision's `backup`): the current one when a target is usable, and the one a
- * swap in progress left (its sessions move to the current one).
+ * swap in progress left (its sessions move to the current one). `moving`: the live sessions
+ * whose folder choice follows the current account (host.mjs claudeChoiceFor), so a swap moves
+ * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
  */
 function autoSwapOf(
   /** @type {ReturnType<typeof pathsOf>} */ p,
@@ -1610,7 +1612,26 @@ function autoSwapOf(
   if (target) backup.add(acct.account);
   const from = acct.swap?.from ? a.accounts.find((x) => x.name === acct.swap?.from) : null;
   if (from) backup.add(accountKey(from.dir, env));
-  return { decision, target, backup, auto: a };
+  /** @type {Set<string>} */
+  const moving = new Set();
+  /** @type {Map<string, boolean>} */
+  const byRole = new Map();
+  for (const r of g.records) {
+    if (!r.live) continue;
+    const role = roleOfKind(r.record.kind ?? r.name.replace(/-.*$/, ""));
+    if (!byRole.has(role)) {
+      let follows = true;
+      try {
+        const choice = claudeChoiceFor({ main: p.main, role, env });
+        follows = !choice || choice.from.startsWith("the current account");
+      } catch {
+        /* unreadable: the current account's, as swapOf takes it */
+      }
+      byRole.set(role, follows);
+    }
+    if (byRole.get(role)) moving.add(r.name);
+  }
+  return { decision, target, backup, moving, auto: a };
 }
 
 /** The drain decision from ACCOUNT's usage readings (an unreadable one is unknown: never drains). */
@@ -1745,19 +1766,16 @@ function drainStep(
     return r.ok;
   };
   let acted = false;
+  // Whether this tick's automatic swap moved the machine off ACCOUNT (its sessions are marked swap).
+  let swappedNow = false;
   const d = auto?.decision;
   if (auto && d) {
     const from = auto.auto.current;
     if (dryRun) out(`account swap: would swap to ${d.swap.name} from ${from.name}: ${d.why}`);
     else {
-      auto.auto.mod.writeAccountState(auto.auto.file, {
-        account: d.swap.name,
-        from: from.name,
-        at: new Date(now).toISOString(),
-        why: d.why,
-        auto: true,
-        resetsAt: d.resetsAt === null ? null : new Date(d.resetsAt).toISOString(),
-      });
+      // Every unexpired exclusion kept, by account (RISA-1154).
+      auto.auto.mod.writeAccountState(auto.auto.file, auto.auto.mod.autoSwapState(auto.auto.state, d, now));
+      swappedNow = true;
       acted = true;
       out(`account swap: swapped to ${d.swap.name} from ${from.name}: ${d.why}`);
       const until = d.resetsAt === null ? "its reset" : `its reset (${new Date(d.resetsAt).toISOString()})`;
@@ -1790,7 +1808,7 @@ function drainStep(
       account,
       planOf: (a) => planOf(a, env),
       env,
-      backup: (a) => auto?.backup.has(a) ?? false,
+      backup: (a, name) => (auto?.backup.has(a) && auto.moving.has(name)) ?? false,
     },
   );
   const limited =
@@ -1848,8 +1866,13 @@ function drainStep(
         }
         if (a.type === "end") {
           // Marked first: the resume (after the reset) finds it by its mark. One on a swap's
-          // old account is marked `swap`: resumed at once on the current one (RISA-1147).
-          const moved = swap ? Object.hasOwn(swap.step.old, a.session) : false;
+          // old account is marked `swap`: resumed at once on the current one (RISA-1147), and so
+          // is one this tick's automatic swap moves off its account (RISA-1152).
+          const moved =
+            (swap ? Object.hasOwn(swap.step.old, a.session) : false) ||
+            (swappedNow &&
+              (auto?.moving.has(a.session) ?? false) &&
+              sessionAccount(readings, a.session, account) === account);
           let marked = moved ? "marked swap" : "marked stalled";
           try {
             markStalled(p.usage, a.session, {
