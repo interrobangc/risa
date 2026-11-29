@@ -12,11 +12,11 @@
 | ----- | ---- | ----------------------------------------------------------------------------------------------------- | ------------------------------- |
 | 1     | 1    | landed in main as 47349d9 (PR #99, tier none, `--no-review`: Codex out of credits); worktree removed  | b104dd2                         |
 | 2     | 2    | landed in main as a92b903 (PR #102, tier none, `--no-review`: Codex out of credits); worktree removed | c6f8ffa                         |
-| 3     | 3    | in progress: worktree research-store-3, agent spawned on sonnet (2026-11-29)                          | —                               |
+| 3     | 3    | merged; worktree kept until the wave's CI is green                                                    | f9ea3f1                         |
 
 **Backlog:** RISA-1149 claimed (2026-11-29); it is `done` when slice 3 lands.
 
-**Wave 2 landed (2026-11-29):** report filed; to-test `to-test/2026-11-29-0526-research-store.md`. No doc fold this wave: the inbox doc section is slice 3's. Sync before wave 2 needed no merge; land took an unsynced tip (main's 4 commits shared no file). **Wave 3 (2026-11-29):** synced with `--force` (c9bf73b: main changed the golden file slice 3 regenerates); slice 3 started on sonnet. Slice 2 notes for slice 3: `append` with no `--from` and no text reads stdin, as `edit` does; `show` prints the note as stored; write output is `<topic>: edited|appended as <sha7>`.
+**Wave 2 landed (2026-11-29):** report filed; to-test `to-test/2026-11-29-0526-research-store.md`. No doc fold this wave: the inbox doc section is slice 3's. Sync before wave 2 needed no merge; land took an unsynced tip (main's 4 commits shared no file). **Wave 3 (2026-11-29):** synced with `--force` (c9bf73b: main changed the golden file slice 3 regenerates); slice 3 built on sonnet, merged f9ea3f1 (raised `inbox.md`'s docs budget to 2 KB + 244 for the new section); CI tier unit next. Slice 2 notes for slice 3: `append` with no `--from` and no text reads stdin, as `edit` does; `show` prints the note as stored; write output is `<topic>: edited|appended as <sha7>`.
 
 **Check-plan flag kept:** slice 3 names `loops/docs/inbox.md`, under usage-aware-drain's `loops/docs` prefix. Kept: the slice adds only a new section at the file's end, a region of its own (_Rules across PRDs_), and usage-aware-drain's plan edits no inbox doc. Slice 3 also passes the files budget (5 named, about 4): kept, since one is the golden file the test regenerates and the rest are one sentence, one section and one CHANGELOG line.
 
