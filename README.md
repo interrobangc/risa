@@ -52,6 +52,16 @@ another; `~/.risa/account.json` keeps which is current (missing: the first).
 `risa account` (`status`, `--json`) shows each account, the current one, its plan and
 usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
 
+To add a backup account, list it in `accounts`, run `risa account setup <name>` (it links
+the main folder's shared settings, skills, commands and memory into the backup's; a real
+file there is reported, never replaced), then sign in once with `CLAUDE_CONFIG_DIR` set to
+its folder. `risa account swap [<name>] [--why <text>]` makes another account
+current (no name: the other one with the lowest usage reading); the current one is
+refused. Nothing is ended: new sessions and each rotation open on the new account, and
+each orchestrator, planner, backlog and inbox session still on the old one is told once,
+at its next tool call, how to hand off. The backlog session runs the swap on the user's
+word, from the phone too.
+
 ## Develop
 
 Node 24 and pnpm 12.21.0. `pnpm install`, then `pnpm check` (prettier, eslint, the

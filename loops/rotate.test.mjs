@@ -275,6 +275,10 @@ describe("pnpm prd rotate", () => {
       // Another reason (the user's word) goes ahead.
       r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "user"]);
       expect(r.status).toBe(0);
+      // So does an account swap's hand-off (account.mjs handOffLine).
+      r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too).");
       // Past the hard limit, a context rotation goes ahead too.
       mkdirSync(join(loops, ".context"), { recursive: true });
       writeFileSync(sizeFile, JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
