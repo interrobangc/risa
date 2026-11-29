@@ -165,7 +165,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { dismissAsk, getAsk, listAsks, settleDue } from "./asks.mjs";
+import { dismissAsk, getAsk, listAsks, settleDue, span } from "./asks.mjs";
 import { CAPTAIN_SESSION, nextCaptain } from "./captain.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
@@ -213,6 +213,7 @@ import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import {
+  CONFIG_DIR_VAR,
   accountKey,
   canOpenTabs,
   claudeAccount,
@@ -1526,9 +1527,12 @@ export const DRAIN_SESSION = "dispatch-usage";
 const requireHere = createRequire(import.meta.url);
 
 /**
- * @typedef {{ account: string | null, swap: import("./drain.mjs").SwapState | null }} AccountsNow
+ * @typedef {{ account: string | null, swap: import("./drain.mjs").SwapState | null,
+ *   auto?: { accounts: import("./machine.mjs").MachineAccount[], current: import("./machine.mjs").MachineAccount,
+ *     state: any, file: string, mod: typeof import("./account.mjs") } | null }} AccountsNow
  *   account: the account the dispatcher judges by; swap: the state file's swap, while its
- *   account is the current one
+ *   account is the current one; auto: what the automatic swap needs (none without accounts,
+ *   a state file, or with RISA_CLAUDE_CONFIG_DIR naming the folder every claude opens on)
  */
 
 /**
@@ -1539,7 +1543,10 @@ const requireHere = createRequire(import.meta.url);
  * @param {NodeJS.ProcessEnv} env @returns {AccountsNow}
  */
 export function accountsNow(env) {
-  const own = { account: claudeAccount(env), swap: null };
+  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (host.mjs claudeChoiceFor), so
+  // the drain judges it, and no automatic swap moves anything (RISA-1148).
+  const forced = env[CONFIG_DIR_VAR] ? accountKey(env[CONFIG_DIR_VAR], env) : undefined;
+  const own = { account: forced === undefined ? claudeAccount(env) : forced, swap: null, auto: null };
   let machine;
   try {
     machine = loadMachineConfig({ env });
@@ -1555,13 +1562,55 @@ export function accountsNow(env) {
   } catch {
     return own;
   }
-  const state = mod.readAccountState(mod.accountStatePath(env));
+  const file = mod.accountStatePath(env);
+  const state = mod.readAccountState(file);
   const current = /** @type {import("./machine.mjs").MachineAccount} */ (mod.currentAccount(accounts, state));
   const swap =
     state && state.account === current.name && state.from && state.from !== state.account
       ? { account: state.account, from: state.from, at: state.at ?? null }
       : null;
-  return { account: accountKey(current.dir, env), swap };
+  if (forced !== undefined) return { ...own, swap };
+  return {
+    account: accountKey(current.dir, env),
+    swap,
+    auto: file ? { accounts, current, state, file, mod } : null,
+  };
+}
+
+/**
+ * The automatic swap's facts and decision (account.mjs autoSwapDecision): each account's
+ * merged reading (through host.mjs accountKey) and its own plan's drain line; null without
+ * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
+ * (drain.mjs drainDecision's `backup`): the current one when a target is usable, and the one a
+ * swap in progress left (its sessions move to the current one).
+ */
+function autoSwapOf(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {AccountsNow} */ acct,
+) {
+  const a = acct.auto;
+  if (!a || !p.usage || drainSettings(env).off) return null;
+  const now = g.facts.now;
+  /** @type {Record<string, import("./account.mjs").AccountDrain>} */
+  const drains = {};
+  for (const x of a.accounts) {
+    const key = accountKey(x.dir, env);
+    drains[x.name] = {
+      usage: readUsage(p.usage, { now, env, account: key }),
+      line: drainSettings(env, planOf(key, env)).drain,
+    };
+  }
+  const facts = { accounts: a.accounts, current: a.current, drains, state: a.state, now };
+  const target = a.mod.usableTarget(facts);
+  const decision = a.mod.autoSwapDecision({ ...facts, swapLine: a.mod.swapPercent(env) });
+  /** @type {Set<string | null>} */
+  const backup = new Set();
+  if (target) backup.add(acct.account);
+  const from = acct.swap?.from ? a.accounts.find((x) => x.name === acct.swap?.from) : null;
+  if (from) backup.add(accountKey(from.dir, env));
+  return { decision, target, backup, auto: a };
 }
 
 /** The drain decision from ACCOUNT's usage readings (an unreadable one is unknown: never drains). */
@@ -1570,6 +1619,7 @@ function drainOf(
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {string | null} */ account = claudeAccount(env),
+  backup = false,
 ) {
   const now = g.facts.now;
   return drainDecision(readUsage(p.usage, { now, env, account }), {
@@ -1578,6 +1628,7 @@ function drainOf(
     staleMs: staleMsOf(env),
     sessions: g.records.map((r) => ({ live: r.live, startedMs: Date.parse(r.record.started ?? "") })),
     allow: readAllowance(p.allow),
+    backup,
   });
 }
 
@@ -1660,7 +1711,9 @@ function swapOf(
 }
 
 /**
- * The drain's actions: one report for an unknown reading, and each managed prd or plan session whose
+ * The drain's actions: first the automatic swap (AUTO, autoSwapOf: the state file written with
+ * `auto: true` and the old account's reset, and one report; the swap step moves the sessions
+ * from the next tick), then one report for an unknown reading, and each managed prd or plan session whose
  * own account is limited (sessionDrains: its reading's account) ended (marked stalled first)
  * unless it runs a landing, and one report naming the hand-opened, backlog and inbox ones
  * (never ended). Returns whether it
@@ -1671,7 +1724,14 @@ function drainStep(
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {import("./drain.mjs").Drain} */ drain,
   /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, account?: string | null,
-   *   swap?: ReturnType<typeof swapOf> }} */ { dryRun, env, out, account = claudeAccount(env), swap = null },
+   *   swap?: ReturnType<typeof swapOf>, auto?: ReturnType<typeof autoSwapOf> }} */ {
+    dryRun,
+    env,
+    out,
+    account = claudeAccount(env),
+    swap = null,
+    auto = null,
+  },
 ) {
   const now = g.facts.now;
   const prev = readState(p.state).drain ?? {};
@@ -1685,6 +1745,27 @@ function drainStep(
     return r.ok;
   };
   let acted = false;
+  const d = auto?.decision;
+  if (auto && d) {
+    const from = auto.auto.current;
+    if (dryRun) out(`account swap: would swap to ${d.swap.name} from ${from.name}: ${d.why}`);
+    else {
+      auto.auto.mod.writeAccountState(auto.auto.file, {
+        account: d.swap.name,
+        from: from.name,
+        at: new Date(now).toISOString(),
+        why: d.why,
+        auto: true,
+        resetsAt: d.resetsAt === null ? null : new Date(d.resetsAt).toISOString(),
+      });
+      acted = true;
+      out(`account swap: swapped to ${d.swap.name} from ${from.name}: ${d.why}`);
+      const until = d.resetsAt === null ? "its reset" : `its reset (${new Date(d.resetsAt).toISOString()})`;
+      report(
+        `Automatic account swap: ${from.name}'s ${d.window} window reached ${d.percent}%, so the machine moved to ${d.swap.name}. New sessions and rotations open on ${d.swap.name}; orchestrators and planners still on ${from.name} hand off, and are ended past the ${span(swapGraceMs(env))} grace and reopened on ${d.swap.name}; backlog, inbox and hand-opened sessions are told, never ended. No automatic swap moves back to ${from.name} before ${until}.`,
+      );
+    }
+  }
   let unknownReported = drain.unknown ? prev.unknownReported === true : false;
   if (drain.unknown && !unknownReported) {
     if (dryRun) out("usage: would report an unknown reading");
@@ -1709,6 +1790,7 @@ function drainStep(
       account,
       planOf: (a) => planOf(a, env),
       env,
+      backup: (a) => auto?.backup.has(a) ?? false,
     },
   );
   const limited =
@@ -1765,12 +1847,14 @@ function drainStep(
           continue;
         }
         if (a.type === "end") {
-          // Marked first: the resume (after the reset) finds it by its mark.
-          let marked = "marked stalled";
+          // Marked first: the resume (after the reset) finds it by its mark. One on a swap's
+          // old account is marked `swap`: resumed at once on the current one (RISA-1147).
+          const moved = swap ? Object.hasOwn(swap.step.old, a.session) : false;
+          let marked = moved ? "marked swap" : "marked stalled";
           try {
             markStalled(p.usage, a.session, {
-              error: LIMITED_ERROR,
-              resetsAt: (drains[a.session] ?? drain).resetsAt,
+              error: moved ? SWAP_ERROR : LIMITED_ERROR,
+              resetsAt: moved ? now : (drains[a.session] ?? drain).resetsAt,
               pid: a.pid,
               now,
               // A default-account session's null is kept: never the dispatcher's account.
@@ -2344,7 +2428,15 @@ export function tick(
   // The drain decision (drain.mjs): near a limit nothing new opens; past it, nothing opens a claude.
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
-  const drain = drainOf(p, g, env, acct.account);
+  // The automatic swap (account.mjs autoSwapDecision): a usable backup makes the stop line drain.
+  /** @type {ReturnType<typeof autoSwapOf>} */
+  let auto = null;
+  try {
+    auto = autoSwapOf(p, g, env, acct);
+  } catch (e) {
+    out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
   // The account swap (drain.mjs swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
@@ -2372,7 +2464,12 @@ export function tick(
   const resumeLines = [];
   const resumeOut = (/** @type {string} */ l) => void resumeLines.push(l);
   try {
-    resume = resumePrep(p, g, drain, { dryRun, env, out: resumeOut });
+    // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
+    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...facts.drain } : drain, {
+      dryRun,
+      env,
+      out: resumeOut,
+    });
   } catch (e) {
     resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
     // Whatever was claimed before stays the resume's.
@@ -2536,7 +2633,7 @@ export function tick(
   let watched = false;
   try {
     if (swapError) out(swapError);
-    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap });
+    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap, auto });
   } catch (e) {
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
