@@ -10,13 +10,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug-urgent` |
-| ----- | ---- | --------- | ----- | ------- | --------------------------------- |
-| 7     | 3    | RISA-1052 | opus  | working | —                                 |
-| 8     | 3    | RISA-1126 | opus  | working | —                                 |
-| 9     | 3    | RISA-1032 | opus  | working | —                                 |
+| Slice | Wave | Item      | Model | State                                | Merge into `prd/fixes-bug-urgent` |
+| ----- | ---- | --------- | ----- | ------------------------------------ | --------------------------------- |
+| 7     | 3    | RISA-1052 | opus  | merged                               | 1519884                           |
+| 8     | 3    | RISA-1126 | opus  | working                              | —                                 |
+| 9     | 3    | RISA-1032 | opus  | handed off (a556d62), merges after 8 | —                                 |
 
 **Wave 3** (2026-11-28): synced main in first (824 commits behind). RISA-1137 moved to usage-aware-drain (backlog session's call, 2026-11-28: `loops/host` is that topic's hot prefix and accounts code). RISA-1032 runs now: `loops/dispatch-pick.mjs` is under usage-aware-drain's `loops/dispatch` prefix, but that topic's diff doesn't touch the file (a region of our own; the backlog session agreed).
+
+**Open issue:** main's `risa.json` still has `paths.inbox: plans/inbox.md`, deleted by 4a62cb2, so every `risa check`'s project-data step fails (slices 7 and 9 hit it; their own tests pass). Asked the backlog session to fix it on main; then `risa sync`. Slice 9 notes: fold the stale comment at `loops/rotate.mjs:19-20` ("another fixes topic running") at landing.
 
 **Wave 2 landed** 2026-11-28 in main as 204d649 through PR #26: slices 4 (RISA-1037, merge 7db3bce), 5 (RISA-1042, 42321be), 6 (RISA-1038, 3fa8ed4), all opus. Tooling only, tier none. Gate: full `risa check` green on 3d70a5e (2518 tests). Codex: one P2 (CDPATH order in `session.sh`), tracked as RISA-1052, thread replied and resolved; clean on e4db35c. Docs fold (waves 1 and 2) went into `prd.sh`'s `wait` and `dispatch` help: the role docs' budgets have no room, and machinery.md lacks the sections other docs cite (RISA-1051, fixes-nit). Report filed; to-test/2026-11-28-0915-fixes-bug-urgent.md; slice worktrees removed.
 
