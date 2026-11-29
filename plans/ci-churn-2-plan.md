@@ -19,7 +19,7 @@ Wave 2 (slices 4, 5): started 2026-11-29 after `risa sync` (no merge needed: mai
 | 1     | 1    | merged  | 0b83cd0b                    |
 | 2     | 1    | merged  | 0e29ceef                    |
 | 3     | 1    | merged  | d9365b63                    |
-| 4     | 2    | working |                             |
+| 4     | 2    | merged  | 5a159618                    |
 | 5     | 2    | merged  | f6941a50                    |
 
 ## Architectural decisions
