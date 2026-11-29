@@ -366,13 +366,40 @@ describe("rule 5: fixes topics", () => {
   const fixes = (topic, waiting, extra = {}) =>
     row(topic, "planned", { flags: ["standing"], waiting, ...extra });
 
-  it("a second fixes topic waits while one runs", () => {
+  it("a second fixes topic starts while one runs when a slot is free and no hot file overlaps (RISA-1032)", () => {
     const p = go({
-      rows: [row("fixes-ui", "running", { flags: ["standing"] }), fixes("fixes-tooling", 5)],
+      rows: [
+        row("fixes-ui", "running", { flags: ["standing"], hot: ["web/"] }),
+        fixes("fixes-tooling", 5, { hot: ["loops/"] }),
+      ],
       ...runningFacts(["fixes-ui"]),
     });
-    expect(p.action).toBe("none");
-    expect(whyOf(p, "fixes-tooling")).toBe("another fixes topic (fixes-ui) is running");
+    expect(p).toMatchObject({ action: "start", topic: "fixes-tooling" });
+  });
+
+  it("a second fixes topic still waits on a shared hot file, a full lane cap, or a topic running alone", () => {
+    const running = (extra = {}) => row("fixes-ui", "running", { flags: ["standing"], ...extra });
+    const shared = go({
+      rows: [running({ hot: ["loops/"] }), fixes("fixes-tooling", 5, { hot: ["loops/land.sh"] })],
+      ...runningFacts(["fixes-ui"]),
+    });
+    expect(shared.action).toBe("none");
+    expect(whyOf(shared, "fixes-tooling")).toBe("shares loops/land.sh with fixes-ui");
+
+    const full = go({
+      rows: [running(), fixes("fixes-tooling", 5)],
+      ...runningFacts(["fixes-ui"]),
+      caps: { prds: 1 },
+    });
+    expect(full.action).toBe("none");
+    expect(whyOf(full, "fixes-tooling")).toBe("no free slot (1 of 1 running)");
+
+    const alone = go({
+      rows: [running({ flags: ["standing", "alone"] }), fixes("fixes-tooling", 5)],
+      ...runningFacts(["fixes-ui"]),
+    });
+    expect(alone.action).toBe("none");
+    expect(whyOf(alone, "fixes-tooling")).toBe("fixes-ui runs alone");
   });
 
   it("fewer than three waiting waits while another topic may start, and starts when none may", () => {
