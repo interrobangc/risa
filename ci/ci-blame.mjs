@@ -106,17 +106,29 @@ function fileDevFailures(
  * @param {string} [trunk] the config's when not given
  * @returns {string[]} the notices withdrawn
  */
-export function clearFixedNotices(io, verdict, trunk = trunkBranch()) {
+export const clearFixedNotices = (/** @type {Io} */ io, /** @type {any} */ verdict, trunk = trunkBranch()) =>
+  sweepFixedNotices(io, verdict, trunk).gone;
+
+/**
+ * clearFixedNotices, saying too whether the sweep read what it needed (RISA-1157):
+ * `swept` is true when the board was read and, with a live trunk-brake notice, the
+ * backlog too, so the sweep is done for that verdict; false leaves it to retry.
+ * @param {Io} io
+ * @param {any} verdict
+ * @param {string} [trunk]
+ * @returns {{ gone: string[], swept: boolean }}
+ */
+export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
   /** @type {string[]} */ const gone = [];
   const board = verdict && io.backlogItems ? io.board?.() : undefined;
-  if (!board || !io.backlogItems) return gone;
+  if (!board || !io.backlogItems) return { gone, swept: false };
   try {
     const live = board.list().filter((n) => parseBrakeNotice(n.text, trunk));
-    if (!live.length) return gone;
+    if (!live.length) return { gone, swept: true };
     const items = io.backlogItems();
     if (!items) {
       io.log(`warning: could not read the backlog, so no ${trunk} brake notice is cleared`);
-      return gone;
+      return { gone, swept: false };
     }
     const commits = new Map(items.map((i) => [backlogIds().normalize(i.id), i.commit]));
     const onTip = (/** @type {string} */ commit, /** @type {string} */ tip) =>
@@ -130,8 +142,9 @@ export function clearFixedNotices(io, verdict, trunk = trunkBranch()) {
     }
   } catch (e) {
     io.log(`warning: the notice board: ${/** @type {Error} */ (e).message}`);
+    return { gone, swept: false };
   }
-  return gone;
+  return { gone, swept: true };
 }
 
 /**
