@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// message | messages: sending a message to another project's backlog, and this
-// project's mailbox (the shape and both stores' codecs are messages.mjs's).
+// message | messages: sending a message to a project's backlog (another's, or this
+// project's own: RISA-1139, so its inbox session reaches its backlog session), and
+// this project's mailbox (the shape and both stores' codecs are messages.mjs's).
 //
 //   message <project> "<text>" [--session <s>]   send one; prints where it went
 //   messages [--json]                             the undone messages, oldest first
@@ -11,9 +12,12 @@
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
 // over the facts the send gathers: this machine's name, the homes file (fetched), the
 // machine config's peers (peers.mjs's with a checkout here, each by its store name, with
-// whether its main checkout has a backlog session record) and the store's project
-// names. A local send writes the peer's main
-// checkout's mailbox, never RISA_MESSAGES_DIR (which names this project's own only);
+// whether its main checkout has a backlog session record), this checkout's own (its
+// main, whether it has a backlog session record) and the store's project names. A
+// local send writes the peer's main checkout's mailbox, never RISA_MESSAGES_DIR (which
+// names this project's own only, and so is where a local send to itself goes: the
+// mailbox its backlog session's hook and `messages --wait` read, never an inbox
+// session's);
 // a store send appends to `<project>.messages.json` through the store module. --wait
 // polls every second (RISA_MESSAGES_POLL_MS overrides).
 import { join } from "node:path";
@@ -45,6 +49,8 @@ export const POLL_MS = 1000;
  * @typedef {{ name: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
  *   machine config peer by its store name, with whether its config has `inbox` and
  *   whether its main checkout has a backlog session record (live or ended)
+ * @typedef {{ main: string, backlog: boolean }} RouteOwn this checkout: its main, and
+ *   whether that has a backlog session record (live or ended)
  * @typedef {{ kind: "local", main: string } | { kind: "store", home: string | null }
  *   | { kind: "refused", why: string }} Route
  */
@@ -58,14 +64,16 @@ export const POLL_MS = 1000;
  * dispatcher picks it up once the checkout is configured; so does a peer whose home
  * is elsewhere, though it has a checkout here. Otherwise the store, when it knows the
  * project (an inbox file, a homes entry, or a peer here); else refused, saying why.
- * `storeProjects` null: there is no store.
+ * `storeProjects` null: there is no store. PROJECT this one's own (RISA-1139): local
+ * (its own main) when its backlog runs here (its home is here, or with no homes entry
+ * its main has a backlog session record), else the store, else refused.
  * @param {string} project the target's store name
  * @param {{ self: string, machine: string, homes: Record<string, { machine: string }>,
- *   peers: RoutePeer[], storeProjects: string[] | null }} facts
+ *   peers: RoutePeer[], own: RouteOwn, storeProjects: string[] | null }} facts
  * @returns {Route}
  */
-export function routeFor(project, { self, machine, homes, peers, storeProjects }) {
-  if (project === self) return { kind: "refused", why: `${project} is this project` };
+export function routeFor(project, { self, machine, homes, peers, own, storeProjects }) {
+  if (project === self) return ownRoute(project, { machine, homes, own, storeProjects });
   const peer = peers.find((p) => p.name === project) ?? null;
   const home = project === INBOX_HOME ? null : (homes[project]?.machine ?? null);
   const backlogHere = home === machine || (!home && !!peer && !peer.inbox && peer.backlog);
@@ -93,6 +101,23 @@ export function routeFor(project, { self, machine, homes, peers, storeProjects }
       (storeProjects === null
         ? `; there is no inbox store: a project needs an \`inbox\` key (\`${toolCmd.backlog} inbox to-repo <git url>\`)`
         : ""),
+  };
+}
+
+/**
+ * A send to this project's own backlog: routeFor's own case.
+ * @param {string} project
+ * @param {{ machine: string, homes: Record<string, { machine: string }>, own: RouteOwn,
+ *   storeProjects: string[] | null }} facts
+ * @returns {Route}
+ */
+function ownRoute(project, { machine, homes, own, storeProjects }) {
+  const home = homes[project]?.machine ?? null;
+  if (home === machine || (!home && own.backlog)) return { kind: "local", main: own.main };
+  if (storeProjects !== null) return { kind: "store", home };
+  return {
+    kind: "refused",
+    why: `${project}'s backlog ${home ? `runs on ${home}` : "has no session on this machine"} and there is no inbox store: a project needs an \`inbox\` key (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
   };
 }
 
@@ -132,7 +157,8 @@ export function gather(main, env) {
     p.main ? [{ name: p.name, main: p.main, inbox: p.store, backlog: hasBacklog(p.main) }] : [],
   );
   const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
-  return { self, machine, homes, peers, storeProjects: storeNames, store };
+  const own = { main, backlog: hasBacklog(main) };
+  return { self, machine, homes, peers, own, storeProjects: storeNames, store };
 }
 
 /**
@@ -147,7 +173,9 @@ export function send({ main, project, text, session = null, env = process.env })
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: facts.self, machine: facts.machine, session };
   if (route.kind === "local") {
-    const m = createMessage(mailboxDir(route.main), { from, to: project, text });
+    // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included).
+    const dir = project === facts.self ? ownMailbox(route.main, env) : mailboxDir(route.main);
+    const m = createMessage(dir, { from, to: project, text });
     return `sent ${m.id} to ${project} (this machine)`;
   }
   const file = storeFileFor(project);

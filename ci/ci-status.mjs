@@ -1,6 +1,7 @@
 // ci-status.mjs: part of `ci` (ci.mjs has the map). `ci status`: each
 // branch's latest whole-tier verdict for `status`, through the status
 // cache, short when GitHub is away.
+import { sweepFixedNotices, trunkBranch } from "./ci-blame.mjs";
 import { EXIT, RUN_FIELDS, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict } from "./ci-runs.mjs";
 import { ciTiers } from "./tier-data.mjs";
@@ -46,6 +47,7 @@ export function ciStatus(branches, io) {
     cache?.write("runs.json", JSON.stringify({ at: start, runs }));
   }
   /** @type {string[]} */ const lines = [];
+  const trunk = trunkBranch();
   for (const branch of new Set(branches)) {
     const name = branch.replaceAll("/", "-");
     const ours = /** @type {Run[]} */ (runs)
@@ -58,6 +60,13 @@ export function ciStatus(branches, io) {
       continue;
     }
     const slot = `v-${done.databaseId}-${done.attempt ?? 1}.json`;
+    // The trunk's brake-notice sweep, tracked apart from the verdict (RISA-1157):
+    // `{ done: true }` once it read the board and backlog, else the verdict to retry with.
+    const sweepSlot = `sweep-${done.databaseId}-${done.attempt ?? 1}.json`;
+    const sweep = (/** @type {any} */ full) => {
+      const { swept } = sweepFixedNotices(io, full, trunk);
+      cache?.write(sweepSlot, JSON.stringify(swept ? { done: true } : { verdict: full }));
+    };
     let v = cachedJson(cache, slot);
     const left = STATUS_TIMEOUT_MS - (io.now() - start);
     if (!v && left > 0) {
@@ -65,6 +74,13 @@ export function ciStatus(branches, io) {
       if (read && !read.narrowed && !read.forcedFlake) {
         v = { kind: read.kind, tier: read.tier, commit: read.commit };
         cache?.write(slot, JSON.stringify(v));
+        if (branch === trunk) sweep(read);
+      }
+    } else if (v && branch === trunk) {
+      const pending = cachedJson(cache, sweepSlot);
+      if (!pending?.done) {
+        const full = pending?.verdict ?? (left > 0 ? readVerdict(io, done.databaseId, left) : null);
+        if (full) sweep(full);
       }
     }
     if (!v) lines.push(`  ${branch}: unknown (no verdict read)${going}`);
