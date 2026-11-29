@@ -5,6 +5,8 @@ Each release's changes a project may need to act on. A change to a generic role 
 ## Unreleased
 
 - `orchestrator.md` gains _Docs at landing_, the section the orchestrator prompt already cited: where a wave's decisions go, trimming, the docs budget, then `status-trim` (RISA-1130).
+- `planner.md` gains _What to ask_, the section the planner prompt cited (a project's additions under the same heading now end it instead of following the doc) (RISA-1174).
+- `planner.md` gains _Landing a plan branch_, the section the planner prompt cited: the plain local landing of a plan branch (RISA-1174).
 
 ## v0.3.0
 

@@ -83,7 +83,7 @@ it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) 
 
 // A prompt also cites its own handbook's sections in prose ("the handbook's _Models_"):
 // each must be a heading of that handbook (RISA-1130).
-const HANDBOOK = { "orchestrator.sh": "orchestrator", "slice.sh": "loop" };
+const HANDBOOK = { "orchestrator.sh": "orchestrator", "plan.sh": "planner", "slice.sh": "loop" };
 const cites = Object.entries(HANDBOOK).flatMap(([file, role]) =>
   [
     ...readFileSync(new URL(`./prompts/${file}`, import.meta.url), "utf8").matchAll(
