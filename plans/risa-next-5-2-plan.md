@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 1: slice 1 starting (opus).
+**Now:** wave 1: slice 1 started 2026-11-29 (worktree .loops/risa-next-5-2-1, agent on opus), working.
 
 | Slice | Wave | State | Merge into `prd/risa-next-5-2` |
 | ----- | ---- | ----- | ------------------------------ |
