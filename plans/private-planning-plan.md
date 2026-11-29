@@ -6,13 +6,15 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State   | Merge into `prd/private-planning` |
-| ----- | ---- | ------- | --------------------------------- |
-| 1     | 1    | planned |                                   |
-| 2     | 2    | planned |                                   |
-| 3     | 2    | planned |                                   |
-| 4     | 3    | planned |                                   |
-| 5     | 4    | planned |                                   |
+**Landing mode:** run everything through (started run-through). Slice agents on opus (slice 5 on sonnet, as the plan marks).
+
+| Slice | Wave | State                        | Merge into `prd/private-planning` |
+| ----- | ---- | ---------------------------- | --------------------------------- |
+| 1     | 1    | merged; wave 1 CI (unit) out | fa57606f                          |
+| 2     | 2    | planned                      |                                   |
+| 3     | 2    | planned                      |                                   |
+| 4     | 3    | planned                      |                                   |
+| 5     | 4    | planned                      |                                   |
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
