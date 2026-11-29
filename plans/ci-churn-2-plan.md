@@ -1,6 +1,6 @@
 # Plan: ci-churn-2
 
-> Source PRD: [`plans/ci-churn-2-prd.md`](ci-churn-2-prd.md). User-story numbers (US) refer to it. Item RISA-1119, and RISA-1118's pricing (slice 5); the batch itself is `ci-churn-3`'s. Topic `ci-churn-2`.
+> Source PRD: [`plans/ci-churn-2-prd.md`](ci-churn-2-prd.md). User-story numbers (US) refer to it. Item RISA-1119; RISA-1118 (batched landings) is `ci-churn-3`'s. Topic `ci-churn-2`.
 
 ## Status
 
@@ -12,23 +12,22 @@
 | 2     | 1    | planned |                             |
 | 3     | 1    | planned |                             |
 | 4     | 2    | planned |                             |
-| 5     | 1    | planned |                             |
-| 6     | 2    | planned |                             |
+| 5     | 2    | planned |                             |
 
 ## Architectural decisions
 
 - **Tooling only:** `ci/` and `loops/` modules, Risa's own workflow and test setup. No new dependency. Additive data: the tier data's optional `waveTier`; Risa's own `risa.json` gains `paths.quarantine` (no project's config changes).
 - **Pure rules, thin wiring:** the wave cap is a pure function beside the tier proposal in `loops/check-plan.mjs`; the gather (plan, landings) wraps it. The verdict writer's flake rule is pure over two reports.
-- **Off means today:** no `waveTier` proposes as today; no rerun report writes the verdict as today; a missing quarantine skips nothing; ledger rows without causes count as first runs.
+- **Off means today:** no `waveTier` proposes as today; no rerun report writes the verdict as today; a missing quarantine skips nothing;
 - **Hermetic tests:** throwaway git repos in the OS temp dir, fixture reports and transcripts; nothing reads a real `.loops`, `~/.claude` or GitHub.
 
 ## How to run this plan
 
-- **Waves:** wave 1 runs slices 1, 2, 3 and 5 at once (no shared file, four Check files). Wave 2 runs slices 4 (after 3: it reads `waveTier`) and 6 (after 1, which also changes `ci/write-verdict.mjs` and shares its Check file a wave apart, and 2, whose list it reads).
+- **Waves:** wave 1 runs slices 1, 2 and 3 at once (no shared file, three Check files). Wave 2 runs slices 4 (after 3: it reads `waveTier`) and 5 (after 1, which also changes `ci/write-verdict.mjs` and shares its Check file a wave apart, and 2, whose list it reads).
 - **Gate:** `risa check --quick "slice hand-off"` before each hand-off; `pnpm check` once on the merged tip at landing. Tier: `risa tier` proposes it (Risa has one tier, `unit`).
 - **Other topics:** no running topic's hot file is touched (`fixes-tooling` holds `loops/dispatch-pick` and `loops/land-idle`; `fixes-bug` the fleet files). `loops/lib.sh` is hot for `staging-ship`, which is held: if it starts, slice 4 edits only `propose_tier`. Read `risa backlog prd list` at each wave boundary.
 - **Docs at landing:** the PRD's _Notes_ (one sentence in the orchestrator's _The check gate_, done in slice 4; `waveTier` in the tier data's header, slice 3).
-- **Backlog:** RISA-1119 `done` at the last landing. RISA-1118 already points at `ci-churn-3` (moved at this plan's landing); note slice 5's first numbers on it after its landing.
+- **Backlog:** RISA-1119 `done` at the last landing. RISA-1118 is `ci-churn-3`'s.
 
 ## Slice 1: Risa's CI reruns failed tests once and writes a flake verdict
 
@@ -44,7 +43,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: ci/workflo
 - Unit test (same file): the workflow has the rerun step after `check`, conditional on its failure, with `continue-on-error`, and the verdict step's env names `VERDICT_RERUN`.
 - The existing workflow tests pass unchanged.
 
-**Blocked by:** nothing. **Blocks:** 6.
+**Blocked by:** nothing. **Blocks:** 5.
 
 ## Slice 2: Risa's known flakes are quarantined and skipped
 
@@ -59,7 +58,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: loops/test
 - Unit test (`loops/test-quarantine.test.mjs`): `listedTests` parses a two-entry list and gives none for a missing file or a comments-only one; `skipsTest` takes a listed test and leaves an unlisted one in the same file, matching the file relative to the root.
 - `pnpm test` passes with the comments-only list in place.
 
-**Blocked by:** nothing. **Blocks:** 6.
+**Blocked by:** nothing. **Blocks:** 5.
 
 ## Slice 3: The tier data names a wave tier
 
@@ -91,21 +90,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 3 · Check: loops/check-p
 
 **Blocked by:** 3. **Blocks:** nothing.
 
-## Slice 5: risa cost --ci counts CI runs by cause
-
-Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: loops/cost.test.mjs
-
-**User stories:** US 7.
-
-**Build:** PRD _Implementation decisions_, _The CI runs' causes_. In `loops/cost.mjs`: where parsing counts the runs a message's `ci run` or `land` calls request, classify each in transcript order: `recheck` when a `sync` call (`CI_COMMAND`'s sync form) came after the previous run-requesting call in the same transcript, `rerun` when the previous one's tool result reads as a failure (its `is_error`, a non-zero exit line, or a verdict line whose kind isn't green or flake), else `first`. Rows carry optional `rechecks` and `reruns` counts beside `runs`; the summary adds `ciRechecks` and `ciReruns`; `formatCi` appends `(first n, recheck n, rerun n)`. The ledger keeps the fields; rows without them count all their runs as first. The header comment says so.
-
-**Acceptance criteria:**
-
-- Unit test (`loops/cost.test.mjs`): a transcript fixture with a `ci run`, then `sync`, then `land` counts one first and one recheck; a failing `ci run` result followed by another `ci run` counts one rerun; a ledger row with only `runs` counts as first runs; the `--ci` line shows the three counts; the existing cases pass with the line's new tail.
-
-**Blocked by:** nothing. **Blocks:** nothing.
-
-## Slice 6: The verdict names the quarantined tests
+## Slice 5: The verdict names the quarantined tests
 
 Stack: no · Reads: none · Tests: unit · Blocked by: 1, 2 · Check: ci/workflow.test.mjs
 
