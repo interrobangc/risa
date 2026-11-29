@@ -13,10 +13,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item                 | Model | State    | Merge into `prd/fixes-tooling` |
+| ----- | ---- | -------------------- | ----- | -------- | ------------------------------ |
+| 69    | 17   | RISA-1112            | opus  | starting | —                              |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | starting | —                              |
+| 71    | 17   | RISA-1128            | opus  | starting | —                              |
+| 72    | 17   | RISA-1138            | opus  | starting | —                              |
+| 73    | 17   | RISA-1143            | opus  | starting | —                              |
 
-No slice in flight (idle hand-over: this session rotated after wave 16, past its soft context limit). Waiting, triaged: RISA-1112 (wave 17: blame's notices and filed items still say dev for the trunk; `ci/blame.mjs`, `ci/ci-gate.mjs`; the `BRAKE_NOTICE` parser must still read old notices).
+Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Left for later: RISA-1142 (loops/account, usage-aware-drain's hot file), RISA-1149 (a feature: a new command), RISA-1134 and RISA-1135 (no rotation-introduction code in Risa; RISA-1135 looks covered by d3dec1c's peer rule; asked the backlog session).
 
 **Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
 
@@ -730,3 +735,53 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit
 **Acceptance criteria:**
 
 - Unit test (`loops/context.test.mjs`): for an orchestrator, planner and backlog session, a size between urgent and hard gives the urgent reminder at the crossing, none again within `remindMs`, and again after it; a size back under urgent clears `urgentOverAt`; between soft and urgent the soft reminders are unchanged; the inbox's messages are unchanged.
+
+## Slice 69: blame's notices and ci gate's messages name the trunk
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1112):** slice 65 made `ci/ci-blame.mjs` read the trunk from the config; the words users read in `ci/blame.mjs` still say dev: the notices and filed items ("CI: … fails on dev", "Fails on dev too", "dev brake …") and the `BRAKE_NOTICE` regex that parses a brake notice back. Read the trunk as slice 65 does (`branches.trunk` through `loops/config.mjs`, once per command, passed through the `io` or request object, never at import) and put it in those strings. The parser must read both the new wording and old notices that say dev (live notices exist): widen the regex to the trunk's name or `dev`, don't swap it. In `ci/ci-gate.mjs`, the "dev synced in since …" and "what dev brought" messages name the trunk the same way. Keep function and JSON field names (`dev`, `devFailures` and the like); rename only words a user reads, and the header comments where they say dev for the trunk. Don't touch `ci/candidate.mjs`.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs`): with trunk `main`, a filed brake notice says main and parses back; an old notice saying dev still parses; with trunk `dev` the wording is unchanged.
+
+## Slice 70: risa ship's check runs CI again on a base whose run was cancelled
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1127, RISA-1145):** `ciVerdict` in `release/ship.mjs` reads a cancelled newest run as a failure, and main's CI cancels in progress per ref, so a backlog push every few minutes cancels the base's run (and a rerun) before it ends (v0.2.6, v0.2.7; worked around by pushing the base to a ci/full ref). Make a cancelled newest run (only `cancelled`; a `failure` still refuses) mean "run it again on its own ref": `requireCi` then requests a run on that commit through `ci/ci-runs.mjs`'s `requestRun` (tier `full`, a branch of the form `release-v<version>`, its default wait), which pushes a `ci/` ref that no backlog push cancels, and passes on a green verdict, refusing with its link otherwise. Have `ciVerdict` return a distinct marker for the cancelled case (say `{ ok: false, cancelled: true, why }`) so it stays pure and tested; the request goes in `requireCi`, with `requestRun` reached through an injectable io so the test fakes it. Print one line when it starts the run (what and why). Add one sentence to `loops/docs/ship.md` where it describes the check (trim as much).
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): a cancelled newest run gives the cancelled marker, a failed one doesn't; with a faked `requestRun`, a cancelled base passes on a green verdict and refuses with the run's link on a red one; a success needs no request.
+
+## Slice 71: risa anchors counts a slice merged from the trunk's merge commits
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/anchors.test.mjs
+
+**Build (RISA-1128):** `mergedSlices` (`loops/slice-fields.mjs`, used by `loops/anchors.mjs`) knows a slice is merged only from a table row with a merge SHA or a merged state, in the plan or `plans/<topic>-history.md`. A plan whose rows were trimmed with no history file (plans/fixes-tooling-plan.md, slices 1 to 64) reads every slice as unmerged, so anchors checks and budget-warns them all. Also count a slice merged when the checked ref's history (the `base` anchors already reads) has a commit whose subject names it: the orchestrator's merge subject `<type>(<topic>): … (slice <n>, …)` or `(slice <n>)`, scoped to this topic. Read that once (`git log --format=%s <base>`, filtered in JS), pass the subjects in as text so `checkAnchors` and `mergedSlices` stay pure; a git failure falls back to today's tables. Don't change `risa status-trim`.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/anchors.test.mjs`): a slice with no table row but a merge subject `feat(<topic>): … (slice 3, RISA-9)` in the subjects is merged; the same subject for another topic isn't; tables still count as today.
+
+## Slice 72: status-extra's process bound test no longer flakes under load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/status-extra.test.mjs
+
+**Build (RISA-1138):** the RISA-1031 bound test in `loops/status-extra.test.mjs` (around the `expect(existsSync(pids))` assertion) fails at load 22 to 24, even alone: the stub ps hasn't written its pid file before the 1 s bound kills its part. Make the test wait for what it asserts: have the stub write its pid file first thing and let the test give the bound room under load (the load-scaled timeouts slices 17, 31 and 32 added: use that helper, not a bigger constant), or assert on the bound's outcome without needing the stub to have started. Change only the test unless the bound in `loops/status-extra.mjs` takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/status-extra.test.mjs`): the bound test passes ten runs in a row with the load raised (a busy loop on a few cores, or the load env the helper reads set to 30), and still fails if the bound stops killing the part.
+
+## Slice 73: A slice's Check field may name a command
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-hook.test.mjs
+
+**Build (RISA-1143):** `loops/check-hook.sh` splits the slice's Check field on commas and spaces into `own_files` and runs `commands.testFile` with them, so a docs-only slice whose Check is `pnpm docs:budget` fails its unit step ("failed: docs:budget,pnpm"). Tell the two apart: a Check field whose entries are all existing files (or test-file paths) works as today; one that is a command (doesn't name a file in the worktree, e.g. starts with `pnpm`) runs as one command in the unit step's place, via the same `timed unit` wrapper, and its failure is recorded under the command's text. The tooling step then has no own files to narrow to. Keep the change in `check-hook.sh` and its test; update its header comment.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-hook.test.mjs`): a Check of `pnpm docs:budget` runs that command and passes when it passes, fails with its text when it fails; a Check naming a test file still runs testFile with it.
