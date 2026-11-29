@@ -17,18 +17,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch-pick.mjs";
 import {
   DRAIN_PERCENT,
   END_WAIT_MS,
+  PLAN_LINES,
   STOP_PERCENT,
   drainDecision,
   drainHolds,
+  drainLineFor,
   drainSettings,
   isLanding,
   landingUnder,
   limitActions,
+  planOf,
   probeAllowed,
   readAllowance,
   sessionAccount,
@@ -115,11 +118,12 @@ describe("the drain decision", () => {
   });
 
   it("RISA_USAGE_DRAIN, RISA_USAGE_STOP and RISA_USAGE_WATCH=off", () => {
-    expect(drainSettings({})).toEqual({ drain: 95, stop: 98, off: false });
+    expect(drainSettings({})).toEqual({ drain: 95, stop: 98, off: false, line: null });
     expect(drainSettings({ RISA_USAGE_DRAIN: "70", RISA_USAGE_STOP: "95" })).toEqual({
       drain: 70,
       stop: 95,
       off: false,
+      line: "RISA_USAGE_DRAIN: drain line 70%",
     });
     expect(drainSettings({ RISA_USAGE_DRAIN: "nope", RISA_USAGE_STOP: "-1" })).toMatchObject({
       drain: 95,
@@ -406,6 +410,133 @@ describe("the limited tick's actions", () => {
       expect(
         limitActions({ sessions, landing: new Set(), stalls: {}, drain: { ...limited, state }, now: NOW }),
       ).toEqual([]);
+  });
+});
+
+describe("the drain line follows the account's plan", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "risa-drain-plan-"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  afterEach(() => vi.unstubAllEnvs());
+  /** A made-up Claude config folder whose .claude.json holds OAUTH (none: no file). */
+  const account = (name, oauth) => {
+    const dir = join(tmp, name);
+    mkdirSync(dir, { recursive: true });
+    if (oauth !== undefined)
+      writeFileSync(join(dir, ".claude.json"), JSON.stringify({ oauthAccount: oauth }));
+    return dir;
+  };
+
+  it("drainLineFor: each tier key, the organization type, and any other plan or none at 95%", () => {
+    const line = (key) => drainLineFor({ key, label: key });
+    expect(line("default_claude_max_20x")).toBe(97);
+    expect(line("default_claude_max_5x")).toBe(95);
+    expect(line("default_claude_pro")).toBe(90);
+    expect(line("claude_pro")).toBe(90);
+    expect(line("claude_max")).toBe(95);
+    for (const key of ["claude_team", "toString", ""]) expect(line(key)).toBe(DRAIN_PERCENT);
+    expect(drainLineFor(null)).toBe(DRAIN_PERCENT);
+    expect(Object.values(PLAN_LINES).every((p) => p.line <= STOP_PERCENT)).toBe(true);
+  });
+
+  it("planOf reads the account's .claude.json: the tier, else the organization type; null when missing", () => {
+    const env = {};
+    expect(
+      planOf(
+        account("max5", {
+          organizationRateLimitTier: "default_claude_max_5x",
+          organizationType: "claude_max",
+        }),
+        env,
+      ),
+    ).toEqual({ key: "default_claude_max_5x", label: "Max 5x" });
+    expect(planOf(account("max20", { organizationRateLimitTier: "default_claude_max_20x" }), env)).toEqual({
+      key: "default_claude_max_20x",
+      label: "Max 20x",
+    });
+    expect(planOf(account("pro", { organizationType: "claude_pro" }), env)).toEqual({
+      key: "claude_pro",
+      label: "Pro",
+    });
+    expect(planOf(account("team", { organizationType: "claude_team" }), env)).toEqual({
+      key: "claude_team",
+      label: "claude_team",
+    });
+    expect(planOf(account("none"), env)).toBeNull();
+    expect(planOf(account("blank", {}), env)).toBeNull();
+    writeFileSync(join(account("bad"), ".claude.json"), "{ not json");
+    expect(planOf(join(tmp, "bad"), env)).toBeNull();
+  });
+
+  it("the default account, as null or as the ~/.claude folder, reads ~/.claude.json", () => {
+    const home = join(tmp, "home");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    // A file in ~/.claude itself would be another account's: never read.
+    writeFileSync(
+      join(home, ".claude", ".claude.json"),
+      JSON.stringify({ oauthAccount: { organizationType: "claude_pro" } }),
+    );
+    writeFileSync(
+      join(home, ".claude.json"),
+      JSON.stringify({ oauthAccount: { organizationRateLimitTier: "default_claude_max_20x" } }),
+    );
+    vi.stubEnv("HOME", home);
+    const env = { HOME: home, CLAUDE_CONFIG_DIR: join(tmp, "max5") };
+    const max20 = { key: "default_claude_max_20x", label: "Max 20x" };
+    expect(planOf(null, env)).toEqual(max20);
+    expect(planOf(join(home, ".claude"), env)).toEqual(max20);
+    expect(planOf(join(home, ".claude/"), env)).toEqual(max20);
+    expect(planOf("~/.claude", env)).toEqual(max20);
+  });
+
+  it("drainSettings: the plan's line, RISA_USAGE_DRAIN over every plan, never above the stop line", () => {
+    const max5 = { key: "default_claude_max_5x", label: "Max 5x" };
+    const max20 = { key: "default_claude_max_20x", label: "Max 20x" };
+    const pro = { key: "claude_pro", label: "Pro" };
+    expect(drainSettings({}, max20)).toMatchObject({ drain: 97, line: "Max 20x: drain line 97%" });
+    expect(drainSettings({}, max5)).toMatchObject({ drain: 95, line: "Max 5x: drain line 95%" });
+    expect(drainSettings({}, pro)).toMatchObject({ drain: 90, line: "Pro: drain line 90%" });
+    expect(drainSettings({}, null)).toMatchObject({ drain: 95, line: null });
+    for (const plan of [max20, pro, null])
+      expect(drainSettings({ RISA_USAGE_DRAIN: "80" }, plan)).toMatchObject({
+        drain: 80,
+        line: "RISA_USAGE_DRAIN: drain line 80%",
+      });
+    expect(drainSettings({ RISA_USAGE_STOP: "96" }, max20)).toMatchObject({
+      drain: 96,
+      line: "Max 20x: drain line 96%",
+    });
+    // The why names the plan and its line.
+    const d = decide(usageOf({ fiveHour: { percent: 96 } }), drainSettings({}, max5));
+    expect(d.why).toMatch(/^5h 96%, at or over Max 5x: drain line 95% \(until \d\d:\d\d\)$/);
+    expect(decide(usageOf({ fiveHour: { percent: 96 } }), drainSettings({}, max20)).why).toBe(
+      "under the drain line (Max 20x: drain line 97%)",
+    );
+  });
+
+  it("sessionDrains: two accounts at 96%, Max 20x normal and Max 5x draining, each why naming its plan", () => {
+    const [A, B] = ["/tmp/fictional-claude-max20", "/tmp/fictional-claude-max5"];
+    const plans = {
+      [A]: { key: "default_claude_max_20x", label: "Max 20x" },
+      [B]: { key: "default_claude_max_5x", label: "Max 5x" },
+    };
+    const at96 = (session, acct) => ({
+      session,
+      account: acct,
+      windows: { fiveHour: { percent: 96, at: iso(NOW - MIN), resetsAt: iso(NOW + 60 * MIN) } },
+    });
+    const d = sessionDrains([at96("prd-a", A), at96("prd-b", B)], ["prd-a", "prd-b"], {
+      ...drainSettings({}),
+      now: NOW,
+      staleMs: STALE,
+      env: {},
+      planOf: (a) => plans[a] ?? null,
+    });
+    expect(d["prd-a"]).toMatchObject({
+      state: "normal",
+      why: "under the drain line (Max 20x: drain line 97%)",
+    });
+    expect(d["prd-b"].state).toBe("draining");
+    expect(d["prd-b"].why).toMatch(/^5h 96%, at or over Max 5x: drain line 95% /);
   });
 });
 
