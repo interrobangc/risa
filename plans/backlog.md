@@ -67,7 +67,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1192 | bug | live | fixes-bug | prd/fixes-bug | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
 | RISA-1193 | bug | in-progress | fixes-tooling | prd/fixes-tooling | Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls… |
 | RISA-1194 | feature | triaged | fleet-placement |  | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
-| RISA-1195 | bug | inbox |  |  | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
+| RISA-1195 | bug | triaged | fixes-tooling |  | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
 
 ## Items
 
@@ -95,6 +95,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-21 (plan/inbox-agent): Moved out of inbox-agent by its planner (2026-11-21) to keep that PRD at six slices; the new topic asks-relay sits in the row after it. Planner's sketch for the next planner, none of it decided: (1) pnpm prd ask gains how blocking the question is (blocked now, blocked soon, not blocking), stated by the asker; (2) a pure ranking of open asks from the session records, worktrees and registry (is the asker live and waiting, does it hold a slot, is a topic queued behind it), shown by pnpm prd asks; (3) each ask records when it was relayed and when the phone was pushed, and the backlog session marks itself live and the user active, so a push goes out only for a blocked-now question the user hasn't seen; (4) the fallback with no go-between live: after some minutes the waiting command tells its asker to push for itself, and the dispatcher's helper pushes for an asker that has died; (5) every prompt but the backlog and inbox sessions files and waits instead of asking in its tab; (6) hygiene: reports expire after a few days and the go-between re-checks an old one against pnpm prd status before showing it, answered and dismissed asks move to an archive folder after a day with ids never reused and still found by id (the dispatcher reads answers by id), a reopened session lists its topic's answered asks. The two questions B-467's note names for its planner (the fallback, and a question already settled by preferences) are still open: both look cheap to change, so the handbook's list says decide them.
 - 2026-11-27 (the Risa move, B-543): Was B-429 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-29 (plan/asks-relay): Replan of asks-relay (2026-11-29): its expiry and archive move to the follow-on topic asks-relay-2 (skeptic s60: they land apart from the relay, and applying them to asks already filed changes existing data, a question its planner puts to the user). Its dead-asker need is built by asks-relay slice 4. plans/asks-relay-prd.md, Decisions.
+- 2026-11-29 (prd/asks-relay): asks-relay slice 4 (merged 6b153c4 into prd/asks-relay) landed the dead-asker need: the dispatcher's fallbackPushes/handToDispatcher push a question whose asker has ended or runs headless when the go-between doesn't relay it. The rest stays in asks-relay-2.
 
 ### RISA-430 · feature · Codex findings on a PRD pull request become backlog items by tool: verified against the code, duplicates noted on the existing item, as B-404 does for the staging PR
 
@@ -290,9 +291,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1195 · bug · prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:…
 
-- status: inbox
-- prd:
+- status: triaged
+- prd: fixes-tooling
 - owner:
 - commit:
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice: unknown flag --restart'): allow slice:--restart | slice:--continue in that case. Needed before headless slices are turned on (self-recovery-5 slice 4 prints the --restart line); prd.sh is an asks-relay hot file, so land after asks-relay. (inbox key 23e3930e52ea)
+- 2026-11-29 (Robert Bo Davis): From self-recovery-5's orchestrator: one line in prd.sh's new.sh flag filter. prd.sh is an asks-relay hot file, so it lands after asks-relay; needed before headless slices are turned on.
