@@ -246,14 +246,56 @@ export function sliceRows(/** @type {string} */ text) {
   return rows;
 }
 
-/** The slice numbers a plan's (or its history's) tables mark merged (anchors.mjs, check-plan.mjs). */
-export function mergedSlices(/** @type {string[]} */ texts) {
+/** The numbers of the backlog ids a text names (`RISA-9`, a former `B-9`: both 9). */
+const itemNumbers = (/** @type {string} */ text) =>
+  [...text.matchAll(/\b[A-Z][A-Z0-9]*-(\d+)\b/g)].map((m) => Number(m[1]));
+
+/** A Conventional Commits subject's scope: `feat(<scope>)!: …`. */
+const SUBJECT_SCOPE = /^\w+\(([^)]+)\)!?:\s/;
+/** A subject's slice mark: `(slice 3)` or `(slice 3, RISA-9)`. */
+const SUBJECT_SLICE = /\(slice (\d+)(?:,[^)]*)?\)/g;
+
+/**
+ * The slice numbers a plan's (or its history's) tables mark merged (anchors.mjs,
+ * check-plan.mjs), and, given `subjects` (`git log --format=%s` of the checked ref,
+ * one per line) and `topic`, every slice a subject scoped to that topic names
+ * (`feat(<topic>): … (slice 3, RISA-9)`): a plan trimmed with no history file
+ * still knows its merged slices (RISA-1128). A subject naming items counts only
+ * for a slice whose row or body names one of them, or none (numbers restart).
+ */
+export function mergedSlices(
+  /** @type {string[]} */ texts,
+  { subjects = "", topic = "" } = /** @type {{ subjects?: string, topic?: string }} */ ({}),
+) {
   const merged = new Set();
   for (const text of texts)
     for (const { slice, cells } of sliceRows(text)) {
       const merge = Object.keys(cells).find((c) => c.startsWith("merge"));
       if ((merge && SHA.test(cells[merge])) || DONE_STATE.test(cells.state ?? "")) merged.add(slice);
     }
+  if (!topic) return merged;
+  // A topic's slice numbers restart with a new plan (the old run's subjects
+  // stay in history), so a subject that names items counts only for a slice
+  // whose row or body names one of them, or names none.
+  const ids = new Map();
+  const addIds = (/** @type {number} */ n, /** @type {string} */ text) => {
+    const set = ids.get(n) ?? new Set();
+    for (const id of itemNumbers(text)) set.add(id);
+    ids.set(n, set);
+  };
+  for (const text of texts) {
+    for (const { slice, cells } of sliceRows(text)) addIds(slice, Object.values(cells).join(" "));
+    for (const { n, heading, body } of sliceSections(text)) addIds(n, `${heading}\n${body}`);
+  }
+  for (const line of subjects.split(/\r?\n/)) {
+    if (SUBJECT_SCOPE.exec(line)?.[1] !== topic) continue;
+    for (const m of line.matchAll(SUBJECT_SLICE)) {
+      const n = Number(m[1]);
+      const named = itemNumbers(m[0]);
+      const known = ids.get(n);
+      if (!named.length || !known?.size || named.some((id) => known.has(id))) merged.add(n);
+    }
+  }
   return merged;
 }
 

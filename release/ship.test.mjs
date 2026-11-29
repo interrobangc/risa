@@ -16,7 +16,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { bumpChangelog, bumpPackage, ciVerdict, compareVersions, highestTag, parseTags } from "./ship.mjs";
+import {
+  bumpChangelog,
+  bumpPackage,
+  ciVerdict,
+  compareVersions,
+  highestTag,
+  parseTags,
+  requireCi,
+} from "./ship.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
@@ -154,6 +162,73 @@ describe("the helpers", () => {
     expect(ciVerdict([r("failure", "1"), r("success", "2")], sha)).toEqual({ ok: true });
     expect(ciVerdict([r("success", "1"), r("failure", "2")], sha)).toMatchObject({
       why: expect.stringMatching(/didn't pass/),
+    });
+    // A cancelled newest run is marked to run again (RISA-1127); a failed one isn't.
+    expect(ciVerdict([r("success", "1"), r("cancelled", "2")], sha)).toMatchObject({
+      ok: false,
+      cancelled: true,
+      why: expect.stringMatching(/cancelled/),
+    });
+    expect(ciVerdict([r("cancelled", "1"), r("failure", "2")], sha)).not.toHaveProperty("cancelled");
+  });
+
+  describe("requireCi on a cancelled base (RISA-1127)", () => {
+    const sha = "b".repeat(40);
+    /** @param {string} conclusion @param {number} code */
+    const fake = (conclusion, code) => {
+      /** @type {any[]} */
+      const requests = [];
+      /** @type {string[]} */
+      const logged = [];
+      const io = /** @type {any} */ ({ log: (/** @type {string} */ l) => logged.push(l) });
+      const deps = /** @type {any} */ ({
+        io: () => io,
+        listRuns: () => [{ databaseId: 1, headSha: sha, status: "completed", conclusion, createdAt: "1" }],
+        requestRun: async (/** @type {any} */ request, /** @type {any} */ withIo) => {
+          requests.push(request);
+          withIo.log("https://example.test/run/9");
+          request.onVerdict?.({ kind: code ? "brake" : "green" }, { url: "https://example.test/run/9" });
+          return code;
+        },
+      });
+      return { deps, requests, logged };
+    };
+    /** @type {string[]} */
+    let out = [];
+    /** @type {any} */
+    let write;
+    beforeEach(() => {
+      out = [];
+      write = process.stdout.write;
+      process.stdout.write = /** @type {any} */ ((/** @type {string} */ s) => out.push(s));
+    });
+    afterEach(() => {
+      process.stdout.write = write;
+    });
+
+    it("runs it again on its own ref and passes on green", async () => {
+      const f = fake("cancelled", 0);
+      await expect(requireCi(sha, "0.2.8", f.deps)).resolves.toBeUndefined();
+      expect(f.requests).toEqual([
+        expect.objectContaining({ tier: "full", branch: "release-v0.2.8", sha, waitMin: 30 }),
+      ]);
+      expect(out.join("")).toMatch(/cancelled: running it again as release-v0\.2\.8/);
+    });
+
+    it("refuses with the run's link on red", async () => {
+      const f = fake("cancelled", 1);
+      await expect(requireCi(sha, "0.2.8", f.deps)).rejects.toThrow(
+        /run again on b{8} didn't pass \(exit 1\): https:\/\/example\.test\/run\/9/,
+      );
+    });
+
+    it("needs no request on a success, and refuses a failure without one", async () => {
+      const ok = fake("success", 0);
+      await requireCi(sha, "0.2.8", ok.deps);
+      const failed = fake("failure", 0);
+      await expect(requireCi(sha, "0.2.8", failed.deps)).rejects.toThrow(/didn't pass on b{8} \(failure/);
+      expect([...ok.requests, ...failed.requests]).toEqual([]);
+      expect(out).toEqual([]);
     });
   });
 

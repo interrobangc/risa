@@ -8,7 +8,10 @@
 //   check <version>   fetches origin; refuses a v<version> tag already on origin, a
 //                     version not above origin's highest v* tag, and a release base
 //                     whose CI didn't pass (no run, a failed one, or one still running:
-//                     try again). Prints tip=<sha>, the release base.
+//                     try again). A cancelled newest run (main's CI cancels in progress
+//                     per ref, RISA-1127) is run again on ci/full/release-v<version>,
+//                     which no push to main cancels: green passes. Prints tip=<sha>,
+//                     the release base.
 //   ship <version>    in a temporary worktree detached at origin/main (removed on
 //                     every exit): checks CI again, sets package.json's version (that
 //                     one value), turns CHANGELOG.md's `## Unreleased` into
@@ -53,8 +56,8 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { realIo } from "../ci/ci-io.mjs";
-import { listRuns } from "../ci/ci-runs.mjs";
+import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
+import { listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
@@ -131,7 +134,8 @@ export const backlogOnly = (/** @type {string[]} */ files) =>
  * CI's conclusion on a commit from its runs (WORKFLOW_NAME's already): ok, or why not.
  * @param {import("../ci/ci-io.mjs").Run[] | null} runs
  * @param {string} sha
- * @returns {{ ok: true } | { ok: false, why: string }}
+ * A cancelled newest run is marked (cancelled: true): requireCi runs it again.
+ * @returns {{ ok: true } | { ok: false, cancelled?: true, why: string }}
  */
 export function ciVerdict(runs, sha) {
   const short = sha.slice(0, 8);
@@ -143,6 +147,7 @@ export function ciVerdict(runs, sha) {
   if (newest.conclusion === "success") return { ok: true };
   return {
     ok: false,
+    ...(newest.conclusion === "cancelled" ? { cancelled: /** @type {const} */ (true) } : {}),
     why: `CI didn't pass on ${short} (${newest.conclusion || "no conclusion"}${newest.url ? `: ${newest.url}` : ""})`,
   };
 }
@@ -153,7 +158,7 @@ const git = (/** @type {string[]} */ args, cwd = process.cwd()) => {
 };
 const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
 
-class Refusal extends Error {}
+export class Refusal extends Error {}
 const refuse = (/** @type {string} */ why) => {
   throw new Refusal(why);
 };
@@ -195,11 +200,49 @@ export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
   return refuse(`no commit in ${ref}'s last ${BASE_DEPTH} changes more than ${BACKLOG_PREFIX}`);
 }
 
-/** Refuses unless CI passed on SHA. */
-const requireCi = (/** @type {string} */ sha) => {
-  const v = ciVerdict(listRuns(realIo(), ["--commit", sha]), sha);
-  if (!v.ok) refuse(v.why);
-};
+/** What requireCi reaches GitHub through (the test fakes it). */
+const CI_DEPS = { io: realIo, listRuns, requestRun };
+
+/**
+ * Refuses unless CI passed on SHA. A cancelled newest run is requested again on
+ * ci/full/release-v<VERSION> (a ref no push to main cancels), waiting for its verdict:
+ * green passes, anything else refuses with the run's link.
+ */
+export async function requireCi(
+  /** @type {string} */ sha,
+  /** @type {string} */ version,
+  /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
+) {
+  /** @type {string | undefined} */ let link;
+  const real = deps.io();
+  // The run's link: its verdict's run, else the last one requestRun logged.
+  const io = {
+    ...real,
+    log: (/** @type {string} */ line) => {
+      if (/^https?:\/\//.test(line)) link = line;
+      real.log(line);
+    },
+  };
+  const v = ciVerdict(deps.listRuns(io, ["--commit", sha]), sha);
+  if (v.ok) return;
+  if (!v.cancelled) refuse(v.why);
+  const branch = `release-v${version}`;
+  say(`CI's newest run on ${sha.slice(0, 8)} was cancelled: running it again as ${branch} (tier full)`);
+  const code = await deps.requestRun(
+    {
+      tier: "full",
+      branch,
+      sha,
+      waitMin: DEFAULT_WAIT_MIN,
+      onVerdict: (/** @type {any} */ _v, /** @type {any} */ run) => {
+        link = run?.url ?? link;
+      },
+    },
+    io,
+  );
+  if (code !== EXIT.green)
+    refuse(`CI's run again on ${sha.slice(0, 8)} didn't pass (exit ${code})${link ? `: ${link}` : ""}`);
+}
 
 /** Refuses a version that isn't above origin's highest tag (TAGS without its own). */
 const requireAbove = (/** @type {string} */ version, /** @type {Map<string, string>} */ tags) => {
@@ -209,14 +252,14 @@ const requireAbove = (/** @type {string} */ version, /** @type {Map<string, stri
 };
 
 /** The check verb. */
-export function check(/** @type {string} */ version) {
+export async function check(/** @type {string} */ version) {
   fetchTrunk();
   const tags = originTags();
   if (tags.has(`v${version}`))
     refuse(`v${version} is already tagged on origin (${tags.get(`v${version}`)?.slice(0, 8)})`);
   requireAbove(version, tags);
   const base = releaseBase();
-  requireCi(base);
+  await requireCi(base, version);
   say(`tip=${base}`);
 }
 
@@ -275,7 +318,7 @@ export function pushedRelease(/** @type {string} */ version, ref = `origin/${TRU
 }
 
 /** The ship verb. */
-export function ship(/** @type {string} */ version) {
+export async function ship(/** @type {string} */ version) {
   const tag = `v${version}`;
   fetchTrunk();
   const tags = originTags();
@@ -311,7 +354,7 @@ export function ship(/** @type {string} */ version) {
     else if (released)
       say(`origin/${TRUNK} has the release commit ${released.slice(0, 8)} under backlog commits: tagging it`);
     else {
-      requireCi(releaseBase("HEAD", dir));
+      await requireCi(releaseBase("HEAD", dir), version);
       const pkg = join(dir, "package.json");
       const log = join(dir, "CHANGELOG.md");
       writeFileSync(pkg, bumpPackage(readFileSync(pkg, "utf8"), version));
@@ -527,7 +570,12 @@ export function notify(/** @type {string} */ version) {
 }
 
 const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version>";
-const VERBS = /** @type {Record<string, (v: string) => void>} */ ({ check, ship, smoke, notify });
+const VERBS = /** @type {Record<string, (v: string) => void | Promise<void>>} */ ({
+  check,
+  ship,
+  smoke,
+  notify,
+});
 
 if (isMain(import.meta.url)) {
   const [verb, version, ...rest] = process.argv.slice(2);
@@ -537,7 +585,7 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   try {
-    run(version);
+    await run(version);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     process.stderr.write(`ship ${verb}: ${e.message}\n`);

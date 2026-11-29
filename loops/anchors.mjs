@@ -6,7 +6,8 @@
 //
 //   node anchors.mjs <topic> [--base <ref>] [--repo <dir>] [--plans <dir>]
 //     For every slice not yet merged (its row in the plan's or history's
-//     tables has a merge SHA, or a State of merged, landed or done):
+//     tables has a merge SHA, or a State of merged, landed or done, or a
+//     commit subject on <ref> scoped to <topic> names it: `(slice 3, …)`):
 //       - each backticked repo path in its body exists on <ref> (default dev,
 //         else origin/dev): a word with a file extension (`slice-fields.mjs`;
 //         a bare name or a path's tail, `prompts/slice.sh`, matches any file it
@@ -29,8 +30,9 @@
 //     usage error.
 //
 // Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, warningLines,
-// missLines, summaryLine) take text and
-// a view of the base's files; the CLI reads the plan and asks git.
+// missLines, summaryLine) take text and a view of the base's files; the CLI
+// reads the plan and asks git (the base's files and, once, its commit subjects;
+// a git failure leaves just the tables).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,13 +124,14 @@ export { mergedSlices };
 /**
  * Check every unmerged slice's anchors.
  *   base: { files: string[], read(path) → text | null, ignored(path) → boolean }
+ *   subjects, topic: the base's commit subjects and the plan's topic (mergedSlices)
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
  *     warnings: [{ slice, text }] }
  */
-export function checkAnchors({ planText, historyText = "", base }) {
+export function checkAnchors({ planText, historyText = "", subjects = "", topic = "", base }) {
   const files = new Set(base.files);
   const tops = new Set(base.files.map((f) => f.split("/")[0]));
-  const merged = mergedSlices([planText, historyText]);
+  const merged = mergedSlices([planText, historyText], { subjects, topic });
   /**
    * The base's files a path names: itself, or, short of the full path (a bare
    * name, `prompts/x.sh`), every file it ends; a directory exists with none.
@@ -245,6 +248,15 @@ export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref) {
   };
 }
 
+/** `ref`'s commit subjects, one per line; "" when git fails. */
+export function gitSubjects(/** @type {string} */ repo, /** @type {string} */ ref) {
+  const r = spawnSync("git", ["-C", repo, "log", "--format=%s", ref], {
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  });
+  return r.status === 0 ? r.stdout : "";
+}
+
 function refExists(/** @type {string} */ repo, /** @type {string} */ ref) {
   return spawnSync("git", ["-C", repo, "rev-parse", "--verify", "-q", `${ref}^{commit}`]).status === 0;
 }
@@ -277,8 +289,9 @@ function main(/** @type {string[]} */ argv) {
   if (!refExists(repo, ref)) return die(`anchors: no ${ref} in ${repo}`, 2);
   const planText = readFileSync(planFile, "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
-  const r = checkAnchors({ planText, historyText, base: gitBase(repo, ref) });
-  const budget = planBudget(planText, { merged: mergedSlices([planText, historyText]) });
+  const subjects = gitSubjects(repo, ref);
+  const r = checkAnchors({ planText, historyText, subjects, topic, base: gitBase(repo, ref) });
+  const budget = planBudget(planText, { merged: mergedSlices([planText, historyText], { subjects, topic }) });
   for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
   for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);
   process.stdout.write(`${summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget })}\n`);

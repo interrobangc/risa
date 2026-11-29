@@ -27,8 +27,13 @@
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
 # project's check without its tests: typecheck, lint, format; unset, commands.typecheck)
 # and then commands.testFile with those files appended (steps `static` and
-# `unit`). No such field or no testFile: the hook, as above. The full check
-# stays at the wave's gate.
+# `unit`). A Check field that isn't files (RISA-1143: an entry neither a file
+# in the checkout nor a test file's path, as `pnpm docs:budget`) is a command:
+# the unit step runs it, as written, from the checkout's top in testFile's place,
+# and a failure goes into `failed` as the command's text; the tooling step then
+# has no Check files to narrow to and runs as for a slice with none. No such
+# field or no testFile: the hook, as above. The full check stays at the wave's
+# gate.
 #
 # The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
@@ -87,18 +92,36 @@ in_top() ( cd "$top" && "$@" )
 static_check() {
   if config_get commands.staticCheck > /dev/null 2>&1; then in_top run_project staticCheck; else in_top run_project typecheck; fi
 }
+# names_files ENTRY…: whether every entry is a file in the checkout or a test
+# file's path (a deleted or not yet written one): a Check field of files, not a
+# command (RISA-1143).
+names_files() {
+  local f
+  for f in "$@"; do
+    [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
+  done
+}
 if own=$(slice_check); then
-  IFS=', ' read -r -a own_files <<< "$own"
-  echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
+  IFS=', ' read -r -a entries <<< "$own"
   state=${RISA_CHECK_STATE:-}
   # step NAME: the step running, for check-run.sh's log.
   step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
+  if names_files "${entries[@]}"; then
+    own_files=("${entries[@]}")
+    echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
+    unit=(run_project testFile "${own_files[@]}")
+    failed=("${own_files[@]}")
+  else
+    echo "The slice's Check field is a command, $own: the slice check runs the project's check without its tests, then that command."
+    unit=(eval "$own")
+    failed=("$own")
+  fi
   step static
   timed static static_check || exit
   step unit
-  timed unit in_top run_project testFile "${own_files[@]}" || {
+  timed unit in_top "${unit[@]}" || {
     code=$?
-    [[ -z $state ]] || printf '%s\n' "${own_files[@]}" >> "$state/failed"
+    [[ -z $state ]] || printf '%s\n' "${failed[@]}" >> "$state/failed"
     exit "$code"
   }
 else

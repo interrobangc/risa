@@ -7,16 +7,20 @@ import { describe, expect, it } from "vitest";
 
 import {
   HUNG_MESSAGE,
+  brakeNotice,
+  devFindings,
   devRunPlan,
+  noticeKey,
   slicesNear,
   sortFlakes,
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
+import { splitAgainstDev } from "./ci-blame.mjs";
 import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
 import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
 import { tierData } from "./tier-data.mjs";
-import { sharedNames } from "../loops/config.mjs";
+import { backlogIds, sharedNames } from "../loops/config.mjs";
 
 const SHA = "a".repeat(40);
 const DEV = "d".repeat(40);
@@ -103,7 +107,7 @@ function world(
       const [cmd] = args;
       if (cmd === "fetch") return { ok: true, out: "" };
       if (cmd === "rev-parse")
-        return { ok: true, out: String(args.at(-1)).includes("origin/dev") ? DEV : SHA };
+        return { ok: true, out: String(args.at(-1)).includes("refs/remotes/origin/") ? DEV : SHA };
       if (cmd === "branch") return { ok: true, out: "slice/t/5" };
       if (cmd === "cat-file")
         return { ok: !absent.some((/** @type {string} */ f) => args[2]?.endsWith(`:${f}`)), out: "" };
@@ -168,7 +172,7 @@ function world(
       filings.push({ findings, push });
       if (filed === false) return null;
       return {
-        filed: findings.map((f, i) => ({ key: f.key, id: `B-${900 + i}`, created: true })),
+        filed: findings.map((f, i) => ({ key: f.key, id: backlogIds().id(900 + i), created: true })),
         removed: [],
         pushed: push ? (filed?.pushed ?? true) : null,
       };
@@ -515,6 +519,62 @@ describe("filing a dev failure", () => {
     const w = world({ absent: [UNIT], notices: [notice] });
     await run(w);
     expect(w.board).toEqual([notice]);
+  });
+});
+
+// RISA-1112: the notices and filed items name the config's trunk; old dev notices still parse.
+describe("the trunk in blame's words", () => {
+  // The fixture project's trunk is dev; main comes in through the request, as the
+  // command passes the config's (ci-file.test.mjs covers reading it from the config).
+  const braking = { branchVerdict: verdict({ kind: "brake", tests: [test1], brakeTests: [test1] }) };
+  /** Blame's split on trunk main, as `ci blame` and `ci gate` run it. */
+  const onMain = (/** @type {any} */ w) =>
+    splitAgainstDev(
+      { branch: "slice/t/5", verdict: braking.branchVerdict, run: null, waitMin: 1, trunk: "main" },
+      w.io,
+    );
+  const placed = { ...test1, key: findingKey(test1), brake: true };
+  const devBrake = () => onDev({ kind: "brake", tests: [test1], brakeTests: [test1] });
+
+  it("with trunk main, a filed brake notice says main and parses back", async () => {
+    const id = backlogIds().id(900);
+    const w = world({ ...braking, dev: devBrake() });
+    await onMain(w);
+    expect(w.board).toHaveLength(1);
+    expect(w.board[0].text).toBe(`main brake ${id} ${keyMark(placed.key)}: ${UNIT}: one`);
+    expect(noticeKey(w.board[0].text, "main")).toBe(placed.key);
+    const [found] = w.filings[0].findings;
+    expect(found.title).toBe(`CI: ${UNIT}: one fails on main`);
+    expect(found.note).toBe("Fails on main too (a brake); found by slice/t/5.");
+    expect(w.calls).toContain("git fetch --quiet origin main");
+
+    const again = world({ ...braking, dev: devBrake(), notices: w.board });
+    await onMain(again);
+    expect(again.board).toHaveLength(1);
+  });
+
+  it("with trunk main, an old notice saying dev still parses, and a pass withdraws it", async () => {
+    const old = { id: "n1", text: `dev brake ${backlogIds().id(7)} ${keyMark(placed.key)}: ${UNIT}: one` };
+    expect(noticeKey(old.text, "main")).toBe(placed.key);
+    expect(noticeKey(`staging brake ${backlogIds().id(7)} ${keyMark("k")}: x`, "main")).toBeNull();
+    const w = world({ ...braking, dev: onDev(), notices: [old] });
+    expect((await onMain(w)).code).toBe(2);
+    expect(w.board).toEqual([]);
+  });
+
+  it("with trunk dev, the wording is unchanged", () => {
+    const id = backlogIds().id(9);
+    expect(brakeNotice(id, placed)).toBe(`dev brake ${id} ${keyMark(placed.key)}: ${UNIT}: one`);
+    expect(noticeKey(brakeNotice(id, placed))).toBe(placed.key);
+    const [found] = devFindings([placed], { branch: "b", topic: "t" });
+    expect(found.title).toBe(`CI: ${UNIT}: one fails on dev`);
+    expect(found.note).toBe("Fails on dev too (a brake); found by b.");
+  });
+
+  it("escapes a trunk name the pattern would read as a pattern", () => {
+    const id = backlogIds().id(9);
+    expect(noticeKey(brakeNotice(id, placed, "release.1"), "release.1")).toBe(placed.key);
+    expect(noticeKey(`releaseX1 brake ${id} ${keyMark(placed.key)}: x`, "release.1")).toBeNull();
   });
 });
 

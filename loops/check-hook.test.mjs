@@ -180,7 +180,8 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   // slice branches part/t/3 (Check: loops/a.test.mjs) and part/t/4 (no Check).
   const PLAN =
     "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
-    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 5: a command\n\nStack: no · Reads: a · Tests: unit · Check: pnpm docs:budget\n";
   let own;
   beforeAll(() => {
     own = join(root, "own");
@@ -191,6 +192,14 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     mkdirSync(join(own, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(own, "node_modules/.bin/vitest"), STUB);
     chmodSync(join(own, "node_modules/.bin/vitest"), 0o755);
+    // A stub pnpm on the PATH, for slice 5's command: it says how it ran and
+    // exits $STUB_PNPM_EXIT.
+    mkdirSync(join(root, "bin"), { recursive: true });
+    writeFileSync(
+      join(root, "bin/pnpm"),
+      '#!/bin/sh\necho "pnpm ran: $* in $PWD"\nexit "${STUB_PNPM_EXIT:-0}"\n',
+    );
+    chmodSync(join(root, "bin/pnpm"), 0o755);
   });
   const onSlice = (n, tooling = "1", extra = {}) => {
     spawnSync("git", ["-C", own, "checkout", "-q", "-B", `part/t/${n}`]);
@@ -213,6 +222,28 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     const r = hook(["slice", "abc123", "1"], { STUB_TESTS: "loops/a.test.mjs:1" }, own, own);
     expect(r.status).toBe(0);
     expect(r.flaky).toEqual(["loops/a.test.mjs"]);
+  });
+
+  it("runs a Check field that is a command as the unit step, in testFile's place (RISA-1143)", () => {
+    const path = { PATH: `${join(root, "bin")}:${process.env.PATH}` };
+    const r = onSlice(5, "0", path);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(`pnpm ran: docs:budget in ${own}\n`);
+    expect(r.out).not.toContain("test file:");
+    expect(r.step).toBe("unit");
+    expect(r.failed).toEqual([]);
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+    const f = onSlice(5, "0", { ...path, STUB_PNPM_EXIT: "3" });
+    expect(f.status).toBe(3);
+    expect(f.step).toBe("unit");
+    expect(f.failed).toEqual(["pnpm docs:budget"]);
+    expect(f.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("runs the whole tooling suite after a command Check, having no Check files to narrow to", () => {
+    const r = onSlice(5, "1", { PATH: `${join(root, "bin")}:${process.env.PATH}` });
+    expect(r.status, r.err).toBe(0);
+    expect(r.ran).toEqual([TOOLS]);
   });
 
   it("runs the whole tooling suite as now for a slice with no Check field", () => {
