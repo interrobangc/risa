@@ -79,6 +79,7 @@ import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
+import { checkFable, getRecord } from "./skeptics.mjs";
 
 /** A digest older than this is marked stale. */
 export const STALE_MS = 45 * 60_000;
@@ -108,11 +109,12 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 the digest lists no such ask, shows it answered or defaulted, for a reply
                                 to a report, or while another entry for it waits
   fleet rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why "<text>"
-             --source user|opus|fable [--cites <pref id>]
+             --source user|opus|fable [--hard <id>] [--cites <pref id>]
                                 set a rank (one row per project and topic; a set replaces it): order
                                 and hold on a topic row, lanes (0-19) and hold on a project row; refused
                                 for a project or topic the digests don't list, and for a model's write
-                                over a user's row
+                                over a user's row; --source fable takes --hard <id>, a Fable decision
+                                filed with ask --decided, its trigger and id appended to the why
   fleet rank drop <id> --source user|opus|fable
                                 drop a rank (a model can't drop a user's)
   fleet ranks [--for <project>] [--json]
@@ -123,11 +125,11 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
   fleet prefs [--json]          the ledger's live entries
   fleet budget [--json]         the account budgets, each with its projects' shares (their lanes ranks)
                                 and running lanes from the digests
-  fleet budget <account> <lanes> --why "<text>" --source user|opus|fable
+  fleet budget <account> <lanes> --why "<text>" --source user|opus|fable [--hard <id>]
                                 set an account's budget (one per account; a set replaces it): the lanes
                                 (1-19) its projects may run together, each project's lanes rank its
                                 share; refused for an account no digest names, and for a model's write
-                                over a user's budget
+                                over a user's budget; --source fable takes --hard <id>, as for a rank
   fleet budget <account> --drop --source user|opus|fable
                                 drop an account's budget (a model can't drop a user's)
   fleet prompt-lines            the backlog prompt's fleet rule and this project's ranks, from the store's
@@ -701,8 +703,32 @@ function digestsFor(
 }
 
 /**
+ * The why a set writes: refused for `--source fable` without `--hard <id>` naming a
+ * filed Fable decision (checkFable), and for `--hard` with another source; a Fable
+ * write's why gains " (HARD <trigger>, <id>)".
+ * @param {Record<string, string | undefined>} env @param {string} source
+ * @param {string | undefined} hard @param {string} why
+ */
+export function fableWhy(env, source, hard, why) {
+  if (hard !== undefined && source !== "fable")
+    throw new FleetError(`not recorded: --hard ${hard} goes with --source fable, not --source ${source}`);
+  if (source !== "fable") return why;
+  if (hard === undefined)
+    throw new FleetError(
+      "not recorded: --source fable needs --hard <id>, a Fable decision filed with ask --decided",
+    );
+  const dir = env.RISA_SKEPTIC_DIR;
+  if (!dir)
+    throw new FleetError(`not recorded: RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
+  const record = getRecord(dir, hard);
+  const got = checkFable(record);
+  if (!got.ok) throw new FleetError(`not recorded: ${got.reason}`);
+  return why.trim() ? `${why} (HARD ${record.trigger}, ${record.id})` : why;
+}
+
+/**
  * `rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why <text>
- * --source <s> [--cites <id>]`, and `rank drop <id> --source <s>`. One store write each,
+ * --source <s> [--hard <id>] [--cites <id>]`, and `rank drop <id> --source <s>`. One store write each,
  * the edit running setRank (dropRank) on the tip's copy; a set reads the ledger and the
  * digests first, for the cite, the project and the topic.
  * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
@@ -737,6 +763,7 @@ function rank({ main, args, env }) {
     "--lanes": "value",
     "--why": "value",
     "--source": "value",
+    "--hard": "value",
     "--cites": "list",
   });
   if (rest.length !== 1) throw new UsageError("fleet rank needs one <project>[/<topic>]");
@@ -746,13 +773,14 @@ function rank({ main, args, env }) {
   const [project, ...topicParts] = rest[0].split("/");
   const topic = topicParts.length ? topicParts.join("/") : null;
   if (!project || topic === "") throw new UsageError(`fleet rank: ${rest[0]} isn't <project>[/<topic>]`);
+  const why = fableWhy(env, opts["--source"], opts["--hard"], opts["--why"] ?? "");
   const row = {
     project,
     topic,
     order: count("fleet rank", "--order", opts["--order"]),
     hold: opts["--hold"] ? true : opts["--no-hold"] ? false : null,
     lanes: count("fleet rank", "--lanes", opts["--lanes"]),
-    why: opts["--why"] ?? "",
+    why,
     cites: opts["--cites"] ?? [],
     source: opts["--source"],
   };
@@ -937,7 +965,7 @@ function promptLinesVerb({ main, args, env }) {
 }
 
 /**
- * `budget [--json]`, `budget <account> <lanes> --why <text> --source <s>` and `budget
+ * `budget [--json]`, `budget <account> <lanes> --why <text> --source <s> [--hard <id>]` and `budget
  * <account> --drop --source <s>`. A write is one store write, its edit running setBudget
  * (dropBudget) on the tip's copy; a set reads the digests first, for the account.
  * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
@@ -946,11 +974,12 @@ function budget({ main, args, env }) {
   const { opts, rest } = options("fleet budget", args, {
     "--why": "value",
     "--source": "value",
+    "--hard": "value",
     "--drop": "flag",
     "--json": "flag",
   });
   if (!rest.length) {
-    if (opts["--why"] || opts["--source"] || opts["--drop"])
+    if (opts["--why"] || opts["--source"] || opts["--hard"] || opts["--drop"])
       throw new UsageError("fleet budget: a set or a drop needs an <account>");
     const fleet = fleetOf({ main, env, fetch: true });
     if (!fleet.store) recordsStore(main, env);
@@ -982,6 +1011,7 @@ function budget({ main, args, env }) {
   if (opts["--drop"]) {
     if (rest.length !== 1) throw new UsageError("fleet budget --drop needs one <account>, no lanes");
     if (opts["--why"]) throw new UsageError("fleet budget --drop takes no --why");
+    if (opts["--hard"]) throw new UsageError("fleet budget --drop takes no --hard");
     const { store, by } = recordsStore(main, env);
     /** @type {any} */
     let dropped = null;
@@ -1002,6 +1032,7 @@ function budget({ main, args, env }) {
   }
   if (rest.length !== 2) throw new UsageError("fleet budget needs <account> <lanes>");
   const lanes = /** @type {number} */ (count("fleet budget", "<lanes>", rest[1]));
+  const why = fableWhy(env, opts["--source"], opts["--hard"], opts["--why"] ?? "");
   const { store, by } = recordsStore(main, env);
   const accounts = accountsOf(digestsFor(main, env, null));
   /** @type {any} */
@@ -1015,7 +1046,7 @@ function budget({ main, args, env }) {
         {
           account,
           lanes,
-          why: opts["--why"] ?? "",
+          why,
           source: opts["--source"],
           by,
           at: new Date().toISOString(),

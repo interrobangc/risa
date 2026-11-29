@@ -202,6 +202,32 @@ describe("formatting", () => {
     );
   });
 
+  describe("the skeptic's decided line", () => {
+    const now = Date.parse("2026-11-21T10:00:00Z");
+    const decided = (skeptic) =>
+      question({ recommended: null, skeptic, chose: "yes", now: now - 5 * 60_000 });
+    const line = () =>
+      formatAsks(listAsks(dir), now)
+        .split("\n")
+        .find((l) => l.includes("→"));
+    const at = clock(new Date(now - 5 * 60_000).toISOString());
+
+    it("names Fable, the trigger and the id for a hard record", () => {
+      decided({ id: "s7", kind: "hard", trigger: "running", verdict: "decide", why: "the cap is spent" });
+      expect(line()).toBe(`    → Fable chose "yes" at ${at}, 5m ago (HARD running, s7): the cap is spent`);
+    });
+
+    it("keeps a skeptic chose for an ask record", () => {
+      decided({ id: "s2", kind: "ask", verdict: "decide", why: "reversible" });
+      expect(line()).toBe(`    → a skeptic chose "yes" at ${at}, 5m ago: reversible`);
+    });
+
+    it("keeps a skeptic chose for an ask filed before kinds were kept", () => {
+      decided({ id: "s1", verdict: "decide", why: "reversible" });
+      expect(line()).toBe(`    → a skeptic chose "yes" at ${at}, 5m ago: reversible`);
+    });
+  });
+
   it("ages and shortens", () => {
     const t = "2026-11-21T10:00:00Z";
     expect(age(t, Date.parse(t) + 45_000)).toBe("45s");
