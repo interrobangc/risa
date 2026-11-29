@@ -25,6 +25,7 @@
 | 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
 | 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
 | 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | started | —                          |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -42,7 +43,7 @@ Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
 **Wave 18** (slices 56–57, RISA-1178/1179): landed 2026-11-29 in main as 2af0238 through PR #100 (tier unit, run 46250758489 on 059af5ee; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0515-fixes-bug.md`. Slice worktrees removed. Slice 56: `find_repo` (`loops/lib.sh`) outside any repo takes RISA_MAIN before the tool's own folder. Slice 57 documented `hooks.migrationsBehind` in `loops/docs/project-config.md`.
 
-**For the next session:** no slice in flight (idle hand-over after wave 18 landed). Waiting for wave 19: RISA-1183 (`loops/recover.sh` starts servers with `stack_hook serve`, skipping the migrations check: switch to `serve_stack`), triaged fixes-bug. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`.
+**Wave 19** (slice 58, RISA-1183): started 2026-11-29 on opus (sync skipped: main shares no file). Hot files set to `loops/recover`.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -626,3 +627,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/stack.test.mjs` or `loops/browser.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, serve and a browser check refuse with its line and the reset command, and never start the server; with the hook reporting current, or with no hook, both run as before.
+
+## Slice 58: risa recover restarts a dev server through the migrations check
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/recover.test.mjs
+
+**Build (RISA-1183):** Slice 57 (RISA-1179) put the migrations check (`hooks.migrationsBehind`) in `serve_stack` (`loops/lib.sh`), which `risa serve` and the browser checks call, but `loops/recover.sh`'s `serve)` step (line ~320) still calls `stack_hook serve "$target"` directly, so a recovered server starts on a stack whose migrations trail the repo's. Switch that call to `serve_stack "$target"`, keeping the indented output and the `failed+=("server $target")` on a non-zero exit (the script runs with `pipefail`), so a refusal shows its line and the reset command and counts as a step that didn't recover. Leave `loops/down.sh`'s `--stop` call as it is (`serve_stack` passes `--stop` straight through anyway).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/recover.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, recover's serve step doesn't start the server, prints the hook's line, and lists the server as not recovered; with the hook reporting current, or with no hook, the server starts as before.
