@@ -309,8 +309,9 @@ export function launchd(env = process.env) {
 //
 // Which config folder a claude gets, first found wins: RISA_CLAUDE_CONFIG_DIR, the
 // machine config's entry for the repo (machine.mjs: one folder, or one per role with
-// an optional `default`), risa.json's `claude.configDir`, else Claude Code's own
-// default (~/.claude). A source that names folders only for other roles gives this
+// an optional `default`; a pin), the current account's folder (the machine config's
+// `accounts`, account.mjs), risa.json's `claude.configDir`, else Claude Code's own
+// default (~/.claude). An account whose folder is the default one gives dir null. A source that names folders only for other roles gives this
 // role the default, so CLAUDE_CONFIG_DIR is unset rather than inherited; with no
 // source at all the environment is left as it is. The folder holds the account, its
 // transcripts and its .claude.json, so the usage and context readings follow it.
@@ -332,6 +333,19 @@ const folderOf = (/** @type {unknown} */ v, env = process.env) => {
 };
 
 /**
+ * The account a config folder value names: null for Claude Code's default folder
+ * (~/.claude, with or without a trailing slash, from ENV's HOME) or no folder, else the
+ * folder resolved (`~/…` from the home). The one rule every account comparison uses.
+ * @param {string | null | undefined} dir
+ */
+export function accountKey(dir, env = process.env) {
+  if (!dir) return null;
+  const home = env.HOME || homedir();
+  const p = resolve(dir.startsWith("~/") ? join(home, dir.slice(2)) : dir);
+  return p === join(home, ".claude") ? null : p;
+}
+
+/**
  * @typedef {{ dir: string | null, from: string }} ClaudeChoice dir null: Claude
  *   Code's default; from: which source decided, in words
  */
@@ -339,13 +353,15 @@ const folderOf = (/** @type {unknown} */ v, env = process.env) => {
 /**
  * The config folder from its sources, first found wins. Null when none names one.
  * Pure. Throws on a RISA_CLAUDE_CONFIG_DIR that isn't an absolute path.
- * @param {{ env?: Record<string, string | undefined>, machine?: string | null, project?: unknown }} sources
+ * @param {{ env?: Record<string, string | undefined>, machine?: string | null,
+ *   account?: { name: string, dir: string } | null, project?: unknown }} sources
  *   machine: the machine config's folder for this repo and role (claudeConfigDirOf),
  *   null when it names folders only for other roles, undefined when it names none;
+ *   account: the current account (none without the machine config's `accounts`);
  *   project: risa.json's claude.configDir
  * @returns {ClaudeChoice | null}
  */
-export function claudeConfigDir({ env = process.env, machine, project } = {}) {
+export function claudeConfigDir({ env = process.env, machine, account, project } = {}) {
   const set = env[CONFIG_DIR_VAR];
   if (set) {
     const dir = folderOf(set, env);
@@ -353,6 +369,7 @@ export function claudeConfigDir({ env = process.env, machine, project } = {}) {
     return { dir, from: CONFIG_DIR_VAR };
   }
   if (machine !== undefined) return { dir: machine && resolve(machine), from: "the machine config" };
+  if (account) return { dir: accountKey(account.dir, env), from: `the current account (${account.name})` };
   const dir = folderOf(project, env);
   return dir ? { dir, from: "risa.json's claude.configDir" } : null;
 }
@@ -378,7 +395,9 @@ const sibling = (/** @type {string} */ name) => {
 export function claudeChoiceFor({ main, role, env = process.env } = {}) {
   if (env[CONFIG_DIR_VAR]) return claudeConfigDir({ env });
   const machineMod = sibling("./machine.mjs");
-  const entry = main && machineMod ? machineMod.repoEntry(machineMod.loadMachineConfig({ env }), main) : null;
+  const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
+  const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
+  const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;
   let project;
   try {
     project = sibling("./config.mjs")?.loadConfig({ env }).config.claude?.configDir;
@@ -388,6 +407,7 @@ export function claudeChoiceFor({ main, role, env = process.env } = {}) {
   return claudeConfigDir({
     env,
     machine: entry?.claudeConfigDir ? machineMod.claudeConfigDirOf(entry, role) : undefined,
+    account,
     project,
   });
 }
@@ -420,12 +440,7 @@ export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir
  * The account a claude with ENV reads and spends: its config folder when it isn't
  * Claude Code's default, else null (the default account).
  */
-export function claudeAccount(env = process.env) {
-  const set = env[CLAUDE_DIR];
-  if (!set) return null;
-  const dir = resolve(set);
-  return dir === join(homedir(), ".claude") ? null : dir;
-}
+export const claudeAccount = (env = process.env) => accountKey(env[CLAUDE_DIR], env);
 
 /** Where a claude with ENV keeps its project transcripts. */
 export const claudeProjects = (env = process.env) =>

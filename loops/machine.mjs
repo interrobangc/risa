@@ -9,6 +9,10 @@
 //       { "path": "/Users/me/git/app", "work": true },
 //       { "path": "/Users/me/git/risa", "work": false,
 //         "claudeConfigDir": { "orchestrator": "/Users/me/.claude-work" } }
+//     ],
+//     "accounts": [
+//       { "name": "main", "dir": "~/.claude" },
+//       { "name": "work", "dir": "/Users/me/.claude-work" }
 //     ]
 //   }
 //
@@ -18,6 +22,9 @@
 // absolute path, or one per role). Unknown keys are errors, so a typo can't hide.
 // `flavor` (optional, top level): the flavor pack the machine's sessions wear,
 // one of flavor.mjs's FLAVORS (`starfleet`, the default, or `none`).
+// `accounts` (optional, top level): the Claude accounts sessions may open on, at least
+// two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
+// absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -114,6 +121,34 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 const absPath = (v) => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
+const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
+const ACCOUNT_SHAPE = "{ name, dir }";
+
+/** The problems with the `accounts` value, one line per field. @param {unknown} v */
+function accountProblems(v) {
+  if (!Array.isArray(v) || v.length < 2)
+    return [`accounts: must be a list of at least two accounts (${ACCOUNT_SHAPE})`];
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  v.forEach((acct, i) => {
+    const at = `accounts.${i}`;
+    if (!isObject(acct)) return void problems.push(`${at}: must be an object (${ACCOUNT_SHAPE})`);
+    const a = /** @type {Record<string, unknown>} */ (acct);
+    for (const k of Object.keys(a))
+      if (!["name", "dir"].includes(k)) problems.push(`${at}.${k}: unknown key`);
+    if (typeof a.name !== "string" || !ACCOUNT_NAME.test(a.name))
+      problems.push(`${at}.name: must be a name of letters, digits, _ and -`);
+    else if (seen.has(a.name)) problems.push(`${at}.name: names ${a.name} twice`);
+    else seen.add(a.name);
+    const home = typeof a.dir === "string" && a.dir.startsWith("~/") && !/[\n\r\t]/.test(a.dir);
+    if (!home && !absPath(a.dir))
+      problems.push(`${at}.dir: must be an absolute path or ~/… (a Claude config folder)`);
+  });
+  return problems;
+}
+
 /**
  * The problems with a parsed machine config, one line per field; none when valid.
  * @param {unknown} raw what JSON.parse gave
@@ -124,9 +159,11 @@ export function machineProblems(raw) {
   const top = /** @type {Record<string, unknown>} */ (raw);
   /** @type {string[]} */
   const problems = [];
-  for (const k of Object.keys(top)) if (!["repos", "flavor"].includes(k)) problems.push(`${k}: unknown key`);
+  for (const k of Object.keys(top))
+    if (!["repos", "flavor", "accounts"].includes(k)) problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
+  if ("accounts" in top) problems.push(...accountProblems(top.accounts));
   if (!Array.isArray(top.repos)) {
     problems.push("repos: must be a list of repos ({ path, work?, claudeConfigDir? })");
     return problems;
@@ -173,7 +210,8 @@ export function machineConfigPath(env = process.env) {
 
 /**
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
- * @typedef {{ repos: MachineRepo[], path: string, flavor?: string }} Machine
+ * @typedef {{ name: string, dir: string }} MachineAccount
+ * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[] }} Machine
  */
 
 /**
@@ -202,8 +240,20 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
   }
   const problems = machineProblems(raw);
   if (problems.length) throw new MachineConfigError(problems.map((p) => `${file}: ${p}`));
-  return { repos: raw.repos, path: file, ...(raw.flavor ? { flavor: raw.flavor } : {}) };
+  return {
+    repos: raw.repos,
+    path: file,
+    ...(raw.flavor ? { flavor: raw.flavor } : {}),
+    ...(raw.accounts ? { accounts: raw.accounts } : {}),
+  };
 }
+
+/**
+ * The machine config's Claude accounts, the main one first; none without `accounts`.
+ * @param {Machine | null} machine
+ * @returns {MachineAccount[]}
+ */
+export const accountsOf = (machine) => machine?.accounts ?? [];
 
 /** A path with its symlinks resolved, when it exists. @param {string} p */
 const real = (p) => {
