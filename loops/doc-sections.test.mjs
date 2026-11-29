@@ -95,7 +95,10 @@ it("finds the handbook citations", () => {
   expect(cites.map((c) => c.section)).toContain("Docs at landing");
 });
 
-it.each(cites)("loops/prompts/$file: the handbook's _$section_ exists in $role.md", ({ role, section }) => {
-  const text = readFileSync(new URL(`${role}.md`, docs), "utf8");
-  expect(sectionOf(text, section), `loops/docs/${role}.md has no "${section}" section`).toBeDefined();
-});
+it.each(cites)(
+  "loops/prompts/$file: the handbook section $section exists in $role.md",
+  ({ role, section }) => {
+    const text = readFileSync(new URL(`${role}.md`, docs), "utf8");
+    expect(sectionOf(text, section), `loops/docs/${role}.md has no "${section}" section`).toBeDefined();
+  },
+);
