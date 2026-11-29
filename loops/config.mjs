@@ -654,16 +654,18 @@ export function inboxStore(config) {
 
 /**
  * The project's planning store, or null without `inbox.planning`: the inbox store's
- * repo and the backlog's and archive's files there, in a folder named for the
- * project's store name (its inbox file's stem, as peers.mjs's storeNameOf has it).
+ * repo, the project's planning folder there (`folder`, named for the project's store
+ * name: its inbox file's stem, as peers.mjs's storeNameOf has it) and the backlog's
+ * and archive's files in it. A topic's plan files are `<folder>/<topic>-prd.md`,
+ * `-plan.md` and `-history.md` (backlog/plan-home.mjs).
  * @param {Record<string, any>} config a valid config
- * @returns {{ repo: string, backlog: string, archive: string } | null}
+ * @returns {{ repo: string, folder: string, backlog: string, archive: string } | null}
  */
 export function planningStore(config) {
   const s = inboxStore(config);
   if (!s || config.inbox.planning !== true) return null;
-  const store = s.file.replace(/\.md$/, "");
-  return { repo: s.repo, backlog: `${store}/backlog.md`, archive: `${store}/backlog-archive.md` };
+  const folder = s.file.replace(/\.md$/, "");
+  return { repo: s.repo, folder, backlog: `${folder}/backlog.md`, archive: `${folder}/backlog-archive.md` };
 }
 
 /** The branch kinds, in the order a branch is matched against their prefixes. */

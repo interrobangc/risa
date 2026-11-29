@@ -8,11 +8,15 @@
 
 | Slice | Wave | State       | Merge into `prd/private-planning-2` |
 | ----- | ---- | ----------- | ----------------------------------- |
-| 1     | 1    | not started |                                     |
+| 1     | 1    | merged      | 357b761a                            |
 | 2     | 2    | not started |                                     |
 | 3     | 2    | not started |                                     |
 | 4     | 3    | not started |                                     |
 | 5     | 3    | not started |                                     |
+
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
+
+**Wave 1:** slice 1 merged at 357b761a; CI unit green (run 46325005616); PR #165; Codex out of credits, so landing with `--no-review` (2026-11-29). Next: wave 2 (slices 2 and 3) in a fresh session after rotate.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
@@ -41,9 +45,9 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: backlog/pl
 
 **Acceptance criteria:**
 
-- Unit test (new `backlog/plan-home.test.mjs`, temp bare store): `planningStore` gives `folder` with the setting (an `inbox.file` of `other.md` gives `other`); `planHome` is `"repo"` without the setting, `"repo"` with it and nothing in the store, and `"store"` once the store holds topic t's plan.
+- Unit test (new `backlog/plan-home.test.mjs`, temp bare store): `planningStore` gives `folder` with the setting (an `inbox.file` of "other.md" gives `other`); `planHome` is `"repo"` without the setting, `"repo"` with it and nothing in the store, and `"store"` once the store holds topic t's plan.
 - Same file: `planText` reads the store's copy for a store topic, the file at `ref` for a repo topic, and the file under `dir` with `dir`; null for a missing kind.
-- Same file: `writePlans` changing the plan and the history makes one store commit touching exactly those two paths; `storeTopics` lists `t` and not `backlog` (a store holding `backlog.md` and `t-plan.md`).
+- Same file: `writePlans` changing the plan and the history makes one store commit touching exactly those two paths; `storeTopics` lists `t` and not `backlog` (a store holding "backlog.md" and "t-plan.md").
 
 **Blocked by:** nothing. **Blocks:** 2, 3.
 
@@ -57,7 +61,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 1 · Check: backlog/plan-
 
 **Acceptance criteria:**
 
-- Unit test (new `backlog/plan-copy.test.mjs`, the CLI with `RISA_CONFIG` naming a temp project with `inbox.planning: true`, a temp bare store holding `t-prd.md` and `t-plan.md`, and a git worktree): `plans pull t` writes both files under `plans/`, `git status --porcelain` shows nothing, and `status t` prints `saved`.
+- Unit test (new `backlog/plan-copy.test.mjs`, the CLI with `RISA_CONFIG` naming a temp project with `inbox.planning: true`, a temp bare store holding "t-prd.md" and "t-plan.md", and a git worktree): `plans pull t` writes both files under `plans/`, `git status --porcelain` shows nothing, and `status t` prints `saved`.
 - Same file: an edited plan makes `status t` print `unsaved: plan` (exit 1); `save t -m m` makes one store commit with the new text, after which `status t` is `saved`; with a second clone saving the plan between the pull and this save, `save` refuses with the pull line and the store is unchanged.
 - Same file: `pull t` over an unsaved edit refuses and leaves the file; `pull u` for a topic only in the repo prints the nothing-to-pull line and exits 0; `show t plan` prints the store's text.
 - Same file: `prd list` reads a row whose plan is only in the store as `planned`.
