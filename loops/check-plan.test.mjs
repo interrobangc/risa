@@ -757,6 +757,32 @@ describe("planRules and --plan before the skeptic", () => {
       { slice: 4, text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave" },
     ]);
     expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
+  });
+
+  it("doesn't count a hot file named only in a sentence keeping the slice out of it", () => {
+    const docsHot = [{ topic: "usage-aware-drain", hot: ["loops/docs"] }];
+    // fixes-perf's slice 3, its Build's last sentence as the plan has it.
+    const keepOut = slice(1, " · Blocked by: none · Check: web/1.test.js", [
+      "`loops/check-plan.mjs`",
+    ]).replace(
+      "change `loops/check-plan.mjs`.",
+      "change `loops/check-plan.mjs`. Leave `loops/docs/` alone (usage-aware-drain's hot files): the prompt carries the new step; say in the hand-off which line of `loops/docs/planner.md` should follow later.",
+    );
+    expect(planRules(budgetPlan(keepOut), { running: docsHot })).toEqual([]);
+    for (const words of ["Don't touch", "Stay out of", "keep out of", "It's OFF-LIMITS:"])
+      expect(
+        planRules(budgetPlan(keepOut.replace("Leave `loops/docs/` alone", `${words} \`loops/docs/\``)), {
+          running: docsHot,
+        }),
+      ).toEqual([]);
+    // A plain mention in the Build still counts.
+    const plain = slice(1, " · Blocked by: none · Check: web/1.test.js", ["`loops/docs/planner.md`"]);
+    expect(planRules(budgetPlan(plain), { running: docsHot })).toEqual([
+      {
+        slice: 1,
+        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave",
+      },
+    ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
   });
 

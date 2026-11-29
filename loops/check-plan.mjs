@@ -395,14 +395,30 @@ export const planToolingLint = (changed) => checkPlan().planToolingLint(changed)
 /** Build files past this many warn. */
 export const BUILD_FILES = 4;
 
-/**
- * The distinct backticked files a slice's Build (or What to build) paragraph
- * names, up to the next bold label (`**Acceptance criteria:**`) or heading.
- */
+/** A slice's Build (or What to build) paragraph, up to the next bold label (`**Acceptance criteria:**`) or heading. */
+const buildParagraph = (/** @type {string} */ body) =>
+  /^\*\*(?:What to )?build\b[^\n]*(?:\n(?!\*\*[^*\n]+:\*\*|#)[^\n]*)*/im.exec(body)?.[0] ?? "";
+
+/** The distinct backticked files a text names. */
+const filesIn = (/** @type {string} */ text) => [
+  ...new Set([...text.matchAll(/`([^`\s]+)`/g)].map((f) => f[1]).filter((f) => FILE_EXT.test(f))),
+];
+
+/** The distinct backticked files a slice's Build paragraph names. */
 export function buildFiles(/** @type {string} */ body) {
-  const m = /^\*\*(?:What to )?build\b[^\n]*(?:\n(?!\*\*[^*\n]+:\*\*|#)[^\n]*)*/im.exec(body);
-  const spans = m ? [...m[0].matchAll(/`([^`\s]+)`/g)].map((f) => f[1]) : [];
-  return [...new Set(spans.filter((f) => FILE_EXT.test(f)))];
+  return filesIn(buildParagraph(body));
+}
+
+/** A sentence telling the slice to keep away from what it names. */
+const KEEP_OUT = /\bleave\b.*\balone\b|\bdon['’]t touch\b|\bstay out of\b|\bkeep out of\b|\boff-limits\b/i;
+
+/**
+ * The files a slice's Build paragraph names as work: those named only in a
+ * sentence that keeps the slice away from them ("Leave `x/` alone …") don't count.
+ */
+export function workFiles(/** @type {string} */ body) {
+  const sentences = buildParagraph(body).split(/(?<=[.!?])\s+/);
+  return filesIn(sentences.filter((t) => !KEEP_OUT.test(t)).join("\n"));
 }
 
 /**
@@ -453,7 +469,7 @@ function openSlices(planText, merged) {
 /**
  * The rules beside the budget a draft plan is checked by before its skeptic: an
  * open slice with no `Blocked by` field, and one whose Build names a file under a
- * running topic's hot files (`running`: `backlog prd list --json` rows, read by
+ * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: `backlog prd list --json` rows, read by
  * runningTopics). Pure.
  * @param {string} planText
  * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
@@ -464,7 +480,7 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
   for (const { n, body } of openSlices(planText, merged)) {
     if (!sliceFields(planText, n).given.includes("blocked by"))
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
-    for (const file of buildFiles(body))
+    for (const file of workFiles(body))
       for (const r of running) {
         const hot = r.hot.find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
         if (hot)
