@@ -77,7 +77,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1050 | change | live | fixes-bug | prd/fixes-bug | Warn when a project's pinned risa differs from the running release: risa status, and the dispatcher on start or re-exec, name both versions (a refusal is RISA-1017's versioning) |
 | RISA-1052 | bug | triaged | fixes-bug-urgent |  | session.sh resolves its own directory (bin=$(cd "$(dirname "$0")" && pwd)) before sourcing lib.sh, whose unset CDPATH now comes too late: with CDPATH set and a relative $0, cd prints the matched path and bin gets it twice, so source "$bin/lib.sh" fails. Unset CDPATH first |
 | RISA-1055 | feature | live | cross-machine-messages | prd/cross-machine-messages | Cross-machine messages through the private inbox repo: a session's message or notice to another machine's project (e.g. a ship notice to Caretook) is written to the inbox repo, that machine's dispatcher hands it to its own backlog session, and peers are found from the home-machine records, not Remote Control, which reaches only sessions on the same claude.ai account |
-| RISA-1056 | feature | triaged | self-recovery-4 |  | Per-role context limits: each role (backlog, inbox, orchestrator, slice, planner, …) has a soft, an urgent and a hard limit with tool defaults, and a project's risa.json overrides any of them per role; today loops/context.mjs has only soft and hard, set by env (RISA_CONTEXT_LIMIT, RISA_CONTEXT_HARD_LIMIT) with per-kind defaults |
+| RISA-1056 | feature | triaged | fixes-tooling |  | Per-role context limits: each role (backlog, inbox, orchestrator, slice, planner, …) has a soft, an urgent and a hard limit with tool defaults, and a project's risa.json overrides any of them per role; today loops/context.mjs has only soft and hard, set by env (RISA_CONTEXT_LIMIT, RISA_CONTEXT_HARD_LIMIT) with per-kind defaults |
 | RISA-1070 | bug | live | fixes-bug | prd/fixes-bug | risa plan --help takes --help as a topic: it made worktree .loops/plan---help and branch plan/--help |
 | RISA-1074 | feature | in-progress | usage-aware-drain | prd/usage-aware-drain | risa account setup\|use\|status: set up a second Claude config folder, point a repo's sessions at it,… |
 | RISA-1077 | bug | live | fixes-bug | prd/fixes-bug | inbox session refuses a rollover hand-off the backlog session asks for, so the user has to exit it… |
@@ -110,6 +110,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1106 | bug | live | fixes-bug | prd/fixes-bug | peersOf misses a project whose config is the folder form (.risa/config.json): it reads only risa.json for the asking project and for each machine config repo, so the store's peers vanish from the backlog prompt |
 | RISA-1107 | bug | triaged | fixes-bug |  | The dispatcher keeps a stale message watcher when a project's inbox config changes or is removed while it runs: the watcher read inbox.repo and inbox.file at its start, and tick skips the watcher step for a project without inbox |
 | RISA-1108 | bug | live | fixes-bug | prd/fixes-bug | storeProjects (backlog/inbox-store.mjs) misses a machine-config repo whose config is the folder form (.risa/config.json): it loads only risa.json and skips the repo silently, so peersOf's fallback store choice and storeProjectList never see it |
+| RISA-1109 | bug | triaged | fixes-tooling |  | PRD orchestrators start with no --model, so they run on the account default (Fable 5.2), not opus like every other role; rotation carries that over |
 
 ## Items
 
@@ -469,7 +470,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 ### RISA-1056 · feature · Per-role context limits: each role (backlog, inbox, orchestrator, slice, planner, …) has a soft, an urgent and a hard limit with tool defaults, and a project's risa.json overrides any of them per role; today loops/context.mjs has only soft and hard, set by env (RISA_CONTEXT_LIMIT, RISA_CONTEXT_HARD_LIMIT) with per-kind defaults
 
 - status: triaged
-- prd: self-recovery-4
+- prd: fixes-tooling
 - owner:
 - commit:
 
@@ -777,3 +778,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit: a32d3fd
 
 - 2026-11-28 (prd/fixes-bug): Found by slice 35 (RISA-1106) of fixes-bug: storeProjects loads join(r.path, CONFIG_NAME) around line 272. Fix: locate the config with configIn() (loops/config.mjs) as loops/peers.mjs's configOf does since RISA-1106, and keep configPath as the file found; a test with a folder-form repo that has an inbox group.
+
+### RISA-1109 · bug · PRD orchestrators start with no --model, so they run on the account default (Fable 5.2), not opus like every other role; rotation carries that over
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): 2026-11-28: 25 orchestrator sessions today ran 2,885 Fable turns (the user: 'we should hardly be running fable'). Planner, backlog, inbox and hotfix pass --model opus; the orchestrator start path (dispatch/start/open-session/rotate-into) passes none. Fix: orchestrators start on opus explicitly; a recorded model-less orchestrator reopens or rotates on opus. User chose this plus changing the account default to opus.
