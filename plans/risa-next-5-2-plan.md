@@ -6,11 +6,13 @@
 
 **From the user:** (none yet)
 
-**Now:** not started.
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
+
+**Now:** wave 1: slice 1 starting (opus).
 
 | Slice | Wave | State | Merge into `prd/risa-next-5-2` |
 | ----- | ---- | ----- | ------------------------------ |
-| 1     | 1    | ready |                                |
+| 1     | 1    | started |                                |
 | 2     | 2    | ready |                                |
 | 3     | 3    | ready |                                |
 
