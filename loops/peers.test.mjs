@@ -180,6 +180,71 @@ describe("peersOf", () => {
   });
 });
 
+describe("peersOf, a project with the folder-form config (RISA-1106)", () => {
+  /** A folder at ROOT/DIR holding only .risa/config.json, of CONFIG. */
+  const folderRepo = (/** @type {string} */ dir, /** @type {Record<string, any>} */ config) => {
+    const path = join(root, dir);
+    mkdirSync(join(path, ".risa"), { recursive: true });
+    writeFileSync(join(path, ".risa", "config.json"), JSON.stringify(config));
+    return path;
+  };
+  // Another store, listed first in the machine config: the store chosen when the
+  // asking project's own config isn't read.
+  const otherRemote = join(root, "other-store.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", otherRemote]);
+  const otherStore = storeFor(otherRemote, { env: storeEnv });
+  otherStore.write("other-only.md", () => "# other-only\n", "seed", { log: () => {} });
+  otherStore.files();
+  const other = repo(
+    "other",
+    "",
+    JSON.stringify({ ...sample, name: "other-app", inbox: { repo: otherRemote } }),
+  );
+  const folderFirst = folderRepo("folder-first", inboxed);
+  const folderGamma = folderRepo("folder-gamma", {
+    ...sample,
+    name: "gamma-app",
+    inbox: { repo: remote, file: "gamma.md" },
+  });
+  const folderAlpha = folderRepo("folder-alpha", { ...sample, name: "alpha-folder" });
+
+  it("as the asking project, reads its own store and never lists itself", () => {
+    const { peers: got, warnings } = peers(
+      stored("folder-asks.json", [other, folderFirst, alpha]),
+      folderFirst,
+    );
+    expect(warnings).toEqual([]);
+    expect(got).toEqual([
+      { name: "other-app", main: other, backlog: sample.tool.backlog, home: null, store: true },
+      local("alpha-app", alpha),
+      { name: "gamma", main: null, backlog: null, home: "mac-a", store: true },
+      { name: "sample-peer", main: null, backlog: null, home: "mac-b", store: true },
+    ]);
+  });
+
+  it("as a machine-config repo, is a peer by its store name, with its checkout and backlog, no warning", () => {
+    const { peers: got, warnings } = peers(
+      stored("folder-repos.json", [first, folderAlpha, folderGamma]),
+      first,
+    );
+    expect(warnings).toEqual([]);
+    expect(got).toEqual([
+      local("alpha-folder", folderAlpha),
+      { name: "gamma", main: folderGamma, backlog: sample.tool.backlog, home: "mac-a", store: true },
+      { name: "sample-peer", main: null, backlog: null, home: "mac-b", store: true },
+    ]);
+  });
+
+  it("leaves out a repo with no config, with one warning", () => {
+    const bare = join(root, "no-config");
+    mkdirSync(bare, { recursive: true });
+    const { peers: got, warnings } = peers(machine("no-config.json", [main, bare, alpha]));
+    expect(got).toEqual([local("alpha-app", alpha)]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(new RegExp(`^peers: ${bare} left out: its project config doesn't load`));
+  });
+});
+
 describe("node peers.mjs --main", () => {
   const cli = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env) =>
     spawnSync("node", [PEERS, ...args], {
