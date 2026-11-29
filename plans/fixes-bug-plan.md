@@ -680,3 +680,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`ci/release-gate.test.mjs`): a failing release run on a commit whose `release-gate` is an OVERRIDE writes no status and says the override stands; a passing one writes; with no override it writes the failure as before; an unreadable status writes nothing.
+
+## Slice 63: The fleet digest keeps report and question text when the 64 KB cut bites
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/fleet-digest.test.mjs loops/fleet.test.mjs
+
+**Build (RISA-1192):** `fit()` (`loops/fleet-digest.mjs`) shortens every ask's text to 80 characters once a digest passes 64 KB, then blanks every one if it still doesn't fit. A project with about 240 unread reports (Caretook) therefore publishes every ask, questions included, with empty text, and `risa fleet` and `risa fleet brief` on another machine show nothing to read or acknowledge. Make the cut go by worth instead of all at once: questions keep their text (capped at 300 characters as now) before any report does, and among reports the newest keep theirs longest. Past the 80-character step, drop the text of the oldest reports first, one at a time or in batches, until the digest fits; only when every report's text is gone may questions shorten, and then oldest first too. An ask whose text was cut away carries a marker (for example `textCut: true`, keeping the digest's `v` readable by today's parser), and the readers (`loops/fleet.mjs`'s listing and `loops/fleet-brief.mjs`'s prompt) show it as "(text cut from the digest: read it on <machine>)" rather than an empty line. `cut` still names `asks`. Keep `digestOf` pure and the cut order the header comment gives (item titles, then ask texts), and update that comment.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/fleet-digest.test.mjs`): a digest with one question and about 300 long reports fits in 64 KB, the question keeps its full text, the newest reports keep text and the oldest carry the marker; a digest that fits is unchanged.
+- Unit test (`loops/fleet.test.mjs`): an ask carrying the marker prints the "text cut" line, never an empty text.
