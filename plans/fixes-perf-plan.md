@@ -11,14 +11,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                                               | Model  | State                                                               | Merge into `prd/fixes-perf` |
-| ----- | ---- | -------------------------------------------------- | ------ | ------------------------------------------------------------------- | --------------------------- |
-| 5     | 2    | RISA-1132 (urgent)                                 | opus   | agent spawned                                                       |                             |
-| 6     | 2    | RISA-1133 (urgent)                                 | opus   | agent spawned                                                       |                             |
-| 7     | 2    | RISA-1120, RISA-1116, RISA-1117 doc, RISA-1121 doc | sonnet | agent spawned                                                       |                             |
-| 8     | 2    | RISA-1117 prompts                                  | opus   | agent spawned                                                       |                             |
-| 9     | 2    | RISA-1129                                          | opus   | agent spawned                                                       |                             |
-| 10    | 2    | RISA-1136                                          | opus   | handed off 74c0569 (check failed only on this plan's format, fixed) |                             |
+| Slice | Wave | Item                                               | Model  | State                                                                                             | Merge into `prd/fixes-perf` |
+| ----- | ---- | -------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------- | --------------------------- |
+| 5     | 2    | RISA-1132 (urgent)                                 | opus   | agent spawned                                                                                     |                             |
+| 6     | 2    | RISA-1133 (urgent)                                 | opus   | agent spawned                                                                                     |                             |
+| 7     | 2    | RISA-1120, RISA-1116, RISA-1117 doc, RISA-1121 doc | sonnet | handed off 5a6e74c (docs checks green; quick check unit step fails on the Check field, RISA-1143) |                             |
+| 8     | 2    | RISA-1117 prompts                                  | opus   | agent spawned                                                                                     |                             |
+| 9     | 2    | RISA-1129                                          | opus   | agent spawned                                                                                     |                             |
+| 10    | 2    | RISA-1136                                          | opus   | handed off e3f7c9e (static, unit green; tooling stops on RISA-1132, slice 5's fix)                |                             |
 
 **Wave 2** written 2026-11-28 (slices 5-10), all started at once, one agent each (models as the table), watch running. check-plan's remaining flags are known: slice 7's loops/docs files are in the regions agreed with usage-aware-drain; "shares its Check file with slice 3/4" counts landed wave-1 slices. Merge 6 and 8 one after another (both may touch prompt-golden.txt). Tell Adm Hayes when 5 and 6 land.
 
