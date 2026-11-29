@@ -8,13 +8,17 @@
 
 **Landing mode:** run everything through (started run-through). Slice agents on opus (slice 5 on sonnet, as the plan marks).
 
-| Slice | Wave | State                        | Merge into `prd/private-planning` |
-| ----- | ---- | ---------------------------- | --------------------------------- |
-| 1     | 1    | merged; wave 1 CI (unit) out | fa57606f                          |
-| 2     | 2    | planned                      |                                   |
-| 3     | 2    | planned                      |                                   |
-| 4     | 3    | planned                      |                                   |
-| 5     | 4    | planned                      |                                   |
+| Slice | Wave | State                                   | Merge into `prd/private-planning` |
+| ----- | ---- | --------------------------------------- | --------------------------------- |
+| 1     | 1    | landed (wave 1, PR #156, main 048fb959) | fa57606f                          |
+| 2     | 2    | planned                                 |                                   |
+| 3     | 2    | planned                                 |                                   |
+| 4     | 3    | planned                                 |                                   |
+| 5     | 4    | planned                                 |                                   |
+
+**Wave 1 landed** 2026-11-29 through PR #156 as 048fb959, tier unit, `--no-review` (Codex out of credits); worktree removed. Docs fold: none this wave (slice 5 carries the docs). Hand-over from slice 1: `inbox-store.mjs` and `backlog-home.mjs` import each other statically on purpose (a dynamic import deadlocked on top-level await): neither may call the other at load. `writeBacklog(config, edit, message, { log, env })` takes an edit of `{ backlog, archive }` texts and throws with the setting off; every backlog-home function takes `env` for hermetic tests.
+
+**Next:** wave 2, slices 2 and 3 at once (both ready: slice 1 merged), on opus.
 
 **Backlog:** RISA-1198 is `done` when slice 5 lands.
 
