@@ -221,7 +221,7 @@ describe("pnpm prd rotate", () => {
     const log = runLog();
     const r = run("prd.sh", ["rotate", "w", "--reason", "slow now"], log.env);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record).`);
+    expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record)`);
     // One rotate event (RISA-1040).
     expect(log.rotations()).toEqual([
       expect.objectContaining({
@@ -274,7 +274,7 @@ describe("pnpm prd rotate", () => {
     ).toBe(0);
     const out = stateFile("rotate.out");
     expect(stateFile("rotate.code").trim()).toBe("0");
-    expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude).`);
+    expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
     expect(printedLine(out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${stubPid()}`);
   });
 
@@ -347,7 +347,7 @@ describe("pnpm prd rotate", () => {
       const { s, pid } = await liveSession();
       r = run("prd.sh", ["rotate", "w", "--mid-wave"]);
       expect(r.status).toBe(0);
-      expect(r.stdout).toContain(`pid ${pid} (from its record), mid-wave (the agents of w-1 end too).`);
+      expect(r.stdout).toContain(`pid ${pid} (from its record), mid-wave (the agents of w-1 end too)`);
       process.kill(pid, "SIGTERM");
       await s.done;
     } finally {
@@ -372,13 +372,13 @@ describe("pnpm prd rotate", () => {
       // So does an account swap's hand-off (account.mjs handOffLine).
       r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
       expect([r.status, r.stderr]).toEqual([0, ""]);
-      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too).");
+      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       // Past the hard limit, a context rotation goes ahead too.
       mkdirSync(join(loops, ".context"), { recursive: true });
       writeFileSync(sizeFile, JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
       r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(0);
-      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too).");
+      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       process.kill(pid, "SIGTERM");
       await s.done;
     } finally {
@@ -538,7 +538,7 @@ Intro.
     const log = runLog();
     const r = run("prd.sh", ["rotate", "rp", ...args], log.env);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record).`);
+    expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record)`);
     expect(r.stdout).not.toContain("Closing");
     if (says) expect(r.stdout).toContain(says);
     expect(existsSync(rpDir())).toBe(true);
