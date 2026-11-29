@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now (2026-11-29):** wave 1 landed in main as 05d8b4e8 (PR #143, unit run 46306345895, --no-review: Codex out of credits; report filed). Wave 2 started: `risa sync` needed no merge; slice 3 (opus) handed off c149267e, merged as 5328e331; wave 2 unit CI run requested. Backlog at the boundary: nothing new for ci-churn-3. Watch: `loops/land.sh` hot for staging-ship (held).
+**Now (2026-11-29):** wave 1 landed in main as 05d8b4e8 (PR #143, unit run 46306345895, --no-review: Codex out of credits; report filed). Wave 2 started: `risa sync` needed no merge; slice 3 (opus) handed off c149267e, merged as 5328e331; wave 2 unit run 46308253996 green on 6b7810e0; slice 3 worktree removed; sync needed no merge; PR #146 opened, Codex review awaited. Backlog at the boundary: nothing new for ci-churn-3. Watch: `loops/land.sh` hot for staging-ship (held).
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-3` |
 | ----- | ---- | ------- | --------------------------- |
 | 1     | 1    | landed  | eb69a3f5                    |
 | 2     | 1    | landed  | 67538e90                    |
-| 3     | 2    | merged  | 5328e331                    |
+| 3     | 2    | green   | 5328e331                    |
 | 4     | 3    | planned |                             |
 | 5     | 4    | planned |                             |
 | 6     | 4    | planned |                             |
