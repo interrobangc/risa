@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The host layer: the core's one door to the machine it runs on (a Mac with
-// iTerm2, or any machine with tmux; nvm, and the claude, codex and gh CLIs). No
-// other core file calls osascript, tmux, notify-send or launchctl, or runs claude,
+// iTerm2, or any machine with tmux; launchd or systemd; nvm, and the claude, codex
+// and gh CLIs). No other core file calls osascript, tmux, notify-send, launchctl or
+// systemctl, or runs claude,
 // codex or gh (the boundary lint's host-call rule), so another host is this one file.
 //
 //   tabs           tabsHost, itermApp, canOpenTabs, openTab: a command in a new
@@ -9,8 +10,9 @@
 //                  session (tmux), the session opener's and the dispatcher's
 //   notifications  notify: a desktop notification (osascript, else notify-send),
 //                  the asks'
-//   autostart      launchd: a per-user LaunchAgent loaded, unloaded or asked
-//                  about (launchctl), autostart's
+//   autostart      autostartHost: a per-user job's files, loaded, unloaded or
+//                  asked about by label, autostart's: a LaunchAgent (launchd,
+//                  launchctl) or a systemd user service and timer (systemctl --user)
 //   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
 //                  claude to run, and the name its processes show), gh: one gh
 //                  command's { ok, out }
@@ -20,7 +22,8 @@
 //                  transcripts and the trusted folders (hasConversation,
 //                  folderTrusted), the session settings files (settingsFor), and
 //                  the shape it hands a hook or status line (claudeInput)
-//   HOST_TOOLS     the host's own commands a background job needs on its PATH
+//   hostTools      the host's own commands a background job needs on its PATH
+//                  (the tab tool of tabsHost's kind: osascript or tmux)
 //
 // A tab: the command goes to a tab it made (never "the current session"), in
 // the current window, else (iTerm2 hidden, minimised, no key window) the first
@@ -60,7 +63,10 @@
 // RISA_CLAUDE_PROJECTS and RISA_CLAUDE_CONFIG (tests: in place of the
 // folder's projects and its .claude.json, only ever read); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
 // RISA_LAUNCHCTL (launchctl), both required under Vitest, so no test
-// reaches the real folder or launchd.
+// reaches the real folder or launchd; RISA_HOST_AUTOSTART (launchd or systemd;
+// default by the platform: darwin launchd, linux systemd; required under Vitest);
+// RISA_SYSTEMD_USER_DIR (default $XDG_CONFIG_HOME/systemd/user, else
+// ~/.config/systemd/user) and RISA_SYSTEMCTL (systemctl), both required under Vitest.
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -69,8 +75,6 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:pa
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 
-/** The host's own commands, for a job that runs without a login shell's PATH. */
-export const HOST_TOOLS = ["osascript"];
 /** The CLI's exit when no tab can open here. */
 export const NO_TABS = 3;
 
@@ -226,6 +230,12 @@ export function tabsHost(env = process.env) {
 /** Whether a tab can open here (tabsHost finds one). */
 export const canOpenTabs = (env = process.env) => tabsHost(env).kind !== null;
 
+/** The host's own commands, for a job that runs without a login shell's PATH: the tab tool of tabsHost's kind. */
+export function hostTools(env = process.env) {
+  const { kind } = tabsHost(env);
+  return kind === "iterm" ? ["osascript"] : kind === "tmux" ? ["tmux"] : [];
+}
+
 // argv: the command, the tab's title, "1" for the background.
 const TAB_SCRIPT = `on run argv
   set cmd to item 1 of argv
@@ -373,6 +383,80 @@ export function launchd(env = process.env) {
       call(["bootout", `${domain}/${label}`]);
     },
   };
+}
+
+/** The user's systemd units: where a job's service and timer go, and systemd's view of them. */
+export function systemd(env = process.env) {
+  if (env.VITEST && (!env.RISA_SYSTEMD_USER_DIR || !env.RISA_SYSTEMCTL))
+    throw new Error("host: a test must set RISA_SYSTEMD_USER_DIR and RISA_SYSTEMCTL");
+  const dir =
+    env.RISA_SYSTEMD_USER_DIR ||
+    join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "systemd/user");
+  const bin = env.RISA_SYSTEMCTL || "systemctl";
+  const call = (/** @type {string[]} */ args) =>
+    spawnSync(bin, ["--user", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return {
+    dir,
+    /** The service's and the timer's paths for LABEL. */
+    filesOf: (/** @type {string} */ label) => [join(dir, `${label}.service`), join(dir, `${label}.timer`)],
+    /** Whether LABEL's timer is active. */
+    loaded: (/** @type {string} */ label) => call(["is-active", `${label}.timer`]).status === 0,
+    /** Reload, enable and start LABEL's timer, and run its service once now: { ok, out }. */
+    load: (/** @type {string} */ label) => {
+      for (const args of [
+        ["daemon-reload"],
+        ["enable", "--now", `${label}.timer`],
+        ["start", "--no-block", `${label}.service`],
+      ]) {
+        const r = call(args);
+        if (r.status !== 0)
+          return {
+            ok: false,
+            out: `systemctl --user ${args.join(" ")} failed: ${(r.stderr || r.stdout || "").trim()}`,
+          };
+      }
+      return { ok: true, out: "" };
+    },
+    /** Disable LABEL's timer and stop its service (nothing there is no error). */
+    unload: (/** @type {string} */ label) => {
+      call(["disable", "--now", `${label}.timer`]);
+      call(["stop", `${label}.service`]);
+    },
+  };
+}
+
+/**
+ * The autostart host: RISA_HOST_AUTOSTART (launchd or systemd), else the platform's
+ * (darwin launchd, linux systemd); under Vitest it must be named. By label: the
+ * job's files (filesOf; fileOf the first: the plist, or the service), whether it is
+ * loaded, load ({ ok, out }) and unload.
+ * @returns {{ kind: "launchd" | "systemd", dir: string, fileOf: (label: string) => string,
+ *   filesOf: (label: string) => string[], loaded: (label: string) => boolean,
+ *   load: (label: string) => { ok: boolean, out: string }, unload: (label: string) => void }}
+ */
+export function autostartHost(env = process.env, platform = process.platform) {
+  const named = env.RISA_HOST_AUTOSTART;
+  if (!named && env.VITEST) throw new Error("host: a test must set RISA_HOST_AUTOSTART (launchd or systemd)");
+  const kind = named || { darwin: "launchd", linux: "systemd" }[/** @type {string} */ (platform)];
+  if (!kind)
+    throw new Error(`host: no autostart host on ${platform} (RISA_HOST_AUTOSTART: launchd or systemd)`);
+  if (kind === "launchd") {
+    const l = launchd(env);
+    return {
+      kind,
+      dir: l.dir,
+      fileOf: l.fileOf,
+      filesOf: (label) => [l.fileOf(label)],
+      loaded: l.loaded,
+      load: (label) => l.load(l.fileOf(label)),
+      unload: l.unload,
+    };
+  }
+  if (kind === "systemd") {
+    const s = systemd(env);
+    return { kind, ...s, fileOf: (label) => s.filesOf(label)[0] };
+  }
+  throw new Error(`host: RISA_HOST_AUTOSTART is ${kind}, not launchd or systemd`);
 }
 
 // ---- Claude Code's files ---------------------------------------------------------
