@@ -13,11 +13,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                        | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ---------------------------- | ------------------------------ |
-| 78    | 19   | RISA-1181 | opus  | merged; CI unit gate running | 5682317                        |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 19 in flight (orchestrator on opus). RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says). Hot files: loops/check-plan, risa-tiers.json.
+No slice in flight (rotation hand-over, 2026-11-29). Nothing waiting for fixes-tooling; RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+
+**Wave 19 landed** 2026-11-29 in main as 80117ad through PR #98: slice 78, opus (RISA-1181; merge 5682317). First unit run (46249077116) failed on main's fleet tests (the branch lacked 13a37f9); `risa sync --force` (54531ce), then CI unit green (run 46249577554). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0501-fixes-tooling.md; slice worktree removed. From now on a landing here that touches code under loops/, backlog/, bin/, ci/ or release/ proposes unit, not none (risa-check-plan.json's byPath). Takes effect with the next release tag.
 
 **Wave 18 landed** 2026-11-29 in main as b2500a3 through PR #95: slices 74 to 77, all opus (RISA-1171 with a fix, RISA-1173, RISA-1175, RISA-1176; merges d5a1dba and 32fd00e, fc85ebb, a2c508f, 40b67e5). CI unit green on 5b58c6c (run 46247562652); synced main (d9f5a7a, an ask.mjs conflict: kept both sides); full `pnpm test` green on the synced tip. Codex out of credits: landed `--no-review`, on an unsynced tip (main's 1 commit shared no file). Report filed; to-test/2026-11-29-0442-fixes-tooling.md; slice worktrees removed. Docs: the planner doc's Check line names its three forms. Slice 75: no race in `with_backlog_lock`, the test now catches an unguarded takeover; run 46239189440's overlap stays unexplained. Takes effect with the next release tag.
 
