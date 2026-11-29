@@ -10,17 +10,19 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 1 landed in main as 995543c (PR #112, CI unit run 46268544398, `--no-review`: Codex out of credits; report a182). Docs for waves 1-3 fold in at slice 6, as the plan's slice 6 says. **Wave 2 running** (2026-11-29, new session after interruption): `risa sync` skipped (no shared file), backlog ingest empty; slices 2 and 5 started (worktrees `.loops/central-backlog-2-2`, `-5`), agents on opus. Slice 2 handed off (3ee6729), merged 7aa4a7a; its notes: the sleep now lists the mailbox once a second (listMessages' day-old cleanup runs that often too); `tick`'s returned `mail` has no test of its own. Slice 5 handed off (9a7fa0e), merged 626f5a1; shares come only from the ranks the overlay read (ranks off: shares count 0). Both merged; wave 2 CI unit green (run 46269875641 on 598dfa6); slice worktrees removed; sync skipped (no shared file). PR #113 open, Codex review waiting. Slice 3 (wave 3) must handle the notes below.
+**Now:** wave 2 landed in main via PR #113 (main 9b3d30f; CI unit run 46269875641 on 598dfa6; `--no-review`: Codex out of credits; report a183; to-test/2026-11-29-0904-central-backlog-2.md). RISA-1170 marked done (slices 4, 5 landed). Wave 1 landed as 995543c (PR #112, report a182). Docs for waves 1-3 fold in at slice 6, as the plan says. **Wave 3 running (2026-11-29):** sync skipped (no shared file); slice 3 (opus) handed off c7fe530, merged e1c71fa; gate run 46271739650 failed (dispatch-context, dispatch-restart tests): fix 2cee240 merged 24f84cd; gate green (run 46272700256 on 6b55878); sync skipped; slice 3 worktree removed; PR #114 open, Codex review out. Slice 3 skipped the PRD's "the record's end says `idle`" (session.sh doesn't clear a stale field): slice 6 or a fix decides. Its `onlyWaits` doesn't count `risa ask --wait` as a wait (holds open: conservative).
+
+**Wave 2 notes for later slices:** the dispatcher's sleep lists the own mailbox once a second (listMessages' day-old cleanup runs that often); `tick` returns `mail` (undelivered ids) from every return, untested on its own. The budget block sits inside the ranks overlay's condition; shares come only from the ranks it read (ranks off: shares 0); `digestsNow` added to fleet-budget.mjs.
 
 **For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
 
 | Slice | Wave | State   | Merge into `prd/central-backlog-2` |
 | ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | merged  | 03d3d0d                            |
-| 4     | 1    | merged  | 253a9f1                            |
-| 2     | 2    | merged  | 7aa4a7a                            |
-| 5     | 2    | merged  | 626f5a1                            |
-| 3     | 3    | planned | —                                  |
+| 1     | 1    | landed  | 03d3d0d                            |
+| 4     | 1    | landed  | 253a9f1                            |
+| 2     | 2    | landed  | 7aa4a7a                            |
+| 5     | 2    | landed  | 626f5a1                            |
+| 3     | 3    | merged  | e1c71fa                            |
 | 6     | 4    | planned | —                                  |
 
 **Backlog:** RISA-1169 is `done` when slices 1, 2, 3 and 6 have landed; RISA-1170 when slices 4 and 5 have; RISA-1123 at the PRD's landing, with the note the PRD's _Decisions_ table gives (no code: the inbox home and asks through the store already cover it).

@@ -243,12 +243,20 @@ import {
 import { doneFlags, landedTopics } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
-import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
+import {
+  START_GRACE_MS,
+  clearKeepStops,
+  hasRemoteControl,
+  keepAliveDecision,
+  keepAnswerAction,
+  remoteNamesOf,
+} from "./keep-alive.mjs";
+import { backlogDirty, openAsksOf } from "./bye.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { listMessages, ownMailbox } from "./messages.mjs";
-import { frontDoor, newMail, wakeOf } from "./on-demand.mjs";
+import { frontDoor, idleDecision, idleMinOf, newMail, wakeOf } from "./on-demand.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -1536,6 +1544,104 @@ function onDemandOf(
     me,
   });
   return { ...door, wake: wakeOf({ undelivered: mail?.length ?? 0 }) };
+}
+
+/**
+ * The idle close (on-demand.mjs idleDecision): the backlog session the keep-alive opened on
+ * demand (its entry marked `onDemand`) is ended through the end command once it is idle, and
+ * its entry cleared, so the close is no death. A mark whose session is gone (no live record,
+ * no process, past the start grace) is dropped: a session opened by hand later is never
+ * closed. ONDEMAND: this tick's front door facts (none: it stands); MAIL: the undelivered ids
+ * (null: unreadable). A dry run prints the decision and ends nothing. Returns whether it acted.
+ */
+function idleStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   onDemand: { standing: boolean } | undefined, mail: string[] | null, bin: string }} */ {
+    dryRun,
+    env,
+    out,
+    onDemand,
+    mail,
+    bin,
+  },
+) {
+  const kind = CAPTAIN_SESSION;
+  const entry = readState(p.state).keepAlive?.[kind];
+  if (!entry?.onDemand) return false;
+  const now = g.facts.now;
+  const rec = g.records.find((r) => r.name === kind);
+  if (!rec?.live) {
+    const processes = processLines(env);
+    const gone =
+      rec?.record.rotating !== true &&
+      processes !== null &&
+      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      now - (entry.openedAt ?? 0) >= START_GRACE_MS;
+    if (!gone) return false;
+    if (dryRun) {
+      out(`keep-alive ${kind}: would drop its on-demand mark (its session is gone)`);
+      return false;
+    }
+    updateState(p.state, (s) => {
+      if (s.keepAlive?.[kind]) delete s.keepAlive[kind].onDemand;
+    });
+    out(`keep-alive ${kind}: its on-demand session is gone: mark dropped`);
+    return true;
+  }
+  const pid = rec.record.pid ?? 0;
+  const heartbeat =
+    readHeartbeats(heartbeatDirOf(p.sessions), (s, hpid) => s === kind && hpid === pid).find(
+      (h) => !h.agent,
+    ) ?? null;
+  // An unreadable process table holds it: busy.
+  let busy = true;
+  try {
+    busy = busyUnder(pid, processTable());
+  } catch {
+    /* held */
+  }
+  const d = idleDecision({
+    entry,
+    record: {
+      name: rec.name,
+      live: true,
+      started: rec.record.started,
+      rotating: rec.record.rotating === true,
+    },
+    standing: onDemand?.standing ?? true,
+    heartbeat,
+    busy,
+    undelivered: mail === null ? null : mail.length,
+    dirty: backlogDirty(p.main),
+    openAsks: openAsksOf(p.asks, kind),
+    now,
+    idleMin: idleMinOf(env),
+  });
+  if (d.action === "none") {
+    if (dryRun) out(`keep-alive ${kind}: stays open (${d.why})`);
+    return false;
+  }
+  if (dryRun) {
+    out(`keep-alive ${kind}: would close (${d.why})`);
+    return false;
+  }
+  const r = run("bash", [join(bin, "end-session.sh"), kind], {
+    cwd: p.main,
+    env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+  });
+  if (!r.ok) {
+    out(
+      `keep-alive ${kind}: closing failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`,
+    );
+    return false;
+  }
+  updateState(p.state, (s) => {
+    delete s.keepAlive?.[kind];
+  });
+  out(`keep-alive ${kind}: closed (${d.why})`);
+  return true;
 }
 
 /** Applies the answers to the keep-alive's own questions. */
@@ -3266,7 +3372,19 @@ export function tick(
     }
   };
 
+  // The idle close: after the keep-alive's opens, never while limited or draining.
+  const idle = (/** @type {boolean} */ dry, /** @type {string} */ bin) => {
+    if (limited || drain.state !== "normal") return false;
+    try {
+      return idleStep(p, g, { dryRun: dry, env, out, onDemand, mail, bin });
+    } catch (e) {
+      out(`keep-alive backlog: the idle close: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  };
+
   if (dryRun) {
+    idle(true, launchBin({ main: p.main, env }));
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
@@ -3291,7 +3409,10 @@ export function tick(
   for (const d of keepDecisions) {
     if (d.reset)
       updateState(p.state, (s) => {
-        delete s.keepAlive?.[d.kind];
+        // The on-demand mark and its open's time stay: they make the session closable.
+        const e = s.keepAlive?.[d.kind];
+        if (e?.onDemand) s.keepAlive[d.kind] = { deaths: 0, openedAt: e.openedAt, onDemand: true };
+        else delete s.keepAlive?.[d.kind];
       });
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
@@ -3369,6 +3490,7 @@ export function tick(
     }
   }
 
+  if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
   // The resume's acts: ending a live stalled session, or this tick's one resume.

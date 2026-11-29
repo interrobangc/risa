@@ -1,5 +1,7 @@
 // The dispatcher's keep-alive tick and the inbox session's keep-alive:
-// dispatch.mjs on dispatch-fixture.mjs's throwaway repo.
+// dispatch.mjs on dispatch-fixture.mjs's throwaway repo; and the idle close of an
+// on-demand backlog session (on-demand.mjs idleDecision, and the tick with a stub end
+// command and a fictional machine config).
 import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
@@ -11,8 +13,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "./dispatch.mjs";
+import { createMessage, mailboxDir } from "./messages.mjs";
+import { keepAliveDecision } from "./keep-alive.mjs";
+import { idleDecision } from "./on-demand.mjs";
 import {
   root,
   main,
@@ -24,6 +29,7 @@ import {
   claudeConfig,
   scripts,
   calls,
+  setClock as setClockSecs,
   openCalls,
   ok,
   dstate,
@@ -302,5 +308,247 @@ describe("the inbox session's keep-alive", () => {
     );
     ok(["--once"], on);
     expect(inboxOpens()).toEqual([]);
+  });
+});
+
+describe("the idle close", () => {
+  const MIN = 60_000;
+  const NOW = Date.parse("2026-11-29T12:00:00Z");
+  const OPENED = NOW - 60 * MIN;
+  const facts = (/** @type {Record<string, any>} */ over = {}) => ({
+    entry: { deaths: 0, openedAt: OPENED, onDemand: true },
+    record: {
+      name: "backlog",
+      live: true,
+      started: new Date(OPENED + 20_000).toISOString(),
+      rotating: false,
+    },
+    standing: false,
+    heartbeat: {
+      lastStart: new Date(NOW - 40 * MIN).toISOString(),
+      lastEnd: new Date(NOW - 40 * MIN).toISOString(),
+      stoppedAt: new Date(NOW - 31 * MIN).toISOString(),
+      running: {},
+    },
+    busy: false,
+    undelivered: 0,
+    dirty: [],
+    openAsks: [],
+    now: NOW,
+    idleMin: 30,
+    ...over,
+  });
+  const beat = (/** @type {Record<string, any>} */ over) => ({ ...facts().heartbeat, ...over });
+  const at = (/** @type {number} */ ms) => new Date(ms).toISOString();
+
+  it("closes when everything holds", () => {
+    expect(idleDecision(facts())).toEqual({ action: "close", why: "idle 31 min" });
+  });
+
+  it("a call that only waits doesn't hold it; its start counts as its last turn", () => {
+    const running = {
+      t1: { tool: "Bash", at: at(NOW - 35 * MIN), command: "bash loops/prd.sh ask --wait a12" },
+    };
+    const hb = beat({ lastStart: at(NOW - 35 * MIN), stoppedAt: null, running });
+    expect(idleDecision(facts({ heartbeat: hb }))).toEqual({ action: "close", why: "idle 35 min" });
+  });
+
+  it.each([
+    ["standing", { standing: true }, "it stands"],
+    ["no onDemand mark", { entry: { deaths: 0, openedAt: OPENED } }, "not opened on demand"],
+    [
+      "a named session",
+      { record: { ...facts().record, name: "backlog-ops" } },
+      "a named session (backlog-ops)",
+    ],
+    [
+      "a record started before openedAt",
+      { record: { ...facts().record, started: at(OPENED - 10 * MIN) } },
+      "another session",
+    ],
+    [
+      "a record started past the grace",
+      { record: { ...facts().record, started: at(OPENED + 3 * MIN) } },
+      "another session",
+    ],
+    ["no live record", { record: { ...facts().record, live: false } }, "no live backlog session"],
+    ["rotating", { record: { ...facts().record, rotating: true } }, "being rotated"],
+    ["29 minutes", { heartbeat: beat({ stoppedAt: at(NOW - 29 * MIN) }) }, "idle 29 of 30 min"],
+    [
+      "a running call",
+      {
+        heartbeat: beat({
+          stoppedAt: null,
+          running: { t1: { tool: "Bash", at: at(NOW - 40 * MIN), command: "pnpm test" } },
+        }),
+      },
+      "a call running (Bash)",
+    ],
+    ["no heartbeat", { heartbeat: null }, "no heartbeat"],
+    ["a busy command", { busy: true }, "a busy command under it"],
+    ["an undelivered message", { undelivered: 1 }, "1 undelivered message"],
+    ["an unreadable mailbox", { undelivered: null }, "its mailbox can't be read"],
+    [
+      "a dirty backlog file",
+      { dirty: ["plans/backlog.md"] },
+      "an uncommitted backlog file (plans/backlog.md)",
+    ],
+    ["an open question", { openAsks: [{ id: "a7" }] }, "an open question it filed (a7)"],
+  ])("%s keeps it open, the why naming it", (_what, over, why) => {
+    const d = idleDecision(facts(over));
+    expect(d.action).toBe("none");
+    expect(d.why).toContain(why);
+  });
+
+  it("a live on-demand session with nothing waiting is live, and its count clears", () => {
+    const [d] = keepAliveDecision({
+      kinds: ["backlog"],
+      sessions: [{ name: "backlog", live: true }],
+      processes: [],
+      keep: { backlog: { deaths: 1, openedAt: OPENED, onDemand: true } },
+      now: NOW,
+      onDemand: {
+        standing: false,
+        why: "the front door is elsewhere",
+        wake: { open: false, why: "nothing waiting" },
+      },
+    });
+    expect(d).toEqual({ kind: "backlog", action: "none", why: "live", reset: true });
+  });
+
+  describe("the tick", () => {
+    const on = { RISA_KEEP_SESSIONS: "on" };
+    let procs = /** @type {import("node:child_process").ChildProcess[]} */ ([]);
+    let env = /** @type {Record<string, string>} */ ({});
+    const END_SH = `#!/usr/bin/env bash
+echo "$*" >> "$STUB_STATE/end.calls"
+pid=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pid)' "$RISA_SESSIONS_DIR/$1.json")
+kill "$pid"
+echo "Ending $1 (pid $pid)."
+`;
+    const keptOpens = () => openCalls().filter((c) => c[0] === "backlog");
+    const machine = (/** @type {string[]} */ paths) => {
+      const file = join(root, "machine.json");
+      writeFileSync(file, JSON.stringify({ repos: paths.map((path) => ({ path, work: true })) }));
+      return file;
+    };
+    const heartbeats = () => join(loops, ".heartbeat");
+    /** Real seconds now; the dispatcher's clock is set 31 minutes on. */
+    let nowS = 0;
+    /** A live backlog session on a real process, its heartbeat's last turn ended at nowS. */
+    const liveBacklog = () => {
+      const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
+      procs.push(child);
+      mkdirSync(sessions, { recursive: true });
+      const started = Date.now();
+      writeFileSync(
+        join(sessions, "backlog.json"),
+        JSON.stringify({
+          pid: child.pid,
+          kind: "backlog",
+          managed: true,
+          started: new Date(started).toISOString(),
+        }),
+      );
+      mkdirSync(join(heartbeats(), "backlog"), { recursive: true });
+      const t = new Date(nowS * 1000).toISOString();
+      writeFileSync(
+        join(heartbeats(), "backlog", "session.json"),
+        JSON.stringify({
+          session: "backlog",
+          pid: child.pid,
+          agent: null,
+          lastStart: t,
+          lastEnd: t,
+          stoppedAt: t,
+          running: {},
+        }),
+      );
+      return started;
+    };
+    const mark = (/** @type {number} */ openedAt, extra = {}) =>
+      writeFileSync(
+        join(loops, ".dispatch.json"),
+        JSON.stringify({ keepAlive: { backlog: { deaths: 0, openedAt, onDemand: true, ...extra } } }),
+      );
+    const send = () =>
+      createMessage(mailboxDir(main), {
+        from: { project: "alpha", machine: "mac-a", session: "backlog" },
+        to: "fixture",
+        text: "a question for you",
+        now: nowS * 1000,
+      });
+
+    beforeAll(() => writeFileSync(scripts("end-session.sh"), END_SH));
+    beforeEach(() => {
+      for (const d of [heartbeats(), mailboxDir(main)]) rmSync(d, { recursive: true, force: true });
+      nowS = Math.floor(Date.now() / 1000);
+      setClockSecs(nowS + 31 * 60);
+      env = { ...on, RISA_MACHINE_CONFIG: machine([join(root, "alpha"), main]) };
+    });
+    afterEach(() => {
+      for (const c of procs)
+        try {
+          process.kill(-(/** @type {number} */ (c.pid)), "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      procs = [];
+    });
+
+    it("ends an idle on-demand session once and clears its entry; a message opens it again with deaths 0", () => {
+      const started = liveBacklog();
+      mark(started - 1000);
+      expect(ok(["--once"], env)).toContain("keep-alive backlog: closed (idle 31 min)");
+      expect(calls("end")).toEqual(["backlog"]);
+      expect(dstate().keepAlive.backlog).toBeUndefined();
+      ok(["--once"], env);
+      expect(calls("end")).toHaveLength(1);
+      expect(keptOpens()).toEqual([]);
+      send();
+      expect(ok(["--once"], env)).toContain("keep-alive backlog: open (on demand: 1 message waiting)");
+      expect(keptOpens()).toEqual([["backlog", "--background"]]);
+      expect(dstate().keepAlive.backlog).toEqual({
+        deaths: 0,
+        openedAt: (nowS + 31 * 60) * 1000,
+        onDemand: true,
+      });
+    });
+
+    it("a dry run prints the decision and ends nothing", () => {
+      const started = liveBacklog();
+      mark(started - 1000);
+      expect(ok(["--dry-run"], env)).toContain("keep-alive backlog: would close (idle 31 min)");
+      expect(calls("end")).toEqual([]);
+      expect(dstate().keepAlive.backlog.onDemand).toBe(true);
+    });
+
+    it("never ends a front door's idle session, nor one opened by hand", () => {
+      const started = liveBacklog();
+      mark(started - 1000);
+      const door = { ...env, RISA_MACHINE_CONFIG: machine([main, join(root, "alpha")]) };
+      expect(ok(["--dry-run"], door)).toContain("keep-alive backlog: stays open (it stands");
+      ok(["--once"], door);
+      rmSync(join(loops, ".dispatch.json"));
+      ok(["--once"], env);
+      expect(calls("end")).toEqual([]);
+    });
+
+    it("never ends one opened by hand after an on-demand one ended: its mark dropped, or its start outside the grace", () => {
+      deadRecord("backlog", { kind: "backlog" });
+      mark((nowS - 60 * 60) * 1000);
+      expect(ok(["--once"], env)).toContain(
+        "keep-alive backlog: its on-demand session is gone: mark dropped",
+      );
+      expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (nowS - 60 * 60) * 1000 });
+      liveBacklog();
+      ok(["--once"], env);
+      expect(calls("end")).toEqual([]);
+      // A mark still there, but the live session started long after its open.
+      mark((nowS - 60 * 60) * 1000);
+      expect(ok(["--dry-run"], env)).toContain("keep-alive backlog: stays open (another session");
+      ok(["--once"], env);
+      expect(calls("end")).toEqual([]);
+    });
   });
 });

@@ -511,6 +511,7 @@ describe("the tick", () => {
       "heartbeat.mjs",
       "keep-alive.mjs",
       "on-demand.mjs",
+      "bye.mjs",
       "session-requests.mjs",
       "notices.mjs",
       "messages.mjs",

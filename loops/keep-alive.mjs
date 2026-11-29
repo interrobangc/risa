@@ -29,7 +29,8 @@
 // wake says so (an undelivered message), and then a pause or a drain doesn't hold
 // it (a standing session stays up through both); RISA_KEEP_SESSIONS=off, the work
 // switch and a stop still do, and the dispatcher passes no fact while limited. The
-// open carries `onDemand: true`. Absent: as before. The inbox kind ignores it.
+// open carries `onDemand: true`. A live one is `live` as any (its count clears).
+// Absent: as before. The inbox kind ignores it.
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { runs } from "./sessions.mjs";
@@ -68,7 +69,8 @@ export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | unde
   work && !work.on ? `the work switch is off (${work.why}; ${WORK_VAR}=1 turns it on for one process)` : null;
 
 /**
- * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean }} KeepEntry
+ * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean,
+ *   onDemand?: boolean }} KeepEntry
  * @typedef {Record<string, KeepEntry>} KeepState
  * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null }} KeepSession
  * @typedef {{ kind: string, action: "open" | "ask" | "none", why: string, deaths?: number,
@@ -149,7 +151,6 @@ export function keepAliveDecision({
     if (off) return none("RISA_KEEP_SESSIONS is off");
     if (workOff) return none(workOff);
     const demand = kind === "backlog" && onDemand && !onDemand.standing ? onDemand : null;
-    if (demand && !demand.wake.open) return none(`on demand: ${demand.wake.why} (${demand.why})`);
     if (paused && !demand) return none("the dispatcher is paused");
     const e = keep[kind] ?? {};
     if (e.stopped) return none("stopped until the dispatcher next starts");
@@ -165,6 +166,8 @@ export function keepAliveDecision({
     if (processes === null) return none("the process list can't be read");
     if (processes.some((args) => remoteNamesOf(kind).some((n) => hasRemoteControl(args, n, claude))))
       return none("live, opened by hand", recovered);
+    // Nothing waiting holds only the open: a live on-demand session still clears its count above.
+    if (demand && !demand.wake.open) return none(`on demand: ${demand.wake.why} (${demand.why})`);
 
     if (e.asked) return none(`waits on ask ${e.asked.id}`);
     if (unready[kind]) return none(unready[kind]);
