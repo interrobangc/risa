@@ -20,7 +20,7 @@
 | 4     | 2    | landed a722185; merged 2026-11-28 (opus)                       | (wave 2, PR #64)                   |
 | 5     | 3    | landed 6cb43d1; merged 2026-11-29 (opus, 82bd10f; fix 1d51372) | 53bee71                            |
 | 6     | 4    | started 2026-11-29 (opus)                                      | —                                  |
-| 7     | 4    | started 2026-11-29 (opus)                                      | —                                  |
+| 7     | 4    | handed off 2026-11-29 (opus, 6e932f3), merge after 6           | —                                  |
 
 **Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
 
