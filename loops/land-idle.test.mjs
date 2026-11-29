@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, idleOf } from "./finish.mjs";
-import { gatherLandIdle, landIdleDecide, landIdleMin } from "./land-idle.mjs";
+import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
 const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
@@ -260,5 +260,30 @@ describe("gatherLandIdle", () => {
     expect(fixes.session?.heartbeats).toHaveLength(1);
     expect(re).toMatchObject({ landedAt: null, session: null, question: true, standingWhy: null });
     expect(types(landIdleDecide(f, {}, NOW))).toEqual(["nudge"]);
+  });
+});
+
+// RISA-1124: the stuck watch's ask reads the same idle test.
+describe("standingIdleWhy", () => {
+  const facts = (/** @type {any} */ over = {}) =>
+    /** @type {any} */ ({
+      rows: [{ topic: "fixes", state: "running", flags: ["standing"], waiting: 0 }],
+      worktrees: [{ branch: "prd/fixes" }],
+      ...over,
+    });
+  const none = () => [];
+  it("says why a standing topic with no slice in flight and nothing runnable sits idle", () => {
+    expect(standingIdleWhy(facts(), "fixes", { claimed: none })).toBe("no waiting items");
+  });
+  it("is null for a slice in flight, a claimed item, a non-standing row or an unreadable backlog", () => {
+    const slice = facts({ worktrees: [{ branch: "prd/fixes" }, { branch: "slice/fixes/3" }] });
+    expect(standingIdleWhy(slice, "fixes", { claimed: none })).toBeNull();
+    expect(standingIdleWhy(facts(), "fixes", { claimed: () => ["RISA-1"] })).toBeNull();
+    const plain = facts({ rows: [{ topic: "fixes", state: "running", flags: [], waiting: 0 }] });
+    expect(standingIdleWhy(plain, "fixes", { claimed: none })).toBeNull();
+    const broken = () => {
+      throw new Error("no backlog");
+    };
+    expect(standingIdleWhy(facts(), "fixes", { claimed: broken })).toBeNull();
   });
 });
