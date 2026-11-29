@@ -359,7 +359,7 @@ export function configProblems(raw) {
  * @param {string} dir
  * @returns {string | null}
  */
-function checkoutRoot(dir) {
+export function checkoutRoot(dir) {
   for (let at = resolve(dir); ; at = dirname(at)) {
     if (existsSync(join(at, ".git"))) return at;
     if (dirname(at) === at) return null;
