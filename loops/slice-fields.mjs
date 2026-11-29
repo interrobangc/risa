@@ -246,13 +246,32 @@ export function sliceRows(/** @type {string} */ text) {
   return rows;
 }
 
-/** The slice numbers a plan's (or its history's) tables mark merged (anchors.mjs, check-plan.mjs). */
-export function mergedSlices(/** @type {string[]} */ texts) {
+/** A Conventional Commits subject's scope: `feat(<scope>)!: …`. */
+const SUBJECT_SCOPE = /^\w+\(([^)]+)\)!?:\s/;
+/** A subject's slice mark: `(slice 3)` or `(slice 3, RISA-9)`. */
+const SUBJECT_SLICE = /\(slice (\d+)(?:,[^)]*)?\)/g;
+
+/**
+ * The slice numbers a plan's (or its history's) tables mark merged (anchors.mjs,
+ * check-plan.mjs), and, given `subjects` (`git log --format=%s` of the checked ref,
+ * one per line) and `topic`, every slice a subject scoped to that topic names
+ * (`feat(<topic>): … (slice 3, RISA-9)`): a plan trimmed with no history file
+ * still knows its merged slices (RISA-1128).
+ */
+export function mergedSlices(
+  /** @type {string[]} */ texts,
+  { subjects = "", topic = "" } = /** @type {{ subjects?: string, topic?: string }} */ ({}),
+) {
   const merged = new Set();
   for (const text of texts)
     for (const { slice, cells } of sliceRows(text)) {
       const merge = Object.keys(cells).find((c) => c.startsWith("merge"));
       if ((merge && SHA.test(cells[merge])) || DONE_STATE.test(cells.state ?? "")) merged.add(slice);
+    }
+  if (topic)
+    for (const line of subjects.split(/\r?\n/)) {
+      if (SUBJECT_SCOPE.exec(line)?.[1] !== topic) continue;
+      for (const m of line.matchAll(SUBJECT_SLICE)) merged.add(Number(m[1]));
     }
   return merged;
 }

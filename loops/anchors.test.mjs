@@ -83,6 +83,21 @@ describe("mergedSlices", () => {
       "| Slice | Wave | State | Merge into `prd/x` (slice commits) |\n| - | - | - | - |\n| 4 | 1 | planned | — |\n| 5 | 1 | ok | `deadbeef` (`1234567`) |";
     expect([...mergedSlices([status, other])].sort()).toEqual([1, 3, 5]);
   });
+
+  it("counts a slice a merge subject scoped to the topic names, not another topic's", () => {
+    const subjects = [
+      "feat(t): a thing (slice 3, RISA-9)",
+      "fix(t)!: another (slice 6)",
+      "feat(other): theirs (slice 4, RISA-9)",
+      "docs(t): status: slice 7 merged",
+      "feat: no scope (slice 8)",
+    ].join("\n");
+    const status = "| Slice | State | Merge |\n| - | - | - |\n| 1 | merged | abc1234 |\n| 2 | started | |";
+    const merged = mergedSlices([status], { subjects, topic: "t" });
+    expect([...merged].sort()).toEqual([1, 3, 6]);
+    expect([...mergedSlices([status], { subjects, topic: "other" })].sort()).toEqual([1, 4]);
+    expect([...mergedSlices([status], { subjects })]).toEqual([1]);
+  });
 });
 
 describe("checkAnchors", () => {
@@ -115,6 +130,14 @@ describe("checkAnchors", () => {
     expect(r.warnings).toEqual([
       { slice: 2, text: 'line-number anchor "land.sh ~158": name the file and function instead' },
     ]);
+  });
+
+  it("skips a slice with no table row that a merge subject for its topic names", () => {
+    const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
+    const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
+    const r = checkAnchors({ planText, subjects, topic: "t", base });
+    expect(r.checked).toEqual([4]);
+    expect(r.misses).toEqual([{ slice: 4, kind: "path", path: "scripts/loops/gone.mjs" }]);
   });
 });
 
@@ -158,6 +181,27 @@ describe("the command line", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("anchors ok on dev (slices 1)\n");
     expect(r.stderr).not.toMatch(/error/);
+  });
+
+  it("skips a slice the base's history names merged for this topic", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `${plan("`scripts/gone.mjs`")}\n### Slice 2: next\n\n\`scripts/a.mjs\`\n`,
+    );
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "feat(t): a thing (slice 1, RISA-9)",
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("anchors ok on dev (slices 2)\n");
   });
 
   it("refuses a missing plan or ref with exit 2", () => {
