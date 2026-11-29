@@ -312,7 +312,7 @@ export function launchd(env = process.env) {
 // machine config's entry for the repo (machine.mjs: one folder, or one per role with
 // an optional `default`; a pin), the current account's folder (the machine config's
 // `accounts`, account.mjs), risa.json's `claude.configDir`, else Claude Code's own
-// default (~/.claude). An account whose folder is the default one gives dir null. A source that names folders only for other roles gives this
+// default (~/.claude). An account or pin whose folder is the default one gives dir null. A source that names folders only for other roles gives this
 // role the default, so CLAUDE_CONFIG_DIR is unset rather than inherited; with no
 // source at all the environment is left as it is. The folder holds the account, its
 // transcripts and its .claude.json, so the usage and context readings follow it.
@@ -369,7 +369,8 @@ export function claudeConfigDir({ env = process.env, machine, account, project }
     if (!dir) throw new Error(`${CONFIG_DIR_VAR} must be an absolute path (it is ${set})`);
     return { dir, from: CONFIG_DIR_VAR };
   }
-  if (machine !== undefined) return { dir: machine && resolve(machine), from: "the machine config" };
+  // A pin naming Claude Code's default folder is the default: CLAUDE_CONFIG_DIR unset.
+  if (machine !== undefined) return { dir: accountKey(machine, env), from: "the machine config" };
   if (account) return { dir: accountKey(account.dir, env), from: `the current account (${account.name})` };
   const dir = folderOf(project, env);
   return dir ? { dir, from: "risa.json's claude.configDir" } : null;
