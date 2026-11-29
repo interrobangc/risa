@@ -95,10 +95,12 @@ case $kind in
         node "$(dirname "$0")/slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
         exit 1
       fi
-      # The Repo field (cross.mjs): a slice in another project (a side) is made
-      # there, by this file run from the side's main checkout, and this run ends
-      # with its status. In the side, a Repo naming the side itself is its own.
-      repo=$(node "$loops_lib_dir/cross.mjs" repo "$n" <<<"$plan_text") || exit 1
+      # The Repo field, read as Stack and Model are: a slice in another project (a
+      # side) is made there, by this file run from the side's main checkout
+      # (cross.mjs finds and names it), and this run ends with its status. In the
+      # side, a Repo naming the side itself is its own. No Repo: nothing here runs,
+      # so a slice without one needs neither cross.mjs nor a machine config.
+      repo=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
       if [[ -n $repo && $repo != "$project_name" ]]; then
         if [[ $(config_get tool.self 2>/dev/null || true) != true ]]; then
           echo "refused: slice $topic-$n: Repo: $repo is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first" >&2
