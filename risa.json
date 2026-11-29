@@ -15,7 +15,8 @@
     "preferences": "docs/preferences.md",
     "tooling": ["bin", "release"],
     "tierData": "risa-tiers.json",
-    "checkPlanRules": "risa-check-plan.json"
+    "checkPlanRules": "risa-check-plan.json",
+    "quarantine": "ci/quarantine.txt"
   },
   "roles": {
     "planner": {

@@ -15,7 +15,11 @@ import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-global-setup.mjs).
 const globalSetup = [fileURLToPath(new URL("./loops/test-global-setup.mjs", import.meta.url))];
-const setupFiles = [fileURLToPath(new URL("./loops/test-setup.mjs", import.meta.url))];
+// Then Risa's own quarantine (risa.json's paths.quarantine): a listed test is skipped (loops/test-quarantine.mjs).
+const setupFiles = [
+  fileURLToPath(new URL("./loops/test-setup.mjs", import.meta.url)),
+  fileURLToPath(new URL("./loops/test-quarantine.mjs", import.meta.url)),
+];
 // Off for every spawned script (they pass process.env on): new.sh and check-run.sh
 // would otherwise poll the real machine's load. The gate's own tests set it back.
 const env = { RISA_LOAD_GATE: "off" };
