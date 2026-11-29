@@ -41,7 +41,8 @@ import { toolCmd } from "./config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { probeAllowed, readDrain } from "./drain.mjs";
 
 const MIN_MS = 60_000;
@@ -310,7 +311,7 @@ async function main() {
   writeState(p.state, { ...nextState(facts.state, d, code, nowOf(env)), lastLine: line });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   // Watching never hurts the work: a broken reading or write is one line, exit 0.
   main().catch((e) => {
     console.error(`watchdog: ${e instanceof Error ? e.message : String(e)}`);

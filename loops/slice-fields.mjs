@@ -23,7 +23,7 @@
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (anchors.mjs) warns on each.
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 export const FIELDS = ["stack", "reads", "tests"];
 /** Known fields a slice may leave out without a warning. */
@@ -298,5 +298,4 @@ function main(argv) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

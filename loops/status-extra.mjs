@@ -18,7 +18,8 @@
 //                              RISA_CHECK_LOG) are beside the sessions folder
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, hardLimitFor, limitOf, sizeNote, sizeRecord } from "./context.mjs";
 import {
@@ -432,7 +433,7 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
   return workersPart({ facts, leases, commands, usual: (q) => usualTime(data, q), now });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const s = process.env.RISA_SESSIONS_DIR;
   const a = process.env.RISA_ASKS_DIR;
   if (!s || !a) {
