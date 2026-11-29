@@ -23,7 +23,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
-import { CONFIG_NAME, ConfigError, inboxStore, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "./machine.mjs";
 
@@ -33,6 +33,14 @@ import { MachineConfigError, loadMachineConfig, repoEntry } from "./machine.mjs"
  */
 
 const stem = (/** @type {string} */ file) => file.replace(/\.md$/, "");
+
+/**
+ * The config of the repo at DIR, in either form (configIn); with neither, risa.json's
+ * path, so the load's error says there is none (RISA-1106).
+ * @param {string} dir
+ * @param {Record<string, string | undefined>} env
+ */
+const configOf = (dir, env) => loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
 
 /** A config's store name: its inbox file's stem, else its name. @param {Record<string, any>} config */
 export const storeNameOf = (config) => {
@@ -63,7 +71,7 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
   /** @type {Record<string, any> | null} */
   let ownConfig = null;
   try {
-    ownConfig = loadConfig({ path: join(own?.path ?? main, CONFIG_NAME), env }).config;
+    ownConfig = configOf(own?.path ?? main, env);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
   }
@@ -72,7 +80,7 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
   for (const repo of machine.repos) {
     if (repo === own) continue;
     try {
-      const { config } = loadConfig({ path: join(repo.path, CONFIG_NAME), env });
+      const config = configOf(repo.path, env);
       here.push({
         name: storeNameOf(config),
         main: repo.path,
