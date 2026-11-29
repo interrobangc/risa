@@ -9,10 +9,11 @@
 // it, it adds a reminder to the agent's context. It never blocks a tool call
 // and any error in it is swallowed (exit 0, no output).
 //
-// An orchestrator has two limits: past the soft one (RISA_CONTEXT_LIMIT,
-// 120k for an orchestrator, 160k for the others) a reminder tells it to rotate
+// Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
+// orchestrator, 160k/200k/225k for the others; urgent has no reminder of its own yet).
+// An orchestrator: past the soft one a reminder tells it to rotate
 // unasked between waves only (at the next wave boundary, never --mid-wave), again
-// every further 25k; past the hard one (RISA_CONTEXT_HARD_LIMIT, 225k) it is
+// every further 25k; past the hard one it is
 // told to rotate at the next safe point, mid-wave if need be, at the crossing and every RISA_CONTEXT_REMIND_MIN
 // (10). A backlog session has only the soft one, and it is never a forced close: past it the
 // session tells the user its size and asks whether to hand off or keep going,
@@ -47,10 +48,11 @@
 //   context --keep "<why>"     leave it alone for RISA_CONTEXT_KEEP_MIN (30)
 //   context --all [--json]     every live session
 //
-// RISA_CONTEXT_LIMIT (the soft limit for every kind; else 120000 tokens for an
-// orchestrator, 160000 for the others), RISA_CONTEXT_HARD_LIMIT
-// (225000; never below the soft one) and RISA_CONTEXT_REMIND_MIN (10) are for
-// orchestrators, planners, backlog and inbox sessions; a subagent's limits are constants.
+// A project sets any of the three per role in risa.json (roles.<role>.context.{soft,urgent,hard}:
+// orchestrator, planner, backlog, inbox). Env is the last word, for every kind: RISA_CONTEXT_LIMIT
+// (soft), RISA_CONTEXT_URGENT_LIMIT (urgent, kept between soft and hard), RISA_CONTEXT_HARD_LIMIT
+// (hard, never below soft) and RISA_CONTEXT_REMIND_MIN (10) are for orchestrators, planners,
+// backlog and inbox sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
 import {
   closeSync,
@@ -70,7 +72,7 @@ import { isMain } from "./is-main.mjs";
 import { recordHeartbeat } from "./heartbeat.mjs";
 import { claudeInput } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox } from "./messages.mjs";
 
@@ -89,19 +91,50 @@ const positive = (/** @type {string | undefined} */ value, /** @type {number} */
   const n = Number(value);
   return value && Number.isFinite(n) && n > 0 ? n : fallback;
 };
-/** An orchestrator's (kind `prd`) default soft limit: it rotates early, at the next safe point. */
-const ORCHESTRATOR_SOFT = 120_000;
-/** The default soft limit of a backlog or inbox session (and any kind but an orchestrator). */
-const OTHER_SOFT = 160_000;
-/** A session kind's soft limit; the soft-limit variable (above) overrides it for every kind. */
-export const limitOf = (env = process.env, /** @type {string | undefined} */ kind = undefined) =>
-  positive(env.RISA_CONTEXT_LIMIT, kind === "prd" ? ORCHESTRATOR_SOFT : OTHER_SOFT);
-/** An orchestrator's hard limit, never below the soft one. */
-export const hardLimitOf = (env = process.env) =>
-  Math.max(positive(env.RISA_CONTEXT_HARD_LIMIT, 225_000), limitOf(env));
-/** A session kind's hard limit: a backlog session has none (null); the inbox session's one limit is the soft one. */
-export const hardLimitFor = (/** @type {string | undefined} */ kind, env = process.env) =>
-  kind === "backlog" ? null : kind === "inbox" ? limitOf(env) : hardLimitOf(env);
+/**
+ * The default limits by session kind: an orchestrator (`prd`) rotates early. The inbox
+ * session's one limit is its soft one (its hard equals it); a backlog session has no hard one.
+ */
+const LIMITS = {
+  prd: { soft: 120_000, urgent: 175_000, hard: 225_000 },
+  plan: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+  inbox: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+  backlog: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+};
+/** The role name risa.json uses for a session kind (`roles.<role>.context`). */
+const ROLE_OF = { prd: "orchestrator", plan: "planner", inbox: "inbox", backlog: "backlog" };
+/** The project's config, or null when it doesn't load: the hook never fails on it. */
+const configOrNull = (/** @type {NodeJS.ProcessEnv} */ env) => {
+  try {
+    return loadConfig({ env }).config;
+  } catch {
+    return null;
+  }
+};
+/**
+ * A session kind's limits: the defaults, then the project's `roles.<role>.context`, then
+ * the env variables (above) for every kind. Hard never below soft; urgent between the two.
+ * `config` unset: the project's, read now (null: none).
+ * @param {string | undefined} kind
+ * @param {{ env?: NodeJS.ProcessEnv, config?: Record<string, any> | null }} [opts]
+ * @returns {{ soft: number, urgent: number, hard: number | null }}
+ */
+export function limitsFor(kind, { env = process.env, config } = {}) {
+  const role = ROLE_OF[/** @type {keyof typeof ROLE_OF} */ (kind)];
+  const base = LIMITS[/** @type {keyof typeof LIMITS} */ (kind)] ?? LIMITS.plan;
+  const set = role ? ((config === undefined ? configOrNull(env) : config)?.roles?.[role]?.context ?? {}) : {};
+  const pick = (/** @type {"soft" | "urgent" | "hard"} */ k, /** @type {string} */ name) =>
+    positive(env[name], Number.isInteger(set[k]) && set[k] > 0 ? set[k] : base[k]);
+  const soft = pick("soft", "RISA_CONTEXT_LIMIT");
+  const hard =
+    kind === "backlog"
+      ? null
+      : kind === "inbox"
+        ? soft
+        : Math.max(pick("hard", "RISA_CONTEXT_HARD_LIMIT"), soft);
+  const urgent = Math.min(Math.max(pick("urgent", "RISA_CONTEXT_URGENT_LIMIT"), soft), hard ?? Infinity);
+  return { soft, urgent, hard };
+}
 const remindMsOf = (env = process.env) => positive(env.RISA_CONTEXT_REMIND_MIN, 10) * MIN_MS;
 const keepMsOf = (env = process.env) => positive(env.RISA_CONTEXT_KEEP_MIN, 30) * MIN_MS;
 
@@ -405,7 +438,10 @@ export function sizeRecord(/** @type {string} */ dir, /** @type {string} */ name
  * past the hard one. `hard` null: the session has none (a backlog session).
  * @param {any} record @param {{ limit?: number, hard?: number | null, now?: number }} [opts]
  */
-export function sizeNote(record, { limit = limitOf(), hard = hardLimitOf(), now = Date.now() } = {}) {
+export function sizeNote(
+  record,
+  { limit = limitsFor(undefined).soft, hard = limitsFor(undefined).hard, now = Date.now() } = {},
+) {
   if (typeof record?.size !== "number") return "no size yet";
   const over = hard !== null && record.size > hard ? " OVER hard" : record.size > limit ? " over soft" : "";
   const kept = record.keep && Date.parse(record.keep.until) > now ? `, kept: ${record.keep.reason}` : "";
@@ -544,6 +580,7 @@ function sizeReminder(
   if (size === null) return null;
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
+  const limits = limitsFor(session.kind, { env });
   /** @type {string | null} */
   let message = null;
   updateRecord(file, (current) => {
@@ -554,8 +591,9 @@ function sizeReminder(
       pid,
       size,
       now,
-      limit: limitOf(env, session.kind),
-      hard: inbox ? limitOf(env, session.kind) : hardLimitOf(env),
+      limit: limits.soft,
+      // A backlog session's hard limit for the dispatcher's follow-up is the orchestrator's.
+      hard: limits.hard ?? limitsFor("prd", { env }).hard ?? undefined,
       remindMs: remindMsOf(env),
       loop,
       backlog,
@@ -573,7 +611,7 @@ function sizeReminder(
  * limit for the inbox session). `limit` unset: each session's kind's own.
  * @param {string} sessions @param {{ limit?: number, hardLimit?: number, now?: number }} [opts]
  */
-export function liveSizes(sessions, { limit: fixed, hardLimit = hardLimitOf(), now = Date.now() } = {}) {
+export function liveSizes(sessions, { limit: fixed, hardLimit, now = Date.now() } = {}) {
   const dir = contextDirOf(sessions);
   // Each process's start by its own ps call's clock: a `now` taken before every call
   // would date the later ones earlier by however long the calls took under load.
@@ -582,8 +620,10 @@ export function liveSizes(sessions, { limit: fixed, hardLimit = hardLimitOf(), n
     .map(({ name, record }) => {
       const size = sizeRecord(dir, name, record.pid ?? 0);
       const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
-      const limit = fixed ?? limitOf(process.env, record.kind);
-      const hard = record.kind === "backlog" ? null : record.kind === "inbox" ? limit : hardLimit;
+      const own = limitsFor(record.kind);
+      const limit = fixed ?? own.soft;
+      const hard =
+        record.kind === "backlog" ? null : record.kind === "inbox" ? limit : (hardLimit ?? own.hard);
       return {
         name,
         pid: record.pid,
@@ -603,7 +643,7 @@ function cli(/** @type {string[]} */ args) {
   const sessions = defaultDir();
   const dir = contextDirOf(sessions);
   if (args[0] === "--all") {
-    const rows = liveSizes(sessions, { hardLimit: hardLimitOf() });
+    const rows = liveSizes(sessions);
     if (args.includes("--json")) console.log(JSON.stringify(rows));
     else for (const r of rows) console.log(`${r.name}  ${r.note}`);
     return 0;
@@ -649,8 +689,7 @@ function cli(/** @type {string[]} */ args) {
     return 0;
   }
   const record = sizeRecord(dir, name, pid);
-  const limit = limitOf(process.env, session.kind);
-  const hard = hardLimitFor(session.kind);
+  const { soft: limit, hard } = limitsFor(session.kind);
   const limits = `soft ${kilo(limit)}, ${hard === null ? "no hard limit" : `hard ${kilo(hard)}`}`;
   console.log(`${name}: ${sizeNote(record, { limit, hard })} (${limits})`);
   return 0;

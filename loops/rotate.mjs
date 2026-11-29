@@ -57,7 +57,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { branchKinds } from "./config.mjs";
-import { contextDirOf, hardLimitOf, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
@@ -99,7 +99,7 @@ const DONE_WITH = /^(handed off|merged|landed|done|dropped|moved|split out|cut|s
  * @param {{ planText: string, slices: string[], record?: { size?: number, hardOverAt?: string } | null, hard?: number }} input
  *   `slices`: the topic's slice worktrees' numbers; `record`: the session's size record (context.mjs), when live
  */
-export function contextHold({ planText, slices, record = null, hard = hardLimitOf() }) {
+export function contextHold({ planText, slices, record = null, hard = limitsFor("prd").hard ?? 225_000 }) {
   if (record && (record.hardOverAt || (typeof record.size === "number" && record.size > hard))) return [];
   const states = new Map((sliceStates(planText) ?? []).map((r) => [r.slice, r.state]));
   return slices.filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
