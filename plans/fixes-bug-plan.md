@@ -23,7 +23,7 @@
 | 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
 | 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
 | 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
-| 56    | 18   | RISA-1178 | opus  | working | —                          |
+| 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
 | 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
