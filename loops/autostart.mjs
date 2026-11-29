@@ -1,29 +1,35 @@
 #!/usr/bin/env node
-// autostart install|remove|status: the one per-user LaunchAgent that
-// runs the watchdog (`watchdog`, watchdog.mjs) at login and every five
-// minutes, from the main checkout. Nothing else installs it: only the user's
-// own `autostart install`.
+// autostart install|remove|status: the one per-user job that runs the
+// watchdog (`watchdog`, watchdog.mjs) at login and every five minutes, from the
+// main checkout: a LaunchAgent on launchd (a Mac), or a systemd user service and
+// timer on systemd (Linux). Nothing else installs it: only the user's own
+// `autostart install`.
 //
-//   node autostart.mjs install --main DIR   write the plist and load it (a job
-//       already loaded is unloaded first, so a second install changes nothing
-//       but the PATH it found); RunAtLoad runs it once now, so a macOS
-//       Automation prompt for iTerm2 shows while you're here
-//   node autostart.mjs remove --main DIR    unload it and delete the plist
+//   node autostart.mjs install --main DIR   write the host's files and load them (a
+//       job already loaded is unloaded first, so a second install changes nothing
+//       but the PATH it found); it runs once now (launchd's RunAtLoad, systemd's
+//       start --no-block), so a macOS Automation prompt for iTerm2 shows while
+//       you're here; on systemd it names `loginctl enable-linger $USER`, which keeps
+//       the timer running after logout
+//   node autostart.mjs remove --main DIR    unload it and delete its files
 //   node autostart.mjs status --main DIR    installed and loaded, each tool the
 //       job needs resolving on its PATH, the stay-down mark, the watchdog's
 //       last decision and attempt; exit 1 when something is off
 //
 // The job: /bin/bash <the tool's own loops/prd.sh> watchdog, in DIR (the tool lives
 // outside the project, so the job runs the release it was installed from), with a PATH of
-// Node 24's folder first, then the folders of docker, gh, git, claude,
-// osascript and pnpm as this shell finds them, then the system's. It keeps its
-// child processes when it exits (AbandonProcessGroup: dev servers, tabs),
-// loads only in a login (Aqua) session, and logs to DIR/.loops/.watchdog.log.
+// Node 24's folder first, then the folders of docker, gh, git, claude, the host's
+// tab tool (hostTools: osascript or tmux) and pnpm as this shell finds them, then
+// the system's. It keeps its child processes when it exits (launchd's
+// AbandonProcessGroup, systemd's KillMode=process: dev servers, tabs) and logs to
+// DIR/.loops/.watchdog.log. On launchd it loads only in a login (Aqua) session; on
+// systemd the timer fires 30 seconds after the user's manager starts, then five
+// minutes after each run.
 //
-// launchd itself is the host layer's (host.mjs: the LaunchAgents folder and
-// launchctl, each with its variable, both required under Vitest). Env:
-// RISA_NODE_BIN (the Node 24 to put first; default this one when it is 24,
-// else nvm's newest v24, which the host layer finds).
+// The host is the host layer's (host.mjs autostartHost: launchd or systemd, by
+// RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
+// all required under Vitest). Env: RISA_NODE_BIN (the Node 24 to put first; default
+// this one when it is 24, else nvm's newest v24, which the host layer finds).
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -39,16 +45,16 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { sharedNames, toolCmd } from "./config.mjs";
-import { CLAUDE, GH, HOST_TOOLS, launchd, nvmNode } from "./host.mjs";
+import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "./host.mjs";
 
 /** This file's folder: the tool's own loops/, whose prd.sh the job runs. */
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The watchdog's launchd job, from the project's name (config.mjs's sharedNames). */
+/** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.mjs's sharedNames). */
 export const LABEL = sharedNames().launchdLabel;
 export const INTERVAL_SECS = 300;
 /** The tools the job runs, besides node. */
-export const TOOLS = ["docker", GH, "git", CLAUDE, ...HOST_TOOLS, "pnpm"];
+export const TOOLS = (env = process.env) => ["docker", GH, "git", CLAUDE, ...hostTools(env), "pnpm"];
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 const xml = (/** @type {string} */ s) =>
@@ -100,6 +106,58 @@ export function plist({ main, path, label = LABEL, tool = HERE }) {
 `;
 }
 
+/** A word systemd reads as one: quoted, with \\ and " escaped (and $, for a command line). Pure. */
+const unitWord = (/** @type {string} */ s, command = false) => {
+  const q = s.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  return `"${command ? q.replaceAll("$", "$$$$") : q}"`;
+};
+/** systemd's specifiers (%) taken literally. Pure. */
+const unitText = (/** @type {string} */ s) => s.replaceAll("%", "%%");
+/** The ExecStart line for a tool folder. Pure. */
+const execStart = (/** @type {string} */ tool) =>
+  `ExecStart=/bin/bash ${unitText(unitWord(join(tool, "prd.sh"), true))} watchdog`;
+
+/**
+ * The systemd service's and timer's text. Pure.
+ * @param {{ main: string, path: string, label?: string, tool?: string }} o as plist's
+ * @returns {{ service: string, timer: string }}
+ */
+export function units({ main, path, label = LABEL, tool = HERE }) {
+  const log = unitText(join(main, ".loops", ".watchdog.log"));
+  const env = /[\s"'\\]/.test(path) ? unitWord(`PATH=${path}`) : `PATH=${path}`;
+  const service = `[Unit]
+Description=${label}: the watchdog
+
+[Service]
+Type=oneshot
+WorkingDirectory=${unitText(main)}
+Environment=${unitText(env)}
+${execStart(tool)}
+KillMode=process
+StandardOutput=append:${log}
+StandardError=append:${log}
+`;
+  const timer = `[Unit]
+Description=${label}: the watchdog, at login and every ${INTERVAL_SECS / 60} minutes
+
+[Timer]
+OnStartupSec=30s
+OnUnitActiveSec=${INTERVAL_SECS}s
+
+[Install]
+WantedBy=timers.target
+`;
+  return { service, timer };
+}
+
+/** The PATH value in a service's text (its Environment=PATH= line), or null. Pure. */
+export function unitPathOf(/** @type {string} */ text) {
+  const m = /^Environment=(?:"PATH=((?:[^"\\]|\\.)*)"|PATH=(\S*))$/m.exec(text);
+  if (!m) return null;
+  const v = m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2];
+  return v.replaceAll("%%", "%");
+}
+
 /** The job's PATH: node's folder first, then each tool's, then the system's, no repeats. Pure. */
 export function jobPath(/** @type {string} */ nodeDir, /** @type {(string | null)[]} */ toolDirs) {
   return [...new Set([nodeDir, ...toolDirs.filter((d) => d !== null), ...SYSTEM_PATH])].join(":");
@@ -135,35 +193,56 @@ export function nodeBin(env = process.env) {
   return dir ? join(dir, "node") : null;
 }
 
-/** Where things go (the host layer's LaunchAgents): under Vitest the folder and launchctl must be given. */
+/** Where things go (the host layer's autostartHost): under Vitest the host, its folder and program must be given. */
 export function where(env = process.env) {
-  const agents = launchd(env);
-  return { ...agents, file: agents.fileOf(LABEL) };
+  const host = autostartHost(env);
+  const files = host.filesOf(LABEL);
+  const what = host.kind === "launchd" ? "LaunchAgent" : "systemd units";
+  return { ...host, files, file: files[0], what };
 }
+
+/** The host's files' text for the job, in where's files order. Pure. */
+export function render(
+  /** @type {"launchd" | "systemd"} */ kind,
+  /** @type {{ main: string, path: string, label?: string, tool?: string }} */ o,
+) {
+  if (kind === "launchd") return [plist(o)];
+  const { service, timer } = units(o);
+  return [service, timer];
+}
+
+const same = (/** @type {string} */ file, /** @type {string} */ text) =>
+  existsSync(file) && readFileSync(file, "utf8") === text;
 
 function install(/** @type {string} */ main, env = process.env) {
   const w = where(env);
   const node = nodeBin(env);
   if (!node) throw new Error("autostart: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
-  const found = TOOLS.map((t) => [t, which(t, env.PATH ?? "")]);
+  const found = TOOLS(env).map((t) => [t, which(t, env.PATH ?? "")]);
   const path = jobPath(
     dirname(node),
     found.map(([, p]) => (p ? dirname(p) : null)),
   );
-  const text = plist({ main, path });
+  const texts = render(w.kind, { main, path });
   mkdirSync(w.dir, { recursive: true });
-  const same = existsSync(w.file) && readFileSync(w.file, "utf8") === text;
-  if (!same) {
-    writeFileSync(`${w.file}.tmp`, text);
-    renameSync(`${w.file}.tmp`, w.file);
-  }
+  const unchanged = w.files.every((f, i) => same(f, texts[i]));
+  w.files.forEach((f, i) => {
+    if (same(f, texts[i])) return;
+    writeFileSync(`${f}.tmp`, texts[i]);
+    renameSync(`${f}.tmp`, f);
+  });
   if (w.loaded(LABEL)) w.unload(LABEL);
-  const r = w.load(w.file);
+  const r = w.load(LABEL);
   if (!r.ok) throw new Error(`autostart: ${r.out}`);
   console.log(
-    `${same ? "Reloaded" : "Installed"} ${w.file}: the watchdog runs at login and every ${INTERVAL_SECS / 60} minutes, from ${main}.`,
+    `${unchanged ? "Reloaded" : "Installed"} ${w.files.join(" and ")}: the watchdog runs at login and every ${INTERVAL_SECS / 60} minutes, from ${main}.`,
   );
-  console.log("It runs once now: allow the macOS Automation prompt for iTerm2 if one shows.");
+  if (w.kind === "launchd" && tabsHost(env).kind === "iterm")
+    console.log("It runs once now: allow the macOS Automation prompt for iTerm2 if one shows.");
+  if (w.kind === "systemd")
+    console.log(
+      "The timer stops when you log out: loginctl enable-linger $USER keeps it running after logout (and starts it at boot).",
+    );
   const missing = found.filter(([, p]) => !p).map(([t]) => t);
   if (missing.length)
     console.log(
@@ -178,11 +257,15 @@ function remove(env = process.env) {
   const w = where(env);
   const was = w.loaded(LABEL);
   if (was) w.unload(LABEL);
-  const had = existsSync(w.file);
-  rmSync(w.file, { force: true });
-  rmSync(`${w.file}.tmp`, { force: true });
+  const had = w.files.some((f) => existsSync(f));
+  for (const f of w.files) {
+    rmSync(f, { force: true });
+    rmSync(`${f}.tmp`, { force: true });
+  }
   console.log(
-    had || was ? `Removed the watchdog's LaunchAgent (${w.file}).` : "No watchdog LaunchAgent was installed.",
+    had || was
+      ? `Removed the watchdog's ${w.what} (${w.files.join(", ")}).`
+      : `No watchdog ${w.what} ${w.kind === "launchd" ? "was" : "were"} installed.`,
   );
 }
 
@@ -198,18 +281,24 @@ const readObject = (/** @type {string} */ p) => {
 async function status(/** @type {string} */ main, env = process.env) {
   const w = where(env);
   let ok = true;
-  if (!existsSync(w.file)) {
-    console.log(`autostart: not installed (${w.file}); ${toolCmd.prd} autostart install`);
+  const files = w.files.join(", ");
+  if (!w.files.every((f) => existsSync(f))) {
+    console.log(`autostart: not installed (${files}); ${toolCmd.prd} autostart install`);
     return false;
   }
   const isLoaded = w.loaded(LABEL);
   ok &&= isLoaded;
+  const up = w.kind === "launchd" ? "loaded" : "active";
   console.log(
-    `autostart: installed (${w.file}), ${isLoaded ? "loaded" : `NOT loaded: ${toolCmd.prd} autostart install`}`,
+    `autostart: installed (${files}), ${isLoaded ? up : `NOT ${up}: ${toolCmd.prd} autostart install`}`,
   );
   const text = readFileSync(w.file, "utf8");
-  const path = pathOf(text) ?? "";
-  if (!text.includes(`<string>${xml(join(HERE, "prd.sh"))}</string>`)) {
+  const systemd = w.kind === "systemd";
+  const path = (systemd ? unitPathOf(text) : pathOf(text)) ?? "";
+  const release = systemd
+    ? text.split("\n").includes(execStart(HERE))
+    : text.includes(`<string>${xml(join(HERE, "prd.sh"))}</string>`);
+  if (!release) {
     ok = false;
     console.log(`  it runs another release's watchdog, not ${HERE}'s: ${toolCmd.prd} autostart install`);
   }
@@ -221,7 +310,7 @@ async function status(/** @type {string} */ main, env = process.env) {
       `  node: ${node ? `${node} is ${version || "unknown"}, not Node 24` : "doesn't resolve on the job's PATH"}`,
     );
   } else console.log(`  node: ${node} (${version})`);
-  for (const t of TOOLS) {
+  for (const t of TOOLS(env)) {
     const p = which(t, path);
     if (!p) ok = false;
     console.log(

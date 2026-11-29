@@ -57,7 +57,8 @@ const TIDY = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/tidy.calls", process.argv.slice(2).join(" ") + "\\n");
 console.log("removed 0 safe ones");
 `;
-// The backlog: prd list --json prints the rows file; prd set writes flags into it.
+// The backlog: prd list --json prints the rows file; prd set writes flags into it; list
+// --json prints the items file STUB_ITEMS names (none: no items).
 // STUB_BACKLOG_HANG: prd list never answers (its pid in $STUB_STATE/backlog.hang).
 const BACKLOG = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const file = process.env.STUB_ROWS;
@@ -66,6 +67,8 @@ if (a === "prd" && b === "list" && process.env.STUB_BACKLOG_HANG) {
   writeFileSync(process.env.STUB_STATE + "/backlog.hang", String(process.pid));
   setInterval(() => {}, 1000);
 } else if (a === "prd" && b === "list") console.log(readFileSync(file, "utf8"));
+else if (a === "list" && b === "--json")
+  console.log(process.env.STUB_ITEMS ? readFileSync(process.env.STUB_ITEMS, "utf8") : "[]");
 else if (a === "prd" && b === "set") {
   appendFileSync(process.env.STUB_STATE + "/backlog.calls", ["prd set", topic, ...kv].join(" ") + "\\n");
   if (process.env.STUB_BACKLOG_FAIL) {
@@ -113,10 +116,20 @@ export const ok = (args, extra) => {
 };
 export const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
 export const logText = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
+/** The rows `prd list --json` gives; a planned one has an item waiting unless the test says (none is spent: dispatch-pick.mjs spentRow). */
 export const setRows = (rows) =>
   writeFileSync(
     rowsFile,
-    JSON.stringify(rows.map((r) => ({ flags: [], after: [], hot: [], waiting: 0, notes: "", ...r }))),
+    JSON.stringify(
+      rows.map((r) => ({
+        flags: [],
+        after: [],
+        hot: [],
+        waiting: r.state === "planned" ? 1 : 0,
+        notes: "",
+        ...r,
+      })),
+    ),
   );
 export const setClock = (secs) => writeFileSync(clock, String(secs));
 export const T0 = 1_800_000_000;
@@ -211,6 +224,10 @@ export function useDispatchRepo() {
       "usage.mjs",
       "land-journal.mjs",
       "finish.mjs",
+      "land-idle.mjs",
+      "run-log.mjs",
+      "metrics.mjs",
+      "check-times.mjs",
       "landed.mjs",
       "resume.mjs",
       "account.mjs",

@@ -4,6 +4,20 @@ Each release's changes a project may need to act on. A change to a generic role 
 
 ## Unreleased
 
+- Risa runs on Linux, or a Mac without iTerm2: sessions open as windows of a tmux session, `risa` (`tmux attach -t risa`), notifications go through `notify-send`, and `risa autostart` writes a systemd user service and timer; a Mac with iTerm2 is unchanged. `RISA_HOST_TABS=iterm|tmux` and `RISA_HOST_AUTOSTART=launchd|systemd` force a host (RISA-1102).
+- `orchestrator.md` gains _Docs at landing_, the section the orchestrator prompt already cited: where a wave's decisions go, trimming, the docs budget, then `status-trim` (RISA-1130).
+- `planner.md` gains _What to ask_, the section the planner prompt cited (a project's additions under the same heading now end it instead of following the doc) (RISA-1174).
+- `planner.md` gains _Landing a plan branch_, the section the planner prompt cited: the plain local landing of a plan branch (RISA-1174).
+
+## v0.3.0
+
+- **Breaking: the pin picks the release.** Run from a release, `risa` in a project whose config sets `risaVersion` runs `~/.risa/releases/v<pin>`, whatever `~/.local/bin/risa` links to; when that release isn't installed it refuses (exit 2) with `risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`. Before taking this release, a project pinning a release not installed on its machine runs `risa install <pin>` there or bumps its pin; `risa ask` and `risa asks` still run (RISA-1017).
+- `risa install <version> [--from <url>]` clones a release tag into `~/.risa/releases/v<version>`, runs the machine check there and prints `install=` and `link=` lines; it never relinks `~/.local/bin/risa` (RISA-1017).
+- `risa init --prefix <kind>=<prefix>` (repeatable; kinds `prd`, `slice`, `plan`, `hotfix`) sets `branches.prefixes`, and `risa config check` checks the current repo's config and prints `config ok: <file>`; run from a release, the loader reads the current repo's config, not Risa's own (RISA-1092).
+- Risa is MIT licensed (`LICENSE`), and the README is rewritten for someone new to it (RISA-1017).
+
+## v0.2.8
+
 ## v0.2.7
 
 ## v0.2.6

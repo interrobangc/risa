@@ -17,6 +17,10 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
+## What to ask
+
+Only what is costly to undo or the user's alone: scope, who can see or change what, existing data, compliance, a new dependency, product direction you can't pick with confidence (what the product does, never how it looks). Decide the rest, UX and UI details too, and record it as `assumed`.
+
 ## The Decisions table
 
 The PRD opens with it, the costliest to change first, so the user vetoes from one table:
@@ -41,6 +45,10 @@ Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief
 - **Go:** fix what's right, note what you declined, and why, under the table, and ask only what it rightly moved to "ask".
 - **Send-back:** rework, then run a fresh skeptic once more (one retry).
 - **A second send-back** is the user's. Attended: AskUserQuestion. Unattended: first flag the row `hold` (keeping its other flags) so the dispatcher skips it; then a `--waits` question with `--skeptic <its id>`. Land only after the answer, with `hold` still on; the report says how to lift it.
+
+## Landing a plan branch
+
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Then the report, then `{{prd}} rm`.
 
 ## The plan's shape
 

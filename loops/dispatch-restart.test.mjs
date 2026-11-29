@@ -56,6 +56,10 @@ const MODULES = [
   "usage.mjs",
   "land-journal.mjs",
   "finish.mjs",
+  "land-idle.mjs",
+  "run-log.mjs",
+  "metrics.mjs",
+  "check-times.mjs",
   "landed.mjs",
   "resume.mjs",
 ];

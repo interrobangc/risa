@@ -299,6 +299,58 @@ describe("the bash side", () => {
     const here = lib('echo "$main"', { RISA_MACHINE_CONFIG: f });
     expect(here.stdout).toBe(`${MAIN}\n`);
   });
+
+  it("find_repo from a release takes an unlisted project's checkout when it has a config, else the release's", () => {
+    // A fake HOME whose release folder is a git checkout of its own (as a tag's
+    // clone is), and a project with the fixture's risa.json and a worktree.
+    const home = join(tmp, "rel-home");
+    const release = join(home, ".risa/releases/v9.9.9");
+    mkdirSync(join(release, "loops"), { recursive: true });
+    for (const file of ["lib.sh", "config.mjs", "machine.mjs", "flavor.mjs"])
+      cpSync(join(HERE, file), join(release, "loops", file));
+    cpSync(join(HERE, "fixture-project/risa.json"), join(release, "risa.json"));
+    const project = join(tmp, "rel-project");
+    cpSync(join(HERE, "fixture-project"), project, { recursive: true });
+    for (const dir of [release, project]) {
+      execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+      execFileSync("git", [
+        ..."-c user.email=t@example.com -c user.name=T -c commit.gpgsign=false".split(" "),
+        ...["-C", dir, "commit", "-q", "--allow-empty", "-m", "init"],
+      ]);
+    }
+    const wt = join(project, ".loops/x");
+    execFileSync("git", ["-C", project, "add", "."]);
+    execFileSync("git", [
+      ..."-c user.email=t@example.com -c user.name=T -c commit.gpgsign=false".split(" "),
+      "-C",
+      project,
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      "files",
+    ]);
+    execFileSync("git", ["-C", project, "worktree", "add", "-q", "-b", "prd/x", wt]);
+    const run = (/** @type {string} */ cwd, /** @type {Record<string, string>} */ extra = {}) =>
+      spawnSync("bash", ["-c", `source ${join(release, "loops/lib.sh")}\necho "$main|$RISA_MAIN"`], {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, HOME: home, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "", ...extra },
+      });
+    expect(run(project).stdout).toBe(`${project}|${project}\n`);
+    expect(run(wt).stdout).toBe(`${project}|${project}\n`);
+    // Outside any repo: the release folder, as before.
+    const outside = join(tmp, "rel-outside");
+    mkdirSync(outside, { recursive: true });
+    expect(run(outside).stdout).toBe(`${release}|${release}\n`);
+    // Unlisted with a machine config, and listed: the project.
+    const other = machineFile({ repos: [{ path: MAIN }] });
+    expect(run(project, { RISA_MACHINE_CONFIG: other }).stdout).toBe(`${project}|${project}\n`);
+    const listed = machineFile({ repos: [{ path: project }] });
+    expect(run(wt, { RISA_MACHINE_CONFIG: listed }).stdout).toBe(`${project}|${project}\n`);
+    // The same lib.sh outside HOME's releases (a checkout being worked on): its own repo.
+    expect(run(project, { HOME: join(tmp, "nobody") }).stdout).toBe(`${release}|${release}\n`);
+  });
 });
 
 describe("the bash side, in a worktree", () => {

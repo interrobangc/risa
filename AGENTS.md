@@ -15,7 +15,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
 - **Commit only when the user explicitly asks.** Exceptions: loops on their `slice/`
   branch; `risa backlog`; an orchestrator's `risa land` on the user's word.
 - **`main` is the trunk and the only long-lived branch.** `prd/`, `slice/`, `plan/` and
-  `hotfix/` branches land into `main` by PR. There is no `dev` and no `staging`.
+  `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
 - **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the tests) before handing
   off. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
   `pnpm docs:budget` and `pnpm docs:headings`: the tests read no Markdown. GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on pushes

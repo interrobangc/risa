@@ -41,8 +41,9 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ ok: boolean, out: string }} Result
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
+ * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string> }} Io
+ * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string> }} Io
  */
 
 const command = (
@@ -118,6 +119,22 @@ function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push
   }
 }
 
+/** Every item, archived ones too, as the backlog lists them (`backlog list --all --json`); null when it can't be read. */
+function backlogItems() {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "backlog", "backlog.mjs");
+  const r = spawnSync(process.execPath, [cli, "list", "--all", "--json"], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (r.status !== 0) return null;
+  try {
+    const rows = JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
+    return Array.isArray(rows) ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One line from the terminal. */
 async function askTerminal(/** @type {string} */ question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -134,6 +151,7 @@ export const realIo = () => ({
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
   fileFindings,
   board: noticeBoard,
+  backlogItems,
   cache: statusCache,
   session: () => process.env.RISA_SESSION_NAME ?? "",
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,

@@ -11,30 +11,26 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                                               | Model  | State  | Merge into `prd/fixes-perf` |
-| ----- | ---- | -------------------------------------------------- | ------ | ------ | --------------------------- |
-| 5     | 2    | RISA-1132 (urgent)                                 | opus   | merged | 29c92a2                     |
-| 6     | 2    | RISA-1133 (urgent)                                 | opus   | merged | c1adbe6                     |
-| 7     | 2    | RISA-1120, RISA-1116, RISA-1117 doc, RISA-1121 doc | sonnet | merged | bb470ca, fix 7f2da64        |
-| 8     | 2    | RISA-1117 prompts                                  | opus   | merged | aa39741                     |
-| 9     | 2    | RISA-1129                                          | opus   | merged | 8e1701c                     |
-| 10    | 2    | RISA-1136                                          | opus   | merged | 27099b8                     |
+| Slice | Wave | Item      | Model | State                                                           | Merge into `prd/fixes-perf` |
+| ----- | ---- | --------- | ----- | --------------------------------------------------------------- | --------------------------- |
+| 11    | 3    | RISA-1144 | opus  | merged; gate green (2 load flakes, RISA-1171); PR #83 in review | 97947d3                     |
 
-**Wave 2** merged; gate: tier none, `pnpm test`: on 85a47dc 1 failure (doc.test pins _Models_' opening; slice 7 fixed, 7f2da64), rerun on 7f2da64: 2930/2931, the one failure the known load flake RISA-1138 (status-extra.test.mjs:666, untouched by wave 2; fails alone at load 22 too); GitHub CI on the PR is the cross-check. Sync needed no merge. Written 2026-11-28 (slices 5-10), all started at once, one agent each (models as the table), watch running. check-plan's remaining flags are known: slice 7's loops/docs files are in the regions agreed with usage-aware-drain; "shares its Check file with slice 3/4" counts landed wave-1 slices. Merge 6 and 8 one after another (both may touch prompt-golden.txt). Tell Adm Hayes when 5 and 6 land. Slice 5 kept `paths.inbox` in risa.json (eacec6d): the installed risa still requires it; drop it once a release with RISA-1132 is installed. Slice checks' tooling step runs the installed project-check, so it failed on every slice: the wave's CI run is the gate.
+**Wave 2 landed** 2026-11-28 in main (db98785) through PR #67, Codex clean, tier none, on an unsynced tip (main's 4 newer commits shared no file): slices 5 (RISA-1132, 29c92a2), 6 (RISA-1133, c1adbe6), 7 (RISA-1120, RISA-1116, RISA-1117 docs, RISA-1121's planner.md line; sonnet; bb470ca, fix 7f2da64), 8 (RISA-1117 prompts, aa39741), 9 (RISA-1129, 8e1701c), 10 (RISA-1136, 27099b8); the rest opus. `pnpm test`: 2930/2931, the one failure the load flake RISA-1138 (noted there). Report filed; to-test/2026-11-28-2231-fixes-perf.md; slice worktrees removed; Adm Ross (backlog) told the urgent pair landed. Docs folded in by slice 7 itself (planner.md, orchestrator.md _Models_ and _Capacity_).
 
-**Wave 1 landed** 2026-11-28 in main (f35cdf0) through PR #65: slices 1 (RISA-1031, merge 1ecbbe8), 2 (RISA-1114 anchors and doc, a2759f3), 3 (RISA-1121, d19b5a0 with fix 2e299db), 4 (RISA-1114 prompts, 5c296cd), all opus. Synced with main (7557e6d) first. Tier none: `pnpm test` green on 5c296cd (2918 tests); on the synced tip 16 failures at load 24 (15 timeouts), all 13 files green on rerun. Codex: one P2, filed as RISA-1136, then clean. Report filed; to-test/2026-11-28-2156-fixes-perf.md; slice worktrees removed. Filed along the way: RISA-1128 (fixes-tooling: anchors treats trimmed slices as unmerged), RISA-1129, RISA-1130 (fixes-nit: the prompt cites a missing _Docs at landing_ heading), RISA-1136, RISA-1138 (fixes-tooling: the RISA-1031 test is load-sensitive). No doc folded at landing: the planner.md line moves to wave 2.
+**Wave 1 landed** 2026-11-28 in main (f35cdf0) through PR #65 (slices 1-4: RISA-1031, RISA-1114, RISA-1121).
 
-**Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten, in `loops/docs/orchestrator.md`'s _Models_).
+**Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten).
 
-**Wave 2 regions agreed** with Capt Janeway (usage-aware-drain), 2026-11-28: their slices stay out of `loops/docs/planner.md`, `loops/docs/orchestrator.md`'s _Models_ section and its background-waits line, and `loops/prompts/orchestrator.sh`; message them before touching anything else in `loops/docs` (their slice 5 adds a clause to `loops/docs/recovery.md`'s _Resume after a limit_).
-
-**Wave 2 starts with RISA-1132 and RISA-1133** (asked by the backlog session, Adm Hayes, 2026-11-28: urgent, main's project-data check fails since 4a62cb2, so no tooling test runs past it, Caretook's too; fixes-bug-urgent can't start while this topic runs). Write them as the first slices, ahead of the perf items, and tell Adm Hayes when they land. Then the perf items: RISA-1120 (planner sizing, `loops/docs/planner.md`), RISA-1117 (waits), RISA-1116 (Models: slice and helper rules only), the planner.md line for RISA-1121 (from slice 3's hand-off: in _The skeptic pass_, drop "or missing a `Blocked by`" and "or test budget", and say the planner runs `check-plan --plan` first), RISA-1129 (ls.sh's unbounded steps), RISA-1136 (Codex P2 on check-plan's keep-out sentences). Slice 4 found the orchestrator prompt's long stretches pinned word for word by `loops/prompt.test.mjs`.
+**Wave 3** (2026-11-29): self-recovery-3 landed (PR #80), freeing the golden prompt; synced main into prd/fixes-perf; slice 11 (RISA-1144, opus) written.
 
 **For the next session:**
 
-- **Run `node loops/check-plan.mjs --plan plans/fixes-perf-plan.md` on new slices** (wave 1 added it): it exits 1 on a missing `Blocked by`, a running topic's hot file, or a slice over budget.
-- **Commit _Status_ before `risa land`:** land refuses uncommitted changes; a docs-only commit keeps Codex's clean verdict.
-- **Merge slices that regenerate `loops/sample-project/prompt-golden.txt` one after another,** and expect a full test run under high load to time out: rerun the failed files before calling it red.
+- **risa.json keeps `paths.inbox`** (eacec6d): the installed risa still requires it. Drop it once a release with RISA-1132 is installed (a small slice, or the backlog session's call).
+- **Slice checks' tooling step runs the installed project-check**: until that release is installed, it fails on `plans/inbox.md: missing (paths.inbox)` on every slice; `pnpm test` on the merged tip is the gate.
+- **A slice's `Check:` must name a test file**: a command (`pnpm docs:budget`) fails the quick check's unit step (RISA-1143); for a docs slice, run the docs checks directly.
+- **Run `prettier --write` on the plan before committing _Status_**: an unformatted table fails every slice's static step.
+- **Run `node loops/check-plan.mjs --plan plans/fixes-perf-plan.md` on new slices**: its "shares its Check file with slice 3/4" and the agreed-region hot-file lines are known noise.
+- **Wave 2 regions agreed with Capt Janeway** (usage-aware-drain): planner.md, orchestrator.md's _Models_ and waits line, `loops/prompts/orchestrator.sh`; message them before touching other parts of `loops/docs`.
 
 ## How to run this plan
 
@@ -149,3 +145,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/check-plan.test.mjs`): "Edit a.mjs and leave b/ alone" keeps a.mjs as a work file and drops b/; a sentence that only keeps out still drops its files.
+
+## Slice 11: The hotfix prompt takes the one-wait rule
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt.test.mjs
+
+**Build (RISA-1144):** the hotfix prompt (`loops/prompts/hotfix.sh`, its landing line) still says `` `ci run <tier> --wait` in the background `` per command. Fold it into the one-wait rule as slice 8 did for the orchestrator prompt (its _Wait, never poll_ line): say once that each job is waited on with its one background wait, never polled, and that a turn woken by nothing new ends at once; drop the per-command "in the background". Update the test that pins the old text (`loops/prompt.test.mjs`, near line 1105) and regenerate the golden prompt (`loops/sample-project/prompt-golden.txt`) after syncing (self-recovery-3 added a planner bullet there).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt.test.mjs`): the hotfix prompt carries the one-wait rule once and no per-command "in the background"; the golden prompt test passes.

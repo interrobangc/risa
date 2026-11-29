@@ -4,7 +4,7 @@ Read after the generic planner doc (`risa doc planner`).
 
 ## What to ask
 
-Ask only when a wrong guess is costly to undo or the choice is the user's alone, and neither the items nor [preferences](preferences.md) answer it:
+In Risa, ask only when neither the items nor [preferences](preferences.md) answer it, and only about:
 
 - **Scope:** dropping or deferring an item, or adding work no item asks for.
 - **A change a configured project feels:** a `risa.json` key renamed or removed, a command or its output changed in a way a project's scripts or docs read, a new release a project must take.

@@ -36,7 +36,8 @@
 // planner, backlog or inbox session whose own account (host.mjs claudeAccount) isn't the
 // folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
-// (account.mjs handOffLine), whatever its size; the record keeps the swap's `at` it told
+// (account.mjs handOffLine; a hand-opened planner, with no managed record, is told it
+// carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
 // (swapToldAt). Its subagents are never told.
 //
 // Records, in .context beside the sessions folder (the main checkout's .loops):
@@ -690,6 +691,21 @@ function sizeReminder(
   return message;
 }
 
+/** A hand-opened planner's swap line: it carries on here, or reopens on the new account. */
+export function planCarryOnLine(
+  /** @type {string} */ topic,
+  /** @type {string} */ from,
+  /** @type {string} */ to,
+) {
+  let branch = `plan/${topic}`;
+  try {
+    branch = branchKinds().branch("plan", topic);
+  } catch {
+    /* no project config here: the default form */
+  }
+  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary commit the PRD and plan as they stand on ${branch} with a _Hand-over_ section at the top of the plan, then tell the user in one line that \`${toolCmd.prd} plan ${topic} --open\` in a new terminal reopens it on ${to}, and only then run \`${toolCmd.prd} end\`.`;
+}
+
 /**
  * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
  * when its own account isn't the current account's folder it would open on now (a pin
@@ -721,7 +737,11 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const state = readAccountState(accountStatePath(env));
     const topic = session.topic || name.replace(/^(prd|plan)-/, "");
-    const line = handOffLine(session.kind, topic, of(own), current.name, { inbox });
+    // A hand-opened planner (no managed record) is never ended with no replacement.
+    const line =
+      session.kind === "plan" && !session.managed
+        ? planCarryOnLine(topic, of(own), current.name)
+        : handOffLine(session.kind, topic, of(own), current.name, { inbox });
     return line ? { at: state?.at ?? "", line } : null;
   } catch {
     return null;

@@ -188,6 +188,7 @@ describe("notify", () => {
     expect(old).toHaveLength(1);
     expect(old[0]).toMatchObject({ kind: "report", topic: NOTIFY_TOPIC });
     expect(old[0].text).toMatch(`Risa v${VERSION} is out; this project pins 0.1.0`);
+    expect(old[0].text).toMatch(`run risa install ${VERSION}, then set risaVersion to ${VERSION}`);
     expect(asksIn(join(root, "current"))).toEqual([]);
     expect(existsSync(shipAsks) ? readdirSync(shipAsks) : []).toEqual([]);
     expect(existsSync(join(repo, ".loops", ".asks"))).toBe(false);
@@ -238,9 +239,44 @@ describe("notify", () => {
       from: { project: "sample-ship" },
     });
     expect(m.text).toMatch("If this project pins a lower risaVersion");
+    expect(m.text).toMatch(`run risa install ${VERSION}, then set risaVersion to ${VERSION}`);
     expect(queued(remote, "sample-old")).toEqual([]);
     expect(queued(remote, "sample-ship")).toEqual([]);
     expect(asksIn(join(root, "old"))).toHaveLength(before + 1);
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
+
+  it("sends no store message to a checkout here whose config doesn't validate (RISA-1111)", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const bad = sample(join(root, `bad-${Math.random().toString(36).slice(2)}`), "sample-bad", "0.1.0");
+    const config = JSON.parse(readFileSync(join(bad, "risa.json"), "utf8"));
+    writeFileSync(join(bad, "risa.json"), JSON.stringify({ ...config, risaVersion: 7 }));
+    machine(repo, join(root, "old"), bad);
+    const { remote, clones } = store("faraway.md", "sample-old.md", "sample-bad.md", "sample-ship.md");
+    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=faraway\n");
+    expect(r.err).toMatch(`ship notify: ${bad} skipped: `);
+    expect(r.err).not.toMatch("may be messaged as well");
+    expect(queued(remote, "sample-bad")).toEqual([]);
+    expect(queued(remote, "faraway")).toHaveLength(1);
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
+
+  it("says once that a checkout here whose config isn't JSON may be messaged as well", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const bad = sample(join(root, `junk-${Math.random().toString(36).slice(2)}`), "sample-junk", "0.1.0");
+    writeFileSync(join(bad, "risa.json"), "{ not json");
+    machine(repo, join(root, "old"), bad);
+    const { clones } = store("faraway.md");
+    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=faraway\n");
+    const lines = r.err.split("\n").filter(Boolean);
+    expect(lines.filter((l) => l.startsWith(`ship notify: ${bad} skipped: `))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("may be messaged as well"))).toEqual([
+      `ship notify: ${bad}'s name can't be read, so a store project matching it may be messaged as well`,
+    ]);
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
 

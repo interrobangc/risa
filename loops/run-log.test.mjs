@@ -15,7 +15,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendEvent, makeEvent, parseFields, topicOfBranch } from "./run-log.mjs";
+import {
+  appendEvent,
+  makeEvent,
+  noRotation,
+  parseFields,
+  rotateOutcomes,
+  topicOfBranch,
+} from "./run-log.mjs";
 import "./config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -80,6 +87,11 @@ describe("appendEvent", () => {
     expect(topicOfBranch("hotfix/tidy-up")).toBe("tidy-up");
     expect(topicOfBranch("dev")).toBe("");
     expect(makeEvent("x", { topic: "given", branch: "prd/other" }).topic).toBe("given");
+  });
+
+  it("names rotate's outcomes, failed and refused being no rotation (RISA-1168)", () => {
+    expect(rotateOutcomes).toEqual(["opened", "failed", "closed", "replan", "refused"]);
+    expect(rotateOutcomes.filter((o) => noRotation.has(o))).toEqual(["failed", "refused"]);
   });
 });
 

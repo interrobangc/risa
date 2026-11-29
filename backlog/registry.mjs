@@ -30,10 +30,13 @@ import { BacklogError } from "./format.mjs";
 // A broken config: one line named for the command that imported this, and exit 2.
 const { config } = loadConfigOrExit(commandName("backlog"));
 
-/** hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its planner runs on Fable. */
-export const FLAGS = ["hold", "done", "standing", "alone", "design"];
+/**
+ * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its planner runs on Fable;
+ * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed).
+ */
+export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan"];
 /** The worked-out states, as `prd list` prints them. */
-export const STATES = ["to-write", "planned", "running", "idle", "hold", "done"];
+export const STATES = ["to-write", "planned", "running", "idle", "hold", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
 export const WAITING = ["inbox", "triaged", "in-progress"];
 
@@ -256,15 +259,18 @@ export const withoutAfter = (rows, met) =>
 
 /**
  * A topic's state. `done` first; then `running` (a hand start of a held topic
- * still runs); then `hold`; then a standing topic is `planned` while it has
- * triaged items and `idle` without; any other is `planned` once its plan is
- * on dev, else `to-write`.
+ * still runs, and a flagged `replan` one is left to its orchestrator); then
+ * `hold`; then `replan` for a row flagged so (standing or not, its plan on dev
+ * or not: it waits for its planner); then a standing topic is `planned` while
+ * it has triaged items and `idle` without; any other is `planned` once its
+ * plan is on dev, else `to-write`.
  * @param {Row} row @param {Facts} facts
  */
 export function stateOf(row, facts) {
   if (row.flags.includes("done")) return "done";
   if (facts.worktrees.has(row.topic)) return "running";
   if (row.flags.includes("hold")) return "hold";
+  if (row.flags.includes("replan")) return "replan";
   if (row.flags.includes("standing")) return (facts.waiting.get(row.topic) ?? 0) > 0 ? "planned" : "idle";
   return facts.plans.has(row.topic) ? "planned" : "to-write";
 }

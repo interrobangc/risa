@@ -18,7 +18,9 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # which stays on the trunk), and loops, $main/.loops (every other worktree, and
 # the tool's state), for the repo DIR is in. With no DIR: the repo the current
 # directory is in when the machine config lists it, else the one this file is in,
-# as with no machine config. Listed, it finds the config too: the current
+# as with no machine config, unless this file is an installed release or package
+# and the current directory's checkout has a config (the one config.mjs's
+# configPath reads). Listed, it finds the config too: the current
 # checkout's risa.json, else the main checkout's (machine.mjs configFor), and
 # exports RISA_CONFIG and its mark RISA_CONFIG_FOUND as that path when RISA_CONFIG
 # is unset or equals the mark (a found one, inherited from the shell that started
@@ -35,6 +37,20 @@ find_repo() {
       1) ;;
       *) exit 2 ;;
     esac
+  fi
+  # Unlisted, from an installed copy (config.mjs's `installed`: a path under
+  # node_modules, or a folder in $HOME/.risa/releases): the checkout configPath takes
+  # the config from, the nearest folder up from here holding .git when it has one.
+  local tool releases at
+  if [[ -z $from ]]; then
+    tool=$(cd "$loops_lib_dir/.." && pwd -P)
+    releases=$(cd "${HOME:-}/.risa/releases" 2>/dev/null && pwd -P)
+  fi
+  if [[ -z $from ]] && [[ /$loops_lib_dir/ == */node_modules/* \
+    || (-n $releases && ${tool%/*} == "$releases") ]]; then
+    at=$PWD
+    while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
+    if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
   fi
   main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   loops=$main/.loops

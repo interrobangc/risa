@@ -9,7 +9,7 @@ What runs `{{prd}}` (`loops/`).
 ## The dispatcher
 
 - **`{{prd}} dispatch`**, in a tab of its own, ticks every 60 s: one action from the pick (start, plan or reopen a topic, in row order, under the cap, no hot-file collision), the keep-alive (backlog, inbox), session requests, the context and stuck follow-ups, the pickup, `tidy` every six hours. `--pause`/`--resume`, `--cap`, `--dry-run`.
-- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now" or "leave it"; never defaults): **quiet** (no heartbeat for 30 min, nothing running), a watch action unhandled, or **notified** (a notification came after its turn ended, no turn for 10 min: Risa can't wake it; a SendMessage may).
+- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing: "close it out", or "leave it"; never defaults): **quiet** (no heartbeat for 30 min, nothing running), a watch action unhandled, or **notified** (a notification came after its turn ended, no turn for 10 min: Risa can't wake it; a SendMessage may).
 - **The stop mark:** `--stop` and `--restart` record the end (`stopped` in `.loops/.dispatch.json`: pid, time, why); every end logs a line in `.dispatch.log`. A gone pid with no mark crashed or was killed.
 
 ## The load gate
@@ -18,7 +18,7 @@ Busy: the 5-minute load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and
 
 ## Recorded sessions
 
-A session started through `session.sh` (prd, plan, backlog, inbox, hotfix, recovery) has `.loops/.sessions/<name>.json`: pid, kind, topic, dir, managed, ended. It outlives the session, goes with its worktree; live is its pid, started when recorded. `{{prd}} bye` finds the caller's role there (a `slice/` branch is a loop) and lists what's open (work not committed or pushed, worktrees, a stack, a held lease, jobs, questions; exit 3), or releases its leases and ends it; a loop only reports.
+A session started by `session.sh` (prd, plan, backlog, inbox, hotfix, recovery) has `.loops/.sessions/<name>.json` (pid, kind, topic, dir, managed, ended), outliving the session, gone with its worktree; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` branch is a loop) and lists what's open (work not committed or pushed, worktrees, a stack, a held lease, jobs, questions; exit 3), or releases its leases and ends it; a loop only reports.
 
 ## Worktrees and leases
 

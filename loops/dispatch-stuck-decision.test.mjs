@@ -2,6 +2,7 @@
 // The tick that acts on it is dispatch-stuck-tick.test.mjs's.
 import { describe, expect, it } from "vitest";
 import {
+  STUCK_IDLE_OPTIONS,
   STUCK_OPTIONS,
   STUCK_SESSION,
   busyUnder,
@@ -183,6 +184,48 @@ describe("the stuck decision", () => {
     expect(
       decide({ sessions: [sess({ pid: 101 })], heartbeats: [], entries: entry({ answer: "leave" }) }),
     ).toEqual([{ type: "clear", session: "prd-x", askId: null }]);
+  });
+
+  // RISA-1124: a standing topic idle with nothing runnable isn't a stalled wave.
+  it("asks an idle standing topic to close it out or leave it, never a mid-wave rotate", () => {
+    const idleWhy = (topic) => (topic === "x" ? "no waiting items" : null);
+    const [a] = asks({ idleWhy });
+    expect(a).toMatchObject({ session: "prd-x", topic: "x", options: STUCK_IDLE_OPTIONS, idle: true });
+    expect(a.text).toMatch(
+      /^prd-x is idle and holding a lane: x is a standing topic with no slice in flight/,
+    );
+    expect(a.text).toContain("(no waiting items)");
+    expect(a.text).toMatch(/Close it out \(risa rm\), or leave it\?$/);
+    expect(a.text).not.toMatch(/mid-wave|rotate/i);
+    expect(a.options).toEqual(["close it out", "leave it"]);
+    // A slice in flight (or something runnable): idleWhy is null, and the ask is today's.
+    const [b] = asks({ idleWhy: () => null });
+    expect(b).toMatchObject({ options: STUCK_OPTIONS, idle: false });
+    expect(b.text).toMatch(
+      /^prd-x looks stuck: no tool call for 40m.*Rotate it now \(mid-wave\), or leave it\?$/,
+    );
+    expect(asks()[0].text).toBe(b.text);
+  });
+
+  it("an idle question's answer closes (a plain rotate), never rotates mid-wave", () => {
+    expect(stuckAnswer(STUCK_IDLE_OPTIONS[0], true)).toBe("close");
+    expect(stuckAnswer("1", true)).toBe("close");
+    expect(stuckAnswer(STUCK_IDLE_OPTIONS[1], true)).toBe("leave");
+    expect(stuckAnswer("rotate it now", true)).toBe("leave");
+    expect(stuckAnswer("close it out")).toBe("leave");
+    const entry = { "prd-x": { pid: 100, since: 0, askId: "a1", idle: true } };
+    const q = [
+      { id: "a1", topic: "x", kind: "question", session: STUCK_SESSION, answeredAt: ago(1), answer: "1" },
+    ];
+    expect(decide({ entries: entry, asks: q })).toEqual([
+      { type: "answered", session: "prd-x", answer: "close", askId: "a1" },
+      { type: "close", session: "prd-x", pid: 100, topic: "x" },
+    ]);
+    expect(decide({ entries: entry, asks: q, gates: { project: "home is elsewhere" } })[1]).toEqual({
+      type: "gated",
+      session: "prd-x",
+      why: "home is elsewhere",
+    });
   });
 
   it("a paused dispatcher does nothing", () => {
