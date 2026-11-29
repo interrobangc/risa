@@ -13,9 +13,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State         | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------- | ------------------------------ |
-| 80    | 21   | RISA-1189 | opus  | agent spawned |                                |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
+| 80    | 21   | RISA-1189 | opus  | merged | 4f92765                        |
 
 Wave 21 (2026-11-29): slice 80 alone. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
 
