@@ -13,7 +13,7 @@
 | 1     | 1    | landed  | 3eac23d                          |
 | 2     | 2    | landed  | 01df32c                          |
 | 3     | 3    | landed  | 77f6fd1                          |
-| 4     | 4    | planned | —                                |
+| 4     | 4    | started | —                                |
 | 5     | 5    | planned | —                                |
 | 6     | 6    | planned | —                                |
 | 7     | 6    | planned | —                                |
@@ -25,6 +25,8 @@
 **Next (wave 4):** slice 4 (asks through the store), blocked by 3 only: ready. Start it at the next session (sync first). Slice 3's notes: `writeBrief` also takes `main` and returns `ok`; `briefPrompt` takes `outside` and `problems` (not in the basis); an unparseable stored brief is written over; `RANKS_FILE`/`LEDGER_FILE` exported from `loops/fleet-brief.mjs`, already hashed into the basis. Handed off d49ee72 (quick check passed), merged 01df32c. Tier none; sync: no merge needed. `pnpm test` on the merged tip: first run 12 failed (load, another PRD's checks), rerun green (3182). **Landed** in main as 0b367fd through PR #84 (`--no-review`: Codex out of credits), tier none, on an unsynced tip (main's 2 commits shared no file); report a148; worktree removed.
 
 **Wave 3 (2026-11-29, new session):** ingest found nothing new; sync: no merge needed. Slice 3 started: worktree `.loops/central-backlog-3`, agent spawned on opus; watch running. Slice 2's notes for later slices: add a verb as a `VERBS` entry plus its `USAGE` lines; a first argument that isn't a verb is a project name; `--json` sends problems to stderr; the store lookup in `fleet.mjs` copies `message.mjs`'s (`storeRepoFor` isn't exported). Slice 1 added `targetOf` to `loops/fleet-digest.mjs`; a stand-in `fleet` must provide `targetOf`, `digestOf`, `charterOf`, `digestStep`. RISA-794 and RISA-1159 claimed.
+
+**Wave 4 (2026-11-29, new session):** wave 3 confirmed in main as 69027e3; no cut-off landing. Ingest found nothing new for this topic; sync: no merge needed. Slice 4 started: worktree `.loops/central-backlog-4`, agent spawned on opus; watch running.
 
 **Backlog:** RISA-1159 is `done` when slice 4 lands, RISA-794 when slices 6 and 7 have. No new items for this topic at wave 1's ingest.
 
