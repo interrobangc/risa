@@ -274,14 +274,38 @@ function noticeTarget({ key, label }) {
 }
 
 /**
+ * Whether a notice's test is on the verdict's quarantine list and has no passing
+ * result there: skipped, or failed in the quarantine step (RISA-1156). The name
+ * comes from the list, matched by the notice's key, so a label cut short can't
+ * hide it.
+ * @param {any} v
+ * @param {string} file
+ * @param {string} key
+ */
+function quarantinedUnpassed(v, file, key) {
+  /** @type {{ file: string, name: string }[]} */ const list = Array.isArray(v.quarantineList)
+    ? v.quarantineList
+    : [];
+  return list.some((e) => {
+    if (findingKey({ file, name: e.name }) !== key || !isQuarantined([e], file, e.name)) return false;
+    const results = (v.quarantined ?? []).filter(
+      (/** @type {{ file?: string, name?: string }} */ t) => t.file === file && t.name === e.name,
+    );
+    return !results.length || results.some((/** @type {{ status?: string }} */ t) => t.status !== "passed");
+  });
+}
+
+/**
  * Whether a verdict ran a job or test file and passed it: a narrowed run only its
  * files, a whole run every job and file up to the tier it reached. A flake, a
- * quarantined test that didn't pass, or a brake on it isn't a pass.
+ * quarantined test that didn't pass (a listed test needs its own passing result),
+ * or a brake on it isn't a pass.
  * @param {any} v
  * @param {ReturnType<typeof verdictFailures>} fails
  * @param {{ job: string } | { file: string }} target
+ * @param {string} key the notice's key
  */
-function ranAndPassed(v, fails, target) {
+function ranAndPassed(v, fails, target, key) {
   const tiers = ciTiers();
   const reached = v.ranTier ?? v.tier;
   if (!tiers.isTier(reached) || v.notBuilt?.length) return false;
@@ -313,6 +337,7 @@ function ranAndPassed(v, fails, target) {
     !(v.quarantined ?? []).some(
       (/** @type {{ file?: string, status?: string }} */ t) => on(t) && t.status !== "passed",
     ) &&
+    !quarantinedUnpassed(v, file, key) &&
     !(v.brake?.files ?? []).includes(file) &&
     !(v.brake?.tests ?? []).some(on)
   );
@@ -334,7 +359,7 @@ export function clearsBrakeNotice(notice, { commit, verdict, onTip, trunk = conf
   const fails = verdictFailures(verdict);
   if (fails.partial) return false;
   const target = noticeTarget(parsed);
-  if (!target || !ranAndPassed(verdict, fails, target)) return false;
+  if (!target || !ranAndPassed(verdict, fails, target, parsed.key)) return false;
   const tip = verdict.target ?? verdict.commit;
   return typeof tip === "string" && !!tip && onTip(commit, tip);
 }
