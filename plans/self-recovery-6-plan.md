@@ -10,16 +10,16 @@
 
 **Models:** slices on opus (all carry real logic or prompt wording to work out).
 
-| Slice | Wave | State                                                                                          | Merge into `prd/self-recovery-6` |
-| ----- | ---- | ---------------------------------------------------------------------------------------------- | -------------------------------- |
-| 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits)            | 23a33718                         |
-| 2     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits)            | c80746b2                         |
-| 3     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits)            | c649ef2a                         |
-| 4     | 3    | fix merged 9b8d312c (56d59787: jobs line moved, inbox line cut, inbox cap 2200→2350); CI rerun | e43a9aa2, 9b8d312c               |
+| Slice | Wave | State                                                                               | Merge into `prd/self-recovery-6` |
+| ----- | ---- | ----------------------------------------------------------------------------------- | -------------------------------- |
+| 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits) | 23a33718                         |
+| 2     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits) | c80746b2                         |
+| 3     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits) | c649ef2a                         |
+| 4     | 3    | green: CI unit run 46316133698 on 2739695a; PR #157 in review                       | e43a9aa2, 9b8d312c               |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
-**Next:** wave 3 in flight: slice 4 (opus). Boundary done 2026-11-29: ingest (nothing new), prd list (queue-tender, asks-relay-2 planned, not running: no clash), sync skipped (main shares no file). On hand-off: merge, `risa ci run`, `risa backlog done RISA-913`, PR, land, `risa rm self-recovery-6`. Docs at wave 2's landing: `--then` folded into `loops/docs/recovery.md`'s Jobs line.
+**Next:** land wave 3 (the last): PR #157, `risa review --wait`, then `risa land self-recovery-6 --tier unit`, report, `risa rm self-recovery-6`. Docs at wave 3's landing: backlog watch follow-up (`--then` a `risa message` to its own project) folded into `loops/docs/recovery.md`'s Jobs line. Slice 4's fix raised the inbox prompt cap in `loops/prompt.test.mjs` from 2200 to 2350 chars.
 
 **Notes:** slice 3 also edited `loops/prompt.test.mjs` (4 assertions, 2 new cases) and trimmed `loops/docs/loop.md` to fit its budget; the green-wave bullet still names `risa wait check`, and `ci run`/`review --wait` bullets are unwrapped (the shared wait rule covers them). Slice 2: while a follow-up runs the job already reads done/failed, so `stop` doesn't end the follow-up. Slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
 
