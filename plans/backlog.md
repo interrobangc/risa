@@ -104,7 +104,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1156 | bug | live | fixes-bug | prd/fixes-bug | A trunk brake notice is withdrawn when its test is quarantined and skipped: clearsBrakeNotice (ci/blame.mjs ranAndPassed) treats a quarantineList entry with no quarantined result as a pass; require an explicit passing result for listed tests, as splitFailures does |
 | RISA-1157 | bug | live | fixes-bug | prd/fixes-bug | ci status skips the brake-notice sweep for a cached trunk verdict, so a sweep that failed on its first read (backlog or board unreadable) is never retried: ci/ci-status.mjs caches the verdict before clearFixedNotices; track the sweep apart from the verdict cache |
 | RISA-1158 | bug | live | fixes-bug | prd/fixes-bug | ship's rerun of a cancelled release base (RISA-1145, release/ship.mjs:238) asks for tier "full", which Risa's risa-tiers.json doesn't define (its only tier is unit), so risa ship crashes: 'Error: unknown tier "full" (unit)' at ci/tier-data.mjs ciRefName. Use the config's highest tier, not a literal |
-| RISA-1159 | plan | triaged | central-backlog-2 |  | Fleet asks through the store: each project's asks answered from the front door, and project backlog sessions opened only on demand |
+| RISA-1159 | plan | triaged | central-backlog |  | Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher |
 | RISA-1160 | plan | triaged | central-backlog-3 |  | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
 | RISA-1161 | bug | ready | fixes-bug | prd/fixes-bug | The pin skips the main checkout's config for a worktree with none: pinTarget (loops/pin.mjs pinnedConfig) reads only the cwd checkout's config, while machine.mjs configFor falls back to the main checkout's, so such a worktree runs the linked release, not its pin, and misses the refusal |
 | RISA-1162 | bug | ready | fixes-bug | prd/fixes-bug | risa install accepts a fresh clone without checking it is the tag: git clone --branch v<x> picks a same-named branch over the tag, so a source with a branch v<x> installs that branch's commit; verify HEAD against refs/tags/v<x>^{} after the clone, as the reuse path does (loops/install.mjs) |
@@ -114,6 +114,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1166 | bug | triaged | fixes-bug |  | The pick's spent-row rule (dispatch-pick.mjs spentRow) counts only triaged items as waiting, so a planned topic whose worktree was removed with its items claimed (in-progress) reads spent and is never restarted, and its reason tells the user to mark it done |
 | RISA-1167 | bug | triaged | fixes-bug |  | rm.sh --replan removes the worktree and session record before its tail merge, and a failed merge only prints, so rotate's replan close ends the orchestrator with the latest Status not on the trunk |
 | RISA-1168 | bug | triaged | fixes-bug |  | rotate.sh logs an opened rotate event before the hand-off is confirmed, so an opener failure or a --self timeout leaves 'opened' in the run log and the land-idle backstop skips that landing for good |
+| RISA-1169 | plan | triaged | central-backlog-2 |  | Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it |
+| RISA-1170 | plan | triaged | central-backlog-2 |  | An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand |
 
 ## Items
 
@@ -178,6 +180,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-438 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
 - 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (Robert Bo Davis): User 2026-11-29: whatever the user talks to must be able to open agents, read files and run commands on any machine in the fleet quickly; cold sessions must keep that reach (a message to a machine wakes a session there).
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
 
 ### RISA-459 · chore · Backlog: 151 items read 'live' because the dev-into-staging-into-main release merge (cc3e1d8b, B-33) put their commits on origin/main, though production hasn't launched; give live a real meaning (a production marker such as a tag or a recorded deploy) or show main as staging until launch
 
@@ -250,6 +254,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-794 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-28 (plan/risa-next-3): Planned in risa-next-3 (2026-11-28): plans/risa-next-3-prd.md, five slices; row held after two skeptic send-backs, landed on the user's word (a76).
 - 2026-11-29 (plan/central-backlog): Replanned 2026-11-29 (plan/central-backlog): plans/central-backlog-prd.md, six slices (digest, risa fleet, ranks and ledger, front-door prompt, dispatcher overlay, docs); steps 4 and 5 cut to central-backlog-2 and -3.
+- 2026-11-29 (plan/central-backlog): Replanned again 2026-11-29 on the user's decisions after the clean-room critique: seven slices (digest, risa fleet, the brief, asks through the store, lighter ranks and ledger, the overlay, the prompt and docs). No door claim, no ack, no required cite. The cross-machine message route is a hard requirement and is not touched. Lane budget: RISA-1170.
 
 ### RISA-820 · feature · Risa: cross-repo topics: a Risa topic can change a configured subproject's code (Caretook), each side passing its own repo's checks
 
@@ -274,6 +279,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-912 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
 - 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
 
 ### RISA-913 · plan · Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming
 
@@ -286,6 +292,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-913 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
 - 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
 
 ### RISA-968 · feature · Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config)
 
@@ -772,14 +779,15 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-29 (Robert Bo Davis): 2026-11-29: hit on v0.2.8 (report a133); worked around by pushing the base to ci/unit/release-v0.2.8
 - 2026-11-29 (Robert Bo Davis): Moved from fixes-tooling 2026-11-29 by the backlog session: it touches release/ship, fixes-bug's hot file while it works RISA-1103; fixes-tooling's lane closes.
 
-### RISA-1159 · plan · Fleet asks through the store: each project's asks answered from the front door, and project backlog sessions opened only on demand
+### RISA-1159 · plan · Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher
 
 - status: triaged
-- prd: central-backlog-2
+- prd: central-backlog
 - owner:
 - commit:
 
 - 2026-11-29 (plan/central-backlog): Step 4 of the fleet-prioritization build order (the user, 2026-11-29), cut from central-backlog's replan (plans/central-backlog-prd.md, Out of scope). The digest already carries each project's open asks; this adds the answer path through the store (applied by the home dispatcher) and stops keeping a backlog session open per project.
+- 2026-11-29 (plan/central-backlog): Second replan 2026-11-29 (the user): the answer path moved into central-backlog (slice 4, plans/central-backlog-plan.md). Its other half, backlog sessions opened only on demand, is RISA-1169 in central-backlog-2.
 
 ### RISA-1160 · plan · Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user
 
@@ -861,3 +869,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/self-recovery-3): Codex on PR #80 (self-recovery-3), thread PRRT_kwDOV9ctaM69Lqvt, loops/rotate.sh:299: log a failed hand-off as its own outcome (or only after the hand-off starts), and have gatherLandIdle ignore it
+
+### RISA-1169 · plan · Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it
+
+- status: triaged
+- prd: central-backlog-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/central-backlog): Cut from RISA-1159 by central-backlog's second replan (the user, 2026-11-29): the answer path moved into central-backlog, this half stays. Plan with RISA-1123 (one inbox session). Hard condition, the user 2026-11-29: 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' A message to a machine must wake a session there that can open agents, read files and run commands; losing that reach is not acceptable. Overlaps self-recovery-4 (cold sessions), which stays after central-backlog.
+
+### RISA-1170 · plan · An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand
+
+- status: triaged
+- prd: central-backlog-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/central-backlog): From the clean-room critique (2026-11-29). Out of scope for central-backlog on the user's word 2026-11-29: a later item for central-backlog-2 or -3. May need one dispatcher per machine. Until then a session sets lanes per project by judgment (plans/central-backlog-prd.md, Out of scope).
