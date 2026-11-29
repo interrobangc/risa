@@ -56,7 +56,7 @@
 | 44    | 14   | RISA-1158       | opus   | merged        | ea9e51a                    |
 | 45    | 15   | RISA-1161       | opus   | merged        | 900b3bc                    |
 | 46    | 15   | RISA-1162       | opus   | merged        | 6c62a8e                    |
-| 47    | 15   | RISA-1163       | opus   | agent running | —                          |
+| 47    | 15   | RISA-1163       | opus   | merged        | d737d2a                    |
 | 48    | 15   | RISA-1165       | opus   | agent running | —                          |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
