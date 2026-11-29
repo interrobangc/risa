@@ -554,7 +554,8 @@ describe("liveness", () => {
     expect(argsOf()).toEqual(["--settings", scripts("context-settings.json"), "go"]);
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect(run("session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
-    expect(argsOf()).toEqual(["go"]);
+    // Only the conversation id it records (RISA-1186): no settings.
+    expect(argsOf()).toEqual(["--session-id", record("hotfix-t").session, "go"]);
     const shown = join(root, "env-stub");
     writeFileSync(
       shown,
@@ -782,7 +783,10 @@ describe("sessions start through the wrapper", () => {
       exit: 0,
     });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(args.slice(0, 4)).toEqual([
+    // A fresh hotfix leads with the conversation id it records (RISA-1186).
+    expect(args.slice(0, 6)).toEqual([
+      "--session-id",
+      record("hotfix-trim").session,
       "--model",
       "sonnet",
       "--remote-control",
