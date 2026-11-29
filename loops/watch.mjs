@@ -50,6 +50,7 @@
 //
 // Settings (minutes unless said): RISA_WATCH_QUIET_MIN (20),
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
+// RISA_WATCH_BUSY_STALE_MIN (90, no progress under a running child: a hung run),
 // RISA_WATCH_LEFT_MIN (60, a `left` mark's recheck without --until),
 // RISA_WATCH_SLEEP_GAP (seconds, 600), RISA_WATCH_POLL (seconds, 60);
 // RISA_WATCH_WAKE=off ignores the wake time (tests).
@@ -91,6 +92,7 @@ export function settingsFrom(/** @type {NodeJS.ProcessEnv} */ env = {}) {
     quietMin: num("RISA_WATCH_QUIET_MIN", 20),
     restartMin: num("RISA_WATCH_RESTART_MIN", 10),
     noProgressMin: num("RISA_WATCH_NO_PROGRESS_MIN", 45),
+    busyStaleMin: num("RISA_WATCH_BUSY_STALE_MIN", 90),
     leftMin: num("RISA_WATCH_LEFT_MIN", 60),
     sleepGapSec: num("RISA_WATCH_SLEEP_GAP", 600),
     pollSec: num("RISA_WATCH_POLL", 60),
@@ -242,6 +244,13 @@ export function decide({
     let s;
     if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
     else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
+    else if (busy.length && progress !== null && now - progress >= settings.busyStaleMin * MIN)
+      // A live child past the busy limit with no commit or change: likely a hung run.
+      s = {
+        state: "no-progress",
+        since: progress,
+        reason: `running ${shorten(busy[0], 80)}, but no commit or change for ${ago(now - progress)}`,
+      };
     else if (busy.length) s = { state: "ok", since: null, reason: `running ${shorten(busy[0], 80)}` };
     else if (isQuiet(last))
       s = { state: "quiet", since: last, reason: `no tool call for ${ago(now - (last ?? now))}` };
