@@ -29,6 +29,7 @@
 | 59    | 20   | RISA-1184 | opus  | merged | bbad3fd                    |
 | 60    | 21   | RISA-1186 | opus  | merged | 621f18d                    |
 | 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
+| 62    | 23   | RISA-722  | opus  | ready  |                            |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -42,7 +43,7 @@ Waves 18–21 (slices 56–60, RISA-1178/1179/1183/1184/1186) landed 2026-11-29 
 
 **Wave 22** (slice 61, RISA-1187): landed 2026-11-29 in main as 201aee4 through PR #119 (tier unit, run 46277146442 on f23a0ab9; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 13 commits shared no file); to-test file `to-test/2026-11-29-1023-fixes-bug.md`; report filed. Slice worktree removed. No doc fold: `loops/docs/machinery.md` is at its budget and session.sh's comment records the cleared variables.
 
-**For the next session:** no slice in flight (idle hand-over after wave 22 landed). No triaged fixes-bug item waits. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`.
+**Wave 23** (slice 62, RISA-722, routed here by the backlog session 2026-11-29; the gate code lives in Risa's `ci/`): planned 2026-11-29.
 
 **Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -667,3 +668,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/session.test.mjs`): with `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` set in its environment, `session.sh` starts the stub `claude` without them, and with `CLAUDE_CONFIG_DIR` and a `RISA_*` variable still set.
 - The hotfix `--session-id` tests from slice 60 still pass unchanged.
+
+## Slice 62: A release run keeps a recorded override on the same commit
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/release-gate.test.mjs
+
+**Build (RISA-722):** `ci override` (`ci/release-gate.mjs`) writes `release-gate` success with an `OVERRIDE: <reason>` description on the staging PR's head, but a later `ci release` on that same commit writes its verdict's status over it, so a failing or error run blocks main again after the user overrode it. Before `release()` writes, read the commit's current `release-gate` status (`gh api repos/{owner}/{repo}/commits/<sha>/statuses`, the newest for the context): when it is an override (success, description starting `OVERRIDE:`) and the new status doesn't pass, keep it, write nothing, and log that the override stands with the run's own result beside it; a passing status still writes as before. Second-zone filing and the exit code stay as they are. When the status can't be read, refuse to write rather than risk replacing an override, with a retry line. A new commit on the PR needs a new run as before: the override speaks only for its commit.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/release-gate.test.mjs`): a failing release run on a commit whose `release-gate` is an OVERRIDE writes no status and says the override stands; a passing one writes; with no override it writes the failure as before; an unreadable status writes nothing.
