@@ -48,7 +48,7 @@
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none, full local check green on ee4cd37; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-28-1737-fixes-bug.md`; report a84 filed. Codex's one P2 (output overflow left the group alive) was fixed in the wave (14ff16b); Codex then ran out of credits, so the final tip landed with `--no-review`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
+**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none); to-test file `to-test/2026-11-28-1737-fixes-bug.md`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
 
 **Wave 9** (slices 31–34, RISA-1097/1100/1099/1104): landed 2026-11-28 in main as b4b57d6 (PR #55, tier unit, run 46200075368; Codex out of credits, so `--no-review`; unsynced tip, main's 2 commits shared no file); to-test file `to-test/2026-11-28-1814-fixes-bug.md`; report filed. RISA-1104 was wave 8's own fault: `loops/dispatch-lock.test.mjs` failed on Linux only and main's CI was red from 284d251 to b4b57d6, because wave 8 landed at tier none on a local macOS check. The backlog session was told when the fix reached main.
 
