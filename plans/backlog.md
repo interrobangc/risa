@@ -156,6 +156,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1149 | feature | triaged | research-store |  | Private research storage in the inbox store: research and discussion notes kept as files in the private inbox repo (backlog/inbox-store.mjs), never in a project's repo; e.g. risa research <topic> [list\|show\|edit], readable by any project's sessions on any machine and named in hand-over briefs |
 | RISA-1150 | bug | triaged | fixes-bug-urgent |  | project-check's prompt golden for the inbox case depends on the machine: it renders the inbox prompt from ~/.risa (the inbox store clone and the machine config), so a golden written on a machine lists the store's projects, while CI (no ~/.risa) renders 'inbox (exit 1) ... no inbox store: no repo in the machine config has an inbox group' and fails (Caretook prompt-golden.txt:667). Repro: env -i HOME=<empty dir> node node_modules/risa/loops/project-check.mjs. Fix: render it against a fixture store and machine config, or leave the inbox case out of the golden |
 | RISA-1151 | bug | triaged | fixes-bug |  | RISA_CLAUDE_CONFIG_DIR naming ~/.claude still exports CLAUDE_CONFIG_DIR=~/.claude (the env override skips accountKey's default-folder case that the machine-config pin now takes, RISA-1137) |
+| RISA-1152 | bug | triaged | usage-aware-drain |  | account swap: when an automatic swap's first reading is already 100%, the same tick's limited stop marks old-account sessions limited (the swap is computed before the state write), so they wait for the old reset |
+| RISA-1153 | bug | triaged | usage-aware-drain |  | automatic swap: usableTarget accepts a backup with an active rate_limit stall when its windows are stale, absent or under the drain line, so the dispatcher swaps onto an account it knows is limited |
+| RISA-1154 | bug | triaged | usage-aware-drain |  | automatic swap: with three or more accounts, A to B then B to C drops A's reset exclusion (the state keeps only the last from), so a stale-reading A can be swapped back to before its reset |
+| RISA-1155 | bug | triaged | usage-aware-drain |  | account swap: autoSwapOf's backup set exempts every session on the old account from the stop line, including ones pinned there (claudeChoiceFor keeps them on it), so pinned sessions run past 98% to 100% |
 
 ## Items
 
@@ -1236,3 +1240,39 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (prd/usage-aware-drain): Found by usage-aware-drain slice 7: loops/host.mjs claudeConfigDir's RISA_CLAUDE_CONFIG_DIR branch.
+
+### RISA-1152 · bug · account swap: when an automatic swap's first reading is already 100%, the same tick's limited stop marks old-account sessions limited (the swap is computed before the state write), so they wait for the old reset
+
+- status: triaged
+- prd: usage-aware-drain
+- owner:
+- commit:
+
+- 2026-11-28 (prd/usage-aware-drain): Codex P2 on PR #72, loops/dispatch.mjs:1857 (drainStep's end marks use the tick-start swap).
+
+### RISA-1153 · bug · automatic swap: usableTarget accepts a backup with an active rate_limit stall when its windows are stale, absent or under the drain line, so the dispatcher swaps onto an account it knows is limited
+
+- status: triaged
+- prd: usage-aware-drain
+- owner:
+- commit:
+
+- 2026-11-28 (prd/usage-aware-drain): Codex P2 on PR #72, loops/account.mjs:181 (readingPercent ignores merged stalls; drainDecision limits them).
+
+### RISA-1154 · bug · automatic swap: with three or more accounts, A to B then B to C drops A's reset exclusion (the state keeps only the last from), so a stale-reading A can be swapped back to before its reset
+
+- status: triaged
+- prd: usage-aware-drain
+- owner:
+- commit:
+
+- 2026-11-28 (prd/usage-aware-drain): Codex P2 on PR #72, loops/account.mjs:178: keep unexpired exclusions per account.
+
+### RISA-1155 · bug · account swap: autoSwapOf's backup set exempts every session on the old account from the stop line, including ones pinned there (claudeChoiceFor keeps them on it), so pinned sessions run past 98% to 100%
+
+- status: triaged
+- prd: usage-aware-drain
+- owner:
+- commit:
+
+- 2026-11-28 (prd/usage-aware-drain): Codex P2 on PR #72, loops/dispatch.mjs:1612: exempt only sessions whose folder choice moves to the backup.
