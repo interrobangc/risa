@@ -4,15 +4,21 @@
 
 ## Status
 
-| Slice | Wave | State | Merge into `prd/asks-relay` |
-| ----- | ---- | ----- | --------------------------- |
-| 1     | 1    | —     | —                           |
-| 2     | 1    | —     | —                           |
-| 3     | 2    | —     | —                           |
-| 4     | 3    | —     | —                           |
-| 5     | 3    | —     | —                           |
-| 6     | 4    | —     | —                           |
-| 7     | 5    | —     | —                           |
+**From the user:** (none yet)
+
+**Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054). CI unit run 46293417288 failed: `tidy-cli.test` (slice 1: ask.mjs imports backlog/registry.mjs, fixture lacks it) and `sessions.test` (slice 2: inbox-settings lacks UserPromptSubmit); both fixed and merged (slice 1 3201103, slice 2 c18476e); unit run 46294436218 green on 14dc7a5; sync skipped (no shared file); slice worktrees removed. PR #131 open, Codex review out. Docs at landing: none to fold (plan keeps asks docs in module header comments). Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
+
+| Slice | Wave | State  | Merge into `prd/asks-relay` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | merged | c380c9a                     |
+| 2     | 1    | merged | 2110054                     |
+| 3     | 2    | —      | —                           |
+| 4     | 3    | —      | —                           |
+| 5     | 3    | —      | —                           |
+| 6     | 4    | —      | —                           |
+| 7     | 5    | —      | —                           |
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 
@@ -58,12 +64,12 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: loops/hear
 
 **User stories:** US 4.
 
-**Build:** PRD _Implementation decisions_, _The go-between_. `loops/context-settings.json` gains a `UserPromptSubmit` hook running the same `context.mjs hook` line. `loops/heartbeat.mjs`: `heartbeatEvent` maps `UserPromptSubmit` to a prompt event; `applyHeartbeat` stores `promptAt` (its time) on the session's own record only (a subagent never gets one), copied forward by every later event (the record is rebuilt from a fixed field list, so `promptAt` joins it) and never taken as a stop (its own branch, not the stop `else`), changing nothing else; a PostToolUse of AskUserQuestion on the session's own record also sets it (the user answering a relayed poll is active); and only for a prompt a person typed: the slice first checks what Claude Code's `UserPromptSubmit` input carries for a task notification, a background command's wake-up and a SendMessage from another session, and ignores each (no `promptAt`), by its prompt text if nothing else tells them apart (one that opens with a `<task-notification>`, `<agent-message` or other system tag); `loops/host.mjs` `claudeInput` passes the prompt text through if it doesn't already; new exported `lastPrompt(heartbeatDir, sessions)` returns the newest `promptAt` among the named sessions' records whose pid is live (else null). `loops/context.mjs` `runHook` already returns nothing for an event other than PostToolUse once the heartbeat is written; check it, and change it only if not. The header comment names the new event and field.
+**Build:** PRD _Implementation decisions_, _The go-between_. `loops/context-settings.json` gains a new `UserPromptSubmit` hook running the same `context.mjs hook` line. `loops/heartbeat.mjs`: `heartbeatEvent` maps `UserPromptSubmit` to a prompt event; `applyHeartbeat` stores `promptAt` (its time) on the session's own record only (a subagent never gets one), copied forward by every later event (the record is rebuilt from a fixed field list, so `promptAt` joins it) and never taken as a stop (its own branch, not the stop `else`), changing nothing else; a PostToolUse of AskUserQuestion on the session's own record also sets it (the user answering a relayed poll is active); and only for a prompt a person typed: the slice first checks what Claude Code's `UserPromptSubmit` input carries for a task notification, a background command's wake-up and a SendMessage from another session, and ignores each (no `promptAt`), by its prompt text if nothing else tells them apart (one that opens with a `<task-notification>`, `<agent-message` or other system tag); `loops/host.mjs` `claudeInput` passes the prompt text through if it doesn't already; new exported `lastPrompt(heartbeatDir, sessions)` returns the newest `promptAt` among the named sessions' records whose pid is live (else null). `loops/context.mjs` `runHook` already returns nothing for an event other than PostToolUse once the heartbeat is written; check it, and change it only if not. The header comment names the new event and field.
 
 **Acceptance criteria:**
 
 - Unit test (`loops/heartbeat.test.mjs`): a `UserPromptSubmit` input sets `promptAt` on the session record and leaves `running`, `lastStart` and `stoppedAt` as they were; a subagent's input sets none; a prompt that is a task notification, and one that is another session's message, set none; a PreToolUse after a prompt keeps `promptAt` and `stoppedAt`; an AskUserQuestion PostToolUse sets it; `lastPrompt` over two sessions returns the newer live one's and skips a record whose pid is stale; no records gives null.
-- A test reads `loops/context-settings.json` and finds the `UserPromptSubmit` hook with the context hook's command.
+- A test finds the new `UserPromptSubmit` hook in `loops/context-settings.json` with the context hook's command.
 
 **Blocked by:** nothing. **Blocks:** 3.
 
@@ -92,7 +98,7 @@ Stack: no · Reads: plans/self-recovery-4-prd.md · Tests: unit · Blocked by: 3
 
 **Acceptance criteria:**
 
-- Tick test (`loops/asks-relay-tick.test.mjs`, new; stand-ins as self-recovery-4's `loops/headless-push.test.mjs` uses): a `push: go-between` question from a dead `plan-x` session, unrelayed, with no live `backlog` record, gets `push: dispatcher` and one helper whose line holds its text, then `pushedAt`; the next tick starts none for it; with a live `backlog` record and the question 5 minutes old, nothing; at 11 minutes, the hand-over; a live tab asker's overdue question is never handed over; the dispatcher's own reopen ask, filed while a `backlog` record is live, starts no helper at filing; a `fallbackPushes` unit case picks a dead asker's question only with no go-between live or once overdue, and never one with `relayedAt` or `pushedAt` set.
+- Tick test, `loops/asks-relay-tick.test.mjs` (new; stand-ins as self-recovery-4's `loops/headless-push.test.mjs` uses): a `push: go-between` question from a dead `plan-x` session, unrelayed, with no live `backlog` record, gets `push: dispatcher` and one helper whose line holds its text, then `pushedAt`; the next tick starts none for it; with a live `backlog` record and the question 5 minutes old, nothing; at 11 minutes, the hand-over; a live tab asker's overdue question is never handed over; the dispatcher's own reopen ask, filed while a `backlog` record is live, starts no helper at filing; a `fallbackPushes` unit case picks a dead asker's question only with no go-between live or once overdue, and never one with `relayedAt` or `pushedAt` set.
 - The existing own-ask push tests in `loops/dispatch.test.mjs` pass with no backlog record.
 - `risa help` names `--blocks`, `asks --relay`, `--relayed`, `--go-between`, `--watch` and exit 76 (the existing help test in `loops/ask.test.mjs` still passes).
 

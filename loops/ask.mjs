@@ -2,7 +2,9 @@
 // ask | asks | answer: the asks queue's command line (the store is asks.mjs).
 //
 //   ask --topic <t> --question <text> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-//                                     file a question; one with a recommendation says whether it
+//       [--blocks now|soon|no]        file a question: --blocks says how blocking it is (blocked
+//                                     now, the default; blocked soon; not blocking; a report has
+//                                     none). One with a recommendation says whether it
 //                                     takes it after RISA_ASK_DEFAULT_MIN (30) minutes unanswered
 //                                     (--defaults) or waits for the user however long (--waits)
 //                                     It needs --skeptic <id>: a skeptic's `ask` verdict on this
@@ -14,8 +16,17 @@
 //   ask --topic <t> --report <text>                                         file a report
 //   ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0); 75 at the timeout.
 //                                     It applies a due default (then says so on a second line)
-//   asks [--json]                     the open asks, oldest first (a defaulting one with its
-//                                     countdown), then the ones decided for you until dismissed
+//   asks [--json]                     the open asks, ranked (asks.mjs rankAsks): questions by
+//                                     urgency (its --blocks, raised to now when its asker is a
+//                                     live PRD session, runs ask --wait on it, or a registry row is
+//                                     after its topic), then by how many reasons raised it, then
+//                                     oldest first, each with its urgency and reasons (a
+//                                     defaulting one with its countdown); then reports; then the
+//                                     ones decided for you until dismissed. The facts come from
+//                                     the asks folder (asks.mjs factsPaths): the sessions folder,
+//                                     the process table and the main checkout's backlog registry,
+//                                     each optional. --json lists oldest first, each ask with
+//                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
 //   answer <id> <option number or text…>   (refused on a defaulted ask)
@@ -44,6 +55,7 @@
 // holding epoch seconds that `ask` files at and `asks` lists from, so a
 // countdown or an age reads from a fixed now; `--wait` keeps the real clock.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   AskError,
   DEFAULT_WAIT_MIN,
@@ -53,12 +65,14 @@ import {
   clock,
   createAsk,
   dismissAsk,
+  factsPaths,
   formatAsks,
   formatAsksShort,
   getAsk,
   isDue,
   listAsks,
   pushText,
+  rankAsks,
   settleAsk,
   shorten,
   span,
@@ -68,7 +82,7 @@ import { loadConfig, toolCmd } from "./config.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, readRecord } from "./sessions.mjs";
+import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
 const TIMED_OUT = 75;
@@ -194,6 +208,7 @@ async function ask(argv) {
       "here-session",
       "skeptic",
       "chose",
+      "blocks",
     ],
     ["defaults", "waits", "decided"],
   );
@@ -216,6 +231,9 @@ async function ask(argv) {
   if (opts.decided && (opts.skeptic == null || opts.chose == null))
     fail("ask --decided needs --skeptic <id> and --chose <option>");
   if (!opts.decided && opts.chose != null) fail("--chose goes with --decided");
+  if (kind === "report" && opts.blocks != null) fail("a report blocks nothing: drop --blocks");
+  if (opts.blocks != null && !["now", "soon", "no"].includes(opts.blocks))
+    fail(`--blocks takes now, soon or no, not ${opts.blocks}`);
   const input = {
     kind,
     topic: opts.topic || opts["here-topic"] || fail("ask needs --topic <topic> outside a worktree"),
@@ -225,6 +243,7 @@ async function ask(argv) {
     defaults: Boolean(opts.defaults) && !opts.decided,
     waitMin,
     chose: opts.chose ?? null,
+    blocks: opts.blocks ?? null,
   };
   // Everything that can refuse the question comes first: using the record spends it.
   const { chose } = validateAsk(input);
@@ -322,7 +341,53 @@ async function wait(dir, id, timeout) {
   }
 }
 
-function asks(argv) {
+/**
+ * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session
+ * records with their liveness, the process table and the main checkout's registry rows.
+ * Each is optional: a missing folder, backlog file or ps gives none. The registry module
+ * loads lazily, so filing an ask needs no backlog/ beside loops/ (a fixture copying loops/ only).
+ * @param {string} dir @returns {Promise<import("./asks.mjs").AskFacts>}
+ */
+async function gatherFacts(dir) {
+  const { sessionsDir, main } = factsPaths(dir);
+  const now = Date.now();
+  /** @type {import("./asks.mjs").SessionFact[]} */
+  let sessions = [];
+  try {
+    sessions = readRecords(sessionsDir).map(({ name, record }) => ({
+      name,
+      kind: record.kind,
+      topic: record.topic,
+      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+      headless: record.headless === true || record.headless === "true",
+      pid: record.pid,
+    }));
+  } catch {
+    // An unreadable sessions folder: no sessions.
+  }
+  let table = new Map();
+  if (sessions.some((s) => s.live))
+    try {
+      table = processTable();
+    } catch {
+      // No ps: no waits seen.
+    }
+  /** @type {{ topic: string, after?: string[] }[]} */
+  let rows = [];
+  try {
+    const { parseRegistry } = await import("../backlog/registry.mjs");
+    const reg = parseRegistry(readFileSync(join(main, loadConfig().config.paths.backlog), "utf8"));
+    if (reg.format === "new")
+      rows = reg.rows
+        .filter((r) => !r.flags.includes("done"))
+        .map((r) => ({ topic: r.topic, after: r.after }));
+  } catch {
+    // No backlog file there: no rows.
+  }
+  return { sessions, rows, table };
+}
+
+async function asks(argv) {
   const { opts, rest } = parse(argv, ["done"], ["json", "short"]);
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
@@ -333,8 +398,22 @@ function asks(argv) {
   }
   const open = listAsks(dir);
   const now = nowOf();
-  if (opts.short) console.log(formatAsksShort(open, now));
-  else console.log(opts.json ? JSON.stringify(open, null, 2) : formatAsks(open, now));
+  if (opts.short) {
+    console.log(formatAsksShort(open, now));
+    return;
+  }
+  const ranked = rankAsks(open, await gatherFacts(dir));
+  // --json keeps the store's order (oldest first), each ask carrying its urgency and reasons.
+  if (opts.json) {
+    const of = new Map(ranked.map((a) => [a.id, a]));
+    console.log(
+      JSON.stringify(
+        open.map((a) => of.get(a.id)),
+        null,
+        2,
+      ),
+    );
+  } else console.log(formatAsks(ranked, now));
 }
 
 function answer(argv) {
@@ -347,7 +426,7 @@ function answer(argv) {
 const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "ask") await ask(argv);
-  else if (cmd === "asks") asks(argv);
+  else if (cmd === "asks") await asks(argv);
   else if (cmd === "answer") answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {

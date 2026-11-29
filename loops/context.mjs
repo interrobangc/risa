@@ -3,7 +3,8 @@
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.mjs
 // settingsFor; claude --settings), hooks that run `context.mjs hook`
-// on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop and Stop. Every event
+// on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop and
+// UserPromptSubmit. Every event
 // feeds the heartbeat (heartbeat.mjs); only PostToolUse is sized. The hook reads the transcript
 // it is handed, writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It never blocks a tool call
