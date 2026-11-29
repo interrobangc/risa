@@ -4,13 +4,21 @@
 
 ## Status
 
-| Slice | Wave | State   | Merge into `prd/risa-next-5` |
-| ----- | ---- | ------- | ---------------------------- |
-| 1     | 1    | planned |                              |
-| 3     | 1    | planned |                              |
-| 2     | 2    | planned |                              |
-| 4     | 2    | planned |                              |
-| 5     | 3    | planned |                              |
+**From the user:** (none yet)
+
+**Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Now:** all five slices merged (1 bb80276, 3 f9e5e41, 2 d38e4fd, 4 74eb765 `feat!` with BREAKING CHANGE footer, 5 6198ad7). `risa sync` skipped (no shared files with main). Tier none: the gate is a full `risa check` on the tip. Full checks so far: timeouts under load (load 15-29) plus one real fail, `loops/dispatch-release.test.mjs:49` (linkedRoot null with the pin route), fixed by slice 4 (64887f3: pin step fails open), merged 8bfb678. Gate: `risa ci run unit` (tier now unit: LICENSE). Then: `risa pr`, `risa review`, land all five in one landing (the last), docs at landing, `risa rm`.
+
+| Slice | Wave | State  | Merge into `prd/risa-next-5` |
+| ----- | ---- | ------ | ---------------------------- |
+| 1     | 1    | merged | bb80276                      |
+| 3     | 1    | merged | f9e5e41                      |
+| 2     | 2    | merged | d38e4fd                      |
+| 4     | 2    | merged | 74eb765                      |
+| 5     | 3    | merged | 6198ad7                      |
+
+**On landing:** message `prd-fixes-bug` (Capt Saru) that the pin is in main: RISA-1103 waits on it.
 
 **Slice models:** all five opus (each is real logic or prose judgment).
 

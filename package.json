@@ -3,6 +3,7 @@
   "version": "0.2.8",
   "private": true,
   "description": "Runs Claude sessions (orchestrators, slices, planners, a backlog) in the repos a machine config names.",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "risa": "bin/risa"
