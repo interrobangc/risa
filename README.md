@@ -60,7 +60,14 @@ current (no name: the other one with the lowest usage reading); the current one 
 refused. Nothing is ended: new sessions and each rotation open on the new account, and
 each orchestrator, planner, backlog and inbox session still on the old one is told once,
 at its next tool call, how to hand off. The backlog session runs the swap on the user's
-word, from the phone too.
+word, from the phone too. `risa account use <name>` makes another account current with no
+swap step: running sessions stay where they are; it prints how to verify one new session's
+login and folder (`risa account status`, a fresh session's `/status`), and that sessions on
+different accounts can't message each other (rotate the backlog session with the inbox).
+
+The dispatcher swaps by itself when the current account's 5-hour or weekly window reaches
+the swap line, `RISA_USAGE_SWAP` (99%), and another account is usable: under its own drain
+line, no rate-limit stall, and not one an automatic swap left before its reset.
 
 ## Develop
 

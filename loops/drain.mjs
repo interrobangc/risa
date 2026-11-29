@@ -18,7 +18,8 @@
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
 //             reading's reset time. With a usable backup account (`backup`: account.mjs
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
-//             the automatic swap (99%) moves the work; a stall or overage still limits;
+//             the automatic swap (99%) moves the work; a stall or overage still limits, and
+//             so does the stop line for a session pinned to its folder (a swap never moves it);
 // with the reset time. An unknown reading (none, or all over RISA_USAGE_STALE_MIN old)
 // never drains: with a session live longer than that, it files one report per incident.
 // RISA_USAGE_WATCH=off: always normal.
@@ -307,9 +308,10 @@ export function sessionAccount(readings, session, fallback) {
  * @param {{ drain: number, stop: number, off?: boolean, now: number, staleMs: number,
  *   timeZone?: string, account?: string | null, line?: string | null,
  *   planOf?: (account: string | null) => Plan | null, env?: Record<string, string | undefined>,
- *   backup?: (account: string | null) => boolean }} opts
- *   backup: whether an account has a usable backup (drainDecision's `backup`): the current one
- *   with a usable target, the one a swap left
+ *   backup?: (account: string | null, session: string) => boolean }} opts
+ *   backup: whether a session on an account has a usable backup (drainDecision's `backup`): the
+ *   current one with a usable target, the one a swap left, for a session whose folder follows
+ *   the current account (a pinned one never moves)
  * @returns {Record<string, Drain>}
  */
 export function sessionDrains(
@@ -317,22 +319,24 @@ export function sessionDrains(
   names,
   { account = null, planOf: planFor, env = {}, backup: backupFor, ...opts },
 ) {
-  /** @type {Map<string | null, Drain>} */
+  /** @type {Map<string, Drain>} */
   const byAccount = new Map();
   /** @type {Record<string, Drain>} */
   const out = {};
   for (const name of names) {
     const a = sessionAccount(readings, name, account);
-    let d = byAccount.get(a);
+    const backup = backupFor?.(a, name) === true;
+    const key = JSON.stringify([a, backup]);
+    let d = byAccount.get(key);
     if (!d) {
       const mine = readings.filter((r) => (r?.account ?? null) === a);
       const own = planFor ? drainSettings(env, planFor(a)) : null;
       d = drainDecision(mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }), {
         ...opts,
         ...(own ? { drain: own.drain, line: own.line } : {}),
-        ...(backupFor?.(a) ? { backup: true } : {}),
+        ...(backup ? { backup: true } : {}),
       });
-      byAccount.set(a, d);
+      byAccount.set(key, d);
     }
     out[name] = d;
   }
