@@ -53,6 +53,7 @@
 | 41    | 13   | RISA-1157       | opus   | merged  | cd891af                    |
 | 42    | 13   | RISA-1151       | opus   | merged  | 5b70e6b                    |
 | 43    | 14   | RISA-1103       | opus   | started | —                          |
+| 44    | 14   | RISA-1158       | opus   | started | —                          |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -62,7 +63,7 @@ Wave 12 (slices 37–39) landed 2026-11-29 as decd02f; its line is in the histor
 
 **Wave 13** (slices 40–42, RISA-1156/1157/1151): landed 2026-11-29 in main as 7373ce1 (PR #76, tier unit, run 46228894586, Codex clean on 47c8215; synced first); to-test file `to-test/2026-11-29-0028-fixes-bug.md`; report a135. No docs to fold (README already names `~/.claude` as the default).
 
-**Wave 14** (slice 43, RISA-1103, opus): synced main d4ddf7b (risa-next-5 landed); slice started. At landing, message prd-fixes-tooling (RISA-1158 waits on `release/ship`). RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
+**Wave 14** (slice 43, RISA-1103; slice 44, RISA-1158, moved from fixes-tooling by the backlog session; both opus): synced main d4ddf7b (risa-next-5 landed); slice started. RISA-1107/1124/1125 still wait on self-recovery-3 (it will message on landing; a background wait watches too).
 
 **Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them; RISA-1103 now slice 43.
 
@@ -507,3 +508,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`release/ship.test.mjs`): `releaseReport("0.3.0", "0.2.5", dir)` and `releaseMessage("0.3.0")` each name `risa install 0.3.0` before `set risaVersion to 0.3.0`, and neither says "install the tag".
 - `release/ship-smoke.test.mjs` still shows notify reaching an older-pinned project, with the new wording.
+
+## Slice 44: ship's rerun of a cancelled release base asks for the config's highest tier
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1158):** when CI's newest run on the release base was cancelled, `release/ship.mjs` (about line 233) reruns it with the literal `tier: "full"` and says "(tier full)". Risa's `risa-tiers.json` defines only `unit`, so `risa ship` crashes (`Error: unknown tier "full" (unit)` at `ci/tier-data.mjs` `ciRefName`; hit on v0.2.8). Take the highest tier from the project's tier data instead (the last entry of `tiers`, read through `ci/tier-data.mjs`, e.g. `ciTiers()`; reach it through `deps` if that keeps the test free of the real config), and name that tier in the line it prints. Slice 43 edits `releaseReport` and `releaseMessage` in the same file and their tests: stay out of them. Touch only that rerun in `release/ship.mjs` and a new test of its own.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`, a new describe block): with tier data `["unit"]`, a cancelled base reruns with `tier: "unit"` and the line says "(tier unit)"; with `["unit", "components", "full"]` it asks for `full`.
