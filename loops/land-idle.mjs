@@ -9,7 +9,8 @@
 //     record; its landing is its last `land-end` with `landed: true` for
 //     prd/<topic>, after the record's `started`; and no `rotate` event of the
 //     topic (by topic, or by the session's name) came after that landing. A
-//     refused rotate isn't one: the lane is still held. Then, with no slice
+//     refused or failed rotate (run-log.mjs noRotation: its opener failed, or
+//     --self saw no start) isn't one: the lane is still held. Then, with no slice
 //     worktree of the topic, no open question for it (dispatch-pick.mjs
 //     openQuestions, the pick's questionOf), idle by finish.mjs's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
@@ -45,6 +46,7 @@ import { openQuestions } from "./dispatch-pick.mjs";
 import { idleOf } from "./finish.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { parseRunLog } from "./metrics.mjs";
+import { noRotation } from "./run-log.mjs";
 import { claimedItems, standingClose } from "./rotate.mjs";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
@@ -61,7 +63,7 @@ export const LAND_IDLE_SESSION = "land-idle";
  * @property {{ name: string, started?: string | null, managed: boolean, live: boolean,
  *   heartbeats: Heartbeat[] } | null} session   its prd-<topic> record, or null
  * @property {string | null} landedAt         its last landed land-end's time
- * @property {string | null} rotatedAt        its last rotate event's time (refused ones left out)
+ * @property {string | null} rotatedAt        its last rotate event's time (refused and failed ones left out)
  * @property {number} [slices]                its slice worktrees
  * @property {boolean} [question]             an open question for it
  * @property {string | null} [standingWhy]    standingClose's reason (null: something runnable)
@@ -183,7 +185,7 @@ export function gatherLandIdle(opts) {
     const name = `prd-${topic}`;
     const landing = events.findLast((e) => e.kind === "land-end" && e.landed === true && e.branch === branch);
     const rotate = events.findLast(
-      (e) => e.kind === "rotate" && e.outcome !== "refused" && (e.topic === topic || e.name === name),
+      (e) => e.kind === "rotate" && !noRotation.has(e.outcome) && (e.topic === topic || e.name === name),
     );
     const rec = records.find((r) => r.name === name);
     const session = rec
