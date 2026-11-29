@@ -13,11 +13,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 80    | 21   | RISA-1189 | opus  | merged | 4f92765                        |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 21 (2026-11-29): slice 80 alone, opus; CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file); slice worktree removed; PR and Codex review next. RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+No slice in flight (rotation hand-over, 2026-11-29). Nothing waiting for fixes-tooling; RISA-1134 stays held for the user's product call by the backlog session (leave it out until it says).
+
+**Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
 **Wave 20 landed** 2026-11-29 in main as 5db1969 through PR #117: slice 79, opus (RISA-1188; merge 2a34d4e, with fix 4f6c4bc reading the target's `.prettierrc` printWidth). CI unit green on fa99319 (run 46276054307); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 24 commits shared no file). Report a188; to-test/2026-11-29-1010-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
 
@@ -36,6 +37,7 @@ Waves 1 to 18: in git history (`git log -p -- plans/fixes-tooling-plan.md`); wav
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
 - **Dispatcher tests live in `loops/dispatch-*.test.mjs` by group** (slice 56): a sync that conflicts in `loops/dispatch.test.mjs` means main added tests there; move them to the group's file.
 - **Slice checks under load** often run out of budget; the CI run is the gate.
+- **The workflow's concurrency block is tested by `render` in `ci/workflow.test.mjs`**, which knows only contexts, string literals, `==`, `!=`, `&&`, `||` and `format`: other expression syntax there needs it extended.
 - **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
 
 ## How to run this plan
