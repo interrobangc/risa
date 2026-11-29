@@ -23,7 +23,7 @@
 //                              unlike its record's remote (RISA_SESSIONS_DIR)
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import {
   DEFAULT_FLAVOR,
   ROLES,
@@ -227,7 +227,7 @@ export function nextCaptain(/** @type {string} */ sessions, random = Math.random
   return pickCaptain(lastCaptain(sessions), random, flavor, held);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd] = process.argv.slice(2);
   if (cmd !== "next") {
     console.error("usage: captain.mjs next");
