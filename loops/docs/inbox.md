@@ -15,9 +15,9 @@ A session that helps edit the inbox (`plans/inbox.md`) from a terminal or phone;
 - **Bye:** just 'bye' runs `{{prd}} bye`; its check (every idea added) is in its prompt.
 - **One for every project:** with an inbox store (the `inbox` group), one session per machine, kept by the machine config's first `work: true` repo with `inbox` while this machine is its home (`{{prd}} home`). It routes each idea to its project and writes with `node <tool>/backlog/inbox-store.mjs <verb> --project <name>`.
 - **Moving to a store:** `{{backlog}} inbox to-repo <git url>` (private) moves the unfiled lines to `<name>.md` there, then one trunk commit sets `inbox` and drops the trunk inbox.
-- **Planning in the store:** `inbox.planning: true` keeps the backlog, its PRD table and the archive in the store as `<store>/backlog.md` and `<store>/backlog-archive.md` (`<store>` the inbox file's stem); backlog commands write there, never the trunk. `{{backlog}} to-store` moves them (private store; one trunk commit drops them): run it with no topic running, once every machine has the release.
+- **Planning in the store:** `inbox.planning: true` keeps the backlog, its PRD table and the archive in the store as `<store>/backlog.md` and `<store>/backlog-archive.md` (`<store>` the inbox file's stem); backlog commands write there, never the trunk. `{{backlog}} to-store` moves them (private store; one trunk commit drops them; history stays): run it with no topic running, once every machine has the release.
 - **Ingest from a store:** `{{backlog}} ingest` files new lines (none twice) and drops a line from the store only once its item is on origin's trunk.
-- **The fleet's files**: beside `<name>.md`, `<name>.status.json` and `<name>.answers.json`, `<machine>.machine.json` (its room); `fleet-{brief,ranks,budget,ledger,claims}.json` from any checkout. A `charter.md` beside a project's backlog file is the user's.
+- **The fleet's files** (`{{prd}} fleet help`): beside `<name>.md`, `<name>.status.json` and `<name>.answers.json`, `<machine>.machine.json`; `fleet-{brief,ranks,budget,ledger,claims}.json` from any checkout. A `charter.md` beside a project's backlog file is the user's.
 - **Its settings:** `loops/inbox-settings.json`, the context hook's (`context-settings.json`) plus `effortLevel: low` and `fastMode: false`.
 
 ## Research notes
