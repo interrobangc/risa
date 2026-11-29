@@ -19,7 +19,10 @@
 //   node account.mjs [status] [--json]   each account (the current one marked), its plan
 //                                        and drain line, its merged usage reading, and each
 //                                        repo pinned by its own claudeConfigDir
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+//   node account.mjs setup <name>        link backup account NAME's folder to the main
+//                                        one's shared entries (account-links.mjs); prints
+//                                        every row that isn't already linked
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -164,13 +167,41 @@ export function statusText(s, usageLine) {
   return `${lines.join("\n")}\n`;
 }
 
-/** The CLI: `status` (the default), as text or --json. */
+/**
+ * `setup <name>`: link the backup's missing shared entries and print every row that
+ * isn't already linked; exit 2 on a refusal (no accounts, an unknown name, the main
+ * account, a backup folder that isn't there).
+ * @param {import("./machine.mjs").Machine | null} machine @param {string} name
+ */
+async function setupAccount(machine, name) {
+  const { applyLinks, backupPlan, rowLine } = await import("./account-links.mjs");
+  const p = backupPlan(machine, name);
+  if ("error" in p) {
+    console.error(`account setup: ${p.error}`);
+    process.exit(2);
+  }
+  if (!existsSync(p.backup)) {
+    console.error(
+      `account setup: ${name}'s folder ${p.backup} isn't there; sign in on it first (CLAUDE_CONFIG_DIR=${p.backup} claude)`,
+    );
+    process.exit(2);
+  }
+  applyLinks(p.plan);
+  const shown = p.plan.filter((r) => r.action !== "linked");
+  const linked = p.plan.length - shown.length;
+  const lines = [`${name}: ${p.backup}, shared with the main account's ${p.main}`, ...shown.map(rowLine)];
+  if (linked) lines.push(`(${linked} already linked)`);
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+/** The CLI: `status` (the default), as text or --json; `setup <name>`. */
 async function main() {
   const args = process.argv.slice(2);
   const verb = args[0] && !args[0].startsWith("--") ? args[0] : "status";
   const { toolCmd } = await import("./config.mjs");
-  if (verb !== "status" || args.some((a) => !["status", "--json"].includes(a))) {
-    console.error(`usage: ${toolCmd.prd} account [status] [--json]`);
+  const setup = verb === "setup" && args.length === 2 && !args[1].startsWith("--");
+  if (!setup && (verb !== "status" || args.some((a) => !["status", "--json"].includes(a)))) {
+    console.error(`usage: ${toolCmd.prd} account [status] [--json] | account setup <name>`);
     process.exit(2);
   }
   let machine;
@@ -181,6 +212,7 @@ async function main() {
     console.error(`machine config: ${e.problems.join("; ")}`);
     process.exit(2);
   }
+  if (setup) return setupAccount(machine, args[1]);
   const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./usage.mjs");
   const { planOf, drainSettings } = await import("./drain.mjs");
   const now = Date.now();
