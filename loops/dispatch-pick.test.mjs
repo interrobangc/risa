@@ -725,6 +725,13 @@ describe("rule 8: a landed topic is never started or reopened", () => {
     expect(go({ rows: [row("a", "planned")], landed }).action).toBe("none");
   });
 
+  // RISA-1197: med-intervals closed by a docs-only commit, its item kept in progress for a follow-on.
+  it("never starts a closed topic whose item is still in progress", () => {
+    const p = go({ rows: [row("a", "planned", { waiting: 0, open: 1 })], landed });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "a")).toMatch(/^landed in dev as 8c1fa06 with no slice left: never started again/);
+  });
+
   it("never reopens its worktree's dead orchestrator, and says how to finish it", () => {
     const p = go({
       rows: [row("a", "planned")],
