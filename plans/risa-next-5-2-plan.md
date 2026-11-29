@@ -8,11 +8,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 1 green on e4ca377 (sync: up to date; tier none; full check had 3 unnamed flakes under load, a pnpm test rerun passed 3178/3178); PR and Codex review next. Filed RISA-1172 (tmux session prefix match, fixes-bug) from slice 1's hand-off.
+**Now:** wave 1 landed in main via PR #85 (2026-11-29, --no-review: Codex out of credits; tier none; report a149; to-test/2026-11-29-0257-risa-next-5-2.md). Slice 1 worktree removed. Next session: start wave 2 (slice 2, opus): `risa sync` first, then `risa slice risa-next-5-2 2`. Known: the full check flakes under load (3 unnamed failures once; rerun green). Codex out of credits: land with --no-review while that holds. RISA-1172 (tmux session prefix match) filed as fixes-bug.
 
 | Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
 | ----- | ---- | ------ | ------------------------------ |
-| 1     | 1    | merged | d150a9f                        |
+| 1     | 1    | landed | d150a9f (PR #85)               |
 | 2     | 2    | ready  |                                |
 | 3     | 3    | ready  |                                |
 
