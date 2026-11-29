@@ -328,8 +328,10 @@ async function landingOf(
 ) {
   const branch = branchKinds().branch("prd", topic);
   if (!git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return null;
-  let kind = "unlanded",
-    commits = 0;
+  /** @type {string} */
+  let kind;
+  /** @type {number} */
+  let commits;
   try {
     const { tailOf } = await import("./landed.mjs");
     ({ kind, commits } = tailOf(main, branch, trunk, topic));
