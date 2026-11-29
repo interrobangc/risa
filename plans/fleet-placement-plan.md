@@ -18,9 +18,8 @@
 | 4     | 3    | not started |                                  |
 | 5     | 4    | not started |                                  |
 | 6     | 5    | not started |                                  |
-| 7     | 6    | not started |                                  |
 
-**Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries moving a lane at rotation and placed planners.
+**Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
 ## Architectural decisions
 
@@ -32,11 +31,11 @@
 
 ## How to run this plan
 
-- **Waves:** 1 (slice 1, readiness), 2 (slice 2, the machine record), 3 (slices 3, the claims, and 4, the account at start: they share no file), 4 (slice 5, the lane's account follows the swap), 5 (slice 6, the home side), 6 (slice 7, placement).
-- **Each wave lands something usable:** wave 1 `risa ready`; wave 2 each machine's record in the store; wave 3 `risa fleet machines`/`claims` and every start on the account with the most headroom; wave 4 a lane moves off a dry account at its rotation; wave 5 the home claims its starts and offers what it can't run; wave 6 another machine takes an offer and lands it by the PR path.
-- **`loops/dispatch.mjs`** is edited by slices 2, 4, 5, 6 and 7, each in its own wave (slice 3 shares wave 3 with 4 and doesn't touch it).
+- **Waves:** 1 (slice 1, readiness), 2 (slice 2, the machine record), 3 (slices 3, the claims, and 4, the account at start: they share no file), 4 (slice 5, the lane's account follows the swap), 5 (slice 6, the home side).
+- **Each wave lands something usable:** wave 1 `risa ready`; wave 2 each machine's record in the store; wave 3 `risa fleet machines`/`claims` and every start on the account with the most headroom; wave 4 a lane moves off a dry account at its rotation; wave 5 the home claims its starts and offers what it can't run (another machine takes the offers in `fleet-placement-2`).
+- **`loops/dispatch.mjs`** is edited by slices 2, 4, 5 and 6, each in its own wave (slice 3 shares wave 3 with 4 and doesn't touch it).
 - **Gate:** `risa check --quick "slice hand-off"` before each hand-off; `risa ci run unit` on the merged tip for each wave.
-- **Other topics:** `self-recovery-4` and `asks-relay` (ahead in the table) list `loops/dispatch.mjs`, `loops/context.mjs`, `loops/session.sh` and `loops/prd.sh`; this topic starts after them, so sync from `main` before each slice. No slice touches `fixes-tooling`'s or `ci-churn`'s hot files.
+- **Other topics:** `asks-relay` is running and lists `loops/dispatch.mjs`, `loops/context.mjs`, `loops/host.mjs` and `loops/prd.sh`, which slices 1 to 6 edit; this row's `after=asks-relay` keeps every slice from starting until it is done, so sync from `main` before each slice. `check-plan.mjs` flags those files (it reads running topics, not the row order); the flags are left on purpose. No slice touches `fixes-tooling`'s or `ci-churn`'s hot files.
 
 ## Slice 1: Readiness per project
 
@@ -144,25 +143,8 @@ Stack: no · Reads: loops/docs/machinery.md, loops/docs/inbox.md · Tests: unit 
 
 - Unit test (`loops/fleet-home.test.mjs`): a free home claims and starts; a busy home offers and starts nothing, keeping `at` across ticks; an unpublished plan is never offered; an offered topic another machine claimed reads as running and isn't started; a landed claim reads as done until the row does, and a standing row ignores it; an unreachable store starts a never-offered topic and refuses an offered one; `laneStep` renews at 5 minutes, lands a gone lane whose branch is merged and drops one whose branch isn't; the digest carries the offer and a changed offer is urgent.
 
-**Blocks:** 7.
-
-## Slice 7: Placement away from home
-
-Stack: no · Reads: loops/docs/machinery.md, loops/docs/inbox.md · Tests: unit · Blocked by: 6 · Check: loops/fleet-queue.test.mjs
-
-**User stories:** US 3, 4, 8, 10.
-
-**Build:** PRD _Implementation decisions_, _Offers and the queue_, _Starts_, _A placed lane's end_.
-
-- `loops/fleet-queue.mjs` (new): `fleetQueue({ digests, ranks, claims, now })` (pure; fresh digests, unclaimed offers, by `running / share` then `at`); `placeTick({ project, machine, queue, record, ready, effects, now })`: the first offer this machine can run (not its home, its project this repo's and ready here, its `needs` in the machine's tags, load clear, lane room if a cap is set); with one, `effects.claim`, then `effects.fastForward` (the trunk to origin's), then `effects.start`; a failed step after the claim calls `effects.drop`; one line per step.
-- `loops/dispatch.mjs`: on a project whose home is away (today's `homeBlocked`, for starts only), with placement on, the tick runs `placeTick` with real effects (`claimIn`, a fetch and `merge --ff-only` in the main checkout, the `start` case's own path with its account from slice 4), then `laneStep` keeps the lease and lands or drops it when `rm` removes the worktree; everything else stays blocked as today.
-
-**Acceptance criteria:**
-
-- Unit test (`loops/fleet-queue.test.mjs`): the queue orders a project under its share first, then by age, and leaves out claimed offers and stale digests; `placeTick` takes the top runnable offer, passes one this machine can't run (home here, unready, missing tag, busy, full) for the next, claims before it starts, drops the claim on a failed fast-forward or start; with `RISA_FLEET_PLACEMENT=off` it does nothing.
-
 **Blocks:** none (`fleet-placement-2` follows).
 
 ## Follow-on: fleet-placement-2
 
-Moving a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved) and placed planners.
+Placement away from home, cut here on the user's word (ask a207): `loops/fleet-queue.mjs` `fleetQueue` and `placeTick` (PRD _Offers and the queue_), and lifting the home gate (reopen, rotation, the stuck watch, the land-idle backstop) for the lanes a machine holds a running claim for, tested through `loops/dispatch-fixture.mjs`. Then moving a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved) and placed planners.
