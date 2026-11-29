@@ -16,7 +16,7 @@
 | 2     | 2    | merged  | 31cf5ed                        |
 | 3     | 2    | merged  | c1e6b08                        |
 | 4     | 2    | working |                                |
-| 5     | 2    | handed off (24bf125), merge after 4 |                                |
+| 5     | 2    | handed off (63a830e), merge after 4 |                                |
 
 **Open from hand-offs:** slice 3: the prompt's backlog line (plain `risa backlog note`) would hit the side's backlog from a side worktree; the commit-scope line names the home topic, the side's hook may want `<home>-<topic>`; check both once slice 2 runs a real side. Slice 2: inside a side run, `RISA_CROSS_HOME` is the signal; the side's `RISA_CONFIG`/`RISA_CONFIG_FOUND` set, `TRUNK`/`RISA_MAIN` unset (slice 5's `rm.sh` needs the same).
 
