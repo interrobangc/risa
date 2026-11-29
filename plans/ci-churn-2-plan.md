@@ -12,13 +12,13 @@ Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.js
 
 Wave 1 (slices 1, 2, 3): worktrees made and agents spawned on opus, 2026-11-29 (slice agent briefs: `risa prompt slice ci-churn-2 <n>`).
 
-| Slice | Wave | State                                       | Merge into `prd/ci-churn-2` |
-| ----- | ---- | ------------------------------------------- | --------------------------- |
-| 1     | 1    | merged                                      | 0b83cd0b                    |
-| 2     | 1    | working                                     |                             |
-| 3     | 1    | handed off (653e4bbf), merges after 1 and 2 |                             |
-| 4     | 2    | planned                                     |                             |
-| 5     | 2    | planned                                     |                             |
+| Slice | Wave | State   | Merge into `prd/ci-churn-2` |
+| ----- | ---- | ------- | --------------------------- |
+| 1     | 1    | merged  | 0b83cd0b                    |
+| 2     | 1    | merged  | 0e29ceef                    |
+| 3     | 1    | merged  | d9365b63                    |
+| 4     | 2    | planned |                             |
+| 5     | 2    | planned |                             |
 
 ## Architectural decisions
 
