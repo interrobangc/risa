@@ -613,6 +613,88 @@ describe("the hook as a command", () => {
   });
 });
 
+describe("the account swap's hand-off line", () => {
+  // A machine with two accounts: main is Claude Code's default folder (a temp HOME's),
+  // work a temp folder. The test sessions run on main unless CLAUDE_CONFIG_DIR says work.
+  let home, work, machine, state;
+  beforeEach(() => {
+    home = join(root, "home");
+    work = join(root, "acct-work");
+    mkdirSync(home);
+    mkdirSync(work);
+    machine = join(root, "machine.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [],
+        accounts: [
+          { name: "main", dir: "~/.claude" },
+          { name: "work", dir: work },
+        ],
+      }),
+    );
+    state = join(root, "account.json");
+  });
+  const swapTo = (account, at) => writeFileSync(state, JSON.stringify({ account, at, auto: false }));
+  const env = (extra = {}) => ({
+    HOME: home,
+    RISA_MACHINE_CONFIG: machine,
+    RISA_ACCOUNT_STATE: state,
+    ...extra,
+  });
+  const told = (r) => (r.stdout ? contextOf(r.stdout).additionalContext : "");
+
+  it("tells a session on the old account its kind's hand-off once, and again after another swap", () => {
+    writeFileSync(transcript, assistant(1, 50_000));
+    swapTo("work", "2026-11-28T10:00:00.000Z");
+    const first = told(hook({ transcript_path: transcript }, env()));
+    expect(first).toContain("moved from main to work");
+    expect(first).toContain(`\`${toolCmd.prd} rotate --mid-wave --reason swap\``);
+    expect(sizeFile().swapToldAt).toBe("2026-11-28T10:00:00.000Z");
+    expect(hook({ transcript_path: transcript }, env()).stdout).toBe("");
+    // Back to main: this session is on the current account again, so nothing.
+    swapTo("main", "2026-11-28T11:00:00.000Z");
+    expect(hook({ transcript_path: transcript }, env()).stdout).toBe("");
+    swapTo("work", "2026-11-28T12:00:00.000Z");
+    expect(told(hook({ transcript_path: transcript }, env()))).toContain("moved from main to work");
+    // Past a size limit too, the line leads the size reminder.
+    writeFileSync(transcript, assistant(1, 240_000));
+    swapTo("work", "2026-11-28T13:00:00.000Z");
+    const both = told(hook({ transcript_path: transcript }, env()));
+    expect(both).toMatch(/^Account swap: .*moved from main to work/);
+    expect(both).toContain("past the hard limit");
+  });
+
+  it("gives a backlog session its own hand-off, and never a subagent", () => {
+    writeFileSync(
+      join(sessions, "backlog-t.json"),
+      JSON.stringify({ pid: PID, kind: "backlog", started: new Date().toISOString() }),
+    );
+    writeFileSync(transcript, assistant(1, 50_000));
+    swapTo("main", "2026-11-28T10:00:00.000Z");
+    const asWork = env({ RISA_SESSION_NAME: "backlog-t", CLAUDE_CONFIG_DIR: work });
+    mkdirSync(join(root, "s1", "subagents"), { recursive: true });
+    writeFileSync(
+      join(root, "s1", "subagents", "agent-a1.jsonl"),
+      assistant(1, 50_000, 0, { isSidechain: true }),
+    );
+    expect(hook({ transcript_path: transcript, agent_id: "a1" }, asWork).stdout).toBe("");
+    const line = told(hook({ transcript_path: transcript }, asWork));
+    expect(line).toContain("moved from work to main");
+    expect(line).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
+  });
+
+  it("tells a session on the current account, or with no accounts, nothing", () => {
+    writeFileSync(transcript, assistant(1, 50_000));
+    swapTo("work", "2026-11-28T10:00:00.000Z");
+    expect(hook({ transcript_path: transcript }, env({ CLAUDE_CONFIG_DIR: work })).stdout).toBe("");
+    expect(hook({ transcript_path: transcript }, env({ RISA_MACHINE_CONFIG: "" })).stdout).toBe("");
+    writeFileSync(machine, JSON.stringify({ repos: [] }));
+    expect(hook({ transcript_path: transcript }, env()).stdout).toBe("");
+    expect(sizeFile().swapToldAt).toBeUndefined();
+  });
+});
+
 describe("pnpm prd context", () => {
   const cli = (args, extra = {}, cwd = root) =>
     spawnSync("node", [CONTEXT, ...args], { cwd, encoding: "utf8", env: { ...baseEnv(), ...extra } });
