@@ -53,7 +53,8 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync } from "no
 import { createRequire } from "node:module";
 import { constants as osConstants, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /** The host's own commands, for a job that runs without a login shell's PATH. */
 export const HOST_TOOLS = ["osascript"];
@@ -582,7 +583,7 @@ export function sessionLines(/** @type {string} */ kind, /** @type {string} */ m
   return `${set}\n${settingsFor(kind) ?? ""}\n`;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, line, title, background, ...rest] = process.argv.slice(2);
   const usage = () => {
     console.error(

@@ -10,15 +10,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIRS = ["loops", "ci", "backlog", "release"];
 
-// Still on the old guard: usage-aware-drain's hot files, switched by a later
-// slice that empties this list.
-const PENDING = [
-  "loops/context.mjs",
-  "loops/dispatch.mjs",
-  "loops/drain.mjs",
-  "loops/host.mjs",
-  "loops/rotate.mjs",
-];
+// Files still on the old guard (none now); kept for a later need.
+const PENDING = [];
 
 const OLD_GUARD = [
   /pathToFileURL\(\s*process\.argv\[1\]/,

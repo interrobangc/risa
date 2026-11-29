@@ -34,7 +34,7 @@
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
 //                             any error: watching never hurts the work)
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { KEPT_KINDS } from "./keep-alive.mjs";
@@ -354,7 +354,7 @@ export function readDrain(
   return drainDecision(readUsage(dir, { now, env }), { ...drainSettings(env), now, staleMs, allow });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd = "", topic = "", allowFile = ""] = process.argv.slice(2);
   if (cmd === "check") {
     let d;
