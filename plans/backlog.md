@@ -18,7 +18,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `planner-context` | — | `private-planning`, `self-recovery-6` | `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt.test.mjs`, `loops/docs/planner.md`, `loops/docs-budget.mjs` | — |
 | `self-recovery-4` | done | `central-backlog` | `loops/headless`, `loops/session.sh`, `loops/heartbeat.mjs`, `loops/context.mjs`, `loops/usage.mjs`, `loops/open-session`, `loops/end-session.sh`, `loops/rotate-into.sh`, `loops/machine.mjs`, `loops/dispatch.mjs`, `loops/ask.mjs`, `loops/asks.mjs` | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
 | `asks-relay` | done | `self-recovery-4` | `loops/ask`, `loops/heartbeat`, `loops/context.mjs`, `loops/context-settings.json`, `loops/host.mjs`, `loops/dispatch.mjs`, `loops/asks-relay-tick.test.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/prompts/shared.sh`, `loops/prompts/plan.sh`, `loops/prompts/orchestrator.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/planner.md`, `loops/docs/hotfix.md`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
-| `fleet-placement` | — | `asks-relay` | `loops/ready`, `loops/fleet-machine`, `loops/fleet-claims`, `loops/fleet.mjs`, `loops/fleet-digest.mjs`, `loops/machine.mjs`, `loops/account.mjs`, `loops/account-headroom.test.mjs`, `loops/lane-account.test.mjs`, `loops/fleet-home.test.mjs`, `loops/host.mjs`, `loops/session.sh`, `loops/context.mjs`, `loops/dispatch.mjs`, `loops/prd.sh` | — |
+| `fleet-placement` | done | `asks-relay` | `loops/ready`, `loops/fleet-machine`, `loops/fleet-claims`, `loops/fleet.mjs`, `loops/fleet-digest.mjs`, `loops/machine.mjs`, `loops/account.mjs`, `loops/account-headroom.test.mjs`, `loops/lane-account.test.mjs`, `loops/fleet-home.test.mjs`, `loops/host.mjs`, `loops/session.sh`, `loops/context.mjs`, `loops/dispatch.mjs`, `loops/prd.sh` | — |
 | `ci-churn` | done | — | `ci/tier-data.mjs`, `loops/time-gate.mjs`, `ci/gate.mjs`, `ci/ci-gate.mjs`, `ci/ci-runs.mjs`, `ci/write-verdict.mjs`, `loops/cost.mjs` | Cut CI runs: coordinated landings, tests by layer, verdicts carried over dev syncs, time gates from config |
 | `risa-next-3` | done | — | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
 | `fixes-bug-urgent` | standing | — | — | Urgent fixes in Risa's repo (wrong behaviour, tooling included) that go before other work: a broken release, a dead dispatcher, lost data. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
@@ -73,7 +73,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1205 | bug | live | fixes-bug | prd/fixes-bug | risa rm can't mark a closed topic done when its plan has no slice table, and needs a worktree to land a docs tail |
 | RISA-1206 | bug | triaged | fixes-bug |  | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
 | RISA-1207 | feature | triaged | private-planning-3 |  | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
-| RISA-1208 | bug | inbox |  |  | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
+| RISA-1208 | bug | triaged | fixes-tooling |  | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
 
 ## Items
 
@@ -293,9 +293,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1208 · bug · Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands
 
-- status: inbox
-- prd:
+- status: triaged
+- prd: fixes-tooling
 - owner:
 - commit:
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: loops/context-settings.json, the settings every Risa session opens with, carries only hooks and no permissions.allow. In auto mode the safety classifier then judges each command by its look and refuses risa rm <topic> (worktree and branch removal) in an unattended orchestrator, so a finished PRD sits idle holding a lane until the user approves it (fleet-placement, 2026-11-29). The same is likely behind backlog sessions' denied pushes of main. Fix: add an allow list of Risa's own lifecycle commands (risa rm, risa land, risa end, risa rotate, the backlog push of the trunk) to the session settings, scoped to Risa's commands only; document it in machinery. (inbox key f296c6caddbf)
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): go ahead. Wrong behaviour in Risa's tooling (sessions stall), fixes-tooling.
