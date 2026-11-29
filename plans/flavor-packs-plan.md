@@ -10,7 +10,7 @@
 
 **Open:** the slice check's tooling step fails on main's project data (`paths.inbox` points at the removed `plans/inbox.md`): RISA-1132 (fixes-bug-urgent), not ours; slice 1's own tests passed (30).
 
-**Wave 1 landed** in main as 918fffa (PR #66, tier none; slices 1 and 2, slice 2 pulled in to answer Codex's P2 on `isCaptain`). RISA-1044 done; report filed; slice worktrees removed. **Next (fresh session):** `risa sync`, claim RISA-1045, start slice 3 (sonnet; wave 2 is now slice 3 alone), then slice 4 (claim RISA-1046, RISA-1047).
+**Wave 1 landed** in main as 918fffa (PR #66, tier none; slices 1 and 2, slice 2 pulled in to answer Codex's P2 on `isCaptain`). RISA-1044 done; report filed; slice worktrees removed. **Wave 2 (2026-11-28, fresh session):** `risa sync` needed no merge; RISA-1045 claimed; slice 3 started (worktree flavor-packs-3, agent on sonnet). Next: merge slice 3, CI gate, land, then wave 3 (slice 4; claim RISA-1046, RISA-1047).
 
 **Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
 
@@ -18,7 +18,7 @@
 | ----- | ---- | ---------------- | ----------------------------- |
 | 1     | 1    | landed (918fffa) | b8297ba                       |
 | 2     | 1    | landed (918fffa) | 61f66b2                       |
-| 3     | 2    | planned          | —                             |
+| 3     | 2    | in progress      | —                             |
 | 4     | 3    | planned          | —                             |
 
 **Backlog:** claim RISA-1044 as slice 1 starts, RISA-1045 as slice 3 starts, RISA-1046 and RISA-1047 as slice 4 starts; each is `done` when its slice lands.
