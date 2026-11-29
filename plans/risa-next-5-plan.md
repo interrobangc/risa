@@ -8,12 +8,12 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1 (slices 1, 3) starting, opus agents.
+**Now:** wave 1 running: slices 1 and 3 started 2026-11-29 (worktrees `.loops/risa-next-5-1`, `-3`; opus agents spawned). RISA-1092 and RISA-1017 claimed.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-5` |
 | ----- | ---- | ------- | ---------------------------- |
-| 1     | 1    | planned |                              |
-| 3     | 1    | planned |                              |
+| 1     | 1    | running |                              |
+| 3     | 1    | running |                              |
 | 2     | 2    | planned |                              |
 | 4     | 2    | planned |                              |
 | 5     | 3    | planned |                              |
