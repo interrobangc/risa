@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Now:** wave 1 landed in main as b637873 (PR #104, CI unit green run 46252828675; `--no-review`: Codex out of credits). Wave 2 starting 2026-11-29: slices 2–5 in parallel, all opus (sync at the boundary needed no merge). All four merged (d2e0467, c5aed68 last); wave CI run 46254476984 failed (stack, load-gate, reclaim tests: new.sh slice starts); slice 2 fix merged (1f86163: Repo read by slice-fields, cross.mjs only for a side); CI rerun. Slice 4: the home gate refuses a side named in the plan with no branch yet. Docs fold-in (planner `Repo` field, orchestrator cross order, machinery names/marker) waits for the last landing: nothing consumes `Repo` until wave 2. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]` (prints topic, worktree, prd, slice, sliceWorktree), `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
+**Now:** wave 1 landed in main as b637873 (PR #104). Wave 2 (slices 2–5, opus) merged; slice 2's CI fix merged as 0180da5; CI unit green on run 46255793151 (2137164f); slice worktrees removed; sync needed no merge. Docs folded in (planner `Repo`, orchestrator cross order, machinery side names and marker; trimmed to budget). Next: CI on the docs tip, PR, review, land (last wave), then `risa rm risa-next-3-2`.
 
 | Slice | Wave | State  | Merge into `prd/risa-next-3-2` |
 | ----- | ---- | ------ | ------------------------------ |
