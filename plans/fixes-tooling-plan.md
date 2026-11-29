@@ -16,11 +16,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                      | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------------- | ------------------------------ |
-| 82    | 23   | RISA-1196 | opus  | merged (hand-off bf4c9936) | b2e12001                       |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-**Wave 23** (2026-11-29): slice 82 only. RISA-1195 (prd.sh's flag filter) waits: `loops/prd.sh` is a hot file of fleet-placement, running. Take it in the wave after fleet-placement lands.
+No slice in flight (2026-11-29, hand-over after wave 23). **Next, wave 24:** RISA-1195 (prd.sh's flag filter refuses `risa slice --restart`/`--continue`), triaged prd=fixes-tooling. It waits while fleet-placement runs (`loops/prd.sh` is its hot file); check `risa backlog prd list` first, then write it as slice 83.
+
+**Wave 23 landed** 2026-11-29 in main as 3aed79bf through PR #145: slice 82, opus (RISA-1196; merge b2e12001). A busy slice (a live child or a lease) with no commit or change for `busyStaleMin` (default 90 min, `RISA_WATCH_BUSY_STALE_MIN`) now reads `no-progress`; the dispatch fixture's spawns time out at 60 s. CI unit green on 23591258 (run 46307541212). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). No docs fold: the slice watch's settings live in `loops/watch.mjs`'s header, which the slice updated. Report filed; to-test/2026-11-29-1546-fixes-tooling.md; slice worktree removed.
 
 **Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
 
