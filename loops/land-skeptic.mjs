@@ -12,7 +12,7 @@
 // The mark is `.landed-<topic>` beside the records; the store's listing ignores it.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 import { checkRecord, getRecord, listRecords } from "./skeptics.mjs";
 
@@ -108,4 +108,4 @@ function main([cmd, ...argv]) {
   throw new Error(`land-skeptic: unknown command ${cmd}`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));
