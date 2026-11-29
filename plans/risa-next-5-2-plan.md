@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 2 under way (2026-11-29): `risa sync` needed no merge; slice 2 (opus) handed off at 5672340 and merged as e555374; tier none; full check green on ea3b5d0 (first run: 3 unnamed load flakes again, rerun green). Sync: no merge needed. PR opened, Codex review requested. Slice 2 departures: `WorkingDirectory` unquoted (systemd doesn't unquote it), `%`/`$` escaped; `loops/watchdog.mjs` header still says LaunchAgent (for slice 3). Wave 1 landed in main via PR #85 (--no-review: Codex out of credits; tier none; report a149). Known: the full check flakes under load (3 unnamed failures once; rerun green). Codex out of credits: land with --no-review while that holds. RISA-1172 (tmux session prefix match) filed as fixes-bug.
+**Now:** wave 3: slice 3 handed off (740a560) and merged as b22c4e4 after the forced sync ac1ef8f; format, docs budget and headings green; `pnpm test` on the tip running. Next: `risa pr`, land without `risa review` (docs only), `risa backlog done RISA-1102`, `risa rm risa-next-5-2`. Filed RISA-1176 (fixes-tooling: a Check of 'none (…)' is eval'd by check-hook.sh); noted RISA-1164 (prd.sh autostart help, watchdog.mjs header say LaunchAgent only). Earlier: wave 2 landed as b343e33 via PR #90 (--no-review, Codex out of credits). For slice 3: `loops/watchdog.mjs`'s header still says "The LaunchAgent" (code comment: leave it, or note RISA-1164). Known: the full check flakes under load (rerun green). RISA-1172 (tmux session prefix match) filed as fixes-bug.
 
 | Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
 | ----- | ---- | ------ | ------------------------------ |
 | 1     | 1    | landed | d150a9f (PR #85)               |
-| 2     | 2    | merged | e555374                        |
-| 3     | 3    | ready  |                                |
+| 2     | 2    | landed | e555374 (PR #90)               |
+| 3     | 3    | merged | b22c4e4                        |
 
 **Slice models:** 1 and 2 opus (backend logic and stubs to work out); 3 opus (prose for outsiders).
 
