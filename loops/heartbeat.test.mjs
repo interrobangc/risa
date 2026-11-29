@@ -14,7 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { applyHeartbeat, heartbeatEvent, readHeartbeats, worktreeOfCwd, worktreesIn } from "./heartbeat.mjs";
+import {
+  applyHeartbeat,
+  heartbeatEvent,
+  lastPrompt,
+  readHeartbeats,
+  worktreeOfCwd,
+  worktreesIn,
+} from "./heartbeat.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 const LOOPS = "/fixture/main/.loops";
@@ -116,6 +123,103 @@ describe("heartbeatEvent and applyHeartbeat", () => {
   });
 });
 
+describe("the user's prompts", () => {
+  const facts = (min = 0) => ({ session: "backlog", pid: PID, now: NOW + min * 60_000 });
+  const at = (min) => new Date(NOW + min * 60_000).toISOString();
+  const prompt = (text, extra = {}) =>
+    heartbeatEvent(
+      { hook_event_name: "UserPromptSubmit", cwd: "/fixture/main", prompt: text, ...extra },
+      LOOPS,
+    );
+  const stopped = {
+    session: "backlog",
+    pid: PID,
+    agent: null,
+    lastStart: at(-5),
+    lastEnd: at(-4),
+    stoppedAt: at(-3),
+    running: { t1: { tool: "Bash", at: at(-5) } },
+    seen: {},
+  };
+
+  it("a typed prompt sets promptAt on the session's record and changes nothing else", () => {
+    const r = applyHeartbeat(stopped, prompt("land the fix"), facts());
+    expect(r.promptAt).toBe(at(0));
+    expect(r).toMatchObject({
+      lastStart: stopped.lastStart,
+      lastEnd: stopped.lastEnd,
+      stoppedAt: stopped.stoppedAt,
+      running: stopped.running,
+    });
+  });
+
+  it("a subagent's input, a notification and another session's message set none", () => {
+    expect(prompt("hi", { agent_id: "ab12" })).toBeNull();
+    for (const text of [
+      "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>",
+      'Another Claude session sent a message:\n<cross-session-message from="prd-x">done</cross-session-message>',
+      '<agent-message from="a2f84c3da">report</agent-message>',
+      "  <system-reminder>wake</system-reminder>",
+      "",
+    ])
+      expect(prompt(text)).toBeNull();
+    expect(prompt(undefined)).toBeNull();
+    // A typed prompt that merely mentions a tag is still typed.
+    expect(prompt("what is a <task-notification>?")?.type).toBe("prompt");
+  });
+
+  it("later events keep promptAt; an answered AskUserQuestion sets it", () => {
+    let r = applyHeartbeat(stopped, prompt("go"), facts());
+    const start = heartbeatEvent(
+      { hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "t2" },
+      LOOPS,
+    );
+    r = applyHeartbeat(r, start, facts(1));
+    expect(r).toMatchObject({ promptAt: at(0), stoppedAt: null, lastStart: at(1) });
+    r = applyHeartbeat(r, heartbeatEvent({ hook_event_name: "Stop" }, LOOPS), facts(2));
+    expect(r).toMatchObject({ promptAt: at(0), stoppedAt: at(2) });
+    const ask = { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_use_id: "t3" };
+    r = applyHeartbeat(r, heartbeatEvent(ask, LOOPS), facts(3));
+    expect(r.promptAt).toBe(at(3));
+    // A subagent's poll is not the user at the session.
+    const sub = applyHeartbeat(null, heartbeatEvent({ ...ask, agent_id: "ab12" }, LOOPS), facts(4));
+    expect(sub.promptAt).toBeNull();
+  });
+
+  it("lastPrompt: the newest live session's promptAt, a stale pid skipped, else null", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "heartbeat-prompt-")));
+    try {
+      expect(lastPrompt(dir, [{ name: "backlog", pid: PID }])).toBeNull();
+      const put = (session, file, r) => {
+        mkdirSync(join(dir, session), { recursive: true });
+        writeFileSync(join(dir, session, file), JSON.stringify(r));
+      };
+      put("backlog", "session.json", { pid: PID, agent: null, promptAt: at(1) });
+      put("plan-x", "session.json", { pid: 42, agent: null, promptAt: at(5) });
+      put("prd-y", "session.json", { pid: 7, agent: null, promptAt: at(9) });
+      put("plan-x", "ab12.json", { pid: 42, agent: "ab12", promptAt: at(20) });
+      const live = [
+        { name: "backlog", pid: PID },
+        { name: "plan-x", pid: 42 },
+        { name: "prd-y", pid: 8 },
+      ];
+      expect(lastPrompt(dir, live)).toBe(at(5));
+      expect(lastPrompt(dir, [live[0]])).toBe(at(1));
+      expect(lastPrompt(dir, [])).toBeNull();
+      expect(lastPrompt(join(dir, "none"), live)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the sessions' settings run the context hook on UserPromptSubmit", () => {
+    const settings = JSON.parse(readFileSync(new URL("./context-settings.json", import.meta.url), "utf8"));
+    const command = (event) => settings.hooks[event]?.flatMap((m) => m.hooks.map((h) => h.command));
+    expect(command("UserPromptSubmit")).toEqual(command("PreToolUse"));
+    expect(command("UserPromptSubmit")?.[0]).toMatch(/\$RISA_CONTEXT_HOOK\\?" hook /);
+  });
+});
+
 describe("the hook as a command", () => {
   const roots = [];
   let loops, sessions, beats;
@@ -188,6 +292,15 @@ describe("the hook as a command", () => {
         .map((r) => r.agent ?? "session")
         .sort(),
     ).toEqual(["ab12", "session"]);
+  });
+
+  it("a typed prompt writes the session's promptAt and prints nothing", () => {
+    const r = hook({ hook_event_name: "UserPromptSubmit", cwd: join(loops, "topic"), prompt: "go on" });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    expect(beat("session")).toMatchObject({ agent: null, stoppedAt: null, running: {} });
+    expect(beat("session").promptAt).toBeTruthy();
+    const note = hook({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>x" });
+    expect([note.status, note.stdout]).toEqual([0, ""]);
   });
 
   it("bad input, or no live session, exits 0 silently and writes nothing", () => {
