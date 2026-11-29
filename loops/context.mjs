@@ -66,7 +66,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { recordHeartbeat } from "./heartbeat.mjs";
 import { claudeInput } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
@@ -656,7 +656,7 @@ function cli(/** @type {string[]} */ args) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args[0] === "hook") {
     // The hook can never hurt a session: no output and exit 0 on any error.
