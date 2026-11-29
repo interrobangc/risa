@@ -690,7 +690,7 @@ describe("sessions start through the wrapper", () => {
   it("pnpm prd start prints a command through session.sh", () => {
     const r = run("prd.sh", ["start", "w"]);
     expect(r.stdout).toContain(
-      `cd ${join(loops, "w")} && ${scripts("session.sh")} prd-w -- --remote-control prd-w "$(${scripts("prompt.sh")} orchestrator w)"`,
+      `cd ${join(loops, "w")} && ${scripts("session.sh")} prd-w -- --model opus --remote-control prd-w "$(${scripts("prompt.sh")} orchestrator w)"`,
     );
   });
 
