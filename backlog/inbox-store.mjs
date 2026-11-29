@@ -15,17 +15,22 @@
 // and the next write starts the branch.
 //
 // A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
-// folder and a name: the research notes are `research/<topic>.md`, listed by `notes`.
-// `files` lists the root only, so a note is never read as a project's inbox.
+// folder and a name: the research notes are `research/<topic>.md`, listed by `notes`,
+// and a project's planning (config.mjs's planningStore, with `inbox.planning`) is
+// `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
+// backlog-home.mjs. `files` lists the root only, so neither is read as a project's inbox.
 //
 // Run directly, it is the store CLI (the inbox session's entry point; see CLI below).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
+// A cycle (backlog-home.mjs uses storeFor): neither reads the other as it loads, and a
+// dynamic import here would deadlock on this file's top-level await.
+import { archiveText, backlogText } from "./backlog-home.mjs";
 import { MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 
 /** Pushes tried before a write gives up. */
@@ -147,6 +152,60 @@ export function storeFor(repo, { env = process.env } = {}) {
     }
   };
 
+  /**
+   * `write` for several files at once: EDIT gets the tip's copy of each of FILES
+   * (`{ [file]: text | null }`, null: no file yet) and returns the same keys' new
+   * texts (null, or the same text: unchanged). One commit, built on the tip, changes
+   * every file that changed; a refused push is fetched and EDIT run again on the new
+   * tip, TRIES times in all, as `write` does. Returns the commit, or null when nothing
+   * changed.
+   * @param {string[]} files
+   * @param {(texts: Record<string, string | null>) => Record<string, string | null>} edit
+   * @param {string} message the commit message
+   * @param {{ log?: (line: string) => void }} [opts]
+   * @returns {string | null}
+   */
+  const writeFiles = (files, edit, message, { log = (line) => console.error(line) } = {}) => {
+    for (const file of files) checkFile(file);
+    ensure();
+    const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
+    try {
+      for (let tries = 1; tries <= TRIES; tries++) {
+        if (!fetch()) throw new StoreError(`couldn't fetch the inbox store (${repo}); nothing was written`);
+        const base = tip();
+        /** @type {Record<string, string | null>} */
+        const texts = Object.fromEntries(files.map((file) => [file, show(base, file)]));
+        const next = edit({ ...texts }) ?? {};
+        const changed = files.filter((file) => {
+          const text = next[file];
+          return typeof text === "string" && text !== texts[file];
+        });
+        if (!changed.length) return null;
+        const extraEnv = { GIT_INDEX_FILE: tmpIndex };
+        rmSync(tmpIndex, { force: true });
+        if (base) run(["read-tree", base], { extraEnv });
+        for (const file of changed) {
+          const blob = run(["hash-object", "-w", "--stdin"], { input: next[file] }).trim();
+          run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], { extraEnv });
+        }
+        const tree = run(["write-tree"], { extraEnv }).trim();
+        const commit = run(["commit-tree", tree, ...(base ? ["-p", base] : []), "-F", "-"], {
+          input: message.endsWith("\n") ? message : `${message}\n`,
+        }).trim();
+        if (tryRun(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]) !== null) {
+          tryRun(["update-ref", TRACKING, commit]);
+          return commit;
+        }
+        if (tries < TRIES) log(`the inbox store moved; building the edit on its new tip`);
+      }
+    } finally {
+      rmSync(tmpIndex, { force: true });
+    }
+    throw new StoreError(
+      `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails); nothing was written`,
+    );
+  };
+
   return {
     repo,
     /** The clone's folder. */
@@ -257,39 +316,10 @@ export function storeFor(repo, { env = process.env } = {}) {
      * @param {{ log?: (line: string) => void }} [opts]
      * @returns {string | null}
      */
-    write(file, edit, message, { log = (line) => console.error(line) } = {}) {
-      checkFile(file);
-      ensure();
-      const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
-      try {
-        for (let tries = 1; tries <= TRIES; tries++) {
-          if (!fetch()) throw new StoreError(`couldn't fetch the inbox store (${repo}); nothing was written`);
-          const base = tip();
-          const text = show(base, file);
-          const next = edit(text);
-          if (next === text || next === null) return null;
-          const extraEnv = { GIT_INDEX_FILE: tmpIndex };
-          rmSync(tmpIndex, { force: true });
-          if (base) run(["read-tree", base], { extraEnv });
-          const blob = run(["hash-object", "-w", "--stdin"], { input: next }).trim();
-          run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], { extraEnv });
-          const tree = run(["write-tree"], { extraEnv }).trim();
-          const commit = run(["commit-tree", tree, ...(base ? ["-p", base] : []), "-F", "-"], {
-            input: message.endsWith("\n") ? message : `${message}\n`,
-          }).trim();
-          if (tryRun(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]) !== null) {
-            tryRun(["update-ref", TRACKING, commit]);
-            return commit;
-          }
-          if (tries < TRIES) log(`the inbox store moved; building the edit on its new tip`);
-        }
-      } finally {
-        rmSync(tmpIndex, { force: true });
-      }
-      throw new StoreError(
-        `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails); nothing was written`,
-      );
+    write(file, edit, message, opts = {}) {
+      return writeFiles([file], (texts) => ({ [file]: edit(texts[file] ?? null) }), message, opts);
     },
+    writeFiles,
   };
 }
 
@@ -416,7 +446,8 @@ export function findStoreRepo({ env = process.env } = {}) {
 // The inbox commands (backlog/inbox-commands.mjs) on the store file `<name>.md`, from
 // any folder, inside a repo or not: it needs no project config. The store is
 // findStoreRepo's. When a machine config repo's inbox file is that one, its config is
-// the one read (the ids' form) and its main checkout's backlog joins the look-alikes;
+// the one read (the ids' form) and its backlog (backlog-home.mjs: the store's copy
+// with inbox.planning, else its main checkout's) joins the look-alikes;
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
 
@@ -470,16 +501,14 @@ async function cli(argv) {
   const fmt = await import("./format.mjs");
   const { storeInbox } = await import("./inbox-commands.mjs");
   const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.mjs");
-  /** The project's backlog and archive items, from its main checkout's copies. */
+  /** The project's backlog and archive items, from where its backlog lives (backlog-home.mjs). */
   const pool = () => {
     if (!project) return [];
-    const at = (/** @type {string} */ rel) => {
-      const path = join(project.main, rel);
-      return existsSync(path) ? fmt.parse(readFileSync(path, "utf8"), { lenient: true }).items : [];
-    };
+    const items = (/** @type {string | null} */ text) =>
+      text === null ? [] : fmt.parse(text, { lenient: true }).items;
     return [
-      ...at(project.config.paths.backlog),
-      ...at(project.config.paths.archive).map((i) => ({ ...i, archived: true })),
+      ...items(backlogText(project.config, project.main)),
+      ...items(archiveText(project.config, project.main)).map((i) => ({ ...i, archived: true })),
     ];
   };
   const by = process.env.BACKLOG_BY || userInfo().username || "unknown";
