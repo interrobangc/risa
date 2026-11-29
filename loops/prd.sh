@@ -29,6 +29,10 @@ ${prd_cmd} <command>
     watch [topic] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>]
                               record what was done (.loops/.watch/<topic>/; left: its recheck time)
     ready [topic]             the ready-to-land report: link, what it addresses, blockers
+    ready [<project>] [--json] [--no-fetch]   each repo the machine config lists (or the one named): can it
+                              run a start here (checkout, config, work switch, pinned release, a clean trunk
+                              equal to origin's after a fetch), every reason when not; exit 1 when any can't.
+                              No topic outside a PRD worktree, or a name with no prd/ branch, runs this one
 
   Start and stop work
     start <topic>             create (or resume) a PRD's worktree and stack; prints how to open its orchestrator
@@ -360,7 +364,17 @@ case $cmd in
       sleep "$every"
     done
     ;;
-  ready) exec "$bin/ready.sh" "$@" ;;
+  ready)
+    # A PRD's ready-to-land report (ready.sh) for a topic with a prd/ branch, or none
+    # inside its worktree; else this machine's readiness per project (ready.mjs).
+    if [[ " $* " == *" --json "* || " $* " == *" --no-fetch "* ]]; then exec node "$bin/ready.mjs" "$@"; fi
+    if (($# == 0)); then
+      h=$(here_name)
+      [[ -n $h ]] && exec "$bin/ready.sh"
+      exec node "$bin/ready.mjs"
+    fi
+    if [[ $1 != -* ]] && git -C "$main" rev-parse --verify --quiet "$prd_prefix$1" >/dev/null; then exec "$bin/ready.sh" "$@"; fi
+    exec node "$bin/ready.mjs" "$@" ;;
   watch)
     t=""
     [[ ${1:-} == "" || ${1:-} == -* ]] || { t=$1; shift; }
