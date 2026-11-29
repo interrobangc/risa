@@ -140,6 +140,8 @@ describe("the verdict", () => {
 // repo, never another test file's session under the same name) and its pid, takes a
 // lease as itself (STUB_LEASE) and starts a background job (STUB_JOB), then runs
 // bye in STUB_CWD in the background and waits for it, so a TERM lands at once.
+// STUB_RM removes STUB_CWD's worktree once the stub is in it, as `rm` leaves an
+// orchestrator's shell (RISA-1200).
 const STUB = `#!/usr/bin/env bash
 mkdir -p "$STUB_STATE"
 echo "$$" > "$STUB_STATE/pid"
@@ -151,6 +153,7 @@ fi
 [[ -z \${STUB_JOB:-} ]] || { bash -c 'sleep 30; true' & }
 trap 'touch "$STUB_STATE/ended"; exit 143' TERM
 cd "$STUB_CWD"
+[[ -z \${STUB_RM:-} ]] || git -C "$STUB_MAIN" worktree remove --force "$STUB_CWD"
 bash "$PRD_SH" bye \${STUB_ARGS:-} > "$STUB_STATE/out" 2>&1 &
 wait $!
 echo "$?" > "$STUB_STATE/code"
@@ -216,8 +219,13 @@ beforeAll(() => {
     "asks.mjs",
     "notices.mjs",
     "end-session.sh",
+    "landed.mjs",
   ])
     copyFileSync(join(HERE, f), scripts(f));
+  // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
+  mkdirSync(join(main, "backlog"));
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
+    copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), "# Backlog\n");
   writeFileSync(join(main, "notes.md"), "mine\n");
@@ -237,6 +245,7 @@ beforeAll(() => {
     RISA_SESSION: "",
     STUB_STATE: state,
     STUB_CWD: main,
+    STUB_MAIN: main,
     PRD_SH: scripts("prd.sh"),
     SESSIONS_MJS: scripts("sessions.mjs"),
   };
@@ -341,6 +350,65 @@ describe("pnpm prd bye", () => {
     expect(again.out).toContain("bye: prd-w (prd) is clean: nothing open; released 1 lease.");
     expect(again.ended, again.out).toBe(true);
     expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
+  });
+
+  // RISA-1200: `rm` removed the orchestrator's worktree under its shell; bye reads the
+  // role from the session and the verdict from the branch and the PRD registry.
+  describe("from a prd session whose worktree is gone", () => {
+    const registry = (flags) =>
+      writeFileSync(
+        join(main, "plans/backlog.md"),
+        `# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`g\` | ${flags} | — | — | — |\n`,
+      );
+    const removed = (topic) => {
+      const wt = join(loops, topic);
+      git(main, "worktree", "add", "-q", "-b", `prd/${topic}`, wt, "dev");
+      writeFileSync(join(wt, `${topic}.ts`), "code\n");
+      git(wt, "add", ".");
+      git(wt, "commit", "-q", "--no-verify", "-m", `feat(${topic}): code`);
+      return wt;
+    };
+
+    it("reads clean with its branch merged and its row done, and ends", async () => {
+      const wt = removed("g");
+      git(main, "merge", "-q", "--no-ff", "-m", "feat(g): land", "prd/g");
+      const session = { STUB_NAME: "prd-g", STUB_KIND: "prd", STUB_TOPIC: "g", STUB_CWD: wt, STUB_RM: "1" };
+      try {
+        // A landed branch whose row isn't done is open.
+        registry("—");
+        const open = await bye({ ...session, STUB_ARGS: "--dry-run" });
+        expect(existsSync(wt)).toBe(false);
+        expect(open.code, open.out).toBe("3");
+        expect(open.out).toContain("a landed PRD whose row isn't done: g in the PRD registry");
+
+        git(main, "worktree", "add", "-q", wt, "prd/g");
+        registry("done");
+        rmSync(state, { recursive: true, force: true });
+        const r = await bye(session);
+        expect(r.out).toContain("bye: prd-g (prd) is clean: nothing open.");
+        expect(r.out).toContain("Hand-off: the session ends now; say nothing after this.");
+        expect(r.ended, r.out).toBe(true);
+      } finally {
+        git(main, "checkout", "--", "plans/backlog.md");
+        git(main, "reset", "-q", "--hard", "HEAD~1");
+        git(main, "branch", "-q", "-D", "prd/g");
+      }
+    });
+
+    it("lists a branch with code still unlanded; an unrecorded one takes its role from the gone folder", async () => {
+      const wt = removed("h");
+      try {
+        const r = await bye({ STUB_CWD: wt, STUB_RM: "1", STUB_ARGS: "--dry-run" });
+        expect(existsSync(wt)).toBe(false);
+        expect(r.code, r.out).toBe("3");
+        expect(r.out).toContain("bye: prd-h (prd) has 1 open thing; nothing was closed:");
+        expect(r.out).toContain(
+          "a branch not merged into the trunk: prd/h (1 commit never landed) (land it (pnpm prd land h), or hand it off)",
+        );
+      } finally {
+        git(main, "branch", "-q", "-D", "prd/h");
+      }
+    });
   });
 
   it("a slice reports only: it never ends the claude it runs under, and its stack is open", async () => {

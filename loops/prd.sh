@@ -320,6 +320,13 @@ cmd_usage() {
 if [[ $known_cmds == *" $cmd "* && $self_help != *" $cmd "* && (${1:-} == --help || ${1:-} == -h) ]]; then
   cmd_usage "$cmd"; exit 0
 fi
+# From a shell whose folder is gone (lib.sh's RISA_GONE_CWD: a worktree `rm` removed,
+# RISA-1200), only the commands that never act on the current worktree run; any
+# other would act on the folder lib.sh moved to instead, so it refuses in one line.
+gone_ok=" bye land rm status ls doc help end start plan hotfix ask asks answer notice notices message messages usage fleet open "
+if [[ -n ${RISA_GONE_CWD:-} && $gone_ok != *" $cmd "* ]]; then
+  die "$cmd: this shell's folder $RISA_GONE_CWD is gone (its worktree was removed): run it from the main checkout (cd $main)"
+fi
 # The commands that wrap new.sh and take a topic or name first refuse an
 # argument that starts with a dash and isn't one of their own flags, before any
 # worktree, branch or session (new.sh's topic rule stays the backstop).
