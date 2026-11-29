@@ -8,8 +8,8 @@ import { writeFileSync } from "node:fs";
 import { keepsVerdict, syncTier } from "../loops/check-plan.mjs";
 import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor } from "./ci-io.mjs";
-import { findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
-import { decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { findTrunkVerdict, findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
+import { carries, decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -18,11 +18,14 @@ import { decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
 
 /** How many first-parent commits the gate looks back for a verdict that still holds. */
 const GATE_WALK = 20;
+/** How many trunk first-parent commits a sync's vouch looks back from the merge's second parent. */
+const TRUNK_WALK = 10;
 
 /**
  * The verdicts that still vouch for the tip at this tier (walkVerdicts): on the tip,
- * behind only docs, tooling or CI's lists, or behind trunk syncs with a recheck of what
- * they brought and the pre-sync verdict carried.
+ * behind only docs, tooling or CI's lists, behind trunk syncs the trunk vouches for,
+ * or behind trunk syncs with a recheck of what they brought and the pre-sync verdict
+ * carried. `RISA_SYNC_CARRY=off` vouches for no sync.
  * @param {{ sha: string, base: string, tier: string, touched: string[] }} request
  * @param {Io} io
  * @returns {import("./gate.mjs").Walked | null} null when git or GitHub can't be read
@@ -30,20 +33,54 @@ const GATE_WALK = 20;
 function findGateVerdict({ sha, base, tier, touched }, io) {
   const log = io.git(["rev-list", "--first-parent", `--max-count=${GATE_WALK}`, `${base}..${sha}`]);
   if (!log.ok) return null;
+  /** A commit's own files against its first parent; null when git can't say. */
+  const ownFiles = (/** @type {string} */ commit) => {
+    const diff = io.git(["diff", "--name-only", "--no-renames", `${commit}^1`, commit]);
+    return diff.ok ? (diff.out ? diff.out.split("\n") : []) : null;
+  };
+  /** @type {Map<string, string>} */ const seconds = new Map();
+  const shared = new Set(touched);
   return walkVerdicts({
     commits: log.out ? log.out.split("\n") : [],
     tier,
     touched,
     verdictAt: (commit, t) => findVerdict({ sha: commit, accept: (v) => verdictMeets(v, t) }, io),
     changeOf: (commit) => {
-      const diff = io.git(["diff", "--name-only", "--no-renames", `${commit}^1`, commit]);
-      if (!diff.ok) return null;
-      const files = diff.out ? diff.out.split("\n") : [];
+      const files = ownFiles(commit);
+      if (files === null) return null;
       // A trunk sync: a merge whose second parent the base already holds.
       const second = io.git(["rev-parse", "--verify", "--quiet", `${commit}^2`]);
-      if (second.ok && second.out && io.git(["merge-base", "--is-ancestor", second.out, base]).ok)
-        return syncTier(files, touched).tier;
+      if (second.ok && second.out && io.git(["merge-base", "--is-ancestor", second.out, base]).ok) {
+        seconds.set(commit, second.out);
+        return { tier: syncTier(files, touched).tier, sync: true };
+      }
       return keepsVerdict(files) ? "none" : null;
+    },
+    vouches: (merge) => {
+      if (process.env.RISA_SYNC_CARRY === "off") return null;
+      const second = seconds.get(merge);
+      const brought = ownFiles(merge);
+      if (!second || brought === null || brought.some((f) => shared.has(f))) return null;
+      // The trunk's side: the second parent, or the newest commit behind it on the
+      // trunk's first parent past only commits whose own diff keeps a verdict.
+      const trunkLog = io.git(["rev-list", "--first-parent", `--max-count=${TRUNK_WALK}`, second]);
+      if (!trunkLog.ok || !trunkLog.out) return null;
+      for (const commit of trunkLog.out.split("\n")) {
+        const found = findTrunkVerdict(
+          { sha: commit, accept: (v) => verdictMeets(v, tier) && carries(v, touched) },
+          io,
+        );
+        if (found === null) return null;
+        if (found.verdict)
+          return {
+            tip: String(found.verdict.commit),
+            kind: found.verdict.kind,
+            ranTier: found.verdict.ranTier,
+          };
+        const own = ownFiles(commit);
+        if (own === null || !keepsVerdict(own)) return null;
+      }
+      return null;
     },
   });
 }
@@ -65,8 +102,12 @@ export async function gate(
   if (found === null) return unknown(io, "GitHub can't be reached");
   const trunk = trunkBranch();
   let { verdict, run } = found;
-  const { carried, need } = found;
+  const { carried, need, vouched } = found;
   if (found.why) io.log(found.why);
+  for (const v of vouched)
+    io.log(
+      `carried past the sync ${v.sync.slice(0, 8)}: ${trunk} ${v.tip.slice(0, 8)} was ${v.kind} at ${v.ranTier}`,
+    );
   if (carried)
     io.log(
       `${trunk} synced in since the ${carried.verdict.ranTier} verdict on ${String(carried.verdict.commit).slice(0, 8)}: ` +
@@ -117,13 +158,14 @@ export async function gate(
   // flakes), and a flake if either flaked.
   const prior = carried?.verdict;
   const kind = prior?.kind === "flake" && verdict.kind === "green" ? "flake" : verdict.kind;
+  const past = vouched.length ? ` (carried past ${vouched.map((v) => v.tip.slice(0, 8)).join(", ")})` : "";
   if (out)
     writeFileSync(
       out,
       `${[
         `land=${decision.land ? 1 : 0}`,
         `kind=${kind}`,
-        `ranTier=${prior ? `${prior.ranTier} (${verdict.ranTier} recheck)` : verdict.ranTier}`,
+        `ranTier=${prior ? `${prior.ranTier} (${verdict.ranTier} recheck)` : verdict.ranTier}${past}`,
         `commit=${verdict.commit}`,
         `run=${prior ? `${verdict.runId},${prior.runId}` : verdict.runId}`,
         `flakes=${decision.fileFlakes || (decision.land && (prior?.flaky ?? []).length > 0) ? 1 : 0}`,

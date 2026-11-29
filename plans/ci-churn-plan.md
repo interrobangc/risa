@@ -16,13 +16,13 @@
 
 **Next (wave 3):** slice 4 alone (opus). Its agent should call `findTrunkVerdict` with an `accept` that checks `verdictMeets` the declared tier and `carries`. At its landing mark RISA-1190 done, add the PRD's one check-gate sentence to `orchestrator.md` (trim to fit), and note RISA-1118/RISA-1119 with `risa cost --ci`'s numbers for this topic. If `review` exits 4 (Codex out of credits), land with `--no-review`. Push with `risa pr ci-churn` before `land`. It's the last wave: `risa rm ci-churn` after.
 
-| Slice | Wave | State  | Merge into `prd/ci-churn` |
-| ----- | ---- | ------ | ------------------------- |
-| 1     | 1    | merged | 1ec8ad7                   |
-| 2     | 1    | merged | de49946                   |
-| 3     | 2    | merged | f52bf7b                   |
-| 4     | 3    | started | —                        |
-| 5     | 1    | merged | 22bb8c2                   |
+| Slice | Wave | State   | Merge into `prd/ci-churn` |
+| ----- | ---- | ------- | ------------------------- |
+| 1     | 1    | merged  | 1ec8ad7                   |
+| 2     | 1    | merged  | de49946                   |
+| 3     | 2    | merged  | f52bf7b                   |
+| 4     | 3    | started | —                         |
+| 5     | 1    | merged  | 22bb8c2                   |
 
 **Backlog:** RISA-968 done (wave 1). RISA-1190 claimed; `done` at slice 4's landing. RISA-1118 and RISA-1119 (`ci-churn-2`) noted with `risa cost --ci`'s numbers at wave 1 (1.84M CI tokens, 12.2%, 7 runs, 263k per run).
 
