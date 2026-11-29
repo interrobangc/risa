@@ -10,20 +10,20 @@
 
 **Models:** slices on opus (all carry real logic).
 
-| Slice | Wave | State  | Merge into `prd/self-recovery-5` |
-| ----- | ---- | ------ | -------------------------------- |
-| 1     | 1    | merged | 42e34da2                         |
-| 2     | 2    | merged | 6403e04a                         |
-| 3     | 2    | merged | f5c5d32f                         |
-| 4     | 3    | —      | —                                |
-| 5     | 3    | —      | —                                |
-| 6     | 4    | —      | —                                |
+| Slice | Wave | State   | Merge into `prd/self-recovery-5` |
+| ----- | ---- | ------- | -------------------------------- |
+| 1     | 1    | merged  | 42e34da2                         |
+| 2     | 2    | merged  | 6403e04a                         |
+| 3     | 2    | merged  | f5c5d32f                         |
+| 4     | 3    | started | —                                |
+| 5     | 3    | started | —                                |
+| 6     | 4    | —       | —                                |
 
 **Wave 1:** landed in main as 742bf89c via PR #132 (tier unit, run 46295914158; Codex out of credits, `--no-review`); report a222 filed; slice 1 worktree removed.
 
 **Wave 2:** slices 2 and 3 merged; CI unit green (run 46297385412 on 9fd0a0eb); sync skipped (no shared file); landed in main as d4a10321 via PR #134 (Codex out of credits, `--no-review`; unsynced tip, no shared file); report filed; slice 2 and 3 worktrees removed. Docs fold: none this wave (the plan gives `loop.md` and `orchestrator.md` to slice 6). RISA-1195 (prd.sh flag filter for `risa slice --restart`/`--continue`, fixes-tooling, after asks-relay) must land before the user lists `slice`; prd.sh stays untouched here.
 
-**Next (fresh session):** wave 3: slices 4 and 5 at once, both opus; `risa backlog ingest`/`list` and `risa backlog prd list` first. Notes for slice 4: read hand-offs with `slice-handoff.mjs` `readHandoff`; `slice-session.mjs` also has a `handoffPath` (dedupe if cheap); the SendMessage name of a headless slice is its record name `slice-<topic>-<n>`.
+**Wave 3 (2026-11-29):** sync skipped (no shared file); no new items at ingest. Slices 4 and 5 started as subagents on opus (worktrees `self-recovery-5-4`, `-5`). Notes for slice 4: read hand-offs with `slice-handoff.mjs` `readHandoff`; `slice-session.mjs` also has a `handoffPath` (dedupe if cheap); the SendMessage name of a headless slice is its record name `slice-<topic>-<n>`.
 
 **Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
