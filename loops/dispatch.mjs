@@ -126,7 +126,10 @@
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
 // when this machine holds the home and none is live (.loops/.messages-watch.lock's
-// pid), and stops a live one when the home is away or unknown (watcherAction). --once,
+// pid), and stops a live one when the home is away or unknown (watcherAction). Its
+// start records the inbox store it watches (.loops/.messages-watch.json): a live one
+// whose store changed since is restarted, and one whose project lost its `inbox` is
+// stopped (RISA-1107), since the watcher reads its config once. --once,
 // --dry-run (it prints what it would do) and RISA_MESSAGES_WATCH=off start none. The
 // loop's start (and each re-exec's) stops a live one, so the next tick starts it on the
 // current code.
@@ -2417,14 +2420,45 @@ function landIdleStep(
 /** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
 export const WATCH_LOCK = ".messages-watch.lock";
 
+/** Beside the lock: the inbox store (`{ repo, file }`) the live watcher was started on. */
+export const WATCH_INBOX = ".messages-watch.json";
+
 /**
  * What the dispatcher does with the message watcher: start one when this machine holds
- * the project's home and none is live, stop the live one when it doesn't, else nothing.
- * @param {{ holds: boolean, alive: boolean }} facts
- * @returns {"start" | "stop" | "none"}
+ * the project's home and none is live, stop the live one when it doesn't (or the project
+ * has no inbox: holds false), restart the live one when its inbox store changed since
+ * its start (RISA-1107), else nothing.
+ * @param {{ holds: boolean, alive: boolean, changed?: boolean }} facts
+ * @returns {"start" | "stop" | "restart" | "none"}
  */
-export const watcherAction = ({ holds, alive }) =>
-  holds && !alive ? "start" : !holds && alive ? "stop" : "none";
+export const watcherAction = ({ holds, alive, changed = false }) =>
+  holds && !alive ? "start" : !holds && alive ? "stop" : alive && changed ? "restart" : "none";
+
+/** An inbox store as the record keeps it: `{ repo, file }`, or null. @param {any} s */
+const inboxKey = (s) => (s ? JSON.stringify({ repo: s.repo, file: s.file }) : null);
+
+/** The inbox store the live watcher's record names (inboxKey), or null: none recorded or unreadable. */
+export function watchedInbox(/** @type {ReturnType<typeof pathsOf>} */ p) {
+  try {
+    return inboxKey(JSON.parse(readFileSync(join(p.loops, WATCH_INBOX), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/** Records the inbox store a watcher was started on (KEY: inboxKey's), or removes the record (null). */
+export function recordWatchedInbox(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {string | null} */ key,
+) {
+  const file = join(p.loops, WATCH_INBOX);
+  if (key !== null) return writeFileSync(file, `${key}\n`);
+  try {
+    unlinkSync(file);
+  } catch {
+    /* none */
+  }
+}
 
 /** @typedef {{ spawn: (main: string, env: NodeJS.ProcessEnv) => number | undefined, kill: (pid: number) => void }} Watcher */
 
@@ -2459,6 +2493,7 @@ export function stopWatcher(/** @type {ReturnType<typeof pathsOf>} */ p, kill = 
   } catch {
     /* gone already */
   }
+  recordWatchedInbox(p, null);
   return live;
 }
 
@@ -2676,18 +2711,59 @@ export function tick(
     }
   // The message watcher (message-pickup.mjs), after the home step and paused or not: a
   // message is not work. Only the long-running loop passes a real one; a dry run prints.
-  if (home && holds !== null) {
-    const live = lockHolder(join(p.loops, WATCH_LOCK));
-    const a = watcherAction({ holds: holds && env.RISA_MESSAGES_WATCH !== "off", alive: live !== null });
+  // A live one whose project has no inbox any more (no home step) is stopped, and one
+  // whose inbox store changed since its start (its record beside the lock) restarted.
+  const lockFile = join(p.loops, WATCH_LOCK);
+  const live = lockHolder(lockFile);
+  if ((home && holds !== null) || (holds === null && live && (watcher || dryRun))) {
+    /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
+    let inbox;
+    if (holds !== null)
+      try {
+        inbox = inboxKey(inboxStore(loadConfig({ env }).config));
+      } catch {
+        inbox = undefined;
+      }
+    const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off";
+    const changed = live !== null && inbox !== undefined && inbox !== watchedInbox(p);
+    const a = watcherAction({ holds: Boolean(holds) && on, alive: live !== null, changed });
+    const why =
+      holds === null
+        ? "the project has no inbox any more"
+        : env.RISA_MESSAGES_WATCH === "off"
+          ? "RISA_MESSAGES_WATCH is off"
+          : "this machine doesn't hold the home";
+    /** Starts one and records its inbox store; its pid. */
+    const start = () => {
+      const pid = watcher?.spawn(p.main, env);
+      recordWatchedInbox(p, inbox ?? null);
+      return pid;
+    };
     try {
       if (a !== "none" && dryRun)
         homeLines.push(`messages: would ${a} the watcher${live ? ` (pid ${live})` : ""}`);
       else if (a === "start" && watcher) {
-        const pid = watcher.spawn(p.main, env);
+        const pid = start();
         homeLines.push(`messages: started the watcher${pid ? ` (pid ${pid})` : ""}`);
       } else if (a === "stop" && watcher && live) {
         watcher.kill(live);
-        homeLines.push(`messages: stopped the watcher (pid ${live}): this machine doesn't hold the home`);
+        recordWatchedInbox(p, null);
+        homeLines.push(`messages: stopped the watcher (pid ${live}): ${why}`);
+      } else if (a === "restart" && watcher && live) {
+        watcher.kill(live);
+        recordWatchedInbox(p, null);
+        // The new one takes the lock only once the old one's exit frees it: wait a little.
+        for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
+        if (lockHolder(lockFile))
+          homeLines.push(
+            `messages: stopped the watcher (pid ${live}): its inbox store changed; the next tick starts one`,
+          );
+        else {
+          const pid = start();
+          homeLines.push(
+            `messages: restarted the watcher (pid ${live} -> ${pid ?? "?"}): its inbox store changed`,
+          );
+        }
       }
     } catch (e) {
       homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
