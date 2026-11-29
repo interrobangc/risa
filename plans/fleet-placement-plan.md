@@ -10,14 +10,14 @@
 
 **Models:** slices on opus (none marked sonnet).
 
-| Slice | Wave | State       | Merge into `prd/fleet-placement` |
-| ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | landed      | 74575ea0, fix 43412f76, b4fd8726 |
-| 2     | 2    | landed      | dc6f59f8                         |
-| 3     | 3    | landed      | 54d588e5                         |
-| 4     | 3    | landed      | a3e3e1df                         |
-| 5     | 4    | landed      | 484ce5c0                         |
-| 6     | 5    | started     |                                  |
+| Slice | Wave | State   | Merge into `prd/fleet-placement` |
+| ----- | ---- | ------- | -------------------------------- |
+| 1     | 1    | landed  | 74575ea0, fix 43412f76, b4fd8726 |
+| 2     | 2    | landed  | dc6f59f8                         |
+| 3     | 3    | landed  | 54d588e5                         |
+| 4     | 3    | landed  | a3e3e1df                         |
+| 5     | 4    | landed  | 484ce5c0                         |
+| 6     | 5    | started |                                  |
 
 **Wave 1:** landed in main through PR #144 (2026-11-29, `--no-review`: Codex out of credits), report a241. Readiness is `risa fleet ready` (`loops/ready.mjs`, verb in `loops/fleet.mjs`); `risa ready` stays the land report (decided, ask a234, skeptic s77). Slice 1 worktree removed.
 

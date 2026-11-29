@@ -252,3 +252,143 @@ export const dropIn = (store, args) =>
  * @returns {Claims}
  */
 export const claimsNow = ({ store }) => parseClaims(store.read(CLAIMS_FILE, { fetch: false }));
+
+// ---- the home's starts and the lane step (slice 6) ------------------------------
+//
+// homeStep (pure, the claim injected) is the home dispatcher's start: a start it can run
+// claims first (a topic it offered starts only on a claim it holds; one it never offered
+// starts unclaimed when the store can't be reached, as before the claims); a start it
+// can't run (the load gate busy, or the machine's set lane cap full) becomes the offer
+// when its plan file is on origin's trunk, the offer's `at` kept while the topic stays the
+// same. laneStep (the store's edits injected) renews each live lane's claim due for it,
+// marks a gone lane's claim landed when its prd/ branch is merged into origin's trunk and
+// drops it otherwise, and drops a landed claim once the home's own row reads done.
+
+/** A live lane's claim is renewed this often. */
+export const RENEW_MS = 5 * 60_000;
+
+/**
+ * @typedef {{ topic: string, at: string, needs: string[] }} Offer the digest's `offer`
+ */
+
+/** What a plan's slices need of a machine: `["stack"]` when a slice reads `Stack: yes`. Pure. */
+export const needsOf = (/** @type {string} */ planText) =>
+  /\bStack:\s*yes\b/i.test(planText ?? "") ? ["stack"] : [];
+
+/**
+ * The home's start. CHOICE: the start the pick chose (or would have, but for the load
+ * gate); anything else is no start and no offer. OFFERED: the last tick's offer. GATE: the
+ * load gate (`busy`). LANEROOM: the machine's lane cap (null: none) and its running lanes.
+ * PUBLISHED: a topic's plan text on origin's trunk, or null. CLAIM: claims the topic in the
+ * store, returning the holder after the write; it throws when the store can't be reached.
+ * Pure, but for CLAIM.
+ * @param {{ project: string, machine: string,
+ *   choice: { action: string, topic?: string | null } | null | undefined,
+ *   offered?: Offer | null, gate?: { busy?: boolean } | null,
+ *   laneRoom?: { cap: number | null, running: number } | null,
+ *   published: (topic: string) => string | null,
+ *   claim: (topic: string) => { holder: Claim | null }, now: number }} input
+ * @returns {{ start: boolean, offer: Offer | null, why: string | null, lines: string[] }}
+ */
+export function homeStep({ project, machine, choice, offered, gate, laneRoom, published, claim, now }) {
+  if (choice?.action !== "start" || !choice.topic) return { start: false, offer: null, why: null, lines: [] };
+  const topic = choice.topic;
+  const name = claimName({ project, topic });
+  const full = laneRoom && laneRoom.cap !== null && laneRoom.running >= laneRoom.cap;
+  const cant = gate?.busy
+    ? "the machine is busy"
+    : full
+      ? `the machine's lane cap is full (${laneRoom?.running} of ${laneRoom?.cap})`
+      : null;
+  const was = offered?.topic === topic ? offered : null;
+  if (cant) {
+    const plan = published(topic);
+    if (plan === null)
+      return {
+        start: false,
+        offer: null,
+        why: `${cant}; not offered: its plan isn't on origin's trunk`,
+        lines: [],
+      };
+    const offer = { topic, at: was?.at ?? new Date(now).toISOString(), needs: needsOf(plan) };
+    return {
+      start: false,
+      offer,
+      why: `${cant}: offered to the fleet`,
+      lines: was ? [] : [`fleet: offered ${name} (${cant})`],
+    };
+  }
+  let holder;
+  try {
+    holder = claim(topic).holder;
+  } catch (e) {
+    const err = e instanceof Error ? e.message : String(e);
+    if (was)
+      return {
+        start: false,
+        offer: was,
+        why: `offered, and its claim couldn't be made (${err}): it starts only on a claim`,
+        lines: [`fleet: couldn't claim ${name} (${err}); it was offered, so it waits`],
+      };
+    return {
+      start: true,
+      offer: null,
+      why: null,
+      lines: [`fleet: couldn't claim ${name} (${err}); never offered, so it starts unclaimed`],
+    };
+  }
+  if (!holder || holder.machine !== machine) {
+    const by = holder ? `${holder.machine} holds it since ${holder.at}` : "no claim was written";
+    return {
+      start: false,
+      offer: null,
+      why: `claimed elsewhere: ${by}`,
+      lines: [`fleet: no start of ${name}: ${by}`],
+    };
+  }
+  return { start: true, offer: null, why: null, lines: [`fleet: claimed ${name} on ${machine}`] };
+}
+
+/**
+ * The lane step: over PROJECT's claims, MACHINE's running claim on a topic in LANES (its
+ * worktree is here) is renewed once RENEW_MS has passed since its last renewal; one whose
+ * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
+ * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
+ * home's own rows that read done; pass none away from home) is dropped. Each effect's
+ * failure is one line, the rest still run. Pure, but for the effects.
+ * @param {{ project: string, machine: string, lanes: string[], claims: Claims | null | undefined,
+ *   renew: (c: Claim) => unknown, land: (c: Claim) => unknown, drop: (c: Claim) => unknown,
+ *   merged: (topic: string) => boolean, done?: string[], now: number }} input
+ * @returns {{ lines: string[] }}
+ */
+export function laneStep({ project, machine, lanes, claims, renew, land, drop, merged, done = [], now }) {
+  /** @type {string[]} */
+  const lines = [];
+  const act = (/** @type {string} */ what, /** @type {() => unknown} */ f) => {
+    try {
+      f();
+      lines.push(`fleet: ${what}`);
+    } catch (e) {
+      lines.push(
+        `fleet: couldn't ${what.replace(/^\S+/, (v) => VERB[v] ?? v)} (${e instanceof Error ? e.message : e})`,
+      );
+    }
+  };
+  for (const c of claims?.claims ?? []) {
+    if (c.project !== project) continue;
+    const name = claimName(c);
+    if (c.state === "running" && c.machine === machine) {
+      if (lanes.includes(c.topic)) {
+        const last = Date.parse(c.renewedAt ?? c.at ?? "");
+        if (!Number.isFinite(last) || now - last >= RENEW_MS) act(`renewed ${name}`, () => renew(c));
+      } else if (merged(c.topic))
+        act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
+      else act(`dropped ${name}: its lane is gone and its branch isn't merged`, () => drop(c));
+    } else if (c.state === "landed" && done.includes(c.topic))
+      act(`dropped ${name}'s landed claim: the home's row reads done`, () => drop(c));
+  }
+  return { lines };
+}
+
+/** A line's past verb as the verb a failure line names. */
+const VERB = /** @type {Record<string, string>} */ ({ renewed: "renew", landed: "land", dropped: "drop" });
