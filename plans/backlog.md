@@ -28,7 +28,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `asks-relay` | hold | — | `loops/ask`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/dispatch`, `loops/prd.sh`, `loops/heartbeat`, `loops/context`, `loops/host.mjs`, `loops/docs`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
 | `risa-next-5` | done | — | `loops/config`, `loops/setup`, `loops/install`, `loops/pin`, `bin/risa`, `loops/docs/project-config.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json` | — |
 | `risa-next-5-2` | done | `risa-next-5` | `loops/host`, `loops/open-session.sh`, `loops/ask.mjs`, `loops/autostart`, `README.md`, `CHANGELOG.md` | — |
-| `fixes-nit` | standing | — | — | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
+| `fixes-nit` | standing | — | `loops/rotate.sh`, `loops/open-session.sh`, `loops/rotate-fixture.mjs`, `loops/open-session.test.mjs`, `loops/rotate-self.test.mjs` | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `queue-tender` | — | `asks-relay` | — | — |
 | `research-store` | — | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
@@ -127,7 +127,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1179 | bug | live | fixes-bug | prd/fixes-bug | risa serve and browser checks run on a stack whose applied migrations are behind the repo's, so a missing column fails a check far from its cause: check the stack's migrations before serving or browsing (from Caretook B-954) |
 | RISA-1180 | change | dropped | fixes-perf |  | CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863) |
 | RISA-1181 | bug | live | fixes-tooling | prd/fixes-tooling | Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main |
-| RISA-1182 | chore | triaged | fixes-nit |  | loops/rotate.sh's and loops/open-session.sh's headers still say 'Without iTerm2': name tmux too, as RISA-1164 did elsewhere |
+| RISA-1182 | chore | in-progress | fixes-nit | prd/fixes-nit | loops/rotate.sh's and loops/open-session.sh's headers still say 'Without iTerm2': name tmux too, as RISA-1164 did elsewhere |
 | RISA-1183 | bug | live | fixes-bug | prd/fixes-bug | risa recover restarts dev servers with stack_hook serve directly, skipping the migrations check that serve and browser checks run (hooks.migrationsBehind, RISA-1179): switch it to serve_stack |
 
 ## Items
@@ -1010,9 +1010,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1182 · chore · loops/rotate.sh's and loops/open-session.sh's headers still say 'Without iTerm2': name tmux too, as RISA-1164 did elsewhere
 
-- status: triaged
+- status: in-progress
 - prd: fixes-nit
-- owner:
+- owner: prd/fixes-nit
 - commit:
 
 - 2026-11-29 (prd/fixes-nit): Seen by fixes-nit slice 12 (2026-11-29); loops/rotate is hot for fixes-bug
