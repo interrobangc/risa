@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1 (slices 1, 2) landed in main as deb6c11 via PR #131 (CI unit green, run 46294436218; Codex out of credits, `--no-review`; report a220). Next: wave 2 = slice 3 (ready; both blockers merged), opus. Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `gatherFacts` in ask.mjs is async (registry imported lazily, so a loops-only fixture works); `lastPrompt(heartbeatDir, [{ name, pid }])`; typed prompts told apart by text only; inbox-settings.json carries the UserPromptSubmit hook too.
+**Now:** wave 1 (slices 1, 2) landed in main as deb6c11 via PR #131 (CI unit green, run 46294436218; Codex out of credits, `--no-review`; report a220). Wave 2 (2026-11-29): synced (no merge needed); slice 3 started (worktree asks-relay-3, agent spawned on opus). Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `gatherFacts` in ask.mjs is async (registry imported lazily, so a loops-only fixture works); `lastPrompt(heartbeatDir, [{ name, pid }])`; typed prompts told apart by text only; inbox-settings.json carries the UserPromptSubmit hook too.
 
-| Slice | Wave | State  | Merge into `prd/asks-relay` |
-| ----- | ---- | ------ | --------------------------- |
-| 1     | 1    | merged | c380c9a                     |
-| 2     | 1    | merged | 2110054                     |
-| 3     | 2    | —      | —                           |
-| 4     | 3    | —      | —                           |
-| 5     | 3    | —      | —                           |
-| 6     | 4    | —      | —                           |
-| 7     | 5    | —      | —                           |
+| Slice | Wave | State   | Merge into `prd/asks-relay` |
+| ----- | ---- | ------- | --------------------------- |
+| 1     | 1    | merged  | c380c9a                     |
+| 2     | 1    | merged  | 2110054                     |
+| 3     | 2    | working | —                           |
+| 4     | 3    | —       | —                           |
+| 5     | 3    | —       | —                           |
+| 6     | 4    | —       | —                           |
+| 7     | 5    | —       | —                           |
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 
