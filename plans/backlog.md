@@ -147,6 +147,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1141 | bug | triaged | usage-aware-drain |  | README Accounts: the new-account steps run risa account setup before the sign-in, but setup refuses a backup folder that isn't there; sign in first, or have setup make the folder |
 | RISA-1142 | feature | triaged | fixes-tooling |  | An account switch command (risa account use <name>): sets the current account through the machine config's accounts, verifies one new session's login and folder, warns that running sessions stay put and that sessions on different accounts can't message each other, and suggests the rotation order (backlog with the inbox) |
 | RISA-1143 | bug | triaged | fixes-tooling |  | A slice's Check field naming a command (pnpm docs:budget) is read as a test file (commands.testFile), so risa check --quick fails its unit step for a docs-only slice |
+| RISA-1144 | change | triaged | fixes-perf |  | The hotfix prompt (loops/prompts/hotfix.sh) still says 'ci run <tier> --wait in the background' per command; fold it into the one-wait rule as RISA-1117 did for the orchestrator and slice prompts (its test pins the text) |
 
 ## Items
 
@@ -1144,3 +1145,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (prd/fixes-perf): fixes-perf slice 7, 2026-11-28: 'failed: docs:budget,pnpm'; the docs checks pass run directly.
+
+### RISA-1144 · change · The hotfix prompt (loops/prompts/hotfix.sh) still says 'ci run <tier> --wait in the background' per command; fold it into the one-wait rule as RISA-1117 did for the orchestrator and slice prompts (its test pins the text)
+
+- status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (prd/fixes-perf): fixes-perf slice 8 hand-off, 2026-11-28.
