@@ -77,6 +77,16 @@
 // `doctor --fix` drops filed lines left there the same way. `ci-file` writes its items
 // to the store and a changed quarantine list alone as a trunk commit. `commit` has
 // nothing to commit. Derived statuses still come from the main checkout's local refs.
+//   backlog to-store                    move the trunk's backlog and archive to the inbox store
+//                                            (gh must say private; the store holds neither yet):
+//                                            one store commit, then one commit on origin/dev sets
+//                                            inbox.planning and removes both (backlog/backlog-move.mjs)
+//
+// The switch-over guard: with an `inbox` group and the setting off, a write first checks
+// the store (best effort: unreachable, the last fetched copy, else it goes ahead); when the
+// project's backlog is there (a move this checkout hasn't pulled), it refuses, naming the
+// pickup. The doctor names local backlog commits not on origin/dev once origin/dev's
+// config sets the key: stranded, to redo after the pickup.
 //   backlog list [--all] [--prd P] [--status S] [--type T] [--owner O] [--json]
 //   backlog show B-n                    finds archived items too (list --all lists them)
 //   backlog similar <text…>             open and archived items that look like it (read only)
@@ -123,7 +133,7 @@ import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.mjs";
 import { withLock as withLockAt } from "./lock.mjs";
 import { mergeInbox } from "./inbox-merge.mjs";
-import { pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
+import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
 import { inboxStore, loadConfigOrExit, planningStore, toolCmd } from "../loops/config.mjs";
 
@@ -154,6 +164,8 @@ const NAME = config.name;
 // Loaded only for the move: no other command needs it.
 const mover =
   process.argv[2] === "inbox" && process.argv[3] === "to-repo" ? await import("./inbox-move.mjs") : null;
+// Loaded only for the backlog's move.
+const backlogMover = process.argv[2] === "to-store" ? await import("./backlog-move.mjs") : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
 
@@ -421,6 +433,7 @@ function commitContents(contents, w, readHead, commits) {
  */
 function write(tool, describe, change, opts = {}) {
   if (PLANNING) return storeWrite(tool, describe, change, opts);
+  guardMoved();
   return withLock(() => {
     const readHead = checkTrunk();
 
@@ -492,6 +505,57 @@ function write(tool, describe, change, opts = {}) {
     opts.afterCommit?.(committed);
     return result;
   });
+}
+
+/**
+ * The switch-over guard: with an `inbox` group and no `inbox.planning`, refuse a trunk
+ * write when the store holds the project's backlog (a move not pulled here). Best
+ * effort: one fetch (none when the command has fetched the store already), else the
+ * last fetched copy, else it goes ahead.
+ */
+function guardMoved() {
+  if (!STORE || PLANNING) return;
+  const to = planningStore({ inbox: { repo: STORE.repo, file: STORE.file, planning: true } });
+  let text = null;
+  try {
+    text = projectStore().read(/** @type {{ backlog: string }} */ (to).backlog, { fetch: !storeFetched });
+  } catch {
+    // no clone to make: go ahead
+  }
+  storeFetched = true;
+  if (text !== null)
+    throw new fmt.BacklogError(
+      `the backlog moved to the inbox store (${STORE.repo}); run the pickup (dev-sync) and try again`,
+    );
+}
+
+/**
+ * Local backlog commits not on origin's trunk once origin's trunk config sets
+ * `inbox.planning` (a move pulled nowhere here yet): stranded, the doctor's. Fetches
+ * origin's trunk first, best effort.
+ */
+function strandedFindings() {
+  const configRel = relative(mainCheckout, CONFIG_FILE);
+  if (configRel.startsWith("..") || isAbsolute(configRel)) return [];
+  const tracking = `refs/remotes/${REMOTE}/${TRUNK}`;
+  tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK);
+  const text = showAt(tracking, configRel);
+  if (text === null) return [];
+  try {
+    if (JSON.parse(text).inbox?.planning !== true) return [];
+  } catch {
+    return [];
+  }
+  const ahead = (tryGit(mainCheckout, "rev-list", `${tracking}..refs/heads/${TRUNK}`) ?? "")
+    .split("\n")
+    .filter(Boolean);
+  return ahead
+    .filter((sha) => isBacklogOnly(mainCheckout, sha, BACKLOG_FILES))
+    .map((sha) => ({
+      id: sha.slice(0, 7),
+      problem: `is a backlog commit ("${git(mainCheckout, "log", "-1", "--format=%s", sha)}") not on ${REMOTE}/${TRUNK}, whose backlog moved to the inbox store (${/** @type {{ repo: string }} */ (STORE).repo}): it is stranded; redo it after the pickup (dev-sync)`,
+      fixable: false,
+    }));
 }
 
 /** The main checkout is on the trunk and not mid-merge (a trunk commit's needs); returns its HEAD. */
@@ -937,6 +1001,31 @@ function inboxToRepo(args) {
   pickup("the inbox move");
 }
 
+/** `to-store`: the trunk's backlog and archive into the inbox store (backlog/backlog-move.mjs). */
+function toStore(args) {
+  if (args.length) throw new fmt.BacklogError("usage: to-store");
+  const configRel = relative(mainCheckout, CONFIG_FILE);
+  if (configRel.startsWith("..") || isAbsolute(configRel))
+    throw new fmt.BacklogError(`the config ${CONFIG_FILE} isn't in ${mainCheckout}: move it from there`);
+  const lines = /** @type {NonNullable<typeof backlogMover>} */ (backlogMover).moveBacklog({
+    main: mainCheckout,
+    gitDir,
+    store: STORE,
+    planning: PLANNING !== null,
+    name: NAME,
+    remote: REMOTE,
+    trunk: TRUNK,
+    configRel,
+    backlogRel: REL,
+    archiveRel: ARCHIVE_REL,
+    by: who(),
+    backlogFiles: BACKLOG_FILES,
+    withLock,
+  });
+  for (const line of lines) console.log(line);
+  pickup("the backlog move");
+}
+
 /** A filed line's refusal: `then` says what to do instead. */
 const filedAs = (/** @type {{ text: string }} */ e, /** @type {string} */ id, /** @type {string} */ then) =>
   new fmt.BacklogError(`"${fmt.titleFromBullet(e.text)}" is filed as ${id}: ${then}`);
@@ -1295,6 +1384,7 @@ function findings() {
   const registry = reg.parseRegistry(b.preamble);
   if (registry.format === "new") out.push(...reg.findings(registry.rows, b.items, archivedRows()));
   if (STORE) out.push(...storeFindings());
+  if (STORE && !PLANNING) out.push(...strandedFindings());
   return out;
 }
 
@@ -1609,6 +1699,7 @@ function main() {
       pickup(`${toolCmd.backlog} ingest`); // before the lock: dev-sync takes it too
       // A store's file is read before the lock (a fetch); its lines are filed under it.
       const storeText = STORE ? projectStore().read(STORE.file) : undefined;
+      if (STORE) storeFetched = true; // the guard reads that fetch's copy
       const filed = write(
         "ingest",
         (items) => {
@@ -1802,6 +1893,8 @@ function main() {
     }
     case "doctor":
       return doctor(!!opts.fix);
+    case "to-store":
+      return toStore(pos);
     case "prd":
       return prd(pos, opts);
     case "archive": {
