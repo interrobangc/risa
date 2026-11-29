@@ -195,8 +195,8 @@ describe("settingsFor", () => {
     expect(settingsFor("prd", base, env).env.RISA_SESSION_PID).toBe("");
   });
 
-  it("runs only planners and orchestrators", () => {
-    expect(() => settingsFor("backlog", base, env)).toThrow(/plan and prd/);
+  it("runs only planners, orchestrators and slices", () => {
+    expect(() => settingsFor("backlog", base, env)).toThrow(/plan, prd and slice/);
   });
 });
 
@@ -342,10 +342,10 @@ describe("session.sh --headless", () => {
     expect(existsSync(join(sessions, "plan-T.json"))).toBe(false);
   });
 
-  it("refuses a kind that isn't plan or prd", () => {
+  it("refuses a kind that isn't plan, prd or slice", () => {
     const r = session(["backlog", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan and prd/);
+    expect(r.stderr).toMatch(/only plan, prd and slice/);
     expect(calls()).toEqual([]);
   });
 });

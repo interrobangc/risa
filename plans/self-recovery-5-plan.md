@@ -6,16 +6,22 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State | Merge into `prd/self-recovery-5` |
-| ----- | ---- | ----- | -------------------------------- |
-| 1     | 1    | —     | —                                |
-| 2     | 2    | —     | —                                |
-| 3     | 2    | —     | —                                |
-| 4     | 3    | —     | —                                |
-| 5     | 3    | —     | —                                |
-| 6     | 4    | —     | —                                |
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Backlog:** claim RISA-912 as slice 1 starts; `done` after 6.
+**Models:** slices on opus (all carry real logic).
+
+| Slice | Wave | State  | Merge into `prd/self-recovery-5` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 42e34da2                         |
+| 2     | 2    | —      | —                                |
+| 3     | 2    | —      | —                                |
+| 4     | 3    | —      | —                                |
+| 5     | 3    | —      | —                                |
+| 6     | 4    | —      | —                                |
+
+**Wave 1:** slice 1 merged (42e34da2); first `unit` run failed (sessions.test.mjs kind list); fix merged (1d5980fc); gate green (run 46295914158, 270a4496); sync skipped (no shared files); PR #132; Codex out of credits, landing with --no-review. Docs: machinery.md points at headless.mjs's header, which slice 1 updated; nothing to fold. Dispatcher audit for self-recovery-6 noted on RISA-913.
+
+**Backlog:** RISA-912 claimed (as slice 1 started) as slice 1 starts; `done` after 6.
 
 ## Architectural decisions
 
@@ -43,7 +49,7 @@ Stack: no · Reads: plans/self-recovery-5-prd.md, plans/self-recovery-4-prd.md �
 
 **Acceptance criteria:**
 
-- Unit test (`loops/headless-slice.test.mjs`, new): `settingsFor("slice", base, env)` keeps the `prd` base's hooks and status line, adds the Stop hook beside the base's, and sets `RISA_CONTEXT_HOOK` to `slice-context.mjs`; `settingsFor("prd", …)` gets neither; `settingsFor("backlog", …)` still throws. `machine.mjs` accepts `headless: ["plan", "slice"]` and refuses `["hotfix"]`. With the stub claude, `session.sh slice-T-2 --headless -- --model opus "<prompt>"` exits 0 and writes a record with `kind: slice`, `topic: T`, `headless`, the row's pid and `sessionId`; the settings file it passed holds the `prd` kind's hooks.
+- Unit test (new `loops/headless-slice.test.mjs`): `settingsFor("slice", base, env)` keeps the `prd` base's hooks and status line, adds the Stop hook beside the base's, and sets `RISA_CONTEXT_HOOK` to `slice-context.mjs` (new in slice 3); `settingsFor("prd", …)` gets neither; `settingsFor("backlog", …)` still throws. `machine.mjs` accepts `headless: ["plan", "slice"]` and refuses `["hotfix"]`. With the stub claude, `session.sh slice-T-2 --headless -- --model opus "<prompt>"` exits 0 and writes a record with `kind: slice`, `topic: T`, `headless`, the row's pid and `sessionId`; the settings file it passed holds the `prd` kind's hooks.
 
 **Blocks:** 2, 3.
 
@@ -57,7 +63,7 @@ Stack: no · Reads: plans/self-recovery-5-prd.md · Tests: unit · Blocked by: 1
 
 **Acceptance criteria:**
 
-- Unit test (`loops/slice-session.test.mjs`, new): `headlessPrompt` puts the brief first, the addendum last with the marker line for that `n`; `configDirFor` takes the orchestrator record's folder. With stub claude, `prompt.sh` and a temp repo with a committed plan: `new.sh slice T 2` on a machine listing `slice` makes the worktree, starts `slice-T-2` headless with the plan's model and prints the `started headless` line; on a machine not listing it, starts nothing and prints as before; a stub whose `--bg` fails prints `headless launch failed` and `new.sh` still exits 0. `restart T 2` runs the stub's `stop <bgId>` then a launch whose prompt came from `--continue`; `live` exits 0 for the live record and 1 once it has `ended`; a fresh `start` removes an old hand-off file and `--continue` keeps it.
+- Unit test (new `loops/slice-session.test.mjs`): `headlessPrompt` puts the brief first, the addendum last with the marker line for that `n`; `configDirFor` takes the orchestrator record's folder. With stub claude, `prompt.sh` and a temp repo with a committed plan: `new.sh slice T 2` on a machine listing `slice` makes the worktree, starts `slice-T-2` headless with the plan's model and prints the `started headless` line; on a machine not listing it, starts nothing and prints as before; a stub whose `--bg` fails prints `headless launch failed` and `new.sh` still exits 0. `restart T 2` runs the stub's `stop <bgId>` then a launch whose prompt came from `--continue`; `live` exits 0 for the live record and 1 once it has `ended`; a fresh `start` removes an old hand-off file and `--continue` keeps it.
 
 **Blocks:** 4, 5.
 
@@ -71,7 +77,7 @@ Stack: no · Reads: plans/self-recovery-5-prd.md · Tests: unit · Blocked by: 1
 
 **Acceptance criteria:**
 
-- Unit test (`loops/slice-hooks.test.mjs`, new): `sliceReminder` names `risa rotate --self --brief` and never `--mid-wave` or _Status_; `slice-context.mjs hook` with a headless slice record and a stub transcript at 180k returns the soft reminder once and not again until 25k more, at 310k the hard one, under 175k none, and writes the heartbeat and size record; another `session_id` gives nothing; a helper's call (`agent_id`) records the heartbeat and gives no reminder. `isFinal` takes `Hand-off: slice 2` for 2 and refuses it for 3 and mid-text; the hook with a headless slice record writes the file with the input's text, `final: true` and the repo's head; an input with another `session_id`, or a record of another kind, writes nothing; a later non-final turn leaves the final file; malformed input exits 0.
+- Unit test (new `loops/slice-hooks.test.mjs`): `sliceReminder` names `risa rotate --self --brief` and never `--mid-wave` or _Status_; `slice-context.mjs hook` with a headless slice record and a stub transcript at 180k returns the soft reminder once and not again until 25k more, at 310k the hard one, under 175k none, and writes the heartbeat and size record; another `session_id` gives nothing; a helper's call (`agent_id`) records the heartbeat and gives no reminder. `isFinal` takes `Hand-off: slice 2` for 2 and refuses it for 3 and mid-text; the hook with a headless slice record writes the file with the input's text, `final: true` and the repo's head; an input with another `session_id`, or a record of another kind, writes nothing; a later non-final turn leaves the final file; malformed input exits 0.
 
 **Blocks:** 4.
 
@@ -81,11 +87,11 @@ Stack: no · Reads: plans/self-recovery-5-prd.md · Tests: unit · Blocked by: 2
 
 **User stories:** US 3, 4.
 
-**Build:** PRD _Implementation decisions_, _Old hand-offs_ and _The watch_. `loops/workers.mjs` `factsOf`: a slice worktree whose `slice-<topic>-<n>` record is live and headless takes that session's own heartbeat (agent null) as its agent, so it is never `unknown`, and a session `Stop` (every turn's end) doesn't make it stopped: it is stopped only once the record has `ended`; the header says so. `loops/watch.mjs`: gather each slice's hand-off (`slice-handoff.mjs` `readHandoff`; none for a slice with no worktree) and its `slice-<topic>-<n>` record; a final hand-off whose `at` is newer than the one last raised for that slice (kept in `state.json`) is action `handoff` (added to `ACTIONS`), shown before any other action for the slice, and `--wait` returns on it; `--handoff <n>` prints the hand-off's `at`, `head` and text (exit 1 with none). A live headless slice whose last turn ended without a final hand-off and that has made no call for the quiet limit is `quiet` (nudge, then restart, as for a subagent). For a live headless slice record: the restart line names `risa slice <topic> <n> --restart` and the nudge line its display name for SendMessage; a headless record with `ended` reads `stopped`. The header documents the action, the flag and the state field.
+**Build:** PRD _Implementation decisions_, _Old hand-offs_ and _The watch_. `loops/workers.mjs` `factsOf`: a slice worktree whose `slice-<topic>-<n>` record is live and headless takes that session's own heartbeat (agent null) as its agent, so it is never `unknown`, and a session `Stop` (every turn's end) doesn't make it stopped: it is stopped only once the record has `ended`; the header says so. `loops/watch.mjs`: gather each slice's hand-off (slice 3's new `slice-handoff.mjs` `readHandoff`; none for a slice with no worktree) and its `slice-<topic>-<n>` record; a final hand-off whose `at` is newer than the one last raised for that slice (kept in the watch's state file) is action `handoff` (added to `ACTIONS`), shown before any other action for the slice, and `--wait` returns on it; `--handoff <n>` prints the hand-off's `at`, `head` and text (exit 1 with none). A live headless slice whose last turn ended without a final hand-off and that has made no call for the quiet limit is `quiet` (nudge, then restart, as for a subagent). For a live headless slice record: the restart line names `risa slice <topic> <n> --restart` and the nudge line its display name for SendMessage; a headless record with `ended` reads `stopped`. The header documents the action, the flag and the state field.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/watch-headless.test.mjs`, new): with temp sessions, watch and hand-off folders, a final hand-off makes `decide` give `handoff` once and not again after it was raised; a non-final one gives none; `--wait` returns 0 on a new final hand-off; `--handoff 2` prints its text and exits 1 when there is none; a quiet live headless slice's restart line names `risa slice T 2 --restart`; a headless record with `ended` reads `stopped`; with session-level heartbeat records (agent null, a `Stop` after a turn) a live headless slice reads neither `unknown` nor `stopped`, and one quiet past the limit with no final hand-off gets `nudge` naming its SendMessage name; a subagent slice (no record) reads as before.
+- Unit test (new `loops/watch-headless.test.mjs`): with temp sessions, watch and hand-off folders, a final hand-off makes `decide` give `handoff` once and not again after it was raised; a non-final one gives none; `--wait` returns 0 on a new final hand-off; `--handoff 2` prints its text and exits 1 when there is none; a quiet live headless slice's restart line names `risa slice T 2 --restart`; a headless record with `ended` reads `stopped`; with session-level heartbeat records (agent null, a `Stop` after a turn) a live headless slice reads neither `unknown` nor `stopped`, and one quiet past the limit with no final hand-off gets `nudge` naming its SendMessage name; a subagent slice (no record) reads as before.
 
 **Blocks:** 6.
 
@@ -99,7 +105,7 @@ Stack: no · Reads: plans/self-recovery-5-prd.md · Tests: unit · Blocked by: 2
 
 **Acceptance criteria:**
 
-- Unit test (`loops/rotate-slices.test.mjs`, new; fixtures as `loops/rotate-headless.test.mjs`): a topic whose only slice worktree has a live headless record rotates without `--mid-wave`; one with a subagent slice worktree is still refused; `--mid-wave` names the headless slice as left running; `contextHold` holds a subagent slice at work and not a headless one; `prompt.sh slice T 2` and `prompt.sh slice T 2 --continue` refuse with the line while the record is live and print the prompt once it has `ended`.
+- Unit test (new `loops/rotate-slices.test.mjs`; fixtures as `loops/rotate-headless.test.mjs`): a topic whose only slice worktree has a live headless record rotates without `--mid-wave`; one with a subagent slice worktree is still refused; `--mid-wave` names the headless slice as left running; `contextHold` holds a subagent slice at work and not a headless one; `prompt.sh slice T 2` and `prompt.sh slice T 2 --continue` refuse with the line while the record is live and print the prompt once it has `ended`.
 
 **Blocks:** 6.
 
@@ -113,6 +119,6 @@ Stack: no · Reads: plans/self-recovery-5-prd.md · Tests: unit · Blocked by: 4
 
 **Acceptance criteria:**
 
-- Unit test (`loops/rotate-slice-self.test.mjs`, new; fixtures as `loops/rotate-self.test.mjs`): `rotate --self --brief <f>` from a slice worktree whose record is a live headless slice runs the stub's `stop <bgId>`, then a launch whose prompt starts with the brief and came from `--continue`, and the new record has a new pid; from a slice shell with no such record it refuses as before; a launch that fails leaves the refusal for the caller.
+- Unit test (new `loops/rotate-slice-self.test.mjs`; fixtures as `loops/rotate-self.test.mjs`): `rotate --self --brief <f>` from a slice worktree whose record is a live headless slice runs the stub's `stop <bgId>`, then a launch whose prompt starts with the brief and came from `--continue`, and the new record has a new pid; from a slice shell with no such record it refuses as before; a launch that fails leaves the refusal for the caller.
 
 **Blocks:** nothing.
