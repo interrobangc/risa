@@ -65,7 +65,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1190 | change | live | ci-churn | prd/ci-churn | Dev-sync rechecks: when a sync shares no file with the branch and dev's tip has a green verdict at that tier, carry the pre-sync verdict (blame dev's tip on a later failure), or recheck once per landing after the last sync (Caretook: 31% of prd/ runs, ~620 CI min in 2.5 days) |
 | RISA-1191 | bug | triaged | self-recovery-4 |  | risa context CLI says 'isn't in a session' in a headless session's shell (RISA_SESSION_PID empty) |
 | RISA-1192 | bug | live | fixes-bug | prd/fixes-bug | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
-| RISA-1193 | bug | ready | fixes-tooling | prd/fixes-tooling | Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls… |
+| RISA-1193 | bug | live | fixes-tooling | prd/fixes-tooling | Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls… |
 | RISA-1194 | feature | in-progress | fleet-placement | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
 | RISA-1195 | bug | triaged | fixes-tooling |  | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
 | RISA-1196 | bug | triaged | fixes-tooling |  | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
@@ -273,10 +273,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1193 · bug · Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls…
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
-- commit: a3e7f98d
+- commit: a94a6c7c
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: Idle standing lanes hold slots: the fixes minimum is only a preference (dispatch-pick.mjs:311 falls back to mayStart[0], so a standing lane starts with 1 item), a reopen skips the item count (dispatch-pick.mjs:255), and land-idle never catches a lane that hasn't landed since its session started (land-idle.mjs:94,117); also the dry run calls a session 'died' when ps fails in a sandbox (inbox key 93bbec079376)
 - 2026-11-29 (Robert Bo Davis): The user, 2026-11-29: 'figure out why the fix for fixes holding lanes isn't working'. Earlier fixes RISA-1040 (land-idle) and RISA-1124 (stuck ask) act only after a landing or 30 minutes stuck. Fix: make fixesMin a real gate, check items on reopen, close a standing lane idle since start, say 'liveness unknown' when ps fails.
