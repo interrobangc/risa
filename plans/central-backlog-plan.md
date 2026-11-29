@@ -8,15 +8,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-| Slice | Wave | State   | Merge into `prd/central-backlog` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | landed  | 3eac23d                          |
-| 2     | 2    | landed  | 01df32c                          |
-| 3     | 3    | landed  | 77f6fd1                          |
-| 4     | 4    | landed  | c0c3c72                          |
-| 5     | 5    | landed  | a7a61af, fix 920c865             |
-| 6     | 6    | merged  | 9e9e170                          |
-| 7     | 6    | merged  | 2653e6f                          |
+| Slice | Wave | State  | Merge into `prd/central-backlog` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | landed | 3eac23d                          |
+| 2     | 2    | landed | 01df32c                          |
+| 3     | 3    | landed | 77f6fd1                          |
+| 4     | 4    | landed | c0c3c72                          |
+| 5     | 5    | landed | a7a61af, fix 920c865             |
+| 6     | 6    | merged | 9e9e170                          |
+| 7     | 6    | merged | 2653e6f                          |
 
 **Wave 1 (2026-11-29):** slice 1 worktree `.loops/central-backlog-1` on `slice/central-backlog/1`, agent spawned on opus (plan's Model). Handed off c447d58 (quick check passed), merged 3eac23d. Tier none (tooling only): `pnpm test` green on the merged tip (3171 tests); sync: up to date. **Landed** in main through PR #82 (`--no-review`: Codex out of credits), tier none; report a147; worktree removed.
 
