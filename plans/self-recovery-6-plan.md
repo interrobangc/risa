@@ -13,15 +13,15 @@
 | Slice | Wave | State                                                                               | Merge into `prd/self-recovery-6` |
 | ----- | ---- | ----------------------------------------------------------------------------------- | -------------------------------- |
 | 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits) | 23a33718                         |
-| 2     | 2    | merged (check green; worktree kept until wave green)                                | c80746b2                         |
-| 3     | 2    | merged (check green; worktree kept until wave green)                                | c649ef2a                         |
-| 4     | 3    | pending                                                                             | —                                |
+| 2     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits) | c80746b2                         |
+| 3     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits) | c649ef2a                         |
+| 4     | 3    | green: CI unit run 46316133698 on 2739695a; PR #157 in review                       | e43a9aa2, 9b8d312c               |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
-**Next:** wave 2 green (unit, 0ca67623, run 46313342054); sync needed no merge; slice worktrees 2, 3 removed; PR #154 open, Codex review out. Then land (`--tier unit`), docs at landing, status-trim, rotate for wave 3. Boundary checks done 2026-11-29: ingest nothing new, no new self-recovery-6 items (RISA-1202 is self-recovery-7), no hot-file clash; `risa sync` needed no merge. Then: merge 2, 3 in order, `risa ci run <tier>`, PR, review, land, rotate.
+**Next:** land wave 3 (the last): PR #157, `risa review --wait`, then `risa land self-recovery-6 --tier unit`, report, `risa rm self-recovery-6`. Docs at wave 3's landing: backlog watch follow-up (`--then` a `risa message` to its own project) folded into `loops/docs/recovery.md`'s Jobs line. Slice 4's fix raised the inbox prompt cap in `loops/prompt.test.mjs` from 2200 to 2350 chars.
 
-**Notes:** slice 3 also edited `loops/prompt.test.mjs` (4 assertions, 2 new cases) and trimmed `loops/docs/loop.md` to fit its budget; the green-wave bullet still names `risa wait check`, and `ci run`/`review --wait` bullets are unwrapped (the shared wait rule covers them). Slice 2: `loops/docs/recovery.md`'s Jobs line doesn't name `--then` yet (slice 4 or the landing docs fold it in); while a follow-up runs the job already reads done/failed, so `stop` doesn't end the follow-up. Slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
+**Notes:** slice 3 also edited `loops/prompt.test.mjs` (4 assertions, 2 new cases) and trimmed `loops/docs/loop.md` to fit its budget; the green-wave bullet still names `risa wait check`, and `ci run`/`review --wait` bullets are unwrapped (the shared wait rule covers them). Slice 2: while a follow-up runs the job already reads done/failed, so `stop` doesn't end the follow-up. Slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
 
 ## Architectural decisions
 
