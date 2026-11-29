@@ -10,20 +10,22 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 2 landed in main via PR #113 (main 9b3d30f; CI unit run 46269875641 on 598dfa6; `--no-review`: Codex out of credits; report a183; to-test/2026-11-29-0904-central-backlog-2.md). RISA-1170 marked done (slices 4, 5 landed). Wave 1 landed as 995543c (PR #112, report a182). Docs for waves 1-3 fold in at slice 6, as the plan says. **Wave 3 running (2026-11-29):** sync skipped (no shared file); slice 3 (opus) handed off c7fe530, merged e1c71fa; gate run 46271739650 failed (dispatch-context, dispatch-restart tests): fix 2cee240 merged 24f84cd; gate green (run 46272700256 on 6b55878); sync skipped; slice 3 worktree removed; PR #114 open, Codex review out. Slice 3 skipped the PRD's "the record's end says `idle`" (session.sh doesn't clear a stale field): slice 6 or a fix decides. Its `onlyWaits` doesn't count `risa ask --wait` as a wait (holds open: conservative).
+**Now:** wave 4 running: synced main (`--force`, d89b237); slice 6 worktree made (central-backlog-2-6), agent spawned on opus 2026-11-29; handed off 98e507d, merged 646662f; CI unit run 46273986000 red: loops/doc.test.mjs, a bare `prd archive` in slice 6's backlog.md trim; fix 8da0fdd merged (abf898c); CI unit run 46274822235 green on 32419c3; slice 6 worktree removed; RISA-1169 and RISA-1123 marked done; PR #115 open; Codex out of credits: landing with `--no-review`. Docs for waves 1-4 folded in by slice 6 (machinery.md, backlog.md). Waves 1 (995543c, PR #112), 2 (9b3d30f, PR #113), 3 (645dae3, PR #114, `--no-review`: Codex out of credits) are in main. Gate: tooling only (prompts, golden, docs): `risa tier`, else `pnpm test`. At the last landing mark RISA-1169 and RISA-1123 done, then `risa rm central-backlog-2`.
+
+**Wave 3 notes for slice 6:** slice 3 skipped the PRD's "the record's end says `idle`" (session.sh doesn't clear a stale field): slice 6 may add it or the docs leave it out (RISA-1169 note). Its `onlyWaits` doesn't count `risa ask --wait` as a wait (holds open: conservative). `loops/dispatch-context.test.mjs` and `loops/dispatch-restart.test.mjs` keep their own module lists, like `dispatch-fixture.mjs`: a new dispatch.mjs import goes in all three.
 
 **Wave 2 notes for later slices:** the dispatcher's sleep lists the own mailbox once a second (listMessages' day-old cleanup runs that often); `tick` returns `mail` (undelivered ids) from every return, untested on its own. The budget block sits inside the ranks overlay's condition; shares come only from the ranks it read (ranks off: shares 0); `digestsNow` added to fleet-budget.mjs.
 
 **For slice 3 (from slice 1's hand-off):** the keep-alive's `reset` (a session past the quick window with deaths > 0) deletes the whole `keepAlive.backlog` entry, `onDemand` mark included, so that session would never be closable; and a live not-standing session with nothing waiting returns the on-demand `none` before the reset check, so its deaths never reset. Slice 3 should keep the mark through the reset. Also: `homes` is null on a checkout with no inbox store, so a store repo ahead of it keeps it standing (conservative). `loops/dispatch-fixture.mjs` copies modules `dispatch.mjs` imports: a new one needs adding there.
 
-| Slice | Wave | State   | Merge into `prd/central-backlog-2` |
-| ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | landed  | 03d3d0d                            |
-| 4     | 1    | landed  | 253a9f1                            |
-| 2     | 2    | landed  | 7aa4a7a                            |
-| 5     | 2    | landed  | 626f5a1                            |
-| 3     | 3    | merged  | e1c71fa                            |
-| 6     | 4    | planned | —                                  |
+| Slice | Wave | State  | Merge into `prd/central-backlog-2` |
+| ----- | ---- | ------ | ---------------------------------- |
+| 1     | 1    | landed | 03d3d0d                            |
+| 4     | 1    | landed | 253a9f1                            |
+| 2     | 2    | landed | 7aa4a7a                            |
+| 5     | 2    | landed | 626f5a1                            |
+| 3     | 3    | landed | e1c71fa, fix 24f84cd               |
+| 6     | 4    | merged | 646662f                            |
 
 **Backlog:** RISA-1169 is `done` when slices 1, 2, 3 and 6 have landed; RISA-1170 when slices 4 and 5 have; RISA-1123 at the PRD's landing, with the note the PRD's _Decisions_ table gives (no code: the inbox home and asks through the store already cover it).
 
