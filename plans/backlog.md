@@ -40,7 +40,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `ship` | done | — | `loops/ship`, `loops/config.mjs`, `loops/prd.sh`, `release/`, `risa.json`, `vitest.config.mjs`, `loops/docs/ship.md`, `loops/docs-budget.mjs`, `loops/doc-sections.test.mjs`, `CHANGELOG.md`, `AGENTS.md` | — |
 | `flavor-packs` | done | — | `loops/flavor`, `loops/captain` | Very low priority (the user, 2026-11-28): new flavor packs, data only |
 | `queue-tender` | — | `asks-relay` | — | — |
-| `research-store` | — | — | — | — |
+| `research-store` | — | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 
 ## Summary
 
