@@ -34,6 +34,7 @@ const SCRIPTS = [
   "session.sh",
   "sessions.mjs",
   "host.mjs",
+  "is-main.mjs",
   "captain.mjs",
   "flavor.mjs",
   "session-names.mjs",

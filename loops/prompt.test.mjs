@@ -144,7 +144,14 @@ beforeAll(() => {
   loops = join(main, ".loops");
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "plans"), { recursive: true });
-  for (const f of ["prompt.sh", "lib.sh", "config.mjs", "slice-fields.mjs", "slice-brief.mjs"]) {
+  for (const f of [
+    "prompt.sh",
+    "lib.sh",
+    "config.mjs",
+    "slice-fields.mjs",
+    "slice-brief.mjs",
+    "is-main.mjs",
+  ]) {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   }
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
