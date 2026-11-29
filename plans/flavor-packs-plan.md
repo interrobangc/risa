@@ -8,14 +8,16 @@
 
 **Landing mode:** run everything through (started run-through by the dispatcher, 2026-11-28).
 
+**Open:** the slice check's tooling step fails on main's project data (`paths.inbox` points at the removed `plans/inbox.md`): RISA-1132 (fixes-bug-urgent), not ours; slice 1's own tests passed (30).
+
 **Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
 
-| Slice | Wave | State                | Merge into `prd/flavor-packs` |
-| ----- | ---- | -------------------- | ----------------------------- |
-| 1     | 1    | agent working (opus) | —                             |
-| 2     | 2    | planned              | —                             |
-| 3     | 2    | planned              | —                             |
-| 4     | 3    | planned              | —                             |
+| Slice | Wave | State   | Merge into `prd/flavor-packs` |
+| ----- | ---- | ------- | ----------------------------- |
+| 1     | 1    | merged  | b8297ba                       |
+| 2     | 2    | planned | —                             |
+| 3     | 2    | planned | —                             |
+| 4     | 3    | planned | —                             |
 
 **Backlog:** claim RISA-1044 as slice 1 starts, RISA-1045 as slice 3 starts, RISA-1046 and RISA-1047 as slice 4 starts; each is `done` when its slice lands.
 
