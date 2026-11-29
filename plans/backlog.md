@@ -65,7 +65,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-968 | feature | triaged |  |  | Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config) |
 | RISA-995 | chore | triaged | fixes-nit | prd/fixes-nit | Usage strings and comments in the code still name the literal 'prd <command>' (loops/doc.mjs 'usage: prd doc <role>', lib.sh, skeptics.mjs and others), not the project's command |
 | RISA-998 | feature | triaged | self-recovery-3 |  | A "replan" state on a PRD registry row: the dispatcher sends that topic back to its planner (before… |
-| RISA-1002 | feature | ready | usage-aware-drain | prd/usage-aware-drain | Backup Claude account: when the current account reaches 99% usage on this machine, or on the user's word, Risa pauses work, swaps every session to the other account (work or personal) and resumes there |
+| RISA-1002 | feature | in-progress | usage-aware-drain | prd/usage-aware-drain | Backup Claude account: when the current account reaches 99% usage on this machine, or on the user's word, Risa pauses work, swaps every session to the other account (work or personal) and resumes there |
 | RISA-1017 | plan | triaged | risa-next-5 |  | Risa: usable by others: install without a Risa checkout, docs for outsiders, versioning (risaVersion enforced), hosts other than macOS and iTerm2 (cut from RISA-797 by the risa-next-4 planner) |
 | RISA-1031 | bug | live | fixes-perf | prd/fixes-perf | risa status hung over 2 minutes in Caretook's main checkout on v0.1.8 at load 2, the morning its dispatcher had died; cause not confirmed |
 | RISA-1032 | change | triaged | fixes-bug-urgent |  | Two fixes topics may run at once when their hot files don't overlap: dispatch-pick.mjs's startBlock refuses any standing topic while another runs ('another fixes topic … is running'), so in a repo where one fixes topic (Risa's fixes-tooling) keeps refilling, fixes-bug, fixes-perf and fixes-nit rarely or never get a lane. The hot-file check already guards overlap; keep the lane cap |
@@ -364,7 +364,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1002 · feature · Backup Claude account: when the current account reaches 99% usage on this machine, or on the user's word, Risa pauses work, swaps every session to the other account (work or personal) and resumes there
 
-- status: ready
+- status: in-progress
 - prd: usage-aware-drain
 - owner: prd/usage-aware-drain
 - commit: 2468f52
@@ -378,6 +378,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-28 (prd/usage-aware-drain): Codex on PR #60 (wave 1): with a non-default current account and a dispatcher started without CLAUDE_CONFIG_DIR, the dispatcher's drain (dispatch.mjs drainOf) still judges by the default account's plan and readings while claudeChoiceFor opens new sessions on the current account. This is slice 5's build (the dispatcher's own drain and sessionDrains' fallback take the current account, through accountKey, for readUsage and planOf both); slice 5's hand-off must show a test for it.
 - 2026-11-28 (prd/usage-aware-drain): PR #64 Codex P1 (r4729766270): with a swap, the dispatcher's drain (dispatch.mjs claudeAccount(env), dispatch-pick.mjs hold) still judges the old account, so starts stay blocked; slice 5's build (drain takes the current account through accountKey) fixes it; its hand-off must show the test.
 - 2026-11-28 (slice/usage-aware-drain/5): slice 5 (82bd10f): the PR #64 P1 / PR #60 fix (dispatcher's drain and sessionDrains' fallback judge the current account via accountsNow/accountKey) is shown by loops/dispatch-drain.test.mjs 'the dispatcher's drain judges the current account, never its own environment's (PR #64's P1)'; it fails with accountsNow returning claudeAccount(env).
+- 2026-11-28 (prd/usage-aware-drain): Slice 5 merged (53bee71); slice 6 remains. Marked done by mistake at wave 3, set back to in-progress.
 
 ### RISA-1017 · plan · Risa: usable by others: install without a Risa checkout, docs for outsiders, versioning (risaVersion enforced), hosts other than macOS and iTerm2 (cut from RISA-797 by the risa-next-4 planner)
 
