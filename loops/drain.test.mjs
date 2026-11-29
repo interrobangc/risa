@@ -185,7 +185,7 @@ describe("the drain decision", () => {
 describe("the pick while draining or limited", () => {
   const facts = (state, extra = {}) => ({
     rows: [
-      { topic: "a", state: "planned" },
+      { topic: "a", state: "planned", waiting: 1 },
       { topic: "p", state: "to-write", waiting: 3 },
       { topic: "d", state: "running" },
     ],
@@ -228,8 +228,8 @@ describe("the allowance (dispatch --allow): one topic past the drain line", () =
     const d = decide(usageOf({ fiveHour: { percent } }), { allow });
     return {
       rows: [
-        { topic: "a", state: "planned" },
-        { topic: "b", state: "planned" },
+        { topic: "a", state: "planned", waiting: 1 },
+        { topic: "b", state: "planned", waiting: 1 },
         { topic: "p", state: "to-write", waiting: 3 },
       ],
       now: NOW,

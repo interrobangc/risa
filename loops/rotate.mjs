@@ -20,7 +20,13 @@
 //     running, `hold`); or it has fewer than caps.fixesMin waiting and the pick
 //     would start another topic in its place. A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
-//     counts as it does in the dispatcher's.
+//     counts as it does in the dispatcher's. A row flagged `replan` is to be
+//     planned again, so the pick on the closed facts sees it as it sees a
+//     `to-write` one.
+//   - replanClose(rows, topic): whether TOPIC's hand-over after a landing
+//     closes it for a replan (RISA-998): its row is flagged `replan` and is
+//     neither `done` nor `hold`. rotate.sh then checks the trunk and the merge
+//     and runs rm.sh --replan; new.sh's refusal of a slice reads the same rows.
 //   - handoffOutcome({ record, pid, refusal }): whether `rotate --self`'s
 //     hand-off started (RISA-1082: the opener's "Opened … tab" only says a tab
 //     opened). Started: the record is marked rotating (rotate-into.sh's first
@@ -45,6 +51,9 @@
 //                                             hand-over closes the topic; exit 1
 //                                             to rotate; exit 2 when the facts
 //                                             can't be read (rotate as now)
+//   node rotate.mjs replan-close <topic>      stdin: the registry's `list --json`;
+//                                             exit 0 when the hand-over closes
+//                                             the topic for a replan; exit 1 not
 //   node rotate.mjs handoff-wait <name> <pid> <secs>
 //                                             waits up to SECS for the hand-off to
 //                                             start: exit 0 started; exit 1 refused,
@@ -142,7 +151,7 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
     rows: rows.map((r) =>
       r.topic === topic
         ? ours
-        : r.state === "planned" || r.state === "to-write"
+        : r.state === "planned" || r.state === "to-write" || r.state === "replan"
           ? { ...r, state: "idle" }
           : r,
     ),
@@ -159,6 +168,16 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
   if (all.action === "start" && all.topic !== topic)
     return `${waiting} waiting, under ${min}, and ${all.topic} would start in its lane`;
   return null;
+}
+
+/**
+ * Whether TOPIC's hand-over after a landing closes it for a replan: flagged `replan`, not `done` or `hold`.
+ * @param {{ topic: string, flags?: string[] }[]} rows the registry (`list --json`)
+ * @param {string} topic
+ */
+export function replanClose(rows, topic) {
+  const flags = rows.find((r) => r.topic === topic)?.flags ?? [];
+  return flags.includes("replan") && !flags.includes("done") && !flags.includes("hold");
 }
 
 /** Where rotate-into.sh leaves why it refused NAME's hand-off, for `rotate --self` to read. */
@@ -298,6 +317,16 @@ if (isMain(import.meta.url)) {
         );
       break;
     }
+    case "replan-close": {
+      let rows = [];
+      try {
+        rows = JSON.parse(readFileSync(0, "utf8"));
+      } catch {
+        /* unreadable: no close */
+      }
+      process.exit(Array.isArray(rows) && replanClose(rows, arg ?? "") ? 0 : 1);
+      break;
+    }
     case "handoff-wait": {
       const [pid, secs] = more;
       waitHandoff(defaultDir(), arg ?? "", Number(pid), Number(secs) || 0).then((out) => {
@@ -308,7 +337,7 @@ if (isMain(import.meta.url)) {
     }
     default:
       console.error(
-        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | handoff-wait <name> <pid> <secs>",
+        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
       );
       process.exit(2);
   }

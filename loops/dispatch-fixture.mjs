@@ -113,10 +113,20 @@ export const ok = (args, extra) => {
 };
 export const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
 export const logText = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
+/** The rows `prd list --json` gives; a planned one has an item waiting unless the test says (none is spent: dispatch-pick.mjs spentRow). */
 export const setRows = (rows) =>
   writeFileSync(
     rowsFile,
-    JSON.stringify(rows.map((r) => ({ flags: [], after: [], hot: [], waiting: 0, notes: "", ...r }))),
+    JSON.stringify(
+      rows.map((r) => ({
+        flags: [],
+        after: [],
+        hot: [],
+        waiting: r.state === "planned" ? 1 : 0,
+        notes: "",
+        ...r,
+      })),
+    ),
   );
 export const setClock = (secs) => writeFileSync(clock, String(secs));
 export const T0 = 1_800_000_000;
@@ -211,6 +221,9 @@ export function useDispatchRepo() {
       "usage.mjs",
       "land-journal.mjs",
       "finish.mjs",
+      "land-idle.mjs",
+      "metrics.mjs",
+      "check-times.mjs",
       "landed.mjs",
       "resume.mjs",
       "account.mjs",
