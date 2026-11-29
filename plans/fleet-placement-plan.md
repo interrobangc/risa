@@ -14,8 +14,8 @@
 | ----- | ---- | ----------- | -------------------------------- |
 | 1     | 1    | landed      | 74575ea0, fix 43412f76, b4fd8726 |
 | 2     | 2    | landed      | dc6f59f8                         |
-| 3     | 3    | not started |                                  |
-| 4     | 3    | not started |                                  |
+| 3     | 3    | working     |                                  |
+| 4     | 3    | working     |                                  |
 | 5     | 4    | not started |                                  |
 | 6     | 5    | not started |                                  |
 
@@ -23,7 +23,7 @@
 
 **Wave 2:** landed in main through PR #147 as b14b06ab (2026-11-29, `--no-review`: Codex out of credits; CI unit run 46309150936 green), report a246. Slice 2 worktree removed. Docs folded: machinery (the fleet bullet), inbox (the fleet's files).
 
-**Next:** wave 3, slices 3 (claims and the fleet views) and 4 (account at start), both on opus, together (they share no file). Ingest and list the backlog, `risa sync`, then start both. Facts from slice 2 for them: `machinesNow` returns records keyed by machine name; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` is 12 (the plan) though the PRD says the dispatcher's highest cap (19): leave it unless the user says otherwise.
+**Wave 3:** started 2026-11-29 (sync: no merge needed): slices 3 and 4 working, agents on opus, worktrees fleet-placement-3 and -4. Facts from slice 2 for them: `machinesNow` returns records keyed by machine name; `lanes.running` is a number; `homeTick` returns `keepsInbox`; `loadFleet` exposes `readyAll`; `MAX_LANES` is 12 (the plan) though the PRD says the dispatcher's highest cap (19): leave it unless the user says otherwise.
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
