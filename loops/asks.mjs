@@ -33,6 +33,15 @@
 // session can't push it, so the dispatcher's tick does (toPush: the open ones not yet
 // pushed, oldest first) and records `pushedAt` (markPushed, under the ask's lock) once
 // its helper started; until then each tick tries again.
+//
+// A question states how blocking it is (`blocks`: `now`, `soon` or `no`; default `now`,
+// and an older ask with no field reads `now`: blocksOf) and carries `relayedAt` (null
+// until a go-between relays it). A report has neither. rankAsks orders the listed asks
+// over gathered facts (sessions, registry rows, the process table): a question's
+// urgency is its `blocks`, raised to `now` when its asker is a live PRD session
+// (`holds a slot`), runs `ask --wait` on it (`its session waits on it`), or a registry
+// row is `after` its topic (`<topic> waits on it`); an asker whose record is no longer
+// live adds `its session has ended`. factsPaths finds those facts from the asks folder.
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -47,7 +56,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const ID_FILE = /^a(\d+)\.json$/;
 
@@ -60,6 +69,8 @@ export const NEVER_DEFAULT =
 export const LOCK_WAIT_MS = 5000;
 /** The dispatcher's own sessions: code, so their questions need no skeptic (the honor system). */
 export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-keep", "dispatch-stuck"];
+/** How blocking a question is, most first: what `ask --blocks` takes. */
+export const BLOCKS = ["now", "soon", "no"];
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */
 const LOCK_STALE_MS = 60_000;
 
@@ -101,8 +112,12 @@ export function validateAsk({
   defaults = false,
   waitMin = DEFAULT_WAIT_MIN,
   chose = null,
+  blocks = null,
 }) {
   if (kind !== "question" && kind !== "report") throw new AskError(`unknown kind ${kind}`);
+  if (blocks != null && kind === "report") throw new AskError("a report blocks nothing: it has no blocks");
+  if (blocks != null && !BLOCKS.includes(blocks))
+    throw new AskError(`blocks is one of ${BLOCKS.join(", ")}, not ${blocks}`);
   if (!topic) throw new AskError("an ask needs a topic");
   if (!text?.trim()) throw new AskError(`a ${kind} needs its text`);
   if (kind === "report" && (options.length || recommended)) throw new AskError("a report has no options");
@@ -135,11 +150,12 @@ export function validateAsk({
  * defaults: the question may take its recommendation after waitMin minutes unanswered.
  * skeptic: the verdict it went past. chose: the option a skeptic decided (files it settled).
  * push: "dispatcher" for a headless session's question (the dispatcher pushes it).
+ * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | null,
- *   now?: number }} ask
+ *   blocks?: "now" | "soon" | "no" | null, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -155,10 +171,11 @@ export function createAsk(
     skeptic = null,
     chose = null,
     push = null,
+    blocks = null,
     now,
   },
 ) {
-  const valid = validateAsk({ kind, topic, text, options, recommended, defaults, waitMin, chose });
+  const valid = validateAsk({ kind, topic, text, options, recommended, defaults, waitMin, chose, blocks });
   const rec = valid.recommended;
   if (valid.chose != null && skeptic?.verdict !== "decide")
     throw new AskError("only a skeptic's decide files a decided question");
@@ -176,6 +193,7 @@ export function createAsk(
     askedAt: nowIso(at),
     ...(skeptic ? { skeptic } : {}),
     ...(push ? { push } : {}),
+    ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
   };
   const settled =
     valid.chose != null
@@ -220,6 +238,94 @@ export const isListed = (ask) =>
 /** An awaiting question that may default and whose time has come. */
 export const isDue = (ask, now = Date.now()) =>
   awaitsAnswer(ask) && ask.defaults === true && Date.parse(ask.defaultAt ?? "") <= now;
+
+/** How blocking a question is: its `blocks`, or `now` for an older ask with none; null for a report. */
+export const blocksOf = (ask) =>
+  ask.kind !== "question" ? null : BLOCKS.includes(ask.blocks) ? ask.blocks : "now";
+
+/**
+ * Where the ranking's facts are, from the asks folder alone (prd.sh passes only it): the
+ * sessions folder (RISA_SESSIONS_DIR, else the asks folder's sibling `.sessions`), the
+ * heartbeat folder beside that (heartbeat.mjs heartbeatDirOf's rule; not imported, as
+ * heartbeat.mjs imports context.mjs, which imports this), and the main checkout (the asks
+ * folder's grandparent), whose config names the backlog file.
+ * @param {string} asksDir @param {Record<string, string | undefined>} [env]
+ * @returns {{ sessionsDir: string, heartbeatDir: string, main: string }}
+ */
+export function factsPaths(asksDir, env = process.env) {
+  const sessionsDir = env.RISA_SESSIONS_DIR || join(dirname(asksDir), ".sessions");
+  return {
+    sessionsDir,
+    heartbeatDir: join(dirname(sessionsDir), ".heartbeat"),
+    main: dirname(dirname(asksDir)),
+  };
+}
+
+/** Whether a process under PID (never PID itself) runs `ask --wait ID`. */
+export function waitsUnder(
+  /** @type {number} */ pid,
+  /** @type {Map<number, { ppid: number, args: string }>} */ table,
+  /** @type {string} */ id,
+) {
+  const wanted = new RegExp(`(^|\\s)ask\\s+(.*\\s)?--wait\\s+${id}(\\s|$)`);
+  /** @type {Map<number, number[]>} */
+  const children = new Map();
+  for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
+  const seen = new Set([pid]);
+  const todo = [...(children.get(pid) ?? [])];
+  while (todo.length) {
+    const p = /** @type {number} */ (todo.pop());
+    if (seen.has(p)) continue;
+    seen.add(p);
+    if (wanted.test(table.get(p)?.args ?? "")) return true;
+    todo.push(...(children.get(p) ?? []));
+  }
+  return false;
+}
+
+/**
+ * @typedef {{ name: string, kind?: string, topic?: string, live: boolean, headless?: boolean,
+ *   pid?: number }} SessionFact
+ * @typedef {{ sessions?: SessionFact[], rows?: { topic: string, after?: string[] }[],
+ *   table?: Map<number, { ppid: number, args: string }> }} AskFacts
+ */
+
+/**
+ * The listed asks, ranked, each with { urgency, reasons } (a report's and a decided
+ * question's: null and none). Pure. Questions first, by urgency (BLOCKS' order), then by
+ * how many reasons raised them, then oldest first; then reports, oldest first; then the
+ * ones decided for you.
+ * @param {any[]} asks @param {AskFacts} [facts]
+ */
+export function rankAsks(asks, facts = {}) {
+  const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
+  const rows = facts.rows ?? [];
+  const table = facts.table ?? new Map();
+  const ranked = asks.map((a) => {
+    if (!awaitsAnswer(a)) return { ...a, urgency: null, reasons: [], raised: 0 };
+    const s = a.session ? sessions.get(a.session) : undefined;
+    const raising = [];
+    if (s?.live && s.kind === "prd") raising.push("holds a slot");
+    if (s?.live && s.pid && waitsUnder(s.pid, table, a.id)) raising.push("its session waits on it");
+    for (const r of rows)
+      if (r.topic !== a.topic && (r.after ?? []).includes(a.topic)) raising.push(`${r.topic} waits on it`);
+    const reasons = [...raising];
+    if (s && !s.live && !DISPATCHER_SESSIONS.includes(a.session)) reasons.push("its session has ended");
+    return { ...a, urgency: raising.length ? "now" : blocksOf(a), reasons, raised: raising.length };
+  });
+  const group = (a) => (a.urgency ? 0 : a.kind === "report" ? 1 : 2);
+  const order = (a) => (a.urgency ? BLOCKS.indexOf(a.urgency) : 0);
+  return ranked
+    .sort(
+      (x, y) =>
+        group(x) - group(y) ||
+        order(x) - order(y) ||
+        y.raised - x.raised ||
+        Date.parse(x.askedAt) - Date.parse(y.askedAt) ||
+        Number(x.id.slice(1)) - Number(y.id.slice(1)),
+    )
+    .map(({ raised: _raised, ...a }) => a);
+}
 
 /** @param {string} dir @param {{ all?: boolean }} [opts] the asks (listed ones unless all), oldest first */
 export function listAsks(dir, { all = false } = {}) {
@@ -522,12 +628,19 @@ export function formatAsksShort(asks, now = Date.now()) {
   return `${open}, ${reports} report${reports === 1 ? "" : "s"}, ${decided} decided for you.`;
 }
 
-/** The `asks` listing of asks (as listAsks returns them): open ones, then the defaulted. */
+/**
+ * The `asks` listing of asks (as listAsks or rankAsks returns them): open ones, then the
+ * defaulted; a ranked question shows its urgency and reasons on its first line (a
+ * plain `now` with no reasons, the default, says nothing).
+ */
 export function formatAsks(asks, now = Date.now()) {
   if (!asks.length) return "No open asks.";
   const one = (a) => {
     const who = a.session ? `, ${a.session}` : "";
     const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
+    // A plain `now` (the default, nothing said of it) reads as before.
+    if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
+      lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
     if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
     for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
     a.options.forEach((o, i) =>
