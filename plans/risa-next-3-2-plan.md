@@ -10,13 +10,13 @@
 
 **Now:** wave 1 landed in main as b637873 (PR #104, CI unit green run 46252828675; `--no-review`: Codex out of credits). Wave 2 starting 2026-11-29: slices 2–5 in parallel, all opus (sync at the boundary needed no merge). All four merged (d2e0467, c5aed68 last); wave CI run next. Slice 4: the home gate refuses a side named in the plan with no branch yet. Docs fold-in (planner `Repo` field, orchestrator cross order, machinery names/marker) waits for the last landing: nothing consumes `Repo` until wave 2. Slice 1's CLI flags (its hand-off): `project <name> [--who]`, `repo <n>`/`repos` (plan on stdin), `names <home> <topic> --main <m> [--slice <n>]` (prints topic, worktree, prd, slice, sliceWorktree), `mark <home> <topic> --main <m> --home-main <hm>`, `marker --main <m> (--topic|--branch)`, `unmark <home> <topic> --main <m>`; refusal exit 1, usage exit 2.
 
-| Slice | Wave | State   | Merge into `prd/risa-next-3-2` |
-| ----- | ---- | ------- | ------------------------------ |
-| 1     | 1    | merged  | 2efbc4a                        |
-| 2     | 2    | merged  | 31cf5ed                        |
-| 3     | 2    | merged  | c1e6b08                        |
-| 4     | 2    | merged  | d2e0467                        |
-| 5     | 2    | merged  | c5aed68                        |
+| Slice | Wave | State  | Merge into `prd/risa-next-3-2` |
+| ----- | ---- | ------ | ------------------------------ |
+| 1     | 1    | merged | 2efbc4a                        |
+| 2     | 2    | merged | 31cf5ed                        |
+| 3     | 2    | merged | c1e6b08                        |
+| 4     | 2    | merged | d2e0467                        |
+| 5     | 2    | merged | c5aed68                        |
 
 **Open from hand-offs:** slice 3: the prompt's backlog line (plain `risa backlog note`) would hit the side's backlog from a side worktree; the commit-scope line names the home topic, the side's hook may want `<home>-<topic>`; check both once slice 2 runs a real side. Slice 2: inside a side run, `RISA_CROSS_HOME` is the signal; the side's `RISA_CONFIG`/`RISA_CONFIG_FOUND` set, `TRUNK`/`RISA_MAIN` unset (slice 5's `rm.sh` needs the same).
 
