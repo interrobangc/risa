@@ -81,7 +81,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1098 | bug | live | fixes-bug | prd/fixes-bug | A dispatcher command that times out leaves its descendants running: run() (loops/dispatch.mjs) SIGKILLs only spawnSync's direct child, so after new.sh's setup timeout the dispatcher's undo removes the worktree while an install or stack hook under it may still be writing; run bounded commands in their own process group and end the group before the failure path and cleanup |
 | RISA-1099 | bug | live | fixes-bug | prd/fixes-bug | risa ship (Risa's hook, release/ship.mjs): when the release commit is pushed to main but the tag push fails, and a backlog-only commit then lands on main, a retry doesn't see the earlier release commit (it checks only the tip), pushes a second chore(release) commit with a duplicate changelog heading, then refuses on the local tag; find the pushed release commit beneath later backlog-only commits and tag it |
 | RISA-1100 | bug | live | fixes-bug | prd/fixes-bug | risa ship (release/ship.mjs compareVersions): pre-release suffixes compare as whole strings, so 0.3.0-rc.10 sorts below 0.3.0-rc.9; compare dot-separated identifiers, numeric ones numerically (highestTag and the not-above check use it) |
-| RISA-1102 | plan | triaged | risa-next-5-2 |  | Risa on hosts other than macOS and iTerm2: tabs (another terminal or tmux), notifications and autostart (systemd user units) behind loops/host.mjs (cut from RISA-1017 by the risa-next-5 planner) |
+| RISA-1102 | plan | in-progress | risa-next-5-2 | prd/risa-next-5-2 | Risa on hosts other than macOS and iTerm2: tabs (another terminal or tmux), notifications and autostart (systemd user units) behind loops/host.mjs (cut from RISA-1017 by the risa-next-5 planner) |
 | RISA-1103 | bug | live | fixes-bug | prd/fixes-bug | risa ship notify (release/ship.mjs): the report to an older-pinned project says only to set risaVersion; once risa-next-5's pin refuses an uninstalled release, it should say to run risa install <version> first |
 | RISA-1104 | bug | live | fixes-bug | prd/fixes-bug | Main's CI is red since 284d251: loops/dispatch-lock.test.mjs 'a bounded command's descendants (RISA-1098) > one whose wrapper is killed from outside has its group killed by run()' fails on Linux every run (the late marker is written: the group outlives its SIGKILLed wrapper), though it passes on macOS |
 | RISA-1106 | bug | live | fixes-bug | prd/fixes-bug | peersOf misses a project whose config is the folder form (.risa/config.json): it reads only risa.json for the asking project and for each machine config repo, so the store's peers vanish from the backlog prompt |
@@ -117,6 +117,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1169 | plan | triaged | central-backlog-2 |  | Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it |
 | RISA-1170 | plan | triaged | central-backlog-2 |  | An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand |
 | RISA-1171 | bug | triaged | fixes-tooling |  | Load flakes in the full pnpm test at load ~20: loops/ask.test.mjs 'files a question' (osascript.args ENOENT) and loops/recover-unattended.test.mjs 'a failed reopen keeps the intent' (34s timeout); each failed once and both pass rerun alone |
+| RISA-1172 | bug | triaged | fixes-bug |  | tmux tabs target the session by prefix: with no 'risa' session but a 'risa-x' one, has-session and new-window go into risa-x; target '=<session>' for an exact match (loops/host.mjs) |
 
 ## Items
 
@@ -566,9 +567,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1102 · plan · Risa on hosts other than macOS and iTerm2: tabs (another terminal or tmux), notifications and autostart (systemd user units) behind loops/host.mjs (cut from RISA-1017 by the risa-next-5 planner)
 
-- status: triaged
+- status: in-progress
 - prd: risa-next-5-2
-- owner:
+- owner: prd/risa-next-5-2
 - commit:
 
 - 2026-11-28 (plan/risa-next-5): Cut from RISA-1017 by plan/risa-next-5 (2026-11-28): risa-next-5 ships install, pins and outsider docs; this is the hosts half.
@@ -897,3 +898,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/fixes-perf): Seen 2026-11-29 on prd/fixes-perf 97947d3 (wave 3 gate, tooling-only diff touching neither file); the first run's single failure was not captured, the rerun showed these two; both green alone.
+
+### RISA-1172 · bug · tmux tabs target the session by prefix: with no 'risa' session but a 'risa-x' one, has-session and new-window go into risa-x; target '=<session>' for an exact match (loops/host.mjs)
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-29 (prd/risa-next-5-2): from risa-next-5-2 slice 1's hand-off
