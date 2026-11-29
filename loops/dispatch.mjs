@@ -99,6 +99,14 @@
 // .dispatch.json `finish.reported`). Never while paused or draining; --dry-run prints
 // `finish: would …`.
 //
+// Then the land-idle backstop (land-idle.mjs, landIdleStep): a managed live prd-<topic>
+// session of a standing topic, or one flagged replan, that landed after it started, has no
+// rotate event since, and sat idle RISA_LAND_IDLE_MIN (10) minutes with nothing runnable
+// gets one report (session `land-idle`); idle for twice that, the dispatcher runs
+// `rotate.sh <topic>` from the main checkout and reports its first line; a failed rotate is
+// reported once. State: .dispatch.json `landIdle`, one entry per topic keyed by the landing.
+// Never while paused or draining; --dry-run prints `land-idle: would …`.
+//
 // Between ticks (never mid-tick) it compares the hash of its code (codeHash: the
 // non-test .mjs files of loops/ and backlog/, hashed at its start) with its target's
 // (staleness): a dispatcher run from a checkout targets that checkout, which a landing
@@ -207,6 +215,7 @@ import {
   landedWithCode,
 } from "./finish.mjs";
 import { doneFlags, landedTopics } from "./landed.mjs";
+import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
 import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
@@ -531,6 +540,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   home?: import("./home.mjs").HomeState,
  *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
  *   finish?: { reported?: string[] },
+ *   landIdle?: import("./land-idle.mjs").LandIdleState,
  *   code?: { hash: string | null, pid: number, at: string, root?: string, follows?: boolean,
  *     every?: number },
  *   stopped?: { pid: number, stoppedAt: string, why: string } | null,
@@ -2299,6 +2309,92 @@ function finishStep(
   return !!c;
 }
 
+// ---- the land-idle backstop -------------------------------------------------------
+
+/** One land-idle report's text. @param {import("./land-idle.mjs").LandIdleAction} a @param {number} idleMin */
+function landIdleText(a, idleMin) {
+  const head = `${a.session} landed prd/${a.topic} at ${a.landedAt} and has sat idle ${a.minutes} min since with no rotation (${a.why}).`;
+  if (a.type === "nudge")
+    return `${head} If it stays idle ${2 * idleMin} min, the dispatcher runs ${toolCmd.prd} rotate ${a.topic} to free its lane.`;
+  if (a.type === "report-refused")
+    return `${toolCmd.prd} rotate ${a.topic}, run by the dispatcher after ${a.session}'s landing at ${a.landedAt}, failed: ${a.line ?? "no output"}. It isn't tried again for this landing: rotate or close it by hand (${toolCmd.prd} rotate ${a.topic}).`;
+  return head;
+}
+
+/**
+ * The land-idle backstop: gathers, decides, files each nudge and report, runs each rotate.
+ * Returns whether it acted.
+ */
+function landIdleStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {import("./drain.mjs").Drain} */ drain,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const paused = g.facts.paused;
+  const draining = drain.state !== "normal";
+  if (paused || draining) return false;
+  const facts = gatherLandIdle({
+    main: p.main,
+    env,
+    sessionsDir: p.sessions,
+    records: g.records,
+    pickFacts: g.facts,
+    paused,
+    draining,
+  });
+  const prev = readState(p.state).landIdle ?? {};
+  const { actions, state } = landIdleDecide(facts, prev, g.facts.now);
+  if (dryRun) {
+    for (const a of actions)
+      out(
+        `land-idle: would ${a.type === "nudge" ? "report" : a.type === "rotate" ? "rotate" : "report the failed rotate of"} ${a.topic} (${a.why})`,
+      );
+    return false;
+  }
+  const idleMin = facts.idleMin ?? 10;
+  const report = (/** @type {string} */ topic, /** @type {string} */ text) =>
+    run(
+      "node",
+      [join(HERE, "ask.mjs"), "ask", "--topic", topic, "--report", text, "--session", LAND_IDLE_SESSION],
+      {
+        cwd: p.main,
+        env: { ...env, RISA_ASKS_DIR: p.asks },
+      },
+    );
+  for (const a of actions) {
+    if (a.type === "rotate") {
+      const r = run("bash", [join(HERE, "rotate.sh"), a.topic], { cwd: p.main, env });
+      const first =
+        (r.out || r.err).split("\n")[0]?.trim() || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`);
+      if (!r.ok) {
+        // Reported once, next tick (report-refused), from the entry.
+        const e = state[a.topic];
+        if (e) e.failed = first;
+        out(`land-idle: ${toolCmd.prd} rotate ${a.topic} failed: ${first}`);
+        continue;
+      }
+      const f = report(
+        a.topic,
+        `${landIdleText(a, idleMin)} The dispatcher ran ${toolCmd.prd} rotate ${a.topic}: ${first}`,
+      );
+      out(`land-idle: rotated ${a.topic}: ${first}${f.ok ? "" : " (its report wasn't filed)"}`);
+      continue;
+    }
+    const f = report(a.topic, landIdleText(a, idleMin));
+    if (!f.ok) {
+      // Not filed: try it again next tick.
+      if (a.type === "nudge") delete state[a.topic];
+      else if (state[a.topic]) delete state[a.topic].refusedAt;
+      out(`land-idle: filing the report for ${a.topic} failed: ${(f.err || f.out).split("\n").pop()}`);
+      continue;
+    }
+    out(`land-idle: reported ${a.topic} (${a.type === "nudge" ? a.why : "the rotate failed"})`);
+  }
+  if (JSON.stringify(state) !== JSON.stringify(prev)) updateState(p.state, (s) => void (s.landIdle = state));
+  return actions.length > 0;
+}
+
 // ---- the message watcher ---------------------------------------------------------
 
 /** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
@@ -2683,6 +2779,13 @@ export function tick(
     if (finishStep(p, g, drain, { dryRun, env, out })) watched = true;
   } catch (e) {
     out(`finish: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // The land-idle backstop: an orchestrator idle after a landing with no rotation since.
+  try {
+    if (landIdleStep(p, g, drain, { dryRun, env, out })) watched = true;
+  } catch (e) {
+    out(`land-idle: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // The keep-alive, beside the pick: it takes no slot, so the pick's action still happens.

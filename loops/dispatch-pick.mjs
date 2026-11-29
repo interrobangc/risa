@@ -142,6 +142,14 @@ export function spentRow(row, worktrees = []) {
   });
 }
 
+/**
+ * The asks that hold a topic (the pick's questionOf; land-idle.mjs's too): questions that
+ * await an answer (a defaulted one has its answer), the keep-alive's own left out.
+ * @template {{ kind?: string, session?: string }} A @param {A[]} asks @returns {A[]}
+ */
+export const openQuestions = (asks) =>
+  asks.filter((a) => awaitsAnswer(/** @type {any} */ (a)) && a.session !== KEEP_SESSION);
+
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
   const rows = facts.rows ?? [];
@@ -171,7 +179,7 @@ export function pick(facts) {
       : null;
 
   // An open question is one that awaits an answer: a defaulted one has its answer.
-  const asks = (facts.asks ?? []).filter((a) => awaitsAnswer(a) && a.session !== KEEP_SESSION);
+  const asks = openQuestions(facts.asks ?? []);
   const questionOf = (/** @type {string} */ topic) => asks.find((a) => a.topic === topic);
   const reopenAskOf = (/** @type {string} */ topic) =>
     asks.find((a) => a.topic === topic && a.session === DISPATCH_SESSION);
