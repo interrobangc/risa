@@ -13,11 +13,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item               | Model | State                | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ------------------ | ----- | -------------------- | ------------------------------ |
-| 65    | 16   | RISA-1110          | opus  | started              |                                |
-| 66    | 16   | RISA-1109          | opus  | handed off (fb2fff7) |                                |
-| 67    | 16   | RISA-1056 (limits) | opus  | started              |                                |
+| Slice | Wave | Item               | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ------------------ | ----- | ------- | ------------------------------ |
+| 65    | 16   | RISA-1110          | opus  | merged  | 4047193                        |
+| 66    | 16   | RISA-1109          | opus  | merged  | 0301a22                        |
+| 67    | 16   | RISA-1056 (limits) | opus  | started |                                |
 
 **Wave 16** (2026-11-28, this session on opus): slices 65, 66, 67. The edits in usage-aware-drain's hot files were agreed with Capt Janeway: keep `hookDecision`'s message shape, `runHook` and the size record's read/write as they are (their slice 4 edits them). RISA-1056's _urgent_ behaviour is slice 68 (blocked by 67; same wave): decided by the ask skeptic s44 (ask a100, option A: past urgent a session takes on no new work and hands over), which the user may veto. Hot files are set for the wave.
 
