@@ -18,7 +18,7 @@
 | ----- | ---- | --------- | ----- | ------------- | ------------------------------ |
 | 81    | 22   | RISA-1193 | opus  | agent spawned | —                              |
 
-Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; the lane closes again (`risa rm`) once it lands. Hot files: loops/dispatch-pick, loops/land-idle.
+Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; RISA-1196 (hung slice test run went unflagged; filed by the backlog session on the user's word, 2026-11-29) waits for wave 23, so after wave 22 lands the lane rotates instead of closing. Hot files: loops/dispatch-pick, loops/land-idle.
 
 **Wave 21 landed** 2026-11-29 in main as 110bc08 through PR #121: slice 80, opus (RISA-1189; merge 4f92765): each push to main is its own CI concurrency group. CI unit green on 22c67e5 (run 46279205719); sync skipped (no shared file). Codex out of credits: landed `--no-review`, on an unsynced tip (main's 28 commits shared no file). Report filed; to-test/2026-11-29-1043-fixes-tooling.md; slice worktree removed.
 
