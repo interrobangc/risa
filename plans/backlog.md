@@ -127,7 +127,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1179 | bug | live | fixes-bug | prd/fixes-bug | risa serve and browser checks run on a stack whose applied migrations are behind the repo's, so a missing column fails a check far from its cause: check the stack's migrations before serving or browsing (from Caretook B-954) |
 | RISA-1180 | change | dropped | fixes-perf |  | CI unit shards balance by file count: widen shards.mjs's SHARD_JOB to the unit-N jobs and refresh component-durations.json from a unit run (predicted 344/288 s vs 316/316 balanced) (from Caretook B-863) |
 | RISA-1181 | bug | live | fixes-tooling | prd/fixes-tooling | Tier none lands tooling changes on a local macOS pnpm test only, so Linux-only test failures reach main |
-| RISA-1182 | chore | in-progress | fixes-nit | prd/fixes-nit | loops/rotate.sh's and loops/open-session.sh's headers still say 'Without iTerm2': name tmux too, as RISA-1164 did elsewhere |
+| RISA-1182 | chore | ready | fixes-nit | prd/fixes-nit | loops/rotate.sh's and loops/open-session.sh's headers still say 'Without iTerm2': name tmux too, as RISA-1164 did elsewhere |
 | RISA-1183 | bug | live | fixes-bug | prd/fixes-bug | risa recover restarts dev servers with stack_hook serve directly, skipping the migrations check that serve and browser checks run (hooks.migrationsBehind, RISA-1179): switch it to serve_stack |
 
 ## Items
@@ -1010,10 +1010,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1182 · chore · loops/rotate.sh's and loops/open-session.sh's headers still say 'Without iTerm2': name tmux too, as RISA-1164 did elsewhere
 
-- status: in-progress
+- status: ready
 - prd: fixes-nit
 - owner: prd/fixes-nit
-- commit:
+- commit: 81df8ca
 
 - 2026-11-29 (prd/fixes-nit): Seen by fixes-nit slice 12 (2026-11-29); loops/rotate is hot for fixes-bug
 
