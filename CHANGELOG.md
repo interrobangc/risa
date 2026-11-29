@@ -4,6 +4,17 @@ Each release's changes a project may need to act on. A change to a generic role 
 
 ## Unreleased
 
+## v0.3.0
+
+- **Breaking: the pin picks the release.** Run from a release, `risa` in a project whose config sets `risaVersion` runs `~/.risa/releases/v<pin>`, whatever `~/.local/bin/risa` links to; when that release isn't installed it refuses (exit 2) with `risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`. Before taking this release, a project pinning a release not installed on its machine runs `risa install <pin>` there or bumps its pin; `risa ask` and `risa asks` still run (RISA-1017).
+- `risa install <version> [--from <url>]` clones a release tag into `~/.risa/releases/v<version>`, runs the machine check there and prints `install=` and `link=` lines; it never relinks `~/.local/bin/risa` (RISA-1017).
+- `risa init --prefix <kind>=<prefix>` (repeatable; kinds `prd`, `slice`, `plan`, `hotfix`) sets `branches.prefixes`, and `risa config check` checks the current repo's config and prints `config ok: <file>`; run from a release, the loader reads the current repo's config, not Risa's own (RISA-1092).
+- Risa is MIT licensed (`LICENSE`), and the README is rewritten for someone new to it (RISA-1017).
+
+## v0.2.8
+
+## v0.2.7
+
 ## v0.2.6
 
 ## v0.2.5

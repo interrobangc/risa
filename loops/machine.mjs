@@ -41,8 +41,10 @@
 // install's last step) and the Vitest global setup (test-global-setup.mjs) refuse an
 // older git with gitFloorLine's one line; risa's other commands don't check.
 //
-//   node machine.mjs check                  the git floor, then loads it; prints each
-//                                           problem; exit 2 on any
+//   node machine.mjs check                  the git floor, then loads it, then each
+//                                           backup account's links (account-links.mjs:
+//                                           missing links and skips are problems, unknown
+//                                           entries notes); prints each problem; exit 2 on any
 //   node machine.mjs repo --cwd <dir>       the main checkout of DIR's repo when the
 //                                           file lists it, then its project config's
 //                                           path (configFor: DIR's checkout's own
@@ -319,7 +321,7 @@ export const workOffLine = (who, sw) =>
   `${who}: the work switch is off (${sw.why}); ${WORK_VAR}=1 turns it on for one shell or session`;
 
 /** The main checkout of the repo DIR is in, or null outside one. @param {string} dir */
-function mainOf(dir) {
+export function mainOf(dir) {
   try {
     const out = execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
       encoding: "utf8",
@@ -396,7 +398,15 @@ if (isMain()) {
       console.error(git);
       process.exit(2);
     }
-    loadOrExit();
+    const m = loadOrExit();
+    // A backup account's links (account-links.mjs, loaded here: it imports this module).
+    if (accountsOf(m).length)
+      void import("./account-links.mjs").then(({ linkProblems }) => {
+        const { problems, notes } = linkProblems(m);
+        for (const n of notes) console.log(`note: ${n}`);
+        for (const p of problems) console.error(p);
+        if (problems.length) process.exit(2);
+      });
   } else if (verb === "repo") {
     const cwd = opt("--cwd") ?? usage();
     const m = loadOrExit();

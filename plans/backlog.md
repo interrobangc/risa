@@ -14,32 +14,24 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | --- | ----- | ----- | --------- | ------------- |
 | `fixes-bug-urgent` | standing | — | — | Urgent fixes in Risa's repo (wrong behaviour, tooling included) that go before other work: a broken release, a dead dispatcher, lost data. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `fixes-test` | standing | — | — | Test fixes: flakes, the test harness, timeouts under load, ranked apart from other fixes. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
-| `cross-machine-messages` | done | `risa-next-2` | `loops/message`, `backlog/inbox-store`, `loops/prd.sh`, `loops/dispatch`, `loops/context`, `loops/peers`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt` | Peer messages and notices between machines through the private inbox repo, not Remote Control, so machines on different Claude accounts keep talking; usage-aware-drain waits for it |
-| `usage-aware-drain` | — | `cross-machine-messages` | `loops/drain`, `loops/dispatch`, `loops/resume`, `loops/host`, `loops/machine`, `loops/account`, `loops/context`, `loops/rotate`, `loops/docs`, `loops/prd.sh`, `README.md` | Plan-aware drain line, after the orchestrator split |
-| `after-split` | done | — | `loops/test-setup.mjs`, `loops/test-env`, `loops/stack.test.mjs`, `loops/dispatch`, `loops/drain.test.mjs`, `loops/usage.test.mjs`, `loops/machine`, `loops/ls.sh`, `loops/docs`, `loops/docs-budget.mjs`, `loops/doc.test.mjs`, `package.json`, `vitest.config.mjs` | Fixes left by the split into Risa's own repo (B-543) |
 | `fixes-tooling` | standing | — | — | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
-| `fixes-perf` | standing | — | `loops/ls.sh`, `loops/status-extra`, `loops/anchors`, `loops/doc.mjs`, `loops/doc.test.mjs`, `loops/prompt`, `loops/sample-project/prompt-golden.txt`, `loops/check-plan`, `loops/skeptic` | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
-| `central-backlog` | — | `risa-next-2` | — | One backlog session for every project on its machine (RISA-794, rescoped from risa-next-3 by the user 2026-11-28). Backlog only; inbox is its own item. |
-| `central-inbox` | — | `central-backlog` | — | One inbox session for every project on its machine (RISA-1123), after central-backlog. |
-| `risa-next` | done | — | `loops/flavor`, `loops/machine.mjs`, `loops/captain`, `loops/session.sh`, `loops/session-names`, `loops/ask.mjs`, `loops/prompt.sh`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/peers`, `loops/docs/backlog.md` | — |
-| `risa-next-2` | done | `risa-next` | `backlog/`, `loops/config`, `loops/docs/project-config.md`, `loops/docs/inbox.md`, `loops/prompts/inbox.sh`, `loops/prd.sh`, `loops/dispatch`, `loops/home` | — |
-| `risa-next-3` | hold (2026-11-28: held on the user's word (a76) after two skeptic send-backs; lift with flags-=hold) | `risa-next-2` | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
+| `fixes-perf` | standing | — | — | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
+| `central-backlog` | — | `self-recovery-3` | `loops/fleet`, `loops/dispatch.mjs`, `backlog/inbox-store.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `loops/docs/inbox.md` | Replanned 2026-11-29 to the fleet-prioritization shape (plans/central-backlog-prd.md, skeptic s50 go): each home dispatcher writes a digest to the store, risa fleet shows every project, ranks and the user's preference ledger live in the store and are written only from the front door, dispatchers apply ranks as an overlay on the pick. Six slices, steps 1 to 3; steps 4 and 5 are central-backlog-2 and -3. Still on hold from the old design's send-backs: the backlog session lifts it (flags-=hold). |
+| `central-backlog-2` | — | `central-backlog` | — | Step 4 of the fleet build order: asks through the store, answered from the front door; project backlog sessions on demand. Cut from central-backlog's replan (2026-11-29). |
+| `central-backlog-3` | — | `central-backlog-2` | — | Step 5 of the fleet build order: Fable takes the HARD calls on checkable triggers. Cut from central-backlog's replan (2026-11-29). |
+| `risa-next-3` | hold (2026-11-28: held on the user's word (a76) after two skeptic send-backs; lift with flags-=hold) | — | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
 | `risa-next-3-2` | — | `central-backlog` | — | — |
-| `risa-next-4` | done | — | `loops/config`, `loops/machine.mjs`, `loops/skeptics.mjs`, `loops/project-check`, `loops/sample-project/repo.mjs`, `bin/risa`, `loops/rm.sh`, `loops/lib.sh`, `loops/setup`, `loops/second-repo`, `loops/docs/project-config.md`, `README.md` | — |
 | `fixes-bug` | standing | — | — | Fixes in Risa's repo at normal urgency (wrong behaviour or data, tooling included; plans/fixes-rules.md). Urgent ones go to fixes-bug-urgent, those that can wait to fixes-bug-later (the user 2026-11-28). |
 | `staging-ship` | hold | — | `loops/review.sh`, `loops/codex-review`, `loops/prd.sh`, `loops/land.sh`, `loops/lib.sh`, `loops/prompt.sh`, `loops/dispatch`, `loops/ask`, `ci/candidate`, `ci/promote` | Held to be rethought (the user, 2026-11-28): written for Caretook's dev and staging branches, which Risa doesn't have (main is the only trunk). Items RISA-404, RISA-430, RISA-436, RISA-584; RISA-241 moved to fixes-bug. Cut from orchestration-3. |
-| `self-recovery-2` | done | `after-split` | `loops/dispatch`, `loops/resume`, `loops/rm.sh`, `loops/prd.sh`, `loops/finish`, `loops/cost`, `loops/tidy`, `loops/sessions.mjs`, `loops/docs`, `loops/docs-budget.mjs` | Finish landed topics (RISA-811), the dead-journal report (RISA-789), the cost record (RISA-560); RISA-1025, 1027-1029 follow-ups. Planned held after two skeptic send-backs (a7); since released. |
-| `self-recovery-3` | — | `self-recovery-2` | `backlog/registry`, `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/rotate`, `loops/rm.sh`, `loops/new.sh`, `loops/run-log`, `loops/dispatch`, `loops/land-idle`, `loops/finish` | Replan state (RISA-998), the land-idle backstop (RISA-1040) and a background-session spike for self-recovery-4 |
-| `self-recovery-4` | — | `self-recovery-3` | — | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
+| `self-recovery-3` | done | — | `backlog/registry`, `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/rotate`, `loops/rm.sh`, `loops/new.sh`, `loops/run-log`, `loops/dispatch`, `loops/land-idle`, `loops/finish` | Replan state (RISA-998), the land-idle backstop (RISA-1040) and a background-session spike for self-recovery-4 |
+| `self-recovery-4` | — | `central-backlog` | — | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
 | `asks-relay` | hold | — | `loops/ask`, `loops/prompts`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/dispatch`, `loops/prd.sh`, `loops/heartbeat`, `loops/context`, `loops/host.mjs`, `loops/docs`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
-| `after-split-2` | done | `after-split` | `loops/lib.sh`, `loops/hooks`, `loops/rm.sh`, `loops/machine`, `loops/test-env`, `bin/risa`, `README.md` | — |
-| `risa-next-5` | — | `risa-next-4` | `loops/config`, `loops/setup`, `loops/install`, `loops/pin`, `bin/risa`, `loops/docs/project-config.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json` | — |
-| `risa-next-5-2` | — | `risa-next-5` | — | — |
+| `risa-next-5` | done | — | `loops/config`, `loops/setup`, `loops/install`, `loops/pin`, `bin/risa`, `loops/docs/project-config.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json` | — |
+| `risa-next-5-2` | — | `risa-next-5` | `loops/host`, `loops/open-session.sh`, `loops/ask.mjs`, `loops/autostart`, `README.md`, `CHANGELOG.md` | — |
 | `fixes-nit` | standing | — | — | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
-| `ship` | done | — | `loops/ship`, `loops/config.mjs`, `loops/prd.sh`, `release/`, `risa.json`, `vitest.config.mjs`, `loops/docs/ship.md`, `loops/docs-budget.mjs`, `loops/doc-sections.test.mjs`, `CHANGELOG.md`, `AGENTS.md` | — |
-| `flavor-packs` | — | — | `loops/flavor`, `loops/captain` | Very low priority (the user, 2026-11-28): new flavor packs, data only |
 | `queue-tender` | — | `asks-relay` | — | — |
+| `research-store` | — | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 
 ## Summary
 
@@ -58,30 +50,18 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-722 | bug | triaged | — |  | A release run after a recorded override replaces the override's release-gate status, so a failing run blocks main again |
 | RISA-780 | change | triaged | — |  | CI warns when a branch's quarantine or brake list trails dev's (follow-up of B-771 sync brings dev's CI lists) |
 | RISA-794 | plan | triaged | central-backlog |  | Risa: a central agent that gathers from several repos and prioritises across them |
-| RISA-814 | feature | live | usage-aware-drain | prd/usage-aware-drain | Orchestrator picks the usage drain line from the current Claude plan (e.g. ultra vs smaller plans) instead of one fixed percent |
 | RISA-820 | feature | triaged | risa-next-3-2 |  | Risa: cross-repo topics: a Risa topic can change a configured subproject's code (Caretook), each side passing its own repo's checks |
 | RISA-912 | plan | triaged | self-recovery-4 |  | Slices as their own headless sessions: started by a prd command, hand-offs to a file the orchestrator watches, so a slice survives an orchestrator rotation and can rotate or resume mid-slice itself |
 | RISA-913 | plan | triaged | self-recovery-4 |  | Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming |
 | RISA-968 | feature | triaged |  |  | Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config) |
 | RISA-995 | chore | triaged | fixes-nit | prd/fixes-nit | Usage strings and comments in the code still name the literal 'prd <command>' (loops/doc.mjs 'usage: prd doc <role>', lib.sh, skeptics.mjs and others), not the project's command |
-| RISA-998 | feature | triaged | self-recovery-3 |  | A "replan" state on a PRD registry row: the dispatcher sends that topic back to its planner (before… |
-| RISA-1002 | feature | in-progress | usage-aware-drain | prd/usage-aware-drain | Backup Claude account: when the current account reaches 99% usage on this machine, or on the user's word, Risa pauses work, swaps every session to the other account (work or personal) and resumes there |
-| RISA-1017 | plan | triaged | risa-next-5 |  | Risa: usable by others: install without a Risa checkout, docs for outsiders, versioning (risaVersion enforced), hosts other than macOS and iTerm2 (cut from RISA-797 by the risa-next-4 planner) |
-| RISA-1031 | bug | ready | fixes-perf | prd/fixes-perf | risa status hung over 2 minutes in Caretook's main checkout on v0.1.8 at load 2, the morning its dispatcher had died; cause not confirmed |
-| RISA-1032 | change | triaged | fixes-bug-urgent |  | Two fixes topics may run at once when their hot files don't overlap: dispatch-pick.mjs's startBlock refuses any standing topic while another runs ('another fixes topic … is running'), so in a repo where one fixes topic (Risa's fixes-tooling) keeps refilling, fixes-bug, fixes-perf and fixes-nit rarely or never get a lane. The hot-file check already guards overlap; keep the lane cap |
+| RISA-998 | feature | live | self-recovery-3 | prd/self-recovery-3 | A "replan" state on a PRD registry row: the dispatcher sends that topic back to its planner (before… |
+| RISA-1017 | plan | live | risa-next-5 | prd/risa-next-5 | Risa: usable by others: install without a Risa checkout, docs for outsiders, versioning (risaVersion enforced), hosts other than macOS and iTerm2 (cut from RISA-797 by the risa-next-4 planner) |
 | RISA-1036 | plan | triaged | queue-tender |  | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
-| RISA-1040 | feature | triaged | self-recovery-3 |  | An orchestrator that lands and stops without rotating is caught: rotate runs go into .run-log.jsonl, and the dispatcher nudges (then closes) a standing topic whose session sits idle after a land-end with nothing runnable, instead of leaving its lane held |
+| RISA-1040 | feature | live | self-recovery-3 | prd/self-recovery-3 | An orchestrator that lands and stops without rotating is caught: rotate runs go into .run-log.jsonl, and the dispatcher nudges (then closes) a standing topic whose session sits idle after a land-end with nothing runnable, instead of leaving its lane held |
 | RISA-1043 | change | triaged | fixes-bug-later |  | backlog set takes --note TEXT (as add does), so triage is one command and one commit; the standalone backlog note command stays for a note alone |
-| RISA-1044 | feature | in-progress | flavor-packs | prd/flavor-packs | Flavor pack: Battlestar Galactica. User addressed as Admiral; names are callsigns. backlog = Commanders (Adama, Cain, Fisk, Garner), prd = Captains (Starbuck, Apollo), slice = Viper pilot Lieutenants (Helo, Athena, Kat, Racetrack, Hotdog, Narcho), inbox = comms (Dualla, Gaeta), hotfix = deck crew (Chief Tyrol, Cally, Seelix), plan = Colonel (Tigh), recovery = Doctors (Cottle, Salik) |
-| RISA-1045 | feature | triaged | flavor-packs |  | Flavor packs: Star Wars, four of them: rebel (user = General; Admirals Ackbar, Holdo, Raddus; X-wing pilots; mechanics; protocol droids; medical droids), jedi (user = Grand Master; Masters, Knights, Padawans, healers), empire (user = Grand Moff; Admirals Thrawn, Piett; Captains; TIE pilots; technicians) and a mixed one drawing each role from the side that fits it best (Jedi planners, Rebel pilots, droid inbox) |
-| RISA-1046 | feature | triaged | flavor-packs |  | Flavor pack: Dune. A Great House: the user as the Padishah Emperor or a Duke, backlog = Dukes or House heads, prd = Swordmasters or Warmasters, slice = ornithopter pilots, inbox = Fremen messengers, hotfix = water engineers or Fremen craftsmen, plan = Mentats, recovery = Suk doctors |
-| RISA-1047 | feature | triaged | flavor-packs |  | Flavor pack: Lord of the Rings. The user as a Wizard of the White Council, backlog = Wizards and Elf-lords, prd = kings and stewards, slice = Rangers and Riders, inbox = hobbits and messengers, hotfix = dwarf smiths, plan = Ents and loremasters, recovery = Elvish healers |
 | RISA-1050 | change | live | fixes-bug | prd/fixes-bug | Warn when a project's pinned risa differs from the running release: risa status, and the dispatcher on start or re-exec, name both versions (a refusal is RISA-1017's versioning) |
-| RISA-1052 | bug | triaged | fixes-bug-urgent |  | session.sh resolves its own directory (bin=$(cd "$(dirname "$0")" && pwd)) before sourcing lib.sh, whose unset CDPATH now comes too late: with CDPATH set and a relative $0, cd prints the matched path and bin gets it twice, so source "$bin/lib.sh" fails. Unset CDPATH first |
-| RISA-1055 | feature | live | cross-machine-messages | prd/cross-machine-messages | Cross-machine messages through the private inbox repo: a session's message or notice to another machine's project (e.g. a ship notice to Caretook) is written to the inbox repo, that machine's dispatcher hands it to its own backlog session, and peers are found from the home-machine records, not Remote Control, which reaches only sessions on the same claude.ai account |
-| RISA-1056 | feature | live | fixes-tooling | prd/fixes-tooling | Per-role context limits: each role (backlog, inbox, orchestrator, slice, planner, …) has a soft, an urgent and a hard limit with tool defaults, and a project's risa.json overrides any of them per role; today loops/context.mjs has only soft and hard, set by env (RISA_CONTEXT_LIMIT, RISA_CONTEXT_HARD_LIMIT) with per-kind defaults |
 | RISA-1070 | bug | live | fixes-bug | prd/fixes-bug | risa plan --help takes --help as a topic: it made worktree .loops/plan---help and branch plan/--help |
-| RISA-1074 | feature | in-progress | usage-aware-drain | prd/usage-aware-drain | risa account setup\|use\|status: set up a second Claude config folder, point a repo's sessions at it,… |
 | RISA-1077 | bug | live | fixes-bug | prd/fixes-bug | inbox session refuses a rollover hand-off the backlog session asks for, so the user has to exit it… |
 | RISA-1078 | bug | live | fixes-bug | prd/fixes-bug | Home machines: a dispatcher whose project has work: false still claims the project's home on its first tick (loops/home.mjs homeTick), so a work: true machine is locked out until risa home take; check the work switch before an automatic claim |
 | RISA-1079 | bug | live | fixes-bug | prd/fixes-bug | Home machines: the shared inbox session is gated on its keeper project's home as well as the inbox home (loops/home.mjs: inboxWhy = blocked; loops/dispatch.mjs: homeBlocked sets unready.inbox), so with the project's home on machine A and the inbox home taken to machine B neither keeps the inbox session |
@@ -95,50 +75,47 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1089 | bug | live | fixes-bug | prd/fixes-bug | risa config migrate leaves a half-done move when a rule file it moves is git-ignored (or untracked with status.showUntrackedFiles=no): the dirty preflight (git status --porcelain) shows nothing, risa.json is moved and staged, git mv then fails on the rule file, and the next run refuses because .risa/ exists; check every source is tracked (git ls-files --error-unmatch) before any move |
 | RISA-1090 | bug | live | fixes-bug | prd/fixes-bug | risa init writes a config whose check can't run: risa check calls the check planner first (loops/prd.sh), and check-plan.mjs refuses with 'the project config sets no paths.checkPlanRules', then the tier data is needed too; init should write usable .risa/check-plan.json and .risa/tiers.json defaults, or print the step that adds them |
 | RISA-1091 | bug | live | fixes-bug | prd/fixes-bug | risa init writes a repo that fails the project-data check: project-check.mjs needs paths.preferences (a doc with a 'Default on silence … Never (--waits)' line), a planner role doc with What to ask and The skeptic pass, and <plans>/fixes-rules.md, and every other .md beside the preferences doc must be named by a role; init writes none of them (beyond the AGENTS.md and docs/ file it already names when missing), so init should write working defaults or print each step |
-| RISA-1092 | feature | triaged | risa-next-5 |  | risa init: a flag for the branch prefixes (today branches.prefixes is edited by hand after init), and config.mjs check run from a Risa install with RISA_CONFIG unset checks Risa's own checkout config, not the repo in the current directory, which surprises a second repo's user (say which config it checked, or prefer the cwd's repo) |
-| RISA-1093 | bug | live | fixes-tooling | prd/fixes-tooling | Entry points guarded with pathToFileURL(process.argv[1]).href are a silent no-op through a symlink (about 20 in loops/: slice-brief, status-trim, dispatch, finish, context, drain, bye, cost, host and others): run directly they work, through a symlink they print nothing and exit 0; switch them to isMain from loops/is-main.mjs |
+| RISA-1092 | feature | live | risa-next-5 | prd/risa-next-5 | risa init: a flag for the branch prefixes (today branches.prefixes is edited by hand after init), and config.mjs check run from a Risa install with RISA_CONFIG unset checks Risa's own checkout config, not the repo in the current directory, which surprises a second repo's user (say which config it checked, or prefer the cwd's repo) |
 | RISA-1094 | bug | live | fixes-bug | prd/fixes-bug | A dispatcher whose backlog command hangs freezes and ignores SIGTERM: dispatch.mjs's run()/backlog() spawnSync has no timeout, so the tick blocks, the event loop never turns and the stop handler never runs; give the call a timeout and end the tick on it |
-| RISA-1095 | feature | live | fixes-tooling | prd/fixes-tooling | Ship's notify hook tells projects on other machines through risa message (cross-machine-messages),… |
-| RISA-1096 | bug | live | fixes-tooling | prd/fixes-tooling | Tests time out at high load even with the load-aware limits: prd-ship's full check at load 37-40 had 15 failures and 22 timeout lines (land-unsynced 5, recover-down 2, stack 2, ask, project-check, recover-unattended, rotate, rotate-into, rotate-standing; rotate tests ran 45-77 s); the check should wait out the load gate or the limits should scale further |
 | RISA-1097 | bug | live | fixes-bug | prd/fixes-bug | risa ship: a runner killed (SIGTERM) while a hook runs leaves the hook alive (runHook's spawnSync forwards no signal), and the dead runner's pid lets a second ship take over the lock, so two ships' hooks can run at once; keep the lock for the hook's lifetime (record the hook's pid or process group in the lock and check it at takeover) or stop and wait for the hook on termination |
 | RISA-1098 | bug | live | fixes-bug | prd/fixes-bug | A dispatcher command that times out leaves its descendants running: run() (loops/dispatch.mjs) SIGKILLs only spawnSync's direct child, so after new.sh's setup timeout the dispatcher's undo removes the worktree while an install or stack hook under it may still be writing; run bounded commands in their own process group and end the group before the failure path and cleanup |
 | RISA-1099 | bug | live | fixes-bug | prd/fixes-bug | risa ship (Risa's hook, release/ship.mjs): when the release commit is pushed to main but the tag push fails, and a backlog-only commit then lands on main, a retry doesn't see the earlier release commit (it checks only the tip), pushes a second chore(release) commit with a duplicate changelog heading, then refuses on the local tag; find the pushed release commit beneath later backlog-only commits and tag it |
 | RISA-1100 | bug | live | fixes-bug | prd/fixes-bug | risa ship (release/ship.mjs compareVersions): pre-release suffixes compare as whole strings, so 0.3.0-rc.10 sorts below 0.3.0-rc.9; compare dot-separated identifiers, numeric ones numerically (highestTag and the not-above check use it) |
-| RISA-1101 | bug | live | fixes-tooling | prd/fixes-tooling | Flaky test: loops/dispatch-restart.test.mjs 'the dispatcher logs why it exits (RISA-1037) > a SIGKILLed one leaves its lock and no mark: status reads dead' failed once in CI on prd/ship (run 46193680735, 73d2ebbf), a branch that touches only release/ and AGENTS.md; main's run on 583980ce passed it |
 | RISA-1102 | plan | triaged | risa-next-5-2 |  | Risa on hosts other than macOS and iTerm2: tabs (another terminal or tmux), notifications and autostart (systemd user units) behind loops/host.mjs (cut from RISA-1017 by the risa-next-5 planner) |
-| RISA-1103 | bug | triaged | fixes-bug |  | risa ship notify (release/ship.mjs): the report to an older-pinned project says only to set risaVersion; once risa-next-5's pin refuses an uninstalled release, it should say to run risa install <version> first |
+| RISA-1103 | bug | live | fixes-bug | prd/fixes-bug | risa ship notify (release/ship.mjs): the report to an older-pinned project says only to set risaVersion; once risa-next-5's pin refuses an uninstalled release, it should say to run risa install <version> first |
 | RISA-1104 | bug | live | fixes-bug | prd/fixes-bug | Main's CI is red since 284d251: loops/dispatch-lock.test.mjs 'a bounded command's descendants (RISA-1098) > one whose wrapper is killed from outside has its group killed by run()' fails on Linux every run (the late marker is written: the group outlives its SIGKILLed wrapper), though it passes on macOS |
-| RISA-1105 | bug | live | fixes-tooling | prd/fixes-tooling | Flaky test: loops/dispatch-code.test.mjs 're-exec on new code (B-809) > a landing on the main checkout re-execs the running dispatcher between ticks' failed in CI with ENOENT on the fixture's .dispatch.log, on prd/cross-machine-messages PR #54 (run 46198798378), a branch that adds only loops/messages.mjs, its test and the plan; main's runs since 284d251 passed it |
 | RISA-1106 | bug | live | fixes-bug | prd/fixes-bug | peersOf misses a project whose config is the folder form (.risa/config.json): it reads only risa.json for the asking project and for each machine config repo, so the store's peers vanish from the backlog prompt |
 | RISA-1107 | bug | triaged | fixes-bug |  | The dispatcher keeps a stale message watcher when a project's inbox config changes or is removed while it runs: the watcher read inbox.repo and inbox.file at its start, and tick skips the watcher step for a project without inbox |
 | RISA-1108 | bug | live | fixes-bug | prd/fixes-bug | storeProjects (backlog/inbox-store.mjs) misses a machine-config repo whose config is the folder form (.risa/config.json): it loads only risa.json and skips the repo silently, so peersOf's fallback store choice and storeProjectList never see it |
-| RISA-1109 | bug | live | fixes-tooling | prd/fixes-tooling | PRD orchestrators start with no --model, so they run on the account default (Fable 5.2), not opus like every other role; rotation carries that over |
-| RISA-1110 | bug | live | fixes-tooling | prd/fixes-tooling | risa ci blame answers 'unknown (could not fetch dev)' in a repo whose trunk is main (seen on prd/fixes-tooling after run 46208747794): it should read the trunk from the repo's config |
-| RISA-1111 | bug | triaged | fixes-bug |  | ship notify can message a project that has a checkout on this machine when that repo's config doesn't load: gather's peers drop it, so if the store knows it, notifyElsewhere (release/ship.mjs) sends it a message as well as skipping its local report |
-| RISA-1112 | bug | triaged | fixes-tooling |  | ci/blame.mjs's notices and filed items still say dev for the trunk ('CI: … fails on dev', 'Fails on dev too', 'dev brake …' and the BRAKE_NOTICE regex that parses it), and ci-gate.mjs's 'dev sync' messages: in a repo whose trunk is main they misname it |
-| RISA-1113 | bug | triaged | fixes-bug |  | A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it |
-| RISA-1114 | change | ready | fixes-perf | prd/fixes-perf | Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k |
-| RISA-1115 | change | dropped | fixes-perf |  | Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers |
-| RISA-1116 | change | triaged | fixes-perf |  | Models rule: run PRD orchestrators on Sonnet (merging, landing, waiting: about 16% of spend), send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend |
-| RISA-1117 | change | triaged | fixes-perf |  | Waiting costs turns: price the turns orchestrators and slices spend checking CI and slice state, and replace repeated checks with one background wait that wakes the agent when the job ends |
+| RISA-1111 | bug | live | fixes-bug | prd/fixes-bug | ship notify can message a project that has a checkout on this machine when that repo's config doesn't load: gather's peers drop it, so if the store knows it, notifyElsewhere (release/ship.mjs) sends it a message as well as skipping its local report |
+| RISA-1113 | bug | live | fixes-bug | prd/fixes-bug | A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it |
 | RISA-1118 | feature | triaged |  |  | Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing |
 | RISA-1119 | feature | triaged |  |  | Tests by layer: a slice runs only the tests related to its change, the full suite runs once at PRD landing, and known flakes are quarantined so they don't buy a full rerun |
-| RISA-1120 | change | triaged | fixes-perf |  | Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth |
-| RISA-1121 | change | ready | fixes-perf | prd/fixes-perf | Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold |
-| RISA-1122 | chore | dropped | fixes-perf |  | Calibrate the usage meter: run one read-heavy hour and one write-heavy hour, compare the weekly meter's movement with list-price spend, and record what each token kind weighs; this decides which cost levers matter and the true weekly limit per account |
-| RISA-1123 | plan | triaged | central-inbox |  | One inbox session for every project on its machine |
+| RISA-1123 | plan | triaged | central-backlog-2 |  | One inbox session for every project on its machine |
 | RISA-1124 | bug | triaged | fixes-bug |  | The stuck-worker ask misreads an idle standing topic: for a standing topic whose Status is an idle hand-over with nothing runnable, it says 'looks stuck' and offers rotate (mid-wave) or leave, instead of saying 'idle, holding a lane' and offering close it out (risa rm) |
 | RISA-1125 | bug | triaged | fixes-bug |  | A session opened on an older release than the one installed and pinned: Caretook's prd-fixes-bug was launched by v0.2.4's loops/session.sh while v0.2.5 was installed and pinned in Caretook |
-| RISA-1126 | bug | triaged | fixes-bug-urgent |  | A peer message sent around a backlog rotation is lost: risa message risa printed 'sent m1 to risa (this machine)', but m1 never reached the new backlog session; it apparently went to the rotated one (Adm Morrow) |
-| RISA-1127 | bug | triaged | fixes-tooling |  | risa ship's check fails whenever backlog commits keep landing: CI cancels in progress per ref, so each backlog push cancels the run on the code commit before it (7f4d2ad, f1df3fb, e472ef1 all cancelled on 2026-11-28), and the check reads 'cancelled' as not passed |
-| RISA-1128 | bug | triaged | fixes-tooling |  | risa anchors checks every slice of plans/fixes-tooling-plan.md (1-64) as unmerged: their table rows were trimmed and the plan has no history file marking them merged |
-| RISA-1129 | change | triaged | fixes-perf |  | risa status: ls.sh's own steps are unbounded (git status per worktree, the stackReady and testDb hooks, lease.sh holders, load-gate, df in disk_line); bound them as status-extra's parts now are (RISA-1031) |
 | RISA-1130 | bug | triaged | fixes-nit |  | The orchestrator prompt (loops/prompts/orchestrator.sh) cites the handbook's _Docs at landing_, but loops/docs/orchestrator.md has no such heading |
 | RISA-1131 | bug | triaged | fixes-ui |  | The hand-off doesn't tell me which session took over |
-| RISA-1132 | bug | triaged | fixes-bug-urgent |  | With inbox.repo set, the project-data check still requires paths.inbox's file (plans/inbox.md missing after inbox to-repo), and removing paths.inbox fails too |
-| RISA-1133 | bug | triaged | fixes-bug-urgent |  | prompt-render's inbox case fails for a project with inbox.repo: loops/prompts/inbox.sh:15 looks for backlog/inbox-store.mjs under the rendered repo, which has no backlog/ |
-| RISA-1134 | feature | triaged | fixes-tooling |  | A backlog rotation sends its new name only to peer sessions on the same machine; peers elsewhere reach the project through the store, which routes to the current session |
-| RISA-1135 | feature | triaged | fixes-tooling |  | The backlog prompt never routes a store-known project through Remote Control (ListAgents/SendMessage across machines): it stops working once the accounts split |
+| RISA-1139 | bug | live | fixes-bug | prd/fixes-bug | The messenger has no route between sessions of the same project (inbox to backlog): 'risa message <own project>' is refused, so once they're on different accounts they can't reach each other at all |
+| RISA-1144 | change | triaged | fixes-perf |  | The hotfix prompt (loops/prompts/hotfix.sh) still says 'ci run <tier> --wait in the background' per command; fold it into the one-wait rule as RISA-1117 did for the orchestrator and slice prompts (its test pins the text) |
+| RISA-1149 | feature | triaged | research-store |  | Private research storage in the inbox store: research and discussion notes kept as files in the private inbox repo (backlog/inbox-store.mjs), never in a project's repo; e.g. risa research <topic> [list\|show\|edit], readable by any project's sessions on any machine and named in hand-over briefs |
+| RISA-1150 | bug | live | fixes-bug-urgent | prd/fixes-bug-urgent | project-check's prompt golden for the inbox case depends on the machine: it renders the inbox prompt from ~/.risa (the inbox store clone and the machine config), so a golden written on a machine lists the store's projects, while CI (no ~/.risa) renders 'inbox (exit 1) ... no inbox store: no repo in the machine config has an inbox group' and fails (Caretook prompt-golden.txt:667). Repro: env -i HOME=<empty dir> node node_modules/risa/loops/project-check.mjs. Fix: render it against a fixture store and machine config, or leave the inbox case out of the golden |
+| RISA-1151 | bug | live | fixes-bug | prd/fixes-bug | RISA_CLAUDE_CONFIG_DIR naming ~/.claude still exports CLAUDE_CONFIG_DIR=~/.claude (the env override skips accountKey's default-folder case that the machine-config pin now takes, RISA-1137) |
+| RISA-1156 | bug | live | fixes-bug | prd/fixes-bug | A trunk brake notice is withdrawn when its test is quarantined and skipped: clearsBrakeNotice (ci/blame.mjs ranAndPassed) treats a quarantineList entry with no quarantined result as a pass; require an explicit passing result for listed tests, as splitFailures does |
+| RISA-1157 | bug | live | fixes-bug | prd/fixes-bug | ci status skips the brake-notice sweep for a cached trunk verdict, so a sweep that failed on its first read (backlog or board unreadable) is never retried: ci/ci-status.mjs caches the verdict before clearFixedNotices; track the sweep apart from the verdict cache |
+| RISA-1158 | bug | live | fixes-bug | prd/fixes-bug | ship's rerun of a cancelled release base (RISA-1145, release/ship.mjs:238) asks for tier "full", which Risa's risa-tiers.json doesn't define (its only tier is unit), so risa ship crashes: 'Error: unknown tier "full" (unit)' at ci/tier-data.mjs ciRefName. Use the config's highest tier, not a literal |
+| RISA-1159 | plan | triaged | central-backlog |  | Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher |
+| RISA-1160 | plan | triaged | central-backlog-3 |  | Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user |
+| RISA-1161 | bug | live | fixes-bug | prd/fixes-bug | The pin skips the main checkout's config for a worktree with none: pinTarget (loops/pin.mjs pinnedConfig) reads only the cwd checkout's config, while machine.mjs configFor falls back to the main checkout's, so such a worktree runs the linked release, not its pin, and misses the refusal |
+| RISA-1162 | bug | live | fixes-bug | prd/fixes-bug | risa install accepts a fresh clone without checking it is the tag: git clone --branch v<x> picks a same-named branch over the tag, so a source with a branch v<x> installs that branch's commit; verify HEAD against refs/tags/v<x>^{} after the clone, as the reuse path does (loops/install.mjs) |
+| RISA-1163 | bug | live | fixes-bug | prd/fixes-bug | Run from a release in a project the machine config doesn't list, the loader takes the project's config (risa-next-5 slice 1) but lib.sh find_repo still sets main and .loops to the release folder, so risa plan and other main-operating commands act on the release checkout with the project's settings; align find_repo's repo choice with configPath's (or refuse such commands until the project is listed) |
+| RISA-1164 | chore | triaged | fixes-nit |  | The dispatcher's two 'needs iTerm2' refusals (loops/dispatch.mjs), the recover prompt's 'an iTerm2 tab' (loops/prompts/recover.sh) and the 'macOS notification' wording in loops/prd.sh's help and dispatch.mjs's header name only macOS: name tmux and notify-send too, once risa-next-5-2 lands (after self-recovery-3, whose hot files these are) |
+| RISA-1165 | bug | live | fixes-bug | prd/fixes-bug | risa ship cuts a release branch: release/vX.Y.Z from main, the version bump committed there, CI on that fixed commit, the tag on the same commit, the bump merged back to main; main keeps moving |
+| RISA-1166 | bug | triaged | fixes-bug |  | The pick's spent-row rule (dispatch-pick.mjs spentRow) counts only triaged items as waiting, so a planned topic whose worktree was removed with its items claimed (in-progress) reads spent and is never restarted, and its reason tells the user to mark it done |
+| RISA-1167 | bug | triaged | fixes-bug |  | rm.sh --replan removes the worktree and session record before its tail merge, and a failed merge only prints, so rotate's replan close ends the orchestrator with the latest Status not on the trunk |
+| RISA-1168 | bug | triaged | fixes-bug |  | rotate.sh logs an opened rotate event before the hand-off is confirmed, so an opener failure or a --self timeout leaves 'opened' in the run log and the land-idle backstop skips that landing for good |
+| RISA-1169 | plan | triaged | central-backlog-2 |  | Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it |
+| RISA-1170 | plan | triaged | central-backlog-2 |  | An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand |
 
 ## Items
 
@@ -203,6 +180,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-438 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
 - 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (Robert Bo Davis): User 2026-11-29: whatever the user talks to must be able to open agents, read files and run commands on any machine in the fleet quickly; cold sessions must keep that reach (a message to a machine wakes a session there).
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
 
 ### RISA-459 · chore · Backlog: 151 items read 'live' because the dev-into-staging-into-main release merge (cc3e1d8b, B-33) put their commits on origin/main, though production hasn't launched; give live a real meaning (a production marker such as a tag or a recorded deploy) or show main as staging until launch
 
@@ -274,17 +253,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-25 (Robert Bo Davis): Decided by the user 2026-11-25: each project's plans stay in its own repo; Risa keeps its own plans plus the lighter cross-project prioritization plans in Risa's repo.
 - 2026-11-27 (the Risa move, B-543): Was B-794 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-28 (plan/risa-next-3): Planned in risa-next-3 (2026-11-28): plans/risa-next-3-prd.md, five slices; row held after two skeptic send-backs, landed on the user's word (a76).
-
-### RISA-814 · feature · Orchestrator picks the usage drain line from the current Claude plan (e.g. ultra vs smaller plans) instead of one fixed percent
-
-- status: live
-- prd: usage-aware-drain
-- owner: prd/usage-aware-drain
-- commit: 95dff8e
-
-- 2026-11-25 (Robert Bo Davis): User 2026-11-25: on hold; for a future iteration after the orchestrator split (Risa). Today's line is a fixed 95% (CARETOOK_USAGE_DRAIN) whatever the plan.
-- 2026-11-27 (the Risa move, B-543): Was B-814 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
-- 2026-11-28 (slice/usage-aware-drain/1): slice 1 built (b4dc393): PLAN_LINES/drainLineFor/planOf in loops/drain.mjs; drainSettings(env, plan) gains a 'line' text; dispatch drainOf/drainStep pass the plan.
+- 2026-11-29 (plan/central-backlog): Replanned 2026-11-29 (plan/central-backlog): plans/central-backlog-prd.md, six slices (digest, risa fleet, ranks and ledger, front-door prompt, dispatcher overlay, docs); steps 4 and 5 cut to central-backlog-2 and -3.
+- 2026-11-29 (plan/central-backlog): Replanned again 2026-11-29 on the user's decisions after the clean-room critique: seven slices (digest, risa fleet, the brief, asks through the store, lighter ranks and ledger, the overlay, the prompt and docs). No door claim, no ack, no required cite. The cross-machine message route is a hard requirement and is not touched. Lane budget: RISA-1170.
 
 ### RISA-820 · feature · Risa: cross-repo topics: a Risa topic can change a configured subproject's code (Caretook), each side passing its own repo's checks
 
@@ -309,6 +279,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-912 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
 - 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
 
 ### RISA-913 · plan · Any role's long work runs as a job the machinery owns, so a hand-off never interrupts it: commands (check, land, CI waits, deploys, dev servers), watchers with a follow-up action (durable triggers the dispatcher fires), side-work subagents (headless sessions); each writes a result file, the hand-off records job ids, and the next session re-attaches instead of rerunning or re-arming
 
@@ -321,6 +292,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-27 (the Risa move, B-543): Was B-913 in Caretook; moved here with its notes. Its B- ids and scripts/ paths are Caretook's (scripts/loops/ is loops/ here).
 - 2026-11-27 (plan/self-recovery-2): Moved to self-recovery-3 by the self-recovery-2 planner (2026-11-27) to keep that PRD at six slices; spike Claude Code's background sessions first (plans/self-recovery-2-prd.md, Notes).
 - 2026-11-28 (Robert Bo Davis): Moved to self-recovery-4 on the user's word (2026-11-28): self-recovery-3 covers RISA-998, RISA-1040 and a spike of Claude Code background sessions; this topic is planned from the spike's findings.
+- 2026-11-29 (plan/central-backlog): For the self-recovery-4 planner (the user, 2026-11-29): 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' If backlog sessions go cold, a message to a machine (risa message through the inbox store) has to wake a session there that can open agents, read files and run commands. Losing that reach is not acceptable. See plans/central-backlog-prd.md, Constraints and Notes.
 
 ### RISA-968 · feature · Time gates read their limits and fallbacks from the project's config (Risa's side of Caretook's B-837 and B-859; Caretook keeps its limit values, tiers and quick-check target as config)
 
@@ -344,59 +316,24 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-998 · feature · A "replan" state on a PRD registry row: the dispatcher sends that topic back to its planner (before…
 
-- status: triaged
+- status: live
 - prd: self-recovery-3
-- owner:
-- commit:
+- owner: prd/self-recovery-3
+- commit: 7b6fdc6
 
 - 2026-11-27 (Robert Bo Davis): From the inbox: A "replan" state on a PRD registry row: the dispatcher sends that topic back to its planner (before it runs or between waves) to replan the whole PRD
 - 2026-11-27 (Robert Bo Davis): Triage: risa-next, the bin for new dispatcher and registry features; the user chose a whole-PRD replan (a registry state), not an item status. Could join self-recovery-3 instead (both touch loops/dispatch).
 - 2026-11-28 (Robert Bo Davis): When this ships, tell Caretook's backlog session which version or commit has it (asked 2026-11-28; Caretook's pin was v0.1.8 then).
 
-### RISA-1002 · feature · Backup Claude account: when the current account reaches 99% usage on this machine, or on the user's word, Risa pauses work, swaps every session to the other account (work or personal) and resumes there
-
-- status: in-progress
-- prd: usage-aware-drain
-- owner: prd/usage-aware-drain
-- commit:
-
-- 2026-11-27 (Robert Bo Davis): 2026-11-27, the user's word: filed into risa-next. Builds on what exists: a Claude config folder per project or role (host.mjs claudeConfigDir, RISA_CLAUDE_CONFIG_DIR, machine config; Caretook B-543 slice 7), per-account usage readings, and RISA-927 (the drain reads each session's own account, fixes-tooling wave 3 slice 18). New: the machine config names two accounts (config folders) and which is current; a trigger at 99% (5-hour or weekly) on the current one, or a user command (e.g. risa account swap, from the phone too); pause the dispatcher, drain or rotate running sessions at a safe point, reopen them on the other account's folder, resume. Related: usage-aware-drain (RISA-814 drain line per plan), self-recovery (sessions reopening cleanly).
-- 2026-11-27 (Robert Bo Davis): 2026-11-27, the user's word: the backup account's config folder shares, by symlink to the main one, everything that must persist between them: memory (projects/<repo>/memory), settings (settings.json, keybindings.json), CLAUDE.md, skills, agents, commands, plugins and hooks scripts, and the session transcripts (projects/) so a swapped session can resume its conversation. Account-specific, never linked: the sign-in (.claude.json's account and the keychain entry), usage and rate-limit caches. A risa command sets the links up and checks them (machine check), and says which entries it found that it doesn't know.
-- 2026-11-27 (Robert Bo Davis): 2026-11-27, from Caretook's backlog (Garrett), read from that machine's disk: ~/.claude is personal, ~/.claude-work the other. A local-only Caretook script (.local/account-switch/switch-account.sh, git-excluded) does 'setup DIR': symlinks CLAUDE.md, settings.json, skills, plugins to ~/.claude and each projects/<slug>/memory (re-run for new memory; skips linked and real files). Kept per account: login, transcripts (so no --resume across accounts), .claude.json (trust, onboarding), history.jsonl, file-history, session-env, sessions, shell-snapshots, backups, cache, Remote Control pairing, claude.ai connectors, artifacts. Sign-in: CLAUDE_CONFIG_DIR=~/.claude-work claude, /login, trust the repo, /exit. 'use work' sets machine.json repos[<path>].claudeConfigDir and runs machine check; 'use personal' removes it; 'status' prints host.mjs claudeChoiceFor per role; warns when RISA_CLAUDE_CONFIG_DIR is set (it overrides). Switch steps: hand off, pause dispatcher, use work, close sessions, resume (keep-alive reopens). Gotchas: a plain claude stays personal (hand-started work sessions need CLAUDE_CONFIG_DIR=… claude --remote-control <name>); running sessions keep their account until restart; keep all sessions on one account at a time (drain readings, B-927/RISA-927); the phone app stays personal, the work account is reached by browser; ~/.claude/skills is itself a symlink (two hops). Open for planning: the user's earlier note wants transcripts shared so a swapped session resumes; this setup keeps them per account. The plan moves this script into Risa (a risa account command).
-- 2026-11-27 (Robert Bo Davis): 2026-11-27, the user's word: transcripts stay per account, as on the other machine; a swap is a hand-off: each session reopens fresh on the other account from its brief. This replaces the earlier note's 'share the transcripts'.
-- 2026-11-27 (Robert Bo Davis): 2026-11-27, the user's word: separate transcripts is for now; once agents depend less on their context (hand-offs and jobs that survive them, e.g. RISA-913), resuming across accounts matters less. Revisit then.
-- 2026-11-28 (Robert Bo Davis): 2026-11-28, the user's word: usage-aware-drain runs after cross-machine-messages (RISA-1055), so a swap never cuts machines off from each other (Remote Control reaches only one account's sessions). Goal: this machine on business with personal as backup, the other machine the reverse.
-- 2026-11-28 (prd/usage-aware-drain): Codex on PR #60 (wave 1): with a non-default current account and a dispatcher started without CLAUDE_CONFIG_DIR, the dispatcher's drain (dispatch.mjs drainOf) still judges by the default account's plan and readings while claudeChoiceFor opens new sessions on the current account. This is slice 5's build (the dispatcher's own drain and sessionDrains' fallback take the current account, through accountKey, for readUsage and planOf both); slice 5's hand-off must show a test for it.
-
 ### RISA-1017 · plan · Risa: usable by others: install without a Risa checkout, docs for outsiders, versioning (risaVersion enforced), hosts other than macOS and iTerm2 (cut from RISA-797 by the risa-next-4 planner)
 
-- status: triaged
+- status: live
 - prd: risa-next-5
-- owner:
-- commit:
+- owner: prd/risa-next-5
+- commit: 66b5f35
 
 - 2026-11-28 (plan/risa-next-4): Cut from RISA-797 by plan/risa-next-4 (2026-11-28): risa-next-4 proves Risa on a second repo; this is the release half.
 - 2026-11-28 (plan/risa-next-5): Planned by plan/risa-next-5 (2026-11-28): slices 3-5 (install, the pin, outsider docs and license); the hosts half is RISA-1102 (risa-next-5-2).
-
-### RISA-1031 · bug · risa status hung over 2 minutes in Caretook's main checkout on v0.1.8 at load 2, the morning its dispatcher had died; cause not confirmed
-
-- status: ready
-- prd: fixes-perf
-- owner: prd/fixes-perf
-- commit: a2759f3
-
-- 2026-11-28 (Robert Bo Davis): Seen 2026-11-28 by Caretook's backlog session; may be related to the dead dispatcher (see the item filed beside it). fixes-perf: speed, not wrong output, until a cause shows otherwise.
-
-### RISA-1032 · change · Two fixes topics may run at once when their hot files don't overlap: dispatch-pick.mjs's startBlock refuses any standing topic while another runs ('another fixes topic … is running'), so in a repo where one fixes topic (Risa's fixes-tooling) keeps refilling, fixes-bug, fixes-perf and fixes-nit rarely or never get a lane. The hot-file check already guards overlap; keep the lane cap
-
-- status: triaged
-- prd: fixes-bug-urgent
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): The user's choice 2026-11-28, over adding rows only or folding everything into fixes-tooling. fixes-nit and fixes-perf still have no registry row, so they need rows to run at all. fixes-tooling: the dispatcher's scripts; one rule in loops/dispatch-pick.mjs plus its test.
-- 2026-11-28 (Robert Bo Davis): Moved from fixes-tooling to fixes-bug 2026-11-28: fixes-tooling is retiring in Risa's repo; normal urgency.
-- 2026-11-28 (Robert Bo Davis): Moved to fixes-bug-urgent on the user's word (2026-11-28): with it the second lane can run another fixes topic; for the next wave beside RISA-1037 and RISA-1038.
 
 ### RISA-1036 · plan · A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work
 
@@ -409,10 +346,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1040 · feature · An orchestrator that lands and stops without rotating is caught: rotate runs go into .run-log.jsonl, and the dispatcher nudges (then closes) a standing topic whose session sits idle after a land-end with nothing runnable, instead of leaving its lane held
 
-- status: triaged
+- status: live
 - prd: self-recovery-3
-- owner:
-- commit:
+- owner: prd/self-recovery-3
+- commit: 7b6fdc6
 
 - 2026-11-28 (Robert Bo Davis): Seen on Caretook 2026-11-28: fixes-bug landed wave 27 (PR #323), pushed Status, reported and stopped; it skipped orchestrator step 7 (fold, drain, rotate), so RISA-952's standing-close never ran and the lane stayed held under cap 2. Reported by Caretook's backlog session. Backstop for a skipped step, not a rotate bug; related to RISA-1036's queue tender.
 - 2026-11-28 (Robert Bo Davis): Again on Risa 2026-11-28: self-recovery-2 landed its last wave (PR #23, 13:43Z) and ended with its registry row still 'planned' (all 7 items live), so it read as waiting and filled the lookahead; the backlog session set flags+=done by hand.
@@ -428,42 +365,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-28 (Robert Bo Davis): Reported by Caretook's backlog session 2026-11-28 (v0.2.0): 'risa backlog set B-1015 prd=fixes-ui status=triaged note=…' printed: can't set "note" (use status, type, title, prd, owner or commit). Text in loops/prompts/backlog.sh (also orchestrator.sh, sample-project/prompt-golden.txt). Workaround: a separate risa backlog note.
 - 2026-11-28 (Robert Bo Davis): The user's pick (2026-11-28): set gets --note, and the separate note command stays as well. The guide's triage line then reads right as written.
 
-### RISA-1044 · feature · Flavor pack: Battlestar Galactica. User addressed as Admiral; names are callsigns. backlog = Commanders (Adama, Cain, Fisk, Garner), prd = Captains (Starbuck, Apollo), slice = Viper pilot Lieutenants (Helo, Athena, Kat, Racetrack, Hotdog, Narcho), inbox = comms (Dualla, Gaeta), hotfix = deck crew (Chief Tyrol, Cally, Seelix), plan = Colonel (Tigh), recovery = Doctors (Cottle, Salik)
-
-- status: in-progress
-- prd: flavor-packs
-- owner: prd/flavor-packs
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): Very low priority, the user's word (2026-11-28). Data only: a PACKS entry in loops/flavor.mjs (address, a rank and name pool per role: backlog, prd, slice, inbox, hotfix, plan, recovery), with rank short forms (RISA-1039) and a log name (RISA-1041) once those land. The user picked 'Admiral, callsigns'.
-
-### RISA-1045 · feature · Flavor packs: Star Wars, four of them: rebel (user = General; Admirals Ackbar, Holdo, Raddus; X-wing pilots; mechanics; protocol droids; medical droids), jedi (user = Grand Master; Masters, Knights, Padawans, healers), empire (user = Grand Moff; Admirals Thrawn, Piett; Captains; TIE pilots; technicians) and a mixed one drawing each role from the side that fits it best (Jedi planners, Rebel pilots, droid inbox)
-
-- status: triaged
-- prd: flavor-packs
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): Very low priority, the user's word (2026-11-28). Data only: a PACKS entry in loops/flavor.mjs (address, a rank and name pool per role: backlog, prd, slice, inbox, hotfix, plan, recovery), with rank short forms (RISA-1039) and a log name (RISA-1041) once those land. The user: 'These are cheap to build, right? build out all of them.' The planner settles each pool's names.
-
-### RISA-1046 · feature · Flavor pack: Dune. A Great House: the user as the Padishah Emperor or a Duke, backlog = Dukes or House heads, prd = Swordmasters or Warmasters, slice = ornithopter pilots, inbox = Fremen messengers, hotfix = water engineers or Fremen craftsmen, plan = Mentats, recovery = Suk doctors
-
-- status: triaged
-- prd: flavor-packs
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): Very low priority, the user's word (2026-11-28). Data only: a PACKS entry in loops/flavor.mjs (address, a rank and name pool per role: backlog, prd, slice, inbox, hotfix, plan, recovery), with rank short forms (RISA-1039) and a log name (RISA-1041) once those land. The user picked Dune from the suggested packs; the address and the names still need the user's word at planning.
-
-### RISA-1047 · feature · Flavor pack: Lord of the Rings. The user as a Wizard of the White Council, backlog = Wizards and Elf-lords, prd = kings and stewards, slice = Rangers and Riders, inbox = hobbits and messengers, hotfix = dwarf smiths, plan = Ents and loremasters, recovery = Elvish healers
-
-- status: triaged
-- prd: flavor-packs
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): Very low priority, the user's word (2026-11-28). Data only: a PACKS entry in loops/flavor.mjs (address, a rank and name pool per role: backlog, prd, slice, inbox, hotfix, plan, recovery), with rank short forms (RISA-1039) and a log name (RISA-1041) once those land. The user picked Lord of the Rings from the suggested packs; the address and the names still need the user's word at planning.
-
 ### RISA-1050 · change · Warn when a project's pinned risa differs from the running release: risa status, and the dispatcher on start or re-exec, name both versions (a refusal is RISA-1017's versioning)
 
 - status: live
@@ -475,37 +376,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-28 (Robert Bo Davis): When this ships, tell Caretook's backlog session which version or commit has it (asked 2026-11-28; Caretook pins v0.2.0 since dev 956c63a7c).
 - 2026-11-28 (prd/fixes-bug): Slice 21: the warning compares the project's risaVersion (risa.json) with the release folder's tag; a pin stated only in a project's package.json is not read, so a project sets risaVersion to get the warning.
 
-### RISA-1052 · bug · session.sh resolves its own directory (bin=$(cd "$(dirname "$0")" && pwd)) before sourcing lib.sh, whose unset CDPATH now comes too late: with CDPATH set and a relative $0, cd prints the matched path and bin gets it twice, so source "$bin/lib.sh" fails. Unset CDPATH first
-
-- status: triaged
-- prd: fixes-bug-urgent
-- owner:
-- commit:
-
-- 2026-11-28 (prd/fixes-bug-urgent): Codex P2 on PR #26 (loops/session.sh:23), from RISA-1038's slice 6, verified 2026-11-28: lib.sh:9 unsets CDPATH, but session.sh now cd's before sourcing it. prd.sh inbox execs the wrapper by absolute path, so the usual path is unaffected. One line; wave 3 beside RISA-1032.
-
-### RISA-1055 · feature · Cross-machine messages through the private inbox repo: a session's message or notice to another machine's project (e.g. a ship notice to Caretook) is written to the inbox repo, that machine's dispatcher hands it to its own backlog session, and peers are found from the home-machine records, not Remote Control, which reaches only sessions on the same claude.ai account
-
-- status: live
-- prd: cross-machine-messages
-- owner: prd/cross-machine-messages
-- commit: 4ca5bb4
-
-- 2026-11-28 (Robert Bo Davis): From the user 2026-11-28: "The eventual goal is that this machine runs on my business claude account with the personal as backup and the other runs on my personal with the business as backup. In the current flow, this will break inter-machine communication. How are we going to get there?" Chose: a new topic after risa-next-2 (it builds the inbox repo and home claims), with usage-aware-drain (RISA-1002 account swap) after it.
-- 2026-11-28 (plan/ship): The ship topic's Risa notify hook (release/ship.mjs notify) tells only pinned projects on this machine and prints elsewhere=cross-machine-messages; this topic gives it the cross-machine sender (ship planner, 2026-11-28)
-- 2026-11-28 (plan/cross-machine-messages): Planned: plans/cross-machine-messages-prd.md and -plan.md, five slices (planner, 2026-11-28)
-- 2026-11-28 (Robert Bo Davis): 2026-11-28, the user's word: "1 minute is too long for message delivery"; picked about 5 seconds: a watcher apart from the dispatcher's 60s tick checks the inbox repo for a new commit every 5s (git ls-remote) and fetches only when it changed. The plan's once-a-minute pickup (RISA_MESSAGES_FETCH_SEC 60) is to be replanned to this.
-
-### RISA-1056 · feature · Per-role context limits: each role (backlog, inbox, orchestrator, slice, planner, …) has a soft, an urgent and a hard limit with tool defaults, and a project's risa.json overrides any of them per role; today loops/context.mjs has only soft and hard, set by env (RISA_CONTEXT_LIMIT, RISA_CONTEXT_HARD_LIMIT) with per-kind defaults
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: c23e54f
-
-- 2026-11-28 (Robert Bo Davis): From the user 2026-11-28: "We probably also need a per role soft, urgent, hard context limits that can be overridden by each project's config." Triaged to self-recovery-4 (to-write, hand-offs and sessions that survive them), not a planned topic, so no replan; the planner defines what urgent does between soft and hard. Touches loops/context and loops/config (usage-aware-drain and risa-next-4 hot files).
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Not a cost item: an Opus orchestrator's cold start is ~$0.16 (31k of 50k read from shared cache), context grows ~2k/turn, optimum ~39 turns per session vs ~41 observed.
-
 ### RISA-1070 · bug · risa plan --help takes --help as a topic: it made worktree .loops/plan---help and branch plan/--help
 
 - status: live
@@ -515,16 +385,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (Robert Bo Davis): From the inbox: From Caretook's backlog at the Caretook user's request. risa plan --help created worktree .loops/plan---help on a new branch plan/--help, ran pnpm install and printed a start command (cleaned up with risa rm plan---help). Work out how to prevent it. Suggestions: --help/-h on every subcommand prints usage and exits 0; topic names must match the slug pattern (lowercase words and dashes, no leading dash) before any worktree or branch is made; unknown flags refuse. Caretook pins v0.2.0: notify backlog (caretook) when it ships in a tagged release.
 - 2026-11-28 (Robert Bo Davis): Triaged fixes-bug: wrong behaviour (a flag made a worktree and branch). Caretook waits on it in a tagged release; notify backlog (caretook).
-
-### RISA-1074 · feature · risa account setup|use|status: set up a second Claude config folder, point a repo's sessions at it,…
-
-- status: in-progress
-- prd: usage-aware-drain
-- owner: prd/usage-aware-drain
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): From the inbox: risa account setup|use|status: set up a second Claude config folder, point a repo's sessions at it, and show which account each runs on / From Caretook's backlog (the user chose to file it, 2026-11-28). Replaces Caretook's local .local/account-switch/switch-account.sh, which still calls Caretook's old scripts/loops/machine.mjs and host.mjs (moved to Risa in the split), so its use and status fail. setup: mkdir the folder, symlink settings.json, skills, plugins, CLAUDE.md and each projects/<slug>/memory from ~/.claude (skip real files), then tell the user to log in with CLAUDE_CONFIG_DIR=<dir> claude. use: set or drop claudeConfigDir for a repo in ~/.risa/machine.json (machine.mjs, host.mjs claudeChoiceFor), with dispatch pause, hand-offs and resume. status: the folder and login per repo. Usage readings follow the folder: keep every session on one account at a time. Sibling of RISA-1002 (backup account at 99%).
-- 2026-11-28 (Robert Bo Davis): Triaged usage-aware-drain beside RISA-1002 (the user's pick, 2026-11-28).
 
 ### RISA-1077 · bug · inbox session refuses a rollover hand-off the backlog session asks for, so the user has to exit it…
 
@@ -649,24 +509,13 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1092 · feature · risa init: a flag for the branch prefixes (today branches.prefixes is edited by hand after init), and config.mjs check run from a Risa install with RISA_CONFIG unset checks Risa's own checkout config, not the repo in the current directory, which surprises a second repo's user (say which config it checked, or prefer the cwd's repo)
 
-- status: triaged
+- status: live
 - prd: risa-next-5
-- owner:
-- commit:
+- owner: prd/risa-next-5
+- commit: 66b5f35
 
 - 2026-11-28 (prd/risa-next-4): Found by risa-next-4 slice 6 (the second-repo proof); belongs with RISA-1017's usable-by-others work. Proposed by the risa-next-4 orchestrator; the user reviews.
 - 2026-11-28 (plan/risa-next-5): Planned by plan/risa-next-5 (2026-11-28): slices 1-2.
-
-### RISA-1093 · bug · Entry points guarded with pathToFileURL(process.argv[1]).href are a silent no-op through a symlink (about 20 in loops/: slice-brief, status-trim, dispatch, finish, context, drain, bye, cost, host and others): run directly they work, through a symlink they print nothing and exit 0; switch them to isMain from loops/is-main.mjs
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: d9abe64
-
-- 2026-11-28 (prd/fixes-test): From fixes-test slice 1's hand-off (RISA-1048, 2026-11-28): slice-brief.mjs tested, usage printed directly and nothing through a symlink. Through the risa command the paths are real (bin/risa resolves them), so only a direct node call through node_modules is hit. More than 12 files: split in two slices; loops/dispatch.mjs and others may be hot for a running topic.
-- 2026-11-28 (Robert Bo Davis): Caretook awaits (2026-11-28, Adm Nogura · backlog (caretook)): its B-1069 rechecks the realpath wrapper in pnpm test:tooling once this is in a release tag; send it a notice when tagged.
-- 2026-11-28 (Robert Bo Davis): Caretook (Adm Morrow, 2026-11-28): B-1069 needs only tooling-lint.mjs and tooling-tests.mjs (both in the 33-file wave 15), not context/dispatch/drain/host/rotate; one tag with all 38 is fine; send one notice when cut.
 
 ### RISA-1094 · bug · A dispatcher whose backlog command hangs freezes and ignores SIGTERM: dispatch.mjs's run()/backlog() spawnSync has no timeout, so the tick blocks, the event loop never turns and the stop handler never runs; give the call a timeout and end the tick on it
 
@@ -676,27 +525,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit: d56c7f4
 
 - 2026-11-28 (prd/fixes-test): From fixes-test slice 2's hand-off (RISA-1075, 2026-11-28): seen in two test dispatchers whose backlog child was kept alive by a test preload; they ignored SIGTERM for hours.
-
-### RISA-1095 · feature · Ship's notify hook tells projects on other machines through risa message (cross-machine-messages),…
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: d9abe64
-
-- 2026-11-28 (plan/cross-machine-messages): From the inbox: Ship's notify hook tells projects on other machines through risa message (cross-machine-messages), not only pinned projects here / Run after ship and cross-machine-messages both land; triage to fixes-tooling (cross-machine-messages planner, 2026-11-28)
-- 2026-11-28 (plan/cross-machine-messages): Waits for ship and cross-machine-messages to land; the notify hook's elsewhere line becomes risa message sends (cross-machine-messages planner, 2026-11-28)
-
-### RISA-1096 · bug · Tests time out at high load even with the load-aware limits: prd-ship's full check at load 37-40 had 15 failures and 22 timeout lines (land-unsynced 5, recover-down 2, stack 2, ask, project-check, recover-unattended, rotate, rotate-into, rotate-standing; rotate tests ran 45-77 s); the check should wait out the load gate or the limits should scale further
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: a00a3ed
-
-- 2026-11-28 (Robert Bo Davis): From Capt Freeman · prd-ship, 2026-11-28, prd/ship 221bff2; follows RISA-1088 (test limits under load, v0.2.3).
-- 2026-11-28 (prd/cross-machine-messages): Seen again 2026-11-28 on prd/cross-machine-messages (wave 1, a diff of two new files, loops/messages.mjs and its test): the full check at load 33 falling to 13 had 21 failures, 19 of them timeouts, in notices, inbox-move, disk, dispatch-deaths, recover, recover-unattended, recover-down, dispatch-requests, dispatch-release, rotate-standing, rotate-into, land and land-unsynced; 2762 passed, 531 s.
-- 2026-11-28 (slice/fixes-tooling/57): slice 57: fewer Vitest workers above load 15 (cores-1 / loadScale; 6 at 38 on 16 cores) and test limits/waits at 1+2*(load/15-1), cap 5 (81 s at 38). Ten slow files beside a burner: 2 failures at 15 workers, 1 with fewer workers alone, 0 with both.
 
 ### RISA-1097 · bug · risa ship: a runner killed (SIGTERM) while a hook runs leaves the hook alive (runHook's spawnSync forwards no signal), and the dead runner's pid lets a second ship take over the lock, so two ships' hooks can run at once; keep the lock for the hook's lifetime (record the hook's pid or process group in the lock and check it at takeover) or stop and wait for the hook on termination
 
@@ -735,16 +563,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (prd/ship): Codex P2 on PR 50 (ship wave 2), verified: the config's version shape accepts a pre-release, and compareVersions ends on ra < rb. No pre-release tag exists on origin today. https://github.com/interrobangc/risa/pull/50#discussion_r4728904089
 
-### RISA-1101 · bug · Flaky test: loops/dispatch-restart.test.mjs 'the dispatcher logs why it exits (RISA-1037) > a SIGKILLed one leaves its lock and no mark: status reads dead' failed once in CI on prd/ship (run 46193680735, 73d2ebbf), a branch that touches only release/ and AGENTS.md; main's run on 583980ce passed it
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: a00a3ed
-
-- 2026-11-28 (prd/ship): Seen by prd-ship at wave 3's gate, 2026-11-28; rerun requested. Also: risa ci blame answered 'verdict: unknown (could not fetch dev)' in this repo, which has no dev branch.
-- 2026-11-28 (prd/cross-machine-messages): Seen again on prd/cross-machine-messages PR #56 (run 46203354671, ec55bc5): the same test, ENOENT on the fixture's .dispatch.log; the run before it on f65d752 (the same dispatch code) passed. Rerun, not fixed here.
-
 ### RISA-1102 · plan · Risa on hosts other than macOS and iTerm2: tabs (another terminal or tmux), notifications and autostart (systemd user units) behind loops/host.mjs (cut from RISA-1017 by the risa-next-5 planner)
 
 - status: triaged
@@ -753,13 +571,14 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-28 (plan/risa-next-5): Cut from RISA-1017 by plan/risa-next-5 (2026-11-28): risa-next-5 ships install, pins and outsider docs; this is the hosts half.
+- 2026-11-29 (plan/risa-next-5-2): Planned by plan/risa-next-5-2 (2026-11-29): slices 1-3 (tmux tabs and notify-send; systemd user units; README and CHANGELOG).
 
 ### RISA-1103 · bug · risa ship notify (release/ship.mjs): the report to an older-pinned project says only to set risaVersion; once risa-next-5's pin refuses an uninstalled release, it should say to run risa install <version> first
 
-- status: triaged
+- status: live
 - prd: fixes-bug
-- owner:
-- commit:
+- owner: prd/fixes-bug
+- commit: fc837e1
 
 - 2026-11-28 (plan/risa-next-5): Found by the risa-next-5 plan skeptic (s40); release/ is fixes-bug's, so not a risa-next-5 slice. Land after risa-next-5 slice 4.
 
@@ -772,15 +591,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (prd/fixes-bug): Seen on main's runs 46197564643 (284d251) and 46198790468 (0443898) and on prd/fixes-bug's unit run 46198840085 (53ebd45e): loops/dispatch-lock.test.mjs:193 expected the marker not to exist. Wave 8 (RISA-1098) landed on tier none with a local macOS check, so CI never ran it before the landing. Either run()'s kill of the group after an outside kill of the wrapper doesn't work on Linux (loops/run-group.mjs, loops/dispatch.mjs), or the test's premise differs there.
 - 2026-11-28 (slice/fixes-bug/34): slice 34 (4800050): cause was a race, not dash: run-group reported the pgid only after spawn() returned, and on Linux the shell's kill -9 $PPID ran first, so run() got no pgid and killed nothing. Fix: the command starts behind a gate shell that waits on fd 3 until the pgid line is out, then execs it. Unit CI 46199609687 green.
-
-### RISA-1105 · bug · Flaky test: loops/dispatch-code.test.mjs 're-exec on new code (B-809) > a landing on the main checkout re-execs the running dispatcher between ticks' failed in CI with ENOENT on the fixture's .dispatch.log, on prd/cross-machine-messages PR #54 (run 46198798378), a branch that adds only loops/messages.mjs, its test and the plan; main's runs since 284d251 passed it
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: a00a3ed
-
-- 2026-11-28 (Robert Bo Davis): Seen by prd-cross-machine-messages at wave 1's gate, 2026-11-28. Triaged to fixes-tooling: a flaky test (a check, not app behaviour). Kin of RISA-1101 (flaky dispatch-restart test).
 
 ### RISA-1106 · bug · peersOf misses a project whose config is the folder form (.risa/config.json): it reads only risa.json for the asking project and for each machine config repo, so the store's peers vanish from the backlog prompt
 
@@ -809,91 +619,23 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (prd/fixes-bug): Found by slice 35 (RISA-1106) of fixes-bug: storeProjects loads join(r.path, CONFIG_NAME) around line 272. Fix: locate the config with configIn() (loops/config.mjs) as loops/peers.mjs's configOf does since RISA-1106, and keep configPath as the file found; a test with a folder-form repo that has an inbox group.
 
-### RISA-1109 · bug · PRD orchestrators start with no --model, so they run on the account default (Fable 5.2), not opus like every other role; rotation carries that over
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: 0301a22
-
-- 2026-11-28 (Robert Bo Davis): 2026-11-28: 25 orchestrator sessions today ran 2,885 Fable turns (the user: 'we should hardly be running fable'). Planner, backlog, inbox and hotfix pass --model opus; the orchestrator start path (dispatch/start/open-session/rotate-into) passes none. Fix: orchestrators start on opus explicitly; a recorded model-less orchestrator reopens or rotates on opus. User chose this plus changing the account default to opus.
-
-### RISA-1110 · bug · risa ci blame answers 'unknown (could not fetch dev)' in a repo whose trunk is main (seen on prd/fixes-tooling after run 46208747794): it should read the trunk from the repo's config
-
-- status: live
-- prd: fixes-tooling
-- owner: prd/fixes-tooling
-- commit: 0301a22
-
-- 2026-11-28 (prd/fixes-tooling): From fixes-tooling wave 15 (2026-11-28): the gate failed and blame named no slice; the orchestrator sent the failures to a fix agent by hand.
-
 ### RISA-1111 · bug · ship notify can message a project that has a checkout on this machine when that repo's config doesn't load: gather's peers drop it, so if the store knows it, notifyElsewhere (release/ship.mjs) sends it a message as well as skipping its local report
 
-- status: triaged
+- status: live
 - prd: fixes-bug
-- owner:
-- commit:
+- owner: prd/fixes-bug
+- commit: 400cfcf
 
 - 2026-11-28 (prd/fixes-tooling): From fixes-tooling slice 63's hand-off (RISA-1095, 2026-11-28): left as it is there; an edge case.
 
-### RISA-1112 · bug · ci/blame.mjs's notices and filed items still say dev for the trunk ('CI: … fails on dev', 'Fails on dev too', 'dev brake …' and the BRAKE_NOTICE regex that parses it), and ci-gate.mjs's 'dev sync' messages: in a repo whose trunk is main they misname it
-
-- status: triaged
-- prd: fixes-tooling
-- owner:
-- commit:
-
-- 2026-11-28 (prd/fixes-tooling): From fixes-tooling slice 65's hand-off (RISA-1110, 2026-11-28): left out of that slice; the brake notice's wording and its parser change together, and existing notices must still parse.
-
 ### RISA-1113 · bug · A dev-brake notice stays live after its fix lands: clear it once the item's commit is on dev and the failing job has passed on a run containing it
 
-- status: triaged
+- status: live
 - prd: fixes-bug
-- owner:
-- commit:
+- owner: prd/fixes-bug
+- commit: eb09a4c
 
 - 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Caretook's B-1071 notice outlived its fix (daed7796b) by about 4h while build was green on full runs containing it; tags-4 re-synced with --force and reran components three times.
-
-### RISA-1114 · change · Start-up command output costs: trim what risa anchors ($0.34 a call), risa doc and risa prompt print when a role opens, since each is written to the 1h cache; role docs themselves are only 1-5k
-
-- status: ready
-- prd: fixes-perf
-- owner: prd/fixes-perf
-- commit: 5c296cd
-
-- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Average context about 95k (planners 123k, $0.063 a turn); going to about 60k would save about $35 per $260. Pairs with RISA-1056 (per-role limits), which sets when to rotate; this item is about what each role loads.
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Rescoped: the old '$35 per $260' assumed average context falls 95k to 60k, but role docs are 1-5k of a 45-50k first turn. Measured: anchors 17 calls $5.71, doc $3.80, prompt $3.95 since noon.
-
-### RISA-1115 · change · Fewer cold cache writes: reuse a live slice agent through SendMessage where it fits instead of spawning a fresh one, and check whether the 1h cache pays for short-lived helpers
-
-- status: dropped
-- prd: fixes-perf
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. Each new subagent and each rotation writes its whole prompt again: 35% of spend, half of it at the 1h price.
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Dropped. The 1h half is refuted: subagents already write only at 5m; moving main sessions to 5m saves ~$19 of writes and adds ~$70 of rewrites after 5-60 min idle gaps (net loss). The reuse-a-live-slice half moves to RISA-1120: capped ~4.6% (80 starts at $0.11) and reuse drags 100k+ context.
-
-### RISA-1116 · change · Models rule: run PRD orchestrators on Sonnet (merging, landing, waiting: about 16% of spend), send mechanical slices to Sonnet and CI-log reading and summaries to Haiku, with a redo on Opus when a result is thin; today Sonnet is under 1% of spend
-
-- status: triaged
-- prd: fixes-perf
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): From Caretook's spend findings (Adm Cartwright, 2026-11-28; the user there: 'Send findings to risa to work on'). Caretook, since noon: $262 on the personal plan, 99% Opus; cache reads 40%, cache writes 35%, output 24%. The orchestrator doc's Models rule sends anything with logic to Opus.
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Widened to orchestrators: they are ~32% of Opus-rebaselined Risa spend and their work is merging, landing and waiting. Orchestrators ~16% of total, plus ~9% if 40% of slice spend moves to Sonnet. Watch RISA-1109 (orchestrators name opus): the two must agree on the orchestrator model.
-- 2026-11-28 (prd/fixes-perf): 2026-11-28: the user (ask a106) chose 'Keep orchestrators on Opus; RISA-1116 only tightens the slice and helper rules'.
-
-### RISA-1117 · change · Waiting costs turns: price the turns orchestrators and slices spend checking CI and slice state, and replace repeated checks with one background wait that wakes the agent when the job ends
-
-- status: triaged
-- prd: fixes-perf
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Each check re-reads ~100k context ($0.02-0.05 on Opus) for no work.
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Estimate corrected: check-only turns 361, $14.66 (7.6%, upper bound incl. git status and risa asks); strict waits ~4%; orchestrator short wake-ups $7.64. Realistic saving 5% or less; risa wait already exists, so this is about using it.
 
 ### RISA-1118 · feature · Coordinated landings: PRDs land into main in batches by window, so each running PRD rebases and re-runs its suite once per batch instead of after every landing
 
@@ -915,43 +657,15 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Caretook since noon: 22 full-tier runs (5 failed, 3 cancelled), 58 components runs; about 14 failed or cancelled runs drove reruns. Needs a PRD: touches the checks and CI tiers.
 - 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Before writing a PRD, price the agent turns per recheck: the evidence so far is CI run counts, not tokens.
 
-### RISA-1120 · change · Right-size slices: the planner sizes each slice to finish in one context (under ~100k) and marks the mechanical ones for Sonnet, weighing a cold start (~50k, $0.25-0.40) against context growth
-
-- status: triaged
-- prd: fixes-perf
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (goal: 3 lanes per project on 2 ultra accounts, near but under the limit). Pairs with RISA-1116 (Models rule). Lanes run $8-13 per active hour on both projects; planners $11-18 per active hour, short and cold-started.
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Takes RISA-1115's reuse half. Measured slice cold start: $0.11 first turn (31k), $0.28 first five; splitting is cheaper than first assumed; top slices reached 180k. Weigh reusing a live slice agent (SendMessage) against its carried context.
-
-### RISA-1121 · change · Plan checks by script before the skeptic: a command checks a draft plan's mechanical rules (every slice has Blocked by, no slice touches a running topic's hot files, test budget, files and checks per slice), the planner fixes what it flags, and the skeptic brief keeps only the judgement checks (asks that belong to the user, item needs uncovered, slice size), still as a fresh agent read cold
-
-- status: ready
-- prd: fixes-perf
-- owner: prd/fixes-perf
-- commit: 5c296cd
-
-- 2026-11-28 (Robert Bo Davis): From the user's cost review 2026-11-28 (picked: script checks first, skeptic stays a fresh agent). A plan skeptic costs ~$0.90 (~21 turns, 31k to 70k context); a send-back costs a planning pass at $11-18 per active hour (risa-next-3 had two). Goal: fewer send-backs and shorter skeptic passes.
-
-### RISA-1122 · chore · Calibrate the usage meter: run one read-heavy hour and one write-heavy hour, compare the weekly meter's movement with list-price spend, and record what each token kind weighs; this decides which cost levers matter and the true weekly limit per account
-
-- status: dropped
-- prd: fixes-perf
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): Fable skeptic review 2026-11-28 (user: apply all). Ranked first: the ~$2,100/account weekly limit rests on one reading (21% after ~9h) and assumes cache reads (31% of list dollars) count at list weight.
-- 2026-11-28 (prd/fixes-perf): 2026-11-28: dropped on the user's word (ask a105: 'Drop it for now').
-
 ### RISA-1123 · plan · One inbox session for every project on its machine
 
 - status: triaged
-- prd: central-inbox
+- prd: central-backlog-2
 - owner:
 - commit:
 
 - 2026-11-28 (Robert Bo Davis): Filed 2026-11-28 on the user's word (backlog session poll): fold the per-project inbox sessions (~$4-5/h each) into one per machine, as central-backlog (RISA-794) does for backlog sessions; kept out of that PRD so it stays small. Not RISA-983/841 (the inbox store); this is the session. Plan it after central-backlog lands.
+- 2026-11-29 (Robert Bo Davis): Folded into central-backlog-2 on the user's word 2026-11-29: the one-inbox-per-machine design was dropped; asks go through the store, answered from the front door.
 
 ### RISA-1124 · bug · The stuck-worker ask misreads an idle standing topic: for a standing topic whose Status is an idle hand-over with nothing runnable, it says 'looks stuck' and offers rotate (mid-wave) or leave, instead of saying 'idle, holding a lane' and offering close it out (risa rm)
 
@@ -971,43 +685,6 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (Robert Bo Davis): From Caretook's backlog (Adm Ross), 2026-11-28. Check which session.sh the dispatcher (or a restart or rotate) resolves: a path cached from an older install, or a dispatcher still running the old release. Triage: fixes-bug.
 
-### RISA-1126 · bug · A peer message sent around a backlog rotation is lost: risa message risa printed 'sent m1 to risa (this machine)', but m1 never reached the new backlog session; it apparently went to the rotated one (Adm Morrow)
-
-- status: triaged
-- prd: fixes-bug-urgent
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): From Caretook's backlog (Adm Ross), 2026-11-28; Risa's new backlog session (Adm Cartwright) saw no messages in risa messages. Expected: messages are addressed to the project's backlog role, not a session, and stay unread until the next backlog session picks them up; a rotating session leaves unread ones for its successor. Triage: fixes-bug (lost data).
-- 2026-11-28 (Robert Bo Davis): 2026-11-28 diagnosis (Risa's backlog): not a rotation loss. The mailbox is per project (<main>/.loops/.messages), not per session, and a delivered-but-undone message stays listed, so a rotation drops nothing. Risa's main checkout here has no mailbox dir at all, so m1 was never written here. 'sent m1 to risa (this machine)' on Caretook's machine means routeFor found risa as a local peer there (a Risa checkout in that machine config) and wrote that checkout's mailbox, which no Risa backlog session reads. Neither project has an inbox store (risa.json's inbox is a local file; here storeProjects is null), so cross-machine sends either go to the wrong checkout or are refused (from here, risa message caretook refuses). Real fix: a local route only when the peer's backlog runs on this machine (its home), else the store, else refuse with that reason; and set up the store to reach across machines. Retitle on triage.
-
-### RISA-1127 · bug · risa ship's check fails whenever backlog commits keep landing: CI cancels in progress per ref, so each backlog push cancels the run on the code commit before it (7f4d2ad, f1df3fb, e472ef1 all cancelled on 2026-11-28), and the check reads 'cancelled' as not passed
-
-- status: triaged
-- prd: fixes-tooling
-- owner:
-- commit:
-
-- 2026-11-28 (Robert Bo Davis): Seen 2026-11-28 cutting v0.2.6 (report a104). ci.yml: concurrency group ci-<ref>, cancel-in-progress. Fix options: the check reruns a cancelled run on the code commit and waits (gh run rerun), or takes a green run on a backlog-only descendant, or main's pushes stop cancelling. Triage: fixes-tooling (CI and scripts).
-
-### RISA-1128 · bug · risa anchors checks every slice of plans/fixes-tooling-plan.md (1-64) as unmerged: their table rows were trimmed and the plan has no history file marking them merged
-
-- status: triaged
-- prd: fixes-tooling
-- owner:
-- commit:
-
-- 2026-11-28 (prd/fixes-perf): Seen 2026-11-28 by fixes-perf slice 2 (RISA-1114) while measuring anchors output; not changed there.
-
-### RISA-1129 · change · risa status: ls.sh's own steps are unbounded (git status per worktree, the stackReady and testDb hooks, lease.sh holders, load-gate, df in disk_line); bound them as status-extra's parts now are (RISA-1031)
-
-- status: triaged
-- prd: fixes-perf
-- owner:
-- commit:
-
-- 2026-11-28 (prd/fixes-perf): From fixes-perf slice 1's hand-off 2026-11-28: macOS has no timeout command; status-extra.mjs's boundedParts is the pattern. loops/ls.sh.
-
 ### RISA-1130 · bug · The orchestrator prompt (loops/prompts/orchestrator.sh) cites the handbook's _Docs at landing_, but loops/docs/orchestrator.md has no such heading
 
 - status: triaged
@@ -1026,38 +703,187 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-28 (Robert Bo Davis): From the inbox (inbox key 5c22aada4737)
 
-### RISA-1132 · bug · With inbox.repo set, the project-data check still requires paths.inbox's file (plans/inbox.md missing after inbox to-repo), and removing paths.inbox fails too
+### RISA-1139 · bug · The messenger has no route between sessions of the same project (inbox to backlog): 'risa message <own project>' is refused, so once they're on different accounts they can't reach each other at all
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 400cfcf
+
+- 2026-11-28 (Robert Bo Davis): 2026-11-28: after the switch to the work account the inbox session (work) couldn't find the backlog session (personal); SendMessage across accounts fails too.
+
+### RISA-1144 · change · The hotfix prompt (loops/prompts/hotfix.sh) still says 'ci run <tier> --wait in the background' per command; fold it into the one-wait rule as RISA-1117 did for the orchestrator and slice prompts (its test pins the text)
 
 - status: triaged
+- prd: fixes-perf
+- owner:
+- commit:
+
+- 2026-11-28 (prd/fixes-perf): fixes-perf slice 8 hand-off, 2026-11-28.
+
+### RISA-1149 · feature · Private research storage in the inbox store: research and discussion notes kept as files in the private inbox repo (backlog/inbox-store.mjs), never in a project's repo; e.g. risa research <topic> [list|show|edit], readable by any project's sessions on any machine and named in hand-over briefs
+
+- status: triaged
+- prd: research-store
+- owner:
+- commit:
+
+- 2026-11-28 (Robert Bo Davis): 2026-11-28, on the user's word: 'Add a task for private research storage', after the fleet-prioritization notes were written by hand to .loops/research/fleet-prioritization.md
+- 2026-11-28 (Robert Bo Davis): 2026-11-28, the user: 'They can live in the private inbox repo' (replaces the .loops/research/ idea)
+- 2026-11-28 (Robert Bo Davis): 2026-11-28: moved out of fixes-tooling to its own topic research-store (a new command, a small PRD rather than a fix; Capt Terrell's advice)
+
+### RISA-1150 · bug · project-check's prompt golden for the inbox case depends on the machine: it renders the inbox prompt from ~/.risa (the inbox store clone and the machine config), so a golden written on a machine lists the store's projects, while CI (no ~/.risa) renders 'inbox (exit 1) ... no inbox store: no repo in the machine config has an inbox group' and fails (Caretook prompt-golden.txt:667). Repro: env -i HOME=<empty dir> node node_modules/risa/loops/project-check.mjs. Fix: render it against a fixture store and machine config, or leave the inbox case out of the golden
+
+- status: live
 - prd: fixes-bug-urgent
-- owner:
-- commit:
+- owner: prd/fixes-bug-urgent
+- commit: 9dac0cf
 
-- 2026-11-28 (Robert Bo Davis): Caretook report 2026-11-28 (m3): blocks Caretook pinning v0.2.6; Risa's own checkout is in the same state. to-repo should drop paths.inbox, and the check should not need it when inbox.repo is set (config.mjs:223).
+- 2026-11-28 (Robert Bo Davis): 2026-11-28, from Caretook (m9), urgent: blocks every Caretook landing (their B-1101) on v0.2.7; they want word when it's tagged
 
-### RISA-1133 · bug · prompt-render's inbox case fails for a project with inbox.repo: loops/prompts/inbox.sh:15 looks for backlog/inbox-store.mjs under the rendered repo, which has no backlog/
+### RISA-1151 · bug · RISA_CLAUDE_CONFIG_DIR naming ~/.claude still exports CLAUDE_CONFIG_DIR=~/.claude (the env override skips accountKey's default-folder case that the machine-config pin now takes, RISA-1137)
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 5b70e6b
+
+- 2026-11-28 (prd/usage-aware-drain): Found by usage-aware-drain slice 7: loops/host.mjs claudeConfigDir's RISA_CLAUDE_CONFIG_DIR branch.
+
+### RISA-1156 · bug · A trunk brake notice is withdrawn when its test is quarantined and skipped: clearsBrakeNotice (ci/blame.mjs ranAndPassed) treats a quarantineList entry with no quarantined result as a pass; require an explicit passing result for listed tests, as splitFailures does
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 5b70e6b
+
+- 2026-11-29 (prd/fixes-bug): From Codex on PR #75 (fixes-bug wave 12, ci/blame.mjs:315, thread PRRT_kwDOV9ctaM69LIza). Verified: ci/verdict.fixtures/dev-quarantined-skipped.json has quarantined [] and quarantineList naming scripts/loops/a.test.mjs: one, so a notice on that test clears though it never ran.
+- 2026-11-29 (prd/fixes-bug): Slice 40: a verdict with no quarantineList still clears a test's notice (splitFailures treats that as unable to prove a pass); left as is.
+
+### RISA-1157 · bug · ci status skips the brake-notice sweep for a cached trunk verdict, so a sweep that failed on its first read (backlog or board unreadable) is never retried: ci/ci-status.mjs caches the verdict before clearFixedNotices; track the sweep apart from the verdict cache
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 5b70e6b
+
+- 2026-11-29 (prd/fixes-bug): From Codex on PR #75 (fixes-bug wave 12, ci/ci-status.mjs:71, thread PRRT_kwDOV9ctaM69LIzd). Verified: the sweep runs only inside if (!v ...), after cache.write. A later ci blame or ci run on the trunk still clears it.
+
+### RISA-1158 · bug · ship's rerun of a cancelled release base (RISA-1145, release/ship.mjs:238) asks for tier "full", which Risa's risa-tiers.json doesn't define (its only tier is unit), so risa ship crashes: 'Error: unknown tier "full" (unit)' at ci/tier-data.mjs ciRefName. Use the config's highest tier, not a literal
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: ea9e51a
+
+- 2026-11-29 (Robert Bo Davis): 2026-11-29: hit on v0.2.8 (report a133); worked around by pushing the base to ci/unit/release-v0.2.8
+- 2026-11-29 (Robert Bo Davis): Moved from fixes-tooling 2026-11-29 by the backlog session: it touches release/ship, fixes-bug's hot file while it works RISA-1103; fixes-tooling's lane closes.
+
+### RISA-1159 · plan · Fleet asks through the store: any project's ask answered from any backlog session on any machine, applied by the project's home dispatcher
 
 - status: triaged
-- prd: fixes-bug-urgent
+- prd: central-backlog
 - owner:
 - commit:
 
-- 2026-11-28 (Robert Bo Davis): Caretook report 2026-11-28 (m3): the prompt golden can't be regenerated; real 'risa prompt inbox' works. Resolve store_cli from Risa's install, not the project root.
+- 2026-11-29 (plan/central-backlog): Step 4 of the fleet-prioritization build order (the user, 2026-11-29), cut from central-backlog's replan (plans/central-backlog-prd.md, Out of scope). The digest already carries each project's open asks; this adds the answer path through the store (applied by the home dispatcher) and stops keeping a backlog session open per project.
+- 2026-11-29 (plan/central-backlog): Second replan 2026-11-29 (the user): the answer path moved into central-backlog (slice 4, plans/central-backlog-plan.md). Its other half, backlog sessions opened only on demand, is RISA-1169 in central-backlog-2.
 
-### RISA-1134 · feature · A backlog rotation sends its new name only to peer sessions on the same machine; peers elsewhere reach the project through the store, which routes to the current session
+### RISA-1160 · plan · Fleet HARD calls go to Fable: the front door escalates on checkable triggers instead of asking the user
 
 - status: triaged
-- prd: fixes-tooling
+- prd: central-backlog-3
 - owner:
 - commit:
 
-- 2026-11-28 (Robert Bo Davis): Caretook m5, quoting the user 2026-11-28: 'I think we only need to introduce to agents on the same machine because we are about to split accounts and then remote won't work anyway.' Risa's user asked the same day whether introductions are needed at all now.
+- 2026-11-29 (plan/central-backlog): Step 5 of the fleet-prioritization build order (the user, 2026-11-29), cut from central-backlog's replan. Triggers: two charters conflict and the ledger doesn't settle it; a call would stop a running lane; a skeptic sent a call back twice. Until this lands the front door asks the user. Fable's rows carry source fable and list under Decided for you.
 
-### RISA-1135 · feature · The backlog prompt never routes a store-known project through Remote Control (ListAgents/SendMessage across machines): it stops working once the accounts split
+### RISA-1161 · bug · The pin skips the main checkout's config for a worktree with none: pinTarget (loops/pin.mjs pinnedConfig) reads only the cwd checkout's config, while machine.mjs configFor falls back to the main checkout's, so such a worktree runs the linked release, not its pin, and misses the refusal
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 6c62a8e
+
+- 2026-11-29 (prd/risa-next-5): Codex on PR #78 (risa-next-5), thread PRRT_kwDOV9ctaM69LXwD: use configFor's main-checkout fallback in pinnedConfig
+
+### RISA-1162 · bug · risa install accepts a fresh clone without checking it is the tag: git clone --branch v<x> picks a same-named branch over the tag, so a source with a branch v<x> installs that branch's commit; verify HEAD against refs/tags/v<x>^{} after the clone, as the reuse path does (loops/install.mjs)
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 6c62a8e
+
+- 2026-11-29 (prd/risa-next-5): Codex on PR #78 (risa-next-5), thread PRRT_kwDOV9ctaM69LXwG
+
+### RISA-1163 · bug · Run from a release in a project the machine config doesn't list, the loader takes the project's config (risa-next-5 slice 1) but lib.sh find_repo still sets main and .loops to the release folder, so risa plan and other main-operating commands act on the release checkout with the project's settings; align find_repo's repo choice with configPath's (or refuse such commands until the project is listed)
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: d737d2a
+
+- 2026-11-29 (prd/risa-next-5): Codex on PR #78 (risa-next-5), thread PRRT_kwDOV9ctaM69LXwJ; loops/config.mjs:434 configPath vs loops/lib.sh find_repo
+
+### RISA-1164 · chore · The dispatcher's two 'needs iTerm2' refusals (loops/dispatch.mjs), the recover prompt's 'an iTerm2 tab' (loops/prompts/recover.sh) and the 'macOS notification' wording in loops/prd.sh's help and dispatch.mjs's header name only macOS: name tmux and notify-send too, once risa-next-5-2 lands (after self-recovery-3, whose hot files these are)
 
 - status: triaged
-- prd: fixes-tooling
+- prd: fixes-nit
 - owner:
 - commit:
 
-- 2026-11-28 (Robert Bo Davis): Caretook m5, 2026-11-28: drop the cross-machine Remote Control fallback, or keep it only for a project the store doesn't know.
+- 2026-11-29 (plan/risa-next-5-2): Filed by plan/risa-next-5-2 (2026-11-29): wording left out of risa-next-5-2 to keep off self-recovery-3's hot files (PRD Decisions).
+
+### RISA-1165 · bug · risa ship cuts a release branch: release/vX.Y.Z from main, the version bump committed there, CI on that fixed commit, the tag on the same commit, the bump merged back to main; main keeps moving
+
+- status: live
+- prd: fixes-bug
+- owner: prd/fixes-bug
+- commit: 5400ecc
+
+- 2026-11-29 (Robert Bo Davis): From the user 2026-11-29: ship keeps chasing main's moving tip (v0.3.0 took three CI runs while sessions landed docs commits). The user chose the release-branch flow (release/vX.Y.Z, CI on it, tag that commit, merge the bump back) over an rc tag or accepting green CI behind Markdown-only commits. Reverses the 2026-11-28 decline of a release-branch policy. AGENTS.md's branch list (prd/ slice/ plan/ hotfix/) gains release/. In fixes-bug with RISA-1158 and RISA-1103, which own release/ship.
+
+### RISA-1166 · bug · The pick's spent-row rule (dispatch-pick.mjs spentRow) counts only triaged items as waiting, so a planned topic whose worktree was removed with its items claimed (in-progress) reads spent and is never restarted, and its reason tells the user to mark it done
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-29 (prd/self-recovery-3): Codex on PR #80 (self-recovery-3), thread PRRT_kwDOV9ctaM69Lqvm, loops/dispatch-pick.mjs:139: count unfinished (in-progress) items too, or verified landing facts
+
+### RISA-1167 · bug · rm.sh --replan removes the worktree and session record before its tail merge, and a failed merge only prints, so rotate's replan close ends the orchestrator with the latest Status not on the trunk
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-29 (prd/self-recovery-3): Codex on PR #80 (self-recovery-3), thread PRRT_kwDOV9ctaM69Lqvo, loops/rm.sh:254: merge before the teardown and exit non-zero on failure, so rotate keeps the session
+
+### RISA-1168 · bug · rotate.sh logs an opened rotate event before the hand-off is confirmed, so an opener failure or a --self timeout leaves 'opened' in the run log and the land-idle backstop skips that landing for good
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-29 (prd/self-recovery-3): Codex on PR #80 (self-recovery-3), thread PRRT_kwDOV9ctaM69Lqvt, loops/rotate.sh:299: log a failed hand-off as its own outcome (or only after the hand-off starts), and have gatherLandIdle ignore it
+
+### RISA-1169 · plan · Project backlog sessions opened only on demand, not kept open: with the brief, answers and ranks in the store, a project's backlog session starts when the user or a message needs it
+
+- status: triaged
+- prd: central-backlog-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/central-backlog): Cut from RISA-1159 by central-backlog's second replan (the user, 2026-11-29): the answer path moved into central-backlog, this half stays. Plan with RISA-1123 (one inbox session). Hard condition, the user 2026-11-29: 'Whatever I speak to needs to be able to open agents, read files, or run commands on any system in the fleet quickly. This cross machine comms has solved that.' A message to a machine must wake a session there that can open agents, read files and run commands; losing that reach is not acceptable. Overlaps self-recovery-4 (cold sessions), which stays after central-backlog.
+
+### RISA-1170 · plan · An account lane budget in code: one budget shared across the projects on one account, so a rank is a share of it and no session re-tunes per-project lane caps by hand
+
+- status: triaged
+- prd: central-backlog-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/central-backlog): From the clean-room critique (2026-11-29). Out of scope for central-backlog on the user's word 2026-11-29: a later item for central-backlog-2 or -3. May need one dispatcher per machine. Until then a session sets lanes per project by judgment (plans/central-backlog-prd.md, Out of scope).

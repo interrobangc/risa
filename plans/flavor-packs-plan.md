@@ -4,12 +4,22 @@
 
 ## Status
 
-| Slice | Wave | State   | Merge into `prd/flavor-packs` |
-| ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | planned | —                             |
-| 2     | 2    | planned | —                             |
-| 3     | 2    | planned | —                             |
-| 4     | 3    | planned | —                             |
+**From the user:** none yet.
+
+**Landing mode:** run everything through (started run-through by the dispatcher, 2026-11-28).
+
+**Open:** the slice check's tooling step fails on main's project data (`paths.inbox` points at the removed `plans/inbox.md`): RISA-1132 (fixes-bug-urgent), not ours; slice 1's own tests passed (30).
+
+**Wave 1 landed** in main as 918fffa (PR #66, tier none; slices 1 and 2, slice 2 pulled in to answer Codex's P2 on `isCaptain`). RISA-1044 done; report filed; slice worktrees removed. **Wave 2 landed** in main as a5dc1b3 (PR #68, tier none, Codex clean on a3e8ecc; slice 3; landed on an unsynced tip, main's 5 commits shared no file). Gate: `pnpm test` green after a rerun of 26 load-flake files (450/450). RISA-1045 ready; report filed; flavor-packs-3 removed. No docs to fold (the packs are data; the docs name `FLAVORS` generically). **Wave 3 (2026-11-28):** synced (up to date), RISA-1046 and RISA-1047 claimed, slice 4 (sonnet) handed off at d1ac138 (own tests 57 passed; the check's tooling step hit RISA-1132's missing `plans/inbox.md`, not ours) and merged as a85cc7d; tier none, gate `pnpm test` green (2981/2981). PR #70 open, Codex review waiting. Then land and `risa rm flavor-packs`.
+
+**Models:** slice 1 opus (real logic: per-entry rank, the invariants test); slices 2, 3, 4 sonnet (the plan's `Model:`).
+
+| Slice | Wave | State            | Merge into `prd/flavor-packs` |
+| ----- | ---- | ---------------- | ----------------------------- |
+| 1     | 1    | landed (918fffa) | b8297ba                       |
+| 2     | 1    | landed (918fffa) | 61f66b2                       |
+| 3     | 2    | landed (a5dc1b3) | 58a7858                       |
+| 4     | 3    | merged           | a85cc7d                       |
 
 **Backlog:** claim RISA-1044 as slice 1 starts, RISA-1045 as slice 3 starts, RISA-1046 and RISA-1047 as slice 4 starts; each is `done` when its slice lands.
 

@@ -125,6 +125,12 @@ ${prd_cmd} <command>
                               stopped on a rate limit (.loops/.usage/<session>.json)
     account [status] [--json]   the machine config's Claude accounts: each one's folder, plan and usage, which is
                               current (sessions open on it unless their repo pins a folder; ~/.risa/account.json), the pins
+    account setup <name>      link backup account NAME's Claude folder to the main one's shared entries (settings,
+                              CLAUDE.md, skills, each project's memory, …); real files are skipped, never replaced
+    account use <name>        make NAME current with no swap step: running sessions stay where they are;
+                              prints how to verify one new session's login and folder
+    account swap [<name>] [--why <text>]   make another account current (no name: the other one with the
+                              lowest usage); sessions still on the old one are told how to hand off, none ended
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or

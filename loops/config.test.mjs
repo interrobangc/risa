@@ -10,6 +10,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,9 +105,49 @@ describe("the loader", () => {
       mkdirSync(join(bare, ".git"), { recursive: true });
       expect(configPath({}, bare, pkg)).toBe(join(pkg, CONFIG_NAME));
       expect(configPath({}, tmp, pkg)).toBe(join(pkg, CONFIG_NAME));
-      // Not a package (a checkout or a release): its own, wherever it runs from.
+      // Not a package (a checkout): its own, wherever it runs from.
       expect(configPath({}, project, join(tmp, "tool"))).toBe(join(tmp, "tool", CONFIG_NAME));
       expect(configPath({}, project)).toBe(join(ROOT, CONFIG_NAME));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("else, for a release in $HOME/.risa/releases, at the root of the current directory's checkout when it has one", () => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "config-release-")));
+    try {
+      const home = join(tmp, "home");
+      const release = join(home, ".risa/releases/v9.9.9");
+      mkdirSync(join(release, ".git"), { recursive: true });
+      writeFileSync(join(release, CONFIG_NAME), "{}\n");
+      const repo = join(tmp, "repo");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      mkdirSync(join(repo, "sub"));
+      writeFileSync(join(repo, CONFIG_NAME), "{}\n");
+      const at = { HOME: home };
+      // In the repo's main checkout and a subfolder: the repo's.
+      expect(configPath(at, repo, release)).toBe(join(repo, CONFIG_NAME));
+      expect(configPath(at, join(repo, "sub"), release)).toBe(join(repo, CONFIG_NAME));
+      // Outside any checkout: the release's own.
+      const outside = join(tmp, "outside");
+      mkdirSync(outside);
+      expect(configPath(at, outside, release)).toBe(join(release, CONFIG_NAME));
+      // RISA_CONFIG wins.
+      expect(configPath({ ...at, RISA_CONFIG: "/x/sample.json" }, repo, release)).toBe("/x/sample.json");
+      // Through a symlink to the release folder, and to the releases folder in HOME.
+      const link = join(tmp, "link");
+      symlinkSync(release, link);
+      expect(configPath(at, repo, link)).toBe(join(repo, CONFIG_NAME));
+      const otherHome = join(tmp, "other-home");
+      mkdirSync(join(otherHome, ".risa"), { recursive: true });
+      symlinkSync(join(home, ".risa/releases"), join(otherHome, ".risa/releases"));
+      expect(configPath({ HOME: otherHome }, repo, release)).toBe(join(repo, CONFIG_NAME));
+      // A tool folder elsewhere, or a release under another HOME: unchanged, its own.
+      const elsewhere = join(tmp, "elsewhere/v9.9.9");
+      mkdirSync(elsewhere, { recursive: true });
+      expect(configPath(at, repo, elsewhere)).toBe(join(elsewhere, CONFIG_NAME));
+      expect(configPath({ HOME: join(tmp, "nobody") }, repo, release)).toBe(join(release, CONFIG_NAME));
+      expect(configPath({}, repo, release)).toBe(join(release, CONFIG_NAME));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -609,7 +650,15 @@ describe("config get", () => {
     expect(r.stderr).toContain("no project config");
     expect(cli([]).status).toBe(2);
     expect(cli(["get"]).status).toBe(2);
-    expect(cli(["check"])).toMatchObject({ status: 0, stdout: "" });
+  });
+
+  it("says which file `check` checked, and on a bad config prints its problems and exits 2", () => {
+    expect(cli(["check"])).toMatchObject({ status: 0, stdout: `config ok: ${FILE}\n`, stderr: "" });
+    const bad = join(tmp, "bad.json");
+    writeFileSync(bad, `${JSON.stringify(changed((c) => delete c.name))}\n`);
+    const r = cli(["check"], { RISA_CONFIG: bad });
+    expect(r).toMatchObject({ status: 2, stdout: "" });
+    expect(r.stderr).toContain("name: missing");
   });
 
   it("dumps its file, then every set value as key=value, a list one item a line", () => {

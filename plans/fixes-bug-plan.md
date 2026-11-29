@@ -46,18 +46,30 @@
 | 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
 | 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
 | 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
+| 37    | 12   | RISA-1111       | opus   | merged | 2183949                    |
+| 38    | 12   | RISA-1139       | opus   | merged | 400cfcf                    |
+| 39    | 12   | RISA-1113       | opus   | merged | eb09a4c                    |
+| 40    | 13   | RISA-1156       | opus   | merged | 74186a4                    |
+| 41    | 13   | RISA-1157       | opus   | merged | cd891af                    |
+| 42    | 13   | RISA-1151       | opus   | merged | 5b70e6b                    |
+| 43    | 14   | RISA-1103       | opus   | merged | fc837e1                    |
+| 44    | 14   | RISA-1158       | opus   | merged | ea9e51a                    |
+| 45    | 15   | RISA-1161       | opus   | merged | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162       | opus   | merged | 6c62a8e                    |
+| 47    | 15   | RISA-1163       | opus   | merged | d737d2a                    |
+| 48    | 15   | RISA-1165       | opus   | merged | 5400ecc, 5b69545           |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none); to-test file `to-test/2026-11-28-1737-fixes-bug.md`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
+Waves 8–12 (slices 30–39) landed 2026-11-28/29; their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
-**Wave 9** (slices 31–34, RISA-1097/1100/1099/1104): landed 2026-11-28 in main as b4b57d6 (PR #55, tier unit, run 46200075368; Codex out of credits, so `--no-review`; unsynced tip, main's 2 commits shared no file); to-test file `to-test/2026-11-28-1814-fixes-bug.md`; report filed. RISA-1104 was wave 8's own fault: `loops/dispatch-lock.test.mjs` failed on Linux only and main's CI was red from 284d251 to b4b57d6, because wave 8 landed at tier none on a local macOS check. The backlog session was told when the fix reached main.
+Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
 
-**Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
+**Wave 14** (slices 43–44, RISA-1103/1158): landed 2026-11-29 in main as 0cef4ae (PR #79, tier unit, run 46231349740, Codex clean on 657834c; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0107-fixes-bug.md`. Folded into `loops/docs/ship.md`: the cancelled-base rerun takes the tier data's highest tier.
 
-**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Slice 36 handed off (bf9b0d6, slice check green) and merged; its worktree stays until the verdict. Gate green: unit, a32d3fd, run 46207369768; worktree 36 removed. PR #59 open, Codex review out (`risa review fixes-bug --wait`); then land at tier unit.
+**Wave 15** (slices 45–48, RISA-1161/1162/1163/1165), started 2026-11-29 on opus; all four merged; unit run 46232941131 red on loops/ls.test.mjs (pin warning), bisected to slice 45 (900b3bc): fix merged as 915fd8b (fixture copied too few modules); unit run 46233760531 green on b1c0671; synced main (34cbc22, a release bump and backlog); unit run 46234188457 green on 34cbc22. PR #81 open; Codex P2 (thread PRRT_kwDOV9ctaM69LvGc): docs-headings check misses the bumped `## v<version>` section on the release commit; fix merged as 5b69545; thread answered and resolved; Codex clean on 5de0c4d; unit run on 5de0c4d out, then land. RISA-1165 is the user's release-branch choice (its note); the backlog row already had fixes-bug hot on `release/ship`.
 
-**Waiting, not in this wave:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
+**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them. prd-self-recovery-3 promised to message when it lands.
 
 **Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -429,3 +441,125 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`backlog/inbox-store.test.mjs`, in throwaway repos in the OS temp dir): a machine-config repo with only `.risa/config.json` and an `inbox` group is in `storeProjects` with its name, file, store repo, main checkout and `configPath` naming the folder-form file, and in `storeProjectList` for its store; a `risa.json` repo beside it reads as before, in the machine config's order; a repo with no config, and one with both forms, are left out without an error.
+
+## Slice 37: ship notify never messages a project whose checkout is here but whose config doesn't load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1111):** `notify` (`release/ship.mjs`) skips a machine-config repo whose project config doesn't load, with a "skipped" line. `notifyElsewhere` then messages every store project that `gather`'s peers don't name; `peersOf` drops the same broken repo, so a store project with a checkout here is messaged through the store as if it lived elsewhere, on top of its skipped local report. Make the set of projects with a checkout here include the skipped repos: carry each skipped repo out of `notify`'s loop, and leave out of `notifyElsewhere`'s sends any store project it stands for. Identify it by a name read without validating the config (the `name` of the config file found by `configIn()` when it parses as JSON; read how `storeNameOf` in `loops/peers.mjs` derives a store name and match that); a repo whose name can't be read at all stays skipped, and `notify` says once on stderr that a store project matching it may be messaged as well. A skipped repo still counts as failed only as today. Nothing else changes: the report text, the order, the exit codes, the `notified=` and `elsewhere=` lines. Don't edit `loops/peers.mjs`, `loops/message.mjs`, `loops/config.mjs`, `loops/machine.mjs`, `loops/dispatch*`, `loops/host*`, `loops/context*`, `loops/prd.sh` or `loops/docs/` (hot for usage-aware-drain, or another slice's).
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`, the existing notify fixture: throwaway repos and a fixture store in the OS temp dir): a machine-config repo whose config parses but fails validation, and whose name the store knows, gets no store message and its skip line; a store project with no checkout here is still messaged; a repo whose config isn't JSON is skipped with the one extra stderr line; the other notify tests pass unchanged.
+
+## Slice 38: A session can message its own project's backlog
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/message.test.mjs
+
+**Build (RISA-1139):** `routeFor` (`loops/message.mjs`) refuses a send to the sender's own project ("is this project"), so a project's inbox session can't reach its backlog session by `risa message <own project>`; once the two run on different accounts, SendMessage can't either, and they have no route. Route a send to the own project as any other: to the own main checkout's mailbox when the project's backlog runs on this machine (its home is here, or there is no homes entry and this checkout has a backlog session record), else through the store when there is one, else refused saying why (no store, and the backlog runs elsewhere). Read how `messages --wait` and `loops/message-pickup.mjs` deliver a mailbox's messages and make sure a self-send reaches the backlog session, never loops back as new mail to an inbox session that isn't the backlog's reader; say in the hand-off which session reads what. `from` keeps naming the sending session (`--session`), so the reader sees who wrote. Update the usage comment and the refusal tests. Nothing else changes for other projects' routes. Don't edit `loops/peers.mjs`, `loops/config.mjs`, `loops/machine.mjs`, `loops/dispatch*`, `loops/host*`, `loops/context*`, `loops/prd.sh`, `loops/prompts/` or `loops/docs/` (hot for usage-aware-drain, or another slice's); name in the hand-off any role-doc or prompt line that should now say inbox and backlog can message each other.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/message.test.mjs`): `routeFor` with `project === self` gives `local` with the own main checkout when the home is this machine, and when there is no homes entry and a backlog record here; `store` when the home is elsewhere and a store exists; refused, with the reason, when the home is elsewhere and there is no store. A send end to end (throwaway repo, fixture mailbox) lands in the own mailbox with `from.session` set; the unknown-project refusal still lists the known projects without the own one.
+
+## Slice 39: A trunk brake notice clears once its fix is on the trunk and the job passes
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1113):** a trunk brake notice (`brakeNotice`, `ci/blame.mjs`; posted by `fileDevFailures`, `ci/ci-blame.mjs`) is withdrawn only when a later `ci blame` splits a branch failure with the same key that passes on the trunk. Once the item's fix is on the trunk and the trunk passes, nothing fails with that key, so nothing withdraws it: Caretook's notice outlived its fix by about 4 hours with build green on full runs containing it. Withdraw a live brake notice when its backlog item has a commit that is an ancestor of the trunk tip a verdict ran on, and that verdict (a requested run on the trunk, or the trunk run `ci blame` asks for) covered the notice's job or file and passed it. Find where a trunk run's verdict is read (`ci/ci-runs.mjs`, `ci/ci-gate.mjs`, `ci/ci-status.mjs`) and put the sweep in one function beside `fileDevFailures`, called from each; the pure rule (notice, item commit, tip, verdict) goes in `ci/blame.mjs`. The item's commit is the backlog's `commit` field (read through the same backlog module `ci/filing.mjs` uses). A notice whose item has no commit, whose commit isn't on the tip, or whose job the verdict didn't run stays. A board or backlog read that fails warns and withdraws nothing, as today. Don't edit `loops/notices.mjs`, `loops/config.mjs`, `loops/dispatch*`, `loops/host*`, `loops/context*`, `loops/prd.sh` or `loops/docs/` (hot for usage-aware-drain).
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs` for the rule; `ci/ci.test.mjs` or the ci test beside the caller, with a fake board and backlog, and a throwaway git repo for ancestry): a notice whose item's commit is on the tip and whose job passed is withdrawn; one whose commit isn't on the tip, whose item has no commit, or whose job didn't run (a narrowed run of other files) stays; a notice worded with `dev` clears as well; a failing board read withdraws nothing and warns.
+
+## Slice 40: A quarantined test that was skipped doesn't clear its brake notice
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1156):** `clearsBrakeNotice` (`ci/blame.mjs`, its `ranAndPassed`) reads a test on the verdict's `quarantineList` with no `quarantined` result as passed, so a notice on a quarantined test that never ran is withdrawn (`ci/verdict.fixtures/dev-quarantined-skipped.json`: `quarantined` empty, `quarantineList` naming `scripts/loops/a.test.mjs: one`). For a listed test, require an explicit passing result, as `splitFailures` does; a listed test with no result keeps its notice. Touch only `ci/blame.mjs` and its test (and a fixture if one is needed); slice 41 works in `ci/ci-status.mjs` beside it.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs`): a notice on a quarantined test that was skipped stays; one on a quarantined test with a passing result clears; an unlisted test that passed clears as before.
+
+## Slice 41: ci status retries a brake-notice sweep that failed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci.test.mjs
+
+**Build (RISA-1157):** `ci/ci-status.mjs` runs `clearFixedNotices` only when a trunk verdict is first read (inside the `if (!v …)` branch, after `cache.write`), so a sweep whose backlog or board read failed then is never retried while the verdict stays cached. Track the sweep apart from the verdict cache: record a sweep as done for a run and attempt only when it read the board and backlog (a failed read leaves it to retry on the next `ci status`), and run it for a cached trunk verdict whose sweep isn't done. `clearFixedNotices` (`ci/ci-blame.mjs`) may return whether its reads succeeded; keep its warning. Don't edit `ci/blame.mjs` (slice 40).
+
+**Acceptance criteria:**
+
+- Unit test (`ci/ci.test.mjs` or the test beside `ci/ci-status.mjs`, fake board and backlog): a first `ci status` whose board read fails warns and withdraws nothing; a second with the verdict cached and the board readable withdraws the fixed notice; a third doesn't sweep again.
+
+## Slice 42: RISA_CLAUDE_CONFIG_DIR naming ~/.claude leaves CLAUDE_CONFIG_DIR unset
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/host.test.mjs
+
+**Build (RISA-1151):** `claudeConfigDir` (`loops/host.mjs`) returns the `RISA_CLAUDE_CONFIG_DIR` folder as given, so one naming `~/.claude` (or `$HOME/.claude/`) exports `CLAUDE_CONFIG_DIR=~/.claude`, while a machine-config pin or account naming the same folder gives `dir: null` (Claude Code's default, the variable unset) through `accountKey`. Run the override's folder through `accountKey` too, so every source treats the default folder alike; keep the refusal of a path that isn't absolute. Check the callers of `claudeConfigDir` and `claudeChoiceFor` that read `dir` for an override (the usage and context readings) still find the default folder when `dir` is null. Touch only `loops/host.mjs` and its test.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): `RISA_CLAUDE_CONFIG_DIR` naming `~/.claude`, `$HOME/.claude` or `$HOME/.claude/` gives `dir: null` from `RISA_CLAUDE_CONFIG_DIR`, and the env built from it has no `CLAUDE_CONFIG_DIR`; another folder is kept as before; a relative path still throws.
+
+## Slice 43: ship notify tells an older-pinned project to install the release before pinning it
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs release/ship-smoke.test.mjs
+
+**Build (RISA-1103):** since risa-next-5's pin (main d4ddf7b), a project whose `risaVersion` names a release that isn't installed is refused (`risa: this project pins v<pin> (risaVersion) but it isn't installed: risa install <pin>`). `releaseReport` (`release/ship.mjs`) still says only to read the CHANGELOG and set `risaVersion`, and `releaseMessage` says "install the tag". Make both name the step in order: read `v<version>` in the CHANGELOG, run `risa install <version>`, then set `risaVersion` to `<version>`. Keep both one line each and the same in shape. Update every test that pins the old text (`release/ship.test.mjs`, `release/ship-smoke.test.mjs`; grep the tree for `To take it`). Touch only `release/ship.mjs` and those tests.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): `releaseReport("0.3.0", "0.2.5", dir)` and `releaseMessage("0.3.0")` each name `risa install 0.3.0` before `set risaVersion to 0.3.0`, and neither says "install the tag".
+- `release/ship-smoke.test.mjs` still shows notify reaching an older-pinned project, with the new wording.
+
+## Slice 44: ship's rerun of a cancelled release base asks for the config's highest tier
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1158):** when CI's newest run on the release base was cancelled, `release/ship.mjs` (about line 233) reruns it with the literal `tier: "full"` and says "(tier full)". Risa's `risa-tiers.json` defines only `unit`, so `risa ship` crashes (`Error: unknown tier "full" (unit)` at `ci/tier-data.mjs` `ciRefName`; hit on v0.2.8). Take the highest tier from the project's tier data instead (the last entry of `tiers`, read through `ci/tier-data.mjs`, e.g. `ciTiers()`; reach it through `deps` if that keeps the test free of the real config), and name that tier in the line it prints. Slice 43 edits `releaseReport` and `releaseMessage` in the same file and their tests: stay out of them. Touch only that rerun in `release/ship.mjs` and a new test of its own.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`, a new describe block): with tier data `["unit"]`, a cancelled base reruns with `tier: "unit"` and the line says "(tier unit)"; with `["unit", "components", "full"]` it asks for `full`.
+
+## Slice 45: A worktree with no config of its own takes its pin from the main checkout's
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/pin-target.test.mjs loops/pin.test.mjs
+
+**Build (RISA-1161):** `pinnedConfig` (`loops/pin.mjs`) reads only the cwd checkout's config (`configIn(checkoutRoot(cwd))`), while `configFor` (`loops/machine.mjs`) falls back to the main checkout's config for a worktree that has none. So a worktree without its own `risa.json` runs the linked release, not the project's pin, and misses the "isn't installed" refusal. Use the same fallback: the cwd checkout's config, else its main checkout's (reuse `configFor` or the helper it uses; don't copy the logic). Keep the RISA_CONFIG / RISA_CONFIG_FOUND handling as it is. Touch only `loops/pin.mjs` (and `loops/machine.mjs` only to export a helper) and the pin tests.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/pin-target.test.mjs`): a linked worktree with no config of its own, whose main checkout's config pins a version, gets `run` for an installed pin and `missing` for one that isn't; a worktree with its own config still reads its own.
+
+## Slice 46: risa install checks a fresh clone is at the tag
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/install.test.mjs
+
+**Build (RISA-1162):** `risa install` (`loops/install.mjs`) clones with `git clone --branch v<x>`, which takes a same-named branch over the tag, so a source with a branch `v<x>` installs that branch's commit. The reuse path already reads the tag's commit with `ls-remote` (`tagCommit`). Read it once before either path, and after a fresh clone compare `HEAD` with it: on a mismatch remove the clone and refuse with a line naming both commits (the reuse path's wording, in shape). A source with no such tag is refused before cloning. Touch only `loops/install.mjs` and its test.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/install.test.mjs`, a local source repo): with both a tag `v9.9.9` and a branch `v9.9.9` at another commit, install refuses and leaves no folder; with the tag alone it installs as before; with neither it refuses without cloning.
+
+## Slice 47: A release run in an unlisted project doesn't act on the release checkout
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/config.test.mjs loops/machine.test.mjs
+
+**Build (RISA-1163):** run from a release (`~/.risa/releases/<tag>/`) in a project the machine config doesn't list, `configPath` (`loops/config.mjs`, about line 430: `installed(toolRoot)` → the cwd checkout's config) takes the project's config, but `find_repo` (`loops/lib.sh`) falls back to the repo this file is in, so `main` and `.loops` are the release folder and commands that act on main (`risa plan` and the like) act on the release checkout with the project's settings. Align `find_repo`'s repo choice with `configPath`'s: when this lib.sh is an installed release (the same test `installed` makes; add a small CLI to `loops/config.mjs` if bash needs it) and the cwd is inside a git checkout with a config, take that checkout's repo; outside one, keep today's fallback. Say in the hand-off which commands you ran to see it. Touch `loops/lib.sh` find_repo, `loops/config.mjs` only for a helper, and the tests. `loops/lib.sh` is listed hot by staging-ship, which is on hold: keep the change inside find_repo.
+
+**Acceptance criteria:**
+
+- Unit test (the test that covers `find_repo`; `loops/config.test.mjs` or `loops/machine.test.mjs`): with lib.sh in a fake release folder under a fake HOME and the cwd in an unlisted project with a `risa.json`, `find_repo` sets `main` to the project's main checkout and `RISA_MAIN` with it; with the cwd outside any repo it keeps the release folder; a listed project is as before.
+
+## Slice 48: risa ship cuts a release branch, so main keeps moving
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs release/ship-smoke.test.mjs
+
+**Build (RISA-1165):** the user's choice (2026-11-29): ship stops chasing main's moving tip. `release/ship.mjs`'s `ship` phase today commits the bump in a worktree at origin/main and pushes it to main, so CI ran on one commit and the tag lands on another, and each docs landing meanwhile buys a rerun (v0.3.0 took three). New flow: `check` keeps choosing the release base (`releaseBase`) and its CI gate as now. `ship` then creates `release/v<version>` at that base (in the temporary worktree as now), commits the bump there (`chore(release): v<version>`, package.json and CHANGELOG as now), pushes the branch, requests CI on that exact commit (the `ci/<top tier>/release-v<version>` ref the cancelled-base rerun already uses: same helper, the tier data's highest tier), waits for its verdict and refuses on red, then tags that same commit and pushes the tag, then merges the branch back into main (`--no-ff`, pushed without force; a fast-forward when main hasn't moved is fine). A merge-back that conflicts, or a push main refuses, leaves the tag standing: print a line naming the branch and the one command to finish by hand, and exit non-zero for that step only. A retry: a tag already on origin is done as now (then finish the merge-back if main lacks the tag's commit); a release branch already pushed with the bump commit is reused, not re-committed. Update the header comment and `loops/docs/ship.md` (in budget), and AGENTS.md's branch list (`prd/`, `slice/`, `plan/`, `hotfix/` gain `release/`). Keep `releaseReport`/`releaseMessage` and the smoke and notify phases as they are.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`, fake git and CI through `deps` or a local bare origin): the tag's commit is the release branch's bump commit and CI was asked for that commit; main gets the bump by merge; main moving during CI doesn't change the tagged commit; red CI on the branch tags nothing; a conflicting merge-back leaves the tag and prints the finish line; a retry with the branch already pushed commits nothing new.
+- `release/ship-smoke.test.mjs` passes unchanged or with only the expected wording.

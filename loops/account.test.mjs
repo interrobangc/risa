@@ -9,12 +9,22 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import {
   accountStatePath,
+  SWAP_PERCENT,
   accountStatus,
+  autoSwapDecision,
+  autoSwapState,
   currentAccount,
+  handOffLine,
   readAccountState,
   statusText,
+  swapPercent,
+  swapTarget,
+  usableTarget,
+  useState,
+  useText,
   writeAccountState,
 } from "./account.mjs";
+import { toolCmd } from "./config.mjs";
 import { drainSettings } from "./drain.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
@@ -52,6 +62,296 @@ describe("the current account", () => {
     expect(readAccountState(file)).toEqual(state);
     writeFileSync(file, "{");
     expect(readAccountState(file)).toBeNull();
+  });
+});
+
+describe("the swap's target", () => {
+  const NOW = Date.parse("2026-11-28T10:00:00Z");
+  const three = [...ACCOUNTS, { name: "spare", dir: "/acct/spare" }];
+  const at = (/** @type {number} */ percent, resetsAt = NOW + 3_600_000) => ({
+    fiveHour: { percent, resetsAt, at: NOW },
+    sevenDay: null,
+  });
+
+  it("takes a named account, refusing the current one and one not listed", () => {
+    expect(swapTarget(ACCOUNTS, ACCOUNTS[0], {}, { name: "work", now: NOW })).toEqual({
+      account: ACCOUNTS[1],
+    });
+    expect(swapTarget(ACCOUNTS, ACCOUNTS[0], {}, { name: "main", now: NOW })).toEqual({
+      error: "main is already the current account",
+    });
+    expect(swapTarget(ACCOUNTS, ACCOUNTS[0], {}, { name: "gone", now: NOW })).toEqual({
+      error: "no account named gone (main, work)",
+    });
+    expect(swapTarget([], null, {}, { name: "work", now: NOW })).toHaveProperty("error");
+  });
+
+  it("with no name takes the other account with the lowest reading, one with none counting as usable", () => {
+    const readings = { main: at(99), work: at(60), spare: null };
+    expect(swapTarget(three, three[0], readings, { now: NOW })).toEqual({ account: three[2] });
+    // Known readings: the lowest; a window past its reset no longer counts.
+    const known = { main: at(99), work: at(60), spare: at(80) };
+    expect(swapTarget(three, three[0], known, { now: NOW })).toEqual({ account: three[1] });
+    const reset = { main: at(99), work: at(60), spare: at(80, NOW - 1) };
+    expect(swapTarget(three, three[0], reset, { now: NOW })).toEqual({ account: three[2] });
+    // Never the current one, however low.
+    expect(swapTarget(three, three[1], known, { now: NOW })).toEqual({ account: three[2] });
+  });
+});
+
+describe("the automatic swap", () => {
+  const NOW = Date.parse("2026-11-28T10:00:00Z");
+  const HOUR = 3_600_000;
+  const five = (/** @type {number} */ percent, resetsAt = NOW + HOUR) => ({
+    fiveHour: { percent, resetsAt, at: NOW },
+    sevenDay: null,
+  });
+  const facts = (/** @type {any} */ main, /** @type {any} */ work, state = null) => ({
+    accounts: ACCOUNTS,
+    current: ACCOUNTS[0],
+    drains: { main: { usage: main, line: 95 }, work: { usage: work, line: 95 } },
+    state,
+    now: NOW,
+    swapLine: SWAP_PERCENT,
+  });
+
+  it("swaps at 99% on the 5-hour or weekly window with a usable backup; not at 98%, or with the backup at its line", () => {
+    expect(SWAP_PERCENT).toBe(99);
+    expect(swapPercent({})).toBe(99);
+    expect(swapPercent({ RISA_USAGE_SWAP: "97" })).toBe(97);
+    expect(swapPercent({ RISA_USAGE_SWAP: "x" })).toBe(99);
+    expect(autoSwapDecision(facts(five(98), null))).toBeNull();
+    // An unknown backup is usable.
+    expect(autoSwapDecision(facts(five(99), null))).toEqual({
+      swap: ACCOUNTS[1],
+      from: "main",
+      why: "main's 5h window at 99%, at or over the swap line 99% (automatic)",
+      window: "5h",
+      percent: 99,
+      resetsAt: NOW + HOUR,
+    });
+    const weekly = { fiveHour: null, sevenDay: { percent: 99.4, resetsAt: NOW + 24 * HOUR, at: NOW } };
+    expect(autoSwapDecision(facts(weekly, five(10)))).toMatchObject({ window: "7d", percent: 99 });
+    // The backup at its own drain line: not usable.
+    expect(autoSwapDecision(facts(five(99), five(95)))).toBeNull();
+    expect(autoSwapDecision(facts(five(99), five(94)))).toMatchObject({ swap: ACCOUNTS[1] });
+    // A window past its reset no longer counts.
+    expect(autoSwapDecision(facts(five(99, NOW - 1), null))).toBeNull();
+    // Without two accounts: none.
+    expect(autoSwapDecision({ ...facts(five(99), null), accounts: [ACCOUNTS[0]] })).toBeNull();
+  });
+
+  it("never moves back to an account an automatic swap left before its reset; past it, it may", () => {
+    // work is current: an automatic swap left main, its reset an hour ahead.
+    const left = { account: "work", from: "main", auto: true, resetsAt: new Date(NOW + HOUR).toISOString() };
+    const onWork = (/** @type {any} */ state) => ({
+      ...facts(null, five(99), state),
+      current: ACCOUNTS[1],
+    });
+    expect(autoSwapDecision(onWork(left))).toBeNull();
+    expect(usableTarget(onWork(left))).toBeNull();
+    const past = { ...left, resetsAt: new Date(NOW - 1).toISOString() };
+    expect(autoSwapDecision(onWork(past))).toMatchObject({ swap: ACCOUNTS[0] });
+    // A swap by hand holds nothing back.
+    expect(autoSwapDecision(onWork({ ...left, auto: false }))).toMatchObject({ swap: ACCOUNTS[0] });
+  });
+
+  it("never moves to a backup with a rate-limit stall holding, whatever its percent (RISA-1153)", () => {
+    const stalled = (/** @type {string} */ error) => ({
+      ...five(10),
+      stalled: [{ session: "prd-w", at: NOW, error, resetsAt: NOW + HOUR }],
+    });
+    expect(usableTarget(facts(five(99), stalled("rate_limit")))).toBeNull();
+    expect(autoSwapDecision(facts(five(99), stalled("rate_limit")))).toBeNull();
+    // A swap's own mark is no limit.
+    expect(usableTarget(facts(five(99), stalled("swap")))).toEqual(ACCOUNTS[1]);
+  });
+
+  it("keeps every unexpired exclusion in `left`, dropping an expired one and the new account (RISA-1154)", () => {
+    const d = /** @type {NonNullable<ReturnType<typeof autoSwapDecision>>} */ (
+      autoSwapDecision(facts(five(99), null))
+    );
+    const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+    expect(autoSwapState(null, d, NOW)).toEqual({
+      account: "work",
+      from: "main",
+      at: iso(NOW),
+      why: d.why,
+      auto: true,
+      resetsAt: iso(NOW + HOUR),
+      left: { main: iso(NOW + HOUR) },
+    });
+    const prior = {
+      account: "main",
+      left: { spare: iso(NOW + 2 * HOUR), gone: iso(NOW - 1), work: iso(NOW + HOUR) },
+      // The older form: from and resetsAt with auto, still read.
+      from: "old",
+      auto: true,
+      resetsAt: iso(NOW + 3 * HOUR),
+    };
+    expect(autoSwapState(prior, d, NOW).left).toEqual({
+      spare: iso(NOW + 2 * HOUR),
+      old: iso(NOW + 3 * HOUR),
+      main: iso(NOW + HOUR),
+    });
+    // No reset known: nothing held back for the old account.
+    expect(autoSwapState(null, { ...d, resetsAt: null }, NOW)).toMatchObject({ resetsAt: null, left: {} });
+  });
+
+  it("three accounts A to B to C, A's reading stale: no swap back to A before its reset", () => {
+    const A = { name: "a", dir: "/acct/a" };
+    const B = { name: "b", dir: "/acct/b" };
+    const C = { name: "c", dir: "/acct/c" };
+    const abc = [A, B, C];
+    const at99 = five(99);
+    const drains = (/** @type {Record<string, any>} */ u) =>
+      Object.fromEntries(abc.map((x) => [x.name, { usage: u[x.name] ?? null, line: 95 }]));
+    // A at 99%: to B (C full), A left until its reset.
+    const first = /** @type {any} */ (
+      autoSwapDecision({
+        accounts: abc,
+        current: A,
+        drains: drains({ a: at99, c: five(96) }),
+        state: null,
+        now: NOW,
+        swapLine: 99,
+      })
+    );
+    expect(first.swap).toEqual(B);
+    const onB = autoSwapState(null, first, NOW);
+    // B at 99%, A's reading stale (unknown), C now low: to C; A still held back.
+    const later = NOW + 10 * 60_000;
+    const second = /** @type {any} */ (
+      autoSwapDecision({
+        accounts: abc,
+        current: B,
+        drains: drains({ b: five(99), c: five(10) }),
+        state: onB,
+        now: later,
+        swapLine: 99,
+      })
+    );
+    expect(second.swap).toEqual(C);
+    const onC = autoSwapState(onB, second, later);
+    expect(Object.keys(onC.left ?? {}).sort()).toEqual(["a", "b"]);
+    // C at 99%, A unknown: no swap back to A (nor B) before their resets.
+    const third = { accounts: abc, current: C, drains: drains({ c: five(99) }), state: onC, swapLine: 99 };
+    expect(autoSwapDecision({ ...third, now: later + 60_000 })).toBeNull();
+    // Past A's reset (and B's): it may.
+    expect(
+      autoSwapDecision({ ...third, now: NOW + HOUR + 1, drains: drains({ c: five(99, NOW + 2 * HOUR) }) }),
+    ).toMatchObject({
+      swap: A,
+    });
+  });
+});
+
+describe("the hand-off line", () => {
+  it("names the move and each kind's own hand-off; none for another kind", () => {
+    const p = toolCmd.prd;
+    const prd = handOffLine("prd", "x", "main", "work");
+    expect(prd).toContain("moved from main to work");
+    expect(prd).toContain("Commit _Status_");
+    expect(prd).toContain(`\`${p} rotate --mid-wave --reason swap\``);
+    const plan = handOffLine("plan", "x", "main", "work");
+    expect(plan).toMatch(/on plan\/x .*push the branch, then run `[^`]+ end`/);
+    expect(handOffLine("backlog", "", "main", "work")).toContain(
+      `\`${p} rotate --self --brief <that file>\``,
+    );
+    expect(handOffLine("inbox", "", "main", "work")).toContain(`\`${p} rotate --self\``);
+    expect(handOffLine("inbox", "", "main", "work", { inbox: "cd /m && x rotate --self" })).toContain(
+      "`cd /m && x rotate --self`",
+    );
+    expect(handOffLine("loop", "", "main", "work")).toBeNull();
+  });
+});
+
+describe("risa account swap", () => {
+  it("writes the state with from and why, refuses the current account, and prints what follows", () => {
+    const machine = join(tmp, "swap-machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], accounts: ACCOUNTS }));
+    const state = join(tmp, "swap/account.json");
+    const usage = join(tmp, "swap-usage");
+    mkdirSync(usage, { recursive: true });
+    const env = {
+      ...process.env,
+      HOME: join(tmp, "swap-home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_USAGE_DIR: usage,
+    };
+    const run = (/** @type {string[]} */ args) =>
+      spawnSync(process.execPath, [ACCOUNT, ...args], { encoding: "utf8", env });
+    const before = Date.now();
+    const r = run(["swap", "work", "--why", "main at 97%"]);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toMatch(/^Swapped to work \(\/acct\/work\) from main: main at 97%\.$/m);
+    expect(r.stdout).toContain("still on main is told");
+    const s = readAccountState(state);
+    expect(s).toMatchObject({ account: "work", from: "main", why: "main at 97%", auto: false });
+    expect(Date.parse(s?.at ?? "")).toBeGreaterThanOrEqual(before - 1000);
+    const again = run(["swap", "work"]);
+    expect([again.status, again.stderr]).toEqual([1, "account swap: work is already the current account\n"]);
+    // No name: the other one (main), back again.
+    const back = run(["swap"]);
+    expect(back.status).toBe(0);
+    expect(readAccountState(state)).toMatchObject({ account: "main", from: "work", why: "by hand" });
+  });
+
+  it("refuses with no accounts", () => {
+    const r = spawnSync(process.execPath, [ACCOUNT, "swap", "work"], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_MACHINE_CONFIG: "", RISA_ACCOUNT_STATE: join(tmp, "none.json") },
+    });
+    expect([r.status, r.stderr]).toEqual([1, expect.stringMatching(/names no accounts/)]);
+  });
+});
+
+describe("risa account use", () => {
+  const NOW = Date.parse("2026-11-28T10:00:00Z");
+
+  it("sets the state with auto: false and no from; refuses the current or an unknown account", () => {
+    expect(useState(ACCOUNTS, ACCOUNTS[0], "work", NOW)).toEqual({
+      account: ACCOUNTS[1],
+      state: { account: "work", at: new Date(NOW).toISOString(), why: "use", auto: false },
+    });
+    expect(useState(ACCOUNTS, ACCOUNTS[0], "main", NOW)).toEqual({
+      error: "main is already the current account",
+    });
+    expect(useState(ACCOUNTS, ACCOUNTS[0], "gone", NOW)).toEqual({
+      error: "no account named gone (main, work)",
+    });
+    expect(useState([], null, "work", NOW)).toHaveProperty("error");
+    const text = useText(ACCOUNTS[0], ACCOUNTS[1]);
+    expect(text).toContain(`\`${toolCmd.prd} account status\``);
+    expect(text).toContain("/status");
+    expect(text).toContain("Running sessions stay where they are, on main");
+    expect(text).toContain("can't message each other");
+    expect(text).toContain("the backlog session with the inbox");
+  });
+
+  it("writes the state file from the CLI, and refuses the current account", () => {
+    const machine = join(tmp, "use-machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], accounts: ACCOUNTS }));
+    const state = join(tmp, "use/account.json");
+    const env = {
+      ...process.env,
+      HOME: join(tmp, "use-home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+    };
+    const run = (/** @type {string[]} */ args) =>
+      spawnSync(process.execPath, [ACCOUNT, ...args], { encoding: "utf8", env });
+    const r = run(["use", "work"]);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toMatch(/^Now using work \(\/acct\/work\) instead of main:/);
+    const s = readAccountState(state);
+    expect(s).toMatchObject({ account: "work", auto: false });
+    expect(s).not.toHaveProperty("from");
+    const again = run(["use", "work"]);
+    expect([again.status, again.stderr]).toEqual([1, "account use: work is already the current account\n"]);
+    expect(run(["use", "gone"]).status).toBe(1);
+    expect(run(["use"]).status).toBe(2);
   });
 });
 
@@ -128,7 +428,8 @@ describe("risa account status", () => {
     expect(text.status).toBe(0);
     expect(text.stdout).toMatch(/^\* work /m);
     expect(text.stdout).toMatch(/^ {2}\/repos\/app {2}\/acct\/app$/m);
-    expect(run(["swap"]).status).toBe(2);
+    expect(run(["bogus"]).status).toBe(2);
+    expect(run(["swap", "--why"]).status).toBe(2);
   });
 
   it("shows the drain line the gates enforce: RISA_USAGE_DRAIN over the plan's, capped at the stop line", () => {

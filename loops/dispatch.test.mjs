@@ -3,9 +3,10 @@
 // dispatch-fixture.mjs sets up. Its other tests are split by group so Vitest's
 // workers spread them: dispatch-{code,lock,deaths,requests,keep-alive,
 // stuck-decision,stuck-tick,drain}.test.mjs.
-import { existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import {
   PICKUP_EVERY_S,
@@ -37,6 +38,9 @@ import {
   deadRecord,
   worktree,
   useDispatchRepo,
+  askFile,
+  T0,
+  until,
 } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
@@ -399,5 +403,220 @@ describe("the load gate and the rules through a tick", () => {
     setRows([{ topic: "p", state: "planned", waiting: 2 }]);
     expect(ok()).toContain("start p: planned, and nothing stops it");
     expect(calls("new")).toEqual(["plan p", "prd p"]);
+  });
+});
+
+describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
+  /** @type {import("node:child_process").ChildProcess[]} */
+  let procs = [];
+  const usageDir = () => join(loops, ".usage");
+  // Fictional account folders: the main one and the backup, neither Claude Code's default.
+  const mainDir = () => join(root, "acct-main");
+  const backupDir = () => join(root, "acct-backup");
+  const stateFile = () => join(root, "account-state.json");
+  const accountsEnv = (/** @type {any} */ current, /** @type {any[]} */ repos = []) => {
+    const machine = join(root, "machine-accounts.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos,
+        accounts: [
+          { name: "main", dir: mainDir() },
+          { name: "backup", dir: backupDir() },
+        ],
+      }),
+    );
+    writeFileSync(stateFile(), JSON.stringify(current));
+    return { RISA_USAGE_WATCH: "", RISA_MACHINE_CONFIG: machine, RISA_ACCOUNT_STATE: stateFile() };
+  };
+  /** A current 5-hour reading of ACCOUNT's, from a session of its own. */
+  const accountReading = (/** @type {string} */ name, /** @type {number} */ percent, account, extra = {}) => {
+    mkdirSync(usageDir(), { recursive: true });
+    writeFileSync(
+      join(usageDir(), `${name}.json`),
+      JSON.stringify({
+        session: name,
+        account,
+        windows: {
+          fiveHour: {
+            percent,
+            at: new Date(T0 * 1000).toISOString(),
+            resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
+          },
+        },
+        ...extra,
+      }),
+    );
+  };
+  const readingOf = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(usageDir(), `${name}.json`), "utf8"));
+  const usageReports = () =>
+    existsSync(asks)
+      ? readdirSync(asks)
+          .map((f) => askFile(f.replace(/\.json$/, "")))
+          .filter((a) => a.session === "dispatch-usage")
+      : [];
+  /** A live session on a real process (a bash loop standing in for claude). */
+  const liveSession = (/** @type {string} */ name, extra = {}) => {
+    const child = spawn("bash", ["-c", "while :; do sleep 0.2; done"], { detached: true, stdio: "ignore" });
+    procs.push(child);
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, `${name}.json`),
+      JSON.stringify({ pid: child.pid, managed: true, started: new Date().toISOString(), ...extra }),
+    );
+    return child;
+  };
+  const gone = (/** @type {import("node:child_process").ChildProcess} */ c) =>
+    c.exitCode !== null || c.signalCode !== null;
+  /** A swap from main to backup a minute before the clock, its grace still running. */
+  const swapped = () => ({
+    account: "backup",
+    from: "main",
+    at: new Date((T0 - 60) * 1000).toISOString(),
+    why: "test",
+    auto: true,
+  });
+
+  beforeEach(() => {
+    rmSync(usageDir(), { recursive: true, force: true });
+    rmSync(stateFile(), { force: true });
+  });
+  afterEach(() => {
+    for (const c of procs)
+      try {
+        process.kill(-(c.pid ?? 0), "SIGKILL");
+      } catch {
+        /* gone */
+      }
+    procs = [];
+  });
+
+  it("the current account at 99% with a second one listed: the state written with auto: true and one report; the next tick files none", () => {
+    accountReading("reader-main", 99, mainDir());
+    setRows([{ topic: "a", state: "planned" }]);
+    const env = accountsEnv({ account: "main" });
+    // A usable backup: 99% drains (no start), it doesn't limit.
+    const dry = ok(["--dry-run"], env);
+    expect(dry).toMatch(
+      /^nothing: usage is draining: 5h 99%, at or over the stop line 98%, a backup account usable/,
+    );
+    expect(dry).toContain("account swap: would swap to backup from main: main's 5h window at 99%");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toEqual({ account: "main" });
+
+    const out = ok(["--once"], env);
+    expect(out).toContain("account swap: swapped to backup from main: main's 5h window at 99%");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toMatchObject({
+      account: "backup",
+      from: "main",
+      auto: true,
+      why: "main's 5h window at 99%, at or over the swap line 99% (automatic)",
+      resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
+    });
+    const reports = usageReports();
+    expect(reports).toHaveLength(1);
+    expect(reports[0].text).toMatch(
+      /^Automatic account swap: main's 5h window reached 99%, so the machine moved to backup\./,
+    );
+    expect(calls("new")).toEqual([]);
+
+    // The next tick: judged by backup (no reading: unknown, not draining), and no second swap or report.
+    setClock(T0 + 60);
+    const next = ok(["--once"], env);
+    expect(next).not.toContain("account swap: swapped");
+    expect(next).toMatch(/^\S+Z start a:/);
+    expect(usageReports()).toHaveLength(1);
+    expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toMatchObject({ account: "backup", from: "main" });
+  });
+
+  it("no usable backup (the backup at its drain line): 99% limits as before, no swap", () => {
+    accountReading("reader-main", 99, mainDir());
+    accountReading("reader-backup", 96, backupDir());
+    const env = accountsEnv({ account: "main" });
+    const out = ok(["--dry-run"], env);
+    expect(out).toMatch(/^nothing: usage is limited: 5h 99%, at or over the stop line 98%/);
+    expect(out).not.toContain("account swap");
+  });
+
+  it("the swap's hold reaches the resume: a swap-marked session waits while another is still on the old account (RISA-1146)", () => {
+    worktree("x", "prd/x");
+    worktree("y", "prd/y");
+    setRows([
+      { topic: "x", state: "running" },
+      { topic: "y", state: "running" },
+    ]);
+    const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+    accountReading("prd-x", 40, mainDir(), { pid: x.pid });
+    deadRecord("prd-y", { kind: "prd", topic: "y" });
+    accountReading("prd-y", 40, mainDir(), {
+      stalled: {
+        at: new Date((T0 - 30) * 1000).toISOString(),
+        error: "swap",
+        resetsAt: new Date((T0 - 30) * 1000).toISOString(),
+        pid: 999_999,
+      },
+    });
+    const out = ok(["--once"], accountsEnv(swapped()));
+    expect(out).toMatch(/^\S+Z nothing: usage is draining: the account swap to backup: prd-x still on main/);
+    expect(out).not.toMatch(/resume prd-y/);
+    expect(openCalls()).toEqual([]);
+    expect(gone(x)).toBe(false);
+  });
+
+  it("during a swap's grace an old-account session at 99% is left to hand off; at 100% it is ended marked swap, not limited (RISA-1147)", async () => {
+    worktree("x", "prd/x");
+    setRows([{ topic: "x", state: "running" }]);
+    const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+    accountReading("prd-x", 99, mainDir(), { pid: x.pid });
+    const env = accountsEnv(swapped());
+    expect(ok(["--once"], env)).not.toMatch(/usage limited: ended prd-x/);
+    expect(gone(x)).toBe(false);
+    accountReading("prd-x", 100, mainDir(), { pid: x.pid });
+    const out = ok(["--once"], env);
+    expect(out).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\)`));
+    await until(() => gone(x));
+    expect(readingOf("prd-x")).toMatchObject({ account: mainDir(), stalled: { error: "swap", pid: x.pid } });
+  });
+
+  it("a first reading at 100% with a usable backup: the swap this tick, and the ended old-account session marked swap (RISA-1152)", async () => {
+    worktree("x", "prd/x");
+    setRows([{ topic: "x", state: "running" }]);
+    const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+    accountReading("prd-x", 100, mainDir(), { pid: x.pid });
+    const out = ok(["--once"], accountsEnv({ account: "main" }));
+    expect(out).toContain("account swap: swapped to backup from main");
+    expect(out).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\)`));
+    await until(() => gone(x));
+    expect(readingOf("prd-x")).toMatchObject({ account: mainDir(), stalled: { error: "swap", pid: x.pid } });
+    expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toMatchObject({
+      account: "backup",
+      from: "main",
+      left: { main: new Date((T0 + 3600) * 1000).toISOString() },
+    });
+  });
+
+  it("a session pinned to the old account at 98% during a swap is ended as limited, the backup no exemption (RISA-1155)", async () => {
+    worktree("x", "prd/x");
+    setRows([{ topic: "x", state: "running" }]);
+    const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+    accountReading("prd-x", 98, mainDir(), { pid: x.pid });
+    const env = accountsEnv(swapped(), [{ path: main, work: true, claudeConfigDir: mainDir() }]);
+    const out = ok(["--once"], env);
+    expect(out).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked stalled\\)`));
+    await until(() => gone(x));
+    expect(readingOf("prd-x")).toMatchObject({
+      account: mainDir(),
+      stalled: { error: "limited", pid: x.pid },
+    });
+  });
+
+  it("RISA_CLAUDE_CONFIG_DIR set: the drain judges its folder, and no automatic swap (RISA-1148)", () => {
+    accountReading("reader-main", 99, mainDir());
+    accountReading("reader-backup", 20, backupDir());
+    setRows([{ topic: "a", state: "planned" }]);
+    const env = { ...accountsEnv({ account: "main" }), RISA_CLAUDE_CONFIG_DIR: backupDir() };
+    const out = ok(["--dry-run"], env);
+    expect(out).toMatch(/^start a:/);
+    expect(out).not.toContain("account swap");
   });
 });

@@ -1,6 +1,6 @@
 // The resume after a limit's decision (resume.mjs), pure: fictional sessions and a fake clock.
 import { describe, expect, it } from "vitest";
-import { END_WAIT_MS } from "./drain.mjs";
+import { END_WAIT_MS, SWAP_ERROR } from "./drain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 
@@ -53,6 +53,23 @@ describe("sessionOfBranch", () => {
 });
 
 describe("resumeDecision", () => {
+  it("a swap's mark is reset at once: resumed this tick, though its old account's reset is hours ahead; a limited one still waits", () => {
+    const ahead = { resetsAt: iso(NOW + 180 * MIN) };
+    const d = decide({ marks: [mark("prd-a", { ...ahead, error: SWAP_ERROR })], sessions: [dead("prd-a")] });
+    expect(d.claim.map((c) => [c.session, c.claim.error])).toEqual([["prd-a", "swap"]]);
+    expect(d.acts).toEqual([
+      {
+        type: "open",
+        session: "prd-a",
+        worktree: "a",
+        why: "ended by the account swap: the carry-on prompt on the current account (not counted toward the reopen limit)",
+      },
+    ]);
+    const held = decide({ marks: [mark("prd-a", ahead)], sessions: [dead("prd-a")] });
+    expect(held.claim).toEqual([]);
+    expect(held.acts).toEqual([]);
+  });
+
   it("after the reset: claims a stalled managed session and resumes it, with --continue and the carry-on prompt", () => {
     const d = decide({ marks: [mark("prd-a")], sessions: [dead("prd-a")] });
     expect(d.claim).toEqual([

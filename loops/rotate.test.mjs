@@ -4,10 +4,18 @@
 // rotate-self (--self and the inbox session) and rm-done (`pnpm prd rm`'s done
 // flag), split so Vitest's workers spread them.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { clearsHot, contextHold, doneFlags, handoffOutcome, slicesLeft, standingClose } from "./rotate.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  clearsHot,
+  contextHold,
+  doneFlags,
+  handoffOutcome,
+  replanClose,
+  slicesLeft,
+  standingClose,
+} from "./rotate.mjs";
 import { pick } from "./dispatch-pick.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import {
@@ -19,6 +27,10 @@ import {
   loops,
   stub,
   env,
+  state,
+  backlog,
+  start,
+  until,
   wt,
   scripts,
   record,
@@ -33,6 +45,22 @@ import {
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
+
+/** A run log of the test's own (RISA_RUN_LOG), and the rotate events in it. */
+const runLog = () => {
+  const file = join(root, `run-log-${Math.random().toString(36).slice(2)}.jsonl`);
+  return {
+    env: { RISA_RUN_LOG: file },
+    rotations: () =>
+      existsSync(file)
+        ? readFileSync(file, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((l) => JSON.parse(l))
+            .filter((e) => e.kind === "rotate")
+        : [],
+  };
+};
 
 describe("the pure part", () => {
   it("reads the slices left from _Status_, whatever the table's columns", () => {
@@ -56,12 +84,15 @@ describe("the pure part", () => {
       { topic: "b", flags: ["hold", "alone"] },
       { topic: "c", flags: ["standing"] },
       { topic: "d", flags: ["done"] },
+      { topic: "r", flags: ["replan", "alone"] },
     ];
     expect(doneFlags(rows, "a")).toEqual({ flags: ["done"] });
     expect(doneFlags(rows, "b")).toEqual({ flags: ["alone", "done"] });
     expect(doneFlags(rows, "c")).toEqual({ skip: "c is standing: it never finishes" });
     expect(doneFlags(rows, "d")).toEqual({ skip: "d is already done" });
     expect(doneFlags(rows, "e")).toEqual({ skip: "the PRD table has no row e" });
+    // Done wins over a replan: the flag goes with it.
+    expect(doneFlags(rows, "r")).toEqual({ flags: ["alone", "done"] });
   });
 
   it("clears hot files only for a standing row that has some", () => {
@@ -74,6 +105,22 @@ describe("the pure part", () => {
     expect(clearsHot(rows, "g")).toBe(false);
     expect(clearsHot(rows, "p")).toBe(false);
     expect(clearsHot(rows, "missing")).toBe(false);
+  });
+
+  it("closes for a replan a flagged row that isn't done or held (RISA-998)", () => {
+    const rows = [
+      { topic: "a", flags: ["replan"] },
+      { topic: "b", flags: [] },
+      { topic: "c", flags: ["replan", "done"] },
+      { topic: "d", flags: ["hold", "replan"] },
+      { topic: "e", flags: ["standing", "replan"] },
+    ];
+    expect(replanClose(rows, "a")).toBe(true);
+    expect(replanClose(rows, "b")).toBe(false);
+    expect(replanClose(rows, "c")).toBe(false);
+    expect(replanClose(rows, "d")).toBe(false);
+    expect(replanClose(rows, "e")).toBe(true);
+    expect(replanClose(rows, "missing")).toBe(false);
   });
 
   it("holds a context rotation for the slices still at work, until the hard limit", () => {
@@ -133,7 +180,7 @@ describe("the pure part", () => {
     });
 
     it("decides on a landed-but-planned row as the dispatcher's pick would (RISA-1003)", () => {
-      const rows = [fx({ waiting: 1 }), row("old")];
+      const rows = [fx({ waiting: 1 }), row("old", { waiting: 1 })];
       const landed = { old: { sha: "abc1234def" } };
       // Without the landed guard, old would take the lane fx frees.
       expect(close(rows)).toBe("1 waiting, under 3, and old would start in its lane");
@@ -141,7 +188,7 @@ describe("the pure part", () => {
       // fx closed starts fx itself, not old.
       expect(close(rows, { landed })).toBeNull();
       const closed = pick({
-        rows: [fx({ waiting: 1, state: "planned" }), row("old")],
+        rows: [fx({ waiting: 1, state: "planned" }), row("old", { waiting: 1 })],
         worktrees: [],
         landed,
         caps,
@@ -159,15 +206,32 @@ describe("the pure part", () => {
       expect(close([row("fx", { state: "running", waiting: 0 })])).toBeNull();
       expect(close([])).toBeNull();
     });
+
+    it("sees another topic's replan row as a to-write one: no start in its place", () => {
+      // A replan row is to be planned again, not started: alone, fx is the one the pick starts.
+      expect(close([fx({ waiting: 1 }), row("rp", { flags: ["replan"], state: "replan" })])).toBeNull();
+    });
   });
 });
 
 describe("pnpm prd rotate", () => {
   it("prints the rotate-into command with the record's pid when there's no iTerm2, and ends nothing", async () => {
     const { s, pid } = await liveSession();
-    const r = run("prd.sh", ["rotate", "w", "--reason", "slow now"]);
+    const log = runLog();
+    const r = run("prd.sh", ["rotate", "w", "--reason", "slow now"], log.env);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record).`);
+    // One rotate event (RISA-1040).
+    expect(log.rotations()).toEqual([
+      expect.objectContaining({
+        kind: "rotate",
+        topic: "w",
+        name: "prd-w",
+        outcome: "opened",
+        midWave: false,
+        reason: "slow now",
+      }),
+    ]);
     expect(printedLine(r.stdout)).toBe(
       `cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
     );
@@ -227,9 +291,13 @@ describe("pnpm prd rotate", () => {
   it("refuses an uncommitted plan, no session to end, and slice worktrees without --mid-wave", async () => {
     const planFile = join(wt, "plans/w-plan.md");
     writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
-    let r = run("prd.sh", ["rotate", "w"]);
+    const log = runLog();
+    let r = run("prd.sh", ["rotate", "w"], log.env);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/plans\/w-plan\.md has uncommitted changes: commit _Status_ first/);
+    expect(log.rotations()).toEqual([
+      expect.objectContaining({ topic: "w", name: "prd-w", outcome: "refused", line: r.stderr.trim() }),
+    ]);
     git(wt, "checkout", "--", "plans/w-plan.md");
 
     // No record, from the main checkout: the ancestor doesn't count here.
@@ -275,6 +343,10 @@ describe("pnpm prd rotate", () => {
       // Another reason (the user's word) goes ahead.
       r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "user"]);
       expect(r.status).toBe(0);
+      // So does an account swap's hand-off (account.mjs handOffLine).
+      r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too).");
       // Past the hard limit, a context rotation goes ahead too.
       mkdirSync(join(loops, ".context"), { recursive: true });
       writeFileSync(sizeFile, JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
@@ -314,4 +386,208 @@ describe("whether rotate --self's hand-off started (RISA-1082)", () => {
     expect(handoffOutcome({ record: rec, pid: 42 })).toEqual({ state: "waiting" });
     expect(handoffOutcome({ record: null, pid: 42 })).toEqual({ state: "waiting" });
   });
+});
+
+describe("pnpm prd rotate on a topic flagged replan (RISA-998)", () => {
+  const rpDir = () => join(loops, "rp");
+  const registry = (flags) => `# Backlog tracker
+
+Intro.
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`w\` | — | — | — | a PRD |
+| \`rp\` | ${flags} | — | — | a PRD to plan again |
+
+## Items
+`;
+  const LEFT = `${MERGED}\n| 3 | 2 | planned | |`;
+  /** rp's registry and plan on dev, its branch with one slice's code, landed in dev (the wave). */
+  const landed = ({ flags = "replan", rows = LEFT } = {}) => {
+    writeFileSync(join(main, "plans/backlog.md"), registry(flags));
+    writeFileSync(join(main, "plans/rp-plan.md"), plan(rows));
+    git(main, "add", "plans");
+    git(main, "commit", "-q", "-m", "chore: rp's registry and plan");
+    git(main, "worktree", "add", "-q", "-b", "prd/rp", rpDir(), "dev");
+    writeFileSync(join(rpDir(), "slice.mjs"), "export const one = 1;\n");
+    git(rpDir(), "add", "slice.mjs");
+    git(rpDir(), "commit", "-q", "-m", "feat(rp): slice 1");
+    git(main, "merge", "-q", "--no-ff", "-m", "feat(rp): wave 1", "prd/rp");
+  };
+  /** A commit on prd/rp past the landing. */
+  const commit = (file, text, msg) => {
+    mkdirSync(join(rpDir(), file, ".."), { recursive: true });
+    writeFileSync(join(rpDir(), file), text);
+    git(rpDir(), "add", file);
+    git(rpDir(), "commit", "-q", "-m", msg);
+  };
+  const STATUS = plan(`${LEFT}\n\nWave 1 landed: slice 3 next, replanned.`);
+  const rpSession = async () => {
+    const s = start(
+      "bash",
+      [scripts("session.sh"), "prd-rp", "--", "x"],
+      { STUB_MODE: "wait", STUB_NAME: "prd-rp" },
+      rpDir(),
+    );
+    await until(() => existsSync(join(state, "ready")));
+    return { s, pid: stubPid() };
+  };
+  const rows = () => JSON.parse(backlog("prd", "list", "--json"));
+  afterEach(() => {
+    if (git(main, "symbolic-ref", "--short", "HEAD") !== "dev") git(main, "checkout", "-q", "dev");
+    if (existsSync(rpDir())) git(main, "worktree", "remove", "--force", rpDir());
+    if (git(main, "branch", "--list", "prd/rp")) git(main, "branch", "-D", "prd/rp");
+    git(main, "rm", "-q", "plans/backlog.md", "plans/rp-plan.md", "slice.mjs");
+    if (existsSync(join(main, "docs/rp-notes.md"))) git(main, "rm", "-q", "docs/rp-notes.md");
+    git(main, "commit", "-q", "-m", "chore: no rp");
+  });
+
+  /** The replan close: its line, the worktree and the branch gone, the session ended, one replan event. */
+  const closes = async () => {
+    const { s } = await rpSession();
+    const log = runLog();
+    const r = run("prd.sh", ["rotate", "rp"], log.env);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toContain("Closing prd-rp for a replan: the dispatcher plans rp again from the trunk.");
+    expect(r.stdout).not.toContain("Rotating prd-rp");
+    expect((await s.done).code).toBe(143);
+    expect(existsSync(rpDir())).toBe(false);
+    expect(git(main, "branch", "--list", "prd/rp")).toBe("");
+    expect(log.rotations()).toEqual([
+      expect.objectContaining({ topic: "rp", name: "prd-rp", outcome: "replan", midWave: false }),
+    ]);
+    // Not done: the flag stays for the planner to clear.
+    expect(rows().find((x) => x.topic === "rp").flags).toEqual(["replan"]);
+    // The next start branches fresh from the trunk.
+    // (Its install is the config's own command: here a no-op, the throwaway repo having no package.json.)
+    const config = join(root, "no-install.json");
+    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+    writeFileSync(config, JSON.stringify({ ...raw, commands: { ...raw.commands, install: "true" } }));
+    const n = run("new.sh", ["--no-stack", "prd", "rp"], { RISA_CONFIG: config });
+    expect(n.status, n.stderr).toBe(0);
+    expect(git(main, "rev-parse", "prd/rp")).toBe(git(main, "rev-parse", "dev"));
+    expect(readFileSync(join(rpDir(), "plans/rp-plan.md"), "utf8")).toBe(STATUS);
+    expect(run("rm.sh", ["rp", "--no-registry"]).status).toBe(0);
+    return r;
+  };
+
+  it(
+    "lands a plan-only _Status_ tail in the trunk, deletes the merged branch and ends the session",
+    async () => {
+      landed();
+      commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
+      const r = await closes();
+      expect(r.stdout).toMatch(
+        /Landed prd\/rp's 1 commit\(s\) past its last landing in dev as \w+, for a replan/,
+      );
+      expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
+      expect(git(main, "log", "-1", "--format=%s", "dev")).toBe(
+        "docs(rp): the Markdown after its last landing, for a replan",
+      );
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "lands a docs tail the same way",
+    async () => {
+      landed();
+      commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
+      commit("docs/rp-notes.md", "# Notes\n", "docs(rp): notes");
+      await closes();
+      expect(git(main, "show", "dev:docs/rp-notes.md")).toBe("# Notes");
+      expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
+    },
+    scaledWait(60_000),
+  );
+
+  /** Rotates as now: the opener's line, the worktree and the branch as they were, one opened event. */
+  const rotatesAsNow = async (args = [], says = "") => {
+    const tip = git(main, "rev-parse", "prd/rp");
+    const { s, pid } = await rpSession();
+    const log = runLog();
+    const r = run("prd.sh", ["rotate", "rp", ...args], log.env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record).`);
+    expect(r.stdout).not.toContain("Closing");
+    if (says) expect(r.stdout).toContain(says);
+    expect(existsSync(rpDir())).toBe(true);
+    expect(git(main, "rev-parse", "prd/rp")).toBe(tip);
+    expect(log.rotations()).toEqual([
+      expect.objectContaining({ topic: "rp", outcome: "opened", midWave: args.includes("--mid-wave") }),
+    ]);
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  };
+
+  it("rotates as now mid-wave", async () => {
+    landed();
+    commit("plans/rp-plan.md", STATUS, "docs(rp): status");
+    await rotatesAsNow(["--mid-wave"]);
+  });
+
+  it("rotates as now with code past the last landing", async () => {
+    landed();
+    commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
+    await rotatesAsNow();
+  });
+
+  it("rm --replan refuses a code tail before anything is removed", () => {
+    landed();
+    commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
+    const r = run("rm.sh", ["rp", "--replan"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(
+      "rm --replan: prd/rp has 1 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",
+    );
+    expect(existsSync(rpDir())).toBe(true);
+  });
+
+  it("rotates as now, saying why, with a tail that conflicts with the trunk", async () => {
+    landed();
+    commit("plans/rp-plan.md", STATUS, "docs(rp): status");
+    writeFileSync(join(main, "plans/rp-plan.md"), plan(`${LEFT}\n\nChanged on the trunk.`));
+    git(main, "commit", "-q", "-am", "docs(rp): a trunk edit");
+    await rotatesAsNow(
+      [],
+      "The replan of rp waits: prd/rp doesn't merge cleanly into dev. Rotating as usual.",
+    );
+  });
+
+  it("rotates as now, saying why, with the main checkout off the trunk", async () => {
+    landed();
+    commit("plans/rp-plan.md", STATUS, "docs(rp): status");
+    git(main, "checkout", "-q", "-b", "side");
+    try {
+      await rotatesAsNow(
+        [],
+        "The replan of rp waits: the main checkout is on side, not dev. Rotating as usual.",
+      );
+    } finally {
+      git(main, "checkout", "-q", "dev");
+      git(main, "branch", "-D", "side");
+    }
+  });
+
+  it(
+    "drops the replan when every slice landed and every item is done: rm marks it done",
+    async () => {
+      landed({ rows: MERGED });
+      commit("plans/rp-plan.md", plan(`${MERGED}\n\nLanded.`), "docs(rp): status: landed");
+      const { s } = await rpSession();
+      const log = runLog();
+      const r = run("prd.sh", ["rotate", "rp"], log.env);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain("Replan dropped: rp is done.");
+      expect(r.stdout).toContain("Marked rp done in the PRD registry (flags done)");
+      expect(r.stdout).not.toContain("Closing prd-rp for a replan");
+      expect((await s.done).code).toBe(143);
+      expect(existsSync(rpDir())).toBe(false);
+      expect(rows().find((x) => x.topic === "rp").flags).toEqual(["done"]);
+      expect(log.rotations()).toEqual([expect.objectContaining({ topic: "rp", outcome: "replan" })]);
+    },
+    scaledWait(60_000),
+  );
 });

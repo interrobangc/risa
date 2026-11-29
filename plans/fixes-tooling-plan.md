@@ -13,33 +13,26 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item               | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ------------------ | ----- | ------ | ------------------------------ |
-| 65    | 16   | RISA-1110          | opus  | merged | 4047193                        |
-| 66    | 16   | RISA-1109          | opus  | merged | 0301a22                        |
-| 67    | 16   | RISA-1056 (limits) | opus  | merged | 8d2b25a                        |
-| 68    | 16   | RISA-1056 (urgent) | opus  | merged | c23e54f                        |
+| Slice | Wave | Item                 | Model | State  | Merge into `prd/fixes-tooling`             |
+| ----- | ---- | -------------------- | ----- | ------ | ------------------------------------------ |
+| 69    | 17   | RISA-1112            | opus  | merged | 9de5cc2                                    |
+| 70    | 17   | RISA-1127, RISA-1145 | opus  | merged | 0ac5b02                                    |
+| 71    | 17   | RISA-1128            | opus  | merged | 3b8e843 (conflict in anchors.mjs resolved) |
+| 72    | 17   | RISA-1138            | opus  | merged | aa713ae                                    |
+| 73    | 17   | RISA-1143            | opus  | merged | 45c2115                                    |
 
-**Wave 16** (2026-11-28, this session on opus): slices 65, 66, 67. The edits in usage-aware-drain's hot files were agreed with Capt Janeway: keep `hookDecision`'s message shape, `runHook` and the size record's read/write as they are (their slice 4 edits them). RISA-1056's _urgent_ behaviour is slice 68 (blocked by 67; same wave): decided by the ask skeptic s44 (ask a100, option A: past urgent a session takes on no new work and hands over), which the user may veto. Hot files are set for the wave. All four merged; the gate is CI tier unit (`risa tier`). Slice 68's fix de47604 made the dispatcher's backlog nudge past urgent say hand off unasked. Filed: RISA-1112 (blame's notices still say dev). This session is past its soft limit: rotate after landing.
+Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
 
-**Wave 15 landed** 2026-11-28 in main as af94953 through PR #61: slices 60, 61, 64 on sonnet, 62, 63 on opus (RISA-1093, RISA-1095; merges d7ee519, e267922, c96873d, 84bcdde, ac8b29d, and the fix 2a38164). All 38 entry points use `isMain`; the five in usage-aware-drain's hot files went in with Capt Janeway's agreement (told at landing). The first gate failed (run 46208747794): twelve test fixtures copy loops modules by name and lacked `is-main.mjs`. CI unit green on b9df86a (run 46210658182); Codex clean on 2a8fb05; landed on an unsynced tip (main's 5 commits shared no file). Report filed; to-test/2026-11-28-2029-fixes-tooling.md; slice worktrees removed. The backlog session (Adm Hayes) was told at once and cuts the tag. No doc to fold: `loops/is-main-guards.test.mjs` holds the rule. Filed: RISA-1110 (`risa ci blame`: "could not fetch dev"), RISA-1111 (ship notify's edge, fixes-bug).
+**Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
 
-**Wave 14 landed** 2026-11-28 in main as e058adf through PR #57: slices 57, 58, 59, opus (RISA-1096, RISA-1101, RISA-1105; merges c6666ba, a118f38, 97d8f14). Synced with main twice (fc4a149 before, 27d8d4f after the merges, PR #54's `messages.mjs` line kept in the dispatch copy lists); CI unit green on 27d8d4f (run 46205328508); Codex clean on 83577ac. Report filed (a92); to-test/2026-11-28-1921-fixes-tooling.md; slice worktrees removed. No doc to fold: the limits and worker rule live in the header comments of `loops/test-limits.mjs` and `vitest.config.mjs`. Slice 57 measured each setting once (10 files beside a burner, 187/187): if full checks still time out at load 30-40, reopen it. A CI failure of `loops/dispatch-lock.test.mjs` (run 46198798378) is noted on RISA-1098.
-
-**Wave 13 landed** 2026-11-28 in main as 149e822 through PR #48: slices 54, 55, 56, opus (RISA-1076, RISA-1085, RISA-1069). Synced with main (b23f2a9) first: the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) moved to `loops/dispatch-home.test.mjs` and `pin.mjs` joined the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests); Codex clean on ba6596c. Report filed; to-test/2026-11-28-1620-fixes-tooling.md; slice worktrees removed. Slice 56's own check failed only in untouched files at load 29-39 (RISA-1096's ground).
-
-**Wave 12 landed** 2026-11-28 in main as c49040a through PR #37: slice 53, opus (RISA-1073; merged twice, a9eb9ec and 68950ed: its steps test passed only on a slice branch). Synced with main (b60d88c) first; tooling only, tier none; `env -u CLAUDE_CONFIG_DIR pnpm test` green on 68950ed; Codex clean on 466ed83. Report filed (a65); to-test/2026-11-28-1254-fixes-tooling.md; slice worktree removed. Takes effect with the next release tag.
-
-**Wave 11 landed** 2026-11-28 in main as 7c89472 through PR #35: slices 51, 52, opus (RISA-1066, RISA-1068; RISA-1066 cut by test file, dispatch to RISA-1069). Tooling only, tier none; `pnpm test` green on 4b86c75; Codex clean on 96796e9; landed on an unsynced tip (main's 4 new commits share no file). Report filed (a62); to-test/2026-11-28-1153-fixes-tooling.md; slice worktrees removed. Both slice checks stopped at their budget in the tooling step with nothing failed: filed as RISA-1073.
-
-Waves 1 to 10: in git history (`git log -p -- plans/fixes-tooling-plan.md`).
+Waves 1 to 15: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 11 to 15 in brief: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
 **For the next session:**
 
 - **A new `loops/` module that entry points import** must join the test fixtures' copy lists (`loops/dispatch-fixture.mjs` and eleven test files list `is-main.mjs`): a slice's own Check file won't show the miss, the wave's CI run does.
-- **Wave 16 is RISA-1056** (per-role context limits, moved in from self-recovery-4 on the user's word, under _From the user_; check `risa backlog show RISA-1056` reads prd=fixes-tooling). `loops/context.mjs` is usage-aware-drain's hot file: agree the edit with Capt Janeway (prd-usage-aware-drain) before writing the slices. If it is over 12 files or needs a plan, tell the backlog session, which gives it its own topic.
+- **`loops/context.mjs` is usage-aware-drain's hot file:** their slice 4 edits `hookDecision` and `runHook` next; agree any edit there with their orchestrator first.
 - **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
@@ -742,3 +735,53 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit
 **Acceptance criteria:**
 
 - Unit test (`loops/context.test.mjs`): for an orchestrator, planner and backlog session, a size between urgent and hard gives the urgent reminder at the crossing, none again within `remindMs`, and again after it; a size back under urgent clears `urgentOverAt`; between soft and urgent the soft reminders are unchanged; the inbox's messages are unchanged.
+
+## Slice 69: blame's notices and ci gate's messages name the trunk
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/blame.test.mjs
+
+**Build (RISA-1112):** slice 65 made `ci/ci-blame.mjs` read the trunk from the config; the words users read in `ci/blame.mjs` still say dev: the notices and filed items ("CI: … fails on dev", "Fails on dev too", "dev brake …") and the `BRAKE_NOTICE` regex that parses a brake notice back. Read the trunk as slice 65 does (`branches.trunk` through `loops/config.mjs`, once per command, passed through the `io` or request object, never at import) and put it in those strings. The parser must read both the new wording and old notices that say dev (live notices exist): widen the regex to the trunk's name or `dev`, don't swap it. In `ci/ci-gate.mjs`, the "dev synced in since …" and "what dev brought" messages name the trunk the same way. Keep function and JSON field names (`dev`, `devFailures` and the like); rename only words a user reads, and the header comments where they say dev for the trunk. Don't touch `ci/candidate.mjs`.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/blame.test.mjs`): with trunk `main`, a filed brake notice says main and parses back; an old notice saying dev still parses; with trunk `dev` the wording is unchanged.
+
+## Slice 70: risa ship's check runs CI again on a base whose run was cancelled
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1127, RISA-1145):** `ciVerdict` in `release/ship.mjs` reads a cancelled newest run as a failure, and main's CI cancels in progress per ref, so a backlog push every few minutes cancels the base's run (and a rerun) before it ends (v0.2.6, v0.2.7; worked around by pushing the base to a ci/full ref). Make a cancelled newest run (only `cancelled`; a `failure` still refuses) mean "run it again on its own ref": `requireCi` then requests a run on that commit through `ci/ci-runs.mjs`'s `requestRun` (tier `full`, a branch of the form `release-v<version>`, its default wait), which pushes a `ci/` ref that no backlog push cancels, and passes on a green verdict, refusing with its link otherwise. Have `ciVerdict` return a distinct marker for the cancelled case (say `{ ok: false, cancelled: true, why }`) so it stays pure and tested; the request goes in `requireCi`, with `requestRun` reached through an injectable io so the test fakes it. Print one line when it starts the run (what and why). Add one sentence to `loops/docs/ship.md` where it describes the check (trim as much).
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): a cancelled newest run gives the cancelled marker, a failed one doesn't; with a faked `requestRun`, a cancelled base passes on a green verdict and refuses with the run's link on a red one; a success needs no request.
+
+## Slice 71: risa anchors counts a slice merged from the trunk's merge commits
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/anchors.test.mjs
+
+**Build (RISA-1128):** `mergedSlices` (`loops/slice-fields.mjs`, used by `loops/anchors.mjs`) knows a slice is merged only from a table row with a merge SHA or a merged state, in the plan or `plans/<topic>-history.md`. A plan whose rows were trimmed with no history file (plans/fixes-tooling-plan.md, slices 1 to 64) reads every slice as unmerged, so anchors checks and budget-warns them all. Also count a slice merged when the checked ref's history (the `base` anchors already reads) has a commit whose subject names it: the orchestrator's merge subject `<type>(<topic>): … (slice <n>, …)` or `(slice <n>)`, scoped to this topic. Read that once (`git log --format=%s <base>`, filtered in JS), pass the subjects in as text so `checkAnchors` and `mergedSlices` stay pure; a git failure falls back to today's tables. Don't change `risa status-trim`.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/anchors.test.mjs`): a slice with no table row but a merge subject `feat(<topic>): … (slice 3, RISA-9)` in the subjects is merged; the same subject for another topic isn't; tables still count as today.
+
+## Slice 72: status-extra's process bound test no longer flakes under load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/status-extra.test.mjs
+
+**Build (RISA-1138):** the RISA-1031 bound test in `loops/status-extra.test.mjs` (around the `expect(existsSync(pids))` assertion) fails at load 22 to 24, even alone: the stub ps hasn't written its pid file before the 1 s bound kills its part. Make the test wait for what it asserts: have the stub write its pid file first thing and let the test give the bound room under load (the load-scaled timeouts slices 17, 31 and 32 added: use that helper, not a bigger constant), or assert on the bound's outcome without needing the stub to have started. Change only the test unless the bound in `loops/status-extra.mjs` takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/status-extra.test.mjs`): the bound test passes ten runs in a row with the load raised (a busy loop on a few cores, or the load env the helper reads set to 30), and still fails if the bound stops killing the part.
+
+## Slice 73: A slice's Check field may name a command
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-hook.test.mjs
+
+**Build (RISA-1143):** `loops/check-hook.sh` splits the slice's Check field on commas and spaces into `own_files` and runs `commands.testFile` with them, so a docs-only slice whose Check is `pnpm docs:budget` fails its unit step ("failed: docs:budget,pnpm"). Tell the two apart: a Check field whose entries are all existing files (or test-file paths) works as today; one that is a command (doesn't name a file in the worktree, e.g. starts with `pnpm`) runs as one command in the unit step's place, via the same `timed unit` wrapper, and its failure is recorded under the command's text. The tooling step then has no own files to narrow to. Keep the change in `check-hook.sh` and its test; update its header comment.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-hook.test.mjs`): a Check of `pnpm docs:budget` runs that command and passes when it passes, fails with its text when it fails; a Check naming a test file still runs testFile with it.

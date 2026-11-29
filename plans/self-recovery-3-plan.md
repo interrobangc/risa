@@ -4,15 +4,21 @@
 
 ## Status
 
-| Slice | Wave | State   | Merge into `prd/self-recovery-3` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | planned | —                                |
-| 2     | 1    | planned | —                                |
-| 3     | 1    | planned | —                                |
-| 4     | 1    | planned | —                                |
-| 5     | 2    | planned | —                                |
-| 6     | 2    | planned | —                                |
-| 7     | 2    | planned | —                                |
+**From the user:** none yet.
+
+**Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
+**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus. Slice 2 handed off (f6323a5), merged 30badab. Slice 6 handed off (df7eef3): adds the spent-row rule and edits rotate.test.mjs (RISA-1003 case, `waiting: 1`); slice 3's agent told. Slice 3 handed off (6f5e9d2; also edits loops/landed.mjs `doneFlags` to drop `replan`), merged 7ac919c; slice 6 merged after it, 54602c5 (4 is Markdown only, no clash). Slices 5 and 7 started, on opus. Slice 4 handed off (2b53ac9; its quick check hit one `loops/ask.test.mjs` flake under load, passes alone), merged 661c9ca: all seven merged; RISA-998, RISA-1040 marked done. Tier none (docs and tooling). Synced main in; full `risa check` on the synced tip failed at 885b38c (143 tooling tests): land-idle.mjs missing from the test fixtures' copy lists (sent to slice 7) and planned rows with no waiting items now spent in home.test/dispatch.test fixtures (sent to slice 6). Fixes merged: slice 7's fdeb80e (copy lists: land-idle, metrics, check-times) as 8093e3b; slice 6's a2c8e92 (home.test planned row `waiting: 1`). Full `risa check` passed on 8c0197e (gate green). Synced twice more (main rewritten by the backlog session on the user's word: redid the merge on f43f0e6; then v0.3.0 and fixes-bug), full check green on d52e0f4. Slice worktrees removed. PR #80 opened. Codex round 1 (d52e0f4), 4 P2 findings: three tracked and resolved (RISA-1166 spent row counts only triaged items; RISA-1167 rm --replan tears down before its merge; RISA-1168 rotate logs opened before the hand-off is confirmed; all fixes-bug, triaged); the land-idle home gate (thread PRRT_kwDOV9ctaM69Lqvr) fixed by a fix agent as 4dd2e7f (the backstop gated on the home via rotationGate; nudges still filed). Full check, push, `review --again`. **At landing:** message `Capt Saru · prd-fixes-bug (risa)` that self-recovery-3 is in main (RISA-1107, RISA-1124, RISA-1125 wait on `loops/dispatch`), and `Capt Jellico · prd-fixes-perf (risa)` (RISA-1144 waits on the prompt golden). Slice 7 handed off (6b65334; also exports `openQuestions` from dispatch-pick.mjs and `idleOf` from finish.mjs), merged 9e7dc39. Slice 5 handed off (3d43e5e), merged d616155.
+
+| Slice | Wave | State  | Merge into `prd/self-recovery-3` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | af7bc91                          |
+| 2     | 1    | merged | 30badab                          |
+| 3     | 1    | merged | 7ac919c                          |
+| 4     | 1    | merged | 661c9ca                          |
+| 5     | 2    | merged | d616155                          |
+| 6     | 2    | merged | 54602c5                          |
+| 7     | 2    | merged | 9e7dc39                          |
 
 ## Architectural decisions
 

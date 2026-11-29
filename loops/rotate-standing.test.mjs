@@ -1,6 +1,6 @@
 // `pnpm prd rotate` on a standing topic (RISA-952): its close when nothing
 // runnable waits, against rotate-fixture.mjs's throwaway repo and stub claude.
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -79,7 +79,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       // Landed (nothing past dev), one item, and fy (four) would take the lane.
       setUp(idle());
       const { s } = await fxSession();
-      const r = run("prd.sh", ["rotate", "fx"], caps);
+      const log = join(main, "..", "standing-run-log.jsonl");
+      const r = run("prd.sh", ["rotate", "fx"], { ...caps, RISA_RUN_LOG: log });
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(
         "Closing prd-fx instead of rotating: 1 waiting, under 3, and fy would start in its lane",
@@ -89,6 +90,14 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       expect(r.stdout).not.toContain("rotate-into.sh");
       expect((await s.done).code).toBe(143);
       expect(existsSync(fxDir())).toBe(false);
+      // One rotate event: closed (RISA-1040).
+      const events = readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+      expect(events.filter((e) => e.kind === "rotate")).toEqual([
+        expect.objectContaining({ topic: "fx", name: "prd-fx", outcome: "closed", midWave: false }),
+      ]);
       // rm leaves a standing row standing, not done.
       expect(JSON.parse(backlog("prd", "list", "--json")).find((x) => x.topic === "fx").flags).toEqual([
         "standing",
