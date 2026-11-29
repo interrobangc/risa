@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** slices 1 (bb80276) and 3 (f9e5e41) merged; slice 2 merged (d38e4fd); slice 4 running (started early 2026-11-29 (their blockers merged; run-through starts every ready slice), opus agent in `.loops/risa-next-5-4`). Gate: one CI run on the tip with 1-4 merged, then land; slice 5 after. Main has two landings to sync at the boundary (fixes-bug b4b57d6, cross-machine-messages 522c6bf). Note for slice 4: `loops/docs/project-config.md` is at 1022/1024 B (told the agent).
+**Now:** slices 1 (bb80276), 3 (f9e5e41), 2 (d38e4fd), 4 (74eb765, `feat!` with BREAKING CHANGE footer) merged. Next: `risa sync` (main has fixes-bug b4b57d6, cross-machine-messages 522c6bf), start slice 5 (all blockers merged), CI gate on 1-4; land 1-4 when green, slice 5 after.
 
 | Slice | Wave | State   | Merge into `prd/risa-next-5` |
 | ----- | ---- | ------- | ---------------------------- |
 | 1     | 1    | merged  | bb80276                      |
 | 3     | 1    | merged  | f9e5e41                      |
 | 2     | 2    | merged  | d38e4fd                      |
-| 4     | 2    | running |                              |
+| 4     | 2    | merged  | 74eb765                      |
 | 5     | 3    | planned |                              |
 
 **Slice models:** all five opus (each is real logic or prose judgment).
