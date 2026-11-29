@@ -74,6 +74,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1197 | bug | triaged | fixes-bug |  | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
 | RISA-1198 | feature | triaged | private-planning |  | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1199 | feature | triaged | private-planning-2 |  | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
+| RISA-1200 | bug | inbox |  |  | risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook,… |
 
 ## Items
 
@@ -346,3 +347,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record per topic; the orchestrator writes its Status hand-over there instead of on the PRD branch; the docs budget and heading checks read the store. After part 1. (inbox key 46e12b8fcd1a)
 - 2026-11-29 (Robert Bo Davis): The user, 2026-11-29: file both topics, before the next project joins the fleet.
+
+### RISA-1200 · bug · risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook,…
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook, 2026-11-29): after risa rm removed the topic's worktree, the orchestrator's 'bye' couldn't run risa bye, said 'this session ends' and stayed idle until the user closed the tab. risa land <topic> --local also refuses with no worktree (it asks for risa sync --force and risa check inside the missing worktree), so a leftover docs commit had to be cherry-picked by hand. Expected: bye and land handle a removed worktree, taking the verdict from the branch and registry, then end the session. (inbox key 43f2f555c2a9)
