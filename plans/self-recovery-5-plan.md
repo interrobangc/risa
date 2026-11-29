@@ -10,14 +10,14 @@
 
 **Models:** slices on opus (all carry real logic).
 
-| Slice | Wave | State                | Merge into `prd/self-recovery-5` |
-| ----- | ---- | -------------------- | -------------------------------- |
-| 1     | 1    | started (2026-11-29) | —                                |
-| 2     | 2    | —                    | —                                |
-| 3     | 2    | —                    | —                                |
-| 4     | 3    | —                    | —                                |
-| 5     | 3    | —                    | —                                |
-| 6     | 4    | —                    | —                                |
+| Slice | Wave | State                            | Merge into `prd/self-recovery-5` |
+| ----- | ---- | -------------------------------- | -------------------------------- |
+| 1     | 1    | agent spawned (opus, 2026-11-29) | —                                |
+| 2     | 2    | —                                | —                                |
+| 3     | 2    | —                                | —                                |
+| 4     | 3    | —                                | —                                |
+| 5     | 3    | —                                | —                                |
+| 6     | 4    | —                                | —                                |
 
 **Backlog:** claim RISA-912 as slice 1 starts; `done` after 6.
 
