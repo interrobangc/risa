@@ -10,13 +10,13 @@
 
 Anchors (2026-11-29): the 4 misses are names the slices create (`vitest-rerun.json`, `loops/test-quarantine.test.mjs`, `waveTier`, `waveProposal`); nothing to fix.
 
-Wave 1 (slices 1, 2, 3) starting 2026-11-29.
+Wave 1 (slices 1, 2, 3): worktrees made and agents spawned on opus, 2026-11-29 (slice agent briefs: `risa prompt slice ci-churn-2 <n>`).
 
 | Slice | Wave | State   | Merge into `prd/ci-churn-2` |
 | ----- | ---- | ------- | --------------------------- |
-| 1     | 1    | planned |                             |
-| 2     | 1    | planned |                             |
-| 3     | 1    | planned |                             |
+| 1     | 1    | working |                             |
+| 2     | 1    | working |                             |
+| 3     | 1    | working |                             |
 | 4     | 2    | planned |                             |
 | 5     | 2    | planned |                             |
 
