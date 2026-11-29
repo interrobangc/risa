@@ -26,7 +26,7 @@
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
 # plan session the carry-on prompt as its first message (open-session.mjs).
 #
-# It opens the command in a new iTerm2 tab (the host layer, host.mjs) and
+# It opens the command in a new iTerm2 tab, else a tmux window (the host layer, host.mjs) and
 # writes it to that tab as `exec`, so the tab closes when the session ends: in
 # the current window, else (iTerm2 hidden, minimised, no key window) the first
 # window, else a new window. --background leaves iTerm2 where it is (no
@@ -104,5 +104,5 @@ if ((print == 0)); then
   ((rc == 3)) || exit "$rc"
 fi
 
-if ((print == 0)); then echo "iTerm2 isn't here ($out): run this in a new terminal to open $session${title:+ as $title} ($how):"; else echo "$session${title:+ as $title} ($how):"; fi
+if ((print == 0)); then echo "No terminal tab here (iTerm2, else tmux; $out): run this in a new terminal to open $session${title:+ as $title} ($how):"; else echo "$session${title:+ as $title} ($how):"; fi
 echo "  $command"

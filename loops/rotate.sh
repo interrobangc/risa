@@ -46,10 +46,10 @@
 # line), midWave and the reason when given (RISA-1040: a landing with no
 # rotation after it shows; land-idle.mjs counts neither failed nor refused).
 #
-# Then it opens rotate-into.sh in a background iTerm2 tab (the opener's
+# Then it opens rotate-into.sh in a background terminal tab (iTerm2, else tmux) (the opener's
 # --background) and returns at once, so the calling session can say its last
 # line; the tab ends the old session and starts the fresh one under the same
-# name. Without iTerm2 it prints that command to run and ends nothing.
+# name. With neither, it prints that command to run and ends nothing.
 #
 #   rotate.sh --self [--brief <file>] [--reason <text>]
 #   rotate.sh --self --brief-path
@@ -94,7 +94,7 @@ refuse() {
 # opener's "Opened … tab" only says a tab opened; rotate-into.sh in it may still refuse. So wait
 # up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
 # marks the record rotating, or the record is already replaced: rotate.mjs handoff-wait); none,
-# and this says so, with rotate-into's reason when it left one, and exits 1. Without iTerm2 the
+# and this says so, with rotate-into's reason when it left one, and exits 1. With no tab (neither iTerm2 nor tmux), the
 # printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
 # opened once started (or printed), failed when the opener fails or no start is seen.
 handoff() {

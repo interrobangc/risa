@@ -737,7 +737,7 @@ describe("pnpm prd open", () => {
 
   it("prints the command without iTerm2, and with --print", () => {
     const out = ok(["auto"], { RISA_ITERM_APP: join(root, "no-such-app") });
-    expect(out).toMatch(/iTerm2 isn't here/);
+    expect(out).toMatch(/^No terminal tab here.*iTerm2.*tmux/m);
     expect(out).toContain(
       `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
     );

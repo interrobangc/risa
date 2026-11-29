@@ -146,7 +146,7 @@ export const liveSession = async (extra = {}) => {
 /** The rotate-into.sh line the opener printed. */
 export const printedLine = (out) => {
   const lines = out.split("\n");
-  const i = lines.findIndex((l) => l.startsWith("iTerm2 isn't here"));
+  const i = lines.findIndex((l) => l.startsWith("No terminal tab here"));
   expect(i).toBeGreaterThanOrEqual(0);
   return lines[i + 1].trim();
 };
