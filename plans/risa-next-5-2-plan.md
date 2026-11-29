@@ -8,13 +8,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-**Now:** wave 2 landed in main as b343e33 via PR #90 (2026-11-29, --no-review: Codex out of credits; tier none; landed on an unsynced tip, typecheck only, main's 6 commits share no file). Slice 2 worktree removed. Next session: start wave 3 (slice 3, opus, Markdown only): `risa sync` first, then `risa slice risa-next-5-2 3`; its gate is `pnpm format:check`, `pnpm docs:budget`, `pnpm docs:headings`; open the PR with `risa pr` and land without `risa review` (docs only). Then `risa backlog done RISA-1102`, file the plan's On-landing fixes-nit (already RISA-1164), and `risa rm risa-next-5-2`. For slice 3: `loops/watchdog.mjs`'s header still says "The LaunchAgent" (code comment, not Markdown: leave it, or note RISA-1164). Slice 2 departures: `WorkingDirectory` unquoted (systemd doesn't unquote it), `%`/`$` escaped. Known: the full check flakes under load (3 unnamed failures, twice; rerun green). Codex out of credits: land with --no-review while that holds. RISA-1172 (tmux session prefix match) filed as fixes-bug.
+**Now:** wave 3 under way (session 2026-11-29): synced main --force as ac1ef8f (main had touched CHANGELOG.md, which slice 3 edits); slice 3 starting (worktree `.loops/risa-next-5-2-3`, agent on opus). Gate: `pnpm format:check`, `pnpm docs:budget`, `pnpm docs:headings`, then `pnpm test` on the synced tip; PR with `risa pr`, land without `risa review` (docs only). After landing: `risa backlog done RISA-1102`, the On-landing fixes-nit is RISA-1164 (filed), then `risa rm risa-next-5-2`. Earlier: wave 2 landed as b343e33 via PR #90 (--no-review, Codex out of credits). For slice 3: `loops/watchdog.mjs`'s header still says "The LaunchAgent" (code comment: leave it, or note RISA-1164). Known: the full check flakes under load (rerun green). RISA-1172 (tmux session prefix match) filed as fixes-bug.
 
-| Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
-| ----- | ---- | ------ | ------------------------------ |
-| 1     | 1    | landed | d150a9f (PR #85)               |
-| 2     | 2    | landed | e555374 (PR #90)               |
-| 3     | 3    | ready  |                                |
+| Slice | Wave | State   | Merge into `prd/risa-next-5-2` |
+| ----- | ---- | ------- | ------------------------------ |
+| 1     | 1    | landed  | d150a9f (PR #85)               |
+| 2     | 2    | landed  | e555374 (PR #90)               |
+| 3     | 3    | started |                                |
 
 **Slice models:** 1 and 2 opus (backend logic and stubs to work out); 3 opus (prose for outsiders).
 
