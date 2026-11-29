@@ -13,10 +13,13 @@ fi
 # The pin (loops/pin.mjs target): run from a release in a project whose risaVersion
 # names another, the pinned release runs instead, or the refusal naming its install
 # line exits 2. Before --root, so the dispatcher's `risa --root` follows the pin.
-pin_rc=0
-pinned=$(node "$root/loops/pin.mjs" target "${1:-}") || pin_rc=$?
-if ((pin_rc)); then exit "$pin_rc"; fi
-if [[ -n $pinned ]]; then
+# It fails open: a folder without pin.mjs, or any failure but that exit 2, runs this code.
+pin_rc=0 pinned=""
+if [[ -f $root/loops/pin.mjs ]]; then
+  pinned=$(node "$root/loops/pin.mjs" target "${1:-}") || pin_rc=$?
+fi
+if ((pin_rc == 2)); then exit 2; fi
+if ((pin_rc == 0)) && [[ -n $pinned && -x $pinned/bin/risa ]]; then
   exec "$pinned/bin/risa" "$@"
 fi
 # `risa --root`: the folder this command runs from, by the resolution above. A
