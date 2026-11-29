@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus. Slice 2 handed off (f6323a5), merged 30badab. Slice 6 handed off (df7eef3): adds the spent-row rule and edits rotate.test.mjs (RISA-1003 case, `waiting: 1`); merges after 3 and 4; slice 3's agent told.
+**Wave 1** (slices 1–4) started 2026-11-29: worktrees made, one opus agent each spawned (slice 4 too: a spike with judgement, no `Model: sonnet`); `risa watch --wait` running. Slice 1 handed off (0c50c9f), merged af7bc91. Slice 6 (blocked only by 1) started early, on opus. Slice 2 handed off (f6323a5), merged 30badab. Slice 6 handed off (df7eef3): adds the spent-row rule and edits rotate.test.mjs (RISA-1003 case, `waiting: 1`); slice 3's agent told. Slice 3 handed off (6f5e9d2; also edits loops/landed.mjs `doneFlags` to drop `replan`), merged 7ac919c; slice 6 merged after it, 54602c5 (4 is Markdown only, no clash). Slices 5 and 7 started, on opus.
 
 | Slice | Wave | State   | Merge into `prd/self-recovery-3` |
 | ----- | ---- | ------- | -------------------------------- |
 | 1     | 1    | merged  | af7bc91                          |
 | 2     | 1    | merged  | 30badab                          |
-| 3     | 1    | working | —                                |
+| 3     | 1    | merged  | 7ac919c                          |
 | 4     | 1    | working | —                                |
-| 5     | 2    | planned | —                                |
-| 6     | 2    | handed  | — (waits for 3, 4: plan order)   |
-| 7     | 2    | planned | —                                |
+| 5     | 2    | working | —                                |
+| 6     | 2    | merged  | 54602c5                          |
+| 7     | 2    | working | —                                |
 
 ## Architectural decisions
 
