@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
-import { ghTarget, withInbox } from "./inbox-move.mjs";
+import { ghTarget, withInbox, withoutTrunkInbox } from "./inbox-move.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const INBOX_REL = "plans/inbox.md";
@@ -154,7 +154,7 @@ describe("backlog inbox to-repo", () => {
     ]);
     const config = JSON.parse(git(origin, "show", "dev:risa.json"));
     expect(config.inbox).toEqual({ repo: store });
-    expect(config.paths.inbox).toBe(INBOX_REL);
+    expect(config.paths).not.toHaveProperty("inbox");
     expect(git(origin, "log", "-1", "--format=%s", "dev")).toMatch(/inbox: move the inbox to its store$/);
     expect(git(origin, "log", "-1", "--format=%b", "dev")).toContain(`Store: ${store}`);
     // The working tree is the pickup's: untouched here.
@@ -282,5 +282,26 @@ describe("the move's parts", () => {
     expect(withInbox('{\n  "name": "sample"\n}\n', "git@x:a/b.git")).toBe(
       '{\n  "name": "sample",\n  "inbox": { "repo": "git@x:a/b.git" }\n}\n',
     );
+  });
+
+  it("drops paths.inbox from the config it writes, the rest as written", () => {
+    const text =
+      '{\n  "name": "sample",\n  "paths": {\n    "backlog": "p/b.md",\n    "inbox": "p/i.md",\n    "tooling": ["bin"]\n  }\n}\n';
+    expect(withInbox(text, "git@x:a/b.git")).toBe(
+      '{\n  "name": "sample",\n  "paths": {\n    "backlog": "p/b.md",\n    "tooling": ["bin"]\n  },\n  "inbox": { "repo": "git@x:a/b.git" }\n}\n',
+    );
+  });
+
+  it.each([
+    [
+      "last in its group",
+      '{ "paths": { "backlog": "b.md", "inbox": "i.md" }, "name": "s" }',
+      '{ "paths": { "backlog": "b.md" }, "name": "s" }',
+    ],
+    ["alone in its group", '{ "paths": { "inbox": "i.md" } }', '{ "paths": {  } }'],
+    ["absent", '{ "paths": { "backlog": "b.md" } }', '{ "paths": { "backlog": "b.md" } }'],
+    ["only on one line", '{"paths":{"inbox":"i.md","plans":"p"}}', '{"paths":{"plans":"p"}}'],
+  ])("takes paths.inbox out when it is %s", (_what, text, out) => {
+    expect(withoutTrunkInbox(text)).toBe(out);
   });
 });

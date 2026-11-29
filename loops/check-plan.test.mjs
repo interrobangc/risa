@@ -14,6 +14,7 @@ import {
   parseArgs,
   planBudget,
   planRules,
+  workFiles,
 } from "./check-plan.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -784,6 +785,18 @@ describe("planRules and --plan before the skeptic", () => {
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
+  });
+
+  it("drops only the keep-out clause's files, not the rest of its sentence (RISA-1136)", () => {
+    const build = (/** @type {string} */ text) =>
+      `## Slice 1: x\n\n**Build:** ${text}\n\n**Acceptance criteria:**\n\n- y\n`;
+    expect(workFiles(build("Edit `a.mjs` and leave `b/` alone."))).toEqual(["a.mjs"]);
+    expect(workFiles(build("Leave `b/` alone, then edit `a.mjs`."))).toEqual(["a.mjs"]);
+    expect(workFiles(build("Edit `a.mjs` but don't touch `b/` or `c.mjs`."))).toEqual(["a.mjs"]);
+    // A sentence that only keeps out still drops its files, a list's "and" included.
+    expect(workFiles(build("Leave `b/` and `c.mjs` alone."))).toEqual([]);
+    expect(workFiles(build("Leave the docs and `b/` alone: `c.mjs` follows later."))).toEqual([]);
+    expect(workFiles(build("Stay out of `b/`. Edit `a.mjs`."))).toEqual(["a.mjs"]);
   });
 
   it("--plan reads the running topics as prd list does: a line each and exit 1; a clean plan exits 0", () => {

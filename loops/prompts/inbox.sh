@@ -8,11 +8,13 @@
 # every project on this machine (prd.sh inbox opens it once): it lists the store's
 # projects (inbox-store.mjs projects: the machine config's repos with inbox, then
 # the store's other files), routes each idea to one, and writes through the store
-# CLI, run by its absolute path in this tool's install. Without one, the trunk
-# inbox's prompt, unchanged.
+# CLI, run by its absolute path in this tool's install: RISA_TOOL_DIR when set
+# (prompt-render.mjs runs a copy of loops/ in a throwaway repo with no backlog/,
+# and names the install it copied), else the folder above loops/. Never the
+# project root. Without one, the trunk inbox's prompt, unchanged.
 (($# == 1)) || die "prompt: inbox takes no topic or options"
 if store_repo=$(config_get inbox.repo 2>/dev/null); then
-  store_cli=${loops_lib_dir%/*}/backlog/inbox-store.mjs
+  store_cli=${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/inbox-store.mjs
   s="node $(printf %q "$store_cli")"
   listed=$(node "$store_cli" projects) || die "prompt: inbox couldn't list the inbox store's projects"
   projects=""
