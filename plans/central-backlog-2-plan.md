@@ -10,7 +10,9 @@
 
 **Models:** slices on opus.
 
-**Now:** wave 2 landed in main via PR #113 (main 9b3d30f; CI unit run 46269875641 on 598dfa6; `--no-review`: Codex out of credits; report a183; to-test/2026-11-29-0904-central-backlog-2.md). RISA-1170 marked done (slices 4, 5 landed). Wave 1 landed as 995543c (PR #112, report a182). Docs for waves 1-3 fold in at slice 6, as the plan says. **Wave 3 running (2026-11-29):** sync skipped (no shared file); slice 3 (opus) handed off c7fe530, merged e1c71fa; gate run 46271739650 failed (dispatch-context, dispatch-restart tests): fix 2cee240 merged 24f84cd; gate green (run 46272700256 on 6b55878); sync skipped; slice 3 worktree removed; PR #114 open, Codex review out. Slice 3 skipped the PRD's "the record's end says `idle`" (session.sh doesn't clear a stale field): slice 6 or a fix decides. Its `onlyWaits` doesn't count `risa ask --wait` as a wait (holds open: conservative).
+**Now:** wave 3 landed in main via PR #114 (main 645dae3; CI unit run 46272700256 on 6b55878; `--no-review`: Codex out of credits; landed on an unsynced tip, main's 4 commits shared no file; to-test/2026-11-29-0932-central-backlog-2.md; report filed). Slice 3's worktree removed. Waves 1 (995543c, PR #112) and 2 (9b3d30f, PR #113) landed earlier. **Next: wave 4** — slice 6 alone, on opus; ready: `research-store` is done and `fixes-nit` is idle (checked 2026-11-29). `risa sync` first (it needs research-store's golden file: `--force` if sync skips). Gate: tooling only (prompts, golden, docs): `risa tier`, else `pnpm test`. Slice 6 folds in the docs for waves 1-4; at the last landing mark RISA-1169 and RISA-1123 done, then `risa rm central-backlog-2`.
+
+**Wave 3 notes for slice 6:** slice 3 skipped the PRD's "the record's end says `idle`" (session.sh doesn't clear a stale field): slice 6 may add it or the docs leave it out (RISA-1169 note). Its `onlyWaits` doesn't count `risa ask --wait` as a wait (holds open: conservative). `loops/dispatch-context.test.mjs` and `loops/dispatch-restart.test.mjs` keep their own module lists, like `dispatch-fixture.mjs`: a new dispatch.mjs import goes in all three.
 
 **Wave 2 notes for later slices:** the dispatcher's sleep lists the own mailbox once a second (listMessages' day-old cleanup runs that often); `tick` returns `mail` (undelivered ids) from every return, untested on its own. The budget block sits inside the ranks overlay's condition; shares come only from the ranks it read (ranks off: shares 0); `digestsNow` added to fleet-budget.mjs.
 
@@ -22,7 +24,7 @@
 | 4     | 1    | landed  | 253a9f1                            |
 | 2     | 2    | landed  | 7aa4a7a                            |
 | 5     | 2    | landed  | 626f5a1                            |
-| 3     | 3    | merged  | e1c71fa                            |
+| 3     | 3    | landed  | e1c71fa, fix 24f84cd               |
 | 6     | 4    | planned | —                                  |
 
 **Backlog:** RISA-1169 is `done` when slices 1, 2, 3 and 6 have landed; RISA-1170 when slices 4 and 5 have; RISA-1123 at the PRD's landing, with the note the PRD's _Decisions_ table gives (no code: the inbox home and asks through the store already cover it).
