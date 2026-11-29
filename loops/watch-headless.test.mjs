@@ -1,0 +1,237 @@
+// The watch with hand-off files and headless slices (RISA-912): the pure reader and
+// decision on fictional facts, and the command on a throwaway .loops (temp sessions,
+// watch and hand-off folders; no real session).
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { toolCmd } from "./config.mjs";
+import { gitInit } from "./git-init.mjs";
+import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./watch.mjs";
+import { factsOf } from "./workers.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const NOW = Date.parse("2026-11-24T12:00:00Z");
+const M = 60_000;
+const at = (min) => new Date(NOW - min * M).toISOString();
+const settings = settingsFrom({});
+
+/** A slice worktree T-2 on slice/T/2, nothing changed. */
+const tree = {
+  name: "T-2",
+  dir: "/m/.loops/T-2",
+  branch: "slice/T/2",
+  lastCommitAt: at(5),
+  changes: [],
+  lastChangeAt: null,
+};
+/** The headless slice's own session heartbeat: a turn that ended MIN minutes ago (a Stop). */
+const sessionBeat = (min) => ({
+  session: "slice-T-2",
+  pid: 42,
+  agent: null,
+  worktree: "T-2",
+  firstAt: at(60),
+  lastStart: at(min + 1),
+  lastEnd: at(min + 1),
+  stoppedAt: at(min),
+  running: {},
+});
+const headlessRecord = (extra = {}) => ({
+  name: "slice-T-2",
+  record: { pid: 42, kind: "slice", topic: "T", headless: "true", sessionId: "s1", ...extra },
+  live: !extra.ended,
+});
+const facts = ({ heartbeats = [], records = [] } = {}) =>
+  factsOf({ worktrees: [tree], heartbeats, leases: [], processes: [], records, now: NOW });
+const workers = (f, handoffs = {}) =>
+  watchFacts({ topic: "T", facts: f, plan: {}, asks: [], handoffs }).workers;
+const run = (ws, extra = {}) =>
+  decide({ now: NOW, workers: ws, orchestrator: null, marks: {}, usual: null, settings, ...extra });
+
+const final = (min = 2) => ({
+  at: at(min),
+  head: "abc123",
+  sessionId: "s1",
+  text: "Hand-off: slice 2\n\nall done",
+  final: true,
+});
+
+describe("hand-offs in the decision", () => {
+  const live = () =>
+    workers(facts({ heartbeats: [sessionBeat(1)], records: [headlessRecord()] }), { 2: final() });
+
+  it("a final hand-off is `handoff` once, then not again after it was raised", () => {
+    const d = run(live());
+    expect(d.workers[0]).toMatchObject({ n: "2", action: "handoff", handoffAt: at(2) });
+    expect(d.workers[0].reason).toMatch(/final hand-off is in.*watch --handoff 2/);
+    expect(hasAction(d)).toBe(true);
+    const state = nextState(null, d, NOW, null, { raise: true });
+    expect(state.handoffs).toEqual({ 2: at(2) });
+    // Not raised by a plain reading.
+    expect(nextState(null, d, NOW, null).handoffs).toEqual({});
+    const again = run(live(), { handoffsRaised: state.handoffs });
+    expect(again.workers[0].action).toBe("none");
+    expect(hasAction(again)).toBe(false);
+    // A newer one is raised again.
+    const newer = workers(facts({ heartbeats: [sessionBeat(1)], records: [headlessRecord()] }), {
+      2: final(1),
+    });
+    expect(run(newer, { handoffsRaised: state.handoffs }).workers[0].action).toBe("handoff");
+  });
+
+  it("comes before any other action, and a quiet slice with its final hand-off in is left alone", () => {
+    const quiet = workers(facts({ heartbeats: [sessionBeat(30)], records: [headlessRecord()] }), {
+      2: final(30),
+    });
+    expect(run(quiet).workers[0]).toMatchObject({ state: "quiet", action: "handoff" });
+    const raised = run(quiet, { handoffsRaised: { 2: at(30) } }).workers[0];
+    expect(raised).toMatchObject({ state: "quiet", action: "none" });
+    expect(raised.reason).toMatch(/final hand-off is in/);
+  });
+
+  it("a non-final hand-off gives none", () => {
+    const f = facts({ heartbeats: [sessionBeat(1)], records: [headlessRecord()] });
+    const d = run(workers(f, { 2: { ...final(), final: false, text: "working" } }));
+    expect(d.workers[0].action).toBe("none");
+  });
+});
+
+describe("headless slices", () => {
+  it("with session-level heartbeats (agent null, a Stop after a turn) reads neither unknown nor stopped", () => {
+    const [f] = facts({ heartbeats: [sessionBeat(1)], records: [headlessRecord()] });
+    expect(f).toMatchObject({ unknown: false, stopped: false, headless: { name: "slice-T-2", live: true } });
+    expect(run(workers([f])).workers[0]).toMatchObject({ state: "ok", action: "none" });
+  });
+
+  it("quiet past the limit with no final hand-off: a nudge naming its SendMessage name", () => {
+    const f = facts({ heartbeats: [sessionBeat(25)], records: [headlessRecord()] });
+    const w = run(workers(f)).workers[0];
+    expect(w).toMatchObject({ state: "quiet", action: "nudge" });
+    expect(w.reason).toMatch(/SendMessage to slice-T-2/);
+  });
+
+  it("still quiet after an unreplied nudge: the restart line names `risa slice T 2 --restart`", () => {
+    const f = facts({ heartbeats: [sessionBeat(25)], records: [headlessRecord()] });
+    const w = run(workers(f), { marks: { 2: [{ mark: "nudged", at: at(12) }] } }).workers[0];
+    expect(w).toMatchObject({ state: "quiet", action: "restart" });
+    // The tool command: `risa` in a project, the fixture config's in the tests.
+    expect(w.reason).toContain(`restart with ${toolCmd.prd} slice T 2 --restart`);
+  });
+
+  it("a headless record with `ended` reads stopped", () => {
+    const [f] = facts({ records: [headlessRecord({ ended: at(3) })] });
+    expect(f).toMatchObject({ unknown: false, stopped: true });
+    expect(run(workers([f])).workers[0]).toMatchObject({ state: "stopped", action: "none" });
+  });
+
+  it("a subagent slice (no record) reads as before", () => {
+    const sub = {
+      session: "prd-T",
+      pid: 7,
+      agent: "a1",
+      worktree: "T-2",
+      firstAt: at(60),
+      lastStart: at(25),
+      lastEnd: at(25),
+      stoppedAt: null,
+      running: {},
+    };
+    // The orchestrator's own session heartbeat naming the worktree isn't the slice's agent.
+    const orch = { ...sessionBeat(1), session: "prd-T" };
+    const [f] = facts({ heartbeats: [sub] });
+    expect(f).toMatchObject({ unknown: false, stopped: false, headless: null });
+    const w = run(workers([f])).workers[0];
+    expect(w).toMatchObject({ state: "quiet", action: "nudge" });
+    expect(w.reason).not.toMatch(/SendMessage|--restart/);
+    expect(facts({ heartbeats: [orch] })[0].unknown).toBe(true);
+    const stopped = facts({ heartbeats: [{ ...sub, stoppedAt: at(20) }] })[0];
+    expect(stopped.stopped).toBe(true);
+  });
+});
+
+describe("the command", () => {
+  let root, loops, sessions, watchDir;
+  const env = () => ({
+    ...process.env,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_ASKS_DIR: join(root, "asks"),
+    RISA_WATCH_DIR: watchDir,
+    RISA_LEASE_ROOT: join(root, "lease"),
+    RISA_BROWSER_LEASES: "",
+    RISA_RUN_LOG: join(root, "none.jsonl"),
+    RISA_CHECK_LOG: join(root, "none.log"),
+    RISA_WATCH_POLL: "1",
+    RISA_WATCH_WAKE: "off",
+  });
+  const watch = (...args) =>
+    spawnSync("node", [join(HERE, "watch.mjs"), "T", ...args], { encoding: "utf8", env: env() });
+  const handoffFile = () => join(root, "main", ".loops", ".handoffs", "T", "2.json");
+  const writeHandoff = (body) => {
+    mkdirSync(dirname(handoffFile()), { recursive: true });
+    writeFileSync(handoffFile(), JSON.stringify(body));
+  };
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "watch-headless-")));
+    loops = join(root, "main", ".loops");
+    sessions = join(loops, ".sessions");
+    watchDir = join(root, "watch");
+    mkdirSync(sessions, { recursive: true });
+    const dir = join(loops, "T-2");
+    gitInit(["-q", "-b", "slice/T/2", dir]);
+    spawnSync("git", [
+      "-C",
+      dir,
+      "-c",
+      "user.email=loop@example.test",
+      "-c",
+      "user.name=Fixture",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "chore: start",
+    ]);
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("--handoff exits 1 with none; --wait returns 0 on a new final hand-off, then --handoff 2 prints it", () => {
+    const none = watch("--handoff", "2");
+    expect(none.status).toBe(1);
+    expect(none.stderr).toMatch(/T-2 has no hand-off/);
+    expect(watch("--wait", "--timeout", "2").status).toBe(75);
+    writeHandoff({
+      at: new Date().toISOString(),
+      head: "abc123",
+      sessionId: "s1",
+      text: "Hand-off: slice 2\n\nbuilt it",
+      final: false,
+    });
+    expect(watch("--wait", "--timeout", "2").status).toBe(75);
+    const atFinal = new Date().toISOString();
+    writeHandoff({
+      at: atFinal,
+      head: "def456",
+      sessionId: "s1",
+      text: "Hand-off: slice 2\n\nbuilt it",
+      final: true,
+    });
+    const woke = watch("--wait", "--json", "--timeout", "30");
+    expect(woke.status).toBe(0);
+    expect(JSON.parse(woke.stdout).workers).toEqual([
+      expect.objectContaining({ name: "T-2", action: "handoff" }),
+    ]);
+    const state = JSON.parse(readFileSync(join(watchDir, "T", "state.json"), "utf8"));
+    expect(state.handoffs).toEqual({ 2: atFinal });
+    // Raised: --wait doesn't return on it again.
+    expect(watch("--wait", "--timeout", "2").status).toBe(75);
+    const shown = watch("--handoff", "2");
+    expect(shown.status).toBe(0);
+    expect(shown.stdout).toContain(`at: ${atFinal}`);
+    expect(shown.stdout).toContain("head: def456");
+    expect(shown.stdout).toContain("Hand-off: slice 2\n\nbuilt it");
+  });
+});
