@@ -10,14 +10,14 @@
 
 **Models:** slices on opus (none marked sonnet).
 
-| Slice | Wave | State       | Merge into `prd/fleet-placement` |
-| ----- | ---- | ----------- | -------------------------------- |
-| 1     | 1    | started     |                                  |
-| 2     | 2    | not started |                                  |
-| 3     | 3    | not started |                                  |
-| 4     | 3    | not started |                                  |
-| 5     | 4    | not started |                                  |
-| 6     | 5    | not started |                                  |
+| Slice | Wave | State                  | Merge into `prd/fleet-placement` |
+| ----- | ---- | ---------------------- | -------------------------------- |
+| 1     | 1    | agent on opus, working |                                  |
+| 2     | 2    | not started            |                                  |
+| 3     | 3    | not started            |                                  |
+| 4     | 3    | not started            |                                  |
+| 5     | 4    | not started            |                                  |
+| 6     | 5    | not started            |                                  |
 
 **Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-2` carries placement away from home, moving a lane at rotation and placed planners.
 
