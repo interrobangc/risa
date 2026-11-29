@@ -13,13 +13,13 @@
 | Slice | Wave | State                                                                               | Merge into `prd/self-recovery-6` |
 | ----- | ---- | ----------------------------------------------------------------------------------- | -------------------------------- |
 | 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits) | 23a33718                         |
-| 2     | 2    | pending                                                                             | —                                |
-| 3     | 2    | pending                                                                             | —                                |
+| 2     | 2    | started (worktree self-recovery-6-2, opus agent spawned)                            | —                                |
+| 3     | 2    | started (worktree self-recovery-6-3, opus agent spawned)                            | —                                |
 | 4     | 3    | pending                                                                             | —                                |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
-**Next:** wave 2: slices 2 and 3 at once (both on opus), after `risa backlog ingest`/`list` and `risa backlog prd list` for new hot-file clashes.
+**Next:** wave 2 running (slices 2 and 3, opus). Boundary checks done 2026-11-29: ingest nothing new, no new self-recovery-6 items (RISA-1202 is self-recovery-7), no hot-file clash; `risa sync` needed no merge. Then: merge 2, 3 in order, `risa ci run <tier>`, PR, review, land, rotate.
 
 **Notes:** slice 1: the sample project's `risa serve` hook starts no process (writes a port only), so the PRD's `risa serve` row stays "assumed" until a real project's hook is looked at.
 
