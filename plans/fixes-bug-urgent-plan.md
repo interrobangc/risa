@@ -10,11 +10,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-bug-urgent` |
-| ----- | ---- | --------- | ----- | -------- | --------------------------------- |
-| 7     | 3    | RISA-1052 | opus  | starting | —                                 |
-| 8     | 3    | RISA-1126 | opus  | starting | —                                 |
-| 9     | 3    | RISA-1032 | opus  | starting | —                                 |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug-urgent` |
+| ----- | ---- | --------- | ----- | ------- | --------------------------------- |
+| 7     | 3    | RISA-1052 | opus  | working | —                                 |
+| 8     | 3    | RISA-1126 | opus  | working | —                                 |
+| 9     | 3    | RISA-1032 | opus  | working | —                                 |
 
 **Wave 3** (2026-11-28): synced main in first (824 commits behind). RISA-1137 (`loops/host.mjs` `claudeConfigDir`) waits: `loops/host` is usage-aware-drain's hot prefix and its accounts code; asked the backlog session whether that topic takes it. RISA-1032 runs now: `loops/dispatch-pick.mjs` is under usage-aware-drain's `loops/dispatch` prefix, but that topic's diff doesn't touch the file (a region of our own).
 
