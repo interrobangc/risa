@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless sessions (RISA-438): a planner or orchestrator run as a Claude Code
+// Headless sessions (RISA-438): a planner, orchestrator or slice run as a Claude Code
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
 // terminal tab. This is the one file that runs claude's background commands
 // (`--bg`, `agents --json`, `stop`, `attach`) or reads their output; every other
@@ -27,8 +27,11 @@
 //       settings file from the host layer, parsed) plus an `env` block of
 //       RISA_SESSION_NAME, RISA_SESSIONS_DIR, RISA_CONTEXT_HOOK, RISA_SESSION_ID,
 //       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
-//       is never this one's), every other RISA_* and PATH of ENV. Only plan and
-//       prd run headless; any other kind throws.
+//       is never this one's), every other RISA_* and PATH of ENV. Only plan, prd
+//       and slice run headless; any other kind throws. A slice (RISA-912) takes
+//       the prd kind's BASE, plus a Stop hook beside BASE's own (`node
+//       <loops>/slice-handoff.mjs`, the hand-off writer) and RISA_CONTEXT_HOOK
+//       set to <loops>/slice-context.mjs (its context hook).
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { sessionId, name })  the background row with that sessionId,
 //       else (no sessionId match, NAME given) the one with that name; null
@@ -38,7 +41,8 @@
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
-//       makes the session's UUID, writes its settings file
+//       makes the session's UUID, writes its settings file (a slice's from the
+//       host layer's prd settings)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
 //       --session-id <uuid> --settings <file> <args…>` (no --name of its own
@@ -71,8 +75,26 @@ import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The kinds that may run headless: planners and orchestrators. */
-export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd"]);
+/** The kinds that may run headless: planners, orchestrators and slices. */
+export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice"]);
+
+/** The kinds as words: `plan, prd and slice`. */
+export const kindsWords = (/** @type {readonly string[]} */ kinds = HEADLESS_KINDS) =>
+  kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
+
+/** The host layer's kind whose settings file a headless KIND starts from: a slice takes the orchestrator's. */
+export const baseKindOf = (/** @type {string} */ kind) => (kind === "slice" ? "prd" : kind);
+
+/** A slice's Stop hook: the hand-off writer (RISA-912), which never fails the hook. */
+const sliceStopHook = () => ({
+  hooks: [
+    {
+      type: "command",
+      command: `node ${JSON.stringify(join(HERE, "slice-handoff.mjs"))} 2>/dev/null || true`,
+      timeout: 10,
+    },
+  ],
+});
 
 /**
  * The settings a headless session of KIND runs with: BASE's (hooks, status line)
@@ -84,7 +106,7 @@ export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd"]);
  */
 export function settingsFor(kind, base, env) {
   if (!HEADLESS_KINDS.includes(/** @type {any} */ (kind)))
-    throw new Error(`only plan and prd sessions run headless, not ${kind || "none"}`);
+    throw new Error(`only ${kindsWords()} sessions run headless, not ${kind || "none"}`);
   /** @type {Record<string, string>} */
   const block = {};
   for (const [k, v] of Object.entries(env))
@@ -93,7 +115,17 @@ export function settingsFor(kind, base, env) {
     block[k] = env[k] ?? "";
   block.RISA_SESSION_PID = "";
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
-  return { ...(base ?? {}), env: { ...baseEnv, ...block } };
+  if (kind !== "slice") return { ...(base ?? {}), env: { ...baseEnv, ...block } };
+  block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.mjs");
+  const hooks = /** @type {Record<string, unknown[]>} */ (
+    base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}
+  );
+  const stop = Array.isArray(hooks.Stop) ? hooks.Stop : [];
+  return {
+    ...(base ?? {}),
+    hooks: { ...hooks, Stop: [...stop, sliceStopHook()] },
+    env: { ...baseEnv, ...block },
+  };
 }
 
 /** The background id in `claude --bg`'s output (`backgrounded · <id> · <name>`), or null. Pure. */
@@ -265,7 +297,7 @@ function launch(
     RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
     RISA_SESSION_ID: sessionId,
   };
-  const basePath = hostSettingsFor(kind);
+  const basePath = hostSettingsFor(baseKindOf(kind));
   const base = basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null;
   const settings = settingsFor(kind, base, env);
   const refusal = liveDirRefusal(dir);
