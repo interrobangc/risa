@@ -6,7 +6,8 @@
 
 **From the user:**
 
-- (none yet)
+- 2026-11-28 (ask a105, RISA-1122): "Drop it for now"
+- 2026-11-28 (ask a106, RISA-1116): "Keep orchestrators on Opus; RISA-1116 only tightens the slice and helper rules"
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
@@ -19,7 +20,7 @@
 
 **Wave 1** (2026-11-28): the first plan for this topic. Slices 1, 2, 3, 4, all opus (RISA-1114 split in two: slice 2 anchors and doc, slice 4 the prompts). Worktrees made and agents spawned 2026-11-28; items claimed; hot files set; all four merged. Gate: `risa tier` (tooling only: likely none, so `pnpm test`). Left for a later wave, in usage-aware-drain's hot files (`loops/docs`, `loops/prd.sh`, `loops/dispatch`): RISA-1116 (the Models rule, in `loops/docs/orchestrator.md`; it also runs against the user's 2026-11-28 choice for fixes-tooling, "Restart on opus at wave end", so it needs the user), RISA-1117 (waiting turns), RISA-1120 (slice sizing, `loops/docs/planner.md`). RISA-1122 (calibrate the usage meter) is a chore of two deliberate hours of spend, not code: it needs the user.
 
-**Open questions to the user (both wait, no default):** a105 (RISA-1122: how to run the meter calibration; recommended: the user runs it by hand, it leaves fixes-perf; skeptic s45), a106 (RISA-1116: orchestrators to Sonnet or keep Opus; recommended: keep Opus; skeptic s46). Background `risa ask --wait` runs on each.
+**Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten, in `loops/docs/orchestrator.md`'s _Models_, a wave 2 region).
 
 **Wave 2 regions agreed** with Capt Janeway (usage-aware-drain), 2026-11-28: their slices stay out of `loops/docs/planner.md`, `loops/docs/orchestrator.md`'s _Models_ section and its background-waits line, and `loops/prompts/orchestrator.sh`; message them before touching anything else in `loops/docs`. So RISA-1120 (planner sizing), RISA-1117 (waits) and RISA-1121's planner.md line can go into wave 2; RISA-1116 waits for a106.
 
