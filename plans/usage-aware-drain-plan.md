@@ -1,19 +1,25 @@
 # Plan: usage-aware-drain
 
-> Source PRD: [`plans/usage-aware-drain-prd.md`](usage-aware-drain-prd.md). User-story numbers (US) refer to it. Items RISA-814, RISA-1002. Topic `usage-aware-drain`. **Held** (`hold`) after two skeptic send-backs, until the user lifts it (`risa backlog prd set usage-aware-drain flags-=hold`).
+> Source PRD: [`plans/usage-aware-drain-prd.md`](usage-aware-drain-prd.md). User-story numbers (US) refer to it. Items RISA-814, RISA-1002. Topic `usage-aware-drain`. The hold is lifted (the registry row reads `running`, 2026-11-28).
 
 ## Status
 
-| Slice | Wave | State | Merge into `prd/usage-aware-drain` |
-| ----- | ---- | ----- | ---------------------------------- |
-| 1     | 1    | —     | —                                  |
-| 2     | 1    | —     | —                                  |
-| 3     | 2    | —     | —                                  |
-| 4     | 2    | —     | —                                  |
-| 5     | 3    | —     | —                                  |
-| 6     | 4    | —     | —                                  |
+**From the user:** nothing yet beyond the start (run-through, by the dispatcher).
 
-**Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6).
+**Landing mode: run everything through** (started run-through 2026-11-28): start every ready slice, land each green wave, ask only real questions.
+
+| Slice | Wave | State                     | Merge into `prd/usage-aware-drain` |
+| ----- | ---- | ------------------------- | ---------------------------------- |
+| 1     | 1    | started 2026-11-28 (opus) | —                                  |
+| 2     | 1    | started 2026-11-28 (opus) | —                                  |
+| 3     | 2    | —                         | —                                  |
+| 4     | 2    | —                         | —                                  |
+| 5     | 3    | —                         | —                                  |
+| 6     | 4    | —                         | —                                  |
+
+**Backlog:** claim each slice's items as it starts. Slice 1: RISA-814 (`done` when it merges). Slices 2 to 6: RISA-1002 (`done` after 6). RISA-1074 (triaged here 2026-11-28: `risa account setup|use|status`) is covered by slices 2 to 4 (status, setup, swap); its per-repo `use` is the existing repo pin, out of this PRD's scope: `done` after slice 4, with a note saying so.
+
+**Now:** wave 1 (slices 1 and 2) in flight, agents on opus. `risa anchors` lists 18 names missing on main: all are files and functions these slices create, or sample names in tests; nothing to fix. No other topic is running (`risa backlog prd list`), so no hot-file clash.
 
 ## Architectural decisions
 
