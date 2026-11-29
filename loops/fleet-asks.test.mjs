@@ -190,6 +190,12 @@ writeFileSync(machineB, JSON.stringify({ repos: [{ path: orchard }] }));
 const envB = {
   ...process.env,
   HOME: join(root, "home-b"),
+  // The store's commits need a git identity: the temp HOME hides the user's (and CI's
+  // \`git config --global\`), and git on Linux won't guess one from the host name.
+  GIT_AUTHOR_NAME: "Fleet Test",
+  GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+  GIT_COMMITTER_NAME: "Fleet Test",
+  GIT_COMMITTER_EMAIL: "fleet@example.invalid",
   RISA_MACHINE_CONFIG: machineB,
   RISA_MACHINE_NAME: "mac-b",
   RISA_INBOX_STORE: join(root, "mac-b-clones"),
