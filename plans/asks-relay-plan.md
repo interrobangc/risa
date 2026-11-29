@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054); wave CI run next. Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
+**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054). CI unit run 46293417288 failed: `tidy-cli.test` (slice 1: ask.mjs imports backlog/registry.mjs, fixture lacks it) and `sessions.test` (slice 2: inbox-settings lacks UserPromptSubmit); both sent back to their agents. Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
 
 | Slice | Wave | State  | Merge into `prd/asks-relay` |
 | ----- | ---- | ------ | --------------------------- |
