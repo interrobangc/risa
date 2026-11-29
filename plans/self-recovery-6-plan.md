@@ -10,12 +10,12 @@
 
 **Models:** slices on opus (all carry real logic or prompt wording to work out).
 
-| Slice | Wave | State                                                                                                   | Merge into `prd/self-recovery-6` |
-| ----- | ---- | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits)                     | 23a33718                         |
-| 2     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits)                     | c80746b2                         |
-| 3     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits)                     | c649ef2a                         |
-| 4     | 3    | merged; CI unit red (run 46314844296: fleet-prompt, 2 inbox prompt.test cases), fix sent to slice agent | e43a9aa2                         |
+| Slice | Wave | State                                                                                          | Merge into `prd/self-recovery-6` |
+| ----- | ---- | ---------------------------------------------------------------------------------------------- | -------------------------------- |
+| 1     | 1    | landed in main as 02a05a75 (PR #151, unit green, --no-review: Codex out of credits)            | 23a33718                         |
+| 2     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits)            | c80746b2                         |
+| 3     | 2    | landed in main as eea1dbe6 (PR #154, unit green, --no-review: Codex out of credits)            | c649ef2a                         |
+| 4     | 3    | fix merged 9b8d312c (56d59787: jobs line moved, inbox line cut, inbox cap 2200→2350); CI rerun | e43a9aa2, 9b8d312c               |
 
 **Backlog:** RISA-913 claimed (prd/self-recovery-6); `done` after 4.
 
