@@ -13,7 +13,7 @@
 | Slice | Wave | State | Merge into `prd/ci-churn` |
 | ----- | ---- | ----- | ------------------------- |
 | 1     | 1    | working | —                         |
-| 2     | 1    | working | —                         |
+| 2     | 1    | handed off (efcf558), merging after 1 | —                         |
 | 3     | 2    | —     | —                         |
 | 4     | 3    | —     | —                         |
 | 5     | 1    | working | —                         |
