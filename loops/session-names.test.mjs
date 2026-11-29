@@ -74,6 +74,7 @@ beforeAll(() => {
     "sessions.mjs",
     "session-names.mjs",
     "host.mjs",
+    "is-main.mjs",
     "captain.mjs",
     "flavor.mjs",
     "machine.mjs",

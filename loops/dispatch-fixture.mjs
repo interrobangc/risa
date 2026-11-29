@@ -189,6 +189,7 @@ export function useDispatchRepo() {
       "session-requests.mjs",
       "notices.mjs",
       "messages.mjs",
+      "is-main.mjs",
       "asks.mjs",
       "ask.mjs",
       "skeptics.mjs",

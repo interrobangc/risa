@@ -137,6 +137,7 @@ beforeAll(() => {
     "open-session.sh",
     "open-session.mjs",
     "host.mjs",
+    "is-main.mjs",
     "planner-model.mjs",
     "sessions.mjs",
     "captain.mjs",

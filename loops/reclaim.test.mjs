@@ -119,7 +119,7 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   for (const f of readdirSync(HERE).filter(
-    (f) => f.endsWith(".sh") || ["slice-fields.mjs", "config.mjs", "host.mjs"].includes(f),
+    (f) => f.endsWith(".sh") || ["slice-fields.mjs", "config.mjs", "host.mjs", "is-main.mjs"].includes(f),
   ))
     copyFileSync(join(HERE, f), join(main, "loops", f));
   config = stubHookConfig(main);
