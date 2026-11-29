@@ -70,6 +70,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1195 | bug | triaged | fixes-tooling |  | prd.sh's flag filter for the new.sh wrappers refuses risa slice --restart and --continue ('slice:… |
 | RISA-1196 | bug | triaged | fixes-tooling |  | A slice's hung test run went unflagged for ~3h (fixes-tooling slice 81, 2026-11-29): a bare… |
 | RISA-1197 | bug | triaged | fixes-bug |  | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
+| RISA-1198 | feature | inbox |  |  | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
+| RISA-1199 | feature | inbox |  |  | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
 
 ## Items
 
@@ -322,3 +324,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic without risa rm or flags+=done leaves the row planned, and the pick restarts it. Caretook's med-intervals landed all 6 waves by 06:43 2026-11-29; its close-out commit (docs status 'Topic closed') stayed unlanded, so landedWhy() in dispatch-pick.mjs saw +1 ahead and at 18:21 logged 'start med-intervals: planned, and nothing stops it'; the fresh session idled 30+ min holding a lane and blocking 4 After= topics. Fixes: (1) orchestrator close-out sets flags+=done and runs rm itself, or refuses to end with the row still planned; (2) the pick treats a topic whose plan says every wave landed, or whose only unlanded commits are docs, as closed; (3) a restarted topic with no runnable slice closes out instead of idling. Caretook wants word when it ships. (inbox key 5620d8abdd5d)
 - 2026-11-29 (Robert Bo Davis): From caretook (m16): wrong behaviour, a closed topic restarted and held a lane, so fixes-bug. Kin of RISA-1193 (idle lanes). Tell caretook when it ships.
+
+### RISA-1198 · feature · Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in…
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in the private inbox store instead of the code repo, so a public repo carries no planning and main loses its backlog-commit churn (over half of main's commits last week were docs/chore). Old history stays as it is; no rewrite. (inbox key ecf5a2f7f11b)
+
+### RISA-1199 · feature · Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record…
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record per topic; the orchestrator writes its Status hand-over there instead of on the PRD branch; the docs budget and heading checks read the store. After part 1. (inbox key 46e12b8fcd1a)
