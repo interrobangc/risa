@@ -290,4 +290,25 @@ describe("backlog prd", () => {
     ]);
     expect(cliFails(main, "doctor").out).not.toContain("epsilon");
   });
+
+  it("names the configured command in its usage errors, never a bare prd", () => {
+    const dir = join(root, "renamed");
+    mkdirSync(dir, { recursive: true });
+    const config = JSON.parse(readFileSync(new URL("../risa.json", import.meta.url), "utf8"));
+    config.tool = { ...config.tool, prd: "samplectl", backlog: "samplectl backlog" };
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(config));
+    const renamed = { ...env, RISA_CONFIG: join(dir, "risa.json") };
+    const fails = (/** @type {string[]} */ ...a) => {
+      try {
+        execFileSync("node", [CLI, ...a], { cwd: prd, encoding: "utf8", env: renamed, stdio: "pipe" });
+      } catch (e) {
+        return `${e.stdout}${e.stderr}`;
+      }
+      throw new Error("expected the command to fail");
+    };
+    expect(fails("prd", "show")).toContain("usage: samplectl backlog prd show <topic>");
+    expect(fails("prd", "set")).toContain("usage: samplectl backlog prd set <topic>");
+    expect(fails("prd", "move")).toContain("usage: samplectl backlog prd move <topic>");
+    expect(fails("prd", "archive", "alpha")).toContain("usage: samplectl backlog prd archive");
+  });
 });

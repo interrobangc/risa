@@ -32,7 +32,7 @@
 // update still compares against the HEAD it read (backlog/amend.mjs).
 //
 //   backlog ingest                      file new inbox bullets (status inbox), tag them (B-n);
-//                                            runs the pickup (prd dev-sync) first, outside the lock
+//                                            runs the pickup (`dev-sync`) first, outside the lock
 //   backlog inbox                       show inbox bullets not filed yet (origin/dev's copy
 //                                            merged with the working copy)
 //   backlog inbox add <type> <text…> [--details TEXT] [--anyway]
@@ -70,7 +70,7 @@
 //   backlog archive [B-n…]              move landed, staging, live and dropped items to the archive
 //                                            (with ids only those; one that isn't finished refuses all)
 //   backlog path
-//   backlog ci-file [--push]            prd ci's filing: JSON findings on stdin, one
+//   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
@@ -499,7 +499,7 @@ const sameDir = (a, b) => {
 };
 
 /**
- * The pickup: `prd dev-sync` (loops/lib.sh), best effort. Its
+ * The pickup: `dev-sync` (loops/lib.sh), best effort. Its
  * output goes to stderr; a refusal (the checkout off dev, mid-merge, other
  * edits in the way) prints why it skipped, and the command carries on. lib.sh
  * may live anywhere (a release install, `~/.risa/releases/<tag>/`, is a worktree
@@ -1118,7 +1118,7 @@ function prd(pos, opts) {
       return console.log(`added ${topic}`);
     }
     case "show": {
-      if (!topic) throw new fmt.BacklogError("usage: prd show <topic> [--json]");
+      if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd show <topic> [--json]`);
       const b = read();
       const live = reg.rowsOf(b.preamble).find((r) => r.topic === topic);
       const r = live ?? archivedRows().find((a) => a.topic === topic);
@@ -1141,7 +1141,8 @@ function prd(pos, opts) {
       return;
     }
     case "archive": {
-      if (topic) throw new fmt.BacklogError("usage: prd archive (it moves every done row)");
+      if (topic)
+        throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd archive (it moves every done row)`);
       const res = write(
         "prd archive",
         (x) => ({
@@ -1166,13 +1167,16 @@ function prd(pos, opts) {
       return;
     }
     case "set":
-      if (!topic) throw new fmt.BacklogError("usage: prd set <topic> key=value…");
+      if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd set <topic> key=value…`);
       writeRegistry("prd set", `prd set ${topic}: ${pairs.join(", ")}`, (rows) =>
         reg.updateRow(rows, topic, pairs, { today: today() }),
       );
       return console.log(`updated ${topic}`);
     case "move": {
-      if (!topic) throw new fmt.BacklogError("usage: prd move <topic> --first|--last|--before T|--after T");
+      if (!topic)
+        throw new fmt.BacklogError(
+          `usage: ${toolCmd.backlog} prd move <topic> --first|--last|--before T|--after T`,
+        );
       const p = position(opts, null);
       const where =
         "first" in p
