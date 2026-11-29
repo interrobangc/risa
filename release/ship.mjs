@@ -31,7 +31,11 @@
 //                     is below the version gets one report (topic risa-release) in its
 //                     own asks, filed by the install's bin/risa run from that repo
 //                     without the ship's STRIP_ENV (which would file it in Risa's).
-//                     Prints notified=<name> (<their version>) each, and elsewhere=.
+//                     Prints notified=<name> (<their version>) each. Then each project
+//                     the message store knows with no checkout in the machine config
+//                     (message.mjs's gather; never this one) gets one message through
+//                     its send: elsewhere=<name> each, elsewhere=none for no store or
+//                     none such. A failed report or send fails it, after the others.
 //
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
@@ -52,8 +56,11 @@ import { dirname, join, resolve } from "node:path";
 import { realIo } from "../ci/ci-io.mjs";
 import { listRuns } from "../ci/ci-runs.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
+import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
+import { gather, send } from "../loops/message.mjs";
+import { MessageError } from "../loops/messages.mjs";
 
 export const TRUNK = "main";
 /** The backlog's files: commits touching only these don't need CI to pass. */
@@ -415,6 +422,54 @@ export const releaseReport = (
   `Risa v${version} is out; this project pins ${theirs} (risaVersion). To take it: read ` +
   `v${version} in ${dir}/CHANGELOG.md, then set risaVersion to ${version} in the project config.`;
 
+/** The message a project on another machine gets (ship can't read its pin). */
+export const releaseMessage = (/** @type {string} */ version) =>
+  `Risa v${version} is out. If this project pins a lower risaVersion, to take it: read ` +
+  `v${version} in Risa's CHANGELOG.md, install the tag, then set risaVersion to ${version} ` +
+  `in the project config.`;
+
+/** The errors a store read or a send refuses with. */
+const sendError = (/** @type {unknown} */ e) =>
+  e instanceof MessageError ||
+  e instanceof StoreError ||
+  e instanceof ConfigError ||
+  e instanceof MachineConfigError;
+
+/**
+ * Messages each project the store knows with no checkout in the machine config (nor
+ * this one), through message.mjs's send; pushes each failure's name to FAILED.
+ */
+function notifyElsewhere(
+  /** @type {string} */ version,
+  /** @type {string} */ main,
+  /** @type {string[]} */ failed,
+) {
+  let facts;
+  try {
+    facts = gather(main, process.env);
+  } catch (e) {
+    if (!sendError(e)) throw e;
+    process.stderr.write(
+      `ship notify: the message store can't be read: ${/** @type {Error} */ (e).message}\n`,
+    );
+    failed.push("the message store");
+    return;
+  }
+  const here = new Set(facts.peers.map((p) => p.name));
+  const away = (facts.storeProjects ?? []).filter((n) => n !== facts.self && !here.has(n)).sort();
+  if (!away.length) say("elsewhere=none");
+  for (const project of away) {
+    try {
+      send({ main, project, text: releaseMessage(version) });
+      say(`elsewhere=${project}`);
+    } catch (e) {
+      if (!sendError(e)) throw e;
+      process.stderr.write(`ship notify: messaging ${project} failed: ${/** @type {Error} */ (e).message}\n`);
+      failed.push(project);
+    }
+  }
+}
+
 /** The notify verb. */
 export function notify(/** @type {string} */ version) {
   const dir = installDir(version);
@@ -467,8 +522,8 @@ export function notify(/** @type {string} */ version) {
       failed.push(config.name);
     }
   }
-  say("elsewhere=cross-machine-messages (RISA-1055)");
-  if (failed.length) refuse(`no report reached ${failed.join(", ")}`);
+  notifyElsewhere(version, self, failed);
+  if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 
 const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version>";
