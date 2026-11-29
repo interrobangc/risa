@@ -45,18 +45,21 @@
 | 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
 | 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
 | 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
+| 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
 
 Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none, full local check green on ee4cd37; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-28-1737-fixes-bug.md`; report a84 filed. Codex's one P2 (output overflow left the group alive) was fixed in the wave (14ff16b); Codex then ran out of credits, so the final tip landed with `--no-review`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
+**Wave 8** (slice 30, RISA-1098): landed 2026-11-28 in main as 284d251 (PR #52, tier none); to-test file `to-test/2026-11-28-1737-fixes-bug.md`. New file `loops/run-group.mjs`: a test fixture that copies the dispatcher's modules must include it.
 
 **Wave 9** (slices 31–34, RISA-1097/1100/1099/1104): landed 2026-11-28 in main as b4b57d6 (PR #55, tier unit, run 46200075368; Codex out of credits, so `--no-review`; unsynced tip, main's 2 commits shared no file); to-test file `to-test/2026-11-28-1814-fixes-bug.md`; report filed. RISA-1104 was wave 8's own fault: `loops/dispatch-lock.test.mjs` failed on Linux only and main's CI was red from 284d251 to b4b57d6, because wave 8 landed at tier none on a local macOS check. The backlog session was told when the fix reached main.
 
-**Wave 10** (slice 35, RISA-1106; session started 2026-11-28, run-through): synced main into the branch first (61d6fd2). Slice 35 handed off (0fcc49e, slice check green) and merged as 0eb7765; its worktree stays until the wave's verdict. Gate: `risa ci run unit --wait` (the tier proposal is none, but wave 8 showed a local macOS check can miss a Linux failure). The slice found the same fault in `storeProjects` (`backlog/inbox-store.mjs`): filed as a new fixes-bug item for the next wave. Hot files for the wave: `loops/peers`.
+**Wave 10** (slice 35, RISA-1106): landed 2026-11-28 in main as 4d4ea0b (PR #58, tier unit, run 46206420486; Codex clean on 6fea222); to-test file `to-test/2026-11-28-1934-fixes-bug.md`; report filed. The tier proposal was none; unit was chosen because wave 8's tier-none landing left main's Linux CI red. `loops/peers.mjs` reads a project's config through `configIn()` (either form).
 
-**Waiting, not in wave 10:** RISA-1103 (`release/ship.mjs` notify wording): its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written yet, so it waits. RISA-1107 (stale message watcher, `loops/dispatch.mjs`): `loops/dispatch` is hot for usage-aware-drain (running), so it waits until that topic lands.
+**Wave 11** (slice 36, RISA-1108, opus): started 2026-11-28 by a session resuming after an interruption (git matched _Status_: nothing in flight, no cut-off landing; `risa sync` had nothing to merge). Hot files set to `backlog/inbox-store`. Slice 36 handed off (bf9b0d6, slice check green) and merged; its worktree stays until the verdict. Gate green: unit, a32d3fd, run 46207369768; worktree 36 removed. PR #59 open, Codex review out (`risa review fixes-bug --wait`); then land at tier unit.
 
-**Carried over:** **land any wave that touches `loops/*.mjs` process or signal code at tier unit, never none:** macOS and the CI's Linux differ. The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The backlog session is `Adm Cartwright · backlog (risa)`.
+**Waiting, not in this wave:** RISA-1107 (`loops/dispatch.mjs`: waits while `loops/dispatch` is hot for usage-aware-drain, running); RISA-1103 (`release/ship.mjs` notify wording: its note says to land after risa-next-5 slice 4, and risa-next-5 isn't written).
+
+**Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -416,3 +419,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/peers.test.mjs`, in throwaway repos in the OS temp dir): an asking project with only `.risa/config.json` and an `inbox` store gets the store's other projects as peers, read from its own store, and never itself; a machine-config repo with only `.risa/config.json` is a peer with its store name, checkout and backlog command, with no warning; a `risa.json` project behaves as before; a repo with no config is still left out with the one warning line.
+
+## Slice 36: The store's project list sees a repo with the folder-form config
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/inbox-store.test.mjs
+
+**Build (RISA-1108):** a follow-up of slice 35. `storeProjects` (`backlog/inbox-store.mjs`, around line 267) loads `join(r.path, CONFIG_NAME)` (`risa.json`) for each repo of the machine config and skips, silently, one that doesn't load. A repo whose config is the folder form (`.risa/config.json`) has no `risa.json`, so it is left out: `storeProjectList`, the `projects` command, the project lookup around line 410 and `peersOf`'s fallback store choice (`loops/peers.mjs`) never see it. Locate each repo's config with `configIn()` (`loops/config.mjs`, as `configOf` in `loops/peers.mjs` does since RISA-1106) before loading it, and set `configPath` to the file found. A repo with neither form, with both (`configIn` throws), or whose config won't load is still left out as today, without failing the others. Nothing else changes: the order, the `StoreProject` shape, the store choice. Check the file's other readers of a project config, and the other `backlog/inbox-*.mjs` modules, for the same `risa.json`-only assumption; fix one in `backlog/inbox-store.mjs`, and say in the hand-off what you found elsewhere. Don't edit `loops/config.mjs`, `loops/machine.mjs`, `loops/peers.mjs`, `loops/dispatch*`, `loops/context*`, `loops/prd.sh` or `loops/docs/` (hot for usage-aware-drain, or slice 35's).
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/inbox-store.test.mjs`, in throwaway repos in the OS temp dir): a machine-config repo with only `.risa/config.json` and an `inbox` group is in `storeProjects` with its name, file, store repo, main checkout and `configPath` naming the folder-form file, and in `storeProjectList` for its store; a `risa.json` repo beside it reads as before, in the machine config's order; a repo with no config, and one with both forms, are left out without an error.

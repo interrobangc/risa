@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, inboxStore, loadConfig } from "../loops/config.mjs";
+import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 import { MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 
 /** Pushes tried before a write gives up. */
@@ -259,8 +259,9 @@ function checkFile(file) {
  */
 
 /**
- * The machine config's repos that have an `inbox` group (a repo whose config doesn't
- * load is left out). None without a machine config.
+ * The machine config's repos that have an `inbox` group, each config in either form
+ * (configIn, RISA-1108). A repo with none, with both, or whose config doesn't load is
+ * left out. None without a machine config.
  * @param {{ env?: Record<string, string | undefined> }} [opts]
  * @returns {StoreProject[]}
  */
@@ -269,9 +270,11 @@ export function storeProjects({ env = process.env } = {}) {
   /** @type {StoreProject[]} */
   const out = [];
   for (const r of machine?.repos ?? []) {
-    const configPath = join(r.path, CONFIG_NAME);
+    let configPath;
     let config;
     try {
+      configPath = configIn(r.path);
+      if (!configPath) continue;
       config = loadConfig({ path: configPath, env }).config;
     } catch {
       continue;
