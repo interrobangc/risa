@@ -17,8 +17,9 @@
 | 61    | 15   | RISA-1093 | sonnet | started         |                                |
 | 62    | 15   | RISA-1093 | opus   | waits on 60, 61 |                                |
 | 63    | 15   | RISA-1095 | opus   | started         |                                |
+| 64    | 15   | RISA-1093 | sonnet | waits on 62     |                                |
 
-**Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095. RISA-1093 isn't done with this wave: `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs` are usage-aware-drain's hot files (running) and wait for a later slice, which also empties slice 62's list; the backlog session advised (2026-11-28) agreeing the two-line edit with Capt Janeway (prd-usage-aware-drain) and making it in a wave 16 slice, holding any file a slice of theirs is editing; asked, no answer yet. Tell the backlog session when RISA-1093 is fully in main.
+**Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095, slice 64 closes RISA-1093 with the five in usage-aware-drain's hot files (`loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs`, `loops/rotate.mjs`): the backlog session advised agreeing it, and Capt Janeway (prd-usage-aware-drain) agreed for all five, guard and import only, and asks for a notice when it lands. Tell the backlog session too when RISA-1093 is in main.
 
 **Wave 14 landed** 2026-11-28 in main as e058adf through PR #57: slices 57, 58, 59, opus (RISA-1096, RISA-1101, RISA-1105; merges c6666ba, a118f38, 97d8f14). Synced with main twice (fc4a149 before, 27d8d4f after the merges, PR #54's `messages.mjs` line kept in the dispatch copy lists); CI unit green on 27d8d4f (run 46205328508); Codex clean on 83577ac. Report filed (a92); to-test/2026-11-28-1921-fixes-tooling.md; slice worktrees removed. No doc to fold: the limits and worker rule live in the header comments of `loops/test-limits.mjs` and `vitest.config.mjs`. Slice 57 measured each setting once (10 files beside a burner, 187/187): if full checks still time out at load 30-40, reopen it. A CI failure of `loops/dispatch-lock.test.mjs` (run 46198798378) is noted on RISA-1098.
 
@@ -684,3 +685,14 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · B
 **Acceptance criteria:**
 
 - Unit test (`release/ship-smoke.test.mjs`, its notify group): with a fixture store naming one project on another machine and one with a local checkout, notify sends one message to the first and files the local report for the second; with no store it prints `elsewhere=none` and exits 0; a failed send fails the phase.
+
+## Slice 64: The last five entry points use isMain
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 62 · Check: loops/is-main-guards.test.mjs · Model: sonnet
+
+**Build (RISA-1093, last part; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot files these are):** in `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs`, replace the entry-point guard's condition at the end of the file (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` and add `import { isMain } from "./is-main.mjs";` among the imports; drop the `pathToFileURL` import only where nothing else in the file uses it. Those two or three lines per file and nothing else in them: no reformatting, no other tidy (that topic merges over this). Then empty the list of files still to switch in `loops/is-main-guards.test.mjs` (slice 62's), keeping the list and its stale-entry check for a later need.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/is-main-guards.test.mjs`): passes with its list empty; no module under the folders it reads has the old guard.
+- `git diff --stat` shows at most three changed lines in each of the five files.
