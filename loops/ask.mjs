@@ -56,7 +56,6 @@
 // countdown or an age reads from a fixed now; `--wait` keeps the real clock.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseRegistry } from "../backlog/registry.mjs";
 import {
   AskError,
   DEFAULT_WAIT_MIN,
@@ -345,10 +344,11 @@ async function wait(dir, id, timeout) {
 /**
  * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session
  * records with their liveness, the process table and the main checkout's registry rows.
- * Each is optional: a missing folder, backlog file or ps gives none.
- * @param {string} dir @returns {import("./asks.mjs").AskFacts}
+ * Each is optional: a missing folder, backlog file or ps gives none. The registry module
+ * loads lazily, so filing an ask needs no backlog/ beside loops/ (a fixture copying loops/ only).
+ * @param {string} dir @returns {Promise<import("./asks.mjs").AskFacts>}
  */
-function gatherFacts(dir) {
+async function gatherFacts(dir) {
   const { sessionsDir, main } = factsPaths(dir);
   const now = Date.now();
   /** @type {import("./asks.mjs").SessionFact[]} */
@@ -375,6 +375,7 @@ function gatherFacts(dir) {
   /** @type {{ topic: string, after?: string[] }[]} */
   let rows = [];
   try {
+    const { parseRegistry } = await import("../backlog/registry.mjs");
     const reg = parseRegistry(readFileSync(join(main, loadConfig().config.paths.backlog), "utf8"));
     if (reg.format === "new")
       rows = reg.rows
@@ -386,7 +387,7 @@ function gatherFacts(dir) {
   return { sessions, rows, table };
 }
 
-function asks(argv) {
+async function asks(argv) {
   const { opts, rest } = parse(argv, ["done"], ["json", "short"]);
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
@@ -401,7 +402,7 @@ function asks(argv) {
     console.log(formatAsksShort(open, now));
     return;
   }
-  const ranked = rankAsks(open, gatherFacts(dir));
+  const ranked = rankAsks(open, await gatherFacts(dir));
   // --json keeps the store's order (oldest first), each ask carrying its urgency and reasons.
   if (opts.json) {
     const of = new Map(ranked.map((a) => [a.id, a]));
@@ -425,7 +426,7 @@ function answer(argv) {
 const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "ask") await ask(argv);
-  else if (cmd === "asks") asks(argv);
+  else if (cmd === "asks") await asks(argv);
   else if (cmd === "answer") answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
