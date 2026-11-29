@@ -14,7 +14,7 @@
 | Slice | Wave | Item | Model | State | Merge into `prd/fixes-perf` |
 | ----- | ---- | ---- | ----- | ----- | --------------------------- |
 
-No slice in flight (idle hand-over: wave 2 landed, wave 3 not yet written).
+No slice in flight (idle hand-over: wave 2 landed; wave 3 held, nothing runnable).
 
 **Wave 2 landed** 2026-11-28 in main (db98785) through PR #67, Codex clean, tier none, on an unsynced tip (main's 4 newer commits shared no file): slices 5 (RISA-1132, 29c92a2), 6 (RISA-1133, c1adbe6), 7 (RISA-1120, RISA-1116, RISA-1117 docs, RISA-1121's planner.md line; sonnet; bb470ca, fix 7f2da64), 8 (RISA-1117 prompts, aa39741), 9 (RISA-1129, 8e1701c), 10 (RISA-1136, 27099b8); the rest opus. `pnpm test`: 2930/2931, the one failure the load flake RISA-1138 (noted there). Report filed; to-test/2026-11-28-2231-fixes-perf.md; slice worktrees removed; Adm Ross (backlog) told the urgent pair landed. Docs folded in by slice 7 itself (planner.md, orchestrator.md _Models_ and _Capacity_).
 
@@ -22,7 +22,7 @@ No slice in flight (idle hand-over: wave 2 landed, wave 3 not yet written).
 
 **Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten).
 
-**Waiting for wave 3:** RISA-1144 (the hotfix prompt's per-command "in the background" wait wording; fold into the one-wait rule; `loops/prompts/hotfix.sh`, its test pins the text). Check `risa backlog list` for more.
+**Waiting for wave 3:** RISA-1144 (the hotfix prompt's per-command "in the background" wait wording; fold into the one-wait rule; `loops/prompts/hotfix.sh`, `loops/prompt.test.mjs:1105` pins the text). **Held 2026-11-29:** its fix regenerates `loops/sample-project/prompt-golden.txt` (lines 538, 553), a hot file of the running self-recovery-3; write it as slice 11 once self-recovery-3's row no longer lists that file (`risa backlog prd list`). No other item for fixes-perf at this boundary; the session rotated (closed, nothing runnable) and Adm Morrow (backlog) was told.
 
 **For the next session:**
 
