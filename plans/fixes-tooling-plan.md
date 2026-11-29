@@ -21,7 +21,7 @@
 | 63    | 15   | RISA-1095 | opus   | merged (6f3bb58, check passed) | 84bcdde                        |
 | 64    | 15   | RISA-1093 | sonnet | merged (28a6fb4, check passed) | ac8b29d                        |
 
-**Wave 15's gate failed** (CI unit, run 46208747794 on d9abe646): many dispatch, bye, session and other tests, likely their fixtures' copy lists lacking `is-main.mjs`. A fix agent (opus) is in slice 64's worktree; its fix is a new commit on slice/fixes-tooling/64 to merge again, then a new `risa ci run unit --wait`. `risa ci blame` read "unknown (could not fetch dev)". Slice worktrees stay until green.
+**Wave 15's first gate failed** (CI unit, run 46208747794 on d9abe646): the test fixtures' copy lists lacked `is-main.mjs`. Fixed by 7b3ce2c on slice/fixes-tooling/64 (12 fixture lists; slice check passed), merged again as 2a38164; then `risa sync` and a second `risa ci run unit --wait` on the synced tip. `risa ci blame` read "unknown (could not fetch dev)": file it. Slice worktrees stay until green.
 
 **At wave 15's landing:** send the backlog session a line at once (it relayed, 2026-11-28, that on the user's word the next release tag is cut as soon as this wave is in main), and Capt Janeway (prd-usage-aware-drain) the landing notice.
 
