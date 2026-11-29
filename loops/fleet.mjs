@@ -12,11 +12,12 @@
 //
 // The command line is this module's: prd.sh's `fleet)` passes --main (the main
 // checkout) and the arguments. Its verbs are VERBS' entries and its usage is USAGE;
-// later steps add a verb and its lines there.
+// later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.mjs).
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { runClaude, writeBrief } from "./fleet-brief.mjs";
 import { DigestError, parseDigest } from "./fleet-digest.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
@@ -34,6 +35,11 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 the next pick, the asks waiting on the user (each with its id), item counts
                                 and whether it has a charter; the repos with no inbox store in one line
   fleet <project>               that project's block, with its charter's text and its item list
+  fleet brief [--force] [--no-fetch]
+                                the fleet brief (written by Opus from the digests, the ranks and the
+                                ledger): written first when none is stored or something changed since
+                                (--force: write one anyway), else the stored one; refused while this
+                                account's usage is limited
   fleet help                    this text
   --json                        the digests as JSON; --no-fetch reads the store's last fetched copy`;
 
@@ -281,9 +287,34 @@ function view({ main, args, env }) {
   console.log(formatFleet(fleet, { now: Date.now(), project }));
 }
 
+/**
+ * The brief: `[--force] [--no-fetch]`. Its text, led by one line; exit 1 when it couldn't
+ * be written (the stored text, if any, still printed under the line saying so).
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function brief({ main, args, env }) {
+  let force = false;
+  let fetch = true;
+  for (const a of args) {
+    if (a === "--force") force = true;
+    else if (a === "--no-fetch") fetch = false;
+    else throw new UsageError(`fleet brief: unexpected ${a}`);
+  }
+  const fleet = fleetOf({ main, env, fetch });
+  if (!fleet.store)
+    throw new FleetError(
+      `no inbox store: no repo in the machine config has an \`inbox\` group (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    );
+  const r = writeBrief({ fleet, main, env, force, run: (prompt) => runClaude(prompt, { env, main }) });
+  console.log(r.line);
+  if (r.text !== null) console.log(`\n${r.text.replace(/\n+$/, "")}`);
+  if (!r.ok) process.exitCode = 1;
+}
+
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS =
   /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
+    brief,
     help: ({ args }) => {
       if (args.length) throw new UsageError(`fleet help takes no arguments`);
       console.log(USAGE);
