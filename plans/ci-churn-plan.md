@@ -16,7 +16,7 @@
 
 **Wave 3** gate: CI unit green 44ad49d9 (run 46290179636). Sync needed no merge. Docs: one check-gate sentence in `loops/docs/orchestrator.md`, trimmed to fit. RISA-1118/1119 noted (3.30M CI tokens, 16.3%, 12 runs, 275k per run).
 
-**Next:** `risa rm ci-churn-4`, `risa pr ci-churn`, `risa review ci-churn --wait` (exit 4: `--no-review`), `risa land ci-churn --tier unit`, RISA-1190 done, report, `risa rm ci-churn` (last wave).
+**Next:** ci-churn-4 removed; PR #129 open; `risa review ci-churn --wait` (exit 4: `--no-review`), `risa land ci-churn --tier unit`, RISA-1190 done, report, `risa rm ci-churn` (last wave).
 
 | Slice | Wave | State  | Merge into `prd/ci-churn` |
 | ----- | ---- | ------ | ------------------------- |
