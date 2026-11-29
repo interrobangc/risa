@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reopen a recorded session in a new iTerm2 tab. (prd open)
+# Reopen a recorded session in a new iTerm2 tab or tmux window. (prd open)
 #
 #   open-session.sh <name> [--print] [--background] [--carry-on]
 #                                      <name> is a .loops worktree
@@ -30,12 +30,15 @@
 # writes it to that tab as `exec`, so the tab closes when the session ends: in
 # the current window, else (iTerm2 hidden, minimised, no key window) the first
 # window, else a new window. --background leaves iTerm2 where it is (no
-# activate) and selects the tab that was selected before. Without iTerm2, or
-# with --print, it prints the command instead, to paste into a terminal: the
-# host layer says where it looked for iTerm2.
+# activate) and selects the tab that was selected before. Without iTerm2 it
+# opens a new window of the tmux session risa instead (`tmux attach -t risa`),
+# with --background left unselected. With neither, or with --print, it
+# prints the command instead, to paste into a terminal: the host layer says
+# where it looked.
 #
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
-# looked for); the saved conversations' folder is the host layer's (host.mjs).
+# looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
+# layer's (host.mjs), the saved conversations' folder among them.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -50,7 +53,7 @@ while (($#)); do
     --carry-on) carry=(--carry-on) ;;
     --command) command=${2:?--command <line>}; shift ;;
     --title) title=${2:?--title <title>}; shift ;;
-    -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--print, --background, --carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -82,16 +85,24 @@ tab_line() {
 }
 
 if ((print == 0)); then
-  # The host layer (host.mjs) opens the tab: exit 3 is no iTerm2 here (it prints where it looked).
+  # The host layer (host.mjs) opens the tab and prints its kind: exit 3 is no tab here
+  # (it prints where it looked).
   rc=0
-  iterm=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
+  out=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
   if ((rc == 0)); then
-    if ((background)); then where="a new background iTerm2 tab"; else where="a new iTerm2 tab"; fi
+    bg=""
+    ((background == 0)) || bg="background "
+    if [[ $out == tmux ]]; then
+      s=${RISA_TMUX_SESSION:-risa}
+      where="a new ${bg}tmux window in session $s (tmux attach -t $s)"
+    else
+      where="a new ${bg}iTerm2 tab"
+    fi
     echo "Opened $session${title:+ as $title} in $where ($how)."
     exit 0
   fi
   ((rc == 3)) || exit "$rc"
 fi
 
-if ((print == 0)); then echo "iTerm2 isn't here ($iterm): run this in a new terminal to open $session${title:+ as $title} ($how):"; else echo "$session${title:+ as $title} ($how):"; fi
+if ((print == 0)); then echo "iTerm2 isn't here ($out): run this in a new terminal to open $session${title:+ as $title} ($how):"; else echo "$session${title:+ as $title} ($how):"; fi
 echo "  $command"

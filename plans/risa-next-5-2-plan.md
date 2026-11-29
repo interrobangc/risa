@@ -6,13 +6,15 @@
 
 **From the user:** (none yet)
 
-**Now:** not started.
+**Landing mode:** run everything through (started run-through; land each green wave, ask only real questions).
 
-| Slice | Wave | State | Merge into `prd/risa-next-5-2` |
-| ----- | ---- | ----- | ------------------------------ |
-| 1     | 1    | ready |                                |
-| 2     | 2    | ready |                                |
-| 3     | 3    | ready |                                |
+**Now:** wave 1 green on e4ca377 (sync: up to date; tier none; full check had 3 unnamed flakes under load, a pnpm test rerun passed 3178/3178); PR and Codex review next. Filed RISA-1172 (tmux session prefix match, fixes-bug) from slice 1's hand-off.
+
+| Slice | Wave | State  | Merge into `prd/risa-next-5-2` |
+| ----- | ---- | ------ | ------------------------------ |
+| 1     | 1    | merged | d150a9f                        |
+| 2     | 2    | ready  |                                |
+| 3     | 3    | ready  |                                |
 
 **Slice models:** 1 and 2 opus (backend logic and stubs to work out); 3 opus (prose for outsiders).
 
