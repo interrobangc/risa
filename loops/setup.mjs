@@ -1,6 +1,7 @@
-// A project's setup: moving its config into the .risa folder, and starting a new one.
-// Both run on a repo no config may load for yet, so bin/risa routes them here before
-// prd.sh. Neither commits: each prints the commit to make.
+// A project's setup: moving its config into the .risa folder, starting a new one, and
+// checking the one the current directory's repo has. Each runs on a repo no config may
+// load for yet, so bin/risa routes them here before prd.sh. None commits: each that
+// writes prints the commit to make.
 //
 //   node setup.mjs config migrate [--dry-run]
 //       In the repo's main checkout: git mv risa.json to .risa/config.json and each of
@@ -11,9 +12,17 @@
 //       lines, nothing changed. Exit 2 with one line, changing nothing: outside a repo,
 //       no risa.json, the .risa folder there, a config that doesn't load, a moved file
 //       dirty, untracked or git-ignored (checked before anything moves).
+//   node setup.mjs config check
+//       Loads the config as `config.mjs check` does from the current directory
+//       (configPath: RISA_CONFIG, else the tool's own checkout's, or the current
+//       directory's checkout's when the tool is a package or a release): prints
+//       `config ok: <file>`, else each problem and exit 2.
 //   node setup.mjs init --name <slug> [--trunk <branch>] [--check <command>]
+//                       [--prefix <kind>=<prefix>]...
 //       Writes .risa/config.json (Risa's defaults for the rest: paths under plans/, the
-//       id prefix from the name, no-op commands, a check hook running --check), the
+//       id prefix from the name, no-op commands, a check hook running --check, the
+//       branch prefixes each --prefix names (kinds prd, slice, plan, hotfix) over the
+//       defaults prd/, slice/, plan/, hotfix/), the
 //       folder's tier data and check plan rules (one tier, `check`, that every file asks
 //       for), the backlog (its PRDs table, empty), the inbox and the archive; and, each
 //       only when missing (never over a file there), the skeptic brief's docs: the
@@ -22,7 +31,8 @@
 //       brief can't read, another .md beside the preferences doc), the machine config
 //       line and the commit. Exit 2 with one line, writing nothing: outside a repo, a
 //       config in either form there, another file it would write already there, a
-//       value the loader refuses.
+//       value the loader refuses (a prefix among them); exit 2 with the usage line on an
+//       unknown flag or --prefix kind, or a --prefix with no `=`.
 //
 // migratePlan and initFiles are the pure halves (no file system, no git), for tests.
 import { execFileSync } from "node:child_process";
@@ -35,8 +45,11 @@ import {
   CONFIG_NAME,
   ConfigError,
   RULE_FILES,
+  BRANCH_KINDS,
   configIn,
+  configPath,
   configProblems,
+  loadConfig,
 } from "./config.mjs";
 
 /** The folder form's config, from the repo's root. */
@@ -95,14 +108,16 @@ export function migratePlan({ root, raw, exists = (rel) => existsSync(join(root,
  * inbox and archive under plans/; and the skeptic brief's docs (init keeps any already
  * there): the preferences doc with its never list (dated DATE), the planner's additions
  * (_What to ask_) and the fixes rules. The check hook runs CHECK through sh, which drops
- * the mode, base and test files check-hook.sh appends.
- * @param {{ name: string, trunk?: string, check?: string, date?: string }} opts
+ * the mode, base and test files check-hook.sh appends. PREFIXES (kind → prefix) go over
+ * the default branch prefixes.
+ * @param {{ name: string, trunk?: string, check?: string, prefixes?: Record<string, string>, date?: string }} opts
  * @returns {Record<string, string>}
  */
 export function initFiles({
   name,
   trunk = "main",
   check = "true",
+  prefixes = {},
   date = new Date().toISOString().slice(0, 10),
 }) {
   const idPrefix = String(name)
@@ -122,7 +137,10 @@ export function initFiles({
       tooling: [CONFIG_DIR],
     },
     roles: { planner: { additions: PLANNER } },
-    branches: { trunk, prefixes: { prd: "prd/", slice: "slice/", plan: "plan/", hotfix: "hotfix/" } },
+    branches: {
+      trunk,
+      prefixes: { prd: "prd/", slice: "slice/", plan: "plan/", hotfix: "hotfix/", ...prefixes },
+    },
     backlog: { prdsHeading: "## PRDs", idPrefix },
     commands: {
       install: "true",
@@ -360,10 +378,10 @@ function keptDocSteps(root, there) {
 
 /**
  * `init`, in CWD's repo. Returns the lines to print.
- * @param {{ cwd?: string, name?: string, trunk?: string, check?: string }} opts
+ * @param {{ cwd?: string, name?: string, trunk?: string, check?: string, prefixes?: Record<string, string> }} opts
  * @returns {string[]}
  */
-export function init({ cwd = process.cwd(), name, trunk, check }) {
+export function init({ cwd = process.cwd(), name, trunk, check, prefixes }) {
   if (name === undefined) throw new Refusal("--name <slug> is required");
   const { root, main } = repoOf(cwd);
   let found;
@@ -374,7 +392,7 @@ export function init({ cwd = process.cwd(), name, trunk, check }) {
     throw new Refusal(e.message);
   }
   if (found) throw new Refusal(`${found}: a project config is already there`);
-  const files = initFiles({ name, trunk, check });
+  const files = initFiles({ name, trunk, check, prefixes });
   mustLoad(FOLDER_CONFIG, JSON.parse(files[FOLDER_CONFIG] ?? "{}"));
   const there = Object.keys(files).filter((rel) => existsSync(join(root, rel)));
   const refused = there.filter((rel) => !KEPT.has(rel));
@@ -402,30 +420,60 @@ export function init({ cwd = process.cwd(), name, trunk, check }) {
 }
 
 const USAGE =
-  "usage: risa config migrate [--dry-run] | risa init --name <slug> [--trunk <branch>] [--check <command>]";
+  "usage: risa config migrate [--dry-run] | risa config check | risa init --name <slug> [--trunk <branch>] [--check <command>] [--prefix prd|slice|plan|hotfix=<prefix>]...";
+
+/**
+ * `config check`: the config configPath finds from CWD (ENV; TOOL_ROOT: the tool's own
+ * folder, tests pass one), loaded. @param {string} cwd
+ * @param {{ env?: Record<string, string | undefined>, toolRoot?: string }} opts
+ * @returns {{ out: string[], err: string[], code: number }}
+ */
+function configCheck(cwd, { env = process.env, toolRoot }) {
+  try {
+    return {
+      out: [`config ok: ${loadConfig({ path: configPath(env, cwd, toolRoot) }).path}`],
+      err: [],
+      code: 0,
+    };
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    return { out: [], err: e.problems, code: 2 };
+  }
+}
 
 /**
  * The CLI: the lines to print and the exit code.
  * @param {string[]} argv @param {string} [cwd]
+ * @param {{ env?: Record<string, string | undefined>, toolRoot?: string }} [opts] for
+ *   `config check` (default: the process env, the tool's own folder)
  * @returns {{ out: string[], err: string[], code: number }}
  */
-export function cli(argv, cwd = process.cwd()) {
+export function cli(argv, cwd = process.cwd(), opts = {}) {
   const [verb, ...rest] = argv;
   const who = verb === "config" ? "risa config migrate" : "risa init";
   try {
     if (verb === "config" && rest[0] === "migrate" && rest.slice(1).every((a) => a === "--dry-run"))
       return { out: migrate({ cwd, dryRun: rest.includes("--dry-run") }), err: [], code: 0 };
+    if (verb === "config" && rest[0] === "check" && rest.length === 1) return configCheck(cwd, opts);
     if (verb === "init") {
       /** @type {Record<string, string>} */
       const flags = {};
+      /** @type {Record<string, string>} */
+      const prefixes = {};
       for (let i = 0; i < rest.length; i += 2) {
         const flag = rest[i] ?? "";
         const value = rest[i + 1];
-        if (!["--name", "--trunk", "--check"].includes(flag) || value === undefined)
+        if (!["--name", "--trunk", "--check", "--prefix"].includes(flag) || value === undefined)
           return { out: [], err: [USAGE], code: 2 };
-        flags[flag.slice(2)] = value;
+        if (flag === "--prefix") {
+          const at = value.indexOf("=");
+          const kind = value.slice(0, at);
+          if (at < 0 || !(/** @type {readonly string[]} */ (BRANCH_KINDS).includes(kind)))
+            return { out: [], err: [USAGE], code: 2 };
+          prefixes[kind] = value.slice(at + 1);
+        } else flags[flag.slice(2)] = value;
       }
-      return { out: init({ cwd, ...flags }), err: [], code: 0 };
+      return { out: init({ cwd, ...flags, prefixes }), err: [], code: 0 };
     }
     return { out: [], err: [USAGE], code: 2 };
   } catch (e) {
