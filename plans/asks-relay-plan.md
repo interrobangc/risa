@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (run-through start, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
 
-**Now:** wave 1 (slices 1, 2) starting 2026-11-29; slice agents on opus. Anchors fixed (slice 2, 4 wording).
+**Now:** wave 1: slices 1, 2 merged (c380c9a, 2110054). CI unit run 46293417288 failed: `tidy-cli.test` (slice 1: ask.mjs imports backlog/registry.mjs, fixture lacks it) and `sessions.test` (slice 2: inbox-settings lacks UserPromptSubmit); both sent back to their agents. Notes for slice 3: `asks --json` keeps store order (call `rankAsks` for `--relay`); `lastPrompt` takes `[{ name, pid }]`; typed prompts told apart by text only.
 
-| Slice | Wave | State | Merge into `prd/asks-relay` |
-| ----- | ---- | ----- | --------------------------- |
-| 1     | 1    | —     | —                           |
-| 2     | 1    | —     | —                           |
-| 3     | 2    | —     | —                           |
-| 4     | 3    | —     | —                           |
-| 5     | 3    | —     | —                           |
-| 6     | 4    | —     | —                           |
-| 7     | 5    | —     | —                           |
+| Slice | Wave | State  | Merge into `prd/asks-relay` |
+| ----- | ---- | ------ | --------------------------- |
+| 1     | 1    | merged | c380c9a                     |
+| 2     | 1    | merged | 2110054                     |
+| 3     | 2    | —      | —                           |
+| 4     | 3    | —      | —                           |
+| 5     | 3    | —      | —                           |
+| 6     | 4    | —      | —                           |
+| 7     | 5    | —      | —                           |
 
 **Backlog:** claim RISA-467 as slice 1 starts; `done` after 7. When slice 4 merges, note on RISA-429 that its dead-asker need landed here (it stays in `asks-relay-2`).
 

@@ -659,6 +659,8 @@ const RATE_WINDOWS = /** @type {const} */ ([
  *   every hook   session_id, transcript_path, cwd, hook_event_name; a subagent's call
  *                agent_id, agent_type, agent_transcript_path?
  *   tool hooks   tool_name, tool_input, tool_use_id
+ *   UserPromptSubmit  prompt (its text only: nothing marks a task notification or
+ *                another session's message apart from a typed prompt), permission_mode
  *   StopFailure  error (authentication_failed, billing_error, rate_limit, overloaded,
  *                server_error, unknown, …), error_details?: no reset time of its own
  *   status line  session_id, transcript_path, cwd, model, …, rate_limits?: { five_hour?:
@@ -705,6 +707,8 @@ export function claudeInput(input) {
     tool: str(o.tool_name),
     toolInput: o.tool_input,
     toolUseId: str(o.tool_use_id) || null,
+    /** A UserPromptSubmit's prompt text. */
+    prompt: str(o.prompt),
     error: str(o.error),
     errorDetails: str(o.error_details),
     /** Reset times a StopFailure may carry, as given (no documented one). */
