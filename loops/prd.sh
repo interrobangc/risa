@@ -434,7 +434,7 @@ case $cmd in
       esac
     done
     tip=$(git rev-parse HEAD) || die "not in a git worktree"
-    proposed=$(propose_tier "$tbase" "$tip") || die "can't propose a tier for $tbase...HEAD"
+    proposed=$(propose_tier "$tbase" "$tip" "" "$(git branch --show-current)") || die "can't propose a tier for $tbase...HEAD"
     { read -r ptier; read -r pwhy; } <<< "$proposed"
     echo "$ptier ($pwhy)"
     [[ -z $(git status --porcelain) ]] || echo "(uncommitted changes don't count: commit them first)" >&2
