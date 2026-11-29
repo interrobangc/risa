@@ -8,7 +8,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Models
 
-**You and coding stay on opus (Opus 5.5)+:** any slice or fix with real logic (a table or permission, sync, state, new UX, a refactor, an unexplained bug, a Codex fix); if unsure it's mechanical, it isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic to work out: a rename, moving files, an edit spelled out line by line). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You:** hand-offs, conflicts, the check, landing, the user. Redo a thin or wrong result on opus.
+**Coding goes to opus (Opus 5.5) or stronger:** any slice or fix with real logic (a table, permission, sync, state, new UX, refactor, unexplained bug, Codex fix); if unsure it's mechanical, it isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic to work out: a rename, moving files, an edit spelled out line by line). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Redo a thin result on opus.
 
 ## Recovery
 
