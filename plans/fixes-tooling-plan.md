@@ -14,9 +14,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
-| 81    | 22   | RISA-1193 | opus  | started | —                              |
+| Slice | Wave | Item      | Model | State         | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------- | ------------------------------ |
+| 81    | 22   | RISA-1193 | opus  | agent spawned | —                              |
 
 Wave 22 (2026-11-29, Opus session): the lane reopened for RISA-1193, filed after "close it" with the user's ask "figure out why the fix for fixes holding lanes isn't working"; the lane closes again (`risa rm`) once it lands. Hot files: loops/dispatch-pick, loops/land-idle.
 
