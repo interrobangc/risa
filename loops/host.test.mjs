@@ -274,6 +274,22 @@ describe("Claude Code's files", () => {
     expect(() => claudeConfigDir({ env: { [CONFIG_DIR_VAR]: "rel" } })).toThrow(/absolute/);
   });
 
+  it("takes RISA_CLAUDE_CONFIG_DIR naming Claude Code's default folder as the default: the variable unset", () => {
+    const home = join(root, "home-var");
+    for (const set of ["~/.claude", join(home, ".claude"), `${home}/.claude/`]) {
+      const e = { HOME: home, [CONFIG_DIR_VAR]: set };
+      const choice = claudeConfigDir({ env: e, machine: "/b" });
+      expect(choice).toEqual({ dir: null, from: CONFIG_DIR_VAR });
+      expect(claudeChoiceFor({ main: join(root, "one"), env: e })).toEqual(choice);
+      expect(claudeEnv({ CLAUDE_CONFIG_DIR: "/inherited", X: "1" }, choice)).toEqual({ X: "1" });
+      expect(claudeEnvPrefix(choice)).toBe("env -u CLAUDE_CONFIG_DIR ");
+    }
+    const other = claudeConfigDir({ env: { HOME: home, [CONFIG_DIR_VAR]: "~/.claude-work" } });
+    expect(other).toEqual({ dir: join(home, ".claude-work"), from: CONFIG_DIR_VAR });
+    expect(claudeEnv({}, other)).toEqual({ CLAUDE_CONFIG_DIR: join(home, ".claude-work") });
+    expect(() => claudeConfigDir({ env: { HOME: home, [CONFIG_DIR_VAR]: ".claude" } })).toThrow(/absolute/);
+  });
+
   it("reads the machine config's entry for the repo, per role", () => {
     const e = { ...env, RISA_MACHINE_CONFIG: machine };
     const at = (/** @type {string} */ repo, /** @type {string} */ role) =>
@@ -332,6 +348,35 @@ describe("Claude Code's files", () => {
     expect(accountKey("~/.claude-work", { HOME: home })).toBe(join(home, ".claude-work"));
     expect(accountKey(null)).toBeNull();
     expect(claudeAccount({ HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") })).toBeNull();
+  });
+
+  it("takes a repo pin of Claude Code's default folder as the default: the variable unset", () => {
+    const home = join(root, "home-pin");
+    mkdirSync(home, { recursive: true });
+    const pins = join(root, "machine-pins.json");
+    writeFileSync(
+      pins,
+      JSON.stringify({
+        repos: [
+          { path: join(root, "one"), claudeConfigDir: join(home, ".claude") },
+          { path: join(root, "per-role"), claudeConfigDir: { orchestrator: `${home}/.claude/` } },
+          { path: join(root, "other"), claudeConfigDir: join(home, ".claude-pin") },
+        ],
+      }),
+    );
+    mkdirSync(join(root, "other"), { recursive: true });
+    const e = { ...env, HOME: home, RISA_MACHINE_CONFIG: pins };
+    const at = (/** @type {string} */ repo) =>
+      claudeChoiceFor({ main: join(root, repo), role: "orchestrator", env: e });
+    for (const repo of ["one", "per-role"]) {
+      expect(at(repo)).toEqual({ dir: null, from: "the machine config" });
+      expect(claudeEnv({ CLAUDE_CONFIG_DIR: join(home, ".claude"), X: "1" }, at(repo))).toEqual({ X: "1" });
+    }
+    expect(at("other")?.dir).toBe(join(home, ".claude-pin"));
+    expect(claudeEnv({}, at("other"))).toEqual({ CLAUDE_CONFIG_DIR: join(home, ".claude-pin") });
+    // session.sh's lines: the variable unset, not exported.
+    const lines = HOST_CLI(["claude-session", "prd", join(root, "one")], e);
+    expect([lines.stderr, lines.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR"]);
   });
 
   it("sets CLAUDE_CONFIG_DIR, unsets it for the default, and leaves it alone with nothing set", () => {

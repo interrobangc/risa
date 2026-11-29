@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import {
   EXIT,
+  ciStatus,
   exitFor,
   main,
   forcedFlakeCommit,
@@ -19,9 +20,13 @@ import {
   latestVerdict,
   verdictLines,
 } from "./ci.mjs";
+import { brakeNotice } from "./blame.mjs";
+import { trunkBranch } from "./ci-blame.mjs";
 import { isVerdict } from "./ci-runs.mjs";
+import { findingKey } from "./filing.mjs";
 import { tierData } from "./tier-data.mjs";
 import { sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { backlogIds } from "../loops/config.mjs";
 
 // The made-up files sit in the sample project's folders: the check plan reads its rules there.
 const CONFIG_DIR = mkdtempSync(join(tmpdir(), "ci-config-"));
@@ -693,5 +698,87 @@ describe("ci gate and ci file", () => {
     const w = filingWorld({ ...flaky, narrowed: true });
     expect(await main(fileArgs, w.io)).toBe(EXIT.unknown);
     expect(w.filings).toEqual([]);
+  });
+});
+
+// RISA-1157: the trunk's brake-notice sweep is tracked apart from the cached verdict.
+describe("ci status's brake-notice sweep", () => {
+  it("retries a sweep whose board read failed, on the cached verdict, then sweeps no more", () => {
+    const trunk = trunkBranch();
+    const test = { job: "unit", file: "a.test.mjs", name: "one" };
+    const id = backlogIds().id(1);
+    const notice = {
+      id: "n1",
+      text: brakeNotice(id, { ...test, key: findingKey(test), brake: true }, trunk),
+    };
+    const board = [notice];
+    const store = new Map();
+    let readable = false;
+    let lists = 0;
+    /** @type {string[]} */ const lines = [];
+    /** @type {string[]} */ const downloads = [];
+    const io = {
+      git: () => ({ ok: true, out: SHA }),
+      gh(/** @type {string[]} */ args) {
+        if (args[1] === "list")
+          return {
+            ok: true,
+            out: JSON.stringify([
+              {
+                databaseId: 3,
+                attempt: 1,
+                headSha: SHA,
+                headBranch: ciRefName("unit", trunk),
+                workflowName: "CI",
+                status: "completed",
+                conclusion: "success",
+                createdAt: "2026-11-22T10:00:00Z",
+              },
+            ]),
+          };
+        downloads.push(args[2]);
+        writeFileSync(join(args[args.indexOf("--dir") + 1], "verdict.json"), JSON.stringify(green));
+        return { ok: true, out: "" };
+      },
+      sleep: async () => {},
+      now: () => 0,
+      log: (/** @type {string} */ l) => lines.push(l),
+      pollMs: 1,
+      cache: () => ({
+        read: (/** @type {string} */ n) => store.get(n) ?? null,
+        write: (/** @type {string} */ n, /** @type {string} */ t) => void store.set(n, t),
+      }),
+      backlogItems: () => [{ id, commit: "c1" }],
+      board: () => ({
+        list: () => {
+          lists++;
+          if (!readable) throw new Error("board unreadable");
+          return board;
+        },
+        post: () => {},
+        withdraw: (/** @type {string} */ n) =>
+          void board.splice(
+            board.findIndex((x) => x.id === n),
+            1,
+          ),
+      }),
+    };
+
+    expect(ciStatus([trunk], io)).toBe(0);
+    expect(lines).toContain("warning: the notice board: board unreadable");
+    expect(board).toEqual([notice]);
+
+    readable = true;
+    lines.length = 0;
+    expect(ciStatus([trunk], io)).toBe(0);
+    expect(board).toEqual([]);
+    expect(lines.some((l) => l.startsWith(`withdrew "${notice.text}"`))).toBe(true);
+    expect(downloads).toEqual(["3"]);
+
+    const before = lists;
+    board.push(notice);
+    expect(ciStatus([trunk], io)).toBe(0);
+    expect(lists).toBe(before);
+    expect(board).toEqual([notice]);
   });
 });

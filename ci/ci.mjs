@@ -62,7 +62,8 @@
 //   ci-runs.mjs     requesting and waiting for a run, reading verdicts, commit
 //                   statuses, finding a commit's verdict (latestVerdict, ci <branch>)
 //   ci-commits.mjs  the throwaway commits of --files and --force-flake
-//   ci-blame.mjs    ci blame (the pure rules: blame.mjs)
+//   ci-blame.mjs    ci blame, and the sweep of brake notices a trunk verdict
+//                   cleared (the pure rules: blame.mjs)
 //   ci-gate.mjs     ci gate (the pure rules: gate.mjs)
 //   ci-file.mjs     ci file and ci zone-file
 //   ci-status.mjs   ci status
@@ -73,7 +74,7 @@ import { toolCmd } from "../loops/config.mjs";
 import { isMain } from "../loops/is-main.mjs";
 
 import { parseGateArgs, parseReadArgs, parseRunArgs, resolve } from "./ci-args.mjs";
-import { blame } from "./ci-blame.mjs";
+import { blame, clearFixedNotices, trunkBranch } from "./ci-blame.mjs";
 import { forcedFlakeCommit, narrowedCommit } from "./ci-commits.mjs";
 import { fileFlakes, fileSecondZone, fileZoneVerdict } from "./ci-file.mjs";
 import { gate } from "./ci-gate.mjs";
@@ -137,10 +138,14 @@ export async function main(/** @type {string[]} */ argv, io = realIo()) {
           io,
         );
       }
-      if (!files.length) return await requestRun({ tier, branch, sha, waitMin }, io);
+      // A requested run on the trunk (whole or narrowed): the brake notices its verdict cleared go.
+      const trunk = trunkBranch();
+      const onVerdict =
+        branch === trunk ? (/** @type {any} */ v) => void clearFixedNotices(io, v, trunk) : undefined;
+      if (!files.length) return await requestRun({ tier, branch, sha, waitMin, onVerdict }, io);
       const narrowed = narrowedCommit({ tier, sha, files }, io);
       return await requestRun(
-        { tier, branch: `${branch}-narrowed-${narrowed.slice(0, 8)}`, sha: narrowed, waitMin },
+        { tier, branch: `${branch}-narrowed-${narrowed.slice(0, 8)}`, sha: narrowed, waitMin, onVerdict },
         io,
       );
     }

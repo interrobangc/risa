@@ -3,9 +3,16 @@
 // current. The host layer's folder choice (host.mjs claudeChoiceFor) takes the current
 // account's folder after a repo's own pin; with no `accounts` nothing here applies.
 //
+// The automatic swap (autoSwapDecision, pure; the dispatcher acts): the current account's
+// 5-hour or weekly window at RISA_USAGE_SWAP (99%) or more and a usable target (usableTarget:
+// under its own drain line or unknown, no rate-limit stall holding, and not left by an
+// automatic swap before its reset) swaps, the state (autoSwapState) written with `auto: true`,
+// the old account's reset as `resetsAt`, and every account an automatic swap left, with its
+// reset, in `left`.
+//
 // The current account: the state file ~/.risa/account.json (RISA_ACCOUNT_STATE; empty:
-// none) holds { account, from, at, why, auto }, written atomically (a temp file renamed
-// in). Missing, or naming an account no longer listed: the first account.
+// none) holds { account, from, at, why, auto, resetsAt?, left? }, written atomically (a temp
+// file renamed in). Missing, or naming an account no longer listed: the first account.
 //
 // An account's folder goes through host.mjs accountKey: Claude Code's default folder
 // (~/.claude) is the default account (CLAUDE_CONFIG_DIR unset, readings with no
@@ -22,6 +29,8 @@
 //   node account.mjs setup <name>        link backup account NAME's folder to the main
 //                                        one's shared entries (account-links.mjs); prints
 //                                        every row that isn't already linked
+//   node account.mjs use <name>          make NAME current with no swap step (no `from`): the
+//                                        running sessions stay where they are
 //   node account.mjs swap [<name>] [--why <text>]
 //                                        make NAME current (no name: the other account with
 //                                        the lowest reading, swapTarget); the sessions still
@@ -45,7 +54,9 @@ export const ACCOUNT_STATE_NAME = "account.json";
 
 /**
  * @typedef {import("./machine.mjs").MachineAccount} Account
- * @typedef {{ account: string, from?: string | null, at?: string, why?: string, auto?: boolean }} AccountState
+ * @typedef {{ account: string, from?: string | null, at?: string, why?: string, auto?: boolean,
+ *   resetsAt?: string | number | null, left?: Record<string, string | number | null> }} AccountState
+ *   left: each account an automatic swap left, by name, with its reset (autoSwapState)
  */
 
 /**
@@ -134,6 +145,146 @@ export function swapTarget(accounts, current, readings, { name = null, now }) {
     .map((a, i) => ({ a, i, p: readingPercent(readings[a.name], now) ?? 0 }))
     .sort((x, y) => x.p - y.p || x.i - y.i);
   return others.length ? { account: others[0].a } : { error: "no other account to swap to" };
+}
+
+/** The automatic swap's line: the current account's 5-hour or weekly window at this percent or more. */
+export const SWAP_PERCENT = 99;
+
+/** The swap line from ENV (RISA_USAGE_SWAP), else SWAP_PERCENT. */
+export function swapPercent(/** @type {Record<string, string | undefined>} */ env = process.env) {
+  const n = Number(env.RISA_USAGE_SWAP);
+  return env.RISA_USAGE_SWAP && Number.isFinite(n) && n > 0 ? n : SWAP_PERCENT;
+}
+
+/**
+ * @typedef {{ usage: any, line: number }} AccountDrain an account's merged reading (usage.mjs
+ *   mergeReadings, read through host.mjs accountKey) and its own drain line (drain.mjs drainSettings)
+ */
+
+/** A time the state file holds (an ISO string or ms), in ms; null when none. */
+const msOf = (/** @type {unknown} */ t) => {
+  const n = typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * The accounts automatic swaps left whose reset is still ahead at NOW, by name, with that
+ * reset (ms): STATE's `left`, and its older form (`from` and `resetsAt` with `auto`). Pure.
+ * @param {AccountState | null} state @param {number} now
+ * @returns {Record<string, number>}
+ */
+export function leftAccounts(state, now) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  const add = (/** @type {string} */ name, /** @type {unknown} */ t) => {
+    const ms = msOf(t);
+    if (ms !== null && now < ms) out[name] = Math.max(out[name] ?? ms, ms);
+  };
+  const left = state?.left;
+  if (left && typeof left === "object") for (const [name, t] of Object.entries(left)) add(name, t);
+  if (state?.auto && state.from) add(state.from, state.resetsAt);
+  return out;
+}
+
+/** The stall error an account swap's end writes (drain.mjs SWAP_ERROR): no limit of its own. */
+const SWAP_STALL = "swap";
+
+/**
+ * The account an automatic swap may move to: swapTarget's rule (the other account with the
+ * lowest reading, one with none counting as unused) over the usable ones only: its reading
+ * under its own drain line, or unknown, with no rate-limit stall holding in it (whatever its
+ * percent), and not one an automatic swap left (leftAccounts) before its reset. Null when
+ * none is usable. Pure.
+ * @param {{ accounts: Account[], current: Account | null, drains: Record<string, AccountDrain | undefined>,
+ *   state: AccountState | null, now: number }} facts
+ * @returns {Account | null}
+ */
+export function usableTarget({ accounts, current, drains, state, now }) {
+  const left = leftAccounts(state, now);
+  const usable = accounts.filter((a) => {
+    if (a.name === current?.name) return false;
+    if (Object.hasOwn(left, a.name)) return false;
+    const d = drains[a.name];
+    const stalls = Array.isArray(d?.usage?.stalled) ? d.usage.stalled : [];
+    if (stalls.some((/** @type {any} */ s) => s?.error !== SWAP_STALL)) return false;
+    const p = readingPercent(d?.usage, now);
+    return p === null || !d || p < d.line;
+  });
+  const r = swapTarget(
+    usable,
+    current,
+    Object.fromEntries(usable.map((a) => [a.name, drains[a.name]?.usage])),
+    {
+      now,
+    },
+  );
+  return "account" in r ? r.account : null;
+}
+
+/**
+ * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
+ * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
+ * window (not yet reset), and a usable target (usableTarget): the swap, its `why` (the window
+ * and the percent), and the old account's reset (the latest of the windows over the line;
+ * null unknown), which keeps an automatic swap from moving back to it before then. Else null.
+ * @param {{ accounts: Account[], current: Account | null, drains: Record<string, AccountDrain | undefined>,
+ *   state: AccountState | null, now: number, swapLine: number }} facts
+ * @returns {{ swap: Account, from: string, why: string, window: string, percent: number,
+ *   resetsAt: number | null } | null}
+ */
+export function autoSwapDecision({ accounts, current, drains, state, now, swapLine }) {
+  if (!current || accounts.length < 2) return null;
+  const usage = drains[current.name]?.usage;
+  /** @type {[string, any][]} */
+  const windows = [
+    ["5h", usage?.fiveHour],
+    ["7d", usage?.sevenDay],
+  ];
+  const over = windows.filter(
+    ([, w]) =>
+      typeof w?.percent === "number" && w.percent >= swapLine && !(w.resetsAt != null && w.resetsAt <= now),
+  );
+  if (!over.length) return null;
+  const target = usableTarget({ accounts, current, drains, state, now });
+  if (!target) return null;
+  const [window, w] = over.reduce((a, b) => (b[1].percent > a[1].percent ? b : a));
+  const resets = over.map(([, x]) => x.resetsAt).filter((t) => typeof t === "number");
+  const percent = Math.round(w.percent);
+  return {
+    swap: target,
+    from: current.name,
+    why: `${current.name}'s ${window} window at ${percent}%, at or over the swap line ${swapLine}% (automatic)`,
+    window,
+    percent,
+    resetsAt: resets.length ? Math.max(...resets) : null,
+  };
+}
+
+/**
+ * The state an automatic swap writes (DECISION, autoSwapDecision's, at NOW): the new account,
+ * `from`, `at`, `why`, `auto: true`, the old account's reset as `resetsAt`, and `left`: every
+ * account an automatic swap left whose reset is still ahead (STATE's, leftAccounts), the old one
+ * added with its reset (none known: not held back) and the new one dropped. Pure.
+ * @param {AccountState | null} state
+ * @param {NonNullable<ReturnType<typeof autoSwapDecision>>} decision @param {number} now
+ * @returns {AccountState}
+ */
+export function autoSwapState(state, decision, now) {
+  const resetsAt = decision.resetsAt === null ? null : new Date(decision.resetsAt).toISOString();
+  /** @type {Record<string, string>} */
+  const left = {};
+  for (const [name, ms] of Object.entries(leftAccounts(state, now)))
+    if (name !== decision.swap.name) left[name] = new Date(ms).toISOString();
+  if (resetsAt !== null && decision.from !== decision.swap.name) left[decision.from] = resetsAt;
+  return {
+    account: decision.swap.name,
+    from: decision.from,
+    at: new Date(now).toISOString(),
+    why: decision.why,
+    auto: true,
+    resetsAt,
+    left,
+  };
 }
 
 /**
@@ -271,23 +422,57 @@ async function setupAccount(machine, name) {
 /**
  * `swap`'s lines: the move, and what follows it. Pure.
  * @param {Account} from @param {Account} to @param {string} why
+ * @param {{ graceMin?: number }} [opts] the dispatcher's grace (drain.mjs swapGraceMs), in minutes
  */
-export function swapText(from, to, why) {
+export function swapText(from, to, why, { graceMin = 15 } = {}) {
   return [
     `Swapped to ${to.name} (${to.dir}) from ${from.name}: ${why}.`,
     `New sessions, and each rotation, open on ${to.name}'s folder (a repo's own claudeConfigDir still wins).`,
-    `Each orchestrator, planner, backlog and inbox session still on ${from.name} is told at its next tool call, once, how to hand off; none is ended.`,
+    `Each orchestrator, planner, backlog and inbox session still on ${from.name} is told at its next tool call, once, how to hand off.`,
+    `While an orchestrator or planner the dispatcher started is still on ${from.name}, nothing new starts, is planned or reopens; one still there ${graceMin} minutes after the swap (RISA_SWAP_GRACE_MIN) is ended at a safe point (a landing first finishes) and reopened fresh on ${to.name}.`,
+    `A backlog, inbox or hand-opened session is never ended: one still on ${from.name} then is named in one report.`,
     "",
   ].join("\n");
 }
 
-/** The CLI: `status` (the default), as text or --json; `setup <name>`; `swap [<name>] [--why <text>]`. */
+/**
+ * `use <name>`'s state: NAME current, `auto: false` and no `from`, so no swap step runs (the
+ * running sessions stay where they are). Refused: no accounts, an unknown name, the current
+ * one. Pure.
+ * @param {Account[]} accounts @param {Account | null} current @param {string} name @param {number} now
+ * @returns {{ account: Account, state: AccountState } | { error: string }}
+ */
+export function useState(accounts, current, name, now) {
+  const r = swapTarget(accounts, current, {}, { name, now });
+  if ("error" in r) return r;
+  return {
+    account: r.account,
+    state: { account: r.account.name, at: new Date(now).toISOString(), why: "use", auto: false },
+  };
+}
+
+/**
+ * `use`'s lines: the move, how to verify it, and what it leaves. Pure but for the configured names.
+ * @param {Account | null} from @param {Account} to
+ */
+export function useText(from, to) {
+  const prd = toolCmd.prd;
+  return [
+    `Now using ${to.name} (${to.dir})${from ? ` instead of ${from.name}` : ""}: new sessions, and each rotation, open on its folder (a repo's own claudeConfigDir still wins).`,
+    `Verify one new session before more: \`${prd} account status\` marks ${to.name} current, and a fresh session's /status shows ${to.name}'s login and the folder ${to.dir}.`,
+    `Running sessions stay where they are${from ? `, on ${from.name}` : ""}: nothing tells them to hand off and nothing is ended (\`${prd} account swap\` does that).`,
+    "Sessions on different accounts can't message each other: rotate the backlog session with the inbox, together, then the rest as they rotate.",
+    "",
+  ].join("\n");
+}
+
+/** The CLI: `status` (the default), as text or --json; `setup <name>`; `use <name>`; `swap [<name>] [--why <text>]`. */
 async function main() {
   const args = process.argv.slice(2);
   const verb = args[0] && !args[0].startsWith("--") ? args[0] : "status";
   const usage = () => {
     console.error(
-      `usage: ${toolCmd.prd} account [status] [--json] | account setup <name> | account swap [<name>] [--why <text>]`,
+      `usage: ${toolCmd.prd} account [status] [--json] | account setup <name> | account use <name> | account swap [<name>] [--why <text>]`,
     );
     process.exit(2);
   };
@@ -302,7 +487,7 @@ async function main() {
       } else if (!args[i].startsWith("--") && !swap.name) swap.name = args[i];
       else usage();
     }
-  } else if (verb === "setup") {
+  } else if (verb === "setup" || verb === "use") {
     if (args.length !== 2 || args[1].startsWith("--")) usage();
   } else if (verb !== "status" || args.some((a) => !["status", "--json"].includes(a))) usage();
   let machine;
@@ -314,6 +499,23 @@ async function main() {
     process.exit(2);
   }
   if (verb === "setup") return setupAccount(machine, args[1]);
+  if (verb === "use") {
+    const accounts = accountsOf(machine);
+    const file = accountStatePath();
+    if (!file) {
+      console.error("account use: RISA_ACCOUNT_STATE is set empty, so there is no state file to write");
+      process.exit(1);
+    }
+    const current = currentAccount(accounts, readAccountState(file));
+    const r = useState(accounts, current, args[1], Date.now());
+    if ("error" in r) {
+      console.error(`account use: ${r.error}`);
+      process.exit(1);
+    }
+    writeAccountState(file, r.state);
+    process.stdout.write(useText(current, r.account));
+    return;
+  }
   const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./usage.mjs");
   const now = Date.now();
   const dir = usageDirOf();
@@ -346,7 +548,8 @@ async function main() {
       why,
       auto: false,
     });
-    process.stdout.write(swapText(current, r.account, why));
+    const { swapGraceMs } = await import("./drain.mjs");
+    process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
     return;
   }
   const { planOf, drainSettings } = await import("./drain.mjs");

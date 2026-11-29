@@ -52,15 +52,22 @@ another; `~/.risa/account.json` keeps which is current (missing: the first).
 `risa account` (`status`, `--json`) shows each account, the current one, its plan and
 usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
 
-To add a backup account, list it in `accounts`, run `risa account setup <name>` (it links
-the main folder's shared settings, skills, commands and memory into the backup's; a real
-file there is reported, never replaced), then sign in once with `CLAUDE_CONFIG_DIR` set to
-its folder. `risa account swap [<name>] [--why <text>]` makes another account
+To add a backup account, list it in `accounts`, sign in once with `CLAUDE_CONFIG_DIR` set
+to its folder (that makes the folder: setup refuses a missing one), then run
+`risa account setup <name>` (it links the main folder's shared settings, skills, commands
+and memory into the backup's; a real file there is reported, never replaced). `risa account swap [<name>] [--why <text>]` makes another account
 current (no name: the other one with the lowest usage reading); the current one is
 refused. Nothing is ended: new sessions and each rotation open on the new account, and
 each orchestrator, planner, backlog and inbox session still on the old one is told once,
 at its next tool call, how to hand off. The backlog session runs the swap on the user's
-word, from the phone too.
+word, from the phone too. `risa account use <name>` makes another account current with no
+swap step: running sessions stay where they are; it prints how to verify one new session's
+login and folder (`risa account status`, a fresh session's `/status`), and that sessions on
+different accounts can't message each other (rotate the backlog session with the inbox).
+
+The dispatcher swaps by itself when the current account's 5-hour or weekly window reaches
+the swap line, `RISA_USAGE_SWAP` (99%), and another account is usable: under its own drain
+line, no rate-limit stall, and not one an automatic swap left before its reset.
 
 ## Develop
 

@@ -1,11 +1,12 @@
 // ci-gate.mjs: part of `ci` (ci.mjs has the map). `ci gate`, the landing
 // gate: the verdict that still vouches for the tip, a run requested when there is
 // none, blame when it's needed, then the decision (the pure rules are gate.mjs).
+// The trunk is the config's branches.trunk, read once per command.
 import { toolCmd } from "../loops/config.mjs";
 import { writeFileSync } from "node:fs";
 
 import { keepsVerdict, syncTier } from "../loops/check-plan.mjs";
-import { splitAgainstDev } from "./ci-blame.mjs";
+import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor } from "./ci-io.mjs";
 import { findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
 import { decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
@@ -20,7 +21,7 @@ const GATE_WALK = 20;
 
 /**
  * The verdicts that still vouch for the tip at this tier (walkVerdicts): on the tip,
- * behind only docs, tooling or CI's lists, or behind dev syncs with a recheck of what
+ * behind only docs, tooling or CI's lists, or behind trunk syncs with a recheck of what
  * they brought and the pre-sync verdict carried.
  * @param {{ sha: string, base: string, tier: string, touched: string[] }} request
  * @param {Io} io
@@ -38,7 +39,7 @@ function findGateVerdict({ sha, base, tier, touched }, io) {
       const diff = io.git(["diff", "--name-only", "--no-renames", `${commit}^1`, commit]);
       if (!diff.ok) return null;
       const files = diff.out ? diff.out.split("\n") : [];
-      // A dev sync: a merge whose second parent dev already holds.
+      // A trunk sync: a merge whose second parent the base already holds.
       const second = io.git(["rev-parse", "--verify", "--quiet", `${commit}^2`]);
       if (second.ok && second.out && io.git(["merge-base", "--is-ancestor", second.out, base]).ok)
         return syncTier(files, touched).tier;
@@ -48,8 +49,8 @@ function findGateVerdict({ sha, base, tier, touched }, io) {
 }
 
 /**
- * `ci gate`: whether this branch's tip may land at this tier. Behind a dev sync it may
- * wait for less: a recheck of what dev brought.
+ * `ci gate`: whether this branch's tip may land at this tier. Behind a trunk sync it may
+ * wait for less: a recheck of what the trunk brought.
  * @param {{ branch: string, sha: string, tier: string, base: string, fixes?: string[], out?: string | null, peek?: boolean, waitMin?: number }} request
  * @param {Io} io
  */
@@ -62,13 +63,14 @@ export async function gate(
   const touched = diff.out ? diff.out.split("\n") : [];
   const found = findGateVerdict({ sha, base, tier, touched }, io);
   if (found === null) return unknown(io, "GitHub can't be reached");
+  const trunk = trunkBranch();
   let { verdict, run } = found;
   const { carried, need } = found;
   if (found.why) io.log(found.why);
   if (carried)
     io.log(
-      `dev synced in since the ${carried.verdict.ranTier} verdict on ${String(carried.verdict.commit).slice(0, 8)}: ` +
-        `carrying its ${carried.verdict.kind}, with a recheck at ${need} of what dev brought`,
+      `${trunk} synced in since the ${carried.verdict.ranTier} verdict on ${String(carried.verdict.commit).slice(0, 8)}: ` +
+        `carrying its ${carried.verdict.kind}, with a recheck at ${need} of what ${trunk} brought`,
     );
   if (!verdict && peek) {
     io.log(`no ${need} verdict for ${sha.slice(0, 8)}: the landing will request one`);
@@ -99,11 +101,13 @@ export async function gate(
     io.log(`the run reached ${verdict.ranTier ?? "no tier"}, below ${need}: refused`);
     return EXIT.unknown;
   }
+  // A gate on the trunk itself reads a trunk verdict: the brake notices it cleared go.
+  if (branch === trunk) clearFixedNotices(io, verdict, trunk);
   if (peek) return exitFor(verdict.kind);
 
   /** @type {import("./gate.mjs").Blamed | null} */ let blamed = null;
   if (needsBlame(verdict, touched)) {
-    const result = await splitAgainstDev({ branch, verdict, run, waitMin }, io);
+    const result = await splitAgainstDev({ branch, verdict, run, waitMin, trunk }, io);
     if (typeof result === "string") io.log(`blame: ${result}`);
     else blamed = result;
   }

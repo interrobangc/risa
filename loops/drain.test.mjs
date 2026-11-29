@@ -24,6 +24,8 @@ import {
   END_WAIT_MS,
   PLAN_LINES,
   STOP_PERCENT,
+  SWAP_ERROR,
+  SWAP_GRACE_MIN,
   drainDecision,
   drainHolds,
   drainLineFor,
@@ -37,6 +39,8 @@ import {
   sessionAccount,
   sessionDrains,
   stalledSessions,
+  swapActions,
+  swapGraceMs,
 } from "./drain.mjs";
 import { resumeDecision } from "./resume.mjs";
 import { markStalled, mergeReadings, readReadings } from "./usage.mjs";
@@ -79,6 +83,16 @@ describe("the drain decision", () => {
     const d = decide(usageOf({ fiveHour: { percent: 40 }, sevenDay: { percent: 96 } }));
     expect(d).toMatchObject({ state: "draining", resetsAt: NOW + 60 * MIN, unknown: false });
     expect(d.why).toMatch(/^7d 96%, at or over the drain line 95% \(until \d\d:\d\d\)$/);
+  });
+
+  it("with a usable backup the stop line drains, not limits; overage still limits", () => {
+    expect(decide(usageOf({ fiveHour: { percent: 98 } }), { backup: true }).state).toBe("draining");
+    expect(decide(usageOf({ fiveHour: { percent: 98 } }), { backup: true }).why).toContain(
+      "a backup account usable",
+    );
+    expect(decide(usageOf({ fiveHour: { percent: 98 } })).state).toBe("limited");
+    expect(decide(usageOf({ fiveHour: { percent: 100 } }), { backup: true }).state).toBe("limited");
+    expect(decide(usageOf({ sevenDay: { percent: 99 } }), { backup: true }).state).toBe("draining");
   });
 
   it("the spend window never drains: only the plan's", () => {
@@ -403,6 +417,27 @@ describe("the limited tick's actions", () => {
     expect(act(mark(NOW - END_WAIT_MS, 11, "rate_limit"))).toEqual([
       { type: "end", session: "prd-a", pid: 11 },
     ]);
+    // A swap's mark on an old-account session it ended (RISA-1147) is its own too: no second end.
+    expect(act(mark(NOW - END_WAIT_MS, 11, SWAP_ERROR))).toEqual([
+      { type: "kill", session: "prd-a", pid: 11 },
+    ]);
+  });
+
+  it("sessionDrains: an account with a usable backup drains at the stop line; another account is limited", () => {
+    const at = (account, percent) => ({
+      session: `s-${account}`,
+      account,
+      windows: { fiveHour: { percent, at: iso(NOW - MIN), resetsAt: iso(NOW + 60 * MIN) } },
+    });
+    const readings = [at("/acct/a", 99), at("/acct/b", 99)];
+    const d = sessionDrains(readings, ["s-/acct/a", "s-/acct/b"], {
+      ...lines,
+      now: NOW,
+      staleMs: STALE,
+      backup: (a) => a === "/acct/a",
+    });
+    expect(d["s-/acct/a"].state).toBe("draining");
+    expect(d["s-/acct/b"].state).toBe("limited");
   });
 
   it("does nothing unless limited", () => {
@@ -410,6 +445,116 @@ describe("the limited tick's actions", () => {
       expect(
         limitActions({ sessions, landing: new Set(), stalls: {}, drain: { ...limited, state }, now: NOW }),
       ).toEqual([]);
+  });
+});
+
+describe("the account swap's actions", () => {
+  // Fictional folders: the backup account's, and the main one as Claude Code's default (null).
+  const BACKUP = "/acct/backup";
+  const GRACE = SWAP_GRACE_MIN * MIN;
+  const swap = { account: "backup", from: "main", at: iso(NOW - 5 * MIN) };
+  const past = NOW - 5 * MIN + GRACE;
+  const live = (name, pid, extra = {}) => ({ name, pid, live: true, managed: true, ...extra });
+  const reading = (session, pid, account) => ({ session, pid, windows: {}, ...(account ? { account } : {}) });
+  const sessions = [
+    live("prd-a", 11, { kind: "prd" }),
+    live("plan-b", 12, { kind: "plan" }),
+    live("backlog", 13, { kind: "backlog" }),
+    live("inbox", 14, { kind: "inbox" }),
+    live("hotfix-h", 15, { managed: false, kind: "hotfix" }),
+  ];
+  // Every session's live pid wrote its reading on the old account (main: no `account`).
+  const onOld = sessions.map((s) => reading(s.name, s.pid, null));
+  const act = (over = {}) =>
+    swapActions({ sessions, readings: onOld, current: BACKUP, swap, now: NOW, graceMs: GRACE, ...over });
+
+  it("holds while an orchestrator and a planner are on the old account; past the grace ends both, one in a landing waits", () => {
+    const within = act();
+    expect(within.holding).toBe(true);
+    expect(within.held).toEqual(["prd-a", "plan-b"]);
+    expect(within.why).toMatch(
+      /^the account swap to backup: prd-a, plan-b still on main \(ended at .* unless handed off first\)$/,
+    );
+    expect(within.actions).toEqual([]);
+    const after = act({ now: past, landing: new Set(["plan-b"]) });
+    expect(after.holding).toBe(true);
+    expect(after.why).toContain("past the 15m grace: ended");
+    expect(after.actions.filter((a) => a.type !== "report")).toEqual([
+      { type: "end", session: "prd-a", pid: 11 },
+      { type: "wait", session: "plan-b", why: "it runs a landing: ended once that finishes" },
+    ]);
+    expect(after.old["prd-a"]).toBeNull();
+  });
+
+  it("names the backlog, inbox and hand-opened ones in one report per swap, never ends them", () => {
+    const a = act({ now: past });
+    const reports = a.actions.filter((x) => x.type === "report");
+    expect(reports).toEqual([expect.objectContaining({ sessions: ["backlog", "hotfix-h", "inbox"] })]);
+    expect(reports[0].text).toContain("backlog, hotfix-h, inbox are still on main past the 15m grace");
+    expect(
+      a.actions.some((x) => x.type !== "report" && ["backlog", "inbox", "hotfix-h"].includes(x.session)),
+    ).toBe(false);
+    const next = act({ now: past + MIN, reported: ["backlog", "hotfix-h", "inbox"] });
+    expect(next.actions.some((x) => x.type === "report")).toBe(false);
+  });
+
+  it("waits a sent TERM out, then KILLs (its own swap mark only)", () => {
+    const mark = (at, error = SWAP_ERROR) => ({ "prd-a": { at: iso(at), pid: 11, error } });
+    const one = (stalls, now = past) => act({ sessions: [sessions[0]], now, stalls }).actions;
+    expect(one(mark(past - 1000))).toEqual([
+      { type: "wait", session: "prd-a", why: "sent TERM; waiting for it to end" },
+    ]);
+    expect(one(mark(past - END_WAIT_MS))).toEqual([{ type: "kill", session: "prd-a", pid: 11 }]);
+    expect(one(mark(past - END_WAIT_MS, "limited"))).toEqual([{ type: "end", session: "prd-a", pid: 11 }]);
+  });
+
+  it("every session on the current account: nothing, and no hold", () => {
+    const a = act({ now: past, readings: sessions.map((s) => reading(s.name, s.pid, BACKUP)) });
+    expect(a).toMatchObject({ holding: false, why: "", actions: [] });
+  });
+
+  it("a session pinned to the old account's folder, its reading naming it, past the grace: no end and no hold", () => {
+    const a = act({ now: past, sessions: [sessions[0]], expected: { "prd-a": null } });
+    expect(a).toMatchObject({ holding: false, held: [], actions: [] });
+    // Unpinned (its expected account the current one): ended.
+    expect(act({ now: past, sessions: [sessions[0]] }).actions).toEqual([
+      { type: "end", session: "prd-a", pid: 11 },
+    ]);
+  });
+
+  it("a reading with no account while the current account is the default folder is not on the old account", () => {
+    const back = { account: "main", from: "backup", at: swap.at };
+    const a = act({ now: past, current: null, swap: back });
+    expect(a).toMatchObject({ holding: false, actions: [] });
+    // The same readings from the backup's side: all on the old account.
+    const b = act({
+      now: past,
+      current: null,
+      swap: back,
+      readings: sessions.map((s) => reading(s.name, s.pid, BACKUP)),
+    });
+    expect(b.held).toEqual(["prd-a", "plan-b"]);
+    expect(b.old["prd-a"]).toBe(BACKUP);
+  });
+
+  it("a reopened orchestrator (a new pid) whose reading is its older pid's, on the old account: no end and no hold", () => {
+    const a = act({
+      now: past,
+      sessions: [live("prd-a", 21, { kind: "prd" })],
+      readings: [reading("prd-a", 11, null)],
+    });
+    expect(a).toMatchObject({ holding: false, actions: [] });
+  });
+
+  it("a session with no reading while the current account is the backup: no end", () => {
+    const a = act({ now: past, sessions: [live("prd-a", 11, { kind: "prd" })], readings: [] });
+    expect(a).toMatchObject({ holding: false, actions: [] });
+  });
+
+  it("the grace: RISA_SWAP_GRACE_MIN, else 15 minutes", () => {
+    expect(swapGraceMs({})).toBe(15 * MIN);
+    expect(swapGraceMs({ RISA_SWAP_GRACE_MIN: "2" })).toBe(2 * MIN);
+    expect(swapGraceMs({ RISA_SWAP_GRACE_MIN: "no" })).toBe(15 * MIN);
   });
 });
 

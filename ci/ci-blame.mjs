@@ -6,16 +6,18 @@
 import {
   blameExit,
   brakeNotice,
+  clearsBrakeNotice,
   devFindings,
   devResultUsable,
   devRunPlan,
   messageLine,
   noticeKey,
+  parseBrakeNotice,
   slicesNear,
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
-import { branchKinds } from "../loops/config.mjs";
+import { backlogIds, branchKinds } from "../loops/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { findVerdict, requestRun, unknown } from "./ci-runs.mjs";
@@ -75,22 +77,74 @@ function fileDevFailures(
   if (!board) return ids;
   try {
     const live = board.list();
-    const posted = new Set(live.map((n) => noticeKey(n.text)).filter(Boolean));
+    const posted = new Set(live.map((n) => noticeKey(n.text, from.trunk)).filter(Boolean));
     for (const f of split.dev) {
       const id = ids.get(f.key);
       if (!f.brake || !id || posted.has(f.key)) continue;
-      board.post(brakeNotice(id, f));
+      board.post(brakeNotice(id, f, from.trunk));
       posted.add(f.key);
     }
     const passed = new Set(split.branch.filter((f) => !f.absent).map((f) => f.key));
     for (const n of live) {
-      const key = noticeKey(n.text);
+      const key = noticeKey(n.text, from.trunk);
       if (key && passed.has(key)) board.withdraw(n.id);
     }
   } catch (e) {
     io.log(`warning: the notice board: ${/** @type {Error} */ (e).message}`);
   }
   return ids;
+}
+
+/**
+ * Withdraw the live trunk-brake notices a trunk run's verdict cleared (RISA-1113):
+ * the notice's item has a commit (the backlog's `commit`) on the tip the verdict ran,
+ * and the verdict ran the notice's job or file and passed it (blame.mjs's
+ * clearsBrakeNotice). A failing board or backlog read warns and withdraws nothing.
+ * `ci blame`, `ci gate`, `ci run` and `ci status` call it on each trunk verdict they read.
+ * @param {Io} io
+ * @param {any} verdict a run on the trunk's tip (a narrowed run's target is that tip)
+ * @param {string} [trunk] the config's when not given
+ * @returns {string[]} the notices withdrawn
+ */
+export const clearFixedNotices = (/** @type {Io} */ io, /** @type {any} */ verdict, trunk = trunkBranch()) =>
+  sweepFixedNotices(io, verdict, trunk).gone;
+
+/**
+ * clearFixedNotices, saying too whether the sweep read what it needed (RISA-1157):
+ * `swept` is true when the board was read and, with a live trunk-brake notice, the
+ * backlog too, so the sweep is done for that verdict; false leaves it to retry.
+ * @param {Io} io
+ * @param {any} verdict
+ * @param {string} [trunk]
+ * @returns {{ gone: string[], swept: boolean }}
+ */
+export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
+  /** @type {string[]} */ const gone = [];
+  const board = verdict && io.backlogItems ? io.board?.() : undefined;
+  if (!board || !io.backlogItems) return { gone, swept: false };
+  try {
+    const live = board.list().filter((n) => parseBrakeNotice(n.text, trunk));
+    if (!live.length) return { gone, swept: true };
+    const items = io.backlogItems();
+    if (!items) {
+      io.log(`warning: could not read the backlog, so no ${trunk} brake notice is cleared`);
+      return { gone, swept: false };
+    }
+    const commits = new Map(items.map((i) => [backlogIds().normalize(i.id), i.commit]));
+    const onTip = (/** @type {string} */ commit, /** @type {string} */ tip) =>
+      io.git(["merge-base", "--is-ancestor", `${commit}^{commit}`, `${tip}^{commit}`]).ok;
+    for (const n of live) {
+      const commit = commits.get(/** @type {{ id: string }} */ (parseBrakeNotice(n.text, trunk)).id);
+      if (!clearsBrakeNotice(n, { commit, verdict, onTip, trunk })) continue;
+      board.withdraw(n.id);
+      gone.push(n.id);
+      io.log(`withdrew "${n.text}": its fix is on ${trunk} and passes there`);
+    }
+  } catch (e) {
+    io.log(`warning: the notice board: ${/** @type {Error} */ (e).message}`);
+    return { gone, swept: false };
+  }
+  return { gone, swept: true };
 }
 
 /**
@@ -111,9 +165,11 @@ export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = t
     (file) => io.git(["cat-file", "-e", `${devSha}:${file}`]).ok,
   );
   /** @type {any} */ let dev = null;
+  /** @type {any} */ let ran = null;
   if (plan) {
     const onVerdict = (/** @type {any} */ v) => {
       dev = v;
+      ran = v;
     };
     if (plan.whole) await requestRun({ tier: plan.tier, branch: trunk, sha: devSha, waitMin, onVerdict }, io);
     else {
@@ -135,6 +191,7 @@ export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = t
   const split = splitFailures(failures, dev, absent);
   const from = { branch, trunk, ...(run?.url ? { url: run.url } : {}) };
   const ids = fileDevFailures(io, split, from);
+  if (ran) clearFixedNotices(io, ran, trunk);
   return { devSha, failures, split, ids, code: blameExit(split, failures.partial) };
 }
 
