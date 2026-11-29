@@ -1,6 +1,8 @@
-// pnpm prd autostart (autostart.mjs) with a stub launchctl, a temp LaunchAgents
-// folder, a temp HOME and stub tools: nothing here touches the real
-// ~/Library/LaunchAgents or launchd.
+// pnpm prd autostart (autostart.mjs) with a stub launchctl and a temp LaunchAgents
+// folder, or a stub systemctl and a temp systemd user folder, a temp HOME and stub
+// tools: nothing here touches the real ~/Library/LaunchAgents, launchd, systemd or
+// its units. The tabs host is named (RISA_HOST_TABS, RISA_ITERM_APP) so the tool
+// list is the same on a Mac and on Linux.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -15,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { jobPath, LABEL, pathOf, plist } from "./autostart.mjs";
+import { jobPath, LABEL, pathOf, plist, unitPathOf, units } from "./autostart.mjs";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -46,6 +48,37 @@ describe("the plist", () => {
     expect(jobPath("/nvm/v24/bin", ["/usr/local/bin", null, "/usr/local/bin", "/opt/gh"])).toBe(
       "/nvm/v24/bin:/usr/local/bin:/opt/gh:/usr/bin:/bin:/usr/sbin:/sbin",
     );
+  });
+});
+
+describe("the systemd units", () => {
+  it("run the tool's own watchdog once in the main checkout, every five minutes after boot, keeping its children", () => {
+    const { service, timer } = units({
+      main: "/home/someone/my repo",
+      path: "/n/bin:/t/bin:/usr/bin",
+      tool: "/opt/risa tool/loops",
+    });
+    const lines = service.split("\n");
+    for (const line of [
+      "Type=oneshot",
+      "WorkingDirectory=/home/someone/my repo",
+      "Environment=PATH=/n/bin:/t/bin:/usr/bin",
+      'ExecStart=/bin/bash "/opt/risa tool/loops/prd.sh" watchdog',
+      "KillMode=process",
+      "StandardOutput=append:/home/someone/my repo/.loops/.watchdog.log",
+      "StandardError=append:/home/someone/my repo/.loops/.watchdog.log",
+    ])
+      expect(lines).toContain(line);
+    expect(unitPathOf(service)).toBe("/n/bin:/t/bin:/usr/bin");
+    const t = timer.split("\n");
+    for (const line of ["OnStartupSec=30s", "OnUnitActiveSec=300s", "WantedBy=timers.target"])
+      expect(t).toContain(line);
+  });
+  it("quote a PATH with a space and keep % literal", () => {
+    const { service } = units({ main: "/m%x", path: "/a b:/c%d", tool: "/t" });
+    expect(service).toContain('Environment="PATH=/a b:/c%%d"');
+    expect(service).toContain("WorkingDirectory=/m%%x");
+    expect(unitPathOf(service)).toBe("/a b:/c%d");
   });
 });
 
@@ -86,10 +119,14 @@ esac`,
     tools = join(root, "tools");
     for (const t of ["docker", "gh", "git", "claude", "osascript", "pnpm"]) stub(tools, t, "exit 0");
     stub(join(root, "node24"), "node", "echo v24.9.0");
+    mkdirSync(join(root, "iTerm.app"));
     env = {
       ...process.env,
       HOME: join(root, "home"),
       PATH: `${tools}:/usr/bin:/bin`,
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_HOST_TABS: "iterm",
+      RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_LAUNCH_AGENTS_DIR: agents,
       RISA_LAUNCHCTL: join(root, "sbin/launchctl"),
       RISA_NODE_BIN: join(root, "node24/node"),
@@ -105,6 +142,19 @@ esac`,
     expect(r.stderr).toMatch(/a test must set RISA_LAUNCH_AGENTS_DIR and RISA_LAUNCHCTL/);
   });
 
+  it("refuses under a test with no autostart host named, or one it doesn't know, in one line", () => {
+    for (const [value, msg] of [
+      ["", /a test must set RISA_HOST_AUTOSTART/],
+      ["nope", /RISA_HOST_AUTOSTART is nope, not launchd or systemd/],
+    ]) {
+      const r = run("install", { RISA_HOST_AUTOSTART: value, VITEST: "true" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(msg);
+      expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    }
+    expect(existsSync(file())).toBe(false);
+  });
+
   it("install writes a valid plist with the full path and loads it", () => {
     const r = run("install");
     expect(r.status).toBe(0);
@@ -115,6 +165,8 @@ esac`,
     expect(pathOf(text)).toBe(`${join(root, "node24")}:${tools}:/usr/bin:/bin:/usr/sbin:/sbin`);
     expect(text).toContain(`<string>${join(HERE, "prd.sh")}</string>`);
     expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
+    expect(r.stdout).toMatch(/allow the macOS Automation prompt for iTerm2/);
+    expect(r.stdout).not.toMatch(/enable-linger/);
     if (existsSync("/usr/bin/plutil"))
       expect(spawnSync("/usr/bin/plutil", ["-lint", "-s", file()]).status).toBe(0);
     const uid = process.getuid();
@@ -187,5 +239,143 @@ esac`,
     const s = run("status");
     expect(s.status).toBe(1);
     expect(s.stdout).toMatch(/autostart: not installed/);
+  });
+});
+
+describe("pnpm prd autostart (stub systemctl)", () => {
+  let root, units, main, tools, tmuxDir, env, calls, active;
+  const run = (cmd, extra = {}) =>
+    spawnSync(process.execPath, [join(HERE, "autostart.mjs"), cmd, "--main", main], {
+      encoding: "utf8",
+      env: { ...env, ...extra },
+    });
+  const service = () => join(units, `${LABEL}.service`);
+  const timer = () => join(units, `${LABEL}.timer`);
+  const systemctlCalls = () =>
+    existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean) : [];
+  const stub = (dir, name, body) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "autostart-systemd-test-"));
+    units = join(root, "systemd", "user");
+    main = join(root, "main");
+    mkdirSync(join(main, ".loops"), { recursive: true });
+    calls = join(root, "systemctl.log");
+    active = join(root, "active");
+    // systemctl: logs each call; enable --now makes the timer active, disable --now ends it.
+    stub(
+      join(root, "sbin"),
+      "systemctl",
+      `echo "$*" >> "${calls}"
+[ "$1" = --user ] || exit 9
+case $2 in
+  enable) touch "${active}" ;;
+  disable) rm -f "${active}" ;;
+  is-active) [ -f "${active}" ] ;;
+esac`,
+    );
+    tools = join(root, "tools");
+    for (const t of ["docker", "gh", "git", "claude", "pnpm"]) stub(tools, t, "exit 0");
+    tmuxDir = join(root, "tmux-bin");
+    stub(tmuxDir, "tmux", "exit 0");
+    stub(join(root, "node24"), "node", "echo v24.9.0");
+    env = {
+      ...process.env,
+      HOME: join(root, "home"),
+      PATH: `${tools}:${tmuxDir}:/usr/bin:/bin`,
+      RISA_HOST_AUTOSTART: "systemd",
+      RISA_HOST_TABS: "tmux",
+      RISA_TMUX: join(tmuxDir, "tmux"),
+      RISA_ITERM_APP: join(root, "no-iTerm.app"),
+      RISA_SYSTEMD_USER_DIR: units,
+      RISA_SYSTEMCTL: join(root, "sbin/systemctl"),
+      RISA_NODE_BIN: join(root, "node24/node"),
+      RISA_USAGE_DIR: join(main, ".loops/.usage"),
+    };
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  beforeEach(() => rmSync(calls, { force: true }));
+
+  it("refuses to run under a test without the temp folder and stub", () => {
+    const r = run("status", { RISA_SYSTEMD_USER_DIR: "", VITEST: "true" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/a test must set RISA_SYSTEMD_USER_DIR and RISA_SYSTEMCTL/);
+  });
+
+  it("status says it isn't installed before install", () => {
+    const r = run("status");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/autostart: not installed/);
+  });
+
+  it("install writes the service and timer, with tmux on the job's PATH, starts them and names lingering", () => {
+    const r = run("install");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^Installed .*\.service and .*\.timer: the watchdog runs at login/m);
+    expect(r.stdout).toMatch(/loginctl enable-linger \$USER keeps it running after logout/);
+    expect(r.stdout).not.toMatch(/Automation/);
+    const text = readFileSync(service(), "utf8");
+    expect(unitPathOf(text)).toBe(
+      `${join(root, "node24")}:${tools}:${tmuxDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    );
+    expect(text).toContain(`ExecStart=/bin/bash "${join(HERE, "prd.sh")}" watchdog`);
+    expect(readFileSync(timer(), "utf8")).toContain("OnUnitActiveSec=300s");
+    expect(systemctlCalls()).toEqual([
+      `--user is-active ${LABEL}.timer`,
+      "--user daemon-reload",
+      `--user enable --now ${LABEL}.timer`,
+      `--user start --no-block ${LABEL}.service`,
+    ]);
+  });
+
+  it("is idempotent: a second install reloads the same units", () => {
+    const before = readFileSync(service(), "utf8");
+    const r = run("install");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^Reloaded /);
+    expect(readFileSync(service(), "utf8")).toBe(before);
+    expect(readdirSync(units).sort()).toEqual([`${LABEL}.service`, `${LABEL}.timer`]);
+    expect(systemctlCalls()).toEqual([
+      `--user is-active ${LABEL}.timer`,
+      `--user disable --now ${LABEL}.timer`,
+      `--user stop ${LABEL}.service`,
+      "--user daemon-reload",
+      `--user enable --now ${LABEL}.timer`,
+      `--user start --no-block ${LABEL}.service`,
+    ]);
+  });
+
+  it("status says it's installed and active, tmux among the tools; not active is exit 1", () => {
+    const r = run("status");
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).toMatch(/autostart: installed \(.*\.service, .*\.timer\), active/);
+    expect(r.stdout).toContain(`tmux: ${join(tmuxDir, "tmux")}`);
+    expect(r.stdout).not.toMatch(/another release/);
+    rmSync(active);
+    try {
+      const s = run("status");
+      expect(s.status).toBe(1);
+      expect(s.stdout).toMatch(/NOT active/);
+    } finally {
+      writeFileSync(active, "");
+    }
+  });
+
+  it("remove disables, stops and deletes both", () => {
+    const r = run("remove");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/Removed the watchdog's systemd units/);
+    expect(readdirSync(units)).toEqual([]);
+    expect(existsSync(active)).toBe(false);
+    expect(systemctlCalls()).toEqual([
+      `--user is-active ${LABEL}.timer`,
+      `--user disable --now ${LABEL}.timer`,
+      `--user stop ${LABEL}.service`,
+    ]);
+    expect(run("remove").stdout).toMatch(/No watchdog systemd units were installed/);
   });
 });

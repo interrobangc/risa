@@ -24,6 +24,12 @@ import {
   state,
   useRecoverRepo,
 } from "./recover-fixture.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+
+// RISA-1171: the reopen test runs recover twice, each waiting on the reopened
+// dispatcher's lock; in a loaded full run it outran the limit Vitest read at the
+// run's start. Its own limit is twice the base, scaled for the load read here.
+const REOPEN_LIMIT = scaledWait(2 * BASE.testTimeout);
 
 describe("recover unattended: the lock, the gated dispatcher, its intent, the migrate marker", () => {
   useRecoverRepo();
@@ -73,28 +79,32 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(json().dispatcher).toMatchObject({ running: false, reopen: true });
   });
 
-  it("a failed reopen keeps the intent and opens no agent; the next run retries it", () => {
-    crashed();
-    put("dispatch-fails", "");
-    let r = recover([], { RISA_RECOVER_DISPATCH_SECS: "0" });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/didn't take its lock within 0s; its intent is kept/);
-    expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher/);
-    expect(tabs()).toEqual(["osascript dispatch"]);
-    expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
-    expect(existsSync(intent())).toBe(true);
-    expect(existsSync(lock())).toBe(false);
+  it(
+    "a failed reopen keeps the intent and opens no agent; the next run retries it",
+    () => {
+      crashed();
+      put("dispatch-fails", "");
+      let r = recover([], { RISA_RECOVER_DISPATCH_SECS: "0" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/didn't take its lock within 0s; its intent is kept/);
+      expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher/);
+      expect(tabs()).toEqual(["osascript dispatch"]);
+      expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
+      expect(existsSync(intent())).toBe(true);
+      expect(existsSync(lock())).toBe(false);
 
-    // The lock is gone and there's no down record: the intent alone brings it back.
-    rmSync(join(state, "dispatch-fails"));
-    rmSync(log);
-    r = recover([]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/• the dispatcher \(it was running\)/);
-    expect(tabs()).toEqual(["osascript dispatch"]);
-    expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
-    expect(existsSync(intent())).toBe(false);
-  });
+      // The lock is gone and there's no down record: the intent alone brings it back.
+      rmSync(join(state, "dispatch-fails"));
+      rmSync(log);
+      r = recover([]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/• the dispatcher \(it was running\)/);
+      expect(tabs()).toEqual(["osascript dispatch"]);
+      expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
+      expect(existsSync(intent())).toBe(false);
+    },
+    REOPEN_LIMIT,
+  );
 
   it("drops a kept intent when the dispatcher already runs", () => {
     writeFileSync(intent(), '{ "at": "2026-11-20T08:00:00Z" }\n');

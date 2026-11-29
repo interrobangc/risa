@@ -135,6 +135,36 @@ describe("proposeTier", () => {
   });
 });
 
+describe("Risa's own rules", () => {
+  // Risa's tooling is its product: its byPath names the core's folders, so code there
+  // asks for the unit tier where another project's asks for none.
+  const risa = checkPlanFor(loadConfig({ path: join(HERE, "..", CONFIG_NAME) }));
+
+  it.each(["loops/fleet.mjs", "backlog/x.mjs", "bin/risa", "ci/gate.mjs", "release/ship.mjs"])(
+    "a change to %s asks for unit",
+    (file) => {
+      expect(risa.proposeTier(["loops/docs/loop.md", file])).toEqual({
+        tier: "unit",
+        reason: `Risa's own code (${file})`,
+      });
+    },
+  );
+
+  it("Markdown under them still asks for none", () => {
+    expect(risa.proposeTier(["loops/docs/loop.md", "loops/docs/planner.md"])).toEqual({
+      tier: "none",
+      reason: "docs and tooling only",
+    });
+  });
+
+  it("a project whose rules name no such path keeps none for a tooling-only diff", () => {
+    expect(fixture.proposeTier(["loops/fleet.mjs", "backlog/x.mjs"])).toEqual({
+      tier: "none",
+      reason: "docs and tooling only",
+    });
+  });
+});
+
 describe("reading the tier data", () => {
   it("waits until it is asked for: a broken tier file fails no import, and the CLI says so in one line", () => {
     const root = mkdtempSync(join(tmpdir(), "check-plan-tiers-"));

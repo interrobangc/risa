@@ -156,11 +156,17 @@ exit 0
     expect(go(former, "--fixes", "C-9").stderr).toContain("--fixes takes backlog ids: --fixes RISA-1,RISA-2");
   });
 
+  // A Markdown-only branch: the count is the same with the typecheck or without,
+  // and the typecheck (a worktree merge in a check lease) doubled the landing,
+  // which a loaded full run then took past the limit read as this file started
+  // (RISA-1175).
   it("counts only the commits that are drift", () => {
-    started();
+    branch({ "docs/x.md": "d" });
     toDev({ "plans/backlog.md": "b" });
     toDev({ "web/dev.ts": "d" });
-    expect(go().stdout).toContain("`dev` had 1 commit since");
+    const r = go();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
   it("refuses a shared file", () => {

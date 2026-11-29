@@ -168,6 +168,16 @@
 // project's home, each tick after the pick writes the project's digest to the inbox store
 // when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
+//
+// The answers (fleet-asks.mjs, loaded with it): while this machine holds the home, each
+// tick before the pick applies the answers given on other machines (`risa fleet answer`)
+// to this project's asks and marks them in the store (`fleet:` lines with the home lines);
+// the pick then sees the answered asks.
+//
+// The ranks (fleet-overlay.mjs, loaded with it): while this machine holds the home, the
+// project's ranks in the store's last fetched copy apply to the pick's facts (order,
+// holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
+// ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -733,7 +743,11 @@ let homeModule = /** @type {typeof import("./home.mjs") | null} */ (null);
 /** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
 let fleetModule = /** @type {FleetDigest | null} */ (null);
 
-/** @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf">} FleetDigest */
+/**
+ * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
+ *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
+ *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">>} FleetDigest
+ */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen = /** @type {string | null} */ ("");
@@ -764,9 +778,23 @@ export async function loadHome(env = process.env) {
   }
   homeSeen = seen;
   homeModule = gated ? await import("./home.mjs") : null;
-  // A copy of loops/ without the digest's module runs without the digest.
-  fleetModule = gated ? await import("./fleet-digest.mjs").catch(() => null) : null;
+  // A copy of loops/ without the digest's module runs without the digest (and without
+  // the answers' module, without the answers step).
+  fleetModule = gated ? await loadFleet() : null;
   return homeModule;
+}
+
+/** The digest's module with the answers step beside it; null without the digest's. */
+async function loadFleet() {
+  const digest = await import("./fleet-digest.mjs").catch(() => null);
+  if (!digest) return null;
+  const answers = await import("./fleet-asks.mjs").catch(() => null);
+  const overlay = await import("./fleet-overlay.mjs").catch(() => null);
+  return {
+    ...digest,
+    ...(answers ? { answersStep: answers.answersStep } : {}),
+    ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+  };
 }
 
 /**
@@ -2901,8 +2929,42 @@ export function tick(
       homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
     }
   }
+  // The answers given on other machines (fleet-asks.mjs), only while this machine holds
+  // the home: applied before the pick, so this tick's pick sees them.
+  if (fleet?.answersStep && home && holds === true)
+    try {
+      const target = fleet.targetOf(loadConfig({ env }).config, env);
+      if (target) {
+        const r = fleet.answersStep({
+          store: target.store,
+          project: target.project,
+          asksDir: p.asks,
+          now,
+          dryRun,
+        });
+        homeLines.push(...r.lines);
+        if (r.applied) facts.asks = listAsks(p.asks);
+      }
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
+  // the overlay's facts; the digest step still gets the table's own rows (and this pick).
+  let pickFacts = facts;
+  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true)
+    try {
+      const target = fleet.targetOf(loadConfig({ env }).config, env);
+      const ranks = target ? fleet.ranksNow({ store: target.store, env }) : null;
+      if (target && ranks) {
+        const r = fleet.applyRanks(facts, ranks, target.project);
+        pickFacts = r.facts;
+        if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+      }
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
+    }
   /** @type {import("./dispatch-pick.mjs").Pick} */
-  let choice = pick(facts);
+  let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
@@ -2931,7 +2993,7 @@ export function tick(
   // A dry run names a hold's date and reason beside it (prd list's rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
-      facts.rows
+      pickFacts.rows
         .filter((/** @type {{ held?: unknown }} */ r) => r.held)
         .map((/** @type {{ topic: string, held?: { date: string, why: string } }} */ r) => [
           r.topic,

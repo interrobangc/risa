@@ -10,6 +10,8 @@
 // warning, as does a malformed one. An optional `Blocked by: slice 3` (or `3`,
 // `1, 2`, `none`) names the slices this one waits for, and an optional
 // `Check: loops/x.test.mjs` the one test file the slice's narrow check runs,
+// (a Check of `none`, or `none` then a parenthesised note, as
+// `none (Markdown only: pnpm format:check, …)`, names no check: RISA-1176),
 // and an optional `Model: opus|sonnet` the model its agent runs on (opus when
 // left out; any other model is an error, and the command exits 1); leaving any
 // of them out is fine here (check-plan.mjs's planBudget warns on a missing
@@ -36,6 +38,8 @@ const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
 const HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const FIELD = /^([A-Za-z]+(?:\s+[A-Za-z]+)*)\s*:\s*(.*)$/;
 const fieldName = (raw) => raw.toLowerCase().replace(/\s+/g, " ");
+/** A Check of `none`, alone or with a parenthesised note: no check (RISA-1176). */
+const NO_CHECK = /^none(?:\s*\(.*\))?$/is;
 
 /** Split on commas outside parentheses: "a (b, c), d" → ["a (b, c)", "d"]. */
 export function splitList(text) {
@@ -152,7 +156,7 @@ export function sliceFields(planText, n) {
         result.warnings.push(`Blocked by takes slice numbers, not "${item}"`);
     }
   }
-  if ("check" in values) result.check = splitList(values.check);
+  if ("check" in values && !NO_CHECK.test(values.check.trim())) result.check = splitList(values.check);
   if ("model" in values) {
     const v = values.model.toLowerCase();
     if (MODELS.includes(v)) result.model = /** @type {"opus"|"sonnet"} */ (v);
