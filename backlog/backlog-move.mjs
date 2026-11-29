@@ -165,7 +165,6 @@ export function moveBacklog(o) {
   let wrote = null;
   /** @type {string | null} */
   let storeSha = null;
-  let archived = false;
   try {
     for (let tries = 1; tries <= TRIES; tries++) {
       const tip = fetch();
@@ -196,7 +195,7 @@ export function moveBacklog(o) {
       }
       if (sha) storeSha = sha;
       wrote = { [to.backlog]: backlogText, [to.archive]: archiveText };
-      archived = archiveText !== null;
+      const archived = archiveText !== null;
 
       const env = { GIT_INDEX_FILE: tmpIndex };
       rmSync(tmpIndex, { force: true });
