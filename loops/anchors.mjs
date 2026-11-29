@@ -30,7 +30,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { FILE_EXT, lineAnchors, mergedSlices, sliceSections } from "./slice-fields.mjs";
 import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
 
@@ -249,5 +249,4 @@ function die(/** @type {string} */ msg, code = 2) {
   return code;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

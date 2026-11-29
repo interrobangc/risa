@@ -16,7 +16,7 @@
 //   node slice-brief.mjs <n> <topic> [--prd <file>]   (the plan on stdin)
 //     prints the blocks, or nothing (exit 1) when the plan has no such slice
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { backlogIds } from "./config.mjs";
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -227,5 +227,4 @@ function main(argv) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

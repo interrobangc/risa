@@ -19,6 +19,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { ConfigError, loadConfig, toolCommands } from "./config.mjs";
 
 /** The core's generic role docs. */
@@ -222,7 +223,7 @@ const docCommand = () => {
   }
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const [role, ...rest] = process.argv.slice(2);
   try {
     const { config, root } = loadConfig();

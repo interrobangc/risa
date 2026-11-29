@@ -8,16 +8,29 @@
 
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
 - 2026-11-28 (relayed by the backlog session; asked how to get RISA-1093 moving, since fixes-test won't start with 1 item waiting, the user picked the option): "Into fixes-tooling (Recommended)" (the option read: "Move RISA-1093 to the running fixes-tooling topic as a later wave of two slices.")
+- 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
+- 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
+- 2026-11-28 (relayed by the backlog session, Adm Hayes; about orchestrators running on Fable, the account default, which a rotation carries over; the user picked the option): "Restart on opus at wave end"
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 57    | 14   | RISA-1096 | opus  | merged | c6666ba                        |
-| 58    | 14   | RISA-1101 | opus  | merged | a118f38                        |
-| 59    | 14   | RISA-1105 | opus  | merged | 97d8f14                        |
+| Slice | Wave | Item      | Model  | State                          | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ------ | ------------------------------ | ------------------------------ |
+| 60    | 15   | RISA-1093 | sonnet | merged (1ea4a40, check passed) | d7ee519                        |
+| 61    | 15   | RISA-1093 | sonnet | merged (c23daa9, check passed) | e267922                        |
+| 62    | 15   | RISA-1093 | opus   | merged (902ae45, check passed) | c96873d                        |
+| 63    | 15   | RISA-1095 | opus   | merged (6f3bb58, check passed) | 84bcdde                        |
+| 64    | 15   | RISA-1093 | sonnet | merged (28a6fb4, check passed) | ac8b29d                        |
 
-Wave 14 (2026-11-28): **green**: CI unit on 27d8d4f (run 46205328508), synced with main (27d8d4f, with PR #54's `messages.mjs` line kept in the dispatch copy lists). PR opened and Codex asked next; then land (`risa land fixes-tooling --tier unit`), docs, `risa rm fixes-tooling-57` to `-59`, rotate. Started from a first sync (fc4a149). Hot files: `loops/test-limits`, `vitest.config.mjs`, `loops/check-budget`, `loops/dispatch-restart.test.mjs`, `loops/dispatch-code.test.mjs`. RISA-1101 and RISA-1105 join this wave on the backlog session's advice (their test files sit under cross-machine-messages' hot prefix `loops/dispatch`, which that plan doesn't name; `loops/dispatch.mjs` stays untouched, `loops/dispatch-fixture.mjs` takes an added option only). Waiting, triaged: RISA-1095 (waits until cross-machine-messages lands; ship has landed).
+**Wave 15 is green** (CI unit on b9df86a, run 46210658182; main needed no sync). Next: `risa pr fixes-tooling`, Codex's review (`risa review fixes-tooling --wait`), then land with `risa land fixes-tooling --tier unit`, the report, the docs, `risa rm` of the five slice worktrees and `risa status-trim`. To file at review triage: slice 63's edge (a machine-config repo whose config doesn't load is messaged if the store knows it) and `risa ci blame`'s answer below.
+
+**Wave 15's first gate failed** (CI unit, run 46208747794 on d9abe646): the test fixtures' copy lists lacked `is-main.mjs`. Fixed by 7b3ce2c on slice/fixes-tooling/64 (12 fixture lists; slice check passed), merged again as 2a38164; then `risa sync` and a second `risa ci run unit --wait` on the synced tip. `risa ci blame` read "unknown (could not fetch dev)": file it. Slice worktrees stay until green.
+
+**At wave 15's landing:** send the backlog session (now Adm Hayes · backlog (risa)) a line at once (the tag, under _From the user_), and Capt Janeway (prd-usage-aware-drain) the landing notice. Then write _Status_ as the hand-over, tell Adm Hayes, and end this session without `risa rotate` (under _From the user_: the next orchestrator starts fresh on opus; Adm Hayes checks its command line). RISA-1109 (the dispatcher starts orchestrators with no `--model`) is filed in fixes-tooling: wave 16 beside RISA-1056 if it fits, the fresh session decides.
+
+**Wave 15** (2026-11-28): slices 60 to 62 are RISA-1093 (33 entry points; 62 adds the test that keeps it so), slice 63 is RISA-1095, slice 64 closes RISA-1093 with the five in usage-aware-drain's hot files (`loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs`, `loops/rotate.mjs`): the backlog session advised agreeing it, and Capt Janeway (prd-usage-aware-drain) agreed for all five, guard and import only, and asks for a notice when it lands. Tell the backlog session too when RISA-1093 is in main.
+
+**Wave 14 landed** 2026-11-28 in main as e058adf through PR #57: slices 57, 58, 59, opus (RISA-1096, RISA-1101, RISA-1105; merges c6666ba, a118f38, 97d8f14). Synced with main twice (fc4a149 before, 27d8d4f after the merges, PR #54's `messages.mjs` line kept in the dispatch copy lists); CI unit green on 27d8d4f (run 46205328508); Codex clean on 83577ac. Report filed (a92); to-test/2026-11-28-1921-fixes-tooling.md; slice worktrees removed. No doc to fold: the limits and worker rule live in the header comments of `loops/test-limits.mjs` and `vitest.config.mjs`. Slice 57 measured each setting once (10 files beside a burner, 187/187): if full checks still time out at load 30-40, reopen it. A CI failure of `loops/dispatch-lock.test.mjs` (run 46198798378) is noted on RISA-1098.
 
 **Wave 13 landed** 2026-11-28 in main as 149e822 through PR #48: slices 54, 55, 56, opus (RISA-1076, RISA-1085, RISA-1069). Synced with main (b23f2a9) first: the sync conflicted in `loops/dispatch.test.mjs`, so main's home-gate tests (RISA-1083) moved to `loops/dispatch-home.test.mjs` and `pin.mjs` joined the dispatch fixture. Tooling only, tier none; `pnpm test` green on b23f2a9 with `CLAUDE_CONFIG_DIR` set (146 files, 2730 tests); Codex clean on ba6596c. Report filed; to-test/2026-11-28-1620-fixes-tooling.md; slice worktrees removed. Slice 56's own check failed only in untouched files at load 29-39 (RISA-1096's ground).
 
@@ -25,19 +38,14 @@ Wave 14 (2026-11-28): **green**: CI unit on 27d8d4f (run 46205328508), synced wi
 
 **Wave 11 landed** 2026-11-28 in main as 7c89472 through PR #35: slices 51, 52, opus (RISA-1066, RISA-1068; RISA-1066 cut by test file, dispatch to RISA-1069). Tooling only, tier none; `pnpm test` green on 4b86c75; Codex clean on 96796e9; landed on an unsynced tip (main's 4 new commits share no file). Report filed (a62); to-test/2026-11-28-1153-fixes-tooling.md; slice worktrees removed. Both slice checks stopped at their budget in the tooling step with nothing failed: filed as RISA-1073.
 
-**Wave 10 landed** 2026-11-28 in main as 8448fee through PR #31: slices 49, 50, opus (RISA-1054, RISA-1062). Synced with main (19a7b50) first; CI unit green on 97836d7 (run 46162434569); Codex clean on 90e51cb. Report filed; to-test/2026-11-28-1104-fixes-tooling.md; slice worktrees removed. CI now checks out full history, so docs:headings bites there too.
-
-**Wave 9 landed** 2026-11-28 in main as 85bdff7 through PR #24: slice 48, opus (RISA-1026). Tooling only, tier none; `pnpm test` green on fa6a59d; Codex clean on adab17b; landed on an unsynced tip (main's 11 new commits share no file). Report filed; to-test/2026-11-28-0710-fixes-tooling.md; slice worktree removed. Nothing triaged for fixes-tooling after it, so the topic is closed (`risa rm fixes-tooling`) to free its lane, at the backlog session's request.
-
-**Wave 8 landed** 2026-11-28 in main as 845acf0 through PR #18: slices 45, 46, 47, opus (RISA-1020, RISA-1021, RISA-1022). Tooling only, tier none; `pnpm test` green after a docs-budget fix (104e013); Codex clean on c6043e7; landed on an unsynced tip (main's 5 new commits share no file). Report filed; to-test/2026-11-28-0515-fixes-tooling.md; slice worktrees removed. Docs folded: orchestrator.md (anchors exits 1 on a bad Model).
-
-**Wave 7 landed** 2026-11-28 in main as f1240c7 through PR #17: slice 44, opus (RISA-1018). Tooling only, tier none; `pnpm test` green; Codex clean on 556deb0 (asked again after a docs commit); landed on an unsynced tip (main's 3 new commits share no file). Report filed; to-test/2026-11-28-0412-fixes-tooling.md; slice worktree removed.
+Waves 1 to 10: in git history (`git log -p -- plans/fixes-tooling-plan.md`).
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
 **For the next session:**
 
-- **Wave 15 is RISA-1093** (the user's pick, under _From the user_; check `risa backlog show RISA-1093` reads prd=fixes-tooling first). Switch the ~20 `loops/` entry points guarded by `pathToFileURL(process.argv[1]).href` to `isMain` from `loops/is-main.mjs`. Over 12 files: two slices at least. `loops/dispatch.mjs` is hot for cross-machine-messages (its slice 6 edits it): a slice of its own, or after PR #54 lands, agreed with Capt Janeway · prd-cross-machine-messages (risa) first. Caretook's B-1069 waits on it in a release tag: tell the backlog session when it is in main.
+- **Wave 16 is RISA-1056** (per-role context limits, moved in from self-recovery-4 on the user's word, under _From the user_; check `risa backlog show RISA-1056` reads prd=fixes-tooling). `loops/context.mjs` is usage-aware-drain's hot file: agree the edit with Capt Janeway (prd-usage-aware-drain) before writing the slices. If it is over 12 files or needs a plan, tell the backlog session, which gives it its own topic.
+- **RISA-1093 in a release tag:** Caretook's B-1069 waits on it: tell the backlog session when it is in main.
 - **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
@@ -645,3 +653,56 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/dispatch-code.test.mjs`): no wait in the file reads the log before it exists; the file passes 20 runs in a row beside a CPU burner (stopped afterwards), the count noted in the hand-off.
+
+## Slice 60: Entry points use isMain (loops, anchors to land-skeptic)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/doc.test.mjs · Model: sonnet
+
+**Build (RISA-1093, first part):** an entry point guarded by `import.meta.url === pathToFileURL(process.argv[1] ?? "").href` (or `process.argv[1] === fileURLToPath(import.meta.url)`) does nothing, exit 0, when node is given a symlink to it. In each of these eleven files replace the guard's condition with `isMain(import.meta.url)` from `loops/is-main.mjs` (`import { isMain } from "./is-main.mjs";`), keeping the guarded statement or block exactly as it is, and drop the `pathToFileURL` or `fileURLToPath` import where nothing else in the file uses it: `loops/anchors.mjs`, `loops/autostart.mjs`, `loops/bye.mjs`, `loops/captain.mjs`, `loops/codex-review.mjs`, `loops/cost.mjs` (its guard also has `existsSync(process.argv[1] ?? "") &&`: `isMain` covers that, drop it), `loops/doc.mjs`, `loops/finish.mjs`, `loops/inventory-facts.mjs`, `loops/land-journal.mjs`, `loops/land-skeptic.mjs`. No other change to any of them, and no other file (slices 61 and 62 take the rest).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/doc.test.mjs`, one case, as `loops/is-main.test.mjs`'s last one does it): `loops/doc.mjs` run through a symlink in a temp folder prints the doc it is asked for, not nothing.
+- None of the eleven files compares `process.argv[1]` itself any more.
+
+## Slice 61: Entry points use isMain (loops, landed to slice-brief)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/slice-brief.test.mjs · Model: sonnet
+
+**Build (RISA-1093, second part):** as slice 60, for these eleven files: replace the guard's condition (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` from `loops/is-main.mjs` (`import { isMain } from "./is-main.mjs";`), keeping the guarded statement or block exactly as it is, and drop the `pathToFileURL` import where nothing else in the file uses it: `loops/landed.mjs`, `loops/load-gate.mjs`, `loops/message.mjs`, `loops/notice.mjs`, `loops/open-session.mjs`, `loops/planner-model.mjs`, `loops/queue.mjs`, `loops/recover-lib.mjs`, `loops/session-requests.mjs`, `loops/sessions.mjs`, `loops/slice-brief.mjs`. No other change to any of them, and no other file (slices 60 and 62 take the rest).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/slice-brief.test.mjs`, one case, as `loops/is-main.test.mjs`'s last one does it): `loops/slice-brief.mjs` run through a symlink in a temp folder with no arguments prints its usage, not nothing.
+- None of the eleven files compares `process.argv[1]` itself any more.
+
+## Slice 62: Entry points use isMain (the rest, ci, and a test that keeps it so)
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 60, 61 · Check: loops/is-main-guards.test.mjs
+
+**Build (RISA-1093, third part):** as slices 60 and 61, switch the guard to `isMain(import.meta.url)` in `loops/slice-fields.mjs`, `loops/status-extra.mjs`, `loops/status-trim.mjs`, `loops/tidy-cli.mjs`, `loops/time-gate.mjs`, `loops/usage.mjs`, `loops/watch.mjs`, `loops/watchdog.mjs`, and in `ci/ci.mjs`, `ci/outstanding.mjs` and `ci/write-verdict.mjs` (importing the helper from the loops folder, as `ci/candidate.mjs` imports the config reader), dropping each import left unused. Then a new `loops/is-main-guards.test.mjs` that reads every non-test module under `loops/`, `ci/`, `backlog/` and `release/` and fails, naming the file, on a guard that compares `process.argv[1]` with `pathToFileURL(…)` or `fileURLToPath(import.meta.url)` directly (not the files that compare realpaths themselves, such as `loops/config.mjs`: leave those). Its one list of files still to switch is `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs` (usage-aware-drain's hot files: don't edit them; a later slice switches them and empties the list), and an entry in the list that no longer has the old guard fails too, so the list can't go stale.
+
+**Acceptance criteria:**
+
+- Unit test (a new `loops/is-main-guards.test.mjs`): passes on the tree; a fixture source with the old guard is reported; a listed file without it is reported.
+
+## Slice 63: Ship's notify tells projects on other machines through risa message
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: release/ship-smoke.test.mjs
+
+**Build (RISA-1095):** `notify` in `release/ship.mjs` files a report in each repo of this machine's config that pins a lower `risaVersion`, then prints the placeholder `elsewhere=cross-machine-messages (RISA-1055)`. Replace the placeholder: for each project the message store knows that has no checkout in this machine's config (the facts `loops/message.mjs`'s send gathers: the store's project names and homes, the machine config's peers; reuse its `send`, don't write a second route), send one message through `send` saying the release is out and how to take it (ship can't read their pin, so the text says "if this project pins a lower risaVersion"; keep it beside `releaseReport`). Print `elsewhere=<name>` for each one sent, `elsewhere=none` when there is no store or no such project; a refused or failed send prints why on stderr and fails the phase as a failed report does, after the others were tried. Never message this project itself or one already notified through its local checkout. Update `notify`'s lines in the file's header comment and, if it names the placeholder, `loops/docs/ship.md` (trim as much as you add). Don't edit `loops/message.mjs` beyond an export the notify verb needs (slice 61 changes its last lines).
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship-smoke.test.mjs`, its notify group): with a fixture store naming one project on another machine and one with a local checkout, notify sends one message to the first and files the local report for the second; with no store it prints `elsewhere=none` and exits 0; a failed send fails the phase.
+
+## Slice 64: The last five entry points use isMain
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 62 · Check: loops/is-main-guards.test.mjs · Model: sonnet
+
+**Build (RISA-1093, last part; agreed with usage-aware-drain's orchestrator 2026-11-28, whose hot files these are):** in `loops/context.mjs`, `loops/dispatch.mjs`, `loops/drain.mjs`, `loops/host.mjs` and `loops/rotate.mjs`, replace the entry-point guard's condition at the end of the file (`import.meta.url === pathToFileURL(process.argv[1] ?? "").href`) with `isMain(import.meta.url)` and add `import { isMain } from "./is-main.mjs";` among the imports; drop the `pathToFileURL` import only where nothing else in the file uses it. Those two or three lines per file and nothing else in them: no reformatting, no other tidy (that topic merges over this). Then empty the list of files still to switch in slice 62's guards test (this slice's Check file), keeping the list and its stale-entry check for a later need.
+
+**Acceptance criteria:**
+
+- Unit test (slice 62's guards test, this slice's Check file): passes with its list empty; no module under the folders it reads has the old guard.
+- `git diff --stat` shows at most three changed lines in each of the five files.

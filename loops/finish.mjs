@@ -51,7 +51,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
@@ -546,4 +547,4 @@ function main() {
   if (!did.ok) process.exit(1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (isMain(import.meta.url)) main();

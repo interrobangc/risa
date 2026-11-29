@@ -29,7 +29,7 @@
 //   for a bad call or broken gates' data.
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 import {
   DEFAULT_QUIET_LOAD_PER_CORE,
@@ -190,7 +190,7 @@ export function runCli(argv, io) {
   return { code: 0, out, err: "" };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const r = runCli(process.argv.slice(2), {
     gates: () => tierData().GATES,
     read: (file) => readFileSync(file === "-" ? 0 : file, "utf8"),

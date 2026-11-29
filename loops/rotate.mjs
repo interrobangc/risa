@@ -54,7 +54,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { branchKinds } from "./config.mjs";
 import { contextDirOf, hardLimitOf, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.mjs";
@@ -225,7 +226,7 @@ export function claimedItems(/** @type {string} */ main, /** @type {string} */ t
     .map((/** @type {{ id: string }} */ i) => i.id);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, arg, ...more] = process.argv.slice(2);
   const read = (/** @type {string} */ f) => {
     try {

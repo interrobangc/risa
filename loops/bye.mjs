@@ -39,7 +39,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { awaitsAnswer, listAsks } from "./asks.mjs";
 import { listNotices } from "./notices.mjs";
 import { ancestorClaude, claudeName, isLive, processOf, processTable, readRecords } from "./sessions.mjs";
@@ -398,7 +399,7 @@ function escape(/** @type {string} */ s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const dryRun = args.includes("--dry-run");
   const json = args.includes("--json");
