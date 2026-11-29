@@ -105,7 +105,9 @@
 // gets one report (session `land-idle`); idle for twice that, the dispatcher runs
 // `rotate.sh <topic>` from the main checkout and reports its first line; a failed rotate is
 // reported once. State: .dispatch.json `landIdle`, one entry per topic keyed by the landing.
-// Never while paused or draining; --dry-run prints `land-idle: would …`.
+// While the project's home is another machine's the reports still go, but nothing rotates:
+// `land-idle: <session> isn't rotated here: <why>`, once per reason, as the context and
+// stuck watchers say it. Never while paused or draining; --dry-run prints `land-idle: would …`.
 //
 // Between ticks (never mid-tick) it compares the hash of its code (codeHash: the
 // non-test .mjs files of loops/ and backlog/, hashed at its start) with its target's
@@ -2329,27 +2331,33 @@ function landIdleStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {import("./drain.mjs").Drain} */ drain,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   gates?: import("./dispatch-context.mjs").RotationGates }} */ { dryRun, env, out, gates = {} },
 ) {
   const paused = g.facts.paused;
   const draining = drain.state !== "normal";
   if (paused || draining) return false;
-  const facts = gatherLandIdle({
-    main: p.main,
-    env,
-    sessionsDir: p.sessions,
-    records: g.records,
-    pickFacts: g.facts,
-    paused,
-    draining,
-  });
+  const facts = {
+    ...gatherLandIdle({
+      main: p.main,
+      env,
+      sessionsDir: p.sessions,
+      records: g.records,
+      pickFacts: g.facts,
+      paused,
+      draining,
+    }),
+    gates,
+  };
   const prev = readState(p.state).landIdle ?? {};
   const { actions, state } = landIdleDecide(facts, prev, g.facts.now);
   if (dryRun) {
     for (const a of actions)
-      out(
-        `land-idle: would ${a.type === "nudge" ? "report" : a.type === "rotate" ? "rotate" : "report the failed rotate of"} ${a.topic} (${a.why})`,
-      );
+      if (a.type === "gated") out(`land-idle: ${a.session} isn't rotated here: ${a.why}`);
+      else
+        out(
+          `land-idle: would ${a.type === "nudge" ? "report" : a.type === "rotate" ? "rotate" : "report the failed rotate of"} ${a.topic} (${a.why})`,
+        );
     return false;
   }
   const idleMin = facts.idleMin ?? 10;
@@ -2362,7 +2370,16 @@ function landIdleStep(
         env: { ...env, RISA_ASKS_DIR: p.asks },
       },
     );
+  let acted = false;
   for (const a of actions) {
+    // The home is another machine's: no fresh orchestrator here; the line once per reason (RISA-1084).
+    if (a.type === "gated") {
+      if (prev[a.topic]?.gated === a.why) continue;
+      out(`land-idle: ${a.session} isn't rotated here: ${a.why}`);
+      acted = true;
+      continue;
+    }
+    acted = true;
     if (a.type === "rotate") {
       const r = run("bash", [join(HERE, "rotate.sh"), a.topic], { cwd: p.main, env });
       const first =
@@ -2392,7 +2409,7 @@ function landIdleStep(
     out(`land-idle: reported ${a.topic} (${a.type === "nudge" ? a.why : "the rotate failed"})`);
   }
   if (JSON.stringify(state) !== JSON.stringify(prev)) updateState(p.state, (s) => void (s.landIdle = state));
-  return actions.length > 0;
+  return acted;
 }
 
 // ---- the message watcher ---------------------------------------------------------
@@ -2783,7 +2800,7 @@ export function tick(
 
   // The land-idle backstop: an orchestrator idle after a landing with no rotation since.
   try {
-    if (landIdleStep(p, g, drain, { dryRun, env, out })) watched = true;
+    if (landIdleStep(p, g, drain, { dryRun, env, out, gates })) watched = true;
   } catch (e) {
     out(`land-idle: ${e instanceof Error ? e.message : String(e)}`);
   }

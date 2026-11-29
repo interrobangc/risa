@@ -21,10 +21,14 @@
 //                       and guards decide
 //       report-refused  once, when that rotate failed (the step writes the
 //                       failure's line into the entry)
+//       gated           in place of the rotate, while the project's home is
+//                       another machine's (facts.gates, dispatch-context.mjs
+//                       rotationGate): no rotate here; the reason goes into the
+//                       entry, and the rotate comes once the home is back
 //     Nothing for a hand-opened session, a busy or ended one, a non-standing
 //     unflagged topic, or while paused or draining (the state is kept as it is).
 //     State: one entry per topic, { landedAt, nudgedAt?, rotatedAt?, failed?,
-//     refusedAt? }, keyed by the landing's time: a new landing starts a new
+//     refusedAt?, gated? }, keyed by the landing's time: a new landing starts a new
 //     entry; a later rotate, a session started after the landing, or the
 //     session's end drops it.
 //   - gatherLandIdle(opts): the facts, from the run log (metrics.mjs parseRunLog;
@@ -36,6 +40,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "./config.mjs";
+import { rotationGate } from "./dispatch-context.mjs";
 import { openQuestions } from "./dispatch-pick.mjs";
 import { idleOf } from "./finish.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
@@ -60,11 +65,12 @@ export const LAND_IDLE_SESSION = "land-idle";
  * @property {number} [slices]                its slice worktrees
  * @property {boolean} [question]             an open question for it
  * @property {string | null} [standingWhy]    standingClose's reason (null: something runnable)
- * @typedef {{ topics: LandIdleTopic[], paused?: boolean, draining?: boolean, idleMin?: number }} LandIdleFacts
+ * @typedef {{ topics: LandIdleTopic[], paused?: boolean, draining?: boolean, idleMin?: number,
+ *   gates?: import("./dispatch-context.mjs").RotationGates }} LandIdleFacts
  * @typedef {{ landedAt: string, nudgedAt?: number, rotatedAt?: number, failed?: string,
- *   refusedAt?: number }} LandIdleEntry
+ *   refusedAt?: number, gated?: string }} LandIdleEntry
  * @typedef {Record<string, LandIdleEntry>} LandIdleState
- * @typedef {{ type: "nudge" | "rotate" | "report-refused", topic: string, session: string,
+ * @typedef {{ type: "nudge" | "rotate" | "report-refused" | "gated", topic: string, session: string,
  *   landedAt: string, minutes: number, why: string, line?: string }} LandIdleAction
  */
 
@@ -121,8 +127,16 @@ export function landIdleDecide(facts, state, now) {
       actions.push({ type: "nudge", ...base, minutes: r.minutes, why });
       next[t.topic] = { landedAt: t.landedAt, nudgedAt: now };
     } else if (r.ago >= 2 * windowMs) {
+      // The home is another machine's: no fresh orchestrator here (RISA-1084).
+      const gated = rotationGate("prd", facts.gates);
+      if (gated) {
+        actions.push({ type: "gated", ...base, minutes: r.minutes, why: gated });
+        next[t.topic] = { ...entry, gated };
+        continue;
+      }
       actions.push({ type: "rotate", ...base, minutes: r.minutes, why });
-      next[t.topic] = { ...entry, rotatedAt: now };
+      const { gated: _held, ...rest } = entry;
+      next[t.topic] = { ...rest, rotatedAt: now };
     }
   }
   return { actions, state: next };
