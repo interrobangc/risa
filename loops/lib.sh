@@ -788,11 +788,16 @@ with_backlog_lock() {
   rm -rf "$lock"
   return "$status"
 }
-# _lock_older PATH SECONDS → true when PATH exists and is older than SECONDS.
+# _lock_older PATH SECONDS → true when PATH exists and is older than SECONDS,
+# on the filesystem's own clock: against a probe touched beside PATH now, so a
+# file clock behind `date` can't make a live guard look a crashed taker's and
+# let two takers in (RISA-1210). No probe (an unwritable dir): `date`.
 _lock_older() {
-  local t
+  local t now probe="$1.clock.$$"
   t=$(file_mtime "$1") || return 1
-  (($(date +%s) - t > $2))
+  if touch "$probe" 2>/dev/null && now=$(file_mtime "$probe"); then :; else now=$(date +%s); fi
+  rm -f "$probe"
+  ((now - t > $2))
 }
 # _take_stale_lock LOCK → true when this caller now holds LOCK: under the guard
 # it re-checks LOCK (another waiter may have taken it fresh since) and replaces

@@ -16,21 +16,18 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State             | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ----------------- | ------------------------------ |
-| 85    | 26   | RISA-1208 | opus  | merged 2026-11-29 | 015de16e                       |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
+| 86    | 27   | RISA-1209 | opus  | merged | c2c97534                       |
+| 87    | 27   | RISA-1210 | opus  | merged | 8ca04460                       |
 
-Wave 26 opened 2026-11-29 on RISA-1208 (session permission rules). RISA-1203 stays parked at inbox until a tag with the land schema is installed.
+Wave 27 (2026-11-29): the lane reopened for two new triaged items; RISA-1203 still waits at inbox until a tag with the land schema is installed. Both slices merged; wave gate: CI unit run on the merged tip. RISA-1211 (slice 87's find: the stale-guard rmdir race) is triaged for a later wave.
+
+**Wave 26 landed** 2026-11-29 in main as 81cef3a0 through PR #166: slice 85, opus (RISA-1208; merge 015de16e). Session settings (`loops/context-settings.json`, mirrored in `loops/inbox-settings.json`; headless slices inherit them) allow `Bash(risa rm|land|end|rotate|backlog:*)` and nothing else. CI unit green on 60eee9bd (run 46326723542). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). Docs folded in the slice (machinery.md _Allowed commands_; its budget rose to 2707 B). Report a271; to-test/2026-11-29-1916-fixes-tooling.md; slice worktree removed.
 
 **Wave 25 landed** 2026-11-29 in main as 770c12a through PR #164: slice 84, opus (RISA-1204; merge 9e39248b). land-batch's outcome waits pass the window's stamp (the spawned wait raced the outcome write), pinned by an in-process test; land-gate's three-landing dev-brake test split into three. CI unit green on the synced tip ca01df1c (run 46323910127). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (tests only). Report a269; to-test/2026-11-29-1843-fixes-tooling.md; slice worktree removed. When land.sh starts calling `land-batch.mjs wait`, it must pass join's stamp.
 
-**Wave 24 landed** 2026-11-29 in main as 372d570b through PR #148: slice 83, opus (RISA-1195; merge af9018d3). `risa slice` takes its own `--restart` and `--continue` (one case line in `loops/prd.sh`, a fleet-placement hot file, on the backlog session's word). CI unit green on the synced tip f1ae99f4 (run 46309593140). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold. Report filed; to-test/2026-11-29-1610-fixes-tooling.md; slice worktree removed.
-
-**Wave 23 landed** 2026-11-29 in main as 3aed79bf through PR #145: slice 82, opus (RISA-1196; merge b2e12001). A busy slice (a live child or a lease) with no commit or change for `busyStaleMin` (default 90 min, `RISA_WATCH_BUSY_STALE_MIN`) now reads `no-progress`; the dispatch fixture's spawns time out at 60 s. CI unit green on 23591258 (run 46307541212). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). No docs fold: the slice watch's settings live in `loops/watch.mjs`'s header, which the slice updated. Report filed; to-test/2026-11-29-1546-fixes-tooling.md; slice worktree removed.
-
-**Wave 22 landed** 2026-11-29 in main as dcb578d through PR #142: slice 81, opus (RISA-1193; merges a3e7f98d, fix 98623a94). Idle standing lanes stop holding slots, and a fixes lane starts on 1 waiting item (the user picked no minimum; the urgent exemption, ask a232, is dismissed). CI unit green on the synced tip 45d47fd6 (run 46305878566). Codex out of credits: landed `--no-review`. machinery.md folded (cf26e3d8). Report filed; to-test/2026-11-29-1530-fixes-tooling.md; slice worktree removed. A slice's bare vitest run hung ~3h unnoticed (now RISA-1196).
-
-Waves 1 to 21: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 24: in git history (waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
@@ -921,3 +918,23 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit
 
 - Unit test beside the settings test in `loops/heartbeat.test.mjs`: `context-settings.json` allows `Bash(risa rm:*)`, `Bash(risa land:*)`, `Bash(risa rotate:*)` and `Bash(risa end:*)`, and every allow rule starts `Bash(risa ` (nothing outside Risa's own command).
 - `loops/sessions.test.mjs`'s inbox-settings equality still passes.
+
+## Slice 86: the check's silence limit leaves out time queued for a browser lease
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-run.test.mjs
+
+**Build (RISA-1209):** `loops/check-run.sh` stops a check that prints nothing for its silence limit (`RISA_CHECK_SILENCE`, ~142). A step that waits for a browser lease (`loops/lease.sh`, `loops/browser.sh`) while other runs hold both leases prints nothing, so the check is killed as a hang (Caretook's slice 141: exit 124 after 798 s, no test failed). Time spent queued for a browser lease must not count as silence: have the lease wait print a line while it waits (or mark the wait so check-run resets its silence clock), whichever keeps the hang detection for a step that is really stuck. Say which and why in the hand-off.
+
+**Acceptance criteria:**
+
+- Unit test in `loops/check-run.test.mjs`: a command that waits on a held browser lease longer than a short `RISA_CHECK_SILENCE`, then prints and exits 0, isn't stopped; a command silent with no lease wait still is.
+
+## Slice 87: backlog lock's two-waiters-on-a-stale-lock test stops flaking
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/lock.test.mjs
+
+**Build (RISA-1210):** `backlog/lock.test.mjs` "two waiters on it: exactly one takes it, the other waits and takes it after release" (~60) failed again in CI on prd/queue-tender 0c2d38cd (run 46334128511) after RISA-1173's fix, passing one run earlier on the same code. Find the remaining race, in the test's timing or in `backlog/lock.mjs`'s stale-lock takeover (if two waiters can both take it, that's a real bug: fix the lock, not the test). Say which in the hand-off.
+
+**Acceptance criteria:**
+
+- The test passes 50 runs in a row under load (`for i in $(seq 50)`, with parallel CPU load), noted in the hand-off; any lock fix has its own unit test.

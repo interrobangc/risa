@@ -8,8 +8,9 @@
 //     so of two waiters on one stale lock exactly one takes it and the other
 //     waits again (RISA-367, RISA-989);
 //   - a guard older than 10 s is a crashed taker's and is removed;
+//   - ages are on the filesystem's clock (a probe's mtime), not the system's;
 //   - a waiter gives up after 20 s.
-import { mkdirSync, rmSync, rmdirSync, statSync } from "node:fs";
+import { mkdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -20,13 +21,35 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
 const lockedError = (Err, lockDir) => new Err(`backlog is locked (${lockDir}); try again`);
 
-/** True when `path` exists and is older than `ms`. */
-function older(path, ms) {
+/**
+ * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
+ * system clock when it can't be written (RISA-1210).
+ */
+function fsNow(path) {
+  const probe = `${path}.clock.${process.pid}`;
   try {
-    return Date.now() - statSync(path).mtimeMs > ms;
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  } catch {
+    return Date.now();
+  } finally {
+    rmSync(probe, { force: true });
+  }
+}
+
+/**
+ * True when `path` exists and is older than `ms`, on the filesystem's own clock:
+ * a file clock behind the system's can't make a live guard look a crashed
+ * taker's and let two takers in (RISA-1210).
+ */
+function older(path, ms) {
+  let mtime;
+  try {
+    mtime = statSync(path).mtimeMs;
   } catch {
     return false; // gone: released meanwhile
   }
+  return fsNow(path) - mtime > ms;
 }
 
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
