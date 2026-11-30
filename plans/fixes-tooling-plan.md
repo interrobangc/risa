@@ -17,10 +17,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------- | ------------------------------ |
+| 93    | 32   | RISA-1222 | opus  | starting | —                              |
 
-No slice in flight: wave 31 landed; RISA-1222 (lease.sh's `lease_kill_tree`, triaged 2026-11-30) waits for wave 32.
+Wave 32 (2026-11-30): slice 93 only.
 
 **Wave 31 landed** 2026-11-30 in main as 2a68596f through PR #190: slice 91, opus (RISA-1219; merges c1de4f1e, fix 5f229739): land-unsynced.test.mjs's limit is `scaledWait(2 * BASE.testTimeout)` (the limit is read once at collection, before the run's load builds), and test-limits.test.mjs's pin takes a single-digit multiple; slice 92, opus (RISA-1221; merge a528523d): browser.sh's `kill_tree` signals a parent before its children, so no shell reaps and prints "Terminated: 15". CI unit green on eaa4fcb3 (run 46364652919) after one fix round. Codex out of credits: landed `--no-review` on an unsynced tip (main's 20 commits shared no file). No docs fold (no doc names either). Report a311 filed; to-test/2026-11-30-0122-fixes-tooling.md; slice worktrees removed. Follow-up filed: RISA-1222.
 
@@ -990,3 +991,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - The file passes under load: run it with the dispatch tests in parallel (`vitest run loops/stack.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
 - The other tests in `loops/stack.test.mjs` pass unchanged.
+
+## Slice 93: lease.sh's `lease_kill_tree` signals a parent before its children
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/lease.test.mjs
+
+**Build (RISA-1222):** `lease_kill_tree` in `loops/lease.sh` (~593) recurses into the children before it signals the parent, so a shell in the tree can reap a killed child and print "Terminated: 15" on stderr under load. Slice 92 fixed the same order in `loops/browser.sh`'s `kill_tree` (read it, and `stop_tree`, for the pattern): list the children first, signal the parent, then recurse into the listed children. Keep its callers (`loops/lease.sh` ~650, `loops/unsynced.sh` ~180) unchanged.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/lease.test.mjs`): a tree of a shell parent running a child `sleep`; `lease_kill_tree` on the parent ends every process in it and leaves nothing like "Terminated" on the parent's stderr.
+- The other tests in `loops/lease.test.mjs` pass unchanged.
