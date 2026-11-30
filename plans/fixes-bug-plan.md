@@ -36,7 +36,7 @@
 | 66    | 26   | RISA-1205 | opus  | merged  | 5dffabaa                   |
 | 67    | 27   | RISA-1206 | opus  | merged  | 5776a2bd                   |
 | 68    | 28   | RISA-1218 | opus  | merged  | ecbb4952                   |
-| 69    | 29   | RISA-1225 | opus  | planned | —                          |
+| 69    | 29   | RISA-1225 | opus  | started | —                          |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -48,7 +48,7 @@ Waves 8–25 (slices 30–65) landed 2026-11-28/29; their lines are in the histo
 
 **Wave 28** (slice 68, RISA-1218): landed 2026-11-29 in main as 0e7f0947 through PR #183 (tier unit, run 46353883806 on 24fdb9eb; Codex out of credits, so `--no-review`, unreviewed; landed on an unsynced tip, main's one new commit sharing no file); to-test file `to-test/2026-11-29-2340-fixes-bug.md`; report filed. Slice worktree removed. No doc fold (the rule lives in plan-home.mjs's comments). Slice note: `prd list` now errors on a never-fetched, unreachable planning store instead of counting no store topics.
 
-**Wave 29** (slice 69, RISA-1225, opus): planned 2026-11-30; hot files `loops/pin.mjs`, `loops/pin-target.test.mjs`, `loops/pin.test.mjs`, `bin/risa`.
+**Wave 29** (slice 69, RISA-1225, opus): started 2026-11-30 (worktree `.loops/fixes-bug-69`, agent spawned on opus); hot files `loops/pin.mjs`, `loops/pin-target.test.mjs`, `loops/pin.test.mjs`, `bin/risa`.
 
 **Standing lessons:** a new slice goes at the end of the file, after the last slice (_Status_ sits near the top). a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
