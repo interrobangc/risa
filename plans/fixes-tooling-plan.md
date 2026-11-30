@@ -17,13 +17,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                               | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ----------------------------------- | ------------------------------ |
-| 93    | 32   | RISA-1222 | opus  | handed off, check green on 959636cd | e456e3cc                       |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 32 (2026-11-30): slice 93 only.
+No slice in flight: wave 32 landed; no triaged item waits.
 
-**Wave 31 landed** 2026-11-30 in main as 2a68596f through PR #190: slice 91, opus (RISA-1219; merges c1de4f1e, fix 5f229739): land-unsynced.test.mjs's limit is `scaledWait(2 * BASE.testTimeout)` (the limit is read once at collection, before the run's load builds), and test-limits.test.mjs's pin takes a single-digit multiple; slice 92, opus (RISA-1221; merge a528523d): browser.sh's `kill_tree` signals a parent before its children, so no shell reaps and prints "Terminated: 15". CI unit green on eaa4fcb3 (run 46364652919) after one fix round. Codex out of credits: landed `--no-review` on an unsynced tip (main's 20 commits shared no file). No docs fold (no doc names either). Report a311 filed; to-test/2026-11-30-0122-fixes-tooling.md; slice worktrees removed. Follow-up filed: RISA-1222.
+**Wave 32 landed** 2026-11-30 in main as bf017f59 through PR #192: slice 93, opus (RISA-1222; merge e456e3cc): lease.sh's `lease_kill_tree` lists children, signals the parent, then recurses, as browser.sh's `kill_tree` does. CI unit green on dad377f1 (run 46366690494). Codex out of credits: landed `--no-review` on an unsynced tip (main's 22 commits shared no file). No docs fold. Report filed; to-test/2026-11-30-0139-fixes-tooling.md; slice worktree removed.
+
+**Wave 31 landed** 2026-11-30 in main as 2a68596f through PR #190: slices 91 and 92 (RISA-1219, RISA-1221), two full-suite load flakes: land-unsynced's limit, browser.sh's kill order.
 
 Waves 1 to 30: in git history (waves 28 to 30, PRs #175 to #179: backlog and dispatcher lock guards hold an owner file and age on the filesystem's clock; wave 27, PR #174: a lease wait resets the check's silence clock, backlog locks age on the filesystem's clock; waves 25 and 26: land-batch waits pass the window's stamp, sessions allow Risa's lifecycle commands; waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
