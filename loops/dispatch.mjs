@@ -147,7 +147,10 @@
 // relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
-// send. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
+// send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
+// filed RISA_ASK_REPORT_DAYS (3) ago expires, and an ask answered or dismissed
+// RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
+// answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
 // start their helper only when `risa ask` printed its push line: while a go-between is
 // live it prints the relay line, and none starts; a stall question addressed to a live
 // tender (asks.mjs TENDER_LINE) starts none either, and logs it as held for the tender.
@@ -243,7 +246,9 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import {
+  ARCHIVE_DAYS,
   RELAY_MIN,
+  REPORT_DAYS,
   TENDER_LINE,
   dismissAsk,
   fallbackPushes,
@@ -254,6 +259,7 @@ import {
   pushText,
   settleDue,
   span,
+  tidyAsks,
   toPush,
 } from "./asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
@@ -3296,6 +3302,12 @@ export function laneTick(p, { fleet, target, claims, machine, home, rows, claime
 
 // ---- one tick --------------------------------------------------------------------
 
+/** A number knob from the environment: unset, not a number or negative, the default. */
+const knob = (/** @type {string | undefined} */ v, /** @type {number} */ dflt) => {
+  const n = Number(v);
+  return v && n >= 0 ? n : dflt;
+};
+
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
  * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
@@ -3343,6 +3355,20 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
+    // The tidy (asks-relay-2): old reports expire, unlisted asks move to the archive.
+    try {
+      const { expired, archived } = tidyAsks(p.asks, {
+        now,
+        reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
+        archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
+      });
+      if (expired.length || archived.length) {
+        out(`asks: ${expired.length} reports expired, ${archived.length} archived`);
+        facts.asks = listAsks(p.asks);
+      }
+    } catch (e) {
+      out(`couldn't tidy the asks (${e instanceof Error ? e.message : String(e)})`);
+    }
     // The go-between's fallback (asks-relay): a question it didn't relay in time, or whose
     // go-between has gone, from an asker that can't push it, goes back to the dispatcher;
     // the push step sends it.

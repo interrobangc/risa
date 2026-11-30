@@ -54,6 +54,9 @@ beforeEach(() => {
     "RISA_ASK_DEFAULT_MIN",
     "RISA_ASK_RELAY_MIN",
     "RISA_ASK_IDLE_MIN",
+    "RISA_ASK_REPORT_DAYS",
+    "RISA_ASK_ARCHIVE_DAYS",
+    "RISA_CLOCK_FILE",
   ])
     delete env[k];
   // Hermetic: an empty records folder of its own, so no live backlog session is a go-between.
@@ -359,6 +362,48 @@ describe("pnpm prd asks", () => {
     expect(JSON.parse(prd(["asks", "--json"]).stdout)).toEqual([]);
   });
 
+  it("asks --tidy expires old reports, archives old answered asks, and refuses a bad knob", () => {
+    expect(prd(["asks", "--tidy"]).stdout).toBe("Nothing to tidy.\n");
+    const clockFile = join(root, "clock");
+    const T = Math.floor(Date.now() / 1000);
+    const at = (s) => {
+      writeFileSync(clockFile, String(T + s));
+      return { RISA_CLOCK_FILE: clockFile };
+    };
+    const DAY = 86_400;
+    prd(["ask", "--topic", "demo", "--report", "Landed."], at(0));
+    askQuestion(at(0));
+    prd(["answer", "a2", "1"]);
+    // Past both thresholds: the report (3 days) expires, the answered question (1 day) archives.
+    const r = prd(["asks", "--tidy"], at(4 * DAY));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("Tidied: 1 reports expired (a1), 1 asks archived (a2).\n");
+    expect(stored("a1")).toMatchObject({ expired: true });
+    expect(typeof stored("a1").doneAt).toBe("string");
+    expect(existsSync(join(dir, "a2.json"))).toBe(false);
+    expect(existsSync(join(dir, "archive", "a2.json"))).toBe(true);
+    // A minute later the just-expired report isn't a day past its expiry: it stays.
+    expect(prd(["asks", "--tidy", "--json"], at(4 * DAY + 60)).stdout).toBe(
+      JSON.stringify({ expired: [], archived: [] }, null, 2) + "\n",
+    );
+    expect(existsSync(join(dir, "a1.json"))).toBe(true);
+    // An archived ask is still found by id, and read-only.
+    expect(prd(["ask", "--wait", "a2"]).stdout).toBe("yes\n");
+    const done = prd(["asks", "--done", "a2"]);
+    expect(done.status).toBe(1);
+    expect(done.stderr).toMatch(/a2 is archived \(answered or dismissed\): read-only/);
+    // A day past the expiry, the report archives too; --json lists it.
+    expect(JSON.parse(prd(["asks", "--tidy", "--json"], at(5 * DAY + 60)).stdout)).toEqual({
+      expired: [],
+      archived: ["a1"],
+    });
+    for (const k of ["RISA_ASK_REPORT_DAYS", "RISA_ASK_ARCHIVE_DAYS"]) {
+      const bad = prd(["asks", "--tidy"], { [k]: "x" });
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toContain(k);
+    }
+  });
+
   it("is in pnpm prd help under its own group", () => {
     const help = prd(["help"]).stdout;
     const group = help.slice(help.indexOf("\n  Asks"));
@@ -371,6 +416,9 @@ describe("pnpm prd asks", () => {
       "76:",
       "asks [--json]",
       "asks --done",
+      "asks --tidy",
+      "RISA_ASK_REPORT_DAYS",
+      "RISA_ASK_ARCHIVE_DAYS",
       "asks --go-between",
       "asks --relay",
       "asks --relayed",
