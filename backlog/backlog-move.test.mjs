@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { withPlanning } from "./backlog-move.mjs";
@@ -385,5 +386,39 @@ describe("the config the move writes", () => {
     ],
   ])("sets inbox.planning when the group is %s, the rest as written", (_what, text, out) => {
     expect(withPlanning(text)).toBe(out);
+  });
+
+  // RISA-1267: Caretook's risa.json has a `roles.inbox` group before its own `inbox`,
+  // which the edit used to find first, so the whole file was written again and
+  // prettier's one-line arrays and groups came out expanded.
+  it("keeps a prettier-clean config clean, changing only the planning line", async () => {
+    const text = [
+      "{",
+      '  "name": "s",',
+      '  "roles": {',
+      '    "inbox": { "additions": "docs/agents/inbox.md" },',
+      '    "loop": { "additions": "docs/agents/loop.md" }',
+      "  },",
+      '  "branches": { "trunk": "dev", "protected": ["main", "staging"] },',
+      '  "inbox": { "repo": "git@x:a/b.git" }',
+      "}",
+      "",
+    ].join("\n");
+    expect(await prettier.check(text, { parser: "json" })).toBe(true);
+    const out = withPlanning(text);
+    const lines = text.split("\n");
+    expect(out.split("\n")).toEqual(
+      lines.map((l) =>
+        l.startsWith('  "inbox"') ? '  "inbox": { "repo": "git@x:a/b.git", "planning": true }' : l,
+      ),
+    );
+    expect(await prettier.check(out, { parser: "json" })).toBe(true);
+    expect(JSON.parse(out).roles.inbox).toEqual({ additions: "docs/agents/inbox.md" });
+  });
+
+  it("finds the inbox group past nested groups and braces in strings", () => {
+    const text =
+      '{ "a": { "inbox": { "x": 1 } }, "s": "}{\\"inbox\\": {", "inbox": { "n": [1, { "k": 2 }], "planning": false } }';
+    expect(withPlanning(text)).toBe(text.replace('"planning": false', '"planning": true'));
   });
 });
