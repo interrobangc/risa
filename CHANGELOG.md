@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.5.3
+
 ### Changes a project may need to act on
 
 - **Affected-only slice checks:** a slice whose plan gives no `Check:` field now runs only the tests its diff affects, through the new config key `commands.affectedTests` (`loops/docs/project-config.md`), in place of the whole suite. To use it, set `commands.affectedTests` once the project pins this release; without it, the check runs as before (RISA-1254).
