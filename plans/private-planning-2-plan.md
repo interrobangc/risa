@@ -9,8 +9,8 @@
 | Slice | Wave | State       | Merge into `prd/private-planning-2` |
 | ----- | ---- | ----------- | ----------------------------------- |
 | 1     | 1    | landed      | 357b761a                            |
-| 2     | 2    | merged      | 7ea6506d                            |
-| 3     | 2    | merged      | 37e3e564                            |
+| 2     | 2    | landed      | 7ea6506d                            |
+| 3     | 2    | landed      | 37e3e564                            |
 | 4     | 3    | not started |                                     |
 | 5     | 3    | not started |                                     |
 
@@ -18,7 +18,9 @@
 
 **Wave 1:** landed in main through PR #165 (2026-11-29; unit green, run 46325005616; `--no-review`, Codex out of credits). Slice 1 worktree removed. Report filed.
 
-**Wave 2 (session 2, 2026-11-29):** slices 2 (7ea6506d) and 3 (37e3e564, fix 83a2a3fa) merged; agents on opus. Gate green: unit run 46327584122 on 656c58f1 (the first run, 46326504038, failed: fixtures copying only loops/ missed backlog/plan-home.mjs; check-plan now imports it lazily). Sync: no merge needed. Slice worktrees removed. PR #167 open; Codex review waited on, then land at tier unit. After landing: rotate; wave 3 (slices 4 and 5) in the fresh session. Lesson for 4-5: a `loops/` module loaded by other fixtures imports `backlog/` lazily. No docs at landing until part 3.
+**Wave 2:** landed in main as 1523f2f3 through PR #167 (2026-11-29; unit green, run 46327584122; `--no-review`, Codex out of credits; unsynced tip, main's 3 commits shared no file). Slice worktrees 2 and 3 removed. Report a272 filed.
+
+**Next (fresh session):** wave 3: `risa sync`, then start slices 4 and 5 at once (both blocked only by 2, landed), agents on opus. Notes from wave 2: `plans status` prints kinds (`unsaved: plan`, exit 1; `saved`; `in the repo`); `pull`/`save` return `{ code, lines }` and throw `BacklogError` on refusal; `save` without a pull refuses (`plans pull <topic> first`); a repo topic's pull prints `nothing to pull: …` and exits 0. A `loops/` module that other test fixtures load imports `backlog/` lazily (or the fixture's copy list gains it). No docs at landing until part 3. The last landing ends with `risa rm private-planning-2`.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
