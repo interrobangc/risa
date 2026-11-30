@@ -64,7 +64,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1036 | plan | live | queue-tender | prd/queue-tender | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
 | RISA-1191 | bug | triaged | self-recovery-4 |  | risa context CLI says 'isn't in a session' in a headless session's shell (RISA_SESSION_PID empty) |
 | RISA-1192 | bug | live | fixes-bug | prd/fixes-bug | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
-| RISA-1194 | feature | in-progress | fleet-placement | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
+| RISA-1194 | feature | triaged | fleet-placement-2 | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
 | RISA-1197 | bug | live | fixes-bug | prd/fixes-bug | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
 | RISA-1198 | feature | live | private-planning | prd/private-planning | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1199 | feature | in-progress | private-planning-2 | prd/private-planning-2 | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
@@ -75,7 +75,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1204 | bug | live | fixes-tooling | prd/fixes-tooling | loops/land-gate.test.mjs is flaky: it failed once in a slice check on a docs-only change, then passed |
 | RISA-1205 | bug | live | fixes-bug | prd/fixes-bug | risa rm can't mark a closed topic done when its plan has no slice table, and needs a worktree to land a docs tail |
 | RISA-1206 | bug | live | fixes-bug | prd/fixes-bug | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
-| RISA-1207 | feature | triaged | private-planning-3 |  | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
+| RISA-1207 | feature | in-progress | private-planning-3 | prd/private-planning-3 | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
 | RISA-1208 | bug | live | fixes-tooling | prd/fixes-tooling | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
 | RISA-1209 | bug | live | fixes-tooling | prd/fixes-tooling | risa check's silence limit counts time queued for a browser lease |
 | RISA-1210 | bug | live | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
@@ -181,8 +181,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1194 · feature · Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each…
 
-- status: in-progress
-- prd: fleet-placement
+- status: triaged
+- prd: fleet-placement-2
 - owner: prd/fleet-placement
 - commit: 74fd9295
 
@@ -295,9 +295,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1207 · feature · Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2.
 
-- status: triaged
+- status: in-progress
 - prd: private-planning-3
-- owner:
+- owner: prd/private-planning-3
 - commit:
 
 - 2026-11-29 (plan/private-planning-2): Cut from RISA-1199 by the private-planning-2 planner (2026-11-29): part 2 built the plan's home, risa backlog plans pull/save and the readers off running topics' hot files, inert until this part. RISA-1199's 'docs budget and heading checks read the store' was read as the plan's own size checks (anchors, check-plan --plan), which read the pulled copy: docs:budget and docs:headings read no plan. Mind: the move must leave no topic both in the store and the repo (a pulled tracked file shows modified).
