@@ -14,6 +14,7 @@ import {
   parseArgs,
   planBudget,
   planRules,
+  sliceWaves,
   workFiles,
 } from "./check-plan.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
@@ -1007,5 +1008,58 @@ describe("planRules and --plan before the skeptic", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("sliceWaves on Blocked by chains", () => {
+  /** @param {[number, number[]][]} rows */
+  const slices = (rows) => rows.map(([n, blockedBy]) => ({ n, blockedBy, given: ["blocked by"] }));
+  const waves = (/** @type {[number, number[]][]} */ rows, merged = new Set()) =>
+    Object.fromEntries(sliceWaves("", slices(rows), merged).waves);
+
+  it("gives a wide 20-wave plan its waves well under a second (RISA-1224)", () => {
+    /** @type {[number, number[]][]} */
+    const rows = [];
+    const width = 4;
+    for (let w = 0; w < 20; w++)
+      for (let i = 0; i < width; i++)
+        rows.push([
+          w * width + i + 1,
+          w ? Array.from({ length: width }, (_, j) => (w - 1) * width + j + 1) : [],
+        ]);
+    const start = performance.now();
+    const got = waves(rows);
+    expect(performance.now() - start).toBeLessThan(1000);
+    for (const [n] of rows) expect(got[n]).toBe(String(Math.floor((n - 1) / width) + 1));
+  });
+
+  it("keeps today's waves: merged blockers drop out, the longest chain counts", () => {
+    expect(
+      waves(
+        [
+          [2, [1]],
+          [3, [2]],
+          [4, [2, 3]],
+          [5, []],
+        ],
+        new Set([1]),
+      ),
+    ).toEqual({
+      2: "1",
+      3: "2",
+      4: "3",
+      5: "1",
+    });
+  });
+
+  it("ends on a Blocked by cycle and counts it as before", () => {
+    expect(
+      waves([
+        [1, [2]],
+        [2, [1]],
+        [3, [2]],
+        [4, [3]],
+      ]),
+    ).toEqual({ 1: "3", 2: "3", 3: "4", 4: "5" });
   });
 });

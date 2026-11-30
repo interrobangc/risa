@@ -59,15 +59,25 @@ export const contextDefault = (/** @type {string | undefined} */ kind) =>
 /**
  * What stops the automatic rotations here (RISA-1084): `project`, the project's home is
  * another machine's (or unreadable); `inbox`, the inbox session's own gate (home.mjs's
- * `inboxWhy`). Null or absent: none.
- * @typedef {{ project?: string | null, inbox?: string | null }} RotationGates
+ * `inboxWhy`); `lanes`, the topics this machine holds a running claim for in this project
+ * away from its home (fleet-placement-2): their sessions pass `project`. Null or absent: none.
+ * @typedef {{ project?: string | null, inbox?: string | null, lanes?: string[] }} RotationGates
  */
 
-/** Why a session of KIND isn't rotated into a fresh one here, or null. The inbox session reads its own gate. */
+/**
+ * Why a session of KIND (and TOPIC) isn't rotated into a fresh one here, or null. The inbox
+ * session reads its own gate; a claimed lane's session is never held by `project`.
+ */
 export const rotationGate = (
   /** @type {string | undefined} */ kind,
   /** @type {RotationGates} */ gates = {},
-) => (kind === "inbox" ? gates.inbox : gates.project) || null;
+  /** @type {string | null | undefined} */ topic = null,
+) =>
+  kind === "inbox"
+    ? gates.inbox || null
+    : topic && gates.lanes?.includes(topic)
+      ? null
+      : gates.project || null;
 
 /** What a context question's answer means; anything unclear leaves the session alone. */
 export function contextAnswer(/** @type {string | null | undefined} */ answer) {
@@ -187,7 +197,7 @@ export function contextDecision({
 
     if (answer === "rotate") {
       if (e?.triedAt && now - e.triedAt < waitMs) continue;
-      const gated = rotationGate(s.kind, gates);
+      const gated = rotationGate(s.kind, gates, s.topic);
       if (gated) actions.push({ type: "gated", session, why: gated });
       else if (running.has(session)) actions.push({ type: "hold", session });
       else if (s.kind === "backlog") {

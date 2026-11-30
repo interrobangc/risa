@@ -1,9 +1,18 @@
 // `risa backlog plans`: the pulled copy of a store topic's plan. A temp bare repo stands in
-// for the private store (holding `sample/t-prd.md` and `sample/t-plan.md`), the project is
+// for the private store (holding `sample/t-prd.md` and `sample/t-plan.md`, but for
+// `pull --new`'s tests), the project is
 // a temp repo with `inbox.planning` and a worktree of its own, and the clones folders are
 // the test's (RISA_INBOX_STORE), so nothing reads ~/.risa or this checkout.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -86,19 +95,26 @@ beforeEach(() => {
   wt = join(root, "wt");
   git(dir, "worktree", "add", "-q", "-b", "slice/t/1", wt);
   elsewhere().writeFiles(
-    ["sample/backlog.md", "sample/t-prd.md", "sample/t-plan.md"],
-    () => ({
-      "sample/backlog.md": render(parse(BASE_BACKLOG)),
-      "sample/t-prd.md": PRD,
-      "sample/t-plan.md": PLAN,
-    }),
+    ["sample/backlog.md"],
+    () => ({ "sample/backlog.md": render(parse(BASE_BACKLOG)) }),
     "seed",
-    { log: () => {} },
+    {
+      log: () => {},
+    },
   );
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("backlog plans", () => {
+  beforeEach(() => {
+    elsewhere().writeFiles(
+      ["sample/t-prd.md", "sample/t-plan.md"],
+      () => ({ "sample/t-prd.md": PRD, "sample/t-plan.md": PLAN }),
+      "seed t",
+      { log: () => {} },
+    );
+  });
+
   it("pulls both files under plans/, hidden from git status, and reads saved", () => {
     expect(backlog(["plans", "pull", "t"]).status).toBe(0);
     expect(readFileSync(local("prd"), "utf8")).toBe(PRD);
@@ -162,11 +178,138 @@ describe("backlog plans", () => {
     expect(backlog(["plans", "show", "t", "history"]).status).toBe(1);
   });
 
+  it("pull --keep adopts a never-pulled worktree's differing copy as an edit, which save writes", () => {
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    const mine = `${PLAN}\n## Status\n\nthe branch's hand-over\n`;
+    writeFileSync(local("plan"), mine);
+    // Plain pull still refuses over it, and save refuses a worktree that never pulled.
+    const refused = backlog(["plans", "pull", "t"]);
+    expect(refused.status).toBe(1);
+    expect(refused.err).toContain("t-plan.md differs from the pull");
+    expect(backlog(["plans", "save", "t"]).err).toContain("hasn't pulled t");
+
+    const kept = backlog(["plans", "pull", "t", "--keep"]);
+    expect(kept.status, kept.err).toBe(0);
+    expect(kept.out).toContain("kept t-plan.md as unsaved edits");
+    expect(readFileSync(local("plan"), "utf8")).toBe(mine);
+    expect(readFileSync(local("prd"), "utf8")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    expect(backlog(["plans", "save", "t", "-m", "adopt"]).status).toBe(0);
+    expect(storeFile("sample/t-plan.md")).toBe(mine);
+    expect(storeFile("sample/t-prd.md")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+  });
+
   it("prd list reads a row whose plan is only in the store as planned", () => {
     const rows = JSON.parse(backlog(["prd", "list", "--json"], { cwd: dir }).out);
     expect(rows.map((r) => [r.topic, r.state])).toEqual([
       ["t", "planned"],
       ["u", "to-write"],
     ]);
+  });
+});
+
+// The config's store is a path with no repo, and this machine never fetched it.
+describe("backlog plans pull on an unreachable store", () => {
+  /** @type {string} */ let gone;
+  beforeEach(() => {
+    gone = join(root, "gone.git");
+    const config = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    writeFileSync(
+      join(dir, "risa.json"),
+      JSON.stringify({ ...config, inbox: { repo: gone, planning: true } }, null, 2),
+    );
+  });
+
+  it("exits non-zero naming the store, with no nothing-to-pull line", () => {
+    const r = backlog(["plans", "pull", "t"]);
+    expect(r.status).not.toBe(0);
+    expect(r.err).toContain(`couldn't read the store (${gone})`);
+    expect(`${r.out}\n${r.err}`).not.toContain("nothing to pull");
+  });
+
+  it("refuses --new, writing no base or excludes", () => {
+    const r = backlog(["plans", "pull", "t", "--new"]);
+    expect(r.status).not.toBe(0);
+    expect(r.err).toContain(gone);
+    expect(r.out).not.toContain("new store topic");
+    expect(
+      existsSync(join(git(wt, "rev-parse", "--path-format=absolute", "--git-dir"), "risa-plans/t.base")),
+    ).toBe(false);
+    const exclude = join(git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info/exclude");
+    expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain("t-plan.md");
+  });
+});
+
+// The store holds no t here: t is new, or a repo topic.
+describe("backlog plans pull --new", () => {
+  const basePath = (at = wt) =>
+    join(git(at, "rev-parse", "--path-format=absolute", "--git-dir"), "risa-plans/t.base");
+  const commitPlan = (at, branch) => {
+    writeFileSync(join(at, "plans", "t-plan.md"), PLAN);
+    git(at, "add", "plans/t-plan.md");
+    git(at, "commit", "-q", "-m", `plan on ${branch}`);
+  };
+
+  it("starts a new store topic: an empty copy that saves both files in one store commit", () => {
+    expect(backlog(["plans", "pull", "t", "--new"])).toMatchObject({ status: 0, out: "new store topic: t" });
+    expect(existsSync(local("prd"))).toBe(false);
+    expect(existsSync(local("plan"))).toBe(false);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    writeFileSync(local("prd"), PRD);
+    writeFileSync(local("plan"), PLAN);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: prd, plan" });
+    const before = storeCommits();
+    expect(backlog(["plans", "save", "t", "-m", "first"]).status).toBe(0);
+    expect(storeCommits()).toBe(before + 1);
+    expect(git(storeRemote, "show", "--name-only", "--format=", BRANCH).split("\n").sort()).toEqual([
+      "sample/t-plan.md",
+      "sample/t-prd.md",
+    ]);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+    expect(backlog(["plans", "show", "t", "plan"])).toMatchObject({ status: 0, out: PLAN.trim() });
+  });
+
+  it("leaves a topic on the trunk in the repo", () => {
+    mkdirSync(join(dir, "plans"), { recursive: true });
+    commitPlan(dir, "dev");
+    expect(backlog(["plans", "pull", "t", "--new"])).toMatchObject({
+      status: 0,
+      out: "nothing to pull: t's plan is in the repo",
+    });
+    expect(existsSync(basePath())).toBe(false);
+  });
+
+  it("leaves a resumed plan branch whose HEAD holds the plan in the repo", () => {
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    commitPlan(wt, "slice/t/1");
+    expect(backlog(["plans", "pull", "t", "--new"])).toMatchObject({
+      status: 0,
+      out: "nothing to pull: t's plan is in the repo",
+    });
+    expect(existsSync(basePath())).toBe(false);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "in the repo" });
+  });
+
+  it("is today's pull without the setting, and plain pull of a topic in neither place pulls nothing", () => {
+    expect(backlog(["plans", "pull", "t"])).toMatchObject({
+      status: 0,
+      out: "nothing to pull: t's plan is in the repo",
+    });
+    expect(existsSync(basePath())).toBe(false);
+
+    const config = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    writeFileSync(
+      join(dir, "risa.json"),
+      JSON.stringify({ ...config, inbox: { repo: storeRemote } }, null, 2),
+    );
+    expect(backlog(["plans", "pull", "t", "--new"])).toMatchObject({
+      status: 0,
+      out: "nothing to pull: t's plan is in the repo",
+    });
+    expect(existsSync(basePath())).toBe(false);
   });
 });

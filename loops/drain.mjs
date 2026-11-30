@@ -12,7 +12,9 @@
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
 //             stopped on a limit whose reset hasn't passed: as draining, and the tick ends
 //             each managed session (marked stalled, error "limited"), except one running a
-//             landing, which finishes first. Hand-opened sessions, and backlog and inbox
+//             landing, which finishes first; a headless slice or side agent (kind `slice` or
+//             `side`: HEADLESS_KINDS) is ended as a managed one, though its record isn't
+//             managed (its orchestrator restarts a slice). Hand-opened sessions, and backlog and inbox
 //             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
@@ -30,13 +32,16 @@
 // sessionDrains (pure): each session's drain on its own account's readings (a reading's
 // `account`, usage.mjs), so a session on another Claude config folder is drained, and ended
 // when limited, on that account's numbers, not the dispatcher's.
-// limitActions (pure): what a limited tick does to each live session.
+// limitActions (pure): what a limited tick does to each live session (a headless slice or side
+// agent ended as a managed one).
 // swapActions (pure): what a tick does after an account swap (account.mjs's state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // another account than the current one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
-// "swap", which the resume (resume.mjs) takes as reset at once; backlog, inbox and hand-opened
-// ones on the old account are named in one report per swap, never ended.
+// "swap", which the resume (resume.mjs) takes as reset at once; a headless slice
+// (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
+// backlog, inbox, side and hand-opened ones on the old account are named in one report per
+// swap, never ended.
 // landingUnder (pure): whether a session runs a landing (land.sh, or a landing journal's pid,
 // among its descendants).
 //
@@ -66,6 +71,12 @@ export const LIMITED_ERROR = "limited";
 export const SWAP_ERROR = "swap";
 /** How long after a swap the sessions still on the old account have to hand off, in minutes. */
 export const SWAP_GRACE_MIN = 15;
+
+/** The kinds a session may run headless as (a slice of a PRD, a side agent): no managed record, but the drain ends them. */
+export const HEADLESS_KINDS = ["slice", "side"];
+
+/** A session's kind: its record's, else its name's prefix. */
+const kindOf = (/** @type {{ name: string, kind?: string }} */ s) => s.kind ?? s.name.replace(/-.*$/, "");
 
 const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d) => {
   const n = Number(v);
@@ -390,7 +401,7 @@ export function isLanding(/** @type {string} */ args) {
 
 /**
  * @typedef {{ name: string, pid: number, live: boolean, managed: boolean, kind?: string }} LimitSession
- *   kind: the record's (backlog and inbox sessions are never ended)
+ *   kind: the record's (backlog and inbox sessions are never ended; slice and side ones are)
  * @typedef {{ type: "end", session: string, pid: number }
  *   | { type: "kill", session: string, pid: number }
  *   | { type: "wait", session: string, why: string }
@@ -428,7 +439,8 @@ export function limitActions({
     const own = drains[s.name] ?? drain;
     if (own.state !== "limited") continue;
     const isKept = KEPT_KINDS.includes(s.kind ?? s.name);
-    if (!s.managed || isKept) {
+    const headless = HEADLESS_KINDS.includes(kindOf(s));
+    if ((!s.managed && !headless) || isKept) {
       (isKept ? kept : hand).push(s.name);
       if (!reported.includes(s.name) && !whys.includes(own.why)) whys.push(own.why);
       continue;
@@ -472,19 +484,20 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
  *   the state file's (account.mjs): the account moved to, the one moved from, when
  * @typedef {{ holding: boolean, why: string, held: string[], old: Record<string, string | null>,
  *   actions: LimitAction[] }} SwapStep
- *   held: the managed prd/plan sessions still on the old account; old: each session found on
+ *   held: the managed prd/plan sessions and headless slices still on the old account; old: each session found on
  *   the old account, its reading's account (the stall mark keeps it)
  */
 
 /**
  * What a tick does after the swap SWAP. A live session is on the old account when its
  * reading, written by its live pid, names another account than its expected one: EXPECTED's
- * entry for it (the account its own folder choice picks now, a pin first), else CURRENT (host.mjs
+ * entry for it (the account its own folder choice picks now, a pin first; for a headless slice,
+ * slice-<topic>-<n>, its orchestrator's prd-<topic> entry first), else CURRENT (host.mjs
  * accountKey's form: null for Claude Code's default); a reading from an older pid, or none, counts as the
  * current account, since the folder is chosen at open (so a reopened session is never ended
- * again). The managed prd/plan ones hold the tick (no start, plan or reopen); past GRACEMS
+ * again). The managed prd/plan ones, and the headless slices, hold the tick (no start, plan or reopen); past GRACEMS
  * after the swap's `at` each is ended as limitActions ends one (`end`, then `kill` ENDWAITMS
- * after its `swap` mark), one running a landing waiting for it. Backlog, inbox and
+ * after its `swap` mark), one running a landing waiting for it. Backlog, inbox, side and
  * hand-opened ones are one report, once per swap (REPORTED: those already named), past the
  * grace; never ended. Pure.
  * @param {{ sessions: LimitSession[], landing?: Set<string>,
@@ -521,10 +534,19 @@ export function swapActions({
     const r = readings.find((x) => x && typeof x === "object" && String(x.session) === s.name);
     if (!r || Number(r.pid) !== s.pid) continue;
     const account = r.account ?? null;
-    if (account === (Object.hasOwn(expected, s.name) ? expected[s.name] : current)) continue;
+    const kind = kindOf(s);
+    // A headless slice runs on its orchestrator's account: prd-<topic>'s entry first.
+    const prd = kind === "slice" ? /^slice-(.+)-\d+$/.exec(s.name)?.[1] : undefined;
+    const want =
+      prd && Object.hasOwn(expected, `prd-${prd}`)
+        ? expected[`prd-${prd}`]
+        : Object.hasOwn(expected, s.name)
+          ? expected[s.name]
+          : current;
+    if (account === want) continue;
     old[s.name] = account;
-    const kind = s.kind ?? s.name.replace(/-.*$/, "");
-    if (!s.managed || KEPT_KINDS.includes(s.kind ?? s.name)) told.push(s.name);
+    if (kind === "slice") held.push(s);
+    else if (!s.managed || KEPT_KINDS.includes(s.kind ?? s.name)) told.push(s.name);
     else if (kind === "prd" || kind === "plan") held.push(s);
   }
   const from = swap.from ?? "the old account";
@@ -552,7 +574,7 @@ export function swapActions({
     actions.push({
       type: "report",
       sessions: fresh,
-      text: `The account moved from ${from} to ${swap.account}, and ${fresh.join(", ")} ${one ? "is" : "are"} still on ${from} past the ${span(graceMs)} grace. The dispatcher never ends a backlog, inbox or hand-opened session: a backlog or inbox session was told at its next tool call how to hand off. Until ${one ? "it hands" : "they hand"} off or ${one ? "is" : "are"} ended, ${one ? "it spends" : "they spend"} ${from}'s usage.`,
+      text: `The account moved from ${from} to ${swap.account}, and ${fresh.join(", ")} ${one ? "is" : "are"} still on ${from} past the ${span(graceMs)} grace. The dispatcher never ends a backlog, inbox, side or hand-opened session: a backlog or inbox session was told at its next tool call how to hand off. Until ${one ? "it hands" : "they hand"} off or ${one ? "is" : "are"} ended, ${one ? "it spends" : "they spend"} ${from}'s usage.`,
     });
   }
   const names = held.map((s) => s.name);

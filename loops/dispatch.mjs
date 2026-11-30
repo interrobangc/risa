@@ -95,6 +95,12 @@
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
 //
+// Then, after the drain's actions, the job tick (job-tick.mjs, RISA-1202): `node job.mjs tick
+// --drain <the drain's state>` in the main checkout (--dry-run on a dry tick), paused or not:
+// a waiting job whose runner is gone and a lost `--rearm` one are re-armed (an agent job not
+// while draining or limited), another lost one reported once. Each line it prints is logged
+// as `jobs: <line>`; a failure is one line, and the tick carries on.
+//
 // Then, before the pick, the resume after a limit (resume.mjs): each managed orchestrator
 // or planner marked stalled whose reset has passed is claimed (its mark cleared), so the
 // pick never counts it as a death; a live one is ended (TERM, KILL a tick later), and a
@@ -224,7 +230,20 @@
 // run (the load gate busy, or machine.json's `lanes` full) is the digest's `offer` while its
 // plan is on origin's trunk (`offer` in .dispatch.json keeps its `at`). Each tick, home or
 // not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
-// RISA_FLEET_PLACEMENT=off: none of it.
+// Away from the home (the homes file names another machine), this machine's running claims
+// are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
+// alone (fleet-queue.mjs awayFacts) takes its reopen, or its ask after the last reopen, past
+// the home gate, as does the resume of a lane's session; anything else stays held (the
+// tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
+//
+// The placement (fleet-queue.mjs placeTick, fleet-placement-2): away from the home, not
+// paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
+// resume, the first offer in the store's queue this machine can run (runnableHere), when it
+// is this project's, is claimed (claimIn, on the start's account), the main checkout checked
+// clean on the trunk, the trunk fast-forwarded to origin's, its readiness read (no fetch), and
+// it becomes this tick's start past the home gate (the worktree, the record, the session); a
+// failure after the claim, the start case's included, drops it (dropIn). A dry run prints
+// `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -636,6 +655,19 @@ export function undeliveredIds(/** @type {string} */ main, env = process.env) {
   }
 }
 
+/**
+ * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
+ * with (session-names.mjs), so keep-alive doesn't take another project's session for this one's
+ * (RISA-1230); null when the config can't be read.
+ */
+function projectName(env = process.env) {
+  try {
+    return loadConfig({ env }).config.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function pathsOf(/** @type {string} */ main, env = process.env) {
   const loops = join(main, ".loops");
   return {
@@ -954,9 +986,10 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
  *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
  *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
- *   Partial<Pick<typeof import("./ready.mjs"), "readyAll">> &
+ *   Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
  *   Partial<Pick<typeof import("./fleet-claims.mjs"), "applyClaims" | "claimsNow" | "claimIn" | "renewIn" |
- *     "landIn" | "dropIn" | "homeStep" | "laneStep">>} FleetDigest
+ *     "landIn" | "dropIn" | "homeStep" | "laneStep">> &
+ *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -1004,6 +1037,7 @@ async function loadFleet() {
   const machine = await import("./fleet-machine.mjs").catch(() => null);
   const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
   const claims = await import("./fleet-claims.mjs").catch(() => null);
+  const queue = await import("./fleet-queue.mjs").catch(() => null);
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
@@ -1014,6 +1048,7 @@ async function loadFleet() {
     ...(machine && ready
       ? {
           readyAll: ready.readyAll,
+          readinessOf: ready.readinessOf,
           machineStep: machine.machineStep,
           machineRecordOf: machine.machineRecordOf,
           runningLanes: machine.runningLanes,
@@ -1030,6 +1065,14 @@ async function loadFleet() {
           dropIn: claims.dropIn,
           homeStep: claims.homeStep,
           laneStep: claims.laneStep,
+        }
+      : {}),
+    ...(queue
+      ? {
+          awayFacts: queue.awayFacts,
+          placeTick: queue.placeTick,
+          queueNow: queue.queueNow,
+          hereOf: queue.hereOf,
         }
       : {}),
   };
@@ -1874,7 +1917,9 @@ function idleStep(
     const gone =
       rec?.record.rotating !== true &&
       processes !== null &&
-      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      !processes.some((a) =>
+        remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env), projectName(env))),
+      ) &&
       now - (entry.openedAt ?? 0) >= START_GRACE_MS;
     if (!gone) return false;
     if (dryRun) {
@@ -2104,6 +2149,25 @@ function inboxReportStep(
   });
   out("keep-alive inbox: reported it can't open");
   return true;
+}
+
+// ---- the job tick ----------------------------------------------------------------
+
+/**
+ * The job tick (job-tick.mjs, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
+ * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
+ * fails is one line, never the tick's failure.
+ */
+function jobStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {string} */ drain,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const args = [join(HERE, "job.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const r = run("node", args, { cwd: p.main, env });
+  for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
+  if (!r.ok)
+    out(`jobs: the job tick failed (exit ${r.code ?? "timeout"}): ${r.err.split("\n").pop() || "no output"}`);
 }
 
 // ---- the drain -------------------------------------------------------------------
@@ -3308,18 +3372,27 @@ function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
 
 /**
  * TOPIC's plan file on origin's trunk (the last fetched copy), or null: not there, or no
- * git to read it. What the offer needs before the fleet sees it.
+ * git to read it. With `inbox.planning`, the plan's home answers (`plans show … --ref
+ * origin/<trunk>`): the store's copy for a store topic. What the offer needs before the
+ * fleet sees it.
  * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} env
  */
 export function publishedPlan(main, topic, env = process.env) {
   try {
     const config = loadConfig({ env }).config;
-    const ref = `origin/${branchKinds(config).trunk}:${config.paths.plans}/${topic}-plan.md`;
-    return execFileSync("git", ["-C", main, "show", ref], {
+    const trunk = `origin/${branchKinds(config).trunk}`;
+    const opts = /** @type {const} */ ({
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
     });
+    if (config.inbox?.planning === true)
+      return execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        { ...opts, cwd: main, env },
+      );
+    return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
   } catch {
     return null;
   }
@@ -3353,6 +3426,100 @@ export function branchMerged(main, topic, { config, done }) {
       return git(["merge-base", "--is-ancestor", ref, trunk]) !== null;
   if (done) return true;
   return Boolean(git(["log", trunk, "-1", "--format=%H", "--fixed-strings", `--grep=${branch}`]));
+}
+
+/**
+ * The tick's placement (fleet-queue.mjs placeTick) on a machine away from the project's home:
+ * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
+ * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
+ * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
+ * fast-forwarded to origin's (`git merge --ff-only`), readinessOf without a fetch, START
+ * making the topic the tick's start, and dropIn on a failure after the claim. Its lines go
+ * to OUT; the topic placed, else null. A dry run claims, fast-forwards and drops nothing: it
+ * prints `fleet: would place …` and starts nothing.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: Required<FleetDigest>, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
+ *   machine: string, gate: { busy?: boolean } | null, env: NodeJS.ProcessEnv, now: number,
+ *   dryRun: boolean, account: (topic: string) => string | null,
+ *   start: (topic: string, why: string) => void, out: (l: string) => void }} opts
+ * @returns {string | null}
+ */
+export function placeStep(p, { fleet, target, machine, gate, env, now, dryRun, account, start, out }) {
+  const { project, store } = target;
+  const m = loadMachineConfig({ env });
+  const { queue, records } = fleet.queueNow({ store, env, now });
+  const here = fleet.hereOf({
+    store,
+    records,
+    machine,
+    config: m,
+    env,
+    now,
+    gate,
+    self: { project, published: (topic) => publishedPlan(p.main, topic, env) !== null },
+  });
+  const trunk = branchKinds(loadConfig({ env }).config).trunk;
+  const git = (/** @type {string[]} */ args) => run("git", ["-C", p.main, ...args], { timeout: 30_000 });
+  const lastLine = (/** @type {{ out: string, err: string, code: number | null }} */ r) =>
+    (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
+  const ok = { ok: true, why: null };
+  if (dryRun) {
+    const r = fleet.placeTick({
+      project,
+      queue,
+      here,
+      claim: () => ({ ok: true, holder: machine }),
+      onTrunk: () => ok,
+      fastForward: () => ok,
+      ready: () => ok,
+      start: () => ok,
+      drop: () => {},
+      now,
+    });
+    if (r.placed)
+      out(
+        `fleet: would place ${project}/${r.placed} here (claim it, fast-forward ${trunk} to origin's, check its readiness, start it)`,
+      );
+    return null;
+  }
+  const r = fleet.placeTick({
+    project,
+    queue,
+    here,
+    claim: (e, { at }) => {
+      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
+      return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
+    },
+    onTrunk: () => {
+      const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
+      if (!dirty.ok) return { ok: false, why: `git status ${lastLine(dirty)}` };
+      if (dirty.out.trim()) return { ok: false, why: "the main checkout has uncommitted changes" };
+      const on = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      const branch = on.ok ? on.out.trim() : "";
+      if (branch !== trunk)
+        return {
+          ok: false,
+          why: `the main checkout isn't on ${trunk} (${branch ? `on ${branch}` : "no branch"})`,
+        };
+      return ok;
+    },
+    fastForward: () => {
+      const ff = git(["merge", "--ff-only", "--quiet", `origin/${trunk}`]);
+      return ff.ok ? ok : { ok: false, why: lastLine(ff) };
+    },
+    ready: () => {
+      const r = fleet.readinessOf({ main: p.main, env, fetch: false, machine: m });
+      return r.ready ? ok : { ok: false, why: r.why.join("; ") };
+    },
+    start: (e) => {
+      start(e.topic, `placed here from the fleet queue (offered by ${project}'s home)`);
+      return ok;
+    },
+    drop: (e) => void fleet.dropIn(store, { project, topic: e.topic, by: machine }),
+    now,
+  });
+  for (const l of r.lines) out(l);
+  return r.placed;
 }
 
 /**
@@ -3428,7 +3595,7 @@ export function tick(
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     for (const l of lines) say(l);
-    return { lines, action: "none", acted: false, mail };
+    return { lines, action: "none", acted: false, mail, laneCare: false };
   }
   const { facts, records } = g;
   const now = facts.now;
@@ -3621,6 +3788,8 @@ export function tick(
   let homeClaims = null;
   /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
   let keepsInbox = false;
+  /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
+  let away = false;
   if (home)
     try {
       const h = home.homeTick({
@@ -3656,6 +3825,7 @@ export function tick(
         homeMe = h.me ?? homeMe;
         homeClaims = h.homes ?? null;
         keepsInbox = h.keepsInbox === true;
+        away = Boolean(h.away?.[h.name]);
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -3798,6 +3968,14 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim read`);
     }
+  // Away from the home, placement on: the topics this machine holds a running claim for here.
+  /** @type {string[]} */
+  const lanes =
+    placing && away && claimsTarget && claimsRead
+      ? claimsRead.claims
+          .filter((c) => c.state === "running" && c.machine === homeMe && c.project === claimsTarget.project)
+          .map((c) => c.topic)
+      : [];
   if (claimsTarget && claimsRead && fleet?.applyClaims && holds === true) {
     const r = fleet.applyClaims(pickFacts, claimsRead, { project: claimsTarget.project, machine: homeMe });
     pickFacts = r.facts;
@@ -3820,8 +3998,30 @@ export function tick(
         ...choice.reasons,
       ],
     };
+  // Away from the home with claimed lanes (fleet-placement-2): the pick over those lanes alone
+  // (awayFacts); its reopen or reopen ask of a claimed topic passes the home gate, as does the
+  // resume of a claimed lane's session. laneCare: the tick takes one (placement waits on it).
+  let laneCare = false;
+  const laneSession = (/** @type {string | undefined} */ s) => lanes.some((t) => s === `prd-${t}`);
+  if (homeBlocked && lanes.length) {
+    if (choice.action === "resume" && laneSession(choice.session)) laneCare = true;
+    else if (fleet?.awayFacts) {
+      const lane = pick(fleet.awayFacts(pickFacts, { lanes }));
+      if ((lane.action === "reopen" || lane.action === "ask") && lane.topic && lanes.includes(lane.topic)) {
+        laneCare = true;
+        const held = choice.action !== "none" && choice.topic && choice.topic !== lane.topic;
+        choice = {
+          ...lane,
+          reasons: [
+            ...lane.reasons,
+            ...(held ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
+          ],
+        };
+      }
+    }
+  }
   // Another machine's home: the pick's start, plan, reopen, ask or resume waits.
-  if (homeBlocked && choice.action !== "none")
+  if (homeBlocked && !laneCare && choice.action !== "none")
     choice = {
       action: "none",
       why: homeBlocked,
@@ -3910,6 +4110,49 @@ export function tick(
         });
     }
   }
+  // The placement (fleet-queue.mjs placeTick): away from the home, no brake on and no claimed
+  // lane cared for, the queue's first offer this machine can run, when it is this project's.
+  /** The topic placed here this tick: its claim this machine's, its start this tick's. */
+  let placed = /** @type {string | null} */ (null);
+  const placer = claimsTarget;
+  if (
+    placing &&
+    away &&
+    !laneCare &&
+    placer &&
+    claimsRead &&
+    fleet?.placeTick &&
+    fleet.queueNow &&
+    fleet.hereOf &&
+    fleet.claimIn &&
+    fleet.dropIn &&
+    fleet.readinessOf &&
+    !facts.paused &&
+    (facts.drain?.state ?? "normal") === "normal"
+  )
+    try {
+      placed = placeStep(p, {
+        fleet: /** @type {Required<FleetDigest>} */ (fleet),
+        target: placer,
+        machine: homeMe,
+        gate: g.gate,
+        env,
+        now,
+        dryRun,
+        account: (topic) => accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env),
+        start: (topic, why) => {
+          choice = {
+            action: "start",
+            topic,
+            why,
+            reasons: choice.reasons.filter((r) => r.topic !== topic),
+          };
+        },
+        out: (l) => homeLines.push(l),
+      });
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; nothing placed`);
+    }
   // A dry run names a hold's date and reason beside it (the list rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
@@ -3982,7 +4225,7 @@ export function tick(
           machine: homeMe,
           home: holds === true,
           rows: facts.rows,
-          claimed: started?.start ? (choice.topic ?? null) : null,
+          claimed: placed ?? (started?.start ? (choice.topic ?? null) : null),
           env,
           now,
           dryRun,
@@ -4018,8 +4261,18 @@ export function tick(
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // The job tick (job-tick.mjs), after the drain: a job's re-arm or report; a failure is one line.
+  try {
+    jobStep(p, facts.drain.state, { dryRun, env, out });
+  } catch (e) {
+    out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
+  // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
+  /** @type {import("./dispatch-context.mjs").RotationGates} */
   const gates = { project: homeBlocked, inbox: homeInbox };
+  if (placing && away && claimsTarget && claimsRead) gates.lanes = lanes;
   // The context follow-up: apart from the pick, and never in the way of its action.
   // Not while limited: a rotation or its question's helper opens a claude.
   try {
@@ -4089,6 +4342,7 @@ export function tick(
     now,
     claude: claudeName(env),
     work: facts.work,
+    project: projectName(env),
   });
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
@@ -4130,7 +4384,7 @@ export function tick(
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false, mail };
+    return { lines, action: choice.action, acted: false, mail, laneCare };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -4235,10 +4489,21 @@ export function tick(
   if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
-  // The resume's acts: ending a live stalled session, or this tick's one resume.
-  if (resume?.decision.acts.length && !homeBlocked)
+  // The resume's acts: ending a live stalled session, or this tick's one resume. Another
+  // machine's home: only a claimed lane's resume (laneCare), its open alone.
+  const resumeHere = !resume
+    ? null
+    : !homeBlocked
+      ? resume.decision
+      : laneCare && choice.action === "resume"
+        ? {
+            ...resume.decision,
+            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
+          }
+        : null;
+  if (resumeHere?.acts.length)
     try {
-      if (resumeActs(p, resume.decision, { now, out, env, headless: headlessNames(g) })) keptActed = true;
+      if (resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) })) keptActed = true;
     } catch (e) {
       out(`resume: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -4255,6 +4520,16 @@ export function tick(
       // Undoes this tick's worktree (rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so rm.sh could mark the topic done or clear a standing row's hot files).
+      // A placed start that never ran gives its claim back (placeStep's claim).
+      const unplace = () => {
+        if (placed !== topic || !claimsTarget || !fleet?.dropIn) return "";
+        try {
+          fleet.dropIn(claimsTarget.store, { project: claimsTarget.project, topic, by: homeMe });
+          return `; its claim on ${claimsTarget.project}/${topic} dropped`;
+        } catch (e) {
+          return `; dropping its claim failed (${e instanceof Error ? e.message : String(e)})`;
+        }
+      };
       const undo = (/** @type {boolean} */ force) => {
         const gone = run("bash", [join(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
           cwd: p.main,
@@ -4270,7 +4545,7 @@ export function tick(
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
-        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
+        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : unplace()}`);
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
@@ -4316,7 +4591,7 @@ export function tick(
       else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
-        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}`);
+        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
       }
       break;
     }
@@ -4387,11 +4662,17 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true, mail };
+        return { lines, action: "tidy", acted: true, mail, laneCare };
       }
   }
   for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed, mail };
+  return {
+    lines,
+    action: choice.action,
+    acted: choice.action !== "none" || watched || keptActed,
+    mail,
+    laneCare,
+  };
 }
 
 // ---- the command line ------------------------------------------------------------

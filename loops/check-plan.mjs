@@ -501,11 +501,24 @@ export function sliceWaves(planText, slices, merged) {
   const waves = new Map();
   if (slices.length && slices.every((s) => s.given.includes("blocked by"))) {
     const by = new Map(slices.map((s) => [s.n, s.blockedBy.filter((b) => !merged.has(b))]));
+    // Memoized per slice (RISA-1224): a depth whose walk met no cycle is the same on
+    // every path, so it's kept; one whose walk met a cycle depends on the path that
+    // reached it, so it's worked out again each time, as before.
+    const memo = new Map();
+    let cycles = 0;
     const depth = (/** @type {number} */ n, seen = new Set()) => {
-      if (seen.has(n)) return 1; // a cycle: stop counting
+      if (seen.has(n)) {
+        cycles++;
+        return 1; // a cycle: stop counting
+      }
+      const known = memo.get(n);
+      if (known !== undefined) return known;
       seen.add(n);
+      const before = cycles;
       const up = (by.get(n) ?? []).filter((b) => by.has(b));
-      return up.length ? 1 + Math.max(...up.map((b) => depth(b, new Set(seen)))) : 1;
+      const d = up.length ? 1 + Math.max(...up.map((b) => depth(b, new Set(seen)))) : 1;
+      if (cycles === before) memo.set(n, d);
+      return d;
     };
     for (const s of slices) waves.set(s.n, String(depth(s.n)));
     return { waves, wavesFrom: "waves from the slices' Blocked by chains" };

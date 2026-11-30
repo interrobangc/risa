@@ -6,9 +6,12 @@
 // cut it off; the next session under the same owner finds it with `list --mine` and
 // re-attaches with `wait`.
 //
-//   risa job start [--label L] [--then "<cmd>"] -- <cmd…>
-//                                          writes the record, starts the runner, prints the id
-//   risa job run [--label L] [--then "<cmd>"] -- <cmd…>
+//   risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>
+//                                          writes the record, starts the runner, prints the id;
+//                                          --at (HH:MM today or tomorrow, an ISO time, +<n>m)
+//                                          writes it waiting until then; --rearm lets `tick`
+//                                          start it again, once, after its runner was lost
+//   risa job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>
 //                                          start, then wait (for run_in_background)
 //   risa job wait <id> [--timeout S]       prints the log from its start and follows it until
 //                                          the job ends (and its follow-up, if any); exits with
@@ -19,12 +22,26 @@
 //   risa job show <id>                     the record's fields (the follow-up and its exit
 //                                          too) and the log's last 30 lines
 //   risa job stop <id>                     TERM the job's process group, KILL after
-//                                          RISA_JOB_KILL_GRACE seconds (10); state stopped
+//                                          RISA_JOB_KILL_GRACE seconds (10); state stopped (a
+//                                          waiting one ends before it runs anything; an agent
+//                                          job's session is stopped too)
+//   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
+//                                          (job-agent.mjs) side work as a headless side
+//                                          session (side-<id>, model default opus) under a
+//                                          runner; prints the id: wait for its result with
+//                                          `risa job wait <id>` (its final message, in the log).
+//                                          Only where the machine config's headless lists side
+//   risa job tick [--drain <state>] [--dry-run]
+//                                          (job-tick.mjs) re-arms a waiting job whose runner is
+//                                          gone and a lost --rearm one, reports a lost one; one
+//                                          line an action (the dispatcher runs it each tick)
 //
 // The owner is RISA_SESSION_NAME, else the worktree's name, else `main`. States:
-// running, done (exit 0), failed, stopped, lost (a running record whose runner's pid is
-// gone or reused: alive means live with `runnerCmd` in its command line, as lease.sh
-// guards a reused pid). `wait` polls every RISA_JOB_POLL_MS (1000).
+// waiting (its runner sleeps until `at`, then sets running), running, done (exit 0),
+// failed, stopped, lost (a waiting or running record whose runner's pid is gone or
+// reused: alive means live with `runnerCmd` in its command line, as lease.sh guards a
+// reused pid). `wait` polls every RISA_JOB_POLL_MS (1000), as a waiting runner rechecks
+// its record (so a `stop` ends it).
 //
 // The follow-up (`--then`, kept as `then.cmd`): once the command ends and its result is
 // written, the runner runs it with `bash -c` in the job's cwd, with RISA_JOB_ID,
@@ -50,13 +67,17 @@ import {
 import { constants } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startAgent, stopSession, superviseAgent } from "./job-agent.mjs";
+import { parseAt, tick } from "./job-tick.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] -- <cmd…> | run [--label L] [--then "<cmd>"] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id>';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 const DAY = 24 * 60 * 60 * 1000;
 /** The states a record can read. */
-export const STATES = ["running", "done", "failed", "stopped", "lost"];
+export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
+/** The states a job hasn't ended in (its runner lives, or is lost). */
+const LIVE_STATES = ["waiting", "running"];
 /** `wait`'s exit when its timeout passes first. */
 export const TIMEOUT_EXIT = 75;
 
@@ -72,12 +93,12 @@ export class JobRefusal extends Error {
 // ---- pure ----------------------------------------------------------------------
 
 /**
- * A record's state: its own, except a `running` one whose runner is gone (or its pid
- * reused) reads `lost`.
+ * A record's state: its own, except a `waiting` or `running` one whose runner is gone
+ * (or its pid reused) reads `lost`.
  * @param {{ state: string }} record @param {boolean} runnerAlive
  */
 export const jobState = (record, runnerAlive) =>
-  record.state === "running" && !runnerAlive ? "lost" : record.state;
+  LIVE_STATES.includes(record.state) && !runnerAlive ? "lost" : record.state;
 
 /**
  * Whose job it is: the session's name, else the worktree's (CWD is the checkout's top,
@@ -104,10 +125,11 @@ export function newId(owner, now, hex = randomBytes(2).toString("hex")) {
 }
 
 /**
- * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`.
- * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string }} o
+ * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`; AT
+ * (an ISO time) writes it `waiting` until then; REARM lets `tick` start it again once.
+ * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean }} o
  */
-export const newRecord = ({ id, label, cmd, cwd, owner, now, then }) => ({
+export const newRecord = ({ id, label, cmd, cwd, owner, now, then, at, rearm }) => ({
   id,
   kind: "command",
   label,
@@ -118,7 +140,9 @@ export const newRecord = ({ id, label, cmd, cwd, owner, now, then }) => ({
   runnerPid: null,
   runnerCmd: null,
   pid: null,
-  state: "running",
+  state: at ? "waiting" : "running",
+  ...(at ? { at } : {}),
+  ...(rearm ? { rearm: true } : {}),
   ...(then ? { then: { cmd: then } } : {}),
 });
 
@@ -159,7 +183,7 @@ export function ageOf(ms) {
  * @param {{ state: string, started: string, ended?: string }} job @param {number} now @param {boolean} all
  */
 export function listed(job, now, all) {
-  if (all || job.state === "running") return true;
+  if (all || LIVE_STATES.includes(job.state)) return true;
   const at = Date.parse(job.ended ?? job.started);
   return now - at < DAY;
 }
@@ -215,11 +239,11 @@ export function writeRecord(dir, record) {
   renameSync(tmp, recordPath(dir, record.id));
 }
 
-/** Every record in the folder, oldest first. @param {string} dir */
+/** Every record in the folder, oldest first (an agent job's `<id>.result.json` is none). @param {string} dir */
 export function readRecords(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((f) => f.endsWith(".json") && !f.startsWith("."))
+    .filter((f) => f.endsWith(".json") && !f.startsWith(".") && !f.endsWith(".result.json"))
     .map((f) => readRecord(dir, f.slice(0, -5)))
     .filter(Boolean)
     .sort((a, b) => String(a.started).localeCompare(String(b.started)));
@@ -235,8 +259,8 @@ const live = (pid) => {
   }
 };
 
-/** Whether process group PGID has a member left. @param {number} pgid */
-const groupLive = (pgid) => pgid > 0 && live(-pgid);
+/** Whether process group PGID has a member left. @param {number | null | undefined} pgid */
+export const groupLive = (pgid) => Boolean(pgid && pgid > 0 && live(-pgid));
 
 /**
  * Whether a record's runner is alive: its pid live with `runnerCmd` in its command
@@ -274,10 +298,17 @@ const numberOr = (v, fallback) => {
 export function start(args, env, cwd) {
   let label = "";
   let then = "";
+  /** @type {string | null} */ let at = null;
+  let rearm = false;
   let i = 0;
   for (; i < args.length && args[i] !== "--"; i++) {
     if (args[i] === "--label" && i + 1 < args.length) label = args[++i];
     else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
+    else if (args[i] === "--at" && i + 1 < args.length) {
+      const text = args[++i];
+      at = parseAt(text, new Date());
+      if (!at) throw new JobRefusal(`--at ${text}: give HH:MM, an ISO time or +<n>m`);
+    } else if (args[i] === "--rearm") rearm = true;
     else throw new JobRefusal(`unknown option ${args[i]}; ${USAGE}`);
   }
   const cmd = args.slice(i + 1);
@@ -287,8 +318,29 @@ export function start(args, env, cwd) {
   const id = newId(owner, new Date());
   writeRecord(
     dir,
-    newRecord({ id, label: label || cmd.join(" ").slice(0, 60), cmd, cwd, owner, now: new Date(), then }),
+    newRecord({
+      id,
+      label: label || cmd.join(" ").slice(0, 60),
+      cmd,
+      cwd,
+      owner,
+      now: new Date(),
+      then,
+      at,
+      rearm,
+    }),
   );
+  spawnRunner(dir, id, env, cwd);
+  return id;
+}
+
+/**
+ * Spawns the detached runner for a record whose `runnerPid` is unset; returns once the
+ * runner has written its pid, and a running one its command's too (start's, and
+ * tick's re-arm).
+ * @param {string} dir @param {string} id @param {Record<string, string | undefined>} env @param {string} cwd
+ */
+export function spawnRunner(dir, id, env, cwd) {
   const runner = spawn(process.execPath, [SELF, "supervise", id], {
     cwd,
     detached: true,
@@ -298,63 +350,113 @@ export function start(args, env, cwd) {
   runner.unref();
   for (const until = Date.now() + 10_000; Date.now() < until; sleep(20)) {
     const r = readRecord(dir, id);
-    if (r?.runnerPid) return id;
+    if (r?.runnerPid && (r.pid || r.state !== "running")) return;
   }
   throw new JobRefusal(`job ${id}: its runner didn't start within 10 s (log ${logPath(dir, id)})`);
 }
 
 /**
- * The runner: the command in its own process group, its output appended to the log;
- * a TERM is passed to the group (KILL after the grace); the result is written on exit,
- * then the follow-up (if any, and not stopped) runs and its exit is written.
+ * The runner: a waiting record's first sleeps until its `at` (rechecking the record, so
+ * a `stop` ends it), then is set running; the command in its own process group, its
+ * output appended to the log; a TERM is passed to the group (KILL after the grace); the
+ * result is written on exit, then the follow-up (if any, and not stopped) runs and its
+ * exit is written.
  * @param {string} id @param {Record<string, string | undefined>} env
  */
 export function supervise(id, env) {
   const dir = jobsDir(env, process.cwd());
-  const record = readRecord(dir, id);
-  if (!record) throw new JobRefusal(`no job ${id}`);
+  const first = readRecord(dir, id);
+  if (!first) throw new JobRefusal(`no job ${id}`);
+  if (first.kind === "agent") return superviseAgent(first, env);
   const log = openSync(logPath(dir, id), "a");
+  const close = () => {
+    closeSync(log);
+    process.exit(0);
+  };
+  writeRecord(dir, { ...first, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) });
+  let waiting = first.state === "waiting";
+  /** @type {(() => void) | null} */ let onTerm = null;
+  process.on("SIGTERM", () => {
+    if (waiting) {
+      waiting = false;
+      const r = readRecord(dir, id);
+      writeRecord(dir, { ...r, state: "stopped", ended: new Date().toISOString(), exit: null, signal: null });
+      return close();
+    }
+    onTerm?.();
+  });
+  process.on("SIGHUP", () => {});
+  process.on("SIGINT", () => {});
+  const poll = numberOr(env.RISA_JOB_POLL_MS, 1000);
+  const due = () => {
+    if (!waiting) return;
+    const r = readRecord(dir, id);
+    if (!r || r.state !== "waiting") return close();
+    const left = Date.parse(r.at ?? "") - Date.now();
+    if (left > 0) return void setTimeout(due, Math.min(poll, left));
+    waiting = false;
+    const running = { ...r, state: "running" };
+    writeRecord(dir, running);
+    onTerm = runCommand(id, env, dir, log, running, close);
+  };
+  if (waiting) due();
+  else onTerm = runCommand(id, env, dir, log, first, close);
+}
+
+/**
+ * A job's end: its RESULT written with `ended`, then its follow-up (if any, and not
+ * stopped) run and its exit written, then CLOSE; returns the follow-up's pid, else null
+ * (the command runner's and the agent runner's).
+ * @param {string} id @param {Record<string, string | undefined>} env @param {string} dir
+ * @param {number} log @param {object} result @param {() => void} close
+ * @returns {number | null}
+ */
+export function finishJob(id, env, dir, log, result, close) {
+  const done = { ...readRecord(dir, id), ...result, ended: new Date().toISOString() };
+  writeRecord(dir, done);
+  if (!done.then?.cmd || done.state === "stopped") {
+    close();
+    return null;
+  }
+  let written = false;
+  const exited = (/** @type {number} */ exit) => {
+    if (written) return;
+    written = true;
+    const r = readRecord(dir, id);
+    writeRecord(dir, { ...r, then: { ...r.then, exit } });
+    close();
+  };
+  writeFileSync(log, `--- then: ${done.then.cmd}\n`, { flag: "a" });
+  const f = spawn("bash", ["-c", done.then.cmd], {
+    cwd: done.cwd,
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...env, RISA_JOB_ID: id, RISA_JOB_EXIT: String(exitOf(done)), RISA_JOB_LOG: logPath(dir, id) },
+  });
+  f.on("error", (e) => {
+    writeFileSync(log, `job: ${e.message}\n`, { flag: "a" });
+    exited(127);
+  });
+  f.on("exit", (code, signal) => exited(exitOf({ exit: code, signal })));
+  return f.pid ?? null;
+}
+
+/**
+ * The runner's command, once due: returns its TERM handler.
+ * @param {string} id @param {Record<string, string | undefined>} env @param {string} dir
+ * @param {number} log @param {any} record @param {() => void} close
+ */
+function runCommand(id, env, dir, log, record, close) {
   const grace = numberOr(env.RISA_JOB_KILL_GRACE, 10) * 1000;
   let stopping = false;
   let ended = false;
   /** @type {number | undefined} */ let thenPid;
   /** @type {NodeJS.Timeout | undefined} */ let killer;
-  const close = () => {
-    closeSync(log);
-    process.exit(0);
-  };
   const end = (/** @type {object} */ result) => {
     if (ended) return;
     ended = true;
     if (killer) clearTimeout(killer);
-    const done = { ...readRecord(dir, id), ...result, ended: new Date().toISOString() };
-    writeRecord(dir, done);
-    if (!done.then?.cmd || done.state === "stopped") return close();
-    followUp(done);
-  };
-  /** Runs the follow-up and writes its exit. @param {any} done */
-  const followUp = (done) => {
-    let written = false;
-    const result = (/** @type {number} */ exit) => {
-      if (written) return;
-      written = true;
-      const r = readRecord(dir, id);
-      writeRecord(dir, { ...r, then: { ...r.then, exit } });
-      close();
-    };
-    writeFileSync(log, `--- then: ${done.then.cmd}\n`, { flag: "a" });
-    const f = spawn("bash", ["-c", done.then.cmd], {
-      cwd: done.cwd,
-      detached: true,
-      stdio: ["ignore", log, log],
-      env: { ...env, RISA_JOB_ID: id, RISA_JOB_EXIT: String(exitOf(done)), RISA_JOB_LOG: logPath(dir, id) },
-    });
-    thenPid = f.pid;
-    f.on("error", (e) => {
-      writeFileSync(log, `job: ${e.message}\n`, { flag: "a" });
-      result(127);
-    });
-    f.on("exit", (code, signal) => result(exitOf({ exit: code, signal })));
+    thenPid = finishJob(id, env, dir, log, result, close) ?? undefined;
   };
   const child = spawn(record.cmd[0], record.cmd.slice(1), {
     cwd: record.cwd,
@@ -367,7 +469,7 @@ export function supervise(id, env) {
     end({ state: "failed", exit: 127, signal: null });
   });
   const pid = child.pid ?? null;
-  writeRecord(dir, { ...record, runnerPid: process.pid, runnerCmd: runnerCmdOf(id), pid });
+  writeRecord(dir, { ...readRecord(dir, id), pid });
   const signalGroup = (/** @type {NodeJS.Signals} */ sig) => {
     try {
       if (pid) process.kill(-pid, sig);
@@ -375,7 +477,11 @@ export function supervise(id, env) {
       // the group is gone
     }
   };
-  process.on("SIGTERM", () => {
+  child.on("exit", (code, signal) => {
+    if (stopping) signalGroup("SIGKILL");
+    end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
+  });
+  return () => {
     if (thenPid) {
       try {
         process.kill(-thenPid, "SIGTERM");
@@ -387,13 +493,7 @@ export function supervise(id, env) {
     stopping = true;
     signalGroup("SIGTERM");
     killer ??= setTimeout(() => signalGroup("SIGKILL"), grace);
-  });
-  process.on("SIGHUP", () => {});
-  process.on("SIGINT", () => {});
-  child.on("exit", (code, signal) => {
-    if (stopping) signalGroup("SIGKILL");
-    end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
-  });
+  };
 }
 
 /**
@@ -437,13 +537,13 @@ export function wait(args, env, cwd, out, err) {
     if (state === "lost") {
       // A last look: the runner may have written its result as it went.
       const again = readRecord(dir, id);
-      if (again && again.state !== "running") continue;
+      if (again && !LIVE_STATES.includes(again.state)) continue;
       err(
         `job ${id}: lost (its runner, pid ${record?.runnerPid ?? "?"}, is gone); the log is ${logPath(dir, id)}`,
       );
       return 1;
     }
-    if (state !== "running") {
+    if (!LIVE_STATES.includes(state)) {
       if (settledOf(record)) return exitOf(record);
       if (!runnerAlive(record)) {
         const again = readRecord(dir, id);
@@ -475,7 +575,10 @@ export function list(args, env, cwd, out) {
     .map(withState)
     .filter((j) => (!owner || j.owner === owner) && listed(j, now, flags.has("--all")));
   if (flags.has("--json")) return out(`${JSON.stringify(jobs, null, 2)}\n`);
-  for (const j of jobs) out(`${j.id}  ${j.state}  ${ageOf(now - Date.parse(j.started))}  ${j.label}\n`);
+  for (const j of jobs) {
+    const state = j.state === "waiting" ? `waiting until ${j.at}` : j.state;
+    out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${j.label}\n`);
+  }
 }
 
 /**
@@ -521,7 +624,7 @@ export function stop(args, env, cwd, out) {
   const record = readRecord(dir, id);
   if (!record) throw new JobRefusal(`no job ${id} in ${dir}`);
   const state = jobState(record, runnerAlive(record));
-  if (state !== "running" && state !== "lost") return out(`job ${id}: already ${state}\n`);
+  if (!["waiting", "running", "lost"].includes(state)) return out(`job ${id}: already ${state}\n`);
   const grace = numberOr(env.RISA_JOB_KILL_GRACE, 10) * 1000;
   const kill = (/** @type {number} */ pid, /** @type {NodeJS.Signals} */ sig) => {
     try {
@@ -530,12 +633,12 @@ export function stop(args, env, cwd, out) {
       // gone
     }
   };
-  if (state === "running" && record.runnerPid) kill(record.runnerPid, "SIGTERM");
+  if (state !== "lost" && record.runnerPid) kill(record.runnerPid, "SIGTERM");
   else if (record.pid) kill(-record.pid, "SIGTERM");
   /** The record once it has ended and its group is empty, else null. */
   const settled = () => {
     const r = readRecord(dir, id);
-    return r && r.state !== "running" && !groupLive(record.pid) ? r : null;
+    return r && !LIVE_STATES.includes(r.state) && !groupLive(record.pid) ? r : null;
   };
   for (const [ms, then] of /** @type {const} */ ([
     [grace, "SIGKILL"],
@@ -550,7 +653,7 @@ export function stop(args, env, cwd, out) {
   }
   if (record.runnerPid && runnerAlive(record)) kill(record.runnerPid, "SIGKILL");
   const r = readRecord(dir, id);
-  if (r?.state === "running")
+  if (r && LIVE_STATES.includes(r.state))
     writeRecord(dir, {
       ...r,
       state: "stopped",
@@ -573,6 +676,9 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
     case "start":
       out(`${start(args, env, cwd)}\n`);
       return 0;
+    case "agent":
+      out(`${startAgent(args, env, cwd)}\n`);
+      return 0;
     case "run": {
       const id = start(args, env, cwd);
       err(`job ${id}`);
@@ -586,9 +692,21 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
     case "show":
       show(args, env, cwd, out);
       return 0;
-    case "stop":
+    case "stop": {
+      const was = args[0] ? readRecord(jobsDir(env, cwd), args[0]) : null;
+      const live = was && ["waiting", "running", "lost"].includes(jobState(was, runnerAlive(was)));
       stop(args, env, cwd, out);
+      // An agent job's session ends with it (its runner is stopped first, so it never
+      // reads the session's end as its own failure).
+      const r = args[0] ? readRecord(jobsDir(env, cwd), args[0]) : null;
+      if (live && r?.kind === "agent" && r.session) {
+        const line = stopSession(r, env);
+        if (line) out(`job ${r.id}: ${line}\n`);
+      }
       return 0;
+    }
+    case "tick":
+      return tick(args, env, cwd, out);
     default:
       throw new JobRefusal(sub ? `unknown subcommand ${sub}; ${USAGE}` : USAGE);
   }
