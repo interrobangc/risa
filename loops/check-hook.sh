@@ -18,8 +18,13 @@
 #         (optional: none leaves the log's two fields empty); optional too, in
 #         the state directory, `times` (`<seconds> <step>` lines, each step's
 #         seconds) and `slowest` (`<seconds> <file>` lines, its test steps'
-#         slowest files): the time gate names them
-#   It runs no tooling test of the tool's and needs no file of the tool's.
+#         slowest files): the time gate names them; and `projects` (RISA-1273),
+#         the Vitest projects whose tests it ran, all of them, and passed
+#         (names split on spaces or lines: Risa's own `pnpm check` runs its
+#         tooling tests, core:unit and tooling:unit)
+#   It needs no file of the tool's. A tooling project it names in `projects`
+#   isn't run again by the tooling step below; a project whose hook runs none
+#   writes no `projects`, and its tooling step runs as before.
 # With no hook set the check fails (exit 2): a project with no check can't pass one.
 #
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
@@ -50,7 +55,10 @@
 # test files; none, no tooling test runs), those among the tooling tests (the
 # others run nothing more), never the whole suite; and of those, none the `unit`
 # step already ran and passed (RISA-1021: --ran, check-tooling.mjs), so a Check
-# file that is also a tooling test (Risa's own repo) runs once.
+# file that is also a tooling test (Risa's own repo) runs once. After the hook,
+# none of the projects it wrote to `projects` (RISA-1273: --hook-ran,
+# check-tooling.mjs), so a full check of Risa's own repo runs its tooling tests
+# once, in the hook, and the tooling step says so in one line.
 #
 # Its own steps' times (RISA-1073): `check` (the hook, whatever times it writes
 # of its own), `static` and `unit` go into the state's `times` as the tooling
@@ -188,6 +196,11 @@ if ((narrow)); then
   echo "The tooling step runs only the slice's own test file(s) among the tooling tests, but none the unit step ran: ${own_files[*]}."
   for f in "${own_files[@]}"; do only+=(--file "$f"); done
   only+=(--ran)
+elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/projects ]]; then
+  # The hook ran: the projects it ran and passed aren't run again (RISA-1273).
+  hook_ran=()
+  read -r -d '' -a hook_ran < "$RISA_CHECK_STATE/projects"
+  for p in ${hook_ran[@]+"${hook_ran[@]}"}; do only+=(--hook-ran "$p"); done
 fi
 exec node "$here/check-tooling.mjs" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
   --state "${RISA_CHECK_STATE:-}" --rerun-max "${RISA_CHECK_RERUN_MAX:-20}"
