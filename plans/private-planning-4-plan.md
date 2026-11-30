@@ -6,10 +6,10 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State   | Merge into `prd/private-planning-4` |
-| ----- | ---- | ------- | ----------------------------------- |
-| 1     | 1    | landed  | ce3e3917                            |
-| 2     | 2    | merged  | 5e40881a                            |
+| Slice | Wave | State  | Merge into `prd/private-planning-4` |
+| ----- | ---- | ------ | ----------------------------------- |
+| 1     | 1    | landed | ce3e3917                            |
+| 2     | 2    | merged | 5e40881a                            |
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
