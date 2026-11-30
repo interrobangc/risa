@@ -361,6 +361,44 @@ function amendFacts(head, readHead, headRaw, commits) {
   };
 }
 
+// How long the index refresh after a landed commit waits out another git
+// process's index.lock, like git's own lock retries (RISA-1206).
+const INDEX_LOCK_WAIT_MS = 2_000;
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Point the real index's entries for these files at the committed blobs, and
+ * only those: the dev keeper's own unstaged edits stay unstaged. The commit has
+ * already landed, so this never fails the command: a held index.lock is waited
+ * out a short while, and past that (or on any other failure) one line names the
+ * stale entries and the command that repairs them.
+ * @param {[string, string][]} blobs [rel, blob] pairs
+ */
+function refreshIndex(blobs) {
+  const args = [
+    "update-index",
+    "--add",
+    ...blobs.flatMap(([rel, blob]) => ["--cacheinfo", `100644,${blob},${rel}`]),
+  ];
+  const deadline = Date.now() + INDEX_LOCK_WAIT_MS;
+  for (let pause = 25; ; pause = Math.min(pause * 2, 200)) {
+    try {
+      gitRaw(mainCheckout, args);
+      return;
+    } catch (e) {
+      const locked = /index\.lock/.test(String(/** @type {any} */ (e).stderr ?? e));
+      if (locked && Date.now() < deadline) nap(Math.min(pause, Math.max(0, deadline - Date.now())));
+      else break;
+    }
+  }
+  const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
+  console.error(
+    `backlog: committed, but the index could not be updated (index.lock held?), so it still has the old ${blobs
+      .map(([rel]) => rel)
+      .join(", ")}; to repair: git -C ${[mainCheckout, ...args].map(quote).join(" ")}`,
+  );
+}
+
 /**
  * Commit `contents` ({ path: text }) onto the main checkout's branch, and
  * nothing else: built in a temporary index from HEAD, so neither the dev
@@ -406,8 +444,7 @@ function commitContents(contents, w, readHead, commits) {
       commit,
       head,
     );
-    for (const [rel, blob] of blobs)
-      git(mainCheckout, "update-index", "--add", "--cacheinfo", `100644,${blob},${rel}`);
+    refreshIndex(blobs);
     return true;
   } finally {
     rmSync(tmpIndex, { force: true });
