@@ -1,0 +1,125 @@
+// `backlog reopen` end to end, against a throwaway repo with a backlog and an archive.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
+const env = {
+  ...process.env,
+  BACKLOG_BY: "tester",
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+const run = (cwd, ...a) => {
+  try {
+    const out = execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env, stdio: "pipe" });
+    return { code: 0, out: out.trim(), err: "" };
+  } catch (e) {
+    return { code: e.status, out: String(e.stdout).trim(), err: String(e.stderr).trim() };
+  }
+};
+
+const block = ([id, type, title, status, prd = "", owner = "", commit = "", notes = ""]) =>
+  `\n### ${id} · ${type} · ${title}\n\n- status: ${status}\n- prd:${prd && ` ${prd}`}\n- owner:${owner && ` ${owner}`}\n- commit:${commit && ` ${commit}`}\n${notes && `\n${notes}\n`}`;
+
+describe("backlog reopen", () => {
+  let root, repo;
+  const read = (rel) => readFileSync(join(repo, rel), "utf8");
+  const head = () => git(repo, "rev-parse", "HEAD");
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-reopen-")));
+    repo = join(root, "repo");
+    execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+    git(repo, "config", "user.email", "test@example.com");
+    git(repo, "config", "user.name", "Test");
+    git(repo, "config", "commit.gpgsign", "false");
+    execFileSync("mkdir", ["-p", join(repo, "plans")]);
+    writeFileSync(
+      join(repo, "plans/backlog.md"),
+      `# Backlog\n\n## Items\n${[
+        [
+          "B-1",
+          "bug",
+          "Reminder sends twice",
+          "landed",
+          "fixes-reminders",
+          "prd/fixes-reminders",
+          "",
+          "- first fixed",
+        ],
+        ["B-3", "bug", "Photo upload stalls", "triaged", "fixes-photos"],
+        ["B-4", "feature", "Weekly digest email", "in-progress", "digest", "prd/digest"],
+      ]
+        .map(block)
+        .join("")}`,
+    );
+    writeFileSync(
+      join(repo, "plans/backlog-archive.md"),
+      `# Backlog archive\n\n## Items\n${block(["B-2", "bug", "Calendar export drops the time zone", "dropped", "fixes-calendar", "", "", "- won't fix then"])}`,
+    );
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "init");
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("reopens a landed item to triaged, commit and owner cleared, topic kept, with the note", () => {
+    expect(run(repo, "reopen", "B-1", "--why", "seen again on the nightly run")).toMatchObject({
+      code: 0,
+      out: "reopened B-1",
+    });
+    const text = read("plans/backlog.md");
+    expect(text).toMatch(
+      /### B-1 · bug · Reminder sends twice\n\n- status: triaged\n- prd: fixes-reminders\n- owner:\n- commit:\n\n- first fixed\n- Reopened \(\d{4}-\d\d-\d\d, tester\): seen again on the nightly run/,
+    );
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(git(repo, "log", "-1", "--format=%s")).toBe("chore(backlog): B-1: reopen");
+  });
+
+  it("moves an archived item back from the archive and reopens it, its id unchanged", () => {
+    const before = head();
+    expect(run(repo, "reopen", "b-2", "--why", "the export broke again")).toMatchObject({
+      code: 0,
+      out: "reopened B-2",
+    });
+    expect(git(repo, "rev-list", "--count", `${before}..HEAD`)).toBe("1"); // one commit
+    expect(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
+      "plans/backlog-archive.md",
+      "plans/backlog.md",
+    ]);
+    expect(read("plans/backlog-archive.md")).not.toContain("B-2");
+    expect(read("plans/backlog.md")).toMatch(
+      /### B-2 · bug · Calendar export drops the time zone\n\n- status: triaged\n- prd: fixes-calendar\n- owner:\n- commit:\n\n- won't fix then\n- Reopened \([^)]*\): the export broke again/,
+    );
+    expect(run(repo, "show", "B-2").out).not.toMatch(/archived/);
+  });
+
+  it("refuses an open item, leaving the backlog unchanged", () => {
+    const before = head();
+    const text = read("plans/backlog.md");
+    for (const [id, status] of [
+      ["B-3", "triaged"],
+      ["B-4", "in-progress"],
+    ]) {
+      const r = run(repo, "reopen", id, "--why", "again");
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(`${id} is ${status}`);
+    }
+    expect(head()).toBe(before);
+    expect(read("plans/backlog.md")).toBe(text);
+  });
+
+  it("without --why is a usage error", () => {
+    const before = head();
+    const r = run(repo, "reopen", "B-1");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("usage: reopen B-n --why <text>");
+    expect(run(repo, "reopen", "B-1", "--why").err).toContain("--why needs a value");
+    expect(head()).toBe(before);
+  });
+});
