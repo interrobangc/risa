@@ -17,10 +17,10 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State               | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------- | ------------------------------ |
-| 91    | 31   | RISA-1219 | opus  | agent spawned       | —                              |
-| 92    | 31   | RISA-1221 | opus  | handed off 6665fe8c | —                              |
+| Slice | Wave | Item      | Model | State         | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------- | ------------------------------ |
+| 91    | 31   | RISA-1219 | opus  | agent spawned | c1de4f1e                       |
+| 92    | 31   | RISA-1221 | opus  | merged        | a528523d                       |
 
 **Wave 31** (2026-11-30): slices 91 and 92, two full-suite load flakes; hot files `loops/land-unsynced.test.mjs`, `loops/stack.test.mjs`, `loops/test-limits.mjs`, `loops/browser.sh` (slice 92: `kill_tree` signals a parent before its children, so no shell prints "Terminated: 15").
 
