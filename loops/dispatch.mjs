@@ -655,6 +655,19 @@ export function undeliveredIds(/** @type {string} */ main, env = process.env) {
   }
 }
 
+/**
+ * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
+ * with (session-names.mjs), so keep-alive doesn't take another project's session for this one's
+ * (RISA-1230); null when the config can't be read.
+ */
+function projectName(env = process.env) {
+  try {
+    return loadConfig({ env }).config.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function pathsOf(/** @type {string} */ main, env = process.env) {
   const loops = join(main, ".loops");
   return {
@@ -1904,7 +1917,9 @@ function idleStep(
     const gone =
       rec?.record.rotating !== true &&
       processes !== null &&
-      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      !processes.some((a) =>
+        remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env), projectName(env))),
+      ) &&
       now - (entry.openedAt ?? 0) >= START_GRACE_MS;
     if (!gone) return false;
     if (dryRun) {
@@ -4327,6 +4342,7 @@ export function tick(
     now,
     claude: claudeName(env),
     work: facts.work,
+    project: projectName(env),
   });
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
