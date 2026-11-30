@@ -115,7 +115,7 @@ describe("session.sh tender", () => {
   it("never runs headless", () => {
     const r = run(["tender", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan, prd and slice sessions run headless, not tender/);
+    expect(r.stderr).toMatch(/only plan, prd, slice and side sessions run headless, not tender/);
   });
 });
 

@@ -6,15 +6,19 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State | Merge into `prd/self-recovery-7` |
-| ----- | ---- | ----- | -------------------------------- |
-| 1     | 1    | ready | —                                |
-| 2     | 1    | ready | —                                |
-| 3     | 1    | ready | —                                |
-| 4     | 2    | —     | —                                |
-| 5     | 2    | —     | —                                |
-| 6     | 3    | —     | —                                |
-| 7     | 2    | —     | —                                |
+**Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
+
+**Now:** wave 1 green (unit, run 46365163040); PR #191; Codex out of credits (review exit 4), landing wave 1 with --no-review. Docs fold at the last landing (plan). Next session: wave 2 (slices 4, 5, 7; check `risa backlog prd list` for dispatch.mjs before 5).
+
+| Slice | Wave | State  | Merge into `prd/self-recovery-7` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 795241cc                         |
+| 2     | 1    | merged | f001bdb0                         |
+| 3     | 1    | merged | f332c993                         |
+| 4     | 2    | —      | —                                |
+| 5     | 2    | —      | —                                |
+| 6     | 3    | —      | —                                |
+| 7     | 2    | —      | —                                |
 
 ## Architectural decisions
 

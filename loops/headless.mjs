@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless sessions (RISA-438): a planner, orchestrator or slice run as a Claude Code
+// Headless sessions (RISA-438): a planner, orchestrator, slice or side agent run as a Claude Code
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
 // terminal tab. This is the one file that runs claude's background commands
 // (`--bg`, `agents --json`, `stop`, `attach`) or reads their output; every other
@@ -27,11 +27,14 @@
 //       settings file from the host layer, parsed) plus an `env` block of
 //       RISA_SESSION_NAME, RISA_SESSIONS_DIR, RISA_CONTEXT_HOOK, RISA_SESSION_ID,
 //       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
-//       is never this one's), every other RISA_* and PATH of ENV. Only plan, prd
-//       and slice run headless; any other kind throws. A slice (RISA-912) takes
-//       the prd kind's BASE, plus a Stop hook beside BASE's own (`node
-//       <loops>/slice-handoff.mjs`, the hand-off writer) and RISA_CONTEXT_HOOK
-//       set to <loops>/slice-context.mjs (its context hook).
+//       is never this one's), every other RISA_* (a side's RISA_JOB_ID among them)
+//       and PATH of ENV. Only plan, prd, slice and side run headless; any other
+//       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
+//       beside BASE's own (`node <loops>/slice-handoff.mjs`, the hand-off writer)
+//       and RISA_CONTEXT_HOOK set to <loops>/slice-context.mjs (its context hook).
+//       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
+//       kind's BASE too, plus a Stop hook beside BASE's own (`node
+//       <loops>/job-agent.mjs stop-hook`, the job's result writer).
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { sessionId, name })  the background row with that sessionId,
 //       else (no sessionId match, NAME given) the one with that name; null
@@ -41,8 +44,8 @@
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
-//       makes the session's UUID, writes its settings file (a slice's from the
-//       host layer's prd settings)
+//       makes the session's UUID, writes its settings file (a slice's and a
+//       side's from the host layer's prd settings)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
 //       --session-id <uuid> --settings <file> <args…>` (no --name of its own
@@ -75,26 +78,35 @@ import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The kinds that may run headless: planners, orchestrators and slices. */
-export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice"]);
+/** The kinds that may run headless: planners, orchestrators, slices and side agents (agent jobs). */
+export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side"]);
 
-/** The kinds as words: `plan, prd and slice`. */
+/** The kinds as words: `plan, prd, slice and side`. */
 export const kindsWords = (/** @type {readonly string[]} */ kinds = HEADLESS_KINDS) =>
   kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
 
-/** The host layer's kind whose settings file a headless KIND starts from: a slice takes the orchestrator's. */
-export const baseKindOf = (/** @type {string} */ kind) => (kind === "slice" ? "prd" : kind);
+/** The host layer's kind whose settings file a headless KIND starts from: a slice and a side take the orchestrator's. */
+export const baseKindOf = (/** @type {string} */ kind) =>
+  kind === "slice" || kind === "side" ? "prd" : kind;
 
-/** A slice's Stop hook: the hand-off writer (RISA-912), which never fails the hook. */
-const sliceStopHook = () => ({
+/** A Stop hook running `node <loops>/<script> <args…>`, which never fails the hook. */
+const stopHook = (/** @type {string} */ script, /** @type {string[]} */ args = []) => ({
   hooks: [
     {
       type: "command",
-      command: `node ${JSON.stringify(join(HERE, "slice-handoff.mjs"))} 2>/dev/null || true`,
+      command: `node ${[JSON.stringify(join(HERE, script)), ...args].join(" ")} 2>/dev/null || true`,
       timeout: 10,
     },
   ],
 });
+
+/** A kind's own Stop hook: a slice's hand-off writer (RISA-912), a side's job result writer (RISA-1202). */
+const ownStopHook = (/** @type {string} */ kind) =>
+  kind === "slice"
+    ? stopHook("slice-handoff.mjs")
+    : kind === "side"
+      ? stopHook("job-agent.mjs", ["stop-hook"])
+      : null;
 
 /**
  * The settings a headless session of KIND runs with: BASE's (hooks, status line)
@@ -115,15 +127,16 @@ export function settingsFor(kind, base, env) {
     block[k] = env[k] ?? "";
   block.RISA_SESSION_PID = "";
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
-  if (kind !== "slice") return { ...(base ?? {}), env: { ...baseEnv, ...block } };
-  block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.mjs");
+  const own = ownStopHook(kind);
+  if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };
+  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.mjs");
   const hooks = /** @type {Record<string, unknown[]>} */ (
     base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}
   );
   const stop = Array.isArray(hooks.Stop) ? hooks.Stop : [];
   return {
     ...(base ?? {}),
-    hooks: { ...hooks, Stop: [...stop, sliceStopHook()] },
+    hooks: { ...hooks, Stop: [...stop, own] },
     env: { ...baseEnv, ...block },
   };
 }
