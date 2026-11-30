@@ -10,10 +10,12 @@
 //   - the guard is made whole, never empty: a fresh directory holding one owner
 //     file unique to its taker, renamed into place (a rename lands only where no
 //     guard is, or where an empty one is left);
-//   - a guard whose owner file is older than 10 s is a crashed taker's and is
-//     removed: that owner file first, then the guard only if it is empty. A
-//     fresh guard made meanwhile holds another owner file, so a slower waiter's
-//     removal never takes it (RISA-1211);
+//   - a guard whose owner file is older than 10 s and whose taker (the pid it
+//     names, owner.<pid>.…) is gone is a crashed taker's and is removed: that
+//     owner file first, then the guard only if it is empty. A fresh guard made
+//     meanwhile holds another owner file, so a slower waiter's removal never
+//     takes it (RISA-1211); a live taker's guard stands however old it looks
+//     (RISA-1286);
 //   - ages are on the filesystem's clock (a probe's mtime), not the system's;
 //   - a waiter gives up after 20 s.
 import { randomBytes } from "node:crypto";
@@ -107,11 +109,25 @@ function dropGuard(guard, owner) {
   }
 }
 
+/** Whether the taker an owner file name names (owner.<pid>.…) is still running. */
+function ownerAlive(name) {
+  const pid = Number(name.slice(OWNER.length).split(".")[0]);
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
 /**
- * Removes `guard` when its owner file is older than GUARD_STALE_MS (a crashed
- * taker's), by that owner file's name: a guard made since holds another, so it
- * is never the one removed (RISA-1211). An empty guard is left: the next
- * taker's rename replaces it.
+ * Removes `guard` when its owner file is older than GUARD_STALE_MS and its taker
+ * is gone (a crashed taker's), by that owner file's name: a guard made since
+ * holds another, so it is never the one removed (RISA-1211). A live taker's
+ * guard stands however old it looks: one stalled past GUARD_STALE_MS between its
+ * check and its replace would otherwise have a live lock replaced under it
+ * (RISA-1286). An empty guard is left: the next taker's rename replaces it.
  */
 function clearStaleGuard(guard, onGuardStale) {
   let names;
@@ -121,7 +137,7 @@ function clearStaleGuard(guard, onGuardStale) {
     return; // gone: released meanwhile
   }
   for (const name of names.filter((n) => n.startsWith(OWNER))) {
-    if (!older(`${guard}/${name}`, GUARD_STALE_MS, guard)) continue;
+    if (!older(`${guard}/${name}`, GUARD_STALE_MS, guard) || ownerAlive(name)) continue;
     onGuardStale?.();
     dropGuard(guard, name);
   }

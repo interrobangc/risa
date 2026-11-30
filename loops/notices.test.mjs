@@ -11,10 +11,8 @@ import {
   mkdtempSync,
   readdirSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -30,6 +28,7 @@ import {
 } from "./notices.mjs";
 import { toolCmd } from "./config.mjs";
 import "./config-fixture.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -37,12 +36,12 @@ const MIN = 60_000;
 
 let root;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "notices-")));
+  root = realpathSync(tempDir("notices-"));
 });
 afterAll(() => {
   // An unreadable board left by a test would stop the removal.
   for (const d of readdirSync(root)) chmodSync(join(root, d), 0o755);
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 const fresh = () => mkdtempSync(join(root, "board-"));
 
@@ -169,7 +168,7 @@ describe("gateLines and statusPart", () => {
   });
 
   it("names the configured command in its messages, not a literal one", () => {
-    expect(() => withdrawNotice(mkdtempSync(join(tmpdir(), "notices-cmd-")), "n9")).toThrow(
+    expect(() => withdrawNotice(testTempDir("notices-cmd-"), "n9")).toThrow(
       `${toolCmd.prd} notices lists them`,
     );
     expect(statusPart([notice("n1", "prd-a")])).toContain(`(${toolCmd.prd} notices)`);

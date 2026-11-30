@@ -5,7 +5,7 @@
 // are on the file clock, so a system clock ahead of it lets no second taker in
 // (RISA-1210). A crashed taker's guard is removed by its owner file's name, so a
 // slower waiter never removes the fresh guard a faster one has made since
-// (RISA-1211).
+// (RISA-1211), and never removes a live taker's guard, however old (RISA-1286).
 import { spawn } from "node:child_process";
 import {
   existsSync,
@@ -40,13 +40,15 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 // its Date.now runs that many ms ahead of the file clock. With `race`, the two
 // waiters meet at a crashed guard: both judge it stale, "a" removes it first and
 // takes a fresh guard, and only then "b" goes on to remove the stale one, while
-// "a" waits under its guard and logs whether its guard still stands.
-const waiter = (id, all, { skew = 0, race = false } = {}) =>
+// "a" waits under its guard and logs whether its guard still stands. With
+// `live`, it only counts its tries on the stale lock (one per pass past the
+// guard) and logs a guard it judges a crashed taker's.
+const waiter = (id, all, { skew = 0, race = false, live = false } = {}) =>
   new Promise((resolve) => {
     const script = `
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { withLock } from ${JSON.stringify(LOCK_MJS)};
-const { B, ID, ALL, LOCK, SKEW, RACE } = process.env;
+const { B, ID, ALL, LOCK, SKEW, RACE, LIVE } = process.env;
 const realNow = Date.now;
 Date.now = () => realNow() + Number(SKEW);
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -70,7 +72,10 @@ withLock(LOCK, () => {
   appendFileSync(B + "/log", "in " + ID + "\\n");
   nap(500);
   appendFileSync(B + "/log", "out " + ID + "\\n");
-}, RACE ? { onStale, onGuardStale, onTaking } : { onStale });
+}, RACE ? { onStale, onGuardStale, onTaking } : LIVE ? {
+  onStale: () => appendFileSync(B + "/tries-" + ID, "."),
+  onGuardStale: () => appendFileSync(B + "/log", "guard judged crashed\\n"),
+} : { onStale });
 `;
     const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
       env: {
@@ -81,6 +86,7 @@ withLock(LOCK, () => {
         LOCK: lock,
         SKEW: String(skew),
         RACE: race ? "1" : "",
+        LIVE: live ? "1" : "",
       },
     });
     let err = "";
@@ -128,6 +134,31 @@ describe("withLock over a stale lock", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
+  it("a live taker's guard, however old, is never judged a crashed one's (RISA-1286)", async () => {
+    // A taker stalled past the guard's 10 s while it runs: its guard looks crashed
+    // by age alone. This process stands in for the live taker.
+    const guard = `${lock}.takeover`;
+    mkdirSync(guard);
+    const owner = join(guard, `owner.${process.pid}.live`);
+    writeFileSync(owner, "");
+    const old = Date.now() / 1000 - 60;
+    utimesSync(owner, old, old);
+    utimesSync(guard, old, old);
+    const done = waiter("a", ["a"], { live: true });
+    // Its second try means its first went past the guard and left it standing.
+    const tries = () =>
+      existsSync(join(root, "tries-a")) ? readFileSync(join(root, "tries-a"), "utf8").length : 0;
+    const end = Date.now() + 10_000;
+    while (tries() < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+    expect(tries()).toBeGreaterThanOrEqual(2);
+    expect(existsSync(owner)).toBe(true);
+    // The taker lets go; the waiter takes the still-stale lock over.
+    rmSync(guard, { recursive: true, force: true });
+    expect(await done).toEqual({ status: 0, err: "" });
+    expect(log()).toEqual(["in a", "out a"]);
+    expect(existsSync(lock)).toBe(false);
+  });
+
   it("two waiters on a crashed guard: the slower one's removal leaves the fresh guard, exactly one holds the lock (RISA-1211)", async () => {
     const guard = `${lock}.takeover`;
     mkdirSync(guard);
@@ -144,8 +175,14 @@ describe("withLock over a stale lock", () => {
       { status: 0, err: "" },
       { status: 0, err: "" },
     ]);
-    // "a" took the lock over; "b" only after "a" let it go.
-    expect(log()).toEqual(["guard stands", "in a", "out a", "in b", "out b"]);
+    // "a"'s guard stood, and one held the lock at a time. Not always "a" first:
+    // "b"'s own mkdir can land between "a"'s removal of the stale lock and its
+    // mkdir, and then "a" waits its turn (RISA-1286).
+    const [guardLine, first, ...rest] = log();
+    expect(guardLine).toBe("guard stands");
+    const id = first.slice(3);
+    const other = id === "a" ? "b" : "a";
+    expect([first, ...rest]).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(guard)).toBe(false);
     expect(readdirSync(root).filter((n) => n.includes(".takeover"))).toEqual([]);

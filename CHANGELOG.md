@@ -4,6 +4,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- Nothing to act on. A project's sessions gain `risa report` in their prompts with this release; no config key changes.
+
+- **`risa report`:** a session sends a tooling fault or an inefficiency, with its evidence and any workaround, to its project's backlog session (`--risa` sends a fault in Risa itself to Risa's backlog; `--upstream` also files an ask report); the same report from the same machine is sent once in 24 hours (RISA-1289).
+- **`risa backlog reopen`:** brings back a landed or archived item when its fault recurs (RISA-1289).
+- **Ask reports retire with their topic:** the tidy expires a report once its topic is done or archived, not only by age (RISA-1294).
+- **Inbox store writes hold up under fleet traffic:** a write backs off with jitter between tries, queues behind a per-machine lock, and names git's error when it fails (RISA-1295).
+- **Test runs keep their temp files in one folder:** `risa-tests.noindex`, which Spotlight skips, so a run no longer sets off the scanners (RISA-1300, part 1).
+
 ## v0.5.5
 
 - CI: `ci/prior-verdict.mjs` finds a passing `ci/` verdict for a commit or a same-tree parent and records it, so a main-push or PR run can skip its suite. A project opts in from its workflow (project config doc, _CI's prior verdict_).
