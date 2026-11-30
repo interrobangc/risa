@@ -13,7 +13,7 @@
 | Slice | Wave | State                 | Merge into `prd/private-planning-3` |
 | ----- | ---- | --------------------- | ----------------------------------- |
 | 1     | 1    | merged                | 4383f4fd                            |
-| 4     | 1    | started               |                                     |
+| 4     | 1    | merged                | 11a94025                            |
 | 5     | 1    | started               |                                     |
 | 6     | 1    | handed off (b8d48ce9) |                                     |
 | 2     | 2    | waiting               |                                     |
