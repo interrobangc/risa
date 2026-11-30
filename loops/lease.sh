@@ -33,6 +33,13 @@
 # Holders release on every exit (the library's callers trap EXIT; run and hold
 # trap EXIT, TERM and INT, and a SIGKILLed holder is taken over).
 #
+# Priority (RISA-1285): a take with RISA_LEASE_PRIORITY=1 in its environment is a
+# landing's or a wave gate's check (land.sh's typecheck, prd.sh check on a prd/
+# or hotfix/ branch). Its waiting mark records priority=1, and while a live one
+# waits, every other taker of the kind yields: it takes no freed slot, so the
+# landing's check takes it. Once no landing waits, the others take slots as
+# before. `run` drops the variable for its command.
+#
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.
 # RISA_LEASE_ROOT moves every kind (tests use a temp dir);
 # RISA_BROWSER_LEASES moves the browser kind alone. RISA_LEASES=off
@@ -352,15 +359,36 @@ lease_take_counted() {
 # lease_waiting_mark KIND LABEL → record this taker under <dir>/.waiting/<pid>
 # while it waits (lease_waiting_clear drops it; a killed waiter's is ignored
 # once its pid is gone, and replaced when the pid is reused).
+# A priority taker (see the top) records priority=1 and says so in its label.
 lease_waiting=""
 lease_waiting_mark() {
-  local d
+  local d what
   d=$(lease_dir "$1")/.waiting/${lease_pid:-$$}
   mkdir -p "$d" || return 0
-  printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\nstarted=%s\n' "$1" \
-    "${lease_worktree:-$(lease_here)}" "${2//$'\n'/ } (waiting for a lease)" "${lease_pid:-$$}" \
-    "${lease_cmd-$(basename "$0")}" "$(date +%s)" > "$d/name.tmp" && mv "$d/name.tmp" "$d/name"
+  what="waiting for a lease"
+  ! lease_priority || what="a landing's check, waiting for a lease ahead of slice checks"
+  {
+    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\nstarted=%s\n' "$1" \
+      "${lease_worktree:-$(lease_here)}" "${2//$'\n'/ } ($what)" "${lease_pid:-$$}" \
+      "${lease_cmd-$(basename "$0")}" "$(date +%s)"
+    ! lease_priority || echo "priority=1"
+  } > "$d/name.tmp" && mv "$d/name.tmp" "$d/name"
   lease_waiting=$d
+}
+# lease_priority → true when this take is a landing's check (RISA_LEASE_PRIORITY=1).
+lease_priority() { [[ ${RISA_LEASE_PRIORITY:-} == 1 ]]; }
+# lease_priority_waiting KIND → the first live priority waiter of KIND other
+# than this taker, as a lease_line; nothing (and false) when none waits.
+lease_priority_waiting() {
+  local d
+  for d in "$(lease_dir "$1")"/.waiting/*/; do
+    d=${d%/}
+    [[ -f $d/name && $d != "$lease_waiting" && $(lease_field "$d" priority) == 1 ]] || continue
+    lease_alive "$d" "$1" || continue
+    lease_line "$d"
+    return 0
+  done
+  return 1
 }
 lease_waiting_clear() {
   [[ -n $lease_waiting ]] && rm -rf "$lease_waiting"
@@ -509,7 +537,7 @@ lease_wait() {
 # taken (up to WAIT seconds, else the kind's default). Returns 75 on giving up.
 # The caller releases it (lease_release, from an EXIT trap).
 lease_take() {
-  local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced=""
+  local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded=""
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
   if [[ ${RISA_LEASES:-} == off ]]; then
     lease_kind=$kind lease_path="" lease_n=0
@@ -519,18 +547,22 @@ lease_take() {
   [[ -n $wait_max ]] || wait_max=$(lease_wait_max "$kind")
   mkdir -p "$dir"
   while :; do
+    # A slice check (any take without priority) yields while a landing's check
+    # waits: it takes no slot this round, freed or not.
+    ahead=""
+    lease_priority || ahead=$(lease_priority_waiting "$kind") || ahead=""
     # Holders still under the old path (the move, see the top) count against
     # the limit; taking then goes under a short mutex, so two takers here can't
     # both fill the last free place.
     old=$(lease_old_live "$kind")
-    if ((old > 0)); then
+    if [[ -z $ahead ]] && ((old > 0)); then
       if lease_take_counted "$kind" "$label" "$slots" "$old"; then
         lease_waiting_clear
         [[ -n $announced ]] && echo "Took $kind lease $lease_n of $slots after waiting $(fmt_secs $((waited / 1000)))." >&2
         return 0
       fi
     fi
-    ((old > 0)) || for n in $(seq 1 "$slots"); do # (with old holders, only the counted take)
+    [[ -n $ahead ]] || ((old > 0)) || for n in $(seq 1 "$slots"); do # (with old holders, only the counted take)
       if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
         lease_waiting_clear
         if [[ -n $announced ]]; then
@@ -547,13 +579,23 @@ lease_take() {
     free=""
     for n in $(seq 1 "$slots"); do [[ -d $dir/$n ]] || free=1; done
     if ((old > 0 && $(lease_held "$kind") + old >= slots)); then free=""; fi
-    [[ -n $free ]] && continue # one was just freed: take it at once
+    [[ -n $free && -z $ahead ]] && continue # one was just freed: take it at once
     if [[ -z $announced ]]; then
       lease_waiting_mark "$kind" "$label"
-      echo "All $slots $kind leases are taken; waiting (up to $(fmt_secs "$wait_max")):" >&2
+      if [[ -n $free ]]; then
+        echo "A $kind lease is free, but a landing's check waits for it; waiting behind it (up to $(fmt_secs "$wait_max")):" >&2
+      elif lease_priority; then
+        echo "All $slots $kind leases are taken; waiting as a landing's check, ahead of slice checks (up to $(fmt_secs "$wait_max")):" >&2
+      else
+        echo "All $slots $kind leases are taken; waiting (up to $(fmt_secs "$wait_max")):" >&2
+      fi
       lease_list "$kind" >&2
       lease_list_old "$kind" >&2
       announced=1
+    fi
+    if [[ -n $ahead && -z $yielded ]]; then
+      echo "Yielding to a landing's check: $ahead" >&2
+      yielded=1
     fi
     if ((waited >= wait_max * 1000)); then
       echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)). Holders:" >&2
@@ -664,6 +706,7 @@ lease_main() {
       trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 143' TERM
       trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 130' INT
       lease_take "$kind" "${label:-$*}" "$wait" || exit
+      unset RISA_LEASE_PRIORITY # the command's own leases take no priority
       "$@" <&0 &
       child=$!
       set +e

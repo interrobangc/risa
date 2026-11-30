@@ -6,13 +6,17 @@
 // The tests `pnpm test:tooling` runs (tooling-tests.mjs), without its lint (the
 // check's static steps linted everything) and without the check plan (decided).
 //
-//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran]
+//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]…
 //
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
 // With --ran too, those files already passed a run of their own (the slice's unit
 // step, RISA-1021): any the projects hold (Vitest's own list) is skipped, in one
 // line, so a Check file that is also a tooling test (Risa's own repo) runs once.
+// With --hook-ran (check-hook.sh, after the project's check hook: the projects
+// it wrote to its state's `projects`, RISA-1273), those Vitest projects already
+// ran in full and passed in the hook: they're skipped, in one line, so a full
+// check of Risa's own repo, whose `pnpm check` runs its tooling tests, runs them once.
 //
 // No tooling tests in the config (testProjects.tooling unset): the project has
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
@@ -181,13 +185,15 @@ export function projectFiles({ root, projects, files, vitest }) {
  * first run's ten slowest files, `<seconds> <file>` lines). With `files`, only
  * those files of the projects (none of them there: nothing runs, and it passes);
  * with `ran` too, those files already passed on their own, so the projects' own
- * among them are skipped (none left: nothing runs, and it passes).
+ * among them are skipped (none left: nothing runs, and it passes). With
+ * `hookRan`, projects the project's check hook already ran in full and passed:
+ * they're skipped, in one line (none left: nothing runs, and it passes).
  *
  * The rerun's Vitest limits (test-limits.mjs) scale for the higher of the load
  * `load` read before the first run and the load it reads before the rerun, passed
  * as RISA_TEST_LOAD (RISA-1088): a rerun of files that timed out under load never
  * gets lower limits than the run they failed in. The first run reads its own.
- * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, state?: string, rerunMax?: number, vitest?: string, load?: () => number | null }} opts
+ * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], state?: string, rerunMax?: number, vitest?: string, load?: () => number | null }} opts
  * @returns {Promise<number>} the step's exit code
  */
 export async function toolingStep({
@@ -195,6 +201,7 @@ export async function toolingStep({
   projects,
   files = [],
   ran = false,
+  hookRan = [],
   state = "",
   rerunMax = 20,
   vitest,
@@ -205,6 +212,8 @@ export async function toolingStep({
   const record = (/** @type {string} */ kind, /** @type {string[]} */ files) => {
     if (state && files.length) appendFileSync(join(state, kind), files.map((f) => `${f}\n`).join(""));
   };
+  const covered = projects.filter((p) => hookRan.includes(p));
+  if (covered.length) projects = projects.filter((p) => !covered.includes(p));
   const flags = projects.flatMap((p) => ["--project", p]);
   const reported = (/** @type {string} */ json) => {
     try {
@@ -216,6 +225,12 @@ export async function toolingStep({
   const started = Date.now();
   try {
     if (state) writeFileSync(join(state, "step"), "tooling\n");
+    if (covered.length) {
+      console.log(
+        `tooling: the project's check already ran and passed ${covered.join(" ")}, so the tooling step doesn't run ${covered.length > 1 ? "them" : "it"} again`,
+      );
+      if (!projects.length) return 0;
+    }
     if (ran) {
       const done = projectFiles({ root, projects, files, vitest });
       if (done.length) {
@@ -337,6 +352,7 @@ if (isMain(import.meta.url)) {
       projects,
       files,
       ran: files.length > 0 && args.includes("--ran"),
+      hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
       state,
       rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
     });
