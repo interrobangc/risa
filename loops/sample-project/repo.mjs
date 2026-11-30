@@ -6,7 +6,7 @@
 //
 //   makeRepo(main, { config, files, folder })   a git repo at `main`: the tool's scripts
 //     (loops, without its tests, goldens and this checkout's boundary
-//     manifest and allowlist; backlog's modules, without their tests), the config as its risa.json (FOLDER: in the .risa
+//     manifest and allowlist), the config as its risa.json (FOLDER: in the .risa
 //     folder form instead, config.mjs CONFIG_DIR/CONFIG_FILE), the data files it names that sit
 //     beside it (the tier data, the check plan's rules: tools/ here), the scripts its
 //     hooks run when they sit beside it (tools/check.sh, tools/browser-hook.sh…), the files given
@@ -74,11 +74,6 @@ export function makeRepo(main, { config = SAMPLE_CONFIG, files = {}, folder = fa
       !src.endsWith(".test.mjs") &&
       !src.endsWith("golden.txt") &&
       !/\/boundary\.(manifest|allowlist)$/.test(src),
-  });
-  // The backlog's modules the scripts import (the preferences home: skeptics.mjs).
-  cpSync(join(LOOPS, "../backlog"), join(main, "backlog"), {
-    recursive: true,
-    filter: (src) => !src.endsWith(".test.mjs"),
   });
   const target = folder ? join(main, CONFIG_DIR, CONFIG_FILE) : join(main, CONFIG_NAME);
   mkdirSync(dirname(target), { recursive: true });

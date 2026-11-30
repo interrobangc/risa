@@ -34,13 +34,11 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
-import { StoreError } from "../backlog/inbox-store.mjs";
-import { prefsText } from "../backlog/prefs-home.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.mjs";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 import { renderPrompts } from "./prompt-render.mjs";
-import { SkepticError, readRules } from "./skeptics.mjs";
+import { SkepticError, prefsHomeModule, readRules, storeModule } from "./skeptics.mjs";
 import { timeGate } from "./time-gate.mjs";
 
 const COMMENT = /^\s*(#|$)/;
@@ -140,14 +138,16 @@ export function projectProblems({
   // last fetched copy, read with no fetch (prefs-home.mjs). One there counts as present
   // and gets the brief's check; none there, or a store that can't be read, skips the
   // doc's checks (CI has no fetched copy).
+  // The store's modules: null without backlog/ beside loops/ (skeptics.mjs's optional).
   const planning = config.inbox?.planning === true;
   const prefsInRepo = !!paths.preferences && exists(paths.preferences);
+  const isStoreError = (/** @type {unknown} */ e) => !!storeModule && e instanceof storeModule.StoreError;
   let prefsInStore = false;
   if (planning && !prefsInRepo && paths.preferences) {
     try {
-      prefsInStore = prefsText(config, root, { fetch: false, env }) !== null;
+      prefsInStore = !!prefsHomeModule?.prefsText(config, root, { fetch: false, env });
     } catch (e) {
-      if (!(e instanceof StoreError)) throw e;
+      if (!isStoreError(e)) throw e;
     }
   }
 
@@ -262,7 +262,7 @@ export function projectProblems({
         problems.push(
           `${paths.preferences ?? "paths.preferences"}: the skeptic brief: ${fromRoot(e.message)}`,
         );
-      else if (!(e instanceof StoreError)) throw e;
+      else if (!isStoreError(e)) throw e;
     }
   }
 

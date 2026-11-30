@@ -34,8 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { prefsText } from "../backlog/prefs-home.mjs";
-import { configIn, loadConfig, toolCmd } from "./config.mjs";
+import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 
 const ID = /^s(\d+)$/;
@@ -397,6 +396,29 @@ const section = (role, heading, config, root) => {
   }
 };
 
+/**
+ * A backlog/ module, or null when backlog/ isn't beside loops/: the CLIs that load this
+ * module also run from a copy of loops/ alone (the tests' temp repos), with no
+ * `inbox.planning`. Imported, not required: the store module's graph has a top-level await.
+ * @param {string} spec
+ */
+const optional = (spec) =>
+  import(spec).catch((e) => {
+    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(3))) return null;
+    throw e;
+  });
+/** The preferences home, or null without backlog/. @type {typeof import("../backlog/prefs-home.mjs") | null} */
+export const prefsHomeModule = await optional("../backlog/prefs-home.mjs");
+/** The store module (its StoreError), or null without backlog/. @type {typeof import("../backlog/inbox-store.mjs") | null} */
+export const storeModule = await optional("../backlog/inbox-store.mjs");
+
+/** The preferences home, refused when backlog/ isn't beside loops/. */
+const prefsHome = () => {
+  if (!prefsHomeModule)
+    throw new SkepticError("the brief needs the preferences home (backlog/prefs-home.mjs), and it's missing");
+  return prefsHomeModule;
+};
+
 const readDoc = (root, file) => {
   try {
     return readFileSync(join(root, file), "utf8");
@@ -411,7 +433,7 @@ const readDoc = (root, file) => {
  * its rule is refused: a brief without the never list must not go out. The
  * preferences doc is read by its home (backlog/prefs-home.mjs: the planning store's
  * copy, fetching first, else the checkout's `paths.preferences`); a store it can't
- * read throws its StoreError.
+ * read throws its StoreError. Without backlog/ beside loops/, only a project with no `inbox.planning` reads.
  * @param {string} root the checkout whose docs to read
  * @param {Record<string, any>} [config] its project config (by default, the one in ROOT
  *   in either form: configIn; none there, or both, is the loader's ConfigError)
@@ -421,7 +443,10 @@ const readDoc = (root, file) => {
 export function readRules(root, config = loadConfig({ path: configIn(root) ?? root }).config, opts = {}) {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath) throw new SkepticError("the brief needs the preferences doc, and the config names none");
-  const preferences = prefsText(config, root, opts);
+  // Without inbox.planning the home is the checkout's file (prefs-home.mjs says so too).
+  const preferences = planningStore(config)
+    ? prefsHome().prefsText(config, root, opts)
+    : readDoc(root, prefsPath);
   if (preferences === null) throw new SkepticError(`the brief needs ${prefsPath}, and it's missing`);
   const fixes = readDoc(root, join(config.paths.plans, "fixes-rules.md"));
   const silence = preferences.split("\n").find((l) => l.includes("**Default on silence:**")) ?? "";
