@@ -14,6 +14,9 @@
 //         - the stack's leftovers no worktree's stack uses (the stackLeftovers
 //           hook's volume= lines; its `leftovers remove`);
 //         - .loops/.browser-hangs logs older than a week;
+//         - ended jobs (done, failed, stopped, lost) whose end is past the keep
+//           (RISA_JOB_KEEP_DAYS, 7 days), never a lost one whose command still
+//           runs: their record, log and result file;
 //         - ended session records whose worktree is gone;
 //         - ci/ refs on origin older than a day with no run going
 //           (git push --delete, only while still at the same commit);
@@ -99,6 +102,7 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ name: string, why: string }[]} [volumes]   the stack's leftovers no worktree's stack uses (the stackLeftovers hook)
  * @property {string} [volumesSkipped]   why the leftovers weren't read (a stack hook failed)
  * @property {{ path: string, ageSecs: number }[]} [hangLogs]
+ * @property {{ id: string, state: string, age: string, paths: string[] }[]} [jobs]   ended jobs past the keep, each with its files
  * @property {{ id: string, title?: string, status: string, prd?: string }[] | null} [items]   backlog items, archived ones left out
  * @property {string[] | null} [prdWorktrees]   topics with a prd/ worktree; null when unreadable (a topic's finished items stay)
  * @property {{ topic: string, flags: string[], state: string, waiting: number, notes?: string }[] | null} [registry]
@@ -107,7 +111,7 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {boolean} [dispatcherRunning]   the dispatcher's lock names a live pid
  * @property {{ topic: string, pid: number, worktree: string }[]} [claudes]   live claudes in a topic's worktrees
  *
- * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, sha?: string, ids?: string[] }} Finding
+ * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[] }} Finding
  */
 
 /**
@@ -239,6 +243,15 @@ export function tidy(facts) {
         why: `${Math.floor(h.ageSecs / 86400)} days old`,
         how: "delete it",
       });
+
+  for (const j of facts.jobs ?? [])
+    safe.push({
+      kind: "job",
+      target: j.id,
+      why: `${j.state}, ended ${j.age} ago`,
+      how: "delete its record, log and result",
+      paths: j.paths,
+    });
 
   const countOf = (/** @type {string[]} */ ids) => `${ids.length} item${ids.length === 1 ? "" : "s"}`;
   const someOf = (/** @type {string[]} */ ids) =>

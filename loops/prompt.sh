@@ -12,6 +12,8 @@
 #     the report through prd ask, never AskUserQuestion
 #   prompt.sh slice <topic> <n>        the prompt an orchestrator gives a slice agent
 #   prompt.sh slice <topic> <n> --continue   the same, for an agent picking up an interrupted slice
+#     (either refuses, exit 1, while slice-<topic>-<n>'s record is live and headless:
+#     slice-session.mjs live; that slice is its own session, RISA-912)
 #   prompt.sh hotfix <name> ["<the fix>"]   a hotfix session in .loops/hotfix-<name> (prd hotfix prints it)
 #   prompt.sh backlog [--brief <file> | --no-brief | --guide]   a backlog and inbox planning session in the main checkout (prd plan);
 #     it reads whether the dispatcher runs: then deciding what runs next is moving and holding rows.
@@ -21,7 +23,9 @@
 #     (prd inbox): self-contained, so it reads no doc; it adds, rewords, moves and removes unfiled inbox lines, nothing else
 #   prompt.sh recover                  the recovery agent, in the main checkout (prd recover opens it)
 #   prompt.sh tidy                     the cleanup brief for a cheap session (haiku), in the main checkout
-#   prompt.sh skeptic ask|land|plan|stall --evidence <file>   the brief for a fresh skeptic (skeptic.mjs)
+#   prompt.sh tender                   the tender, in the main checkout (open-session.mjs opens it): the
+#     lanes kept moving on `tend`'s list, every act reported; it never talks to the user
+#   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (skeptic.mjs; hard: Fable)
 #
 # Where each part lives: this file only picks the kind's part and sources it,
 # so open just the one you change.
@@ -30,6 +34,7 @@
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
 #   prompts/tidy.sh          tidy
+#   prompts/tender.sh        tender
 #   prompts/hotfix.sh        hotfix
 #   prompts/topic.sh         the topic's PRD and fixes lines (orchestrator, plan, slice)
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
@@ -42,13 +47,13 @@
 # to: backlog (its admiral, RISA_CAPTAIN), orchestrator, plan, hotfix, inbox and
 # recover, each for its session's name. It goes through this script's exit path,
 # so no part prints it: only on exit 0, and nothing under the `none` flavor or
-# when it doesn't render. Slice, tidy, skeptic and the backlog's --guide get none.
+# when it doesn't render. Slice, tidy, tender, skeptic and the backlog's --guide get none.
 # prompt-golden.test.mjs holds every kind's output byte for byte.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy or skeptic}
+kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy, tender or skeptic}
 flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
@@ -70,7 +75,7 @@ prompts=$(dirname "$0")/prompts
 # shellcheck source=prompts/shared.sh
 source "$prompts/shared.sh"
 case $kind in
-  backlog | inbox | recover | tidy)
+  backlog | inbox | recover | tidy | tender)
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
@@ -78,6 +83,11 @@ case $kind in
 esac
 topic=${2:?topic}
 items=${*:3}
+# A headless slice is its own session: a second agent on its worktree would fight it (RISA-912).
+if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/slice-session.mjs" live "$topic" "$3" 2>/dev/null; then
+  echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
+  exit 1
+fi
 if [[ $kind == hotfix ]]; then
   # shellcheck source=prompts/hotfix.sh
   source "$prompts/hotfix.sh"

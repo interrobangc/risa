@@ -32,6 +32,10 @@ The registry.
 | \`taild\` | — | — | — | landed, then docs |
 | \`tailc\` | — | — | — | landed, then code |
 | \`itm\` | — | — | — | an item not landed |
+| \`ntd\` | — | — | — | no table, landed, then docs |
+| \`ntc\` | — | — | — | no table, landed, then code |
+| \`gone\` | — | — | — | no worktree, landed, then docs |
+| \`gonec\` | — | — | — | no worktree, landed, then code |
 
 ## Items
 
@@ -136,7 +140,7 @@ Intro.
   // unmerged, so rm kept it and never set done, and the dispatcher started it again.
   describe("a landed branch with a tail past its landing", () => {
     /** prd/<topic>: a commit landed in dev with a merge, then TAIL committed on the branch. */
-    const landedWorktree = (topic, tail) => {
+    const landedWorktree = (topic, tail, { keep = true } = {}) => {
       const dir = join(loops, topic);
       git(main, "worktree", "add", "-q", "-b", `prd/${topic}`, dir, "dev");
       writeFileSync(join(dir, `${topic}.txt`), "work\n");
@@ -149,7 +153,10 @@ Intro.
       }
       git(dir, "add", "-A");
       git(dir, "commit", "-q", "-m", `docs(${topic}): landed`);
+      // An earlier rm that kept the branch for its tail (RISA-1205): the worktree goes, the branch stays.
+      if (!keep) git(main, "worktree", "remove", dir);
     };
+    const NO_TABLE = "# Plan\n\n## Status\n\nAll in: closed out.\n";
     beforeAll(() => {
       commitOnDev({
         "plans/backlog.md": REGISTRY,
@@ -157,11 +164,19 @@ Intro.
         "plans/taild-plan.md": plan(MERGED),
         "plans/tailc-plan.md": plan(MERGED),
         "plans/itm-plan.md": plan(MERGED),
+        "plans/ntd-plan.md": NO_TABLE,
+        "plans/ntc-plan.md": NO_TABLE,
+        "plans/gone-plan.md": plan(MERGED),
+        "plans/gonec-plan.md": plan(MERGED),
       });
       landedWorktree("tailp", { "plans/tailp-plan.md": `${plan(MERGED)}\nLanded in dev.\n` });
       landedWorktree("taild", { "docs/tail-notes.md": "# Notes\n" });
       landedWorktree("tailc", { "plans/tailc-plan.md": `${plan(MERGED)}\nLanded.\n`, "code.mjs": "x\n" });
       prdWorktree("itm");
+      landedWorktree("ntd", { "docs/ntd-notes.md": "# Notes\n" });
+      landedWorktree("ntc", { "ntc-more.mjs": "x\n" });
+      landedWorktree("gone", { "docs/gone-notes.md": "# Gone\n" }, { keep: false });
+      landedWorktree("gonec", { "gonec-more.mjs": "x\n" }, { keep: false });
     }, scaledWait(60_000));
 
     it("marks it done when the tail changes only its plan, and drops the tail with the branch", () => {
@@ -197,6 +212,56 @@ Intro.
       );
       expect(r.stdout).toMatch(/kept prd\/tailc: it isn't merged/);
       expect(flagsOf("tailc")).toEqual([]);
+    });
+
+    // RISA-1205: a plan with no slice table reads as landedTopics reads it: finished once a landing brought code.
+    it("marks a no-table plan done when only Markdown is past its landing", () => {
+      const r = run("rm.sh", ["ntd"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).not.toContain("no _Status_ slice table");
+      expect(r.stdout).toContain("Marked ntd done in the PRD registry (flags done)");
+      expect(readFileSync(join(main, "docs/ntd-notes.md"), "utf8")).toBe("# Notes\n");
+      expect(flagsOf("ntd")).toEqual(["done"]);
+    });
+
+    it("leaves a no-table plan undone with code past its landing", () => {
+      const r = run("rm.sh", ["ntc"]);
+      expect(r.stdout).toContain(
+        "Not marking ntc done: prd/ntc has 1 commit(s) past its last landing in dev that aren't Markdown only",
+      );
+      expect(r.stdout).toMatch(/kept prd\/ntc: it isn't merged/);
+      expect(flagsOf("ntc")).toEqual([]);
+    });
+
+    it("with its worktree gone, lands the Markdown tail from the branch and marks it done", () => {
+      const r = run("rm.sh", ["gone"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(
+        /Landed prd\/gone's 1 docs commit\(s\) past its last landing in dev as [0-9a-f]{7}/,
+      );
+      expect(r.stdout).toContain("Marked gone done in the PRD registry (flags done)");
+      expect(r.stdout).toContain(
+        "Removed gone (its worktree was already gone) and its branch prd/gone (merged into dev)",
+      );
+      expect(readFileSync(join(main, "docs/gone-notes.md"), "utf8")).toBe("# Gone\n");
+      expect(git(main, "log", "-2", "--format=%s").split("\n")).toEqual([
+        "chore(backlog): prd set gone: flags=done",
+        "docs(gone): the docs after its last landing",
+      ]);
+      expect(git(main, "branch", "--list", "prd/gone")).toBe("");
+      expect(flagsOf("gone")).toEqual(["done"]);
+    });
+
+    it("with its worktree gone and code past its landing, refuses, changes nothing and names what to run", () => {
+      const head = git(main, "rev-parse", "HEAD");
+      const r = run("rm.sh", ["gonec"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toContain("Not marking gonec done: prd/gonec has 1 commit(s) past its last landing");
+      expect(r.stderr).toMatch(/gonec has no worktree at .* and isn't done .*nothing was changed/);
+      expect(r.stderr).toMatch(/run `cd .+ && .+ start gonec` to put it back, .* then `.+ rm gonec`/);
+      expect(git(main, "rev-parse", "HEAD")).toBe(head);
+      expect(git(main, "branch", "--list", "prd/gonec")).not.toBe("");
+      expect(flagsOf("gonec")).toEqual([]);
     });
 
     it("leaves a merged topic undone while one of its items isn't landed", () => {

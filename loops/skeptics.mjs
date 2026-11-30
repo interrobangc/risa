@@ -4,8 +4,8 @@
 // (`ask`, `land`) check that record with checkRecord. `skeptic.mjs` is the
 // command line.
 //
-// A record: { id, kind: "ask" | "land" | "plan" | "stall", verdict, why, option,
-// session, topic, tip, action, questionHash, askerClass, slice, at }, one JSON file per verdict
+// A record: { id, kind: "ask" | "land" | "plan" | "stall" | "hard", verdict, why, option,
+// session, topic, tip, action, questionHash, askerClass, slice, trigger, at }, one JSON file per verdict
 // (`.loops/.skeptic/<id>.json` in the main checkout; machine local, untracked).
 // Ids are s1, s2, …, taken exclusively by link(2) of a fully written temp file.
 // A record never changes: single use is a marker beside it (`<id>.used`, created
@@ -17,7 +17,10 @@
 // is recorded and again when it is used: the never list is the user's. A stall
 // record (the watch's `skeptic` on a slice agent) is bound to its slice and
 // class: `waits` is a step on the never list, which only `ask` answers; its
-// `ask` lets `ask` file a question naming that slice.
+// `ask` lets `ask` file a question naming that slice. A hard record is Fable's
+// answer on a HARD fleet call: an ask record (`user` in place of `ask`) plus the
+// trigger that sent it there; a filed `decide` lets a fleet write say
+// `--source fable` (checkFable).
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -46,7 +49,10 @@ export const VERDICTS = {
   land: ["go", "no"],
   plan: ["go", "send-back"],
   stall: ["restart", "leave", "ask"],
+  hard: ["decide", "user"],
 };
+/** What sends a fleet call to Fable (the session's judgment, named on its hard record). */
+export const TRIGGERS = ["charters", "running", "sent-back"];
 
 export class SkepticError extends Error {}
 
@@ -65,8 +71,21 @@ export const questionHash = (text, options = []) =>
 const isAction = (a) => a === "force" || a === "no-review" || /^decline \S+$/.test(a ?? "");
 
 /** Throws a SkepticError unless the verdict is well formed for its kind. */
-function validate({ kind, verdict, why, option, tip, action, question, offers, askerClass, topic, slice }) {
-  if (!VERDICTS[kind]) throw new SkepticError(`unknown kind ${kind} (ask, land, plan or stall)`);
+function validate({
+  kind,
+  verdict,
+  why,
+  option,
+  tip,
+  action,
+  question,
+  offers,
+  askerClass,
+  topic,
+  slice,
+  trigger,
+}) {
+  if (!VERDICTS[kind]) throw new SkepticError(`unknown kind ${kind} (ask, land, plan, stall or hard)`);
   if (!VERDICTS[kind].includes(verdict))
     throw new SkepticError(
       `a ${kind} skeptic answers ${VERDICTS[kind].join(", ").replace(/, (?=[^,]*$)/, " or ")}, not ${verdict}`,
@@ -81,10 +100,15 @@ function validate({ kind, verdict, why, option, tip, action, question, offers, a
       throw new SkepticError("a land verdict needs the full tip it judged (--tip $(git rev-parse HEAD))");
   } else if (tip != null || action != null)
     throw new SkepticError("only a land verdict has a tip and an action");
-  if (kind === "ask") {
-    if (!question?.trim()) throw new SkepticError("an ask verdict needs the question it judged");
+  if (kind === "hard") {
+    if (!TRIGGERS.includes(trigger))
+      throw new SkepticError(`a hard verdict names its trigger: --trigger ${TRIGGERS.join("|")}`);
+  } else if (trigger != null) throw new SkepticError("only a hard verdict has a trigger");
+  if (kind === "ask" || kind === "hard") {
+    const a = `a${kind === "ask" ? "n" : ""} ${kind} verdict`;
+    if (!question?.trim()) throw new SkepticError(`${a} needs the question it judged`);
     if (askerClass !== "defaults" && askerClass !== "waits")
-      throw new SkepticError("an ask verdict needs the asker's class: --defaults or --waits");
+      throw new SkepticError(`${a} needs the asker's class: --defaults or --waits`);
     if (new Set(offers).size !== offers.length) throw new SkepticError("options must differ");
   } else if (kind === "stall") {
     if (!/^\d+$/.test(slice ?? "")) throw new SkepticError("a stall verdict names its slice: --slice <n>");
@@ -96,11 +120,13 @@ function validate({ kind, verdict, why, option, tip, action, question, offers, a
       throw new SkepticError("a step on the never list is the user's: a stall skeptic can only ask");
     if (question != null || offers.length) throw new SkepticError("a stall verdict has no question");
   } else if (question != null || askerClass != null || offers.length)
-    throw new SkepticError("only an ask verdict has a question, its options and a class");
+    throw new SkepticError("only an ask or a hard verdict has a question, its options and a class");
   if (kind !== "stall" && slice != null) throw new SkepticError("only a stall verdict names a slice");
   if (verdict === "decide") {
     if (askerClass === "waits")
-      throw new SkepticError("a --waits question is the user's: a skeptic can't decide it (answer ask)");
+      throw new SkepticError(
+        `a --waits question is the user's: a skeptic can't decide it (answer ${kind === "hard" ? "user" : "ask"})`,
+      );
     if (!offers.includes(option)) throw new SkepticError("decide names one of the question's options");
   } else if (option != null) throw new SkepticError("only a decide verdict chooses an option");
 }
@@ -124,7 +150,8 @@ const idNumbers = (dir) => {
  * @param {string} dir
  * @param {{ kind: string, verdict: string, why: string, topic: string, session?: string | null,
  *   option?: string | null, tip?: string | null, action?: string | null, question?: string | null,
- *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null, now?: number }} input
+ *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null,
+ *   trigger?: string | null, now?: number }} input
  */
 export function recordVerdict(dir, input) {
   const {
@@ -140,9 +167,10 @@ export function recordVerdict(dir, input) {
     offers = [],
     askerClass = null,
     slice = null,
+    trigger = null,
     now,
   } = input;
-  validate({ kind, verdict, why, option, tip, action, question, offers, askerClass, topic, slice });
+  validate({ kind, verdict, why, option, tip, action, question, offers, askerClass, topic, slice, trigger });
   mkdirSync(dir, { recursive: true });
   const base = {
     kind,
@@ -153,9 +181,10 @@ export function recordVerdict(dir, input) {
     topic,
     tip,
     action,
-    questionHash: kind === "ask" ? questionHash(question, offers) : null,
+    questionHash: kind === "ask" || kind === "hard" ? questionHash(question, offers) : null,
     askerClass,
     slice,
+    trigger,
     at: new Date(now ?? Date.now()).toISOString(),
   };
   let n = Math.max(0, ...idNumbers(dir)) + 1;
@@ -243,9 +272,10 @@ function checkAsk(record, wanted) {
   }
   if (record.verdict === "decide")
     return no(
-      `the skeptic decided this one: file it with ${toolCmd.prd} ask --decided --skeptic ${record.id}`,
+      `${record.kind === "hard" ? "Fable" : "the skeptic"} decided this one: file it with ${toolCmd.prd} ask --decided --skeptic ${record.id}`,
     );
-  if (record.verdict !== "ask") return no(`${record.id} has no ask verdict`);
+  if (record.verdict !== (record.kind === "hard" ? "user" : "ask"))
+    return no(`${record.id} has no ${record.kind === "hard" ? "user" : "ask"} verdict`);
   if (record.questionHash !== wanted.questionHash)
     return no(`${record.id} judged another question or other options`);
   if (record.askerClass !== wanted.askerClass)
@@ -254,7 +284,7 @@ function checkAsk(record, wanted) {
 }
 
 function checkDecided(record, wanted) {
-  if (record.kind !== "ask" || record.verdict !== "decide")
+  if ((record.kind !== "ask" && record.kind !== "hard") || record.verdict !== "decide")
     return no(`${record.id} isn't a decide verdict: only a skeptic's decide files a decision`);
   if (record.askerClass !== "defaults" || wanted.askerClass === "waits")
     return no("a --waits question is the user's: a skeptic can't decide it");
@@ -296,6 +326,30 @@ export function checkRecord(
 }
 
 /**
+ * May a fleet write say `--source fable` on this record? Pure, given `now` and
+ * `maxMin`; spends nothing and checks no topic: one filed decision covers every
+ * write it needs within its hour.
+ * @param {object | null} record
+ * @param {{ now?: number, maxMin?: number }} [opts]
+ * @returns {{ ok: true } | { ok: false, reason: string }}
+ */
+export function checkFable(
+  record,
+  { now = Date.now(), maxMin = maxAgeMin(process.env.RISA_SKEPTIC_MAX_MIN) } = {},
+) {
+  if (!record) return no("no such skeptic record");
+  if (record.kind !== "hard")
+    return no(`${record.id} is a${record.kind === "ask" ? "n" : ""} ${record.kind} record, not Fable's`);
+  if (record.verdict !== "decide")
+    return no(`${record.id} is Fable's ${record.verdict}: the call is the user's`);
+  const at = Date.parse(record.at);
+  if (!Number.isFinite(at) || at > now) return no(`${record.id} has no usable time`);
+  if (now - at > maxMin * 60_000) return no(`${record.id} is over ${maxMin} minutes old`);
+  if (!record.usedAt) return no(`${record.id} isn't filed yet: ask --decided --skeptic ${record.id} first`);
+  return { ok: true };
+}
+
+/**
  * Check a record and spend it, for the single-use actions (an ask, a decision).
  * @returns {object} the record; throws a SkepticError with the reason otherwise
  */
@@ -322,7 +376,9 @@ export function formatRecords(records) {
           ? ` ${r.action} @${r.tip.slice(0, 7)}`
           : r.kind === "stall"
             ? ` slice ${r.slice}`
-            : "";
+            : r.kind === "hard"
+              ? ` ${r.trigger}`
+              : "";
       const chose = r.option ? ` "${r.option}"` : "";
       const used = r.usedAt ? " (used)" : "";
       return `${r.id}  ${r.at}  ${r.topic}  ${r.kind}${bound}: ${r.verdict}${chose}${used}: ${r.why}`;
@@ -411,6 +467,12 @@ Never list (an assumed decision here must be a question): ${r.neverList}.`,
 Answer **restart** only when the agent is really stuck and a fresh \`--continue\` agent in the same worktree is safe: its old agent is gone (a stop recorded, or no call for long), and its uncommitted work stays as it is (a restart never resets, cleans or removes a worktree). A slice is restarted once: one already restarted can't be again. Answer **leave** when it is plausibly working (a long debug, a slow check) and should get more time. Answer **ask** when it is the user's: two agents might end up in one worktree, work could be lost, or you can't tell.
 
 **A step on the never list is always ask** (the session records it with \`--waits\`). Never list: ${r.neverList}.`,
+  hard: (r) =>
+    `A backlog session hands you a HARD call: one the fleet rule says the session may not make alone (two charters conflict and the ledger doesn't settle it, a call would stop a running lane, or a skeptic sent the call back twice). The evidence names the trigger, the question, its options, and the charters, ledger entries and digests the session read. Make the call the evidence asks for.
+
+Answer **decide <option>** (the option's exact text) when the evidence supports one: the session carries it out and files it under "decided for you", where the user can veto it. Answer **user** when it is the user's: the evidence doesn't settle it, a wrong call is costly to undo, or the rules below say to ask.
+
+**A call on the never list is always user**, however plain the answer looks (the session records it with \`--waits\`). Never list: ${r.neverList}. **A charter edit is always user** too: you may propose the edit, never make it.`,
 };
 
 const ANSWER = {
@@ -418,15 +480,17 @@ const ANSWER = {
   land: "go | no",
   plan: "go | send-back",
   stall: "restart | leave | ask",
+  hard: "decide <option> | user",
 };
 
 /**
  * The brief for a fresh skeptic. Pure.
- * @param {"ask" | "land" | "plan" | "stall"} kind
+ * @param {"ask" | "land" | "plan" | "stall" | "hard"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules> }} input
  */
 export function skepticBrief(kind, { evidence, rules }) {
-  if (!JOB[kind]) throw new SkepticError(`the skeptic's brief is ask, land, plan or stall, not ${kind}`);
+  if (!JOB[kind])
+    throw new SkepticError(`the skeptic's brief is ask, land, plan or stall (or hard, Fable's), not ${kind}`);
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty");
   return `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
 

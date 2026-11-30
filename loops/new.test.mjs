@@ -4,7 +4,14 @@
 // before. prd.sh's <command> --help prints that command's usage and its new.sh
 // wrappers refuse an unknown flag, making nothing (RISA-1086). A new slice of a topic
 // flagged replan in the registry is refused, taking no slot; an unflagged topic, no
-// registry, or a resumed slice branch starts as before (RISA-998). A throwaway repo with the stub stack hook and fake pnpm, lsof and nvm.
+// registry, or a resumed slice branch starts as before (RISA-998). A slice whose plan
+// names another project (`Repo: side`) is made in that side, from a Risa (tool.self)
+// home only: the side's topic worktree and marker, then its slice worktree; an
+// unlisted side, one with work off, a home that isn't Risa's own, or the side's PRD
+// cap refuses, making nothing (RISA-820). With inbox.planning, a prd worktree pulls a
+// store topic's plan (excluded from git) and a plan worktree of a topic in neither place
+// starts as an empty store copy; a failed pull warns; without it, neither pulls. A throwaway repo with the stub stack hook
+// and fake pnpm, lsof and nvm (two beside it for a side).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -12,6 +19,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -168,6 +176,19 @@ describe("new.sh slice and the committed plan", () => {
     expect(existsSync(join(loops, "plan-v-1"))).toBe(true);
   });
 
+  it("runs no plan pull for a prd or plan worktree without inbox.planning", () => {
+    for (const [kind, topic, dir] of [
+      ["prd", "x", "x"],
+      ["plan", "y", "plan-y"],
+    ]) {
+      const r = newSh("--no-stack", kind, topic);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toMatch(/pull|new store topic/);
+      const gitDir = git(join(loops, dir), "rev-parse", "--absolute-git-dir");
+      expect(existsSync(join(gitDir, "risa-plans"))).toBe(false);
+    }
+  });
+
   it("starts a slice of a topic with no plan file, as before", () => {
     const r = newSlice("u", 1);
     expect(r.status, r.out).toBe(0);
@@ -206,6 +227,20 @@ describe("new.sh slice and the committed plan", () => {
       expect(r.out).toContain(`${args[0]}: unknown flag ${flag}`);
       expect(r.out).toMatch(new RegExp(`^ {4}${args[0]} <`, "m"));
     }
+    expect(heads()).toBe(before.heads);
+    expect(loopsDirs()).toEqual(before.dirs);
+  });
+
+  it("passes slice's own --restart and --continue to new.sh, still refusing others (RISA-1195)", () => {
+    const before = { heads: heads(), dirs: loopsDirs() };
+    for (const flag of ["--restart", "--continue"]) {
+      const r = prdSh("slice", "t", "3", flag);
+      expect(r.out).not.toContain("unknown flag");
+    }
+    expect(prdSh("slice", "t", "3", "--restart").out).toContain("--restart: no worktree");
+    const r = prdSh("slice", "t", "3", "--bogus");
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toContain("slice: unknown flag --bogus");
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
   });
@@ -287,5 +322,412 @@ Intro.
       expect(r.out).not.toContain("refused");
       expect(existsSync(join(loops, "r-4"))).toBe(true);
     });
+  });
+});
+
+describe("new.sh slice in another repo (RISA-820)", () => {
+  let root, home, side, off, env;
+  const git = (cwd, ...a) =>
+    execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const newSh = (...args) => {
+    const r = spawnSync("bash", [join(home, "loops/new.sh"), ...args], { cwd: home, env, encoding: "utf8" });
+    return { status: r.status, err: r.stderr, out: `${r.stdout}${r.stderr}` };
+  };
+  const heads = (repo) => git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/");
+  const dirs = (repo) => (existsSync(join(repo, ".loops")) ? readdirSync(join(repo, ".loops")).sort() : []);
+  const state = () => [home, side, off].map((r) => ({ heads: heads(r), dirs: dirs(r) }));
+  const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
+  const PLAN_T = `# Plan: T
+
+## Slice 1: In the side
+
+${fields(" · Repo: side")}
+
+## Slice 2: In the side again
+
+${fields(" · Repo: side")}
+
+## Slice 3: Unlisted
+
+${fields(" · Repo: nowhere")}
+
+## Slice 4: Work off
+
+${fields(" · Repo: offside")}
+
+## Slice 5: At home
+
+${fields("")}
+
+## Slice 6: In the side, from a home that isn't Risa's
+
+${fields(" · Repo: side")}
+`;
+  const PLAN_U = `# Plan: U
+
+## Slice 1: In the side
+
+${fields(" · Repo: side")}
+`;
+  /** A repo on dev with NAME's config (the stub hooks; HOME also gets loops/ and backlog/). */
+  const makeRepo = (dir, name, { self = false, tool = false } = {}) => {
+    execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(dir, "config", k, v);
+    const path = stubHookConfig(dir);
+    const raw = JSON.parse(readFileSync(path, "utf8"));
+    raw.name = name;
+    if (self) raw.tool = { ...raw.tool, self: true };
+    writeFileSync(path, `${JSON.stringify(raw, null, 2)}\n`);
+    if (tool) {
+      mkdirSync(join(dir, "loops"));
+      for (const f of readdirSync(HERE).filter(
+        (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
+      ))
+        copyFileSync(join(HERE, f), join(dir, "loops", f));
+      const backlogDir = join(HERE, "../backlog");
+      mkdirSync(join(dir, "backlog"));
+      for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
+        copyFileSync(join(backlogDir, f), join(dir, "backlog", f));
+    }
+    writeFileSync(join(dir, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "chore: init");
+    mkdirSync(join(dir, "db"), { recursive: true });
+    mkdirSync(join(dir, "web"), { recursive: true });
+    writeFileSync(join(dir, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
+    writeFileSync(join(dir, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
+  };
+  /** Commits PLAN as TOPIC's plan on a new prd/TOPIC in the home. */
+  const planBranch = (topic, plan) => {
+    git(home, "checkout", "-q", "-b", `prd/${topic}`, "dev");
+    mkdirSync(join(home, "plans"), { recursive: true });
+    writeFileSync(join(home, `plans/${topic}-plan.md`), plan);
+    git(home, "add", "plans");
+    git(home, "commit", "-q", "-m", `docs: plan ${topic}`);
+    git(home, "checkout", "-q", "dev");
+  };
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "new-sh-cross-")));
+    home = join(root, "home");
+    side = join(root, "side");
+    off = join(root, "offside");
+    const bin = join(root, "bin");
+    const nvm = join(root, "nvm");
+    mkdirSync(bin);
+    mkdirSync(nvm);
+    writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
+    writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+    for (const f of ["pnpm", "lsof"]) chmodSync(join(bin, f), 0o755);
+    writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
+    makeRepo(home, "home", { self: true, tool: true });
+    makeRepo(side, "side");
+    makeRepo(off, "offside");
+    planBranch("t", PLAN_T);
+    planBranch("u", PLAN_U);
+    const machine = join(root, "machine.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [
+          { path: home, work: true },
+          { path: side, work: true },
+          { path: off, work: false },
+        ],
+      }),
+    );
+    env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      SAMPLE_STACK_STATE: join(root, "stack-state"),
+      NVM_DIR: nvm,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_WORK_SELF: "",
+      RISA_FREE_GB: "100",
+      RISA_MIN_FREE_GB: "",
+      RISA_MAX_PRDS: "",
+      RISA_LOAD_GATE: "off",
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_USAGE_DIR: join(root, "usage"),
+      RISA_SESSIONS_DIR: "",
+      RISA_USAGE_WATCH: "",
+      RISA_USAGE_DRAIN: "",
+      RISA_USAGE_STOP: "",
+      RISA_USAGE_STALE_MIN: "",
+    };
+    // Each repo's config is found through the machine config, as on a real machine.
+    for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "TRUNK", "RISA_CROSS_HOME"])
+      delete env[k];
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("makes the side's topic worktree from its trunk, the marker, then the slice from that branch", () => {
+    const r = newSh("slice", "t", "1");
+    expect(r.status, r.out).toBe(0);
+    const topicDir = join(side, ".loops/home-t");
+    expect(git(topicDir, "branch", "--show-current")).toBe("prd/home-t");
+    expect(git(side, "rev-parse", "prd/home-t")).toBe(git(side, "rev-parse", "dev"));
+    expect(JSON.parse(readFileSync(join(side, ".loops/.cross/home-t.json"), "utf8"))).toEqual({
+      home: "home",
+      homeMain: home,
+      topic: "t",
+    });
+    const sliceDir = join(side, ".loops/home-t-1");
+    expect(git(sliceDir, "branch", "--show-current")).toBe("slice/home-t/1");
+    expect(git(side, "rev-parse", "slice/home-t/1")).toBe(git(side, "rev-parse", "prd/home-t"));
+    expect(r.out).toContain(`Worktree home-t-1 ready (no stack) at ${sliceDir} on slice/home-t/1`);
+    expect(r.out).toContain(
+      `  risa         ${join(home, ".loops/t")}/bin/risa (the topic's Risa; plain risa runs the pinned release)`,
+    );
+    // The side's topic worktree is the home orchestrator's: no orchestrator line.
+    expect(r.out).not.toContain("Start its orchestrator");
+    // Nothing in the home.
+    expect(heads(home)).not.toContain("slice/t/1");
+    expect(dirs(home)).not.toContain("t-1");
+  });
+
+  it("reuses the side's topic worktree for a second slice", () => {
+    const head = git(side, "rev-parse", "prd/home-t");
+    const r = newSh("slice", "t", "2");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("Worktree home-t ready");
+    expect(git(side, "rev-parse", "prd/home-t")).toBe(head);
+    expect(git(join(side, ".loops/home-t-2"), "branch", "--show-current")).toBe("slice/home-t/2");
+    expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
+  });
+
+  it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, making nothing", () => {
+    const before = state();
+    const one = (r, text) => {
+      expect(r.status, r.out).toBe(1);
+      expect(r.err.trim().split("\n"), r.out).toHaveLength(1);
+      expect(r.err).toContain(text);
+    };
+    one(newSh("slice", "t", "3"), 'lists no repo named "nowhere"');
+    one(newSh("slice", "t", "4"), "slice: the work switch is off");
+    const cfg = join(home, "risa.json");
+    const text = readFileSync(cfg, "utf8");
+    const raw = JSON.parse(text);
+    delete raw.tool.self;
+    writeFileSync(cfg, JSON.stringify(raw));
+    try {
+      one(newSh("slice", "t", "6"), "refused: slice t-6: Repo: side is another project");
+    } finally {
+      writeFileSync(cfg, text);
+    }
+    expect(state()).toEqual(before);
+  });
+
+  it("counts the side's topic worktree toward the side's PRD cap", () => {
+    writeFileSync(join(side, ".loops/.prd-cap"), "1\n");
+    try {
+      const before = state();
+      const r = newSh("slice", "u", "1");
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("already 1 PRD worktrees (cap 1;");
+      expect(state()).toEqual(before);
+    } finally {
+      rmSync(join(side, ".loops/.prd-cap"));
+    }
+  });
+
+  it("makes a slice with no Repo in the home, as before", () => {
+    const r = newSh("slice", "t", "5");
+    expect(r.status, r.out).toBe(0);
+    expect(git(join(home, ".loops/t-5"), "branch", "--show-current")).toBe("slice/t/5");
+    expect(r.out).not.toContain("bin/risa");
+    expect(dirs(side)).not.toContain("home-t-5");
+  });
+});
+
+describe("new.sh slice of a store topic (inbox.planning)", () => {
+  // A temp bare repo stands in for the private store, holding topic s's plan and PRD
+  // (`sample/s-plan.md`, `-prd.md`); the repo has neither, and its clones folder is the
+  // test's (RISA_INBOX_STORE), so nothing reads ~/.risa.
+  const STORE_PLAN = `# Plan: S
+
+## Slice 1: From the store
+
+Stack: no · Reads: none · Tests: unit · Model: sonnet
+`;
+  const STORE_PRD = "# PRD: S\n";
+  const STORE_T_PLAN = "# Plan: T\n";
+  let root, main, loops, env;
+  const git = (cwd, ...a) =>
+    execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const newSlice = (topic, n) => {
+    const r = spawnSync("bash", [join(main, "loops/new.sh"), "slice", topic, String(n)], {
+      cwd: main,
+      env,
+      encoding: "utf8",
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  const newSh = (args, extraEnv = {}) => {
+    const r = spawnSync("bash", [join(main, "loops/new.sh"), ...args], {
+      cwd: main,
+      env: { ...env, ...extraEnv },
+      encoding: "utf8",
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  let cfg;
+
+  beforeAll(async () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "new-sh-store-")));
+    main = join(root, "repo");
+    loops = join(main, ".loops");
+    const storeRemote = join(root, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", storeRemote]);
+    const bin = join(root, "bin");
+    const nvm = join(root, "nvm");
+    mkdirSync(bin);
+    mkdirSync(nvm);
+    writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
+    writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+    for (const f of ["pnpm", "lsof"]) chmodSync(join(bin, f), 0o755);
+    writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
+    const identity = {
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+    };
+    env = {
+      ...process.env,
+      ...identity,
+      PATH: `${bin}:${process.env.PATH}`,
+      SAMPLE_STACK_STATE: join(root, "stack-state"),
+      NVM_DIR: nvm,
+      TRUNK: "dev",
+      BACKLOG_BY: "",
+      BACKLOG_PICKUP: "off",
+      RISA_MACHINE_CONFIG: join(root, "machine.json"),
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_FREE_GB: "100",
+      RISA_MIN_FREE_GB: "",
+      RISA_MAX_PRDS: "",
+      RISA_LOAD_GATE: "off",
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_USAGE_DIR: join(root, "usage"),
+      RISA_SESSIONS_DIR: "",
+      RISA_USAGE_WATCH: "",
+      RISA_USAGE_DRAIN: "",
+      RISA_USAGE_STOP: "",
+      RISA_USAGE_STALE_MIN: "",
+    };
+    execFileSync("git", ["init", "-q", "-b", "dev", main]);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(main, "config", k, v);
+    mkdirSync(join(main, "loops"), { recursive: true });
+    for (const f of readdirSync(HERE).filter(
+      (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
+    ))
+      copyFileSync(join(HERE, f), join(main, "loops", f));
+    const backlogDir = join(HERE, "../backlog");
+    mkdirSync(join(main, "backlog"));
+    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
+      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    cfg = stubHookConfig(main);
+    const raw = JSON.parse(readFileSync(cfg, "utf8"));
+    writeFileSync(
+      cfg,
+      `${JSON.stringify({ ...raw, name: "sample", inbox: { repo: storeRemote, planning: true } }, null, 2)}\n`,
+    );
+    env.RISA_CONFIG = cfg;
+    writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
+    git(main, "add", ".");
+    git(main, "commit", "-q", "-m", "chore: init");
+    git(main, "branch", "prd/s");
+    git(main, "checkout", "-q", "prd/s");
+    mkdirSync(join(main, "db"), { recursive: true });
+    mkdirSync(join(main, "web"), { recursive: true });
+    writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
+    writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
+    const { storeFor } = await import("../backlog/inbox-store.mjs");
+    const prev = Object.fromEntries(Object.keys(identity).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, identity);
+    try {
+      storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
+        ["sample/s-plan.md", "sample/s-prd.md", "sample/t-plan.md"],
+        () => ({
+          "sample/s-plan.md": STORE_PLAN,
+          "sample/s-prd.md": STORE_PRD,
+          "sample/t-plan.md": STORE_T_PLAN,
+        }),
+        "seed",
+        { log: () => {} },
+      );
+    } finally {
+      for (const [k, v] of Object.entries(prev))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("cuts slice 1 from the store's plan and pulls the plan and PRD into its worktree, clean", () => {
+    const r = newSlice("s", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("plan: slice 1 says Stack: no");
+    expect(r.out).toContain("spawn its agent on sonnet (the plan's Model field)");
+    const wt = join(loops, "s-1");
+    expect(git(wt, "branch", "--show-current")).toBe("slice/s/1");
+    expect(readFileSync(join(wt, "plans/s-plan.md"), "utf8")).toBe(STORE_PLAN);
+    expect(readFileSync(join(wt, "plans/s-prd.md"), "utf8")).toBe(STORE_PRD);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+  });
+
+  it("refuses a slice the store's plan has no section for, naming the store", () => {
+    const r = newSlice("s", 2);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(
+      'refused: slice s-2: no "Slice 2" section in the saved plan (inbox store: s-plan.md)',
+    );
+    expect(git(main, "branch", "--list", "slice/s/2")).toBe("");
+    expect(existsSync(join(loops, "s-2"))).toBe(false);
+  });
+
+  it("pulls a store topic's plan into a new prd worktree, excluded from git", () => {
+    const r = newSh(["--no-stack", "prd", "t"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("Warning: plans pull");
+    const wt = join(loops, "t");
+    expect(readFileSync(join(wt, "plans/t-plan.md"), "utf8")).toBe(STORE_T_PLAN);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+  });
+
+  it("starts a new plan worktree of a topic in neither place as an empty store copy", () => {
+    const r = newSh(["plan", "u"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("new store topic: u");
+    const wt = join(loops, "plan-u");
+    const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "u"], {
+      cwd: wt,
+      env,
+      encoding: "utf8",
+    });
+    expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
+    expect(status.stdout.trim()).toBe("saved");
+  });
+
+  it("warns when the pull fails (the store's clone can't be made) and still makes the worktree", () => {
+    // The clones folder is a file: no clone, so the store can't be read and the pull fails.
+    const blocked = join(root, "clones-blocked");
+    writeFileSync(blocked, "not a folder\n");
+    const r = newSh(["--no-stack", "prd", "w"], { RISA_INBOX_STORE: blocked });
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("Warning: plans pull w failed:");
+    expect(git(join(loops, "w"), "branch", "--show-current")).toBe("prd/w");
   });
 });

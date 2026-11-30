@@ -1,7 +1,7 @@
 // `pnpm prd rotate --self` and the inbox session, against rotate-fixture.mjs's
 // throwaway repo and stub claude.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -80,11 +80,16 @@ describe("pnpm prd rotate --self", () => {
     async () => {
       const old = await selfSession("backlog", { remote: "Archer", wait: 20_000 });
       expect(old.code).toBe("0");
-      const captain = /^Rotating backlog: pid \d+ \(the calling session\), as ([A-Za-z]+)\.$/m.exec(
-        old.out,
-      )?.[1];
+      const captain = / --captain ([A-Za-z]+)$/m.exec(old.out)?.[1];
       expect(ADMIRALS).toContain(captain);
       expect(captain).not.toBe("Archer");
+      // The lines name the new captain's session as the phone shows it (RISA-1131).
+      const as = `as "${shown("backlog", "backlog", captain)}" on Remote Control`;
+      expect(as).toMatch(new RegExp(`${captain} · backlog \\(.+\\)" on`));
+      expect(old.out).toContain(
+        `Rotating backlog: pid ${old.pid} (the calling session): the fresh session opens ${as}.`,
+      );
+      expect(old.out).toContain(`Once that runs, the fresh session opens ${as}.`);
       // The tab is titled with the captain.
       expect(old.out).toContain(`to open ${captain} (its command):`);
       const line = printedLine(old.out);
@@ -220,7 +225,7 @@ describe("pnpm prd rotate --self", () => {
     expect(old.code).toBe("1");
     expect(old.out).toMatch(why);
     expect(old.out).toContain("nothing was ended");
-    expect(old.out).not.toContain("iTerm2 isn't here");
+    expect(old.out).not.toContain("No terminal tab here");
     expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
     expect(record("backlog")).not.toHaveProperty("rotating");
 
@@ -237,7 +242,12 @@ describe("pnpm prd rotate --self", () => {
   it("behaves as plain rotate for an orchestrator, and takes no brief", async () => {
     const old = await selfSession("prd-w", { cwd: wt, claude: [] });
     expect(old.code).toBe("0");
-    expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
+    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
+    expect(as).toMatch(/· prd-w \(.+\)" on/);
+    expect(old.out).toContain(
+      `Rotating prd-w: pid ${old.pid} (from its record): the fresh session opens ${as}.`,
+    );
+    expect(old.out).toContain(`Once that runs, the fresh session opens ${as}.`);
     expect(printedLine(old.out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${old.pid}`);
     await finish(old);
 
@@ -248,8 +258,49 @@ describe("pnpm prd rotate --self", () => {
     await finish(briefed);
   });
 
+  it("goes ahead with the old wording when the fresh session's name can't be worked out (RISA-1131)", async () => {
+    // The namer broken in the throwaway repo; the session starts with no Remote Control name, so its
+    // own start never asks it.
+    const namer = scripts("session-names.mjs");
+    const kept = readFileSync(namer, "utf8");
+    writeFileSync(namer, "process.exit(1);\n");
+    try {
+      const s = start(
+        "bash",
+        [scripts("session.sh"), "prd-w", "--", "x"],
+        { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "prd-w" },
+        wt,
+      );
+      await until(() => existsSync(join(state, "ready")));
+      const old = { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
+      expect(old.code).toBe("0");
+      expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
+      expect(old.out).not.toContain("Remote Control");
+      expect(printedLine(old.out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${old.pid}`);
+      await finish(old);
+    } finally {
+      writeFileSync(namer, kept);
+    }
+  });
+
   describe("says whether the hand-off took once its tab is open (RISA-1082)", () => {
     const alive = (pid) => spawnSync("kill", ["-0", String(pid)]).status === 0;
+    /** A run log of the test's own, and its rotate events' outcomes and lines (RISA-1168). */
+    const runLog = () => {
+      const file = join(root, `run-log-${Math.random().toString(36).slice(2)}.jsonl`);
+      return {
+        env: { RISA_RUN_LOG: file },
+        outcomes: () =>
+          existsSync(file)
+            ? readFileSync(file, "utf8")
+                .split("\n")
+                .filter(Boolean)
+                .map((l) => JSON.parse(l))
+                .filter((e) => e.kind === "rotate")
+                .map((e) => [e.outcome, e.line ?? null])
+            : [],
+      };
+    };
 
     it.each([
       ["backlog", main],
@@ -257,11 +308,13 @@ describe("pnpm prd rotate --self", () => {
     ])(
       "%s: rotate-into never runs in the tab: not started, exit 1, the session carries on",
       async (name, cwd) => {
+        const log = runLog();
         const old = await selfSession(name, {
           cwd: cwd ?? wt,
           claude: name === "backlog" ? ["--model", "sonnet"] : [],
-          extra: { ...tabEnv, FAKE_TAB: "none", RISA_ROTATE_START_WAIT: "1" },
+          extra: { ...tabEnv, ...log.env, FAKE_TAB: "none", RISA_ROTATE_START_WAIT: "1" },
         });
+        expect(log.outcomes()).toEqual([["failed", "the hand-off did not start within 1s"]]);
         expect(old.code).toBe("1");
         expect(old.out).toMatch(/^Opened .* in a new background iTerm2 tab/m);
         expect(old.out).toContain(`the hand-off did not start: no sign of rotate-into on ${name} within 1s`);
@@ -276,11 +329,18 @@ describe("pnpm prd rotate --self", () => {
     it("rotate-into refuses in the tab: not started, with its reason, and the reason's file is gone", async () => {
       const file = join(root, "gone-brief.md");
       writeFileSync(file, "Fictional notes.\n");
+      const log = runLog();
       const old = await selfSession("backlog", {
         args: `--brief ${file}`,
-        extra: { ...tabEnv, FAKE_TAB: "run", FAKE_RM: file },
+        extra: { ...tabEnv, ...log.env, FAKE_TAB: "run", FAKE_RM: file },
       });
       expect(old.code).toBe("1");
+      expect(log.outcomes()).toEqual([
+        [
+          "failed",
+          `the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended`,
+        ],
+      ]);
       expect(old.out).toContain(
         `rotate --self: the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended. This session carries on (pid ${old.pid})`,
       );
@@ -291,11 +351,27 @@ describe("pnpm prd rotate --self", () => {
       await finish(old);
     });
 
+    it("the opener fails: failed, never opened, exit 1, the session carries on (RISA-1168)", async () => {
+      const log = runLog();
+      const old = await selfSession("backlog", { extra: { ...tabEnv, ...log.env, FAKE_TAB: "fail" } });
+      expect(old.code).toBe("1");
+      expect(old.out).not.toContain("Opened");
+      expect(log.outcomes()).toEqual([["failed", "the opener failed (exit 1)"]]);
+      expect(alive(old.pid)).toBe(true);
+      expect(record("backlog")).not.toHaveProperty("rotating");
+      await finish(old);
+    });
+
     it("the record is marked rotating within the wait: the hand-off is under way, exit 0", async () => {
-      const old = await selfSession("backlog", { extra: { ...tabEnv, FAKE_TAB: "rotating" } });
+      const log = runLog();
+      const old = await selfSession("backlog", { extra: { ...tabEnv, ...log.env, FAKE_TAB: "rotating" } });
       expect(old.code).toBe("0");
+      expect(log.outcomes()).toEqual([["opened", null]]);
+      // The tab is titled with the new captain; the line names its session as the phone shows it (RISA-1131).
+      const captain = /^Opened ([A-Za-z]+) in /m.exec(old.out)?.[1];
+      expect(ADMIRALS).toContain(captain);
       expect(old.out).toContain(
-        `The hand-off started (marked rotating): this session (pid ${old.pid}) is about to be ended; a fresh backlog opens in that tab.`,
+        `The hand-off started (marked rotating): this session (pid ${old.pid}) is about to be ended; a fresh session opens in that tab as "${shown("backlog", "backlog", captain)}" on Remote Control.`,
       );
       expect(old.out).not.toContain("did not start");
       expect(record("backlog")).toMatchObject({ pid: old.pid, rotating: true });
@@ -359,7 +435,9 @@ describe("pnpm prd rotate --self", () => {
       const old = await startInbox();
       expect(old.code).toBe("0");
       expect(JSON.parse(stateFile("record-at-start")).model).toBe("sonnet");
-      expect(old.out).toContain(`Rotating inbox: pid ${old.pid} (the calling session).`);
+      expect(old.out).toContain(
+        `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
+      );
       const line = printedLine(old.out);
       expect(line).toBe(`cd ${main} && ${scripts("rotate-into.sh")} inbox ${old.pid}`);
       const r = spawnSync("bash", ["-c", line], {
@@ -372,6 +450,107 @@ describe("pnpm prd rotate --self", () => {
       expect((await old.s.done).code).toBe(143);
       expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
       expectFresh(old.pid);
+    });
+
+    describe("under a project that installs Risa from a release (RISA-1178)", () => {
+      // The tool runs from a clone in HOME's .risa/releases, as `risa install` makes one: a git
+      // repo of its own, with a config, that a shell outside any repo once took for the project.
+      const home = () => join(root, "rhome");
+      const release = () => join(home(), ".risa/releases/v9.9.9");
+      const rel = (f) => join(release(), "loops", f);
+      // A session's environment as session.sh leaves it: no pinned config, the project in
+      // RISA_MAIN (prd.sh inbox), the records under it in RISA_SESSIONS_DIR (session.sh's).
+      const relEnv = (extra = {}) => ({
+        HOME: home(),
+        RISA_CONFIG: undefined,
+        RISA_CONFIG_FOUND: undefined,
+        PRD_SH: rel("prd.sh"),
+        SESSIONS_MJS: rel("sessions.mjs"),
+        ...extra,
+      });
+      beforeEach(() => {
+        if (!existsSync(release())) {
+          mkdirSync(join(home(), ".risa/releases"), { recursive: true });
+          git(root, "clone", "-q", main, release());
+        }
+      });
+      const startRelInbox = async (extra = {}) => {
+        mkdirSync(inboxDir(), { recursive: true });
+        const s = start(
+          "bash",
+          [
+            rel("session.sh"),
+            "inbox",
+            "--kind",
+            "inbox",
+            "--managed",
+            "--",
+            "--remote-control",
+            "inbox",
+            "x",
+          ],
+          relEnv({ RISA_MAIN: main, STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "inbox", ...extra }),
+          inboxDir(),
+        );
+        await until(() => existsSync(join(state, "ready")), 20_000);
+        return { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
+      };
+
+      it("opens a fresh session that takes over: the tab's line goes to the project, not the release", async () => {
+        const old = await startRelInbox();
+        expect(old.code).toBe("0");
+        expect(record("inbox")).toMatchObject({ kind: "inbox", pid: old.pid, dir: inboxDir() });
+        const line = printedLine(old.out);
+        // The case that failed: `cd <the release>`, whose rotate-into found no inbox record there.
+        expect(line).toBe(`cd ${main} && ${rel("rotate-into.sh")} inbox ${old.pid}`);
+        // The tab is a fresh shell: none of the session's RISA_ variables.
+        const r = spawnSync("bash", ["-c", line], {
+          cwd: home(),
+          encoding: "utf8",
+          env: {
+            ...env,
+            ...relEnv({ RISA_MAIN: undefined, RISA_SESSIONS_DIR: undefined }),
+            STUB_MODE: "exit",
+            STUB_NAME: "inbox",
+          },
+        });
+        expect(r.stderr).not.toContain("nothing was ended");
+        expect(r.status).toBe(0);
+        expect((await old.s.done).code).toBe(143);
+        expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
+        const atStart = JSON.parse(stateFile("record-at-start"));
+        expect(atStart).toMatchObject({ kind: "inbox", model: "opus", remote: "inbox", managed: true });
+        expect(atStart.dir).toBe(inboxDir());
+        expect(atStart.pid).not.toBe(old.pid);
+        expect(atStart).not.toHaveProperty("rotating");
+        expect(promptOf(newArgs()).startsWith("You are the inbox agent.")).toBe(true);
+        expect(existsSync(join(release(), ".loops/.sessions/inbox.json"))).toBe(false);
+      });
+
+      it("a tab where the fresh session never starts: exit 1, a line saying so, the session carries on", async () => {
+        const old = await startRelInbox({ ...tabEnv, FAKE_TAB: "none", RISA_ROTATE_START_WAIT: "1" });
+        expect(old.code).toBe("1");
+        expect(old.out).toContain("the hand-off did not start: no sign of rotate-into on inbox within 1s");
+        expect(old.out).toContain(`This session carries on (pid ${old.pid})`);
+        expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
+        expect(record("inbox")).not.toHaveProperty("rotating");
+        await finish(old);
+      });
+
+      it("records kept elsewhere than the line's repo: refused before the tab, the session carries on", async () => {
+        const other = join(root, "other-sessions");
+        rmSync(other, { recursive: true, force: true });
+        const old = await startRelInbox({ ...tabEnv, FAKE_TAB: "rotating", RISA_SESSIONS_DIR: other });
+        expect(old.code).toBe("1");
+        expect(old.out).toContain(
+          `the fresh inbox's tab would look for its record in ${join(main, ".loops/.sessions")}`,
+        );
+        expect(old.out).toContain(`nothing was ended. This session carries on (pid ${old.pid})`);
+        expect(old.out).not.toContain("Opened");
+        expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
+        await finish(old);
+        rmSync(other, { recursive: true, force: true });
+      });
     });
 
     it("refuses a brief or --mid-wave before anything ends", async () => {

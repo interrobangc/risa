@@ -150,7 +150,10 @@ describe("session.sh names the session for the outside", () => {
       expect(record("prd-t").remote).toBe(q);
     }
     const eq = wrap("hotfix-trim", [`--remote-control=hotfix-trim (${PROJECT})`, "x"]);
+    // A fresh hotfix leads with the conversation id it records (RISA-1186).
     expect(eq.args).toEqual([
+      "--session-id",
+      record("hotfix-trim").session,
       `--remote-control=hotfix-trim (${PROJECT})`,
       "--name",
       `hotfix-trim (${PROJECT})`,

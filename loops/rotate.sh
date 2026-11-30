@@ -8,13 +8,18 @@
 # shell's ancestor claude process: a session started before session.sh.
 #
 # Refuses when plans/<topic>-plan.md has uncommitted changes (commit _Status_
-# first), when it finds no session, or when slice worktrees of the topic exist
+# first), or, for a topic whose plan is in the planning store, unsaved ones (`backlog
+# plans status` in the PRD worktree reads unsaved: save it first), when it finds no session, or when slice worktrees of the topic exist
 # (their agents would die with the session) unless --mid-wave, which ends them
 # too: the fresh session respawns them with --continue. A mid-wave rotation
 # for context (--reason context) also waits for the slices still at work (a
 # worktree whose _Status_ row isn't handed off or finished): each would come
 # back as a --continue agent that reloads its base and reruns its check. Drain
-# first; past the hard limit (the session's size record) it goes ahead.
+# first; past the hard limit (the session's size record) it goes ahead. A slice
+# worktree whose slice-<topic>-<n> record is live and headless runs as its own
+# session and outlives this one: it counts for none of these (a plain rotate
+# goes ahead with only such slices, saying it leaves them running), and the
+# landing closes below wait while one exists (RISA-912).
 #
 # After a landing (not --mid-wave, no slice worktree, nothing but docs past
 # the branch's last landing, none of its items still claimed in-progress), a
@@ -30,21 +35,26 @@
 # (git merge-tree), rm.sh --replan lands the Markdown tail past the last
 # landing (the _Status_ after it, any docs) in the trunk with a local merge,
 # removes the worktree and deletes the merged prd/<topic> (origin's too, by
-# rm's rule); then the session ends. The trunk then holds every landed slice
+# rm's rule); then the session ends. rm lands that tail before it removes
+# anything, so a merge that fails there keeps the worktree, the record and the
+# session (RISA-1167). The trunk then holds every landed slice
 # and the latest _Status_; the next start branches fresh from it. Otherwise one
 # line says why the replan waits, and rotate goes on as usual. When rm marks the
 # topic done instead (every slice landed, every item done), done wins: the
 # close says the replan is dropped. A failed rm leaves the session running.
 #
 # Every run, once it knows the topic (with --self, the session), appends one
-# rotate event to the run log (run-log.mjs): topic, name, outcome (opened, just
-# before the hand to the opener; closed; replan; refused, with its line), midWave
-# and the reason when given (RISA-1040: a landing with no rotation after it shows).
+# rotate event to the run log (run-log.mjs): topic, name, outcome (opened, once
+# the hand-off is confirmed: the opener's tab or printed command, and with --self
+# the hand-off seen to start; failed, with its line, when the opener fails or
+# --self's wait sees no start (RISA-1168); closed; replan; refused, with its
+# line), midWave and the reason when given (RISA-1040: a landing with no
+# rotation after it shows; land-idle.mjs counts neither failed nor refused).
 #
-# Then it opens rotate-into.sh in a background iTerm2 tab (the opener's
+# Then it opens rotate-into.sh in a background terminal tab (iTerm2, else tmux) (the opener's
 # --background) and returns at once, so the calling session can say its last
 # line; the tab ends the old session and starts the fresh one under the same
-# name. Without iTerm2 it prints that command to run and ends nothing.
+# name. With neither, it prints that command to run and ends nothing.
 #
 #   rotate.sh --self [--brief <file>] [--reason <text>]
 #   rotate.sh --self --brief-path
@@ -60,7 +70,15 @@
 # orchestrator behaves as plain rotate (its hand-over is _Status_, so no brief);
 # any other kind, an unrecorded caller and a slice agent's shell are refused.
 # Once its tab is open, --self waits for the hand-off to start (handoff, below)
-# and exits 1 when it didn't: the session carries on.
+# and exits 1 when it didn't: the session carries on. Before the tab it refuses a
+# line whose repo keeps its records elsewhere than this session's (RISA-1178).
+# On a slice branch only a headless slice rotates itself (RISA-912): the calling
+# session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
+# headless (slice-session.mjs live), and its own by the hooks' rule for an empty
+# pid (heartbeat.mjs sessionPidFor: RISA_SESSION_ID is the record's sessionId).
+# Its rotate-into.sh runs detached, with no tab (no one watches a headless
+# slice's), and it reopens through slice-session.mjs start --continue; --brief
+# leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -84,27 +102,112 @@ refuse() {
   die "$@"
 }
 
-# handoff LINE TITLE NAME PID → --self's opening: the tab, then the truth of it (RISA-1082). The
+# shown NAME KIND REMOTE → the name the fresh session NAME will wear on Remote Control, as
+# session.sh qualifies it (session-names.mjs display; REMOTE as rotate-into.sh passes it), quoted
+# for a line: ` as "<name>" on Remote Control`; "" when it can't be worked out, and the lines keep
+# their old wording: the rotation never fails over it (RISA-1131). The old session, still running,
+# never steps the fresh one's persona off its hash: the draw skips the record of NAME itself
+# (captain.mjs machineHeld), so this names the hash's one (or the one that record keeps), as
+# session.sh's draw will; the draw itself is session.sh's, unchanged.
+shown() {
+  local d
+  d=$(node "$bin/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
+  [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
+}
+# record_remote NAME → the Remote Control name NAME's record keeps, or "".
+record_remote() {
+  node -e 'try { const r = JSON.parse(process.argv[1]); if (typeof r.remote === "string") process.stdout.write(r.remote) } catch {}' \
+    "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)" 2>/dev/null || true
+}
+
+# handoff LINE TITLE NAME PID AS → --self's opening: the tab, then the truth of it (RISA-1082). The
 # opener's "Opened … tab" only says a tab opened; rotate-into.sh in it may still refuse. So wait
 # up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
 # marks the record rotating, or the record is already replaced: rotate.mjs handoff-wait); none,
-# and this says so, with rotate-into's reason when it left one, and exits 1. Without iTerm2 the
-# printed command is the caller's to run: nothing to wait for.
+# and this says so, with rotate-into's reason when it left one, and exits 1. With no tab (neither iTerm2 nor tmux), the
+# printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
+# opened once started (or printed), failed when the opener fails or no start is seen. AS is shown's
+# phrase for the fresh session, or "" (the old wording).
 handoff() {
-  local line=$1 title=$2 name=$3 pid=$4 out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30}
+  local line=$1 title=$2 name=$3 pid=$4 as=${5:-} out rc=0 why secs=${RISA_ROTATE_START_WAIT:-30} theirs ours
+  # The tab starts in a fresh shell: its rotate-into finds the record under the repo the line cd's
+  # to, never this session's RISA_SESSIONS_DIR. Another folder than this one's, and it would refuse
+  # where no one reads it (RISA-1178): say so now, before anything ends.
+  theirs=$(cd "$loops/.sessions" 2>/dev/null && pwd -P) || theirs=""
+  ours=$(cd "$RISA_SESSIONS_DIR" 2>/dev/null && pwd -P) || ours=$RISA_SESSIONS_DIR
+  [[ $theirs == "$ours" ]] ||
+    refuse "rotate --self: the fresh $name's tab would look for its record in ${theirs:-$loops/.sessions}, but this session's is in $ours; nothing was ended. This session carries on (pid $pid)"
   rm -f "$RISA_SESSIONS_DIR/$name.refused"
-  out=$("$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
-  [[ -z $out ]] || echo "$out"
-  ((rc == 0)) || exit "$rc"
-  [[ $out == Opened* ]] || exit 0
+  if [[ $name == slice-* ]]; then
+    # A headless slice (RISA-912): no one watches a tab of its, and its stop must not take
+    # rotate-into with it, so it runs detached (its own process session), its output in a log.
+    local log=$RISA_SESSIONS_DIR/$name.rotate.log
+    node -e 'const fs = require("fs"); const fd = fs.openSync(process.argv[2], "w");
+      require("child_process").spawn("bash", ["-c", process.argv[1]], { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
+      "$line" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
+    echo "Started rotate-into for $name in the background (its output: $log)."
+  else
+    out=$("$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
+    [[ -z $out ]] || echo "$out"
+    ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
+    if [[ $out != Opened* ]]; then
+      [[ -z $as ]] || echo "Once that runs, the fresh session opens$as."
+      rotate_log opened
+      exit 0
+    fi
+  fi
   rc=0
   why=$(node "$bin/rotate.mjs" handoff-wait "$name" "$pid" "$secs") || rc=$?
   case $rc in
-    0) echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab." ;;
-    1) die "rotate --self: the hand-off did not start: $why. This session carries on (pid $pid)" ;;
-    *) die "rotate --self: the hand-off did not start: no sign of rotate-into on $name within ${secs}s (look for the tab titled $title). This session carries on (pid $pid)" ;;
+    0)
+      # Logged at once: rotate-into is about to end this session, maybe taking this script with it.
+      rotate_log opened
+      if [[ $name == slice-* ]]; then
+        echo "The hand-off started ($why): this session (pid $pid) is about to be stopped; a fresh headless $name starts with --continue."
+      elif [[ -n $as ]]; then
+        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh session opens in that tab$as."
+      else
+        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh $name opens in that tab."
+      fi
+      ;;
+    1)
+      rotate_log failed "the hand-off did not start: $why"
+      die "rotate --self: the hand-off did not start: $why. This session carries on (pid $pid)"
+      ;;
+    *)
+      rotate_log failed "the hand-off did not start within ${secs}s"
+      die "rotate --self: the hand-off did not start: no sign of rotate-into on $name within ${secs}s ($([[ $name == slice-* ]] && echo "its output: $RISA_SESSIONS_DIR/$name.rotate.log" || echo "look for the tab titled $title")). This session carries on (pid $pid)"
+      ;;
   esac
   exit 0
+}
+
+# open_tab LINE NAME → plain rotate's opening: the tab (or the printed command), logged opened once
+# the opener has done it, failed when it fails (RISA-1168).
+open_tab() {
+  local rc=0
+  "$bin/open-session.sh" --command "$1" --title "$2" --background || rc=$?
+  ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
+  rotate_log opened
+}
+
+# slice_caller <topic>/<n> → the calling session as `sessions.mjs caller` prints it
+# ("<name>\tslice\t<pid>\t<topic>"), when it is that branch's headless slice: RISA_SESSION_NAME
+# is slice-<topic>-<n>, its record live and headless, and the session its own by the hooks'
+# rule (heartbeat.mjs sessionPidFor, given RISA_SESSION_ID as the input's session_id). Else exit 1.
+slice_caller() {
+  local t=${1%/*} n=${1##*/}
+  [[ -n $t && $n =~ ^[0-9]+$ && ${RISA_SESSION_NAME:-} == "slice-$t-$n" ]] || return 1
+  (cd "$main" && node "$bin/slice-session.mjs" live "$t" "$n") >/dev/null 2>&1 || return 1
+  node --input-type=module -e '
+    const [bin, name, topic] = process.argv.slice(1);
+    const { sessionPidFor } = await import(`${bin}/heartbeat.mjs`);
+    const { defaultDir, readRecord } = await import(`${bin}/sessions.mjs`);
+    const record = readRecord(defaultDir(), name);
+    const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });
+    if (!pid || record?.kind !== "slice") process.exit(1);
+    console.log([name, "slice", pid, topic].join("	"));
+  ' "$bin" "slice-$t-$n" "$t"
 }
 
 topic="" mid_wave="" reason="" self="" brief="" brief_path=""
@@ -115,7 +218,7 @@ while (($#)); do
     --self) self=1 ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
-    -h | --help) sed -n '2,63p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,80p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac
@@ -126,13 +229,35 @@ done
 [[ -z $brief || -z $brief_path ]] || die "rotate: --brief or --brief-path, not both"
 if [[ -n $self ]]; then
   [[ -z $topic ]] || die "rotate --self: takes no topic (it rotates the calling session)"
-  [[ $(git branch --show-current 2>/dev/null) != "$slice_prefix"* ]] ||
-    die "rotate --self: refused on a slice branch: this shell carries its orchestrator's session (hand off to your orchestrator)"
-  caller=$(node "$bin/sessions.mjs" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
+  branch=$(git branch --show-current 2>/dev/null) || branch=""
+  if [[ $branch == "$slice_prefix"* ]]; then
+    # Only a headless slice's own session (RISA-912); a subagent's shell carries its orchestrator's.
+    caller=$(slice_caller "${branch#"$slice_prefix"}") ||
+      die "rotate --self: refused on a slice branch: this shell carries its orchestrator's session (hand off to your orchestrator)"
+  else
+    caller=$(node "$bin/sessions.mjs" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
+  fi
   IFS=$'\t' read -r self_name self_kind self_pid self_topic <<<"$caller"
   log_name=$self_name
-  [[ $self_kind != prd ]] || log_topic=$self_topic
+  [[ $self_kind != prd && $self_kind != slice ]] || log_topic=$self_topic
   case $self_kind in
+    slice)
+      [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a slice"
+      if [[ -n $brief_path ]]; then
+        mkdir -p "$loops/.briefs"
+        echo "$loops/.briefs/$self_name.md"
+        exit 0
+      fi
+      line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
+      if [[ -n $brief ]]; then
+        why=$(node "$bin/rotate.mjs" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
+        brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
+        line+=" --brief $(printf %q "$brief")"
+      fi
+      [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
+      echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a fresh headless session of the slice starts with --continue."
+      handoff "$line" "$self_name" "$self_name" "$self_pid" ""
+      ;;
     backlog)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a backlog session"
       if [[ -n $brief_path ]]; then
@@ -153,18 +278,26 @@ if [[ -n $self ]]; then
         title=$(node "$bin/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
-      echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}${title:+, as $title}."
-      rotate_log opened
-      handoff "$line" "${title:-$self_name}" "$self_name" "$self_pid"
+      # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.
+      remote=$title
+      [[ -n $remote ]] || remote=$(record_remote "$self_name")
+      as=$(shown "$self_name" backlog "${remote:-$self_name}")
+      if [[ -n $as ]]; then
+        echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: the fresh session opens$as."
+      else
+        echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}${title:+, as $title}."
+      fi
+      handoff "$line" "${title:-$self_name}" "$self_name" "$self_pid" "$as"
       ;;
     inbox)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is the inbox session"
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: the inbox session hands off with no brief (its lines are on origin/dev)"
       line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
-      echo "Rotating $self_name: pid $self_pid (the calling session)."
-      rotate_log opened
-      handoff "$line" "$self_name" "$self_name" "$self_pid"
+      remote=$(record_remote "$self_name")
+      as=$(shown "$self_name" inbox "${remote:-$self_name}")
+      echo "Rotating $self_name: pid $self_pid (the calling session)${as:+: the fresh session opens$as}."
+      handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
       ;;
     prd)
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: an orchestrator hands over through _Status_, not a brief"
@@ -189,6 +322,11 @@ log_name=$name log_topic=$topic
 plan=plans/$topic-plan.md
 [[ -z $(git -C "$dir" status --porcelain -- "$plan" 2>/dev/null) ]] ||
   refuse "rotate: $plan has uncommitted changes: commit _Status_ first, so the fresh session reads where you are"
+# A store topic's pulled plan is excluded from git: its unsaved edits hold the same way.
+# Best effort: a status that can't be read (no config, no store) holds nothing.
+saved=$(cd "$dir" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+[[ $saved != unsaved:* ]] ||
+  refuse "rotate: $topic's plan has unsaved changes (${saved#unsaved: }): $backlog_cmd plans save $topic first, so the fresh session reads where you are"
 
 # A wave's run decides whether its slices have more to do: no new session until it's back.
 if [[ -z $mid_wave ]]; then
@@ -201,9 +339,17 @@ if [[ -z $mid_wave ]]; then
   esac
 fi
 
-slices=""
+# A slice whose slice-<topic>-<n> record is live and headless (slice-session.mjs live) is its own
+# session: it outlives this one, so it neither stops a plain rotate nor is held (RISA-912).
+slices="" headless=""
 for d in "$loops"/*/; do
-  [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$slice_prefix$topic/"* ]] && slices+="${slices:+ }$(basename "$d")"
+  b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
+  [[ $b == "$slice_prefix$topic/"* ]] || continue
+  if (cd "$main" && node "$bin/slice-session.mjs" live "$topic" "${b##*/}") >/dev/null 2>&1; then
+    headless+="${headless:+ }$(basename "$d")"
+  else
+    slices+="${slices:+ }$(basename "$d")"
+  fi
 done
 if [[ -n $slices && -z $mid_wave ]]; then
   refuse "rotate: slice worktrees of $topic still exist ($slices): merge them first, or pass --mid-wave on the user's word (their agents end too)"
@@ -227,7 +373,7 @@ fi
 # trunk (landed.mjs's tail, as rm.sh reads it); its claimed items are checked in rotate.mjs. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
-if [[ -z $mid_wave && -z $slices ]]; then
+if [[ -z $mid_wave && -z $slices && -z $headless ]]; then
   if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
     landed=1
   else
@@ -253,7 +399,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
       out=$(cd "$main" && "$bin/rm.sh" "$topic" --replan) || rc=$?
       if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
         echo "Replan dropped: $topic is done."
-      else
+      elif ((rc == 0)); then
         echo "Closing $name for a replan: the dispatcher plans $topic again from the trunk."
       fi
       [[ -z $out ]] || echo "$out"
@@ -293,7 +439,8 @@ fi
 
 line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
-echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}."
-rotate_log opened
-[[ -z $self ]] || handoff "$line" "$name" "$name" "$pid"
-exec "$bin/open-session.sh" --command "$line" --title "$name" --background
+# rotate-into.sh opens an orchestrator under its own name.
+as=$(shown "$name" prd "$name")
+echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${as:+: the fresh session opens$as}."
+[[ -z $self ]] || handoff "$line" "$name" "$name" "$pid" "$as"
+open_tab "$line" "$name"

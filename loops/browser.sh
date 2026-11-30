@@ -208,11 +208,14 @@ start_check() {
   child=$!
 }
 
-# kill_tree PID SIGNAL → signal PID and every process below it (node, Chrome, proxies).
+# kill_tree PID SIGNAL → signal PID and every process below it (node, Chrome, proxies),
+# the tree read first and PID signalled first. Children first used to let a shell in
+# the tree (the watcher, the output filter) reap its foreground child killed by the
+# signal before its own came, and print "Terminated: 15" on our stderr: under load
+# the gap between the two kills is wide enough (RISA-1221).
 kill_tree() {
-  local c
-  for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c" "$2"; done
-  kill "-$2" "$1" 2>/dev/null || true
+  local p
+  for p in $(tree_pids "$1"); do kill "-$2" "$p" 2>/dev/null || true; done
 }
 
 # tree_pids PID → PID and every process below it.
@@ -290,8 +293,9 @@ export SMOKE=$([[ -n $smoke ]] && echo 1 || echo 0)
 # left alone.
 ensure_server() {
   [[ $here != main && -n $(web_port "$top") ]] || return 0
-  # The project's dev server, through the config's serve hook.
-  serve() { stack_hook serve "$@"; }
+  # The project's dev server, through the config's serve hook, refused while
+  # the stack's migrations trail the repo's (serve_stack, lib.sh).
+  serve() { serve_stack "$@"; }
   if [[ -n $use_dev ]]; then
     serve "$here" --dev
     return

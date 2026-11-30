@@ -13,8 +13,10 @@
 # docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
 # left to run and whose items are all landed marks its topic done in the PRD
 # registry (backlog prd set <topic> flags=…,done), except a standing
-# topic; with the old prose table, or when _Status_ can't be read, it marks
-# nothing and says so. Such a docs tail is landed in dev (a local merge), or
+# topic; a plan with no slice table counts once a landing of the branch brought
+# code (landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
+# with the old prose table, or when _Status_ can't be read, it marks nothing and
+# says so. Such a docs tail is landed in dev (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
 # A standing topic's PRD worktree (a fixes wave) clears its row's hot files
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
@@ -26,10 +28,39 @@
 # back to its planner, so its Markdown tail past the last landing (plan-only or
 # docs) is landed in dev with the same local merge a finished topic's docs tail
 # gets, though the topic isn't marked done: the branch is then merged and
-# deleted by the rule above (origin's too, when its tip is in dev). A code
+# deleted by the rule above (origin's too, when its tip is in dev). The merge
+# comes first, before any teardown: one that fails exits non-zero naming the
+# branch and git's reason, with the worktree and session record kept. A code
 # tail, a branch that never landed, a tail that won't merge cleanly or a main
 # checkout off dev refuses before anything is removed. The done check and its
 # done-path tail handling are unchanged: a topic it marks done is done.
+#
+# With no worktree (RISA-1205: an earlier rm kept the branch for its code tail, and
+# land landed that code with the worktree gone, RISA-1200), `rm <topic>` reads the
+# topic's prd/ branch from the main checkout instead: when the done check above
+# passes (the plan read from the branch's own copy), it lands the branch's docs
+# tail into dev with the same local merge, marks the row done and deletes the
+# merged branch, with no worktree, stack, database or slot to remove. Anything
+# short of done (a code tail, a slice left, a branch that never landed, an item
+# not landed, --replan or --no-registry) refuses, naming what to run, and
+# changes nothing.
+#
+# With inbox.planning (private-planning-3), the plan comes from the plan's home
+# (`backlog plans show <topic> plan --ref <branch>`: the store's copy for a store topic),
+# and a worktree whose pulled copy has unsaved edits (`plans status`) is refused before
+# anything is removed, --force too: `plans save <topic>` first.
+#
+# A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo
+# field: cross.mjs, RISA-820) takes its sides with it: for each side with a marker
+# (one never started has none and is skipped), it refuses before anything in
+# either repo is removed while the side's topic branch isn't merged into the
+# side's trunk, unless --force; then, from the side's main checkout with this
+# file's own path and the side's config (so its trunk, prefixes and hooks are
+# found; RISA_CROSS_HOME names the home's worktree, as new.sh's side run has), it
+# removes each of the side's slice worktrees (<home>-<topic>-<n>), then its topic
+# worktree (--no-registry: the side's registry is never touched; one already gone,
+# by the side's own tidy, is skipped), then drops the marker. Then the home's
+# teardown as above. A topic with no Repo field is removed as before.
 #
 #   loops/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
@@ -48,17 +79,48 @@ for a in "$@"; do
   esac
 done
 dir=$loops/$name
-[[ -d $dir ]] || { echo "no worktree at $dir" >&2; exit 1; }
-branch=$(git -C "$dir" branch --show-current)
+gone=""
+if [[ -d $dir ]]; then
+  branch=$(git -C "$dir" branch --show-current)
+elif git -C "$main" rev-parse --verify --quiet "refs/heads/$prd_prefix$name" >/dev/null; then
+  gone=1 branch=$prd_prefix$name
+  [[ -z $replan ]] || die "rm --replan: $name has no worktree at $dir (run \`$(tool_command prd) start $name\` first)"
+  [[ -n $registry ]] || die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"
+else
+  echo "no worktree at $dir" >&2; exit 1
+fi
+# With inbox.planning (the plan's home, backlog/plan-home.mjs), the worktree's topic and
+# its pulled copy's state (`plans status`: saved, unsaved: <kinds>, or in the repo).
+planning="" plan_topic="" plan_status=""
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
+case $branch in
+  "$prd_prefix"*) plan_topic=${branch#"$prd_prefix"} ;;
+  "$plan_prefix"*) plan_topic=${branch#"$plan_prefix"} ;;
+  "$slice_prefix"*) plan_topic=${branch#"$slice_prefix"} plan_topic=${plan_topic%/*} ;;
+esac
+if [[ -n $planning && -z $gone && -n $plan_topic ]]; then
+  plan_status=$(cd "$main" && backlog_run plans status "$plan_topic" --dir "$dir" 2>/dev/null) || true
+fi
+# The topic's plan: the worktree's, or with it gone the branch's own copy. With
+# inbox.planning, `plans show` at the branch: the store's copy for a store topic (a
+# worktree's saved pull is the same), the branch's for a repo topic.
+plan_of() {
+  if [[ -n $planning && (-n $gone || $plan_status == saved) ]]; then
+    (cd "$main" && backlog_run plans show "$1" plan --ref "$branch" 2>/dev/null)
+  elif [[ -n $gone ]]; then git -C "$main" show "$branch:plans/$1-plan.md" 2>/dev/null; else cat "$dir/plans/$1-plan.md" 2>/dev/null; fi
+}
 if [[ -n $replan ]]; then
   [[ $branch == "$prd_prefix"* ]] || die "rm --replan: $name is on ${branch:-no branch}, not a $prd_prefix branch"
   [[ -n $registry ]] || die "rm --replan: not with --no-registry (it reads the registry's done check)"
   [[ -z $keep ]] || die "rm --replan: not with --keep-branch (the merged branch goes)"
 fi
 
-if [[ -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
+if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
   echo "$dir has uncommitted changes (commit them, or pass --force)" >&2; exit 1
 fi
+# A store topic's pulled copy with edits not saved to the store: no flag drops them, --force neither.
+[[ $plan_status != unsaved:* ]] ||
+  die "rm: $name has unsaved plan edits: $(tool_command backlog) plans save $plan_topic first"
 if [[ -z $force && $branch == "$prd_prefix"* ]]; then
   for d in "$loops"/*/; do
     [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$slice_prefix${branch#"$prd_prefix"}/"* ]] && {
@@ -80,8 +142,9 @@ case $branch in
   *) record="" ;;
 esac
 end_self=""
-here=$(pwd -P 2>/dev/null || true) real_dir=$(cd "$dir" && pwd -P)
-if [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; then
+here=$(pwd -P 2>/dev/null || true) real_dir=""
+[[ -n $gone ]] || real_dir=$(cd "$dir" && pwd -P)
+if [[ -n $real_dir ]] && [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; then
   caller=$(node "$(dirname "$0")/sessions.mjs" caller 2>/dev/null) || caller=""
   IFS=$'\t' read -r caller_name _ caller_pid _ <<<"$caller" || true
   if [[ -n $record && $record != hotfix-* && ${caller_name:-} == "$record" ]]; then
@@ -94,6 +157,43 @@ if [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; then
     fi
     die "rm: this shell is inside $name, which rm would delete under it; run instead: $line"
   fi
+fi
+
+# A cross-repo topic's sides (cross.mjs, RISA-820): each side with a marker, its
+# names and trunk, read now, and an unmerged side refuses while nothing is removed.
+sides=()
+cross=$loops_lib_dir/cross.mjs
+home_topic=${branch#"$prd_prefix"}
+if [[ $branch == "$prd_prefix"* ]] && home_plan=$(plan_of "$home_topic"); then
+  if ! side_list=$(node "$cross" repos <<<"$home_plan" 2>&1); then
+    [[ -n $force ]] || die "rm: $side_list; nothing was removed (fix the plan's Repo field, or pass --force to remove $name without its sides)"
+    echo "rm: $side_list; removing $name without its sides (--force)" >&2
+    side_list=""
+  fi
+  while IFS= read -r side; do
+    [[ -n $side ]] || continue
+    if ! proj=$(node "$cross" project "$side" --who rm 2>&1); then
+      [[ -n $force ]] || die "$proj; nothing was removed (or pass --force to leave $side's worktrees)"
+      echo "$proj; $side's worktrees are left (--force)" >&2
+      continue
+    fi
+    side_main=$(sed -n 's/^main=//p' <<<"$proj") side_config=$(sed -n 's/^config=//p' <<<"$proj")
+    side_names=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main") ||
+      die "rm: couldn't read side $side's names ($side_main); nothing was removed"
+    s_topic=$(sed -n 's/^topic=//p' <<<"$side_names") s_worktree=$(sed -n 's/^worktree=//p' <<<"$side_names")
+    s_prd=$(sed -n 's/^prd=//p' <<<"$side_names") s_trunk=$(sed -n 's/^trunk=//p' <<<"$side_names")
+    if ! node "$cross" marker --main "$side_main" --topic "$s_topic" >/dev/null 2>&1; then
+      echo "Side $side: $s_topic was never started there (no marker); skipped"
+      continue
+    fi
+    [[ -n $s_trunk ]] ||
+      die "rm: couldn't read side $side's trunk ($side_config); nothing was removed"
+    if [[ -z $force ]] && git -C "$side_main" rev-parse --verify --quiet "refs/heads/$s_prd" >/dev/null &&
+      ! git -C "$side_main" merge-base --is-ancestor "$s_prd" "$s_trunk" 2>/dev/null; then
+      die "rm: side $side's $s_prd isn't merged into its $s_trunk yet ($side_main): land it there first, or pass --force; nothing was removed"
+    fi
+    sides+=("$side"$'\t'"$side_main"$'\t'"$s_topic"$'\t'"$s_worktree"$'\t'"$side_config")
+  done <<<"$side_list"
 fi
 
 # Whether a finished PRD marks its topic done: decided now, while its plan (and
@@ -116,7 +216,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   fi
   if [[ -z $tail_kind || $tail_kind == code ]]; then
     tail_kind=""
-  elif left=$(node "$(dirname "$0")/landed.mjs" slices-left "$dir/plans/$topic-plan.md"); then
+  elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/landed.mjs" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
     if [[ -n $left ]]; then
       echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
     elif rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
@@ -131,7 +231,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
       mark_done=$topic
     fi
   else
-    echo "Not marking $topic done: plans/$topic-plan.md has no _Status_ slice table to read"
+    echo "Not marking $topic done: plans/$topic-plan.md has no _Status_ slice table to read, and no landing of $branch brought code"
   fi
   # --replan: a topic not marked done lands its Markdown tail all the same (plan-only too: the
   # _Status_ after the landing is what the replanner reads on the trunk). Decided before anything
@@ -154,7 +254,55 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   fi
   # The tail is landed or dropped only for a topic it now marks done.
   [[ -n $mark_done && $tail_kind != merged ]] || tail_kind=""
+  # With no worktree, marking done is all rm is for: short of it, nothing changes.
+  [[ -z $gone || -n $mark_done ]] ||
+    die "rm: $name has no worktree at $dir and isn't done (above), so nothing was changed: from the main checkout, run \`cd $main && $(tool_command prd) start $name\` to put it back, finish and land what's left there, then \`$(tool_command prd) rm $name\`"
 fi
+
+# --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
+# local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
+# fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
+# refuses with git's reason while the worktree, its session record and the session are all still
+# here: rotate's replan close then leaves the session running, the latest _Status_ not lost.
+if [[ -n ${replan_tail:-} ]]; then
+  if merge_out=$(git -C "$main" merge --quiet --no-ff -m "docs(${branch#"$prd_prefix"}): the Markdown after its last landing, for a replan" "$branch" 2>&1); then
+    echo "Landed $branch's $tail_n commit(s) past its last landing in $(parent_of "$branch") as $(git -C "$main" rev-parse --short HEAD), for a replan (publish: git -C $main push origin $(parent_of "$branch"))"
+  else
+    git -C "$main" merge --abort 2>/dev/null || true
+    why=$(grep -m1 -E '^(error|fatal|CONFLICT)' <<<"$merge_out" || true)
+    [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$merge_out" | tail -n1 || true)
+    die "rm --replan: $branch's $tail_n commit(s) past its last landing didn't merge into $(parent_of "$branch") (${why:-git merge failed}); nothing was removed"
+  fi
+fi
+
+# The sides go first (read above): from each side's main checkout with this file's
+# own path, the side's config (RISA_CONFIG and its mark) and none of this repo's
+# trunk or main, RISA_CROSS_HOME naming the home's worktree, as new.sh runs a side;
+# its slice worktrees, then its topic worktree, then its marker. A worktree already
+# gone is skipped; a removal that fails stops here, the home's worktree kept.
+side_rm() {
+  (cd "$1" && env -u RISA_MAIN -u TRUNK RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" \
+    bash "$loops_lib_dir/rm.sh" "$2" --no-registry ${force:+--force})
+}
+for entry in ${sides[@]+"${sides[@]}"}; do
+  IFS=$'\t' read -r side side_main s_topic s_worktree side_config <<<"$entry"
+  for d in "$side_main/.loops/$s_topic"-*/; do
+    [[ -d $d ]] || continue
+    d=${d%/} n=${d##*/}
+    n=${n#"$s_topic"-}
+    [[ $n =~ ^[0-9]+$ ]] || continue
+    want=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main" --slice "$n" | sed -n 's/^slice=//p')
+    [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$want" ]] || continue
+    side_rm "$side_main" "$s_topic-$n" "$side_config" || die "rm: couldn't remove side $side's $s_topic-$n ($side_main); $name stays"
+  done
+  if [[ -d $s_worktree ]]; then
+    side_rm "$side_main" "$s_topic" "$side_config" || die "rm: couldn't remove side $side's $s_topic ($side_main); $name stays"
+  else
+    echo "Side $side: $s_topic is already gone; skipped"
+  fi
+  node "$cross" unmark "$project_name" "$home_topic" --main "$side_main"
+  echo "Dropped side $side's marker for $s_topic"
+done
 
 # A standing topic's wave set its row's hot files; with its worktree gone they go too.
 clear_hot=""
@@ -176,19 +324,20 @@ case $branch in
   "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
   *) cost_topic="" ;;
 esac
-if [[ -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost.mjs" ledger "$cost_topic" 2>&1); then
+if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost.mjs" ledger "$cost_topic" 2>&1); then
   why=$(grep -m1 -E '^[A-Za-z]*Error' <<<"$cost_out" || true)
   [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$cost_out" | tail -n1 || true)
   echo "cost ledger: ${why:-it failed} (rm goes on)" >&2
 fi
 
 # Its stack, its data and its env files (the stack hook; nothing without a stack).
-# A repo with no stack hooks has neither to do (RISA-973).
-if has_hook stackDown; then
+# A repo with no stack hooks has neither to do (RISA-973). With no worktree
+# (RISA-1205), the rm that removed it took these, and its slot, already.
+if [[ -z $gone ]] && has_hook stackDown; then
   stack_hook stackDown "$dir" >/dev/null || die "couldn't take down $name's stack; the worktree stays ($(tool_command prd) stack down $name)"
 fi
 # Its test databases, worker copies too (the testDb hook; nothing when that server isn't running).
-if has_hook testDb; then
+if [[ -z $gone ]] && has_hook testDb; then
   stack_hook testDb drop "$name" || echo "couldn't drop $name's test database ($(tool_command prd) test-db list)" >&2
 fi
 # Whether a slice was merged into its parent, for the run log's slice-end (below).
@@ -209,10 +358,12 @@ if [[ -n ${RISA_CONFIG:-} ]]; then
     fi
   fi
 fi
-git -C "$main" worktree remove ${force:+--force} "$dir"
-# The caller was inside it (its own session, above): keep a cwd that exists.
-[[ -z $end_self ]] || cd "$main"
-release_slot "$name"
+if [[ -z $gone ]]; then
+  git -C "$main" worktree remove ${force:+--force} "$dir"
+  # The caller was inside it (its own session, above): keep a cwd that exists.
+  [[ -z $end_self ]] || cd "$main"
+  release_slot "$name"
+fi
 # The run log (run-log.mjs): a slice's end, for prd metrics. Never fails.
 [[ $branch != "$slice_prefix"* ]] || run_log slice-end "name=$name" "branch=$branch" "merged:=$slice_merged"
 # Its session record (session.sh), if it had one: the session itself isn't
@@ -244,16 +395,6 @@ case $tail_kind in
     ;;
 esac
 
-# --replan's tail (a topic not marked done): landed the same way, so the branch is merged and goes.
-if [[ -n ${replan_tail:-} ]]; then
-  if git -C "$main" merge --quiet --no-ff -m "docs(${branch#"$prd_prefix"}): the Markdown after its last landing, for a replan" "$branch" >/dev/null 2>&1; then
-    echo "Landed $branch's $tail_n commit(s) past its last landing in $(parent_of "$branch") as $(git -C "$main" rev-parse --short HEAD), for a replan (publish: git -C $main push origin $(parent_of "$branch"))"
-  else
-    git -C "$main" merge --abort 2>/dev/null || true
-    echo "Kept $branch: its $tail_n commit(s) past its last landing didn't merge cleanly into $(parent_of "$branch")" >&2
-  fi
-fi
-
 # Mark it done through the main checkout's backlog tool (one commit on dev); a
 # failure here doesn't undo the removal.
 if [[ -n $mark_done ]]; then
@@ -273,14 +414,16 @@ if [[ -n $clear_hot ]]; then
 fi
 
 parent=$(parent_of "$branch")
+done_what="Removed $name"
+[[ -z $gone ]] || done_what="Removed $name (its worktree was already gone)"
 if [[ -n $keep || -z $branch ]]; then
-  echo "Removed $name (branch ${branch:-?} kept)"
+  echo "$done_what (branch ${branch:-?} kept)"
 elif [[ -n $drop_tail ]]; then
   git -C "$main" branch -D "$branch" >/dev/null
-  echo "Removed $name and its branch $branch, dropping its $tail_n commit(s) past its last landing in $parent ($([[ $tail_kind == plan ]] && echo "they change only plans/$mark_done-plan.md" || echo "they change nothing"))"
+  echo "$done_what and its branch $branch, dropping its $tail_n commit(s) past its last landing in $parent ($([[ $tail_kind == plan ]] && echo "they change only plans/$mark_done-plan.md" || echo "they change nothing"))"
 elif git -C "$main" merge-base --is-ancestor "$branch" "$parent" 2>/dev/null; then
   git -C "$main" branch -D "$branch" >/dev/null
-  echo "Removed $name and its branch $branch (merged into $parent)"
+  echo "$done_what and its branch $branch (merged into $parent)"
   # A leftover remote branch: gone only when origin's tip is merged into the
   # parent too (a later push to it would be lost). Offline or no origin: skip.
   if remote_tip=$(git -C "$main" ls-remote --heads origin "refs/heads/$branch" 2>/dev/null | cut -f1) && [[ -n $remote_tip ]]; then
@@ -293,7 +436,7 @@ elif git -C "$main" merge-base --is-ancestor "$branch" "$parent" 2>/dev/null; th
     fi
   fi
 else
-  echo "Removed $name; kept $branch: it isn't merged into $parent yet"
+  echo "$done_what; kept $branch: it isn't merged into $parent yet"
 fi
 
 # Its own orchestrator or planner called this from inside the worktree (above):

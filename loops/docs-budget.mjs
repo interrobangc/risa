@@ -14,13 +14,13 @@ const DOCS = join(dirname(fileURLToPath(import.meta.url)), "docs");
 export const BUDGETS = {
   "backlog.md": 3 * KB,
   "hotfix.md": 3 * KB,
-  "inbox.md": 2 * KB + 8,
+  "inbox.md": 2 * KB + 400,
   "loop.md": 2230,
-  "machinery.md": 2397,
+  "machinery.md": 2707,
   "orchestration.md": 174,
-  "orchestrator.md": 4810,
-  "planner.md": 5 * KB + 16,
-  "project-config.md": 1 * KB,
+  "orchestrator.md": 5162,
+  "planner.md": 5 * KB + 1536,
+  "project-config.md": 1 * KB + 224,
   "recovery.md": 5 * KB + 4,
   "ship.md": 1 * KB,
 };

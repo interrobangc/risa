@@ -9,6 +9,8 @@
 //     account's reset, so it reopens with --carry-on on the current account, where
 //     open-session finds no transcript and opens fresh) (never while the drain says limited): the dispatcher's state records the claim, then the mark is cleared,
 //     so the pick sees it as resuming, never as a death to count;
+//   - a mark on a headless slice or side agent (a slice- or side- session) is only cleared,
+//     never claimed or reported: its orchestrator restarts its slices (risa slice --restart);
 //   - a mark on a session opened by hand is only reported (once: the mark is cleared after the
 //     report is filed); one on another managed session (a kept backlog or inbox session) is
 //     cleared, since the keep-alive brings those back;
@@ -103,7 +105,7 @@ export function resumeDecision({
       // A swap's mark is reset at once: the session moves to the current account.
       if (!m.stalled || (m.stalled.error !== SWAP_ERROR && stallHolds(m.stalled, now))) continue;
       const rec = records.get(m.session);
-      if (claims[m.session]) out.clear.push(m.session);
+      if (claims[m.session] || /^(slice|side)-/.test(m.session)) out.clear.push(m.session);
       else if (trees.has(m.session) && rec?.managed) {
         const pid = Number(m.stalled.pid);
         const claim = {

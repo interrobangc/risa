@@ -47,7 +47,20 @@ beforeEach(() => {
     RISA_SKEPTIC_DIR: skepticDir,
     RISA_ASK_POLL: "0.2",
   };
-  for (const k of ["RISA_ASK_NOTIFY", "RISA_SESSION", "RISA_ASK_DEFAULT_MIN"]) delete env[k];
+  for (const k of [
+    "RISA_ASK_NOTIFY",
+    "RISA_SESSION",
+    "RISA_SESSION_NAME",
+    "RISA_ASK_DEFAULT_MIN",
+    "RISA_ASK_RELAY_MIN",
+    "RISA_ASK_IDLE_MIN",
+    "RISA_ASK_REPORT_DAYS",
+    "RISA_ASK_ARCHIVE_DAYS",
+    "RISA_CLOCK_FILE",
+  ])
+    delete env[k];
+  // Hermetic: an empty records folder of its own, so no live backlog session is a go-between.
+  env.RISA_SESSIONS_DIR = mkdtempSync(join(root, "sessions-"));
   // The hook's limit: ask.mjs's default 10 s, scaled, so a hook that only runs slowly isn't cut off.
   env.RISA_ASK_NOTIFY_TIMEOUT = secs(10);
 });
@@ -120,7 +133,7 @@ const hhmm = (iso) => {
 };
 
 describe("pnpm prd ask", () => {
-  it("files a question: prints the id, the PushNotification line, and notifies", () => {
+  it("files a question: prints the id, the PushNotification line, and notifies", async () => {
     const r = askQuestion();
     expect(r.status, r.stderr).toBe(0);
     const lines = r.stdout.trim().split("\n");
@@ -129,8 +142,13 @@ describe("pnpm prd ask", () => {
     expect(lines[2]).toBe("Then wait in the background: pnpm prd ask --wait a1");
     const stored = JSON.parse(readFileSync(join(dir, "a1.json"), "utf8"));
     expect(stored).toMatchObject({ kind: "question", topic: "demo", options: ["yes", "after the check"] });
-    expect(readFileSync(join(root, "osascript.args"), "utf8")).toContain(
-      `${PROJECT} question: demo\nLand wave 1 now?\n`,
+    // RISA-1171: wait for the stub's args file (a loaded run's stub writes it late).
+    await vi.waitFor(
+      () =>
+        expect(readFileSync(join(root, "osascript.args"), "utf8")).toContain(
+          `${PROJECT} question: demo\nLand wave 1 now?\n`,
+        ),
+      { timeout: scaledWait(5_000), interval: 50 },
     );
   });
 
@@ -344,11 +362,69 @@ describe("pnpm prd asks", () => {
     expect(JSON.parse(prd(["asks", "--json"]).stdout)).toEqual([]);
   });
 
+  it("asks --tidy expires old reports, archives old answered asks, and refuses a bad knob", () => {
+    expect(prd(["asks", "--tidy"]).stdout).toBe("Nothing to tidy.\n");
+    const clockFile = join(root, "clock");
+    const T = Math.floor(Date.now() / 1000);
+    const at = (s) => {
+      writeFileSync(clockFile, String(T + s));
+      return { RISA_CLOCK_FILE: clockFile };
+    };
+    const DAY = 86_400;
+    prd(["ask", "--topic", "demo", "--report", "Landed."], at(0));
+    askQuestion(at(0));
+    prd(["answer", "a2", "1"]);
+    // Past both thresholds: the report (3 days) expires, the answered question (1 day) archives.
+    const r = prd(["asks", "--tidy"], at(4 * DAY));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("Tidied: 1 reports expired (a1), 1 asks archived (a2).\n");
+    expect(stored("a1")).toMatchObject({ expired: true });
+    expect(typeof stored("a1").doneAt).toBe("string");
+    expect(existsSync(join(dir, "a2.json"))).toBe(false);
+    expect(existsSync(join(dir, "archive", "a2.json"))).toBe(true);
+    // A minute later the just-expired report isn't a day past its expiry: it stays.
+    expect(prd(["asks", "--tidy", "--json"], at(4 * DAY + 60)).stdout).toBe(
+      JSON.stringify({ expired: [], archived: [] }, null, 2) + "\n",
+    );
+    expect(existsSync(join(dir, "a1.json"))).toBe(true);
+    // An archived ask is still found by id, and read-only.
+    expect(prd(["ask", "--wait", "a2"]).stdout).toBe("yes\n");
+    const done = prd(["asks", "--done", "a2"]);
+    expect(done.status).toBe(1);
+    expect(done.stderr).toMatch(/a2 is archived \(answered or dismissed\): read-only/);
+    // A day past the expiry, the report archives too; --json lists it.
+    expect(JSON.parse(prd(["asks", "--tidy", "--json"], at(5 * DAY + 60)).stdout)).toEqual({
+      expired: [],
+      archived: ["a1"],
+    });
+    for (const k of ["RISA_ASK_REPORT_DAYS", "RISA_ASK_ARCHIVE_DAYS"]) {
+      const bad = prd(["asks", "--tidy"], { [k]: "x" });
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toContain(k);
+    }
+  });
+
   it("is in pnpm prd help under its own group", () => {
     const help = prd(["help"]).stdout;
     const group = help.slice(help.indexOf("\n  Asks"));
     expect(group).toMatch(/^\n {2}Asks /);
-    for (const c of ["ask --topic", "ask --wait", "asks [--json]", "asks --done", "answer <id>"])
+    for (const c of [
+      "ask --topic",
+      "--blocks now|soon|no",
+      "the relay line",
+      "ask --wait",
+      "76:",
+      "asks [--json]",
+      "asks --done",
+      "asks --tidy",
+      "RISA_ASK_REPORT_DAYS",
+      "RISA_ASK_ARCHIVE_DAYS",
+      "asks --go-between",
+      "asks --relay",
+      "asks --relayed",
+      "asks --watch",
+      "answer <id>",
+    ])
       expect(group.split("\n\n")[0]).toContain(c);
   });
 });
@@ -565,5 +641,205 @@ describe("a skeptic before every ask", () => {
         /isn't one of the options/,
       );
     });
+  });
+});
+
+describe("the go-between (asks-relay)", () => {
+  const RELAY_LINE = "The backlog session relays it to the user: send no PushNotification.";
+  const PUSH = /^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/;
+  let loopsDir, sessionsDir;
+  beforeEach(() => {
+    // The main checkout's layout: .loops/.asks beside .loops/.sessions and .loops/.heartbeat.
+    loopsDir = join(mkdtempSync(join(root, "main-")), ".loops");
+    dir = join(loopsDir, ".asks");
+    sessionsDir = join(loopsDir, ".sessions");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(sessionsDir, { recursive: true });
+    env.RISA_ASKS_DIR = dir;
+    env.RISA_SESSIONS_DIR = sessionsDir;
+  });
+  const record = (name, fields) =>
+    writeFileSync(join(sessionsDir, `${name}.json`), JSON.stringify({ topic: name, ...fields }));
+  /** A record live by isLive: this test's own pid, started when it did. */
+  const live = (name, kind, fields = {}) =>
+    record(name, {
+      kind,
+      pid: process.pid,
+      started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      ...fields,
+    });
+  const goBetween = () => live("backlog", "backlog");
+  /** File the question as session NAME (its record's), past a skeptic's ask verdict. */
+  const fileAs = (name, more = [], extra = {}) => {
+    const id = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "ask",
+      why: "the user's call",
+      topic: "demo",
+      question: "Land wave 1 now?",
+      offers: ["yes", "after the check"],
+      askerClass: "waits",
+    }).id;
+    return raw(
+      [
+        "ask",
+        "--topic",
+        "demo",
+        "--question",
+        "Land wave 1 now?",
+        "--option",
+        "yes",
+        "--option",
+        "after the check",
+        "--recommend",
+        "yes",
+        "--waits",
+        "--skeptic",
+        id,
+        "--session",
+        name,
+        ...more,
+      ],
+      { RISA_SESSION_NAME: name, ...extra },
+    );
+  };
+  const tab = () => record("prd-demo", { kind: "prd", pid: 999_999 });
+  const headless = () =>
+    record("prd-demo", { kind: "prd", pid: 999_999, headless: "true", sessionId: "s-1" });
+  const unset = { RISA_SESSIONS_DIR: undefined };
+  const lines = (r) => r.stdout.trim().split("\n");
+
+  it("with no live backlog session a question prints the push line as today", () => {
+    tab();
+    record("backlog", { kind: "backlog", pid: 999_999, started: new Date().toISOString() }); // not live
+    const r = fileAs("prd-demo");
+    expect(r.status, r.stderr).toBe(0);
+    expect(lines(r)[1]).toMatch(PUSH);
+    expect(stored("a1").push).toBeUndefined();
+  });
+
+  for (const [how, extra] of [
+    ["RISA_SESSIONS_DIR set", {}],
+    ["RISA_SESSIONS_DIR unset", unset],
+  ])
+    it(`with a live backlog session a question prints the relay line, push go-between (${how})`, () => {
+      tab();
+      live("backlog-triage", "backlog"); // a task backlog session is no go-between
+      expect(fileAs("prd-demo", [], extra).stdout).toMatch(/\nNow send a PushNotification: /);
+      expect(stored("a1").push).toBeUndefined();
+      expect(raw(["asks", "--go-between"], extra).stdout).toBe("none\n");
+      goBetween();
+      const r = fileAs("prd-demo", [], extra);
+      expect(r.status, r.stderr).toBe(0);
+      expect(lines(r)).toEqual(["a2", RELAY_LINE, "Then wait in the background: pnpm prd ask --wait a2"]);
+      expect(stored("a2").push).toBe("go-between");
+      expect(raw(["asks", "--go-between"], extra).stdout).toBe("live\n");
+    });
+
+  it("a headless asker's question goes to a live go-between too: push go-between, the relay line", () => {
+    headless();
+    goBetween();
+    const r = fileAs("prd-demo");
+    expect(lines(r)[1]).toBe(RELAY_LINE);
+    expect(stored("a1").push).toBe("go-between");
+  });
+
+  it("a headless asker's question with no go-between live stays push: dispatcher", () => {
+    headless();
+    const r = fileAs("prd-demo");
+    expect(lines(r)[1]).toBe("Headless session: the dispatcher pushes this question; nothing to send.");
+    expect(stored("a1").push).toBe("dispatcher");
+  });
+
+  it("--wait on an overdue relay exits 76 with the push line once; the next --wait waits on", async () => {
+    tab();
+    goBetween();
+    fileAs("prd-demo");
+    const w = raw(["ask", "--wait", "a1", "--timeout", secs(10)], { RISA_ASK_RELAY_MIN: "0" });
+    expect(w.status, w.stderr).toBe(76);
+    expect(lines(w)[0]).toMatch(/^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/);
+    expect(lines(w)[1]).toBe("Then run --wait a1 again: pnpm prd ask --wait a1");
+    expect(stored("a1")).toMatchObject({ push: "asker", relayedAt: null });
+    expect(typeof stored("a1").pushedAt).toBe("string");
+    const again = start(["ask", "--wait", "a1", "--timeout", "1"]);
+    expect(await again.exit).toBe(75);
+  });
+
+  it("a headless asker's --wait never exits 76", async () => {
+    headless();
+    goBetween();
+    fileAs("prd-demo");
+    expect(stored("a1").push).toBe("go-between");
+    env.RISA_ASK_RELAY_MIN = "0";
+    expect(await start(["ask", "--wait", "a1", "--timeout", "1"]).exit).toBe(75);
+    expect(stored("a1").pushedAt).toBeUndefined();
+  });
+
+  it("asks --relayed --pushed marks it, and a later --wait doesn't exit 76", async () => {
+    tab();
+    goBetween();
+    fileAs("prd-demo");
+    const r = raw(["asks", "--relayed", "a1", "--pushed"]);
+    expect(r.stdout, r.stderr).toBe("a1 relayed and pushed\n");
+    expect(typeof stored("a1").relayedAt).toBe("string");
+    expect(typeof stored("a1").pushedAt).toBe("string");
+    env.RISA_ASK_RELAY_MIN = "0";
+    expect(await start(["ask", "--wait", "a1", "--timeout", "1"]).exit).toBe(75);
+    expect(raw(["asks", "--relayed", "a9"]).stderr).toMatch(/no ask a9/);
+    expect(raw(["asks", "--pushed"]).stderr).toMatch(/goes with --relayed/);
+  });
+
+  it("asks --relay --json: push only a blocked-now question the go-between took, while the user is away", () => {
+    tab();
+    fileAs("prd-demo"); // a1: no go-between at filing, so its asker pushed
+    goBetween();
+    fileAs("prd-demo"); // a2: now
+    fileAs("prd-demo", ["--blocks", "soon"]); // a3: soon
+    prd(["ask", "--topic", "demo", "--report", "Wave 1 landed.", "--session", "prd-demo"]); // a4
+    const relay = () => JSON.parse(raw(["asks", "--relay", "--json"]).stdout);
+    const away = relay();
+    const of = (plan, id) => plan.questions.find((q) => q.id === id);
+    expect(away.questions.map((q) => q.id)).toEqual(["a1", "a2", "a3"]);
+    expect(of(away, "a2")).toMatchObject({ push: true, urgency: "now" });
+    expect(of(away, "a2").pushLine).toMatch(PUSH);
+    expect(of(away, "a1")).toMatchObject({ push: false, pushLine: null });
+    expect(of(away, "a3")).toMatchObject({ push: false, urgency: "soon" });
+    expect(away.reports.map((a) => a.id)).toEqual(["a4"]);
+    // The user typed to the go-between just now: no push.
+    const hb = join(loopsDir, ".heartbeat", "backlog");
+    mkdirSync(hb, { recursive: true });
+    writeFileSync(
+      join(hb, "session.json"),
+      JSON.stringify({
+        session: "backlog",
+        pid: process.pid,
+        agent: null,
+        promptAt: new Date().toISOString(),
+      }),
+    );
+    expect(of(relay(), "a2")).toMatchObject({ push: false, pushLine: null });
+    // An older prompt than RISA_ASK_IDLE_MIN: away again.
+    const r = JSON.parse(raw(["asks", "--relay", "--json"], { RISA_ASK_IDLE_MIN: "0" }).stdout);
+    expect(of(r, "a2").push).toBe(true);
+    // Relayed ones leave the list; the text form shows each in full.
+    raw(["asks", "--relayed", "a1"]);
+    expect(relay().questions.map((q) => q.id)).toEqual(["a2", "a3"]);
+    const text = raw(["asks", "--relay"]).stdout;
+    expect(text).toMatch(
+      /^a2 {2}demo {2}\d+s ago, prd-demo, blocks now \(its session has ended\), push no\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)/,
+    );
+    expect(text).toContain("REPORTS (1; a digest, never pushed)");
+  });
+
+  it("asks --watch exits printing a question filed after it started", async () => {
+    tab();
+    goBetween();
+    fileAs("prd-demo");
+    const w = start(["asks", "--watch"]);
+    await new Promise((r) => setTimeout(r, 800));
+    expect(w.child.exitCode).toBe(null);
+    fileAs("prd-demo");
+    expect(await w.exit).toBe(0);
+    expect(w.out).toBe("a2\n");
   });
 });

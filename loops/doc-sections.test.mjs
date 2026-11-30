@@ -9,7 +9,7 @@ const docs = new URL("./docs/", import.meta.url);
 const LAST = {
   "backlog.md": "## Deciding what's next",
   "hotfix.md": "# Hotfix handbook",
-  "inbox.md": "## Starting it",
+  "inbox.md": "## Research notes",
   "loop.md": "## Loop rules",
   "machinery.md": "## Worktrees and leases",
   "orchestration.md": "# How work gets done",
@@ -80,3 +80,26 @@ it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) 
   const text = readFileSync(new URL(`${role}.md`, docs), "utf8");
   expect(sectionOf(text, section), `loops/docs/${role}.md has no "${section}" section`).toBeDefined();
 });
+
+// A prompt also cites its own handbook's sections in prose ("the handbook's _Models_"):
+// each must be a heading of that handbook (RISA-1130).
+const HANDBOOK = { "orchestrator.sh": "orchestrator", "plan.sh": "planner", "slice.sh": "loop" };
+const cites = Object.entries(HANDBOOK).flatMap(([file, role]) =>
+  [
+    ...readFileSync(new URL(`./prompts/${file}`, import.meta.url), "utf8").matchAll(
+      /\b(?:the|your) handbook's _([^_]+)_/g,
+    ),
+  ].map((m) => ({ file, role, section: m[1] })),
+);
+
+it("finds the handbook citations", () => {
+  expect(cites.map((c) => c.section)).toContain("Docs at landing");
+});
+
+it.each(cites)(
+  "loops/prompts/$file: the handbook section $section exists in $role.md",
+  ({ role, section }) => {
+    const text = readFileSync(new URL(`${role}.md`, docs), "utf8");
+    expect(sectionOf(text, section), `loops/docs/${role}.md has no "${section}" section`).toBeDefined();
+  },
+);

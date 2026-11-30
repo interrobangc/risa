@@ -136,6 +136,36 @@ describe("proposeTier", () => {
   });
 });
 
+describe("Risa's own rules", () => {
+  // Risa's tooling is its product: its byPath names the core's folders, so code there
+  // asks for the unit tier where another project's asks for none.
+  const risa = checkPlanFor(loadConfig({ path: join(HERE, "..", CONFIG_NAME) }));
+
+  it.each(["loops/fleet.mjs", "backlog/x.mjs", "bin/risa", "ci/gate.mjs", "release/ship.mjs"])(
+    "a change to %s asks for unit",
+    (file) => {
+      expect(risa.proposeTier(["loops/docs/loop.md", file])).toEqual({
+        tier: "unit",
+        reason: `Risa's own code (${file})`,
+      });
+    },
+  );
+
+  it("Markdown under them still asks for none", () => {
+    expect(risa.proposeTier(["loops/docs/loop.md", "loops/docs/planner.md"])).toEqual({
+      tier: "none",
+      reason: "docs and tooling only",
+    });
+  });
+
+  it("a project whose rules name no such path keeps none for a tooling-only diff", () => {
+    expect(fixture.proposeTier(["loops/fleet.mjs", "backlog/x.mjs"])).toEqual({
+      tier: "none",
+      reason: "docs and tooling only",
+    });
+  });
+});
+
 describe("reading the tier data", () => {
   it("waits until it is asked for: a broken tier file fails no import, and the CLI says so in one line", () => {
     const root = mkdtempSync(join(tmpdir(), "check-plan-tiers-"));
@@ -523,6 +553,139 @@ describe("check-plan.mjs CLI, on the sample project", () => {
   });
 });
 
+describe("waveProposal", () => {
+  const full = { tier: "full", reason: "a file no rule covers (lib/a.mjs)" };
+  const unit = { tier: "unit", reason: "unit code (lib/u.mjs)" };
+  const { waveProposal } = fixture;
+
+  it("with no waveTier gives the wave's own, last or not", () => {
+    expect(waveProposal({ wave: full, whole: full, last: false })).toEqual(full);
+    expect(waveProposal({ wave: unit, whole: full, last: true, waveTier: null })).toEqual(unit);
+  });
+
+  it("caps a wave before the last at waveTier, naming what the last runs", () => {
+    expect(waveProposal({ wave: full, whole: full, last: false, waveTier: "components" })).toEqual({
+      tier: "components",
+      reason: "capped at components: not the last wave; the last runs full",
+    });
+  });
+
+  it("leaves a wave already below the cap as it is", () => {
+    expect(waveProposal({ wave: unit, whole: full, last: false, waveTier: "components" })).toEqual(unit);
+  });
+
+  it("runs the last wave at the whole PRD's highest", () => {
+    expect(waveProposal({ wave: unit, whole: full, last: true, waveTier: "components" })).toEqual({
+      tier: "full",
+      reason: "the PRD's last wave: a file no rule covers (lib/a.mjs)",
+    });
+    expect(waveProposal({ wave: full, whole: unit, last: true, waveTier: "components" })).toEqual(full);
+  });
+
+  it("gives a standing topic's wave its own, whatever the whole is", () => {
+    for (const last of [true, false])
+      expect(waveProposal({ wave: unit, whole: full, last, standing: true, waveTier: "components" })).toEqual(
+        unit,
+      );
+  });
+});
+
+describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
+  it("caps a prd/ branch's wave before its last, and runs the last at the whole PRD's tier", () => {
+    const root = mkdtempSync(join(tmpdir(), "check-plan-wave-"));
+    const repo = join(root, "repo");
+    const conf = join(root, "conf");
+    try {
+      const fixtureRoot = join(HERE, "fixture-project");
+      const config = JSON.parse(readFileSync(join(fixtureRoot, "risa.json"), "utf8"));
+      config.branches = { ...config.branches, trunk: "main", protected: ["staging"] };
+      mkdirSync(conf, { recursive: true });
+      copyFileSync(join(fixtureRoot, config.paths.checkPlanRules), join(conf, config.paths.checkPlanRules));
+      const tiers = JSON.parse(readFileSync(join(fixtureRoot, config.paths.tierData), "utf8"));
+      writeFileSync(join(conf, config.paths.tierData), JSON.stringify({ ...tiers, waveTier: "components" }));
+      writeFileSync(join(conf, CONFIG_NAME), JSON.stringify(config));
+      const bare = join(root, "bare");
+      mkdirSync(bare, { recursive: true });
+      writeFileSync(join(bare, config.paths.tierData), JSON.stringify(tiers));
+      copyFileSync(join(fixtureRoot, config.paths.checkPlanRules), join(bare, config.paths.checkPlanRules));
+      writeFileSync(join(bare, CONFIG_NAME), JSON.stringify(config));
+
+      mkdirSync(repo);
+      const git = (...args) =>
+        execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          encoding: "utf8",
+        }).trim();
+      const commit = (files) => {
+        for (const [file, text] of Object.entries(files)) {
+          if (text === null) rmSync(join(repo, file));
+          else {
+            mkdirSync(dirname(join(repo, file)), { recursive: true });
+            writeFileSync(join(repo, file), text);
+          }
+        }
+        git("add", "-A");
+        git("commit", "-qm", "c");
+        return git("rev-parse", "HEAD");
+      };
+      const land = () => {
+        git("checkout", "-q", "main");
+        git("merge", "-q", "--no-ff", "-m", "land", "prd/wave");
+        git("checkout", "-q", "prd/wave");
+      };
+      const planWith = (state) =>
+        `# Plan\n\n## Status\n\n| Slice | State |\n| --- | --- |\n| 1 | merged |\n| 2 | ${state} |\n`;
+      const PLAN = "plans/wave-plan.md";
+      const propose = (head, branch, { more = [], dir = conf } = {}) => {
+        const r = spawnSync(
+          "node",
+          [CLI, "--propose", "--repo", repo, "--base", "main", "--head", head, "--branch", branch, ...more],
+          { encoding: "utf8", env: { ...process.env, RISA_CONFIG: join(dir, CONFIG_NAME) } },
+        );
+        expect(r.stderr).toBe("");
+        return r.stdout.split("\n").slice(0, 2);
+      };
+
+      git("init", "-q", "-b", "main");
+      commit({ "README.md": "a\n" });
+      git("checkout", "-qb", "prd/wave");
+      commit({ [PLAN]: planWith("planned"), "lib/a.mjs": "export {};\n" });
+      land();
+      commit({ "api/b.ts": "export {};\n" });
+      land();
+
+      // A wave below the cap stays its own; the last of that diff runs the earlier full landing's tier.
+      const below = commit({ "api/d.ts": "export {};\n" });
+      expect(propose(below, "prd/wave")).toEqual(["integration", "server code (api/d.ts)"]);
+      const last = commit({ [PLAN]: planWith("merged") });
+      expect(propose(last, "prd/wave")).toEqual([
+        "full",
+        "the PRD's last wave: a file no rule covers (lib/a.mjs)",
+      ]);
+      // A standing topic with no slice left proposes its own wave's diff.
+      expect(propose(last, "prd/wave", { more: ["--standing"] })).toEqual([
+        "integration",
+        "server code (api/d.ts)",
+      ]);
+
+      // A full wave with a slice left is capped.
+      const over = commit({ [PLAN]: planWith("planned"), "lib/c.mjs": "export {};\n" });
+      expect(propose(over, "prd/wave")).toEqual([
+        "components",
+        "capped at components: not the last wave; the last runs full",
+      ]);
+      const own = ["full", "a file no rule covers (lib/c.mjs)"];
+      // As today: a hotfix/ branch, data without waveTier.
+      expect(propose(over, "hotfix/wave")).toEqual(own);
+      expect(propose(over, "prd/wave", { dir: bare })).toEqual(own);
+      // No plan to read counts as the last.
+      const noPlan = commit({ [PLAN]: null });
+      expect(propose(noPlan, "prd/wave")).toEqual(own);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("parseArgs", () => {
   it("takes --mode with prd check's refs", () => {
     expect(parseArgs(["--mode", "slice", "--repo", "d", "--base", "b", "--head", "HEAD"])).toEqual({
@@ -541,6 +704,8 @@ describe("parseArgs", () => {
     [["--mode"], "--mode needs a value"],
     [["--propose", "--base", "--head", "x"], "--base needs a value"],
     [["--propose", "--head", "x"], "--head needs --base"],
+    [["--propose", "--branch", "prd/x"], "--branch needs --propose and --base"],
+    [["--propose", "--base", "b", "--standing"], "--standing needs --branch"],
   ])("%j is refused: %s", (argv, error) => {
     const r = parseArgs(argv);
     expect(r.ok).toBe(false);

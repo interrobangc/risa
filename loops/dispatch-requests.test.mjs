@@ -6,14 +6,21 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { createRequest } from "./session-requests.mjs";
+import { afterAll, describe, expect, it } from "vitest";
+import { createRequest, requestLine } from "./session-requests.mjs";
 import { loadConfig } from "./config.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { launchBin, sessionLine, sh } from "./dispatch.mjs";
 import {
   HERE,
   root,
@@ -30,6 +37,65 @@ import {
 } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
+
+// RISA-1125: a dispatcher from release v0.2.4 in a project pinned to v0.2.5 (a pin its
+// own pickup moved, or a release whose code hashes the same) launches v0.2.5's scripts.
+describe("the launch's scripts", () => {
+  const at = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-launch-")));
+  const home = join(at, "home");
+  const release = (/** @type {string} */ v) => {
+    const dir = join(home, ".risa", "releases", v);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "risa"), "#!/usr/bin/env bash\n");
+    return dir;
+  };
+  const old = release("v0.2.4");
+  const pinned = release("v0.2.5");
+  /** A fake project's main checkout pinning PIN, and the env a dispatcher there has (lib.sh's found mark). */
+  const project = (/** @type {string} */ pin) => {
+    const dir = join(at, `project-${pin}`);
+    mkdirSync(join(dir, ".git"), { recursive: true });
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(dir, "risa.json"), `${JSON.stringify({ ...raw, risaVersion: pin })}\n`);
+    const file = join(dir, "risa.json");
+    return { dir, env: { HOME: home, RISA_CONFIG: file, RISA_CONFIG_FOUND: file } };
+  };
+  const launch = (/** @type {string} */ pin, own = old) => {
+    const { dir, env } = project(pin);
+    const bin = launchBin({ main: dir, env, own });
+    return {
+      start: sessionLine({ kind: "prd", topic: "fixes-bug", dir, wrapper: join(bin, "session.sh") }),
+      request: requestLine({
+        request: /** @type {any} */ ({ session: "backlog-x", model: "opus", remote: "backlog - x" }),
+        main: dir,
+        wrapper: join(bin, "session.sh"),
+        sh,
+      }),
+    };
+  };
+
+  it("names the pinned release's session.sh when the pin is newer than the dispatcher's release", () => {
+    const { start, request } = launch("0.2.5");
+    expect(start).toContain(` && ${join(pinned, "loops", "session.sh")} prd-fixes-bug --auto --managed -- `);
+    expect(start).toContain(`$(${join(pinned, "loops", "prompt.sh")} orchestrator fixes-bug --auto)`);
+    expect(request).toContain(`${join(pinned, "loops", "session.sh")} backlog-x `);
+    for (const line of [start, request]) expect(line).not.toContain(old);
+  });
+
+  it("with the pin unchanged it is as before: the dispatcher's own release", () => {
+    const { start } = launch("0.2.4");
+    expect(start).toContain(` && ${join(old, "loops", "session.sh")} prd-fixes-bug `);
+    expect(start).not.toContain(pinned);
+  });
+
+  it("keeps its own when the pinned release isn't installed, or it runs from a checkout", () => {
+    expect(launch("0.2.9").start).toContain(join(old, "loops", "session.sh"));
+    const checkout = join(at, "checkout");
+    expect(launch("0.2.5", checkout).start).toContain(join(checkout, "loops", "session.sh"));
+  });
+
+  afterAll(() => rmSync(at, { recursive: true, force: true }));
+});
 
 describe("the session-request tick", () => {
   const requests = () => join(loops, ".requests");
@@ -136,7 +202,8 @@ describe("the session-request tick", () => {
   it("the keep-alive never reopens a named session", () => {
     deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
     writeFileSync(join(root, "processes"), "claude-stub --remote-control backlog You are\n");
-    ok(["--once"], { RISA_KEEP_SESSIONS: "on" });
+    // The tender (queue-tender) is its own kept kind: off here, so every open counts.
+    ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
     expect(openCalls()).toEqual([]);
   });
 

@@ -31,6 +31,8 @@ const MODULES = [
   "context.mjs",
   "heartbeat.mjs",
   "keep-alive.mjs",
+  "on-demand.mjs",
+  "bye.mjs",
   "session-requests.mjs",
   "notices.mjs",
   "messages.mjs",
@@ -57,6 +59,7 @@ const MODULES = [
   "land-journal.mjs",
   "finish.mjs",
   "land-idle.mjs",
+  "run-log.mjs",
   "metrics.mjs",
   "check-times.mjs",
   "landed.mjs",
@@ -145,7 +148,7 @@ beforeAll(() => {
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
-  for (const f of ["registry.mjs", "format.mjs"])
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
     copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
@@ -319,7 +322,7 @@ describe("dispatch --restart (RISA-1009)", () => {
       env: headless,
     });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("--restart needs iTerm2");
+    expect(r.stderr).toContain("--restart needs a terminal tab (iTerm2, else tmux)");
     expect(r.stderr).toContain(`the running one (pid ${holder.pid}) was left running`);
     expect(alive(/** @type {number} */ (holder.pid))).toBe(true);
     expect(lockHolder(lock)).toBe(holder.pid);

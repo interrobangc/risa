@@ -10,15 +10,21 @@
 // warning, as does a malformed one. An optional `Blocked by: slice 3` (or `3`,
 // `1, 2`, `none`) names the slices this one waits for, and an optional
 // `Check: loops/x.test.mjs` the one test file the slice's narrow check runs,
+// (a Check of `none`, or `none` then a parenthesised note, as
+// `none (Markdown only: pnpm format:check, …)`, names no check: RISA-1176),
 // and an optional `Model: opus|sonnet` the model its agent runs on (opus when
 // left out; any other model is an error, and the command exits 1); leaving any
 // of them out is fine here (check-plan.mjs's planBudget warns on a missing
-// Check). (`doc planner`.)
+// Check). An optional `Repo: <project name>` names the configured project
+// whose code the slice changes (cross.mjs; left out, the topic's own repo): a
+// lowercase slug, else an error as a bad Model. (`doc planner`.)
 //
 //   node slice-fields.mjs <n> [plan-file]   (the plan on stdin when no file)
-//     prints "Stack: …", "Reads: …", "Tests: …" and "Model: …", warnings on stderr
-//   node slice-fields.mjs <n> [plan-file] --get stack|reads|tests|check|model
-//     prints one field's value only (stack: yes or no; model: opus or sonnet)
+//     prints "Stack: …", "Reads: …", "Tests: …" and "Model: …" (and "Repo: …"
+//     when the slice gives one), warnings on stderr
+//   node slice-fields.mjs <n> [plan-file] --get stack|reads|tests|check|model|repo
+//     prints one field's value only (stack: yes or no; model: opus or sonnet;
+//     repo: the name, or an empty line)
 // A slice's body is also read for line-number anchors (`file.mjs ~158`,
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (anchors.mjs) warns on each.
@@ -27,15 +33,19 @@ import { isMain } from "./is-main.mjs";
 
 export const FIELDS = ["stack", "reads", "tests"];
 /** Known fields a slice may leave out without a warning. */
-export const OPTIONAL_FIELDS = ["blocked by", "check", "model"];
+export const OPTIONAL_FIELDS = ["blocked by", "check", "model", "repo"];
 /** The models a slice may run on, the default first (haiku is a helper's, never a slice's). */
 export const MODELS = ["opus", "sonnet"];
 /** What `--get` prints. */
-const GETS = [...FIELDS, "check", "model"];
+const GETS = [...FIELDS, "check", "model", "repo"];
+/** A Repo value: a project config's `name`, a lowercase slug. */
+export const REPO_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
 const HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const FIELD = /^([A-Za-z]+(?:\s+[A-Za-z]+)*)\s*:\s*(.*)$/;
 const fieldName = (raw) => raw.toLowerCase().replace(/\s+/g, " ");
+/** A Check of `none`, alone or with a parenthesised note: no check (RISA-1176). */
+const NO_CHECK = /^none(?:\s*\(.*\))?$/is;
 
 /** Split on commas outside parentheses: "a (b, c), d" → ["a (b, c)", "d"]. */
 export function splitList(text) {
@@ -85,12 +95,13 @@ export function parseFieldsLine(line) {
 /**
  * The fields of slice `n` in a plan's text.
  * → { found, stack: boolean, reads: string[], readsText, tests: string[], blockedBy: number[],
- *     check: string[], model: "opus"|"sonnet", given: string[], missing: string[],
+ *     check: string[], model: "opus"|"sonnet", repo: string | null, given: string[], missing: string[],
  *     warnings: string[], errors: string[] }
  * `given` names the fields the slice's fields line gives (lowercased).
  * `found` is false when the plan has no such slice heading. Defaults apply to
  * anything missing or malformed, and each such case adds a warning; an
- * unknown Model is an error instead (the model stays opus).
+ * unknown Model, or a Repo that isn't a lowercase slug, is an error instead
+ * (the model stays opus; the repo null).
  */
 export function sliceFields(planText, n) {
   const lines = planText.split(/\r?\n/);
@@ -103,6 +114,7 @@ export function sliceFields(planText, n) {
     blockedBy: [],
     check: [],
     model: MODELS[0],
+    repo: /** @type {string | null} */ (null),
     given: [],
     missing: [],
     warnings: [],
@@ -152,11 +164,18 @@ export function sliceFields(planText, n) {
         result.warnings.push(`Blocked by takes slice numbers, not "${item}"`);
     }
   }
-  if ("check" in values) result.check = splitList(values.check);
+  if ("check" in values && !NO_CHECK.test(values.check.trim())) result.check = splitList(values.check);
   if ("model" in values) {
     const v = values.model.toLowerCase();
     if (MODELS.includes(v)) result.model = /** @type {"opus"|"sonnet"} */ (v);
     else result.errors.push(`Model must be ${MODELS.join(" or ")}, not "${values.model}"`);
+  }
+  if ("repo" in values) {
+    if (REPO_NAME.test(values.repo)) result.repo = values.repo;
+    else
+      result.errors.push(
+        `Repo must be a project's name (lowercase letters, digits and -), not "${values.repo}"`,
+      );
   }
   result.given = Object.keys(values);
   result.missing = FIELDS.filter((f) => !(f in values));
@@ -299,13 +318,14 @@ export function mergedSlices(
   return merged;
 }
 
-/** The four lines prompt.sh prints. */
+/** The four lines prompt.sh prints, and a fifth, Repo, only when the slice gives one. */
 export function formatFields(f) {
   return [
     `Stack: ${f.stack ? "yes" : "no"}`,
     `Reads: ${f.readsText || "nothing besides AGENTS.md"}`,
     `Tests: ${f.tests.length ? f.tests.join(", ") : "none named"}`,
     `Model: ${f.model}`,
+    ...(f.repo ? [`Repo: ${f.repo}`] : []),
   ].join("\n");
 }
 
@@ -336,6 +356,7 @@ function main(argv) {
   else if (get === "tests") process.stdout.write(`${f.tests.join(", ")}\n`);
   else if (get === "check") process.stdout.write(`${f.check.join(", ")}\n`);
   else if (get === "model") process.stdout.write(`${f.model}\n`);
+  else if (get === "repo") process.stdout.write(`${f.repo ?? ""}\n`);
   else process.stdout.write(`${formatFields(f)}\n`);
   return 0;
 }

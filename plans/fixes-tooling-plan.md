@@ -6,6 +6,10 @@
 
 **From the user:**
 
+- 2026-11-29 (relayed by the backlog session, during wave 30; the user had broken Claude settings.json earlier and nothing was starting): "tell prd-fixes-tooling to handoff when safe to pick up the latest claude permissions"
+- 2026-11-29 (in this session, on slice 81 making the fixes minimum a hard gate): "i do not like the fixes gate of 3"
+- 2026-11-29 (in this session, asked what a fixes lane needs before it starts; the user picked the option): "No minimum (Recommended)"
+- 2026-11-29 (relayed by the backlog session; asked whether to close out the idle fixes-tooling lane): "close it"
 - 2026-11-28 (relayed by the backlog session, on the account switch to ~/.claude-personal): "and notify orchesrators"
 - 2026-11-28 (relayed by the backlog session; asked when to cut the next release tag, with Caretook needing only wave 15's entry points, the user picked the option): "As soon as wave 15 lands"
 - 2026-11-28 (relayed by the backlog session; after "I see a LOT of prds (and especially planners) going way over soft limit", asked whether to change the limits): "Pull RISA-1056 forward"
@@ -13,32 +17,26 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item                 | Model | State  | Merge into `prd/fixes-tooling`             |
-| ----- | ---- | -------------------- | ----- | ------ | ------------------------------------------ |
-| 69    | 17   | RISA-1112            | opus  | merged | 9de5cc2                                    |
-| 70    | 17   | RISA-1127, RISA-1145 | opus  | merged | 0ac5b02                                    |
-| 71    | 17   | RISA-1128            | opus  | merged | 3b8e843 (conflict in anchors.mjs resolved) |
-| 72    | 17   | RISA-1138            | opus  | merged | aa713ae                                    |
-| 73    | 17   | RISA-1143            | opus  | merged | 45c2115                                    |
+| Slice | Wave | Item      | Model | State                               | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------------------------- | ------------------------------ |
+| 93    | 32   | RISA-1222 | opus  | handed off, check green on 959636cd | e456e3cc                       |
 
-Wave 17 (session started 2026-11-28, on opus): slices 69 to 73. Synced main in (494dbc6, `--force`: slice 72's test came with fixes-perf). Out of this topic on the backlog session's word: RISA-1142 to usage-aware-drain, RISA-1149 to research-store, RISA-1135 closed (landed by d3dec1c), RISA-1134 held for the user's product call.
+Wave 32 (2026-11-30): slice 93 only.
 
-**Wave 16 landed** 2026-11-28 in main as 415f50e through PR #63: slices 65, 66, 67, 68, all opus (RISA-1110, RISA-1109, RISA-1056; merges 4047193, 0301a22, 8d2b25a, c23e54f with slice 68's fix de47604). Urgent's behaviour was decided by the ask skeptic (s44, ask a100, option A; the user may veto it). Edits in usage-aware-drain's hot files were agreed with Capt Janeway. Synced twice (the second, `--force`, took usage-aware-drain's wave 1); CI unit green on ccc6d72 (run 46213605206); Codex clean on ccc6d72. Report filed; to-test/2026-11-28-2121-fixes-tooling.md; slice worktrees removed. Docs folded by slice 68 (orchestrator, backlog, machinery). Takes effect with the next release tag.
+**Wave 31 landed** 2026-11-30 in main as 2a68596f through PR #190: slice 91, opus (RISA-1219; merges c1de4f1e, fix 5f229739): land-unsynced.test.mjs's limit is `scaledWait(2 * BASE.testTimeout)` (the limit is read once at collection, before the run's load builds), and test-limits.test.mjs's pin takes a single-digit multiple; slice 92, opus (RISA-1221; merge a528523d): browser.sh's `kill_tree` signals a parent before its children, so no shell reaps and prints "Terminated: 15". CI unit green on eaa4fcb3 (run 46364652919) after one fix round. Codex out of credits: landed `--no-review` on an unsynced tip (main's 20 commits shared no file). No docs fold (no doc names either). Report a311 filed; to-test/2026-11-30-0122-fixes-tooling.md; slice worktrees removed. Follow-up filed: RISA-1222.
 
-Waves 1 to 15: in git history (`git log -p -- plans/fixes-tooling-plan.md`); waves 11 to 15 in brief: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 30: in git history (waves 28 to 30, PRs #175 to #179: backlog and dispatcher lock guards hold an owner file and age on the filesystem's clock; wave 27, PR #174: a lease wait resets the check's silence clock, backlog locks age on the filesystem's clock; waves 25 and 26: land-batch waits pass the window's stamp, sessions allow Risa's lifecycle commands; waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
 **For the next session:**
 
 - **A new `loops/` module that entry points import** must join the test fixtures' copy lists (`loops/dispatch-fixture.mjs` and eleven test files list `is-main.mjs`): a slice's own Check file won't show the miss, the wave's CI run does.
-- **`loops/context.mjs` is usage-aware-drain's hot file:** their slice 4 edits `hookDecision` and `runHook` next; agree any edit there with their orchestrator first.
-- **Moved out (2026-11-28):** RISA-1025 went to self-recovery-2 (backlog session's call): it edits the same lines as that topic's RISA-1027/1029.
 - **Commit no Status after asking Codex:** a docs-only commit after its clean verdict reads stale on the installed release (RISA-1014/1016 land with the next tag), costing a re-review round each time.
 - **Commit and prettier-format the plan before `risa slice`:** an unformatted plan fails every slice's check at its first step (wave 6: three of five).
 - **Dispatcher tests live in `loops/dispatch-*.test.mjs` by group** (slice 56): a sync that conflicts in `loops/dispatch.test.mjs` means main added tests there; move them to the group's file.
 - **Slice checks under load** often run out of budget; the CI run is the gate.
-- **Releases:** waves 5 and 6 need a tag (v0.1.9 after bumping package.json) before their tooling takes effect; the backlog session handles releases. A change to Risa's own risa.json needs the release that reads it installed first.
+- **The workflow's concurrency block is tested by `render` in `ci/workflow.test.mjs`**, which knows only contexts, string literals, `==`, `!=`, `&&`, `||` and `format`: other expression syntax there needs it extended.
 
 ## How to run this plan
 
@@ -785,3 +783,222 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/check-hook.test.mjs`): a Check of `pnpm docs:budget` runs that command and passes when it passes, fails with its text when it fails; a Check naming a test file still runs testFile with it.
+
+## Slice 74: ask and recover-unattended tests hold up under a loaded full run
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/ask.test.mjs, loops/recover-unattended.test.mjs, loops/recover-down.test.mjs
+
+**Build (RISA-1171):** at load 20 to 29 the full `pnpm test` fails `loops/ask.test.mjs` 'files a question' (`osascript.args` ENOENT: the test reads the stub's args file before the stub has written it), `loops/recover-unattended.test.mjs` 'a failed reopen keeps the intent' (34 s timeout) and `loops/recover-down.test.mjs` 'recover clears the stale lock, reopens it in a background tab' (47 s); all pass alone. Make each test wait for what it asserts (poll for the stub's file with `scaledWait` from `loops/test-limits.mjs`, not a fixed sleep), and give the slow two load-scaled timeouts from the same helper, not bigger constants. Change only the tests unless a wait inside the code under test takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit tests (the three files): each named test passes five runs in a row with the load the helper reads set to 30, and still fails if the behaviour it checks is broken (the question not filed, the intent dropped, the lock not cleared).
+
+## Slice 75: backlog-lock's stale-lock takeover lets exactly one waiter in
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/backlog-lock.test.mjs
+
+**Build (RISA-1173):** `loops/backlog-lock.test.mjs` 'with_backlog_lock over a stale lock: two waiters, exactly one takes it' fails in CI on main (run 46239718399) as well as on prd/fixes-bug. Find whether it is the test (the waiters' start or the stale lock's age racing the runner's clock) or a real race in `with_backlog_lock`'s takeover (`loops/lib.sh`, RISA-989/RISA-367: two waiters both judging the lock stale and both taking it). If it is the code, make the takeover atomic (one waiter wins the rename or mkdir; the loser waits on the new lock), touching only `with_backlog_lock` and its helpers in `lib.sh`; if it is the test, make it wait for both waiters to be waiting before the lock goes stale, with `scaledWait` from `loops/test-limits.mjs`. Say which in the hand-off.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/backlog-lock.test.mjs`): the two-waiter test passes twenty runs in a row, also with the load the helper reads set to 30; a run with the takeover made non-atomic on purpose (both waiters take it) fails it.
+
+## Slice 76: land-unsynced and recover-down-stuck tests hold up under a loaded full run
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-unsynced.test.mjs, loops/recover-down-stuck.test.mjs
+
+**Build (RISA-1175):** under a loaded full `pnpm test` (other PRDs' checks running), `loops/recover-down-stuck.test.mjs` 'stops nothing else, keeps the record and says how to retry' and `loops/land-unsynced.test.mjs` 'counts only the commits that are drift' fail; both files pass alone. Find what each waits on (a fixed timeout, a git command racing a file, a background process not yet started) and make it wait for what it asserts, with `scaledWait` and the load-scaled timeouts in `loops/test-limits.mjs`, not bigger constants. Change only the tests unless a wait in the code under test takes it from a parameter the test can set.
+
+**Acceptance criteria:**
+
+- Unit tests (the two files): each named test passes five runs in a row with the load the helper reads set to 30, and still fails if the behaviour it checks is broken.
+
+## Slice 77: A Check field of 'none (…)' means no check command
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/slice-fields.test.mjs, loops/check-hook.test.mjs
+
+**Build (RISA-1176):** `splitList` in `loops/slice-fields.mjs` drops an entry only when it is exactly `none`, so `Check: none (Markdown only: pnpm format:check, …)` reaches `loops/check-hook.sh` as a command and its `eval` fails (syntax error near `Markdown`, exit 2 at the unit step). A Check field whose value is `none`, or starts with the word `none` followed by a parenthesised note, means no Check: `--get check` prints nothing, and the slice check runs the hook as for a slice with no Check field. Fix it in `slice-fields.mjs` so every reader of the field agrees (the other list fields keep today's parsing), and say so in its header comment.
+
+**Acceptance criteria:**
+
+- Unit tests: `slice-fields.test.mjs`, a Check of `none (Markdown only: pnpm docs:budget)` gives an empty check list, a Check of `pnpm docs:budget` and one of a test file still parse as today; `check-hook.test.mjs`, a slice whose Check is `none (…)` runs the hook, not an eval.
+
+## Slice 78: A change to Risa's own code asks for the unit tier, not none
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-plan.test.mjs
+
+**Build (RISA-1181):** `fileProposal` in `loops/check-plan.mjs` proposes `none` for any file under the tooling folders (the core's `loops` and `backlog`, plus `paths.tooling`), so in Risa's own repo, where that tooling is the product, a wave of code lands on a local macOS `pnpm test` only and Linux-only failures reach main (central-backlog waves 2 to 4: fleet tests failed on Linux CI because Linux git won't guess an identity under a temp HOME). A project's tier data (`paths.tierData`, `risa-tiers.json` here) may name tooling paths that still ask for a tier; make Risa's own data ask for `unit` for a non-Markdown change under `loops/`, `backlog/`, `bin/`, `ci/` and `release/` (reuse the existing `byPath` rules if they already express it, which run before the tooling check; add a key only if they can't). Markdown stays `none`. A project with no such data keeps today's proposal. Say in `check-plan.mjs`'s header which rule wins.
+
+**Acceptance criteria:**
+
+- Unit tests in `check-plan.test.mjs`: with Risa's tier data, a diff touching `loops/fleet.mjs` proposes `unit`, a diff touching only `loops/docs/*.md` still proposes `none`; a project whose data names no such path still proposes `none` for a tooling-only diff.
+- `risa tier` on a branch that changes a `loops/*.mjs` file in this repo prints `unit` (check by hand in the slice worktree and say so in the hand-off).
+
+## Slice 79: A narrowed run's throwaway JSON passes the format check
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/ci.test.mjs
+
+**Build (RISA-1188):** `throwawayCommit` in `ci/ci-commits.mjs` writes its file with `JSON.stringify(content, null, 2)`, which puts each entry of a short array on its own line; prettier joins such an array onto one line, so the narrowed commit's `.ci-narrowed.json` fails the workflow's `prettier --check` and the run stops there, never reaching the tests (fixes-bug wave 21: run 46275038937, ref `ci/unit/main-narrowed-b685f440`), and `ci blame` reads every failure as unknown. Make the throwaway file (the narrowed file and the forced-flake file alike) pass a project's format check whatever its name in the tier data: write it as prettier would format it (an array or object that fits in 80 columns on one line, otherwise one entry per line), with no new dependency and no prettier call at run time. Say so in the file's header comment.
+
+**Acceptance criteria:**
+
+- Unit tests in `ci/ci.test.mjs`: the narrowed commit's file for one short test file and for a list too long for one line, and the forced-flake file, each pass `prettier --check` (the dev dependency, run from the test) and still parse to the same `target`, `files` and `check`.
+
+## Slice 80: Main's CI runs each commit to the end
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/workflow.test.mjs
+
+**Build (RISA-1189):** `.github/workflows/ci.yml`'s concurrency group is `ci-${{ github.ref }}` with `cancel-in-progress: true`, so on `main` the backlog commits that follow a landing cancel the landing's own run (48 of 60 recent main runs were cancelled). Keep cancelling superseded runs on `ci/**` refs and pull requests, but give each push to `main` a group of its own (its commit SHA in the group name, or `cancel-in-progress` false on main), so every main commit's run reaches a verdict. Say why in the workflow's header comment.
+
+**Acceptance criteria:**
+
+- Unit tests in `ci/workflow.test.mjs`: the workflow's concurrency group differs for two pushes to `main` with different SHAs (or main runs never cancel in progress), and stays per-ref with cancel-in-progress for a `ci/` ref and a pull request.
+
+## Slice 81: Idle standing lanes stop holding slots
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-pick.test.mjs loops/land-idle.test.mjs
+
+**Build (RISA-1193):** the user asked why the earlier fixes for fixes lanes holding slots (RISA-1040's land-idle, RISA-1124's stuck ask) aren't working: they act only after a landing or 30 minutes stuck. Four gaps, each its own fix:
+
+- `loops/dispatch-pick.mjs` (~311): `startPick = strong[0] ?? mayStart[0]` falls back to a short standing lane, so `caps.fixesMin` is only a preference and a standing lane starts with one item. Make it a gate: a standing row under `fixesMin` waiting items doesn't start (its `why` says so), unless an escape the code already has (an urgent lane, an age limit) applies; keep that escape.
+- `loops/dispatch-pick.mjs` (~255): a died session's `reopen` skips the item count. A standing lane with nothing waiting isn't reopened; its why says so.
+- `loops/land-idle.mjs` (~94, ~117): a standing topic that hasn't landed since its session started is never caught (`!t.landedAt` and `started > landed` both skip it). Close a standing lane idle since its session started, with nothing waiting and no slice or question, over the same idle window, as it closes one idle since a landing.
+- The dry run calls a session "died" when `ps` fails (a sandbox): say "liveness unknown" instead, and take no reopen on it.
+
+**Acceptance criteria:**
+
+- Unit tests in `loops/dispatch-pick.test.mjs`: a standing row with 1 waiting and `fixesMin` 2 doesn't start, and its why names the minimum; a died standing session with 0 waiting isn't reopened; a `ps` failure reads "liveness unknown" and reopens nothing.
+- Unit tests in `loops/land-idle.test.mjs`: a live standing session with no landing since it started, idle past the window with nothing waiting, gets the close action; one with a waiting item, a slice or a question doesn't.
+
+## Slice 82: A hung test run under a live process gets flagged
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/watch.test.mjs
+
+**Build (RISA-1196):** a slice's bare background vitest run hit a dispatch test that dropped `--once` and looped for about three hours (slice 81, 2026-11-29), and nothing flagged it. Two fixes:
+
+- `loops/watch.mjs` (~245): a slice with a running child (`busy`) always reads `ok`, so a hung run hides a stall. When the slice's newest commit and edits (its `lastProgressAt`, or `firstAt`) are older than a new limit (`busyStaleMin`, env `RISA_WATCH_BUSY_STALE_MIN`, default 90 minutes, longer than the no-progress one), read it as `no-progress` even while a child runs, its reason naming the running child and how long since the last change. Under the limit, a live child still reads `ok`.
+- `loops/dispatch-fixture.mjs` (~105): `dispatch()` spawns with no timeout. Give the `spawnSync` a hard `timeout` (60 seconds, `killSignal` `SIGKILL`), so a dispatch that never exits fails its test instead of hanging the run; `ok()` then reports the timeout in its failure (the signal or `r.error`).
+
+**Acceptance criteria:**
+
+- Unit tests in `loops/watch.test.mjs`: a busy slice with progress older than `busyStaleMin` reads `no-progress` and its reason names the child; a busy slice with recent progress still reads `ok`.
+- The fixture's `dispatch()` passes a timeout to `spawnSync` (say in the hand-off how you checked it: a test that spawns a sleeping script with a short override, or by reading).
+
+## Slice 83: `risa slice` takes its own `--restart` and `--continue`
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/new.test.mjs
+
+**Build (RISA-1195):** `loops/prd.sh`'s flag filter for the commands that wrap new.sh (~325) refuses every dash argument that isn't listed, so `risa slice <topic> <n> --restart` and `--continue` fail with "slice: unknown flag --restart" before new.sh sees them. Add `slice:--restart | slice:--continue` to the allowed case. `loops/prd.sh` is a hot file of fleet-placement: change only those case lines (the backlog session's word, 2026-11-29).
+
+**Acceptance criteria:**
+
+- Unit test in `loops/new.test.mjs`, beside the RISA-1086 one: `slice <topic> <n> --restart` and `--continue` don't print "unknown flag"; an unknown flag to `slice` is still refused.
+
+## Slice 84: The land-gate and land-batch tests stop flaking under load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-gate.test.mjs loops/land-batch.test.mjs
+
+**Build (RISA-1204):** two tests fail only in a full or loaded run and pass alone (62/62): `loops/land-gate.test.mjs` 'a dev brake refuses naming its item…' timed out at 21 s, and `loops/land-batch.test.mjs` 'prints fallback with why when the outcome falls back' got 'fallback prd/a is in no batch' instead of 'fallback a batch of one'. Find each cause before changing anything: a shared temp dir, lease or env leak between files run in parallel, a clock- or window-dependent batch, or a spawn too slow for its timeout. Fix the cause (isolate the state, inject the clock, or raise one timeout with the reason in a comment); don't retry tests. Leave `loops/land.sh` alone (a hot file of fixes-bug); say in the hand-off what each cause was.
+
+**Acceptance criteria:**
+
+- Both files pass under load: run them together with the dispatch tests in parallel (`vitest run loops/land-gate.test.mjs loops/land-batch.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- Where the batch outcome depended on the clock or shared state, a unit test pins it.
+
+## Slice 85: Risa sessions allow Risa's own lifecycle commands
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit · Blocked by: none · Check: loops/sessions.test.mjs loops/heartbeat.test.mjs
+
+**Build (RISA-1208):** `loops/context-settings.json`, the settings every orchestrator, planner and backlog session opens with (`loops/host.mjs` ~670), carries hooks and a status line but no `permissions.allow`. In auto mode the safety classifier then judges each command by its look and refuses `risa rm <topic>` in an unattended orchestrator (fleet-placement, 2026-11-29), so a finished PRD holds a lane until the user approves; backlog sessions' pushes of the trunk are likely refused the same way. Add a `permissions.allow` list of Risa's own lifecycle commands, as Bash rules on the `risa` command only (`risa rm`, `risa land`, `risa end`, `risa rotate`, `risa backlog`, and whatever `risa backlog` runs to push the trunk if that is a separate command the session types): no bare `git push`, no wildcards beyond a `risa <subcommand>` prefix. `loops/inbox-settings.json` mirrors this file plus its own keys (`sessions.test.mjs` pins that): keep it so. Check whether slice sessions open with a settings file of their own (`loops/headless-slice.test.mjs` reads a base) and give them the same list only if they run any of these commands. Document the list and why under its own `###` heading inside `## Recorded sessions` in `loops/docs/machinery.md` (a hot file of queue-tender: add only that region; no `##` heading changes).
+
+**Acceptance criteria:**
+
+- Unit test beside the settings test in `loops/heartbeat.test.mjs`: `context-settings.json` allows `Bash(risa rm:*)`, `Bash(risa land:*)`, `Bash(risa rotate:*)` and `Bash(risa end:*)`, and every allow rule starts `Bash(risa ` (nothing outside Risa's own command).
+- `loops/sessions.test.mjs`'s inbox-settings equality still passes.
+
+## Slice 86: the check's silence limit leaves out time queued for a browser lease
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-run.test.mjs
+
+**Build (RISA-1209):** `loops/check-run.sh` stops a check that prints nothing for its silence limit (`RISA_CHECK_SILENCE`, ~142). A step that waits for a browser lease (`loops/lease.sh`, `loops/browser.sh`) while other runs hold both leases prints nothing, so the check is killed as a hang (Caretook's slice 141: exit 124 after 798 s, no test failed). Time spent queued for a browser lease must not count as silence: have the lease wait print a line while it waits (or mark the wait so check-run resets its silence clock), whichever keeps the hang detection for a step that is really stuck. Say which and why in the hand-off.
+
+**Acceptance criteria:**
+
+- Unit test in `loops/check-run.test.mjs`: a command that waits on a held browser lease longer than a short `RISA_CHECK_SILENCE`, then prints and exits 0, isn't stopped; a command silent with no lease wait still is.
+
+## Slice 87: backlog lock's two-waiters-on-a-stale-lock test stops flaking
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/lock.test.mjs
+
+**Build (RISA-1210):** `backlog/lock.test.mjs` "two waiters on it: exactly one takes it, the other waits and takes it after release" (~60) failed again in CI on prd/queue-tender 0c2d38cd (run 46334128511) after RISA-1173's fix, passing one run earlier on the same code. Find the remaining race, in the test's timing or in `backlog/lock.mjs`'s stale-lock takeover (if two waiters can both take it, that's a real bug: fix the lock, not the test). Say which in the hand-off.
+
+**Acceptance criteria:**
+
+- The test passes 50 runs in a row under load (`for i in $(seq 50)`, with parallel CPU load), noted in the hand-off; any lock fix has its own unit test.
+
+## Slice 88: a waiter never removes a stale lock guard another waiter just made
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/lock.test.mjs loops/backlog-lock.test.mjs
+
+**Build (RISA-1211):** both backlog locks take over a stale lock under a guard directory, and remove a guard left by a crashed taker once it is old: `loops/lib.sh` `with_backlog_lock`'s helper (~809, `_lock_older "$guard" 10` then `rmdir "$guard"`) and `backlog/lock.mjs` (~64, `rmdirSync(guard)`). Two waiters can both judge the crashed guard old; the faster removes it and makes a fresh guard, then the slower one's `rmdir` removes that fresh guard, and both go on to hold the lock. Make removing a stale guard safe against this race in both locks (for instance: rename the stale guard to a name unique to the waiter and remove that, so only one waiter's rename succeeds and a fresh guard is never the one renamed; or re-check the guard's identity before removing it). Keep the two locks' behaviour the same, and say in the hand-off which way and why.
+
+**Acceptance criteria:**
+
+- Unit test in `backlog/lock.test.mjs`: with a crashed (old) guard and a hook that lets a second waiter act between the first waiter's removal of the stale guard and its takeover, the fresh guard survives and exactly one waiter holds the lock.
+- Unit test in `loops/backlog-lock.test.mjs`: the same for `with_backlog_lock` (two shell waiters on an old guard: exactly one runs its command at a time).
+
+## Slice 89: the dispatcher's lock takeover never removes a fresh guard another taker just made
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1212):** `loops/dispatch.mjs` `takeLock` (~731 to ~800) takes over a dead holder's lock under a guard directory `<lock>.takeover`, and removes a guard older than `TAKEOVER_STALE_MS` as a crashed taker's (`rmdirSync(guard)` ~770). Two takers can both judge the crashed guard old; the faster removes it and makes a fresh guard, then the slower one's `rmdirSync` removes that fresh guard, and both go on to take the lock. Fix it the way slice 88 (RISA-1211) fixed the backlog locks in `backlog/lock.mjs`: the guard holds an owner file (`owner.<pid>.<random>`, renamed into place), a stale guard is removed only by deleting the owner file it was judged by and then `rmdir`, so a fresh guard (another owner file) survives, and an empty guard is a leftover the next taker replaces. Reuse `backlog/lock.mjs`'s helpers if they can be shared without a new import cycle; otherwise mirror them. `loops/dispatch.mjs` is a hot file of asks-relay-2: edit only inside `takeLock` and its constants (lines ~731 to ~800), nothing else in the file.
+
+**Acceptance criteria:**
+
+- Unit test in `loops/dispatch-lock.test.mjs`: with a crashed (old) guard and a hook that lets a second taker act between the first taker's judging the guard stale and its removal, the fresh guard survives and exactly one taker holds the lock.
+- The existing takeover tests in `loops/dispatch-lock.test.mjs` pass unchanged.
+
+## Slice 90: the dispatcher's takeover guard ages on the filesystem's clock
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1213):** `loops/dispatch.mjs` `guardOld` (~761) judges a takeover guard's owner file stale by `Date.now() - mtimeMs`, so a filesystem whose clock is skewed from the process's misjudges a guard stale or fresh. The backlog locks read age on the filesystem's own clock since RISA-1210 (`backlog/lock.mjs` `fsNow`: write a probe file, read its mtime). Do the same for `guardOld`: reuse `backlog/lock.mjs`'s helper if it can be imported without an import cycle or a new fixture copy-list entry; otherwise mirror it inside `takeLock`'s region. Leave the `TAKEOVER_WAIT_MS` deadline on `Date.now()` (it measures the process's own waiting, not a file's age). Edit only `takeLock`, `guardOld` and their constants (~731 to ~865).
+
+**Acceptance criteria:**
+
+- Unit test in `loops/dispatch-lock.test.mjs`: a guard owner file whose mtime is old by the process clock but fresh by the filesystem's (or the reverse, set with `utimesSync` relative to a probe's mtime) is judged by the filesystem's clock.
+- The existing tests in `loops/dispatch-lock.test.mjs` pass unchanged.
+
+## Slice 91: land-unsynced's 'all dev's lands unsynced' test holds up under full-suite load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-unsynced.test.mjs
+
+**Build (RISA-1219):** `loops/land-unsynced.test.mjs` 'a failure that is all dev's lands unsynced' (~286) timed out at 23.2 s (limit 20 s) in a full run; the file alone passes 45/45. Find the cause before changing anything: a spawn chain too slow for a fixed timeout, a wait that doesn't scale with load (`loops/test-limits.mjs`, the load-scaled limits slices 17, 31 and 32 use), or shared state between files run in parallel. Fix the cause (scale the timeout or inner wait with the existing helper, isolate the state); don't retry the test. Leave `loops/land.sh` and `loops/review.sh` alone (hot files of staging-ship); say in the hand-off what the cause was.
+
+**Acceptance criteria:**
+
+- The file passes under load: run it with the dispatch tests in parallel (`vitest run loops/land-unsynced.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- The other tests in `loops/land-unsynced.test.mjs` pass unchanged.
+
+## Slice 92: stack.test's 'refuse with the hook's line and the reset' test holds up under full-suite load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/stack.test.mjs
+
+**Build (RISA-1221):** `loops/stack.test.mjs` 'refuse with the hook's line and the reset, starting no server; current or with no hook, both run' (~669, RISA-1179) failed at 7.6 s in a full run; the file alone passes 24/24. Find the cause before changing anything (read the failure's assertion, not only its timing): a wait or poll that doesn't scale with load, a port, temp dir or env shared with files run in parallel, or a hook script racing its reader. Fix the cause (scale the wait with `loops/test-limits.mjs`, isolate the state); don't retry the test. Say in the hand-off what the cause was.
+
+**Acceptance criteria:**
+
+- The file passes under load: run it with the dispatch tests in parallel (`vitest run loops/stack.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- The other tests in `loops/stack.test.mjs` pass unchanged.
+
+## Slice 93: lease.sh's `lease_kill_tree` signals a parent before its children
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/lease.test.mjs
+
+**Build (RISA-1222):** `lease_kill_tree` in `loops/lease.sh` (~593) recurses into the children before it signals the parent, so a shell in the tree can reap a killed child and print "Terminated: 15" on stderr under load. Slice 92 fixed the same order in `loops/browser.sh`'s `kill_tree` (read it, and `stop_tree`, for the pattern): list the children first, signal the parent, then recurse into the listed children. Keep its callers (`loops/lease.sh` ~650, `loops/unsynced.sh` ~180) unchanged.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/lease.test.mjs`): a tree of a shell parent running a child `sleep`; `lease_kill_tree` on the parent ends every process in it and leaves nothing like "Terminated" on the parent's stderr.
+- The other tests in `loops/lease.test.mjs` pass unchanged.

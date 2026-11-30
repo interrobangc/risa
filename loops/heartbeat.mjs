@@ -1,16 +1,17 @@
 // The heartbeat: what each agent of a recorded session is doing, from the
 // context hook (the session settings file runs `context.mjs hook` on PreToolUse,
-// PostToolUse, PostToolUseFailure, SubagentStop and Stop). Each tool call
-// records its start and end, so a started, unfinished call is a running
+// PostToolUse, PostToolUseFailure, SubagentStop, Stop and UserPromptSubmit). Each
+// tool call records its start and end, so a started, unfinished call is a running
 // command; a stop records that the agent (or, on Stop, the session itself)
-// finished its turn. Like the size watch it never blocks and never fails: any
+// finished its turn; a prompt a person typed (UserPromptSubmit), or an
+// AskUserQuestion they answered (its PostToolUse), records that the user is there. Like the size watch it never blocks and never fails: any
 // error is swallowed by the caller.
 //
 // Records, in .heartbeat beside the sessions folder (the main checkout's .loops):
 //   <session>/session.json     the session itself (no agent_id): worktree from its cwd
 //   <session>/<agent id>.json  one subagent of that session
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
-// lastEnd, stoppedAt, running, transcript }:
+// lastEnd, stoppedAt, running, transcript, promptAt }:
 //   pid        the session's pid; a record whose pid isn't the live session's is stale
 //   worktree   the .loops/<name> worktree the agent works in, or null (unknown):
 //              a subagent's hook input carries the session's cwd, not the agent's,
@@ -20,9 +21,23 @@
 //              not yet ended (a stop clears them; at most MAX_RUNNING are kept)
 //   transcript the session's transcript file (its own record only; the stuck
 //              watch reads its end for an unanswered notification), or null
+//   promptAt   the session's last prompt a person typed or poll they answered (its
+//              own record only), or null. A prompt that is a task notification, a
+//              background command's wake-up or another session's message sets none:
+//              Claude Code's UserPromptSubmit input carries only the prompt's text,
+//              so it goes by that (one opening with such a system tag). Nothing
+//              else in the record changes for it: it is no start and no stop.
+//              lastPrompt(heartbeatDir, sessions) reads the newest of live sessions'.
 //
 // The hook input is read by the host layer (host.mjs claudeInput): the event, the
-// agent and its type, the cwd, the tool, its input and its call's id.
+// agent and its type, the cwd, the tool, its input and its call's id, the prompt.
+//
+// Whose session a hook runs for (sessionPidFor; the heartbeat, the context watch and
+// the usage reading share it): RISA_SESSION_PID when set and equal to the record's
+// pid (a tab session); else, with the record marked headless (RISA-438: the daemon's
+// environment carries no pid of its own), the record's pid when the input's
+// session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
+// conversation, or the daemon's other session, has another id); else none.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
@@ -33,6 +48,15 @@ const MAX_RUNNING = 20;
 const COMMAND_CHARS = 200;
 
 export const heartbeatDirOf = (/** @type {string} */ sessionsDir) => join(dirname(sessionsDir), ".heartbeat");
+
+/** A prompt no person typed: a task notification (a background job's or command's
+ * wake-up), another session's or an agent's message, or another system tag. */
+const NOT_TYPED =
+  /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b/;
+
+/** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
+export const typedPrompt = (/** @type {unknown} */ prompt) =>
+  typeof prompt === "string" && prompt.trim() !== "" && !NOT_TYPED.test(prompt);
 
 const nameOk = (/** @type {string} */ n) => /^[\w][\w.-]*$/.test(n);
 const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -66,9 +90,9 @@ function pathsOf(/** @type {any} */ toolInput) {
  * The event a hook input stands for, or null for anything else. Pure.
  * @param {any} input the hook's JSON input
  * @param {string} loops the main checkout's .loops
- * @returns {{ type: "start" | "end" | "stop", agent: string | null, agentType: string | null,
+ * @returns {{ type: "start" | "end" | "stop" | "prompt", agent: string | null, agentType: string | null,
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
- *   cwdWorktree: string | null, transcript: string | null } | null}
+ *   cwdWorktree: string | null, transcript: string | null, prompted: boolean } | null}
  */
 export function heartbeatEvent(input, loops) {
   if (!input || typeof input !== "object") return null;
@@ -80,10 +104,13 @@ export function heartbeatEvent(input, loops) {
     PostToolUseFailure: "end",
     SubagentStop: "stop",
     Stop: "stop",
+    UserPromptSubmit: "prompt",
   }[String(c.event)];
   if (!type) return null;
   const rawAgent = c.agent;
   if (rawAgent && !/^[\w-]+$/.test(rawAgent)) return null;
+  // A prompt is the session's own, and only one a person typed.
+  if (type === "prompt" && (rawAgent || !typedPrompt(c.prompt))) return null;
   // A session's own Stop has no agent; a SubagentStop always names one.
   if (c.event === "SubagentStop" && !rawAgent) return null;
   const toolInput = /** @type {any} */ (c.toolInput);
@@ -98,9 +125,11 @@ export function heartbeatEvent(input, loops) {
     tool: c.tool,
     id: c.toolUseId,
     command,
-    worktrees: type === "stop" ? [] : worktreesIn(pathsOf(toolInput), loops),
+    worktrees: type === "stop" || type === "prompt" ? [] : worktreesIn(pathsOf(toolInput), loops),
     cwdWorktree: worktreeOfCwd(/** @type {string} */ (c.cwd), loops),
     transcript: rawAgent ? null : (c.transcript ?? null),
+    // The user was there: a typed prompt, or a poll the session's own call put to them answered.
+    prompted: type === "prompt" || (!rawAgent && c.event === "PostToolUse" && c.tool === "AskUserQuestion"),
   };
 }
 
@@ -134,6 +163,7 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     stoppedAt: base?.stoppedAt ?? null,
     running: { ...(base?.running ?? {}) },
     transcript: base?.transcript ?? null,
+    promptAt: base?.promptAt ?? null,
   };
   if (event.agent) {
     for (const w of event.worktrees) r.seen[w] = (r.seen[w] ?? 0) + 1;
@@ -142,7 +172,10 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     r.worktree = event.cwdWorktree ?? r.worktree;
     r.transcript = event.transcript ?? r.transcript;
   }
-  if (event.type === "start") {
+  if (event.prompted && !event.agent) r.promptAt = at;
+  if (event.type === "prompt") {
+    /* the user's prompt: promptAt alone */
+  } else if (event.type === "start") {
     r.lastStart = at;
     r.stoppedAt = null;
     const key = event.id ?? `${event.tool ?? "?"}@${at}`;
@@ -169,6 +202,22 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
 }
 
 /**
+ * The session's pid for a hook INPUT, by the rule above, or null when the hook isn't
+ * the recorded session's. Pure.
+ * @param {NodeJS.ProcessEnv} env @param {any} record the session's record, or null
+ * @param {unknown} input the hook's input, raw or parsed
+ */
+export function sessionPidFor(env, record, input) {
+  if (!record || typeof record !== "object") return null;
+  const pid = Number(record.pid);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (env.RISA_SESSION_PID) return Number(env.RISA_SESSION_PID) === pid ? pid : null;
+  if (record.headless !== true && record.headless !== "true") return null;
+  const id = claudeInput(input)?.sessionId;
+  return id && id === env.RISA_SESSION_ID && id === record.sessionId ? pid : null;
+}
+
+/**
  * The hook's heartbeat write for one input. Returns whether it wrote. Throws on
  * anything unreadable (the caller swallows it).
  * @param {any} input @param {NodeJS.ProcessEnv} env @param {number} now
@@ -176,9 +225,9 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
  */
 export function recordHeartbeat(input, env, now, session) {
   const name = env.RISA_SESSION_NAME;
-  const pid = Number(env.RISA_SESSION_PID);
+  const pid = sessionPidFor(env, session, input);
   const sessions = env.RISA_SESSIONS_DIR;
-  if (!name || !pid || !sessions || !nameOk(name) || session?.pid !== pid) return false;
+  if (!name || !pid || !sessions || !nameOk(name)) return false;
   const event = heartbeatEvent(input, dirname(sessions));
   if (!event) return false;
   const dir = join(heartbeatDirOf(sessions), name);
@@ -193,6 +242,25 @@ export function recordHeartbeat(input, env, now, session) {
     return applyHeartbeat(current, event, { session: name, pid, now });
   });
   return true;
+}
+
+/**
+ * The newest promptAt among SESSIONS' own records whose pid is that session's (the
+ * caller names the live ones: sessions.mjs isLive), or null.
+ * @param {string} heartbeatDir
+ * @param {{ name: string, pid: number }[]} sessions
+ * @returns {string | null}
+ */
+export function lastPrompt(heartbeatDir, sessions) {
+  const pids = new Map(sessions.map((s) => [s.name, Number(s.pid)]));
+  let best = null;
+  let bestMs = -Infinity;
+  for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.has(s) && pids.get(s) === pid)) {
+    if (r.agent || typeof r.promptAt !== "string") continue;
+    const ms = Date.parse(r.promptAt);
+    if (!Number.isNaN(ms) && ms > bestMs) [best, bestMs] = [r.promptAt, ms];
+  }
+  return best;
 }
 
 /**

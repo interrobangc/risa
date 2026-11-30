@@ -1,4 +1,4 @@
-// The dispatcher's pick: what `prd dispatch` does this tick, and why it
+// The dispatcher's pick: what `dispatch` does this tick, and why it
 // passed every other topic over. Pure: the facts in (the dispatcher gathers
 // them), one action and its reasons out. No hold: a topic whose plan just
 // landed is `planned` like any other and may start once its plan worktree is
@@ -16,10 +16,13 @@
 //      (resume.mjs: stalled on a usage limit, its reset passed) is the resume's:
 //      never reopened here, so it never counts toward MAX_REOPENS. Nor is one whose stall
 //      mark's reset is still ahead (`stalled`: ended on its own account's limit while the
-//      dispatcher's is normal): the resume takes it after that reset.
+//      dispatcher's is normal): the resume takes it after that reset. A session whose
+//      liveness is unknown (`unknown`: ps failed, as in a sandbox) is no death: never
+//      reopened. Nor is a standing topic's orchestrator with nothing open (no triaged or
+//      in-progress item) and no slice worktree: it would only hold the lane (RISA-1193).
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (drain.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
-//      while draining the allowance's topic (facts.drain.allow: `prd dispatch --allow`)
+//      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
 //      still may (drain.mjs drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done`, no running topic shares a hot-file prefix with it, no
@@ -29,12 +32,12 @@
 //      never starts from a plan being rewritten (a `replan` row's planner), and
 //      a planner's leftover worktree delays the start until `rm` or tidy
 //      removes it. A spent row (spentRow: planned, not standing, no prd/
-//      worktree, no waiting items: its work all landed but its row stayed
-//      planned, RISA-1040) is never started; its reason says to mark it done
+//      worktree, no unfinished items, triaged or claimed (RISA-1166): its work
+//      all landed but its row stayed planned, RISA-1040) is never started; its reason says to mark it done
 //      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
-//      items, or fewer when no other topic may start this tick. Two may run at
-//      once when rule 4 lets them (RISA-1032).
+//      items (1 by default: no minimum, the user's word on RISA-1193; a gate, not
+//      a preference, when RISA_FIXES_MIN sets one). Two may run at once when rule 4 lets them (RISA-1032).
 //   6. A `to-write` topic with waiting items, or a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), may be `plan`ned, in row order, when every
@@ -45,7 +48,7 @@
 //      planners running (a plan worktree whose row is `to-write` or still
 //      `replan`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
-//      one early stays possible by hand (`prd plan`).
+//      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order. `hold`, `done`, `idle` and spent
 //      rows are never picked.
 //   8. A landed topic (facts.landed, landed.mjs's landedTopics: its last
@@ -75,20 +78,21 @@ export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
 /** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, RISA_FIXES_MIN. */
-export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 3 };
+export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 1 };
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
- *   state: string, waiting?: number }} PickRow
- *   a `backlog prd list --json` row: state worked out, waiting items counted
+ *   state: string, waiting?: number, open?: number }} PickRow
+ *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
+ *   counted, and open ones (triaged or in-progress; none given: waiting)
  * @typedef {{ name: string, branch: string }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
- *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean }} PickSession
+ *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
  *   is when it was marked rotating (ms or ISO; none counts as just now);
  *   resuming: the resume after a limit has claimed it (resume.mjs); stalled: its stall mark's
- *   reset is still ahead (drain.mjs stalledSessions)
+ *   reset is still ahead (drain.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
  *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean }} PickAsk
  * @typedef {{ rows: PickRow[], worktrees?: PickWorktree[], sessions?: PickSession[],
@@ -129,13 +133,15 @@ export function hotCollision(a = [], b = []) {
 
 /**
  * Whether `row` is spent (RISA-1040): planned, not standing, no prd/<topic>
- * worktree, and no waiting items. Its work all landed but its row stayed
- * `planned`: it is never started and fills no lookahead (rules 4 and 6).
+ * worktree, and no unfinished items: none triaged and none claimed (RISA-1166:
+ * a worktree removed with its items in progress leaves them to restart). Its
+ * work all landed but its row stayed `planned`: it is never started and fills
+ * no lookahead (rules 4 and 6).
  * @param {PickRow} row @param {PickWorktree[]} [worktrees]
  */
 export function spentRow(row, worktrees = []) {
   if (row.state !== "planned" || (row.flags ?? []).includes("standing")) return false;
-  if ((row.waiting ?? 0) !== 0) return false;
+  if ((row.open ?? row.waiting ?? 0) !== 0) return false;
   return !worktrees.some((w) => {
     const k = worktreeKind(w.branch);
     return k?.kind === "prd" && k.topic === row.topic;
@@ -203,6 +209,13 @@ export function pick(facts) {
   /** @type {Pick | null} */
   let reopen = null;
 
+  // A standing row with no item open (triaged or in-progress) and no slice worktree: nothing to reopen for.
+  const idleStanding = (/** @type {PickRow | undefined} */ r) =>
+    !!r &&
+    flags(r).includes("standing") &&
+    !(r.open ?? r.waiting ?? 0) &&
+    !(facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === r.topic);
+
   // ---- rule 2: the sessions in the worktrees ----
   /** @type {Map<string, string>} why each worktree's topic is passed over */
   const worktreeWhy = new Map();
@@ -225,12 +238,15 @@ export function pick(facts) {
     else if (!s?.managed)
       why = s?.live ? `running, opened by hand` : `opened by hand, ${what} isn't live (left alone)`;
     else if (s.live) why = w.kind === "plan" ? "being planned" : "running";
+    else if (s.unknown) why = `${what}'s liveness unknown (ps failed): not reopened`;
     else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
     else if (s.stalled)
       why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
     else if (s.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS))
       why = `${what} is being rotated`;
     else if (holds(w.topic)) why = `${what} died; not reopened while ${heldWhy}`;
+    else if (w.kind === "prd" && idleStanding(row))
+      why = `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
     else if ((reopens[w.session] ?? 0) >= MAX_REOPENS) {
       const open = reopenAskOf(w.topic);
       if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;
@@ -305,7 +321,7 @@ export function pick(facts) {
   const short = (/** @type {PickRow} */ r) =>
     flags(r).includes("standing") && (r.waiting ?? 0) < caps.fixesMin;
   const strong = mayStart.filter((r) => !short(r));
-  const startPick = strong[0] ?? mayStart[0] ?? null;
+  const startPick = strong[0] ?? null;
 
   // ---- rule 6: who may be planned ----
   const planners = planWorktrees.filter((w) => {
@@ -365,8 +381,7 @@ export function pick(facts) {
     else if (r.state === "planned") {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
-      if (!why && short(r))
-        why = `${r.waiting ?? 0} waiting, under ${caps.fixesMin}, and ${startPick?.topic ?? "another topic"} may start`;
+      if (!why && short(r)) why = `${r.waiting ?? 0} waiting, under the fixes minimum of ${caps.fixesMin}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${startPick?.topic} starts first`;

@@ -4,8 +4,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { calls, put, main, loops, env, state, useRecoverRepo } from "./recover-fixture.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 describe("down when the dispatcher won't stop", () => {
   useRecoverRepo();
@@ -16,9 +17,16 @@ describe("down when the dispatcher won't stop", () => {
       .split("\n")
       .filter((l) => /^(stack (start|stop) |test-db (up|down)( |$)|serve )/.test(l))
       .map((l) => l.replace(/ \(record\)$/, ""));
-  /** A stand-in dispatcher (not this test's child), its pid in the lock; `stubborn` ignores TERM. */
+  const ready = () => join(loops, ".dispatcher-ready");
+  /**
+   * A stand-in dispatcher (not this test's child), its pid in the lock; `stubborn`
+   * ignores TERM, and writes ready() once its handler is in (RISA-1175: under load
+   * node took past a fixed 500 ms to start, so down's TERM ended it first).
+   */
   const dispatcher = (stubborn) => {
-    const code = `${stubborn ? "process.on('SIGTERM', () => {}); " : ""}setInterval(() => {}, 1000)`;
+    rmSync(ready(), { force: true });
+    const handler = `process.on('SIGTERM', () => {}); require('fs').writeFileSync('${ready()}', ''); `;
+    const code = `${stubborn ? handler : ""}setInterval(() => {}, 1000)`;
     const pid = Number(
       execFileSync(
         "bash",
@@ -31,11 +39,13 @@ describe("down when the dispatcher won't stop", () => {
     writeFileSync(lock(), `${pid}\n`);
     return pid;
   };
+  // down's wait for the dispatcher to go, scaled for the load: a busy machine's
+  // TERM takes longer to end even a dispatcher that stops.
   const down = () =>
     spawnSync("bash", [join(main, "loops/prd.sh"), "down"], {
       cwd: main,
       encoding: "utf8",
-      env: { ...env, RISA_DISPATCH_STOP_SECS: "0.5" },
+      env: { ...env, RISA_DISPATCH_STOP_SECS: String(scaledWait(500) / 1000) },
     });
   const allUp = () => {
     put("running", "sample-loop1\nsample-loop2\nsample-loop3\n");
@@ -47,8 +57,11 @@ describe("down when the dispatcher won't stop", () => {
     allUp();
     const pid = dispatcher(true);
     try {
-      // Let it install its TERM handler before down sends TERM.
-      await new Promise((r) => setTimeout(r, 500));
+      // Down sends TERM only once the handler is in, however long node takes to start.
+      await vi.waitFor(() => expect(existsSync(ready())).toBe(true), {
+        timeout: scaledWait(10_000),
+        interval: 50,
+      });
       const r = down();
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain(`couldn't stop the dispatcher (pid ${pid})`);
@@ -66,6 +79,7 @@ describe("down when the dispatcher won't stop", () => {
     } finally {
       process.kill(pid, "SIGKILL");
       rmSync(lock(), { force: true });
+      rmSync(ready(), { force: true });
     }
   });
 

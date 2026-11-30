@@ -288,7 +288,20 @@ export function homeTick({
   }
   /** @type {HomeState} */
   const next = dryRun ? state : { pid, claimed, fetchedAt: due || reached ? now : state.fetchedAt, reported };
-  return { name, me, away, unknown, blocked, inboxWhy, lines, state: next };
+  // `homes`: every claim, as read (null: unreadable), for the front door (on-demand.mjs);
+  // `keepsInbox`: this repo is the inbox keeper (the machine record's writer, fleet-machine.mjs).
+  return {
+    name,
+    me,
+    away,
+    unknown,
+    blocked,
+    inboxWhy,
+    keepsInbox,
+    homes: unreadable ? null : homes,
+    lines,
+    state: next,
+  };
 }
 
 // ---- CLI ---------------------------------------------------------------------

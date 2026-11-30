@@ -1,14 +1,18 @@
 #!/usr/bin/env node
-// The host layer: the core's one door to the machine it runs on (today a Mac
-// with iTerm2, nvm, and the claude, codex and gh CLIs). No other core file
-// calls osascript or launchctl, or runs claude, codex or gh (the boundary
-// lint's host-call rule), so another host is this one file.
+// The host layer: the core's one door to the machine it runs on (a Mac with
+// iTerm2, or any machine with tmux; launchd or systemd; nvm, and the claude, codex
+// and gh CLIs). No other core file calls osascript, tmux, notify-send, launchctl or
+// systemctl, or runs claude,
+// codex or gh (the boundary lint's host-call rule), so another host is this one file.
 //
-//   tabs           itermApp, canOpenTabs, openTab: a command in a new iTerm2 tab
-//                  (osascript), the session opener's and the dispatcher's
-//   notifications  notify: a macOS notification (osascript), the asks'
-//   autostart      launchd: a per-user LaunchAgent loaded, unloaded or asked
-//                  about (launchctl), autostart's
+//   tabs           tabsHost, itermApp, canOpenTabs, openTab: a command in a new
+//                  iTerm2 tab (osascript), else a new window of a detached tmux
+//                  session (tmux), the session opener's and the dispatcher's
+//   notifications  notify: a desktop notification (osascript, else notify-send),
+//                  the asks'
+//   autostart      autostartHost: a per-user job's files, loaded, unloaded or
+//                  asked about by label, autostart's: a LaunchAgent (launchd,
+//                  launchctl) or a systemd user service and timer (systemctl --user)
 //   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
 //                  claude to run, and the name its processes show), gh: one gh
 //                  command's { ok, out }
@@ -18,36 +22,52 @@
 //                  transcripts and the trusted folders (hasConversation,
 //                  folderTrusted), the session settings files (settingsFor), and
 //                  the shape it hands a hook or status line (claudeInput)
-//   HOST_TOOLS     the host's own commands a background job needs on its PATH
+//   hostTools      the host's own commands a background job needs on its PATH
+//                  (the tab tool of tabsHost's kind: osascript or tmux)
 //
 // A tab: the command goes to a tab it made (never "the current session"), in
 // the current window, else (iTerm2 hidden, minimised, no key window) the first
 // window, else a new window. In the background it neither activates iTerm2 nor
 // leaves the new tab selected: the tab selected before stays selected.
 //
+// A tmux window: in the session RISA_TMUX_SESSION (default risa), made detached
+// with the first window when it isn't there; the window is named TITLE, its PATH
+// is ours, and LINE is its command (so it closes when the line ends). In the
+// background it is made with -d: the window selected before stays selected.
+// `tmux attach -t risa` watches them. tmux 3.0 or newer (-e).
+//
 // CLI (the shell callers'):
 //   node host.mjs tab <line> <title> <0|1>   LINE in a new tab titled TITLE (1: in the
-//       background). Exit 0 once opened; NO_TABS (3) when no tab can open here,
-//       printing where iTerm2 was looked for; else osascript's failure (stderr kept).
+//       background). Exit 0 once opened, printing the kind (iterm or tmux); NO_TABS
+//       (3) when no tab can open here, printing where it looked (tabsHost's where);
+//       else osascript's or tmux's failure (stderr kept).
 //   node host.mjs claude|codex|gh <arg>…    runs that CLI (claude: claudeBin) with
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.mjs node-dir <version>        prints the bin folder of nvm's newest
 //       Node <version> (24, 24.22 or 24.22.3); exit 1 when nvm has none.
-//   node host.mjs claude-session <kind> <main>   for session.sh: two lines, the
+//   node host.mjs claude-session <kind> <main> [<session>]   for session.sh: two lines, the
 //       variable that gives the session's claude its config folder (`NAME=<dir>`:
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings file its kind
-//       runs with (empty: none). Exit 2 on a machine config that doesn't load or
-//       a bad RISA_CLAUDE_CONFIG_DIR.
+//       runs with (empty: none). SESSION: the session's name, whose record's `account`
+//       (a listed one) comes before the current account. Exit 2 on a machine config
+//       that doesn't load or a bad RISA_CLAUDE_CONFIG_DIR.
 //
 // Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
 // stub); NVM_DIR (default ~/.nvm); RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
-// looked for); RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
+// looked for); RISA_HOST_TABS (iterm or tmux: that backend only, when it is there;
+// default iTerm2, else tmux); RISA_TMUX (the tmux to run; default tmux on the PATH)
+// and RISA_TMUX_SESSION (default risa); RISA_NOTIFY_SEND (the notify-send to run;
+// default notify-send on the PATH). Under Vitest tmux and notify-send are only ever
+// the variables' (a test's stubs), never one on the PATH; RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
 // started here gets, above the machine config's and risa.json's);
 // RISA_CLAUDE_PROJECTS and RISA_CLAUDE_CONFIG (tests: in place of the
 // folder's projects and its .claude.json, only ever read); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
 // RISA_LAUNCHCTL (launchctl), both required under Vitest, so no test
-// reaches the real folder or launchd.
+// reaches the real folder or launchd; RISA_HOST_AUTOSTART (launchd or systemd;
+// default by the platform: darwin launchd, linux systemd; required under Vitest);
+// RISA_SYSTEMD_USER_DIR (default $XDG_CONFIG_HOME/systemd/user, else
+// ~/.config/systemd/user) and RISA_SYSTEMCTL (systemctl), both required under Vitest.
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -56,8 +76,6 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:pa
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 
-/** The host's own commands, for a job that runs without a login shell's PATH. */
-export const HOST_TOOLS = ["osascript"];
 /** The CLI's exit when no tab can open here. */
 export const NO_TABS = 3;
 
@@ -180,9 +198,44 @@ export function nvmNode(want, env = process.env) {
 /** Where iTerm2 is looked for. */
 export const itermApp = (env = process.env) => env.RISA_ITERM_APP || "/Applications/iTerm.app";
 
-/** Whether a tab can open here: iTerm2 is there and osascript on the PATH. */
-export const canOpenTabs = (env = process.env) =>
-  existsSync(itermApp(env)) && onPath("osascript", env) !== null;
+/** A host program: VAR's value, else CMD on the PATH; under Vitest only the variable. */
+const hostBin = (/** @type {string} */ cmd, /** @type {string} */ v, env = process.env) =>
+  env[v] || (env.VITEST ? null : onPath(cmd, env));
+
+/** The tmux to run (RISA_TMUX, else tmux on the PATH), or null. */
+const tmuxBin = (env = process.env) => hostBin("tmux", "RISA_TMUX", env);
+
+/** The tmux session the tabs open in. */
+const tmuxSession = (env = process.env) => env.RISA_TMUX_SESSION || "risa";
+
+/**
+ * Where a tab opens here: iTerm2 when it is there and osascript on the PATH, else
+ * tmux (RISA_TMUX, else on the PATH), else none; RISA_HOST_TABS (iterm or tmux)
+ * takes only that one. WHERE names where it looked: iTerm2's folder, and
+ * ", and no tmux on the PATH" when there is no tmux.
+ * @returns {{ kind: "iterm" | "tmux" | null, where: string }}
+ */
+export function tabsHost(env = process.env) {
+  const app = itermApp(env);
+  const iterm = existsSync(app) && onPath("osascript", env) !== null;
+  const tmux = tmuxBin(env) !== null;
+  const where = tmux ? app : `${app}, and no tmux on the PATH`;
+  const only = env.RISA_HOST_TABS;
+  /** @type {"iterm" | "tmux" | null} */
+  let kind = null;
+  if (iterm && only !== "tmux") kind = "iterm";
+  else if (tmux && only !== "iterm") kind = "tmux";
+  return { kind, where };
+}
+
+/** Whether a tab can open here (tabsHost finds one). */
+export const canOpenTabs = (env = process.env) => tabsHost(env).kind !== null;
+
+/** The host's own commands, for a job that runs without a login shell's PATH: the tab tool of tabsHost's kind. */
+export function hostTools(env = process.env) {
+  const { kind } = tabsHost(env);
+  return kind === "iterm" ? ["osascript"] : kind === "tmux" ? ["tmux"] : [];
+}
 
 // argv: the command, the tab's title, "1" for the background.
 const TAB_SCRIPT = `on run argv
@@ -233,11 +286,15 @@ end run
 `;
 
 /**
- * LINE written to a new tab titled TITLE. The caller checks canOpenTabs first.
+ * LINE in a new tab titled TITLE, of tabsHost's kind. The caller checks canOpenTabs
+ * first (with none here: code 1, nothing run).
  * @param {{ line: string, title: string, background?: boolean }} tab
- * @returns {{ ok: boolean, code: number }} osascript's exit (stderr goes to ours)
+ * @returns {{ ok: boolean, code: number }} osascript's or tmux's exit (stderr goes to ours)
  */
 export function openTab({ line, title, background = false }, env = process.env) {
+  const { kind } = tabsHost(env);
+  if (kind === "tmux") return tmuxTab({ line, title, background }, env);
+  if (kind === null) return { ok: false, code: 1 };
   const r = spawnSync("osascript", ["-", line, title, background ? "1" : "0"], {
     input: TAB_SCRIPT,
     stdio: ["pipe", "ignore", "inherit"],
@@ -247,17 +304,41 @@ export function openTab({ line, title, background = false }, env = process.env) 
   return { ok: code === 0, code };
 }
 
+/**
+ * LINE as the command of a new window titled TITLE in the tmux session: made
+ * detached with it when the session isn't there.
+ * @param {{ line: string, title: string, background: boolean }} tab
+ */
+function tmuxTab({ line, title, background }, env = process.env) {
+  const bin = /** @type {string} */ (tmuxBin(env));
+  const session = tmuxSession(env);
+  const run = (/** @type {string[]} */ args, /** @type {"ignore" | "inherit"} */ err) =>
+    spawnSync(bin, args, { stdio: ["ignore", "ignore", err], env });
+  const window = ["-n", title, "-e", `PATH=${env.PATH ?? ""}`, line];
+  // "=" names the session exactly: a bare -t matches by prefix (risa finds risa-x).
+  const has = run(["has-session", "-t", `=${session}`], "ignore").status === 0;
+  const r = has
+    ? run(["new-window", ...(background ? ["-d"] : []), "-t", `=${session}:`, ...window], "inherit")
+    : run(["new-session", "-d", "-s", session, ...window], "inherit");
+  const code = r.status ?? 1;
+  return { ok: code === 0, code };
+}
+
 // ---- notifications ---------------------------------------------------------------
 
 /**
- * A macOS notification, bounded by SECONDS: null when osascript isn't on the
- * PATH (nothing shown), else runBounded's result.
+ * A desktop notification, bounded by SECONDS: through osascript when it is on the
+ * PATH, else notify-send (RISA_NOTIFY_SEND, else on the PATH); null when neither is
+ * (nothing shown), else runBounded's result.
  * @param {string} title
  * @param {string} text
  */
 export async function notify(title, text, seconds = 5, env = process.env) {
   const osascript = onPath("osascript", env);
-  if (!osascript) return null;
+  if (!osascript) {
+    const send = hostBin("notify-send", "RISA_NOTIFY_SEND", env);
+    return send ? runBounded(send, [title, text], seconds) : null;
+  }
   return runBounded(
     osascript,
     [
@@ -304,6 +385,80 @@ export function launchd(env = process.env) {
       call(["bootout", `${domain}/${label}`]);
     },
   };
+}
+
+/** The user's systemd units: where a job's service and timer go, and systemd's view of them. */
+export function systemd(env = process.env) {
+  if (env.VITEST && (!env.RISA_SYSTEMD_USER_DIR || !env.RISA_SYSTEMCTL))
+    throw new Error("host: a test must set RISA_SYSTEMD_USER_DIR and RISA_SYSTEMCTL");
+  const dir =
+    env.RISA_SYSTEMD_USER_DIR ||
+    join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "systemd/user");
+  const bin = env.RISA_SYSTEMCTL || "systemctl";
+  const call = (/** @type {string[]} */ args) =>
+    spawnSync(bin, ["--user", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return {
+    dir,
+    /** The service's and the timer's paths for LABEL. */
+    filesOf: (/** @type {string} */ label) => [join(dir, `${label}.service`), join(dir, `${label}.timer`)],
+    /** Whether LABEL's timer is active. */
+    loaded: (/** @type {string} */ label) => call(["is-active", `${label}.timer`]).status === 0,
+    /** Reload, enable and start LABEL's timer, and run its service once now: { ok, out }. */
+    load: (/** @type {string} */ label) => {
+      for (const args of [
+        ["daemon-reload"],
+        ["enable", "--now", `${label}.timer`],
+        ["start", "--no-block", `${label}.service`],
+      ]) {
+        const r = call(args);
+        if (r.status !== 0)
+          return {
+            ok: false,
+            out: `systemctl --user ${args.join(" ")} failed: ${(r.stderr || r.stdout || "").trim()}`,
+          };
+      }
+      return { ok: true, out: "" };
+    },
+    /** Disable LABEL's timer and stop its service (nothing there is no error). */
+    unload: (/** @type {string} */ label) => {
+      call(["disable", "--now", `${label}.timer`]);
+      call(["stop", `${label}.service`]);
+    },
+  };
+}
+
+/**
+ * The autostart host: RISA_HOST_AUTOSTART (launchd or systemd), else the platform's
+ * (darwin launchd, linux systemd); under Vitest it must be named. By label: the
+ * job's files (filesOf; fileOf the first: the plist, or the service), whether it is
+ * loaded, load ({ ok, out }) and unload.
+ * @returns {{ kind: "launchd" | "systemd", dir: string, fileOf: (label: string) => string,
+ *   filesOf: (label: string) => string[], loaded: (label: string) => boolean,
+ *   load: (label: string) => { ok: boolean, out: string }, unload: (label: string) => void }}
+ */
+export function autostartHost(env = process.env, platform = process.platform) {
+  const named = env.RISA_HOST_AUTOSTART;
+  if (!named && env.VITEST) throw new Error("host: a test must set RISA_HOST_AUTOSTART (launchd or systemd)");
+  const kind = named || { darwin: "launchd", linux: "systemd" }[/** @type {string} */ (platform)];
+  if (!kind)
+    throw new Error(`host: no autostart host on ${platform} (RISA_HOST_AUTOSTART: launchd or systemd)`);
+  if (kind === "launchd") {
+    const l = launchd(env);
+    return {
+      kind,
+      dir: l.dir,
+      fileOf: l.fileOf,
+      filesOf: (label) => [l.fileOf(label)],
+      loaded: l.loaded,
+      load: (label) => l.load(l.fileOf(label)),
+      unload: l.unload,
+    };
+  }
+  if (kind === "systemd") {
+    const s = systemd(env);
+    return { kind, ...s, fileOf: (label) => s.filesOf(label)[0] };
+  }
+  throw new Error(`host: RISA_HOST_AUTOSTART is ${kind}, not launchd or systemd`);
 }
 
 // ---- Claude Code's files ---------------------------------------------------------
@@ -355,14 +510,16 @@ export function accountKey(dir, env = process.env) {
  * The config folder from its sources, first found wins. Null when none names one.
  * Pure. Throws on a RISA_CLAUDE_CONFIG_DIR that isn't an absolute path.
  * @param {{ env?: Record<string, string | undefined>, machine?: string | null,
+ *   session?: { name: string, dir: string } | null,
  *   account?: { name: string, dir: string } | null, project?: unknown }} sources
  *   machine: the machine config's folder for this repo and role (claudeConfigDirOf),
  *   null when it names folders only for other roles, undefined when it names none;
+ *   session: the account the session's record names (a listed one);
  *   account: the current account (none without the machine config's `accounts`);
  *   project: risa.json's claude.configDir
  * @returns {ClaudeChoice | null}
  */
-export function claudeConfigDir({ env = process.env, machine, account, project } = {}) {
+export function claudeConfigDir({ env = process.env, machine, session, account, project } = {}) {
   const set = env[CONFIG_DIR_VAR];
   if (set) {
     const dir = folderOf(set, env);
@@ -372,6 +529,7 @@ export function claudeConfigDir({ env = process.env, machine, account, project }
   }
   // A pin naming Claude Code's default folder is the default: CLAUDE_CONFIG_DIR unset.
   if (machine !== undefined) return { dir: accountKey(machine, env), from: "the machine config" };
+  if (session) return { dir: accountKey(session.dir, env), from: `the session's account (${session.name})` };
   if (account) return { dir: accountKey(account.dir, env), from: `the current account (${account.name})` };
   const dir = folderOf(project, env);
   return dir ? { dir, from: "risa.json's claude.configDir" } : null;
@@ -390,17 +548,39 @@ const sibling = (/** @type {string} */ name) => {
 };
 
 /**
+ * The account NAME's session record (in MAIN's `.loops/.sessions`, RISA_SESSIONS_DIR's when
+ * set) names in its `account`, when ACCOUNTS lists it; else null.
+ * @param {string | null | undefined} main @param {string | null | undefined} name
+ * @param {{ name: string, dir: string }[]} accounts
+ */
+function sessionAccount(main, name, accounts, env = process.env) {
+  if (!name || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || !accounts.length) return null;
+  const dir = env.RISA_SESSIONS_DIR || (main ? join(main, ".loops", ".sessions") : null);
+  if (!dir) return null;
+  let account;
+  try {
+    account = JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"))?.account;
+  } catch {
+    return null;
+  }
+  return typeof account === "string" ? (accounts.find((a) => a.name === account) ?? null) : null;
+}
+
+/**
  * The config folder for a claude started for MAIN's repo as ROLE, its sources read
- * now. Throws on a machine config that doesn't load.
- * @param {{ main?: string | null, role?: string, env?: Record<string, string | undefined> }} at
+ * now: SESSION (a session's name) puts its record's `account` after a repo's pin and
+ * before the current account. Throws on a machine config that doesn't load.
+ * @param {{ main?: string | null, role?: string, session?: string | null,
+ *   env?: Record<string, string | undefined> }} at
  * @returns {ClaudeChoice | null}
  */
-export function claudeChoiceFor({ main, role, env = process.env } = {}) {
+export function claudeChoiceFor({ main, role, session, env = process.env } = {}) {
   if (env[CONFIG_DIR_VAR]) return claudeConfigDir({ env });
   const machineMod = sibling("./machine.mjs");
   const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
   const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
   const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;
+  const own = machine && session ? sessionAccount(main, session, machineMod.accountsOf(machine), env) : null;
   let project;
   try {
     project = sibling("./config.mjs")?.loadConfig({ env }).config.claude?.configDir;
@@ -410,6 +590,7 @@ export function claudeChoiceFor({ main, role, env = process.env } = {}) {
   return claudeConfigDir({
     env,
     machine: entry?.claudeConfigDir ? machineMod.claudeConfigDirOf(entry, role) : undefined,
+    session: own,
     account,
     project,
   });
@@ -505,6 +686,8 @@ const RATE_WINDOWS = /** @type {const} */ ([
  *   every hook   session_id, transcript_path, cwd, hook_event_name; a subagent's call
  *                agent_id, agent_type, agent_transcript_path?
  *   tool hooks   tool_name, tool_input, tool_use_id
+ *   UserPromptSubmit  prompt (its text only: nothing marks a task notification or
+ *                another session's message apart from a typed prompt), permission_mode
  *   StopFailure  error (authentication_failed, billing_error, rate_limit, overloaded,
  *                server_error, unknown, …), error_details?: no reset time of its own
  *   status line  session_id, transcript_path, cwd, model, …, rate_limits?: { five_hour?:
@@ -551,6 +734,8 @@ export function claudeInput(input) {
     tool: str(o.tool_name),
     toolInput: o.tool_input,
     toolUseId: str(o.tool_use_id) || null,
+    /** A UserPromptSubmit's prompt text. */
+    prompt: str(o.prompt),
     error: str(o.error),
     errorDetails: str(o.error_details),
     /** Reset times a StopFailure may carry, as given (no documented one). */
@@ -593,9 +778,14 @@ function mainOf(/** @type {string} */ dir) {
   return r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") || null : null;
 }
 
-/** session.sh's two lines for a session of KIND in MAIN's repo (the CLI's claude-session). */
-export function sessionLines(/** @type {string} */ kind, /** @type {string} */ main, env = process.env) {
-  const choice = claudeChoiceFor({ main, role: roleOfKind(kind), env });
+/** session.sh's two lines for a session of KIND in MAIN's repo, named SESSION (the CLI's claude-session). */
+export function sessionLines(
+  /** @type {string} */ kind,
+  /** @type {string} */ main,
+  env = process.env,
+  /** @type {string | null} */ session = null,
+) {
+  const choice = claudeChoiceFor({ main, role: roleOfKind(kind), session, env });
   const set = !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${choice.dir}` : CLAUDE_DIR;
   return `${set}\n${settingsFor(kind) ?? ""}\n`;
 }
@@ -604,16 +794,23 @@ if (isMain(import.meta.url)) {
   const [cmd, line, title, background, ...rest] = process.argv.slice(2);
   const usage = () => {
     console.error(
-      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main>",
+      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session>]",
     );
     process.exit(2);
   };
   if (cmd && CLIS.includes(cmd)) process.exit(runCli(cmd, process.argv.slice(3)));
   if (cmd === "claude-session") {
-    if (!line || !title || background !== undefined) usage();
+    if (!line || !title || rest.length) usage();
     try {
       // exitCode, not exit: the lines reach a pipe before the process ends.
-      process.stdout.write(sessionLines(/** @type {string} */ (line), /** @type {string} */ (title)));
+      process.stdout.write(
+        sessionLines(
+          /** @type {string} */ (line),
+          /** @type {string} */ (title),
+          process.env,
+          background || null,
+        ),
+      );
     } catch (e) {
       console.error(`host: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 2;
@@ -633,16 +830,20 @@ if (isMain(import.meta.url)) {
       rest.length
     )
       usage();
-    if (!canOpenTabs()) {
-      console.log(itermApp());
-      process.exit(NO_TABS);
+    // exitCode, not exit: the line reaches a pipe before the process ends.
+    const host = tabsHost();
+    if (!host.kind) {
+      console.log(host.where);
+      process.exitCode = NO_TABS;
+    } else {
+      const r = openTab({
+        line: /** @type {string} */ (line),
+        title: /** @type {string} */ (title),
+        background: background === "1",
+      });
+      if (r.ok) console.log(host.kind);
+      // osascript's or tmux's own NO_TABS is still a failure, never "no tabs here".
+      process.exitCode = r.ok ? 0 : r.code === NO_TABS ? 1 : r.code;
     }
-    const r = openTab({
-      line: /** @type {string} */ (line),
-      title: /** @type {string} */ (title),
-      background: background === "1",
-    });
-    // osascript's own NO_TABS is still a failure, never "no tabs here".
-    process.exit(r.ok ? 0 : r.code === NO_TABS ? 1 : r.code);
   }
 }

@@ -28,6 +28,7 @@ import { createMessage, listMessages } from "./messages.mjs";
 import { toolCmd } from "./config.mjs";
 import { handOffLine } from "./account.mjs";
 import { processOf } from "./sessions.mjs";
+import { label, personaFor } from "./flavor.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
@@ -958,6 +959,40 @@ describe("pnpm prd context", () => {
     }
   });
 
+  it("--all --json gives each row its flavor label: starfleet's, and null under none", () => {
+    const child = spawn("sleep", ["600"], { stdio: "ignore" });
+    try {
+      const started = new Date().toISOString();
+      writeFileSync(
+        join(sessions, "backlog.json"),
+        JSON.stringify({ pid: child.pid, kind: "backlog", started, remote: "Adm Morrow · backlog (sample)" }),
+      );
+      writeFileSync(join(sessions, "prd-x.json"), JSON.stringify({ pid: child.pid, kind: "prd", started }));
+      mkdirSync(context);
+      writeFileSync(join(context, "prd-x.json"), JSON.stringify({ pid: child.pid, size: 50_000 }));
+      const listed = (flavor) => {
+        const machine = join(root, `machine-${flavor}.json`);
+        writeFileSync(machine, JSON.stringify({ flavor, repos: [] }));
+        const out = cli(["--all", "--json"], { RISA_MACHINE_CONFIG: machine });
+        return Object.fromEntries(JSON.parse(out.stdout).map((r) => [r.name, r]));
+      };
+      const starfleet = listed("starfleet");
+      const prd = label(personaFor("prd", "prd-x", "starfleet"));
+      expect(prd).not.toBe("");
+      expect(starfleet.backlog.label).toBe("Admiral Morrow");
+      expect(starfleet["prd-x"].label).toBe(prd);
+      const none = listed("none");
+      expect(none.backlog.label).toBeNull();
+      expect(none["prd-x"].label).toBeNull();
+      // Every other field the same under either flavor.
+      const rest = (/** @type {any} */ r) => ({ ...r, label: undefined });
+      for (const name of ["backlog", "prd-x"]) expect(rest(none[name])).toEqual(rest(starfleet[name]));
+      expect(starfleet["prd-x"]).toMatchObject({ size: 50_000, limit: 120_000, hard: 225_000, over: false });
+    } finally {
+      child.kill();
+    }
+  });
+
   it("--all never takes the test sessions' fixed pid for a live process", () => {
     // prd-t (every test's session) under a pid a busy machine could hand out was --all's row.
     expect(processOf(PID)).toBeNull();
@@ -1078,5 +1113,59 @@ describe("the hook's messages for the main backlog session", () => {
     expect(note).toContain("- m7 from harbor (machine studio, 5m ago): hi");
     expect(note).toContain("2 more waiting");
     expect(messagesNote([m], 0, now)).not.toContain("more waiting");
+  });
+
+  // web-console: the PRD's shared test vector.
+  const KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  const signed = (text = "Ship the fictional widget") =>
+    createMessage(mail, {
+      from: { project: "acme", machine: "studio", session: "console" },
+      to: "acme",
+      text,
+      via: "console",
+      console: {
+        id: "m1",
+        to: "backlog",
+        sentAt: "2026-01-02T03:04:05.000Z",
+        sig: "96a0a6b3f996adfbf6bb3cadb42e8485c91e77af029be44a8e3646a500e87566",
+      },
+    });
+  const keyDir = () => {
+    const dir = mkdtempSync(join(root, "console-"));
+    writeFileSync(join(dir, "console.key"), KEY_HEX);
+    return dir;
+  };
+
+  it("gives a verified console message as the user's word, not under the advice header", () => {
+    signed();
+    send("the release tag moved to v2");
+    const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
+    const advice = note.indexOf("never the user's word");
+    expect(note).toContain("- m1 from the user (console), ");
+    expect(note).toContain("Ship the fictional widget");
+    expect(note).toContain("the user's own word");
+    expect(note.indexOf("m1 from the user")).toBeLessThan(advice);
+    expect(note.indexOf("m2 from harbor")).toBeGreaterThan(advice);
+    expect(note).not.toContain("unverified");
+  });
+
+  it("gives a changed one, or one with no key file, as a peer's unverified console claim", () => {
+    signed("Ship the fictional gadget");
+    const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
+    expect(note).toMatch(
+      /- m1 from acme \(machine studio, [^)]*\) \(unverified console claim\): Ship the fictional gadget/,
+    );
+    expect(note).not.toContain("from the user");
+    expect(note).toContain("never the user's word");
+    rmSync(mail, { recursive: true });
+    signed();
+    const none = noteOf(
+      hook(
+        { transcript_path: transcript },
+        as("backlog", { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) }),
+      ),
+    );
+    expect(none).toContain("(unverified console claim): Ship the fictional widget");
+    expect(none).not.toContain("from the user");
   });
 });

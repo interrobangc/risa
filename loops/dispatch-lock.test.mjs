@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   utimesSync,
@@ -13,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TAKEOVER_STALE_MS, TIDY_EVERY_MS, lockHolder, run, takeLock } from "./dispatch.mjs";
 import {
   main,
@@ -291,6 +292,78 @@ describe("taking over a stale lock (B-454)", () => {
     mkdirSync(`${lock}.takeover`);
     expect(takeLock(lock, { pid: A })).toEqual({ ok: false, pid: 0 });
     expect(held()).toBe(dead);
+  });
+
+  /** Makes \`<lock>.takeover\` holding OWNER, its owner file AGE ms old. */
+  const guardWith = (/** @type {string} */ owner, /** @type {number} */ age) => {
+    const guard = `${lock}.takeover`;
+    mkdirSync(guard);
+    writeFileSync(join(guard, owner), "");
+    const at = (Date.now() - age) / 1000;
+    utimesSync(join(guard, owner), at, at);
+  };
+
+  it("a crashed taker's guard is removed by its owner file; the lock is then taken (RISA-1212)", () => {
+    guardWith(`owner.${dead}.crashed`, TAKEOVER_STALE_MS + 1000);
+    expect(takeLock(lock, { pid: A })).toEqual({ ok: true });
+    expect(held()).toBe(A);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it("a fresh guard made between judging a crashed one and removing it survives (RISA-1212)", () => {
+    guardWith(`owner.${dead}.crashed`, TAKEOVER_STALE_MS + 1000);
+    let judged = 0;
+    // The faster taker, B: it clears the crashed guard, makes its own and takes the lock under it.
+    const faster = () => {
+      judged++;
+      rmSync(`${lock}.takeover`, { recursive: true });
+      guardWith(`owner.${B}.fresh`, 0);
+      writeFileSync(lock, `${B}\n`);
+    };
+    const outer = takeLock(lock, { pid: A, onGuardStale: faster });
+    expect(judged).toBe(1);
+    expect(readdirSync(`${lock}.takeover`)).toEqual([`owner.${B}.fresh`]);
+    expect(outer).toEqual({ ok: false, pid: B });
+    expect(held()).toBe(B);
+  });
+
+  /** Now on the filesystem's clock: a probe file's mtime. */
+  const fsNow = () => {
+    const probe = join(dir, "probe");
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  };
+  /** Makes `<lock>.takeover` holding OWNER, its owner file AGE ms old by the filesystem's clock. */
+  const guardOnFs = (/** @type {string} */ owner, /** @type {number} */ age) => {
+    const guard = `${lock}.takeover`;
+    mkdirSync(guard);
+    writeFileSync(join(guard, owner), "");
+    const at = (fsNow() - age) / 1000;
+    utimesSync(join(guard, owner), at, at);
+  };
+
+  describe("a guard's age is read on the filesystem's clock (RISA-1213)", () => {
+    afterEach(() => vi.restoreAllMocks());
+    const skew = (/** @type {number} */ ms) => {
+      const real = Date.now.bind(Date);
+      vi.spyOn(Date, "now").mockImplementation(() => real() + ms);
+    };
+
+    it("fresh by the filesystem, old by a process clock ahead of it: waited on, not cleared", () => {
+      guardOnFs(`owner.${dead}.live`, 0);
+      skew(TAKEOVER_STALE_MS * 100);
+      expect(takeLock(lock, { pid: A })).toEqual({ ok: false, pid: 0 });
+      expect(readdirSync(`${lock}.takeover`)).toEqual([`owner.${dead}.live`]);
+      expect(held()).toBe(dead);
+    });
+
+    it("old by the filesystem, fresh by a process clock behind it: cleared and the lock taken", () => {
+      guardOnFs(`owner.${dead}.crashed`, TAKEOVER_STALE_MS + 1000);
+      skew(-TAKEOVER_STALE_MS * 100);
+      expect(takeLock(lock, { pid: A })).toEqual({ ok: true });
+      expect(held()).toBe(A);
+      expect(existsSync(`${lock}.takeover`)).toBe(false);
+    });
   });
 });
 

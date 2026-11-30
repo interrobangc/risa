@@ -108,9 +108,11 @@ describe("the store's clone", () => {
     expect(readdirSync(clones)).toEqual([cloneName(remote)]);
   });
 
-  it("refuses a file that is a path", () => {
-    expect(() => store().read("../x.md")).toThrow(StoreError);
-    expect(() => store().write("a/b.md", add("x"), "m")).toThrow(StoreError);
+  it("refuses a file that is a path past one folder: two folders, .., a leading slash", () => {
+    for (const bad of ["a/b/c.md", "../x.md", "/x.md", "research/../x.md", "research/"])
+      expect(() => store().read(bad)).toThrow(StoreError);
+    expect(() => store().write("a/b/c.md", add("x"), "m")).toThrow(StoreError);
+    expect(() => store().notes("..")).toThrow(StoreError);
   });
 });
 
@@ -214,6 +216,51 @@ describe("read and write", () => {
     expect(a.read(FILE)).toBe(`${HEAD}- one\n- two\n`);
     expect(store("c").read(FILE, { fetch: false })).toBeNull();
     expect(existsSync(store("c").dir)).toBe(false);
+  });
+});
+
+describe("a folder of notes (research)", () => {
+  const note = (text) => () => text;
+  /** The commit date git gives a commit on the remote. */
+  const dateOf = (sha) => onRemote("log", "-1", "--format=%cs", sha);
+
+  it("reads and writes a folder path, the commit changing only that path", () => {
+    const a = store();
+    a.write(FILE, add("inbox"), "m");
+    const sha = a.write("research/a.md", note("# A\n"), "research: a");
+    expect(onRemote("diff-tree", "--no-commit-id", "--name-only", "-r", sha)).toBe("research/a.md");
+    expect(a.read("research/a.md")).toBe("# A\n");
+    expect(store("b").read("research/a.md")).toBe("# A\n");
+    expect(a.read(FILE)).toBe(`${HEAD}- inbox\n`);
+  });
+
+  it("lists the folder's notes sorted, each with its last commit's date", () => {
+    const a = store();
+    const b1 = a.write("research/b.md", note("# B\n"), "b");
+    const a1 = a.write("research/a.md", note("# A\n"), "a");
+    a.write("research/skip.txt", note("x"), "not a note");
+    a.write("other/c.md", note("# C\n"), "elsewhere");
+    expect(store("b").notes("research")).toEqual([
+      { name: "a.md", changed: dateOf(a1) },
+      { name: "b.md", changed: dateOf(b1) },
+    ]);
+    expect(dateOf(a1)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("lists none for an empty store, a store with no such folder, or no clone with fetch: false", () => {
+    expect(store().notes("research")).toEqual([]);
+    store().write(FILE, add("x"), "m");
+    expect(store().notes("research")).toEqual([]);
+    store().write("research/a.md", note("# A\n"), "a");
+    expect(store("c").notes("research", { fetch: false })).toEqual([]);
+    expect(existsSync(store("c").dir)).toBe(false);
+  });
+
+  it("leaves the folder out of files(): a note is never an inbox", () => {
+    const a = store();
+    a.write("risa.md", add("x"), "m");
+    a.write("research/a.md", note("# A\n"), "a");
+    expect(a.files()).toEqual(["risa.md"]);
   });
 });
 

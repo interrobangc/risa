@@ -38,7 +38,7 @@ const gitEnv = () => ({
 /** @type {string[]} */ let lines;
 /** @type {string[]} */ let notices;
 /** @type {any[][]} */ let filings;
-/** @type {{ commentFails?: boolean, statusFails?: boolean }} */ let world;
+/** @type {{ commentFails?: boolean, statusFails?: boolean, readFails?: boolean, onCommit?: any[] }} */ let world;
 let clock = 0;
 
 const git = (/** @type {string[]} */ args) => {
@@ -62,6 +62,8 @@ function gh(/** @type {string[]} */ args) {
   const [area, action] = args;
   if (area === "pr" && action === "list") return { ok: true, out: JSON.stringify(prs) };
   if (area === "pr" && action === "comment") return { ok: !world.commentFails, out: "" };
+  if (area === "api" && action !== "-X")
+    return { ok: !world.readFails, out: JSON.stringify(world.onCommit ?? []) };
   if (area === "api") return { ok: !world.statusFails, out: "{}" };
   if (area === "run" && action === "list") return { ok: true, out: JSON.stringify(runs) };
   if (area === "run" && action === "download") {
@@ -102,7 +104,7 @@ const io = (over = {}) => ({
 });
 const statuses = () =>
   ghCalls
-    .filter((c) => c[0] === "api")
+    .filter((c) => c[0] === "api" && c[1] === "-X")
     .map((c) => ({
       path: c[3],
       ...Object.fromEntries(
@@ -281,6 +283,66 @@ describe("pnpm prd ci release", () => {
     expect(statuses()[0]).toMatchObject({ state: "success" });
   });
 
+  describe("on a commit the user overrode", () => {
+    const overridden = {
+      state: "success",
+      context: GATE_CONTEXT,
+      description: "OVERRIDE: fictional emergency",
+    };
+    beforeEach(() => {
+      world.onCommit = [
+        { state: "pending", context: "ci/candidate", description: "other" },
+        overridden,
+        { state: "failure", context: GATE_CONTEXT, description: "blocked: an older run" },
+      ];
+    });
+
+    it("leaves the override standing on a failing run, with the run's result beside it", async () => {
+      addRun(verdict({ kind: "file" }));
+      expect(await release()).toBe(EXIT.file);
+      expect(statuses()).toEqual([]);
+      const said = lines.join("\n");
+      expect(said).toContain("override");
+      expect(said).toContain("stands");
+      expect(said).toContain("this run: failure");
+    });
+
+    it("still files the second zone when the override stands", async () => {
+      addRun(
+        verdict({
+          kind: "file",
+          secondZone: { zone: "America/New_York", mode: "report", files: ["a.browser.test.tsx"], infra: [] },
+        }),
+      );
+      expect(await release()).toBe(EXIT.file);
+      expect(filings).toHaveLength(1);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("writes a passing run's success over it", async () => {
+      addRun(verdict());
+      expect(await release()).toBe(0);
+      expect(statuses()).toEqual([
+        expect.objectContaining({ state: "success", description: "green (release run 7)" }),
+      ]);
+    });
+
+    it("writes the failure once a newer non-override status is on top", async () => {
+      world.onCommit = [{ state: "failure", context: GATE_CONTEXT, description: "blocked: x" }, overridden];
+      addRun(verdict({ kind: "file" }));
+      expect(await release()).toBe(EXIT.file);
+      expect(statuses()[0]).toMatchObject({ state: "failure" });
+    });
+  });
+
+  it("writes nothing on a failing run when the commit's status can't be read", async () => {
+    world.readFails = true;
+    addRun(verdict({ kind: "file" }));
+    expect(await release()).toBe(EXIT.unknown);
+    expect(statuses()).toEqual([]);
+    expect(lines.join("\n")).toMatch(/could not read release-gate .*Retry: /);
+  });
+
   it("reports a head that moved during the run", async () => {
     addRun(verdict());
     let reads = 0;
@@ -345,7 +407,7 @@ describe("pnpm prd ci override", () => {
     expect(await override()).toBe(0);
     expect(lines.join("\n")).toContain("leave out health details and names");
     const comment = ghCalls.findIndex((c) => c[1] === "comment");
-    const status = ghCalls.findIndex((c) => c[0] === "api");
+    const status = ghCalls.findIndex((c) => c[0] === "api" && c[1] === "-X");
     expect(comment).toBeGreaterThanOrEqual(0);
     expect(comment).toBeLessThan(status);
     expect(statuses()[0]).toMatchObject({

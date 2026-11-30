@@ -1,0 +1,189 @@
+// The registry's readers outside backlog.mjs (the planner-model pick, the asks queue's
+// rows, the cost report's topic test) read it through the backlog's home: the inbox
+// store's copy with `inbox.planning`, the main checkout's file without. A temp bare repo
+// stands in for the private store, the clones' folder is the test's own
+// (RISA_INBOX_STORE), and the configs are temp files (RISA_CONFIG), so nothing reads ~/.risa.
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { loadConfig } from "./config.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { SECTION } from "../backlog/registry.mjs";
+import { isTopic } from "./cost.mjs";
+import { plannerModelFor } from "./planner-model.mjs";
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const ENV_KEYS = [...Object.keys(IDENTITY), "RISA_CONFIG", "RISA_INBOX_STORE"];
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** A registry with ROWS, each [topic, flags, after?], under the heading this process's registry module reads. */
+const REGISTRY = (rows) => `# Backlog
+
+${SECTION}
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+${rows.map(([t, flags, after = "—"]) => `| \`${t}\` | ${flags} | ${after} | — | notes |`).join("\n")}
+
+## Items
+`;
+
+/** @type {string} */ let root;
+/** @type {string} */ let remote;
+/** @type {string} */ let main;
+/** @type {Record<string, string | undefined>} */ let saved;
+
+/** The sample config with INBOX as its `inbox` group (undefined: none), as RISA_CONFIG. */
+const useConfig = (inbox) => {
+  const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  if (inbox === undefined) delete raw.inbox;
+  else raw.inbox = inbox;
+  // The heading the registry module loaded here reads, so a child (ask.mjs) reads it too.
+  raw.backlog.prdsHeading = SECTION;
+  const path = join(root, "cfg.json");
+  writeFileSync(path, JSON.stringify(raw));
+  process.env.RISA_CONFIG = path;
+  return loadConfig({ path }).config;
+};
+/** Writes the store's copy of the project's backlog (sample/backlog.md). */
+const storeBacklog = (text) =>
+  storeFor(remote).writeFiles(["sample/backlog.md"], () => ({ "sample/backlog.md": text }), "backlog", {
+    log: () => {},
+  });
+const trunkBacklog = (text) => {
+  mkdirSync(join(main, "work"), { recursive: true });
+  writeFileSync(join(main, "work/backlog.md"), text);
+};
+
+beforeEach(() => {
+  saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, IDENTITY);
+  root = realpathSync(mkdtempSync(join(tmpdir(), "planning-readers-")));
+  remote = join(root, "store.git");
+  main = join(root, "main");
+  mkdirSync(main);
+  process.env.RISA_INBOX_STORE = join(root, "clones");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+});
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved))
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  rmSync(root, { recursive: true, force: true });
+});
+
+/**
+ * The asks queue's reasons for a question from TOPIC, through ask.mjs's CLI (it runs at
+ * import, so it exports nothing): a registry row coming after TOPIC raises it.
+ */
+const askReasons = (topic) => {
+  const stubs = join(root, "bin");
+  mkdirSync(stubs, { recursive: true });
+  for (const name of ["osascript", "notify-send"]) {
+    writeFileSync(join(stubs, name), "#!/bin/sh\n");
+    chmodSync(join(stubs, name), 0o755);
+  }
+  const env = {
+    ...process.env,
+    PATH: `${stubs}:${process.env.PATH}`,
+    RISA_ASKS_DIR: join(main, ".loops/.asks"),
+    RISA_SESSIONS_DIR: join(root, "sessions"),
+    RISA_SKEPTIC_DIR: join(root, "skeptics"),
+  };
+  for (const k of ["RISA_ASK_NOTIFY", "RISA_SESSION", "RISA_SESSION_NAME"]) delete env[k];
+  mkdirSync(env.RISA_ASKS_DIR, { recursive: true });
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [join(HERE, "ask.mjs"), ...args], { encoding: "utf8", env });
+    if (r.status !== 0) throw new Error(`ask.mjs ${args[0]}: ${r.stderr}`);
+    return r.stdout;
+  };
+  run(
+    "ask",
+    "--topic",
+    topic,
+    "--question",
+    "Which?",
+    "--option",
+    "a",
+    "--option",
+    "b",
+    "--waits",
+    "--session",
+    "dispatch",
+  );
+  return JSON.parse(run("asks", "--json"))[0].reasons;
+};
+
+describe("with inbox.planning, the readers see the store's registry", () => {
+  beforeEach(() => {
+    useConfig({ repo: remote, planning: true });
+    // The trunk's file is stale: the row lives only in the store.
+    trunkBacklog(REGISTRY([["old", "—"]]));
+    storeBacklog(
+      REGISTRY([
+        ["drawn", "design"],
+        ["plain", "—"],
+        ["later", "—", "`drawn`"],
+      ]),
+    );
+  });
+
+  it("the planner model picks the design model for a design row only in the store", () => {
+    expect(plannerModelFor("drawn", main)).toBe("fable");
+    expect(plannerModelFor("plain", main)).toBe("opus");
+  });
+
+  it("the asks queue's rows and the cost report's topic test see a row only in the store", () => {
+    expect(askReasons("drawn")).toContain("later waits on it");
+    expect(isTopic(main, "drawn")).toBe(true);
+    expect(isTopic(main, "old")).toBe(false);
+  });
+});
+
+describe("without the setting, the readers read the main checkout's file as before", () => {
+  it("picks from the trunk's registry and ignores the store's copy", () => {
+    useConfig({ repo: remote });
+    storeBacklog(
+      REGISTRY([
+        ["stored", "design"],
+        ["later", "—", "`other`"],
+      ]),
+    );
+    trunkBacklog(
+      REGISTRY([
+        ["drawn", "design"],
+        ["later", "—", "`drawn`"],
+      ]),
+    );
+    expect(plannerModelFor("drawn", main)).toBe("fable");
+    expect(plannerModelFor("stored", main)).toBe("opus");
+    expect(askReasons("drawn")).toContain("later waits on it");
+    expect(isTopic(main, "drawn")).toBe(true);
+    expect(isTopic(main, "stored")).toBe(false);
+  });
+
+  it("with no inbox group at all, and opus when there is no backlog", () => {
+    useConfig(undefined);
+    expect(plannerModelFor("drawn", main)).toBe("opus");
+    trunkBacklog(REGISTRY([["drawn", "design"]]));
+    expect(plannerModelFor("drawn", main)).toBe("fable");
+  });
+});

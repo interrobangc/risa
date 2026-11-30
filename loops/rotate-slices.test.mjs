@@ -1,0 +1,184 @@
+// A headless slice outlives its orchestrator's rotation (RISA-912): rotate.sh
+// leaves a slice worktree whose slice-<topic>-<n> record is live and headless
+// out of the slices that die, contextHold never holds one, and prompt.sh slice
+// refuses a second agent while it runs. Against rotate-fixture.mjs's throwaway
+// repo; the headless record's pid is a real sleeping process of the test's, so
+// `ps` has a start to read. No claude runs.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { contextHold } from "./rotate.mjs";
+import {
+  env,
+  git,
+  liveSession,
+  loops,
+  main,
+  run,
+  scripts,
+  sessions,
+  useRotateRepo,
+  wt,
+} from "./rotate-fixture.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+useRotateRepo();
+
+/** @type {import("node:child_process").ChildProcess[]} */
+const sleepers = [];
+afterAll(() => {
+  for (const p of sleepers) p.kill();
+});
+
+/** A live headless slice-w-N record at a sleeper's pid, as session.sh --headless writes it. */
+const headlessSlice = (/** @type {number} */ n, extra = {}) => {
+  const p = spawn("sleep", ["600"], { stdio: "ignore" });
+  sleepers.push(p);
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(
+    join(sessions, `slice-w-${n}.json`),
+    JSON.stringify({
+      kind: "slice",
+      topic: "w",
+      pid: p.pid,
+      started: new Date().toISOString(),
+      model: "opus",
+      dir: join(loops, `w-${n}`),
+      headless: "true",
+      sessionId: "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      bgId: "5d1c2b3a",
+      ...extra,
+    }),
+  );
+};
+
+/** Slice worktrees w-N on slice/w/N for the test, removed after it. */
+const withSlices = async (/** @type {number[]} */ ns, /** @type {() => Promise<void>} */ body) => {
+  for (const n of ns)
+    git(main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(loops, `w-${n}`), "prd/w");
+  try {
+    await body();
+  } finally {
+    for (const n of ns) {
+      git(main, "worktree", "remove", "--force", join(loops, `w-${n}`));
+      git(main, "branch", "-D", `slice/w/${n}`);
+    }
+  }
+};
+
+/** A live prd-w for BODY, ended after it. */
+const withOrchestrator = async (/** @type {(pid: number) => void} */ body) => {
+  const { s, pid } = await liveSession();
+  try {
+    body(pid);
+  } finally {
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  }
+};
+
+describe("rotate.sh with a headless slice", () => {
+  it("rotates without --mid-wave when the only slice worktree runs headless, saying it keeps running", async () => {
+    await withSlices([2], async () => {
+      headlessSlice(2);
+      await withOrchestrator((pid) => {
+        const r = run("prd.sh", ["rotate", "w"]);
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(r.stdout).toContain(`pid ${pid} (from its record), leaving w-2 running headless`);
+        expect(r.stdout).not.toContain("mid-wave");
+        expect(r.stdout).not.toContain("Closing");
+      });
+    });
+  });
+
+  it("still refuses a subagent slice worktree, and --mid-wave names the headless one as left running", async () => {
+    await withSlices([1, 2], async () => {
+      headlessSlice(2);
+      let r = run("prd.sh", ["rotate", "w"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(
+        /slice worktrees of w still exist \(w-1\): merge them first, or pass --mid-wave/,
+      );
+      await withOrchestrator((pid) => {
+        r = run("prd.sh", ["rotate", "w", "--mid-wave"]);
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain(
+          `pid ${pid} (from its record), mid-wave (the agents of w-1 end too), leaving w-2 running headless`,
+        );
+      });
+    });
+  });
+
+  it("counts an ended headless record as a subagent slice", async () => {
+    await withSlices([2], async () => {
+      headlessSlice(2, { ended: new Date().toISOString() });
+      const r = run("prd.sh", ["rotate", "w"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/slice worktrees of w still exist \(w-2\)/);
+    });
+  });
+
+  it("holds a context rotation only for the subagent slice at work, never the headless one", async () => {
+    // Slice 3's row is "not started": at work. Slice 4 has no row: at work too.
+    await withSlices([3, 4], async () => {
+      headlessSlice(4);
+      await withOrchestrator(() => {
+        let r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("waits for the slices still at work (3)");
+        headlessSlice(3);
+        r = run("prd.sh", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(r.stdout).toContain("leaving w-3 w-4 running headless");
+      });
+    });
+  });
+});
+
+describe("contextHold with headless slices", () => {
+  const planText = `## Status
+
+| Slice | Wave | State | Merge |
+| ----- | ---- | ----- | ----- |
+| 1 | 1 | handed off | |
+| 2 | 1 | at work | |
+| 3 | 1 | at work | |
+`;
+  it("holds a subagent slice at work and not a headless one", () => {
+    expect(contextHold({ planText, slices: ["2", { slice: "3", headless: true }], hard: 225_000 })).toEqual([
+      "2",
+    ]);
+    expect(
+      contextHold({ planText, slices: [{ slice: "2" }, { slice: "3", headless: true }], hard: 225_000 }),
+    ).toEqual(["2"]);
+    expect(contextHold({ planText, slices: [{ slice: "3", headless: true }], hard: 225_000 })).toEqual([]);
+    expect(contextHold({ planText, slices: ["1", { slice: "3", headless: false }], hard: 225_000 })).toEqual([
+      "3",
+    ]);
+  });
+});
+
+describe("prompt.sh slice while the slice runs headless", () => {
+  const prompt = (/** @type {string[]} */ more = []) =>
+    spawnSync("bash", [scripts("prompt.sh"), "slice", "w", "2", ...more], { cwd: wt, encoding: "utf8", env });
+  const LINE = "slice 2 runs headless as slice-w-2: spawn no agent; its hand-off comes through risa watch";
+
+  it("refuses, with or without --continue, while the record is live, and prints the prompt once it has ended", () => {
+    headlessSlice(2);
+    for (const more of [[], ["--continue"]]) {
+      const r = prompt(more);
+      expect(r.status).toBe(1);
+      expect(r.stderr.trim()).toBe(LINE);
+      expect(r.stdout).toBe("");
+    }
+    headlessSlice(2, { ended: new Date().toISOString() });
+    for (const more of [[], ["--continue"]]) {
+      const r = prompt(more);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain('You are the agent for slice 2 of the "w" PRD.');
+      expect(r.stderr).not.toContain("runs headless");
+    }
+  });
+});

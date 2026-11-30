@@ -9,6 +9,20 @@
 unset CDPATH
 loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
+# A shell left in a folder that's gone (RISA-1200: a worktree `rm` removed): git
+# finds no repo there and Node can't start in it (process.cwd() throws), so the
+# command runs from the nearest folder up that's still there, and RISA_GONE_CWD
+# names the gone one (bin/risa may have moved first; one that exists is stale and
+# goes). bye reads it; prd.sh refuses the commands that would act on that folder.
+if [[ -n ${RISA_GONE_CWD:-} && -d $RISA_GONE_CWD ]]; then unset RISA_GONE_CWD; fi
+if [[ ! -d $PWD ]]; then
+  export RISA_GONE_CWD=$PWD
+  _at=$PWD
+  while [[ -n $_at && ! -d $_at ]]; do _at=${_at%/*}; done
+  cd "${_at:-/}" || exit 1
+  unset _at
+fi
+
 # machine_file → the machine config (machine.mjs, its loader, says what it holds):
 # RISA_MACHINE_CONFIG (empty: none), else ~/.risa/machine.json. Read here only to
 # see whether it is there, so a machine without one never starts Node for it.
@@ -28,10 +42,18 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
 # (rm.sh re-points it). False, main empty, outside a repo; a machine config that
 # doesn't load stops the command with its loader's line.
+# Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
+# session's project) stands in for the current directory, and names the repo when
+# nothing else does, its config with it: from an installed release the tool's own
+# folder is a clone, which the inbox's `rotate --self` once took for the project,
+# cd'ing its hand-off tab there, so no fresh session came (RISA-1178).
 find_repo() {
-  local from=${1:-} listed="" rc=0 listed_config=""
+  local from=${1:-} listed="" rc=0 listed_config="" cwd=$PWD pinned=""
+  if [[ -z $from && -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$PWD" rev-parse --git-dir > /dev/null 2>&1; then
+    cwd=$RISA_MAIN pinned=$RISA_MAIN
+  fi
   if [[ -z $from && -n $machine_file && -f $machine_file ]]; then
-    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$PWD") || rc=$?
+    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
@@ -48,9 +70,18 @@ find_repo() {
   fi
   if [[ -z $from ]] && [[ /$loops_lib_dir/ == */node_modules/* \
     || (-n $releases && ${tool%/*} == "$releases") ]]; then
-    at=$PWD
+    at=$cwd
     while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
     if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
+  fi
+  # RISA_MAIN's stand-in: config.mjs reads the current directory, still outside any repo, so the
+  # repo's config goes to Node as RISA_CONFIG (a found one, by the mark) when no listing gave one.
+  if [[ -n $pinned ]]; then
+    from=${from:-$pinned}
+    local c
+    for c in "$from/.risa/config.json" "$from/risa.json"; do
+      [[ -n $listed_config || ! -f $c ]] || listed_config=$c
+    done
   fi
   main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   loops=$main/.loops
@@ -333,6 +364,35 @@ topic_of() {
 # stack status hook's web_port).
 web_port() { fact web_port "$(stack_hook stackStatus "$1" 2>/dev/null || true)"; }
 
+# migrations_current DIR → true unless the config's migrationsBehind hook (run
+# with DIR, a checkout's absolute path) says DIR's stack trails the repo's
+# migrations: then its line and the fix (commands.datastoreReset) on stderr, and
+# false. No hook: true, as before (RISA-1179).
+migrations_current() {
+  has_hook migrationsBehind || return 0
+  local out rc=0 fix
+  out=$(stack_hook migrationsBehind "$1" </dev/null 2>&1) || rc=$?
+  ((rc == 0)) && return 0
+  fix=$(project_command datastoreReset 2>/dev/null) || fix="the project's datastore reset"
+  echo "Refusing to serve $(basename "$1"): its stack's migrations trail the repo's (hooks.migrationsBehind):" >&2
+  echo "  ${out:-the hook exited $rc}" >&2
+  echo "Reset its datastore in $1 first: $fix" >&2
+  return 1
+}
+
+# serve_stack [NAME] [ARG…] → the serve hook for the .loops worktree NAME (else
+# the checkout the shell is in), ARGs passed on as given; refused, the server
+# never started, while its migrations trail (migrations_current). A --stop is
+# never refused. `serve` and the browser checks both start servers through it.
+serve_stack() {
+  local name=${1:-} dir a
+  [[ -z $name || $name == -* ]] && name=$(here_name)
+  if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
+  for a in "$@"; do [[ $a == --stop ]] && { stack_hook serve "$@"; return; }; done
+  migrations_current "$dir" || return 1
+  stack_hook serve "$@"
+}
+
 # server_pids PORT → pids listening on PORT.
 server_pids() { lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true; }
 
@@ -424,12 +484,25 @@ main_install() {
   return 1
 }
 
-# propose_tier BASE TIP [DECLARED] → three lines from check-plan.mjs: the tier this
-# diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
-# ok | below | refused for the declared tier.
+# propose_tier BASE TIP [DECLARED] [BRANCH] → three lines from check-plan.mjs: the tier
+# this diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
+# ok | below | refused for the declared tier. The branch (BRANCH, else TIP when it names
+# one) gets the wave cap (check-plan.mjs --branch); a prd/ branch whose registry row is
+# standing, or whose rows can't be read, proposes as today (--standing).
 propose_tier() {
+  local branch=${4:-} rows wave=()
+  [[ -n $branch ]] || ! git -C "$main" show-ref --verify --quiet "refs/heads/$2" || branch=$2
+  if [[ -n $branch ]]; then
+    wave=(--branch "$branch")
+    if [[ $branch == "$prd_prefix"* ]] && { ! rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) ||
+      node -e 'let rows; try { rows = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(0); }
+        process.exit(rows.find((r) => r.topic === process.argv[1])?.flags?.includes("standing") ? 0 : 1)' \
+        "${branch#"$prd_prefix"}" <<<"$rows"; }; then
+      wave+=(--standing)
+    fi
+  fi
   node "$loops_lib_dir/check-plan.mjs" --propose --repo "$main" --base "$1" --head "$2" \
-    ${3:+--declared "$3"}
+    ${3:+--declared "$3"} "${wave[@]}"
 }
 
 # ci_verdict BRANCH TIER BASE → one line for reports: the CI verdict at TIER or
@@ -715,32 +788,82 @@ with_backlog_lock() {
   rm -rf "$lock"
   return "$status"
 }
-# _lock_older PATH SECONDS → true when PATH exists and is older than SECONDS.
+# _lock_older PATH SECONDS [PROBE_AT] → true when PATH exists and is older than
+# SECONDS, on the filesystem's own clock: against a probe touched beside
+# PROBE_AT (default PATH) now, so a file clock behind `date` can't make a live
+# guard look a crashed taker's and let two takers in (RISA-1210). No probe (an
+# unwritable dir): `date`.
 _lock_older() {
-  local t
+  local t now probe="${3:-$1}.clock.$$"
   t=$(file_mtime "$1") || return 1
-  (($(date +%s) - t > $2))
+  if touch "$probe" 2>/dev/null && now=$(file_mtime "$probe"); then :; else now=$(date +%s); fi
+  rm -f "$probe"
+  ((now - t > $2))
 }
 # _take_stale_lock LOCK → true when this caller now holds LOCK: under the guard
 # it re-checks LOCK (another waiter may have taken it fresh since) and replaces
-# it only while still stale. A guard older than 10 s is a crashed taker's and
-# is removed; a guard held by another taker means waiting.
+# it only while still stale. A guard held by another taker means waiting; one
+# whose owner file is older than 10 s is a crashed taker's and is removed
+# (_clear_stale_guard). The same rules as backlog/lock.mjs.
 _take_stale_lock() {
-  local lock=$1 guard=$1.takeover taken=1
-  if ! mkdir "$guard" 2>/dev/null; then
-    if _lock_older "$guard" 10; then rmdir "$guard" 2>/dev/null || true; fi
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
     return 1
   fi
   if _lock_older "$lock" 30; then
+    _backlog_lock_taking
     rm -rf "$lock"
     if mkdir "$lock" 2>/dev/null; then taken=0; fi
   fi
-  rmdir "$guard" 2>/dev/null || true
+  _drop_guard "$guard" "$owner"
   return "$taken"
+}
+# _take_guard GUARD → prints the owner file's name when this caller now holds
+# GUARD. The guard is made whole, never empty: a fresh directory holding one
+# owner file unique to this taker, renamed into place (rename(2), through node:
+# mv has no portable form that won't move it into a standing guard), which lands
+# only where no guard is or an empty one is left.
+_take_guard() {
+  local owner="owner.$$.$RANDOM$RANDOM" tmp
+  tmp="$1.new.$owner"
+  mkdir "$tmp" || return 1
+  if : > "$tmp/$owner" && node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$1" 2>/dev/null; then
+    echo "$owner"
+    return 0
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+# _drop_guard GUARD OWNER → drops GUARD's OWNER file, then GUARD if that left it
+# empty (a new taker's guard renamed onto the empty one meanwhile stays).
+_drop_guard() {
+  rm "$1/$2" 2>/dev/null || return 0
+  rmdir "$1" 2>/dev/null || true
+}
+# _clear_stale_guard GUARD → removes GUARD when its owner file is older than
+# 10 s, by that owner file's name: a guard made since holds another, so a slower
+# waiter never removes a fresh one (RISA-1211). An empty guard is left: the next
+# taker's rename replaces it.
+_clear_stale_guard() {
+  local f
+  for f in "$1"/owner.*; do
+    [[ -e $f ]] && _lock_older "$f" 10 "$1" || continue
+    _backlog_lock_guard_stale
+    _drop_guard "$1" "${f##*/}"
+  done
 }
 # _backlog_lock_seen_stale → a seam: runs when a waiter has judged the lock
 # stale, before its takeover (a test redefines it to line two waiters up).
 _backlog_lock_seen_stale() { :; }
+# _backlog_lock_guard_stale → a seam: runs when a waiter has judged a guard a
+# crashed taker's, just before it removes it (a test redefines it to let another
+# waiter replace the guard there).
+_backlog_lock_guard_stale() { :; }
+# _backlog_lock_taking → a seam: runs when a taker has judged the lock still
+# stale under the guard, just before it replaces it (a test redefines it to let a
+# second taker in there, which only a takeover without the guard does).
+_backlog_lock_taking() { :; }
 
 # push_trunk → push the main checkout's dev to origin/dev, fast-forward only
 # (never forced), under the backlog lock. When origin/dev has commits dev lacks

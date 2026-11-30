@@ -8,70 +8,46 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item            | Model  | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------------- | ------ | ------ | -------------------------- |
-| 1     | 1    | RISA-241        | opus   | merged | 5155c24                    |
-| 2     | 1    | RISA-980        | opus   | merged | 1e9259e                    |
-| 3     | 1    | RISA-991        | opus   | merged | 8316198                    |
-| 4     | 1    | RISA-1001 (1/2) | opus   | merged | c5163aa                    |
-| 5     | 1    | RISA-1001 (2/2) | opus   | merged | 3697271                    |
-| 6     | 2    | RISA-1023       | opus   | merged | e29fab7                    |
-| 7     | 2    | RISA-1024       | sonnet | merged | cf93d26                    |
-| 8     | 2    | RISA-1039       | opus   | merged | 9f14e04                    |
-| 9     | 2    | RISA-1049       | opus   | merged | c0751bb                    |
-| 10    | 3    | RISA-1061       | opus   | merged | fcb1dd3                    |
-| 11    | 3    | RISA-1063       | opus   | merged | 6e331aa                    |
-| 12    | 4    | RISA-1064       | opus   | merged | a04752b                    |
-| 13    | 4    | RISA-1065       | opus   | merged | 47c911a                    |
-| 14    | 5    | RISA-1070       | opus   | merged | 9b490d4                    |
-| 15    | 5    | RISA-1082       | opus   | merged | c8dac71                    |
-| 16    | 6    | RISA-1078       | opus   | merged | af6ee57                    |
-| 17    | 6    | RISA-1080       | opus   | merged | 57bd232                    |
-| 18    | 6    | RISA-1083       | opus   | merged | 29020ba                    |
-| 19    | 6    | RISA-1079       | opus   | merged | 50780f8                    |
-| 20    | 6    | RISA-1084       | opus   | merged | 1fdb50b                    |
-| 21    | 6    | RISA-1050       | opus   | merged | 2942e27                    |
-| 22    | 6    | RISA-1077       | opus   | merged | 5a22554                    |
-| 23    | 6    | RISA-1081       | opus   | merged | 69cd110                    |
-| 24    | 6    | RISA-1086       | opus   | merged | c3324f5                    |
-| 25    | 6    | RISA-1087       | opus   | merged | 4fbc7cf                    |
-| 26    | 7    | RISA-1089       | opus   | merged | a0ca4d7                    |
-| 27    | 7    | RISA-1090       | opus   | merged | 210789d                    |
-| 28    | 7    | RISA-1091       | opus   | merged | 24c2145                    |
-| 29    | 7    | RISA-1094       | opus   | merged | d56c7f4                    |
-| 30    | 8    | RISA-1098       | opus   | merged | 97aa3ca, f53eb6e           |
-| 31    | 9    | RISA-1097       | opus   | merged | 8c50bda                    |
-| 32    | 9    | RISA-1100       | opus   | merged | cb5dbc2                    |
-| 33    | 9    | RISA-1099       | opus   | merged | e3519a7                    |
-| 34    | 9    | RISA-1104       | opus   | merged | 14663bf                    |
-| 35    | 10   | RISA-1106       | opus   | merged | 0eb7765                    |
-| 36    | 11   | RISA-1108       | opus   | merged | 043eb2f                    |
-| 37    | 12   | RISA-1111       | opus   | merged | 2183949                    |
-| 38    | 12   | RISA-1139       | opus   | merged | 400cfcf                    |
-| 39    | 12   | RISA-1113       | opus   | merged | eb09a4c                    |
-| 40    | 13   | RISA-1156       | opus   | merged | 74186a4                    |
-| 41    | 13   | RISA-1157       | opus   | merged | cd891af                    |
-| 42    | 13   | RISA-1151       | opus   | merged | 5b70e6b                    |
-| 43    | 14   | RISA-1103       | opus   | merged | fc837e1                    |
-| 44    | 14   | RISA-1158       | opus   | merged | ea9e51a                    |
-| 45    | 15   | RISA-1161       | opus   | merged | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162       | opus   | merged | 6c62a8e                    |
-| 47    | 15   | RISA-1163       | opus   | merged | d737d2a                    |
-| 48    | 15   | RISA-1165       | opus   | merged | 5400ecc, 5b69545           |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------- | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
+| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | merged  | 85d100b                    |
+| 59    | 20   | RISA-1184 | opus  | merged  | bbad3fd                    |
+| 60    | 21   | RISA-1186 | opus  | merged  | 621f18d                    |
+| 61    | 22   | RISA-1187 | opus  | merged  | fb82656                    |
+| 62    | 23   | RISA-722  | opus  | merged  | 4a33af7                    |
+| 63    | 24   | RISA-1192 | opus  | merged  | 2a78b9d                    |
+| 64    | 25   | RISA-1197 | opus  | merged  | 766f014                    |
+| 65    | 25   | RISA-1200 | opus  | merged  | ffbd458                    |
+| 66    | 26   | RISA-1205 | opus  | merged  | 5dffabaa                   |
+| 67    | 27   | RISA-1206 | opus  | merged  | 5776a2bd                   |
+| 68    | 28   | RISA-1218 | opus  | started | —                          |
 
-Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
+Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-Waves 8–12 (slices 30–39) landed 2026-11-28/29; their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
+Waves 8–25 (slices 30–65) landed 2026-11-28/29; their lines are in the history. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
-Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
+**Wave 26** (slice 66, RISA-1205): landed 2026-11-29 in main through PR #163 (tier unit, run 46323644431 on 56a1a186, after `risa sync --force` for a plans/backlog.md conflict, resolved to main's copy; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1838-fixes-bug.md`; report filed. Slice worktree removed. Folded into `loops/docs/recovery.md` (rm with the worktree gone). Slice notes for later: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
 
-**Wave 14** (slices 43–44, RISA-1103/1158): landed 2026-11-29 in main as 0cef4ae (PR #79, tier unit, run 46231349740, Codex clean on 657834c; unsynced tip, main's one commit shared no file); to-test file `to-test/2026-11-29-0107-fixes-bug.md`. Folded into `loops/docs/ship.md`: the cancelled-base rerun takes the tier data's highest tier.
+**Wave 27** (slice 67, RISA-1206): landed 2026-11-29 in main as 85fd5367 through PR #171 (tier unit, run 46331524250 on 65d688c1; Codex out of credits, so `--no-review`, unreviewed); to-test file `to-test/2026-11-29-2004-fixes-bug.md`; report filed. Slice worktree removed. No doc fold (the behaviour lives in commitContents' comment). Slice note: a lock held from the start is met only at the index refresh, so the commit lands and the stale-entry line prints (no pre-check). Caretook asked to be told when a release ships RISA-1206.
 
-**Wave 15** (slices 45–48, RISA-1161/1162/1163/1165), started 2026-11-29 on opus; all four merged; unit run 46232941131 red on loops/ls.test.mjs (pin warning), bisected to slice 45 (900b3bc): fix merged as 915fd8b (fixture copied too few modules); unit run 46233760531 green on b1c0671; synced main (34cbc22, a release bump and backlog); unit run 46234188457 green on 34cbc22. PR #81 open; Codex P2 (thread PRRT_kwDOV9ctaM69LvGc): docs-headings check misses the bumped `## v<version>` section on the release commit; fix merged as 5b69545; thread answered and resolved; Codex clean on 5de0c4d; unit run on 5de0c4d out, then land. RISA-1165 is the user's release-branch choice (its note); the backlog row already had fixes-bug hot on `release/ship`.
+**Wave 28** (slice 68, RISA-1218): merged as ecbb4952; gate green (unit, run 46353883806 on 24fdb9eb); slice worktree removed; PR #183; Codex out of credits, so landing `--no-review`, unreviewed. No doc fold (the rule lives in plan-home.mjs's comments). Slice note: `prd list` now errors on a never-fetched, unreachable planning store instead of counting no store topics.
 
-**Waiting, triaged:** RISA-1107 and RISA-1124 (`loops/dispatch*`) wait while self-recovery-3 (running) holds that prefix; RISA-1125 (which `session.sh` a launch resolves: dispatcher or rotate code, likely hot too) waits with them. prd-self-recovery-3 promised to message when it lands.
-
-**Standing lessons:** land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
+**Standing lessons:** a new slice goes at the end of the file, after the last slice (_Status_ sits near the top). a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -563,3 +539,210 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`release/ship.test.mjs`, fake git and CI through `deps` or a local bare origin): the tag's commit is the release branch's bump commit and CI was asked for that commit; main gets the bump by merge; main moving during CI doesn't change the tagged commit; red CI on the branch tags nothing; a conflicting merge-back leaves the tag and prints the finish line; a retry with the branch already pushed commits nothing new.
 - `release/ship-smoke.test.mjs` passes unchanged or with only the expected wording.
+
+## Slice 49: A changed or removed inbox config restarts or stops the dispatcher's message watcher
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-watcher.test.mjs loops/message-pickup.test.mjs
+
+**Build (RISA-1107):** tick's watcher step (`loops/dispatch.mjs`, near line 2203 when filed) runs only when the project has an inbox `home` and compares only held/alive, and `loops/message-pickup.mjs` reads `inbox.repo` and `inbox.file` once at its start. So a changed inbox config leaves the watcher polling the old store until the dispatcher restarts, and a removed inbox leaves it running until the dispatcher's lock goes. Fix: record the effective inbox config the watcher started with beside its lock. On each tick, stop a live watcher when the project has no inbox any more, and restart it when the effective config differs from the recorded one. Keep the change inside the watcher step and its lock helpers in `loops/dispatch.mjs` (slice 51 edits `loops/dispatch-pick.mjs` and slice 54 may touch launch paths in `loops/dispatch.mjs`: stay in your region).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-watcher.test.mjs`): a watcher started on one inbox is restarted after `inbox.repo` or `inbox.file` changes; one whose project loses its inbox is stopped; an unchanged config leaves the live watcher alone, as before.
+
+## Slice 50: The stuck-worker ask reads an idle standing topic as idle, offering close-out
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-stuck.test.mjs loops/dispatch-stuck-decision.test.mjs
+
+**Build (RISA-1124):** for a standing topic whose _Status_ is an idle hand-over with nothing runnable, `loops/dispatch-stuck.mjs` (the ask text near line 375: "… looks stuck: … Rotate it now (mid-wave), or leave it?") asks as if a wave were stalled. Caretook's user had to pick "close it out", which the ask didn't offer (ask a471). When the topic is standing and idle (no slice in flight; reuse how self-recovery-3's idle close, RISA-1040, decides idle, rather than a second test), the ask says it is idle and holding a lane and offers close it out (`risa rm`) or leave it. Mid-wave is never offered for it. A topic with a slice in flight asks as today.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-stuck.test.mjs` or `-decision.test.mjs`): an idle standing topic's ask says idle and offers close it out and leave, with no mid-wave rotate; a stalled topic with a slice in flight keeps today's text and options.
+
+## Slice 51: A planned topic with claimed items left over isn't read as spent
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-pick.test.mjs
+
+**Build (RISA-1166):** `spentRow` (`loops/dispatch-pick.mjs`, near line 139) counts only triaged items as waiting, so a planned topic whose worktree was removed while its items were claimed (in-progress) reads spent and is never restarted, and its reason tells the user to mark it done. Count unfinished items (in-progress as well as triaged) as waiting, so such a row is restartable and its reason doesn't say to mark it done. Keep the change in `loops/dispatch-pick.mjs`.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-pick.test.mjs`): a planned row with no worktree and an in-progress item isn't spent and can be picked; a row whose items are all done still reads spent with today's reason.
+
+## Slice 52: rm --replan merges the Status tail before teardown, and a failed merge keeps the session
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rotate.test.mjs
+
+**Build (RISA-1167):** `loops/rm.sh --replan` (near line 254) removes the worktree and the session record before its tail merge, and a failed merge only prints, so rotate's replan close (`loops/rotate.sh`, the replan section's header comment near line 26) ends the orchestrator while the latest _Status_ isn't on the trunk. Do the tail merge first. On a failed merge, exit non-zero with a line naming the branch and why, before any teardown, so rotate's existing "a failed rm leaves the session running" path keeps the session. Touch `loops/rm.sh`'s replan path, and in `loops/rotate.sh` only the replan close's comment and handling if it needs to (slice 53 edits rotate.sh's run-log lines: stay in your region).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rotate.test.mjs`): a replan close whose tail merge fails leaves the worktree, the session record and the session running, with the failure line; a clean merge lands the tail, then tears down as before.
+
+## Slice 53: rotate logs a hand-off as opened only once it is confirmed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rotate.test.mjs loops/land-idle.test.mjs loops/run-log.test.mjs
+
+**Build (RISA-1168):** `loops/rotate.sh` calls `rotate_log opened` (line 297 and the two near 157/166) before the hand-off is confirmed, so an opener failure or a `--self` timeout leaves "opened" in the run log, and the land-idle backstop (`gatherLandIdle`, `loops/land-idle.mjs`) skips that landing for good. Log "opened" only once the hand-off is confirmed. Log a failed or timed-out hand-off as its own outcome (add it to `loops/run-log.mjs`'s outcomes if there is a list), and have `gatherLandIdle` treat that outcome as no hand-off. Touch only rotate.sh's `rotate_log` calls and what they need (slice 52 edits the replan close: stay out of it).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rotate.test.mjs`, `loops/land-idle.test.mjs`): an opener that fails, and a `--self` wait that times out, each log the failed outcome, never "opened"; `gatherLandIdle` still flags that landing; a confirmed hand-off logs "opened" as before.
+
+## Slice 54: A launch, restart or rotate opens the session with the installed, pinned release's session.sh
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: 49 · Check: loops/dispatch-requests.test.mjs
+
+**Build (RISA-1125):** Caretook's prd-fixes-bug was launched by v0.2.4's `loops/session.sh` while v0.2.5 was installed and pinned there. Find which `session.sh` the dispatcher (`loops/dispatch.mjs`'s `scripts(...)`), a restart (`risa recover`) and `loops/rotate.sh` resolve for a project that installs Risa: a path cached from an older install, or a dispatcher still running the old release's code. Say in the hand-off which it was and what you ran to see it. Fix it so each launch resolves the project's pinned release at launch time (reuse `loops/pin.mjs`'s reading of the pin; don't add a second). If the cause is a dispatcher still running an old release, make it re-exec, or launch through the pinned release, when the pin moves. Keep `loops/dispatch.mjs` edits to the launch path (slice 49 owns the watcher step).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/dispatch-requests.test.mjs` or the test nearest the cause): with a fake project pinned to a newer release than the one the dispatcher (or the cached path) came from, the launch command names the pinned release's `session.sh`; with the pin unchanged it is as before.
+
+## Slice 55: A tmux tab opens in the session named exactly, never one it prefixes
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/host.test.mjs
+
+**Build (RISA-1172):** `loops/host.mjs` opens a tmux tab with `has-session -t <session>` and then `new-window -t <session>:` (around line 317). tmux matches `-t` by prefix, so with no `risa` session but a `risa-x` one, both go into `risa-x`. Target the session exactly (`=<session>`) in both calls, and in any other tmux `-t` target in the file that names a session.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/host.test.mjs`): the tmux commands the host runs to open a tab name the session as `=<session>` for `has-session` and `=<session>:` for `new-window`; a fake tmux that has only a `risa-x` session reports `risa` missing, so a new `risa` session is made rather than a window in `risa-x`.
+
+## Slice 56: An inbox session's rotate --self hand-off is taken over by the fresh session
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rotate-self.test.mjs
+
+**Build (RISA-1178):** In Caretook (its B-1045), the inbox session ran `risa rotate --self` and the fresh session it opened didn't take over: the hand-off read as done, yet no new session carried on. The cause isn't known. Trace the `--self` path for the inbox session (`loops/rotate.sh`'s `--self` and `handoff`, `loops/rotate-into.sh`, `loops/rotate.mjs`'s `handoffOutcome`, the session-finding by ancestor claude pid) under a project that installs Risa from a release (`~/.risa/releases/<tag>/`) rather than Risa's own checkout, and find where the inbox session's hand-off differs from a backlog or orchestrator one (its name, its brief, the session it opens with, the record it waits on). Fix the cause; if the old session can't be sure the fresh one started, it must say so and carry on, never end. Say in the hand-off what the cause was. Don't edit `loops/prd.sh`, `loops/dispatch.mjs` or `loops/prompts/backlog.sh` (central-backlog's hot files); if the fix needs them, stop and say so.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rotate-self.test.mjs`, with `loops/rotate-fixture.mjs`): an inbox session's `rotate --self` opens a fresh session that takes over (the case that failed, reproduced first), and a hand-off whose fresh session never starts leaves the old session running with a line saying so.
+
+## Slice 57: serve and browser checks refuse a stack whose migrations trail the repo's
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/browser.test.mjs loops/stack.test.mjs
+
+**Build (RISA-1179):** In Caretook (its B-954), `risa serve` and the browser checks ran against a stack whose applied migrations were behind the repo's, so a missing column failed a check far from its cause. Risa knows a project's stack only through its hooks (`stack_hook`, `has_hook` in `loops/lib.sh`; serve is called from `loops/browser.sh` line ~294, `loops/prd.sh`'s `serve` case, `loops/recover.sh`), so add an optional hook (say `hooks.migrationsBehind`, documented in `loops/docs/project-config.md` beside the other stack hooks): exit 0 when the stack's migrations are current, non-zero with a line naming what's missing when they trail. Before serving or running a browser check, when the hook is set, run it and refuse with its line and the fix (`commands.datastoreReset`, as `prd.sh`'s sync message names it); with no hook, behave as today. Put the check in one shared function both callers use (in `loops/stack-lib.sh` or `loops/lib.sh`), and keep `loops/prd.sh`'s edit to the one call in its `serve` case (central-backlog's hot file).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/stack.test.mjs` or `loops/browser.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, serve and a browser check refuse with its line and the reset command, and never start the server; with the hook reporting current, or with no hook, both run as before.
+
+## Slice 58: risa recover restarts a dev server through the migrations check
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/recover.test.mjs
+
+**Build (RISA-1183):** Slice 57 (RISA-1179) put the migrations check (`hooks.migrationsBehind`) in `serve_stack` (`loops/lib.sh`), which `risa serve` and the browser checks call, but `loops/recover.sh`'s `serve)` step (line ~320) still calls `stack_hook serve "$target"` directly, so a recovered server starts on a stack whose migrations trail the repo's. Switch that call to `serve_stack "$target"`, keeping the indented output and the `failed+=("server $target")` on a non-zero exit (the script runs with `pipefail`), so a refusal shows its line and the reset command and counts as a step that didn't recover. Leave `loops/down.sh`'s `--stop` call as it is (`serve_stack` passes `--stop` straight through anyway).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/recover.test.mjs`, a fixture project): with a migrations hook that reports the stack behind, recover's serve step doesn't start the server, prints the hook's line, and lists the server as not recovered; with the hook reporting current, or with no hook, the server starts as before.
+
+## Slice 59: A subproject slice's prompt names the side's topic as commit scope and notes items in the home's backlog
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt.test.mjs
+
+**Build (RISA-1184):** `loops/prompts/slice.sh` gives a slice whose `Repo:` names a side (cross.mjs) the side's worktree, branches and command, but its commit-scope line still says `feat($topic): …` and its backlog line still says plain `$backlog_cmd note …`. In the side's worktree the side's commit-msg hook expects the side's own topic (`cross.mjs names` prints it as `topic=`, `<home>-<topic>`), and a backlog command run there finds the side's backlog, not the home's, where the slice's items live. For a side slice only: take the scope from the `topic=` line `names` already prints (it is read into `side_names`), and write the backlog line so the note reaches the home's backlog (run from the home's integration worktree, `$here`, e.g. `(cd $here && … note …)`, or whatever the backlog command takes to name its repo). A home slice's prompt stays word for word as today (the golden prompt must not change).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/prompt.test.mjs`, the cross fixture the existing `Repo:` tests use): a side slice's prompt names `feat(<home>-<topic>): …` as its scope and a backlog note line that runs against the home's backlog; a home slice's prompt keeps `feat(<topic>): …` and the plain note line.
+
+## Slice 60: risa open hotfix-<name> resumes the hotfix's own conversation, not a bare --continue
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/open-session.test.mjs
+
+**Build (RISA-1186):** `risa hotfix <name> --open` run from a backlog session starts the hotfix's Claude session (prd.sh `hotfix`, through `loops/session.sh`), and its saved conversation is a fork of the backlog session's, so the transcript isn't one `claude --continue` finds from the hotfix worktree: `risa open hotfix-<name>` (`loops/open-session.mjs`, the `continue` choice) then exits at once. The workaround is `session.sh … --resume <id>`. Record the Claude session id a session starts with (session.sh's record, or whatever the record already carries; read how `sessions.mjs` stores it) and, when one is recorded, continue with `--resume <id>` instead of `--continue`; with none recorded, keep today's `--continue` (or the fresh resume prompt when no conversation is saved). Find out in the code why `hasConversation` says yes while `--continue` finds none, and say in the hand-off what the choice keys on now. Keep prd and plan sessions' commands unchanged unless the same fault applies to them (say so if it does).
+
+**Acceptance criteria:**
+
+- Unit test (`loops/open-session.test.mjs`): a hotfix whose record carries a session id opens with `--resume <id> --remote-control hotfix-<name>`; one with no recorded id opens as before (`--continue`, or fresh with no saved conversation).
+
+## Slice 61: a session started from inside a Claude session doesn't inherit the parent's session env
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/session.test.mjs
+
+**Build (RISA-1187):** a session `loops/session.sh` starts from inside a Claude session (a backlog session's `risa hotfix --open`, an orchestrator's `risa rotate`, the dispatcher run from a session) inherits `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` (and any sibling `CLAUDE_CODE_*` / `CLAUDECODE` markers of the parent), so its conversation is saved as the parent's child and `claude --continue` from its worktree finds none; slice 60 worked round it for hotfixes by recording `--session-id`, but prd and plan sessions opened that way still have nothing to resume by. First find out what each inherited variable controls (Claude Code's docs or behaviour you can show; say in the hand-off what you found and how), then have `session.sh` start the new `claude` without the parent's session-identity variables, keeping everything else the child needs (`CLAUDE_CONFIG_DIR`, the account, PATH, Risa's own `RISA_*`). If a variable turns out to be needed, keep it and say why. Keep slice 60's `--session-id` recording as it is.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/session.test.mjs`): with `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_CODE_SESSION_ID` set in its environment, `session.sh` starts the stub `claude` without them, and with `CLAUDE_CONFIG_DIR` and a `RISA_*` variable still set.
+- The hotfix `--session-id` tests from slice 60 still pass unchanged.
+
+## Slice 62: A release run keeps a recorded override on the same commit
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: ci/release-gate.test.mjs
+
+**Build (RISA-722):** `ci override` (`ci/release-gate.mjs`) writes `release-gate` success with an `OVERRIDE: <reason>` description on the staging PR's head, but a later `ci release` on that same commit writes its verdict's status over it, so a failing or error run blocks main again after the user overrode it. Before `release()` writes, read the commit's current `release-gate` status (`gh api repos/{owner}/{repo}/commits/<sha>/statuses`, the newest for the context): when it is an override (success, description starting `OVERRIDE:`) and the new status doesn't pass, keep it, write nothing, and log that the override stands with the run's own result beside it; a passing status still writes as before. Second-zone filing and the exit code stay as they are. When the status can't be read, refuse to write rather than risk replacing an override, with a retry line. A new commit on the PR needs a new run as before: the override speaks only for its commit.
+
+**Acceptance criteria:**
+
+- Unit test (`ci/release-gate.test.mjs`): a failing release run on a commit whose `release-gate` is an OVERRIDE writes no status and says the override stands; a passing one writes; with no override it writes the failure as before; an unreadable status writes nothing.
+
+## Slice 63: The fleet digest keeps report and question text when the 64 KB cut bites
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/fleet-digest.test.mjs loops/fleet.test.mjs
+
+**Build (RISA-1192):** `fit()` (`loops/fleet-digest.mjs`) shortens every ask's text to 80 characters once a digest passes 64 KB, then blanks every one if it still doesn't fit. A project with about 240 unread reports (Caretook) therefore publishes every ask, questions included, with empty text, and `risa fleet` and `risa fleet brief` on another machine show nothing to read or acknowledge. Make the cut go by worth instead of all at once: questions keep their text (capped at 300 characters as now) before any report does, and among reports the newest keep theirs longest. Past the 80-character step, drop the text of the oldest reports first, one at a time or in batches, until the digest fits; only when every report's text is gone may questions shorten, and then oldest first too. An ask whose text was cut away carries a marker (for example `textCut: true`, keeping the digest's `v` readable by today's parser), and the readers (`loops/fleet.mjs`'s listing and `loops/fleet-brief.mjs`'s prompt) show it as "(text cut from the digest: read it on <machine>)" rather than an empty line. `cut` still names `asks`. Keep `digestOf` pure and the cut order the header comment gives (item titles, then ask texts), and update that comment.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/fleet-digest.test.mjs`): a digest with one question and about 300 long reports fits in 64 KB, the question keeps its full text, the newest reports keep text and the oldest carry the marker; a digest that fits is unchanged.
+- Unit test (`loops/fleet.test.mjs`): an ask carrying the marker prints the "text cut" line, never an empty text.
+
+## Slice 64: The dispatcher never restarts a topic its orchestrator closed
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/landed.test.mjs loops/dispatch-pick.test.mjs
+
+**Build (RISA-1197):** Caretook's med-intervals landed every wave, then its orchestrator committed a docs-only close-out ("Topic closed" in _Status_) without `risa rm` or `flags+=done`. The row stayed `planned`, and the pick (`loops/dispatch-pick.mjs`) logged "start med-intervals: planned, and nothing stops it", reopening a session that idled 30+ minutes on a lane and blocked four `After=` topics. `landedTopics` (`loops/landed.mjs`) already passes over a docs-only tail, so first find out why this one slipped past. Reproduce it in a fixture: a prd/ branch landed in the trunk, one Markdown commit past it that rewrites _Status_ the way a close-out does (the slice table dropped, or every row merged with the header kept). Likely causes are `slicesLeft` returning null when the table is gone, or the landing not found. Fix it so that a topic whose plan shows every wave landed, or whose only unlanded commits are Markdown, reads as landed and is never started or reopened. A plan with no table but a landing and only a docs tail counts as finished. Keep `doneFlags`, a standing topic and a code tail as they are. Say the cause in the hand-off. Don't touch `loops/dispatch.mjs` (fleet-placement's hot file). If the fix needs it, say so in the hand-off rather than editing it.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/landed.test.mjs`): a landed prd/ branch with a docs-only close-out commit (table dropped, and table kept) is in `landedTopics`; one with a code commit past its landing, or a slice still `todo`, isn't.
+- Unit test (`loops/dispatch-pick.test.mjs`): a planned row whose topic is in `facts.landed` isn't started ("landed … with no slice left").
+
+## Slice 65: risa bye and risa land handle an orchestrator whose worktree is gone
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/bye.test.mjs
+
+**Build (RISA-1200):** After `risa rm` removed a topic's worktree, the orchestrator's "bye" couldn't run `risa bye`: it said the session ends, then idled until the user closed the tab. `risa land <topic> --local` refused too, asking for `risa sync --force` and `risa check` inside the missing worktree, so a leftover docs commit had to be cherry-picked by hand. Make `risa bye` (`loops/bye.mjs` and whatever runs it) work from a PRD session whose worktree no longer exists. It takes the role and topic from the session and the verdict from the branch and the PRD registry rather than the worktree. A removed worktree with nothing left out is clean, so it ends the session. Where `risa land` (`loops/land.sh`) needs a worktree it doesn't have, it says so in one line naming what to run from the main checkout instead of a command inside the missing directory. When the only thing past the landing is a Markdown tail, it points at `risa rm <topic>`, which lands a docs tail. Keep land's other refusals unchanged. Say in the hand-off how bye finds the session's role with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/bye.test.mjs`): a prd session whose worktree was removed, with its branch merged and its row done, reads clean; one whose branch still has unlanded code lists it.
+- Unit test (land's test file, if land changes): `land <topic> --local` with no worktree prints the main-checkout hint, never a path inside the missing worktree.
+
+## Slice 66: risa rm marks a no-table closed topic done and lands a docs tail without a worktree
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rm-done.test.mjs
+
+**Build (RISA-1205):** Wave 25 taught `landedTopics` (`loops/landed.mjs`) that a plan with no _Status_ slice table, whose code landed and whose only tail is Markdown, is finished (RISA-1197). `risa rm` (`loops/rm.sh`) still disagrees: its slices-left path refuses with "has no _Status_ slice table to read" (line ~185), so the topic is never marked done. It also refuses outright with "no worktree at $dir" (line ~65), so land's hint for a Markdown tail has to be `risa start <topic> && risa rm <topic>`. Make rm read a finished topic the way `landedTopics` does (reuse its logic rather than a second copy): no table, code landed and only a Markdown tail counts as done. With no worktree, rm lands the docs tail from the `prd/<topic>` branch itself and marks the row done, with no worktree to remove. A code tail, a `todo` slice, or a branch that never landed still refuses as now. Then make land's Markdown-tail hint (RISA-1200's, in `loops/land.sh`) say just `risa rm <topic>`. Say in the hand-off how rm lands the tail with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rm-done.test.mjs`): a landed topic whose plan has no slice table and only a Markdown commit past its landing is marked done; one with a code commit past its landing still refuses.
+- Unit test (`loops/rm-done.test.mjs`): with the worktree already removed, `risa rm <topic>` lands the Markdown tail into the trunk from the branch and marks the row done; with a code tail it refuses and names what to run.
+
+## Slice 67: A backlog commit that landed doesn't throw on a held index lock, and leaves the real index current
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/index-lock.test.mjs
+
+**Build (RISA-1206):** `commitContents` (`backlog/backlog.mjs`, ~line 376) builds the commit in a temporary index, moves HEAD with `update-ref`, and only then refreshes the main checkout's real index with `git update-index --add --cacheinfo` per file. When another git process holds `.git/index.lock` at that step, `update-index` fails and the command throws, though the commit has already landed: the real index keeps the old blobs, so the file reads `MM` with a working copy equal to the trunk (seen in Caretook on `risa backlog prd move`). Once `update-ref` has succeeded, the index refresh must not turn a landed commit into a failure: retry it while the lock is held (a short bounded wait, as git's own lock retries do), and if the lock is still held after that, return the commit as made and print one line naming the files whose index entries are stale and the command that repairs them (`git -C <checkout> update-index --add --cacheinfo …` or `git add <file>` when the working file matches HEAD). Never touch the user's own unstaged edits: refresh only the entries this commit wrote, as now. A lock held before the commit is built still fails as today, with nothing moved.
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/index-lock.test.mjs`): with `.git/index.lock` held through the index refresh and released within the retry window, the backlog command succeeds, HEAD carries the commit and `git status --short` shows the backlog file clean.
+- Unit test (`backlog/index-lock.test.mjs`): with the lock held past the retry window, the command still exits 0 with the commit on HEAD, and prints the stale files and the repair command; nothing else in the index changes.
+
+## Slice 68: An unreachable planning store is an error, not an empty store
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/plan-home.test.mjs backlog/plan-copy.test.mjs
+
+**Build (RISA-1218):** with `inbox.planning` on and `inbox.repo` pointing at a store that can't be reached (a missing path, a clone or fetch error) and no fetched copy in the local clone, the store's `read` (`backlog/inbox-store.mjs`) returns null exactly as for a file the store doesn't hold. So `planHome` (`backlog/plan-home.mjs`) calls a store topic a repo topic, `plans pull` prints "nothing to pull: <topic>'s plan is in the repo" with no warning, and `pull --new` (`backlog/plan-copy.mjs`, `fresh`) in a plan worktree starts a new store topic for one the store may already hold. Make "the store couldn't be read" distinct from "no such file": a read where the fetch failed and the clone has no tip to fall back on is an error to the plan's home (a `StoreError` or `BacklogError` naming the store's repo and the git error), not null. Keep the best effort that exists: a failed fetch with a last fetched tip still reads that copy, and `fetch: false` reads stay network-free. Then `planHome` and `storeTopics` throw on an unreachable store; `plans pull` exits non-zero naming the store and the cause; `pull --new` refuses to start a store topic it can't check; `loops/new.sh`'s pull warning already covers a failed pull, so it needs no change beyond the message reaching the user. Other store readers (the inbox, the backlog's home) keep their behaviour: put the strictness behind an option or a planning-only path, not a change to every `read`.
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/plan-home.test.mjs`): with `inbox.repo` naming a missing store and no clone, `planHome` throws naming the store; with a clone holding a fetched tip and the remote gone, it reads that tip as today.
+- Unit test (`backlog/plan-copy.test.mjs`): `pull` on an unreachable store exits non-zero with the store's name and no "nothing to pull" line; `pull --new` refuses and writes no base or excludes; a reachable store with no such topic still pulls `--new` as today.

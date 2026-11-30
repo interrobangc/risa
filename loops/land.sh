@@ -21,9 +21,19 @@
 # A hotfix must say which (ask the user "PR or local?"); a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
 #
+# A store topic (inbox.planning, its plan in the inbox store: backlog/plan-home.mjs):
+# the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
+# branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
+# plan/ branch with it saved and nothing committed has nothing to land and exits 0.
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
+# Between the two, the cross-repo gates (cross-gate.mjs): the tool's own prd/
+# branch of a plan with sides (cross.mjs) refuses until each side's topic branch
+# is clean, synced with its trunk and fully checked on its tip; a side's branch
+# (one with a marker) until the home landed and its risaVersion names an installed
+# release whose tag carries that landing. --force keeps them; --force --by-user
+# skips them, and the report and the to-test file say so.
 # The unsynced landing: when dev's commits since the last sync share no file with
 # the branch and bring no risky one (dev-brought.mjs), land typechecks a temporary
 # merge in the branch's worktree (unsynced.sh, in a check lease; none for a
@@ -42,6 +52,14 @@
 # the branch's files lands and is filed after the merge; a failure lands only when
 # blame gives all of it to dev, and a dev brake only with --fixes <its item>.
 # Infra and unknown refuse with how to retry; a refusal exits with the verdict's code.
+# The batch (land.batchWindow; land-batch.mjs, land-batch.sh): a synced prd/ landing on
+# the PR path, with a tier to wait for and neither --force nor --fixes, joins the
+# window's batch instead of the gate, after every refusal and the skeptic report, and
+# waits (the journal's batch step); as the batch's oldest live member it leads it. Its
+# leader pushes one candidate of every member's merge through one CI run. `land`: it
+# finishes from mark, its check line and report naming the batch, its members, tier
+# and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
+# again, and that tip lands alone through the gate.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -103,7 +121,7 @@ use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
-unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
+unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
@@ -202,6 +220,21 @@ journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
 
+# A store topic's planning (inbox.planning; backlog/plan-home.mjs, asked through
+# `plans show|status`): with the setting off, or for a repo topic, the repo's files.
+planning=""
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
+# plan_text KIND REF → the topic's KIND file (prd, plan) at REF: with the setting on,
+# `plans show` (the store's copy for a store topic, the repo's at REF for the rest);
+# else the repo's at REF. Fails when there is none.
+plan_text() {
+  if [[ -n $planning ]]; then
+    (cd "$main" && backlog_run plans show "$topic" "$1" --ref "$2" 2>/dev/null)
+  else
+    git -C "$main" show "$2:plans/$topic-$1.md" 2>/dev/null
+  fi
+}
+
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] ||
@@ -209,6 +242,21 @@ if [[ -z $resume ]]; then
   git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch $branch"
   [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || die "the main checkout isn't on $trunk"
   [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || die "the main checkout is in the middle of a merge"
+  # A store topic's pulled copy (plans status in its worktree): unsaved edits refuse,
+  # so mark_topic_done never judges a stale store plan; a plan branch whose plan is
+  # saved and that has nothing committed has nothing left to land.
+  if [[ -n $planning && ($branch == "$plan_prefix"* || $branch == "$prd_prefix"*) && -d $dir ]]; then
+    saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+    case $saved in
+      unsaved:*) die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
+      saved)
+        if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
+          echo "nothing on $branch to land: $topic's plan is in the store"
+          exit 0
+        fi
+        ;;
+    esac
+  fi
   (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || die "nothing to land: $branch has no commits that $drift_ref lacks"
   # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
   # for the report; anything else refuses, naming both ways.
@@ -255,8 +303,26 @@ if [[ -z $resume ]]; then
     fi
   fi
   # drift_refusal [WHY] → today's refusal, with why it couldn't land unsynced.
+  # With the branch's worktree gone (RISA-1200), it names what to run from the main
+  # checkout instead of a command in the missing folder: a prd/ branch with only
+  # Markdown past its last landing, `rm`, which lands a docs tail from the branch
+  # with no worktree (RISA-1205); else the command that puts the worktree back.
   drift_refusal() {
-    die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in $dir first"
+    [[ ! -d $dir ]] || die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in $dir first"
+    local back tail_kind=""
+    case $branch in
+      "$plan_prefix"*) back="${prd_cmd} plan $topic" ;;
+      "$hotfix_prefix"*) back="${prd_cmd} hotfix $topic" ;;
+      *)
+        back="${prd_cmd} start $topic"
+        read -r tail_kind _ < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+        ;;
+    esac
+    case $tail_kind in
+      empty | plan | docs)
+        die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
+    esac
+    die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in it, and land again"
   }
   # judge_unsynced → the refusals that need no CI: sets unsynced, or refuses.
   judge_unsynced() {
@@ -280,6 +346,18 @@ if [[ -z $resume ]]; then
   if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || die "uncommitted changes in $dir"
+  fi
+  # The cross-repo gates (cross-gate.mjs): the tool's own prd/ branch of a plan
+  # with sides lands once each side is synced and fully checked; a side's branch
+  # (one with a marker) once the home landed and its risaVersion's release carries
+  # that. A branch with neither passes untouched. --force keeps them; --force
+  # --by-user skips them, and the report says so.
+  cross_rc=0
+  cross_line=$(node "$(dirname "$0")/cross-gate.mjs" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
+  if ((cross_rc)); then
+    [[ -n $force && -n $byuser ]] || die "${cross_line:-the cross-repo gate (cross-gate.mjs) failed (exit $cross_rc)}"
+    cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
+    echo "$cross_skipped"
   fi
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
@@ -462,11 +540,12 @@ render_to_test() {
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
   [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
+  [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
   [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
   unchecked+=("browser checks: land can't see which ran; the landing report says")
-  # The topic's plain title: its PRD's (or plan's) first heading, on the branch.
-  title=$(git -C "$main" show "$branch:plans/$topic-prd.md" 2>/dev/null ||
-    git -C "$main" show "$branch:plans/$topic-plan.md" 2>/dev/null || true)
+  # The topic's plain title: its PRD's (or plan's) first heading, on the branch (a
+  # store topic's: the store's).
+  title=$(plan_text prd "$branch" || plan_text plan "$branch" || true)
   title=$(head -1 <<< "$title")
   title=${title#\# }; title=${title#PRD: }; title=${title#Plan: }
   items=$(backlog_run list --all --prd "$topic" --json 2>/dev/null | node -e '
@@ -612,7 +691,7 @@ mark_landed() {
 mark_topic_done() {
   [[ $branch == "$prd_prefix"* ]] || return 0
   local plan left rows flags items
-  plan=$(git -C "$main" show "${tip:-$branch}:plans/$topic-plan.md" 2>/dev/null) || return 0
+  plan=$(plan_text plan "${tip:-$branch}") || return 0
   left=$(node "$(dirname "$0")/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
   [[ -z $left ]] || return 0
   rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || return 0
@@ -643,7 +722,7 @@ journal_start() {
   journal_step "$1" "branch=$branch" "path=$path" "tip=$(git -C "$main" rev-parse "$branch")" "msg=$msg" \
     "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
-    "gateRun=$gate_run" "pid=$$"
+    "gateRun=$gate_run" "pid=$$" "${@:2}"
 }
 # finish_from STEP → the steps after the merge, from STEP on, each recorded
 # first; then the journal goes. Exits: 0, or 5 when the flakes weren't all filed.
@@ -684,6 +763,7 @@ finish_from() {
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
+  local stamp="" bstate=""
   if [[ ! -e $journal ]]; then
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0
@@ -693,7 +773,7 @@ resume_landing() {
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
-      pid) pid=$v ;; noticed) noticed=$v ;;
+      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;;
     esac
   done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
   if [[ -z $step ]]; then
@@ -716,8 +796,14 @@ resume_landing() {
     fi
   fi
   [[ -z $pid || $pid == "$$" ]] || ! kill -0 "$pid" 2>/dev/null || running=1
+  # A batched landing: its batch's outcome, or running, or none (land-batch.mjs resumeState).
+  if [[ -n $stamp ]]; then
+    bstate=$(cd "$main" && node "$(dirname "$0")/land-batch.mjs" outcome "$stamp" "$branch" 2>/dev/null | sed -n 's/^outcome=//p')
+    echo "its batch $stamp: ${bstate:-unknown}"
+  fi
   { read -r action; read -r from; read -r abort; read -r why; } < <(node "$journal_bin" decide "$journal" \
-    --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running")
+    --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running" \
+    --batch "$bstate")
   echo "$action: $why"
   case $action in
     done)
@@ -730,6 +816,7 @@ resume_landing() {
         git -C "$main" merge --abort || { echo "couldn't abort the merge in $main; the journal stays: ask the user" >&2; exit 3; }
         echo "aborted the cut-off merge of ${tip:0:7} in $main"
       fi
+      [[ -z $stamp ]] || (cd "$main" && node "$(dirname "$0")/land-batch.mjs" leave "$branch") > /dev/null 2>&1 || true
       journal_drop
       echo "undone: nothing of $branch landed. Land it again with \`${prd_cmd} land\`: every refusal and gate runs again."
       exit 0
@@ -788,10 +875,66 @@ else
 fi
 repo=$(gh_repo) || die "gh couldn't name origin's repository"
 merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
+# land_in_batch → the batch (the header): returns when this landing doesn't join one, so
+# today's gate and merge go on; else it ends the landing with the batch's outcome.
+reported=""
+land_in_batch() {
+  local batch_bin out stamp closes said leads=0 k v sha="" run="" btier="" kind="" ran="" sync="" flakes="" merged="" note="" b others=""
+  batch_bin="$(dirname "$0")/land-batch.mjs"
+  [[ -n $tier && $tier != none ]] || return 0
+  (cd "$main" && node "$batch_bin" eligible "$branch" "tip=$tip" "path=$path" "force=$force" "fixes=$fixes" \
+    "unsynced=$unsynced" "throwaway=$([[ ${RISA_PR_THROWAWAY:-} != 1 ]] || echo 1)") > /dev/null 2>&1 || return 0
+  skeptic_report
+  reported=1
+  if ! out=$(cd "$main" && node "$batch_bin" join "$branch" "tip=$tip" "msg=$msg" "tier=$tier" "pr=$number" "pid=$$"); then
+    echo "warning: couldn't join a landing batch: landing alone" >&2
+    return 0
+  fi
+  stamp=$(sed -n 's/^stamp=//p' <<< "$out") closes=$(sed -n 's/^closesAt=//p' <<< "$out")
+  journal_start batch "batch=$stamp"
+  echo "joined batch $stamp (its window closes at $closes): waiting for its outcome"
+  while :; do
+    said=$(cd "$main" && node "$batch_bin" wait "$branch" "$stamp") || said="fallback the wait for batch $stamp stopped (exit $?)"
+    [[ $said == lead ]] || break
+    leads=$((leads + 1))
+    if ((leads > 3)); then said="fallback its leader stopped $((leads - 1)) times without an outcome"; break; fi
+    echo "leading batch $stamp"
+    bash "$(dirname "$0")/land-batch.sh" lead "$stamp" || echo "warning: batch $stamp's leader exited $?" >&2
+  done
+  if [[ $said != "land $stamp" ]]; then
+    journal_drop
+    (cd "$main" && node "$batch_bin" leave "$branch") > /dev/null 2>&1 || true
+    echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
+    exit 75
+  fi
+  while IFS='=' read -r k v; do
+    case $k in
+      sha) sha=$v ;; run) run=$v ;; tier) btier=$v ;; kind) kind=$v ;; ranTier) ran=$v ;;
+      sync) sync=$v ;; flakes) flakes=$v ;; merged) merged=$v ;;
+    esac
+  done < <(cd "$main" && node "$batch_bin" outcome "$stamp")
+  note=$(cd "$main" && node "$batch_bin" outcome "$stamp" "$branch" | sed -n 's/^note=//p') || note=""
+  landed=true
+  gate_kind=$kind gate_run=$run
+  checkline="CI $kind at ${ran:-$btier} on ${sha:0:7} (run $run), in batch $stamp"
+  echo "check: $checkline"
+  # The to-test body again, now with the batch's check line.
+  render_to_test "${url:-}"
+  journal_note "toTest=$to_test_file"
+  for b in $merged; do [[ $b == "$branch" ]] || others+="${others:+, }$b"; done
+  echo
+  echo "Landed $branch in $trunk in batch $stamp with ${others:-no other landing} at ${btier:-$tier} (run $run): $msg"
+  [[ -z $tierline ]] || echo "Landed at $tierline"
+  [[ -z $note ]] || echo "batch $stamp: $note"
+  [[ -z $sync ]] || echo "batch $stamp: $sync"
+  [[ -z $flakes ]] || echo "batch $stamp: the flakes were $flakes"
+  finish_from mark
+}
+land_in_batch
 run_gate
 land_unsynced
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
-skeptic_report
+[[ -n $reported ]] || skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
   echo "RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push $trunk, then run:"
   printf ' %q' "${merge[@]:1}"; echo # the gh command, without host_cli

@@ -1,22 +1,31 @@
 // with_backlog_lock (lib.sh): a stale lock is taken over under its guard, so of
 // two waiters on one stale lock exactly one takes it and the other waits for it
 // (RISA-367). A throwaway repo with the scripts copied in; nothing here reaches
-// the real repository.
+// the real repository. The two-waiter test starts both waiters on a fresh lock
+// and ages it only once both are waiting, and its seams put both waiters at the
+// replace step at once unless the guard keeps one out, so a takeover without the
+// guard fails it every run (RISA-1173). With `date` 15 s ahead of the file
+// clock, a live guard looked a crashed taker's and both took it (RISA-1210). Of
+// two waiters on a crashed guard, the slower one's removal removed the fresh
+// guard the faster had made since, and both took the lock (RISA-1211).
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, repo, lock;
@@ -31,25 +40,78 @@ beforeEach(() => {
     encoding: "utf8",
   }).trim();
   lock = join(repo, ".git", `${name}-backlog.lock`);
-  // A crashed writer's lock: a minute old.
   mkdirSync(lock);
-  const old = Date.now() / 1000 - 60;
-  utimesSync(lock, old, old);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-// A waiter: once it judges the lock stale it waits until every waiter in `all`
-// has too, so their takeovers race; under the lock it logs its stay.
-const waiter = (id, all) =>
+/** The lock becomes a crashed writer's: a minute old. */
+const stale = () => {
+  const old = Date.now() / 1000 - 60;
+  utimesSync(lock, old, old);
+};
+
+/** Resolves once every one of `files` (in root) exists; throws after `ms`. */
+async function until(files, ms) {
+  const end = Date.now() + ms;
+  while (!files.every((f) => existsSync(join(root, f)))) {
+    if (Date.now() > end) throw new Error(`waited ${ms} ms for ${files.join(", ")}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+// A waiter: it marks itself waiting before it asks for the lock. Once it judges
+// the lock stale it waits until every waiter in `all` has too, so their takeovers
+// race. About to replace the lock, it waits (up to `meet` seconds) for every
+// waiter to get there too, which only a takeover without the guard lets happen;
+// there "b" goes second, so it replaces the lock "a" has just made. Under the
+// lock it logs its stay.
+// With `skew`, its `date +%s` runs that many seconds ahead of the file clock.
+// With `race`, the two waiters meet at a crashed guard instead: both judge it
+// stale, "a" removes it first and takes a fresh guard, and only then "b" goes on
+// to remove the stale one, while "a" waits under its guard and logs whether its
+// guard still stands.
+const waiter = (id, all, { meet = scaledWait(1000) / 1000, skew = 0, race = false } = {}) =>
   new Promise((resolve) => {
+    const every = (kind) => all.map((w) => `[[ -e $B/${kind}-${w} ]]`).join(" && ");
     const script = `source loops/lib.sh
 _backlog_lock_seen_stale() {
   touch "$B/seen-$ID"
-  until ${all.map((w) => `[[ -e $B/seen-${w} ]]`).join(" && ")}; do sleep 0.05; done
+  until ${every("seen")}; do sleep 0.05; done
+}
+_backlog_lock_taking() {
+  touch "$B/taking-$ID"
+  local tries=$(( ${Math.ceil(meet * 20)} ))
+  until ${every("taking")}; do ((tries-- > 0)) || return 0; sleep 0.05; done
+  if [[ $ID == b ]]; then sleep 0.2; fi
+}
+${
+  race
+    ? `_backlog_lock_guard_stale() {
+  touch "$B/guard-stale-$ID"
+  until ${every("guard-stale")}; do sleep 0.05; done
+  if [[ $ID == b ]]; then until [[ -e $B/taking-a ]]; do sleep 0.05; done; fi
+}
+_backlog_lock_taking() {
+  touch "$B/taking-$ID"
+  [[ $ID == a ]] || return 0
+  sleep 0.6
+  if [[ -d $guard ]]; then echo "guard stands" >> "$B/log"; else echo "guard gone" >> "$B/log"; fi
+}`
+    : ""
 }
 hold() { echo "in $ID" >> "$B/log"; sleep 0.5; echo "out $ID" >> "$B/log"; }
+touch "$B/waiting-$ID"
 with_backlog_lock hold`;
-    const child = spawn("bash", ["-c", script], { cwd: repo, env: { ...process.env, B: root, ID: id } });
+    const env = { ...process.env, B: root, ID: id };
+    if (skew) {
+      const shim = join(root, "shim");
+      mkdirSync(shim, { recursive: true });
+      const real = execFileSync("bash", ["-c", "command -v date"], { encoding: "utf8" }).trim();
+      const date = `#!/bin/bash\nif [[ $1 == +%s ]]; then echo $(( $(${real} +%s) + ${skew} )); else exec ${real} "$@"; fi\n`;
+      writeFileSync(join(shim, "date"), date, { mode: 0o755 });
+      env.PATH = `${shim}:${env.PATH}`;
+    }
+    const child = spawn("bash", ["-c", script], { cwd: repo, env });
     let err = "";
     child.stderr.on("data", (d) => (err += d));
     child.on("close", (status) => resolve({ status, err }));
@@ -58,6 +120,7 @@ const log = () => readFileSync(join(root, "log"), "utf8").trim().split("\n");
 
 describe("with_backlog_lock over a stale lock", () => {
   it("takes it over alone and drops it after", async () => {
+    stale();
     expect(await waiter("a", ["a"])).toEqual({ status: 0, err: "" });
     expect(log()).toEqual(["in a", "out a"]);
     expect(existsSync(lock)).toBe(false);
@@ -65,7 +128,11 @@ describe("with_backlog_lock over a stale lock", () => {
   });
 
   it("two waiters on it: exactly one takes it, the other waits its turn", async () => {
-    const results = await Promise.all([waiter("a", ["a", "b"]), waiter("b", ["a", "b"])]);
+    // Both wait on a live lock first; it goes stale only once both are waiting.
+    const both = Promise.all([waiter("a", ["a", "b"]), waiter("b", ["a", "b"])]);
+    await until(["waiting-a", "waiting-b"], scaledWait(5000));
+    stale();
+    const results = await both;
     expect(results).toEqual([
       { status: 0, err: "" },
       { status: 0, err: "" },
@@ -75,6 +142,44 @@ describe("with_backlog_lock over a stale lock", () => {
     const other = id === "a" ? "b" : "a";
     // Never two holders at once: one stay ends before the other starts.
     expect([first, ...rest]).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
+    expect(existsSync(lock)).toBe(false);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it("two waiters on a crashed guard: the slower one's removal leaves the fresh guard, one at a time (RISA-1211)", async () => {
+    const guard = `${lock}.takeover`;
+    mkdirSync(guard);
+    const owner = join(guard, "owner.crashed");
+    writeFileSync(owner, "");
+    const old = Date.now() / 1000 - 60;
+    utimesSync(owner, old, old);
+    utimesSync(guard, old, old);
+    stale();
+    expect(
+      await Promise.all([waiter("a", ["a", "b"], { race: true }), waiter("b", ["a", "b"], { race: true })]),
+    ).toEqual([
+      { status: 0, err: "" },
+      { status: 0, err: "" },
+    ]);
+    // "a" took the lock over; "b" only after "a" let it go.
+    expect(log()).toEqual(["guard stands", "in a", "out a", "in b", "out b"]);
+    expect(existsSync(lock)).toBe(false);
+    expect(existsSync(guard)).toBe(false);
+    expect(readdirSync(join(repo, ".git")).filter((n) => n.includes(".takeover"))).toEqual([]);
+  });
+
+  it("two waiters whose date runs 15 s ahead of the file clock: still one at a time (RISA-1210)", async () => {
+    const both = Promise.all([waiter("a", ["a", "b"], { skew: 15 }), waiter("b", ["a", "b"], { skew: 15 })]);
+    await until(["waiting-a", "waiting-b"], scaledWait(5000));
+    stale();
+    expect(await both).toEqual([
+      { status: 0, err: "" },
+      { status: 0, err: "" },
+    ]);
+    const [first] = log();
+    const id = first.slice(3);
+    const other = id === "a" ? "b" : "a";
+    expect(log()).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.takeover`)).toBe(false);
   });
