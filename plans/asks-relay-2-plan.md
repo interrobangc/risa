@@ -10,12 +10,12 @@
 
 **Now:** wave 1: slice 1 starting (agent on opus). RISA-429 claimed.
 
-| Slice | Wave | State | Merge into `prd/asks-relay-2` |
-| ----- | ---- | ----- | ----------------------------- |
-| 1     | 1    | —     | —                             |
-| 2     | 2    | —     | —                             |
-| 3     | 2    | —     | —                             |
-| 4     | 2    | —     | —                             |
+| Slice | Wave | State          | Merge into `prd/asks-relay-2` |
+| ----- | ---- | -------------- | ----------------------------- |
+| 1     | 1    | working (opus) | —                             |
+| 2     | 2    | —              | —                             |
+| 3     | 2    | —              | —                             |
+| 4     | 2    | —              | —                             |
 
 **Backlog:** claim RISA-429 as slice 1 starts; `done` after the last slice lands.
 
