@@ -302,6 +302,7 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-1198 | feature | live | private-planning | prd/private-planning | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1200 | bug | live | fixes-bug | prd/fixes-bug | risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook,… |
 | RISA-1201 | feature | live | planner-context | prd/planner-context | Planners delegate exploration and landing to save context |
+| RISA-1202 | plan | live | self-recovery-7 | prd/self-recovery-7 | Long work as jobs, part 2: side agents as headless sessions (risa job agent, a side kind the machine config lists), triggers the dispatcher fires (re-arming a job a reboot left lost, time triggers), the dispatcher's usage kill, account swap and reopen for headless slice records, job cleanup in risa tidy, and the risa --help lines for risa job, slice --restart and watch --handoff |
 | RISA-1204 | bug | live | fixes-tooling | prd/fixes-tooling | loops/land-gate.test.mjs is flaky: it failed once in a slice check on a docs-only change, then passed |
 | RISA-1205 | bug | live | fixes-bug | prd/fixes-bug | risa rm can't mark a closed topic done when its plan has no slice table, and needs a worktree to land a docs tail |
 | RISA-1206 | bug | live | fixes-bug | prd/fixes-bug | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
@@ -312,8 +313,15 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 | RISA-1211 | bug | live | fixes-tooling | prd/fixes-tooling | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
 | RISA-1212 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs's takeover guard may have the stale-guard rmdir race RISA-1211 fixed in the backlog locks |
 | RISA-1213 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210) |
+| RISA-1214 | feature | live | private-planning-4 | prd/private-planning-4 | Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3. |
+| RISA-1215 | feature | live | web-console | prd/web-console | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
 | RISA-1216 | feature | dropped | web-console-2 |  | Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215). |
 | RISA-1218 | bug | live | fixes-bug | prd/fixes-bug | With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds |
+| RISA-1219 | bug | live | fixes-tooling | prd/fixes-tooling | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
+| RISA-1221 | bug | live | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
+| RISA-1222 | bug | live | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
+| RISA-1223 | bug | live | self-recovery-7 | prd/self-recovery-7 | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
+| RISA-1224 | bug | live | fixes-perf | prd/fixes-perf | check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave… |
 
 ## Items
 
@@ -3075,6 +3083,17 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 - 2026-11-29 (Robert Bo Davis): From the inbox: Planners burn context exploring code themselves and then carrying skeptic rounds, asks, landing and push output (queue-tender 166k, asks-relay-2 126k, central-backlog handed over at 165k). (1) The planner prompt and handbook have it brief one or two read-only helper agents with narrow questions; each returns a short survey saved as a research note, and the planner reads only the files it cites. (2) Plan landing, push, report and rm run through a small-model helper or a quiet mode that prints one line. (3) Optional: a planner past its soft limit after the skeptic's go hands the landing to a fresh small session. Keep decisions and PRD writing in the planner; never run the whole planner as a subagent (it holds the slot, waits on asks, rotates). (inbox key cb3749351f55)
 - 2026-11-29 (Robert Bo Davis): Own topic on the user's word (2026-11-29): helpers for planner exploration and landing; queued after private planning, which the user wants first.
 
+### RISA-1202 · plan · Long work as jobs, part 2: side agents as headless sessions (risa job agent, a side kind the machine config lists), triggers the dispatcher fires (re-arming a job a reboot left lost, time triggers), the dispatcher's usage kill, account swap and reopen for headless slice records, job cleanup in risa tidy, and the risa --help lines for risa job, slice --restart and watch --handoff
+
+- status: live
+- prd: self-recovery-7
+- owner: prd/self-recovery-7
+- commit: a11e2f53
+
+- 2026-11-29 (plan/self-recovery-6): Split from RISA-913 by the self-recovery-6 planner (2026-11-29): machine.mjs, dispatch.mjs and prd.sh are hot files of the running fleet-placement and fixes-tooling. Carry the risk from RISA-913's audit note: the usage kill (drain.mjs, KEPT_KINDS) would end a managed:true headless slice record. See plans/self-recovery-6-prd.md, Out of scope.
+- 2026-11-30 (prd/self-recovery-7): slice 2 hand-off: dispatch.mjs limited tick skips its can't-read-process-table refusal when only unmanaged slices are live (harmless: no landing under a slice); swapOf builds expected only from live sessions, so a slice whose prd-<topic> isn't live falls back to its own role's account. Weigh in slice 5.
+- 2026-11-30 (slice/self-recovery-7/5): slice 5 hand-off: dispatch.mjs jobStep runs node <HERE>/job.mjs tick --drain <facts.drain.state> (a swap hold counts as draining) after the drain step, paused or not, dry ticks too; dispatch-fixture.mjs copies every loops/job*.mjs (so job-agent.mjs and its imports must stay among the fixture's copied files, else every dispatch test gains a 'jobs: the job tick failed' line). Slice 2's notes weighed: no change needed for the job tick.
+
 ### RISA-1204 · bug · loops/land-gate.test.mjs is flaky: it failed once in a slice check on a docs-only change, then passed
 
 - status: live
@@ -3171,6 +3190,26 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 
 - 2026-11-29 (prd/fixes-tooling): Found by slice 89 (RISA-1212): loops/dispatch.mjs guardOld compares Date.now() with the owner file's mtime; a skewed filesystem clock can misjudge a guard stale or fresh. Mirror backlog/lock.mjs fsNow (probe file).
 
+### RISA-1214 · feature · Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3.
+
+- status: live
+- prd: private-planning-4
+- owner: prd/private-planning-4
+- commit: 5294876e
+
+- 2026-11-29 (plan/private-planning-3): Cut from RISA-1207 by the private-planning-3 planner (2026-11-29): part 3 turns the writers on and teaches land, rm, landed.mjs and dispatch.mjs; moving the existing plans is this part. Mind: to-store today refuses once inbox.planning is set; part 3 leaves status-trim's code unchanged (it edits the pulled copy).
+
+### RISA-1215 · feature · Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app
+
+- status: live
+- prd: web-console
+- owner: prd/web-console
+- commit: 5497fc1e
+
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): "We need to talk about a web interface for riza in the morning with an installed PWA. The claude iphone app is painful." User (2026-11-29): "installed pwa if it will give me push. all three. go ahead and get a planner working on it on hold." Context from the backlog session: iOS 16.4+ gives Home Screen web apps Web Push (VAPID, Apple push service), no Apple developer account; needs HTTPS the phone reaches (proposed: tailnet-only via tailscale serve, plus a login, since it can act on the fleet); push permission needs a tap in the installed app; pushes from the ask hook (RISA_ASK_NOTIFY). Verify current iOS limits before planning. "All three" = asks to answer, fleet state, chat with the backlog session. Plan it, land the plan held: the build waits for the user.
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): "I also need to be able to see total context at a glance all the time for any chat i'm looking at. And the ability to see and interact with all risa based agents running"
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): "List of agents should have total context use as well for a quick glance"
+
 ### RISA-1216 · feature · Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215).
 
 - status: dropped
@@ -3191,3 +3230,50 @@ Done PRDs, moved here from the registry in plans/backlog.md by `risa backlog prd
 
 - 2026-11-29 (prd/private-planning-3): Found by slice 2 of private-planning-3: inbox.repo pointing at a missing store makes the store read return nothing quietly. Proposal: a store read that fails (clone/fetch error) is an error to planHome, so pull warns and --new refuses.
 - 2026-11-29 (prd/private-planning-3): Moved from private-planning-3 at its last landing (18c1bf31) to fixes-bug: wrong behaviour, a small fix in plan-home's store read; the PRD's own scope is done.
+
+### RISA-1219 · bug · land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: a528523d
+
+- 2026-11-29 (prd/web-console): 2026-11-29, web-console post-sync quick check: timed out at 23.2s (limit 20s) in the full run; the file alone passes 45/45 in 200s. Flake under load.
+
+### RISA-1221 · bug · stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: a528523d
+
+- 2026-11-30 (prd/web-console): 2026-11-30, web-console post-sync quick check: failed at 7.6s in the full run; the file alone passes 24/24. Flake under load, like RISA-1219.
+- 2026-11-30 (slice/fixes-tooling/92): slice 92: cause was browser.sh's kill_tree killing children before the parent; the watcher subshell reaped its TERMed sleep and printed 'Terminated: 15' on stderr under load (the test wants empty stderr). Fixed: parent-first over tree_pids. 6/6 failed under a 40-yes burner before, 8/8 pass after.
+
+### RISA-1222 · bug · lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: e456e3cc
+
+- 2026-11-30 (prd/fixes-tooling): 2026-11-30 (prd/fixes-tooling): slice 92 (RISA-1221) found browser.sh's kill_tree printing 'Terminated: 15' on stderr under load: children were signalled before the parent shell, which reaped one and reported it. Fixed there by signalling the parent first (as stop_tree does). lease.sh's lease_kill_tree has the same children-first order; no flake seen from it yet.
+
+### RISA-1223 · bug · job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives
+
+- status: live
+- prd: self-recovery-7
+- owner: prd/self-recovery-7
+- commit: 2b82cb1f
+
+- 2026-11-30 (prd/self-recovery-7): From slice 4's hand-off: an agent record's pid is the launcher's, gone once the session is up; tickActions' groupAlive should read the side session's isLive for kind agent. Fix before slice 6 lands, or in slice 6's wave.
+
+### RISA-1224 · bug · check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave…
+
+- status: live
+- prd: fixes-perf
+- owner: prd/fixes-perf
+- commit: 67942522
+
+- 2026-11-30 (Robert Bo Davis): From the inbox: check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave count: it walks every Blocked by path with a copied seen set and no memo, about 3x per wave (14 waves 1.2 s; caretook's 21-wave i18n plan takes minutes of CPU). Reached by check-plan --plan and risa anchors through planBudget. Fix: memoize depth per slice, keep the cycle guard (don't cache a result computed inside a cycle), and add a test with a wide 20-wave plan. From caretook (m22). (inbox key 1a48eb76b6be)
+- 2026-11-30 (Robert Bo Davis): CPU time grows exponentially with plan depth: memoize depth() per slice (fixes-perf)
