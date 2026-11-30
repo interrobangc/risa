@@ -12,10 +12,11 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
+| `web-console` | — | — | `loops/message.mjs`, `loops/messages.mjs`, `loops/context.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/backlog.md` | RISA-1215; plan it now, land the plan held (user, 2026-11-29: a planner on it, on hold) |
 | `private-planning` | done | — | `backlog/`, `loops/config.mjs`, `loops/ask.mjs`, `loops/cost.mjs`, `loops/planner-model.mjs`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
-| `private-planning-2` | — | `private-planning` | `loops/config.mjs`, `backlog/plan-home.mjs`, `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/check-plan.mjs`, `loops/cross-gate.mjs`, `loops/new.sh`, `loops/prompts/slice.sh`, `loops/rotate.sh`, `CHANGELOG.md` | — |
-| `private-planning-3` | — | `private-planning-2` | — | — |
-| `planner-context` | — | `private-planning`, `self-recovery-6` | `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt.test.mjs`, `loops/docs/planner.md`, `loops/docs-budget.mjs` | — |
+| `private-planning-2` | done | `private-planning` | `loops/config.mjs`, `backlog/plan-home.mjs`, `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/check-plan.mjs`, `loops/cross-gate.mjs`, `loops/new.sh`, `loops/prompts/slice.sh`, `loops/rotate.sh`, `CHANGELOG.md` | — |
+| `private-planning-3` | done | `private-planning-2` | `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/new.sh`, `loops/prompts/topic.sh`, `loops/prompts/orchestrator.sh`, `loops/prompts/plan.sh`, `loops/land.sh`, `loops/rm.sh`, `loops/landed.mjs`, `loops/dispatch.mjs` | — |
+| `planner-context` | done | `private-planning`, `self-recovery-6` | `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt.test.mjs`, `loops/docs/planner.md`, `loops/docs-budget.mjs` | — |
 | `self-recovery-4` | done | `central-backlog` | `loops/headless`, `loops/session.sh`, `loops/heartbeat.mjs`, `loops/context.mjs`, `loops/usage.mjs`, `loops/open-session`, `loops/end-session.sh`, `loops/rotate-into.sh`, `loops/machine.mjs`, `loops/dispatch.mjs`, `loops/ask.mjs`, `loops/asks.mjs` | Headless sessions and machinery-owned jobs (RISA-438, RISA-912, RISA-913), cut from self-recovery-3; planned from its headless spike's findings |
 | `asks-relay` | done | `self-recovery-4` | `loops/ask`, `loops/heartbeat`, `loops/context.mjs`, `loops/context-settings.json`, `loops/host.mjs`, `loops/dispatch.mjs`, `loops/asks-relay-tick.test.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/prompts/shared.sh`, `loops/prompts/plan.sh`, `loops/prompts/orchestrator.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/planner.md`, `loops/docs/hotfix.md`, `docs/planner.md` | The backlog session as go-between for every agent's questions, and asks queue hygiene (RISA-467, RISA-429). Cut from inbox-agent by its planner (plans/inbox-agent-prd.md, Follow-on topic). Held 2026-11-24 to save credits; released 2026-11-28 by the user. |
 | `fleet-placement` | done | `asks-relay` | `loops/ready`, `loops/fleet-machine`, `loops/fleet-claims`, `loops/fleet.mjs`, `loops/fleet-digest.mjs`, `loops/machine.mjs`, `loops/account.mjs`, `loops/account-headroom.test.mjs`, `loops/lane-account.test.mjs`, `loops/fleet-home.test.mjs`, `loops/host.mjs`, `loops/session.sh`, `loops/context.mjs`, `loops/dispatch.mjs`, `loops/prd.sh` | — |
@@ -33,19 +34,22 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `staging-ship` | hold | — | `loops/review.sh`, `loops/codex-review`, `loops/prd.sh`, `loops/land.sh`, `loops/lib.sh`, `loops/prompt.sh`, `loops/dispatch`, `loops/ask`, `ci/candidate`, `ci/promote` | Held to be rethought (the user, 2026-11-28): written for Caretook's dev and staging branches, which Risa doesn't have (main is the only trunk). Items RISA-404, RISA-430, RISA-436, RISA-584; RISA-241 moved to fixes-bug. Cut from orchestration-3. |
 | `self-recovery-3` | done | — | `backlog/registry`, `loops/prompts/plan.sh`, `loops/sample-project/prompt-golden.txt`, `loops/rotate`, `loops/rm.sh`, `loops/new.sh`, `loops/run-log`, `loops/dispatch`, `loops/land-idle`, `loops/finish` | Replan state (RISA-998), the land-idle backstop (RISA-1040) and a background-session spike for self-recovery-4 |
 | `self-recovery-5` | done | `self-recovery-4` | `loops/headless.mjs`, `loops/machine.mjs`, `loops/session.sh`, `loops/slice-session`, `loops/slice-context`, `loops/slice-handoff`, `loops/new.sh`, `loops/workers.mjs`, `loops/watch.mjs`, `loops/rotate`, `loops/prompt.sh`, `loops/docs/loop.md`, `loops/docs/orchestrator.md` | — |
-| `self-recovery-6` | — | `self-recovery-5`, `asks-relay` | `loops/job`, `bin/risa`, `loops/docs/recovery.md`, `loops/docs/loop.md`, `loops/prompts/orchestrator.sh`, `loops/prompts/slice.sh`, `loops/prompts/backlog.sh`, `loops/prompts/hotfix.sh`, `loops/prompts/inbox.sh`, `loops/sample-project/prompt-golden.txt` | RISA-913; headless-slice prompt templates, the dispatcher's handling of slice records, risa --help lines (plans/self-recovery-5-prd.md, Out of scope) |
+| `self-recovery-6` | done | `self-recovery-5`, `asks-relay` | `loops/job`, `bin/risa`, `loops/docs/recovery.md`, `loops/docs/loop.md`, `loops/prompts/orchestrator.sh`, `loops/prompts/slice.sh`, `loops/prompts/backlog.sh`, `loops/prompts/hotfix.sh`, `loops/prompts/inbox.sh`, `loops/sample-project/prompt-golden.txt` | RISA-913; headless-slice prompt templates, the dispatcher's handling of slice records, risa --help lines (plans/self-recovery-5-prd.md, Out of scope) |
 | `risa-next-5` | done | — | `loops/config`, `loops/setup`, `loops/install`, `loops/pin`, `bin/risa`, `loops/docs/project-config.md`, `README.md`, `LICENSE`, `CHANGELOG.md`, `package.json` | — |
 | `risa-next-5-2` | done | `risa-next-5` | `loops/host`, `loops/open-session.sh`, `loops/ask.mjs`, `loops/autostart`, `README.md`, `CHANGELOG.md` | — |
 | `fixes-nit` | standing | — | — | Standing fixes topic for small tidies users won't notice (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
-| `queue-tender` | — | `asks-relay`, `fleet-placement` | `loops/tend`, `loops/ask.mjs`, `loops/asks.mjs`, `loops/ask-tender.test.mjs`, `loops/prd.sh`, `loops/prompt.sh`, `loops/prompts/tender.sh`, `loops/tender`, `loops/session.sh`, `loops/open-session`, `loops/keep-alive.mjs`, `loops/dispatch.mjs`, `loops/dispatch-tender.test.mjs`, `loops/prompts/backlog.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/machinery.md` | — |
+| `queue-tender` | done | `asks-relay`, `fleet-placement` | `loops/tend`, `loops/ask.mjs`, `loops/asks.mjs`, `loops/ask-tender.test.mjs`, `loops/prd.sh`, `loops/prompt.sh`, `loops/prompts/tender.sh`, `loops/tender`, `loops/session.sh`, `loops/open-session`, `loops/keep-alive.mjs`, `loops/dispatch.mjs`, `loops/dispatch-tender.test.mjs`, `loops/prompts/backlog.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/machinery.md` | — |
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 | `fixes-ui` | standing | — | — | — |
-| `asks-relay-2` | — | `asks-relay`, `fleet-placement` | `loops/asks.mjs`, `loops/ask.mjs`, `loops/prd.sh`, `loops/dispatch.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/asks.test.mjs`, `loops/ask.test.mjs`, `loops/asks-tidy-tick.test.mjs`, `loops/prompt.test.mjs` | — |
+| `asks-relay-2` | done | `asks-relay`, `fleet-placement` | `loops/asks.mjs`, `loops/ask.mjs`, `loops/prd.sh`, `loops/dispatch.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/asks.test.mjs`, `loops/ask.test.mjs`, `loops/asks-tidy-tick.test.mjs`, `loops/prompt.test.mjs` | — |
 | `ci-churn-2` | done | `ci-churn` | `ci/write-verdict.mjs`, `ci/tier-data.mjs`, `loops/check-plan.mjs`, `loops/landed.mjs`, `loops/lib.sh`, `loops/test-quarantine`, `vitest.config.mjs`, `risa.json`, `.github/workflows/ci.yml`, `ci/workflow.test.mjs` | — |
-| `fleet-placement-2` | — | `fleet-placement` | — | — |
+| `fleet-placement-2` | — | `fleet-placement`, `private-planning-3` | `loops/fleet-queue.mjs`, `loops/fleet.mjs`, `loops/prd.sh`, `loops/dispatch-context.mjs`, `loops/dispatch-stuck.mjs`, `loops/land-idle.mjs`, `loops/dispatch.mjs`, `loops/fleet-queue.test.mjs`, `loops/fleet-away.test.mjs`, `loops/fleet-reopen.test.mjs`, `loops/dispatch-place.test.mjs` | — |
+| `fleet-placement-3` | — | `fleet-placement-2` | — | — |
 | `ci-churn-3` | done | `ci-churn` | `loops/land-batch`, `loops/land-candidate`, `loops/land.sh`, `loops/land-journal.mjs`, `loops/config.mjs`, `risa.json`, `loops/docs/project-config.md`, `loops/docs/machinery.md` | — |
-| `self-recovery-7` | — | `self-recovery-6`, `fleet-placement` | — | — |
+| `self-recovery-7` | — | `self-recovery-6`, `fleet-placement` | `loops/headless.mjs`, `loops/machine.mjs`, `loops/session.sh`, `loops/drain.mjs`, `loops/resume.mjs`, `loops/job`, `loops/tidy-cli.mjs`, `loops/dispatch.mjs`, `loops/prompts/orchestrator.sh`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prd.sh` | — |
+| `private-planning-4` | — | `private-planning-3` | — | — |
+| `web-console-2` | done | `web-console` | — | RISA-1216; part 2 of the console |
 
 ## Summary
 
@@ -54,26 +58,36 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | Id | Type | Status | PRD | Owner | Title |
 | -- | ---- | ------ | --- | ----- | ----- |
 | RISA-404 | feature | triaged | staging-ship |  | One command to ship dev to staging: push dev, open the dev into staging PR, wait for Codex's review, triage its findings into the backlog (verified against the code, duplicates noted on the existing item), merge the PR when nothing is a blocker, and notify the user only when something is |
-| RISA-429 | change | triaged | asks-relay-2 |  | Asks queue hygiene: reports that go stale are re-checked or expire, answered asks are archived, and an ask whose session has died still reaches the user |
+| RISA-429 | change | live | asks-relay-2 | prd/asks-relay-2 | Asks queue hygiene: reports that go stale are re-checked or expire, answered asks are archived, and an ask whose session has died still reaches the user |
 | RISA-430 | feature | triaged | staging-ship |  | Codex findings on a PRD pull request become backlog items by tool: verified against the code, duplicates noted on the existing item, as B-404 does for the staging PR |
 | RISA-436 | feature | triaged | staging-ship |  | A to-test report for a staging ship, like the landing reports of B-410 |
 | RISA-584 | chore | triaged | staging-ship |  | Backlog prompt: "deploy staging" trigger that promotes dev and notifies my phone |
-| RISA-1036 | plan | in-progress | queue-tender | prd/queue-tender | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
+| RISA-1036 | plan | live | queue-tender | prd/queue-tender | A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work |
 | RISA-1191 | bug | triaged | self-recovery-4 |  | risa context CLI says 'isn't in a session' in a headless session's shell (RISA_SESSION_PID empty) |
 | RISA-1192 | bug | live | fixes-bug | prd/fixes-bug | The fleet digest drops report text: risa fleet and risa fleet brief show caretook's ~240 reports… |
-| RISA-1194 | feature | in-progress | fleet-placement | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
+| RISA-1194 | feature | triaged | fleet-placement-2 | prd/fleet-placement | Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each… |
 | RISA-1197 | bug | live | fixes-bug | prd/fixes-bug | Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic… |
 | RISA-1198 | feature | live | private-planning | prd/private-planning | Private planning, part 1: a per-project setting keeps the backlog, the PRD registry and research in… |
 | RISA-1199 | feature | in-progress | private-planning-2 | prd/private-planning-2 | Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record… |
 | RISA-1200 | bug | live | fixes-bug | prd/fixes-bug | risa bye can't end a PRD orchestrator session whose worktree is already gone (from caretook,… |
-| RISA-1201 | feature | triaged | planner-context |  | Planners delegate exploration and landing to save context |
+| RISA-1201 | feature | live | planner-context | prd/planner-context | Planners delegate exploration and landing to save context |
 | RISA-1202 | plan | triaged | self-recovery-7 |  | Long work as jobs, part 2: side agents as headless sessions (risa job agent, a side kind the machine config lists), triggers the dispatcher fires (re-arming a job a reboot left lost, time triggers), the dispatcher's usage kill, account swap and reopen for headless slice records, job cleanup in risa tidy, and the risa --help lines for risa job, slice --restart and watch --handoff |
 | RISA-1203 | chore | inbox | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
 | RISA-1204 | bug | live | fixes-tooling | prd/fixes-tooling | loops/land-gate.test.mjs is flaky: it failed once in a slice check on a docs-only change, then passed |
 | RISA-1205 | bug | live | fixes-bug | prd/fixes-bug | risa rm can't mark a closed topic done when its plan has no slice table, and needs a worktree to land a docs tail |
-| RISA-1206 | bug | triaged | fixes-bug |  | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
-| RISA-1207 | feature | triaged | private-planning-3 |  | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
+| RISA-1206 | bug | live | fixes-bug | prd/fixes-bug | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
+| RISA-1207 | feature | live | private-planning-3 | prd/private-planning-3 | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
 | RISA-1208 | bug | live | fixes-tooling | prd/fixes-tooling | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
+| RISA-1209 | bug | live | fixes-tooling | prd/fixes-tooling | risa check's silence limit counts time queued for a browser lease |
+| RISA-1210 | bug | live | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
+| RISA-1211 | bug | live | fixes-tooling | prd/fixes-tooling | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
+| RISA-1212 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs's takeover guard may have the stale-guard rmdir race RISA-1211 fixed in the backlog locks |
+| RISA-1213 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210) |
+| RISA-1214 | feature | triaged | private-planning-4 |  | Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3. |
+| RISA-1215 | feature | in-progress | web-console | prd/web-console | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
+| RISA-1216 | feature | dropped | web-console-2 |  | Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215). |
+| RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
+| RISA-1218 | bug | triaged | fixes-bug |  | With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds |
 
 ## Items
 
@@ -91,10 +105,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-429 · change · Asks queue hygiene: reports that go stale are re-checked or expire, answered asks are archived, and an ask whose session has died still reaches the user
 
-- status: triaged
+- status: live
 - prd: asks-relay-2
-- owner:
-- commit:
+- owner: prd/asks-relay-2
+- commit: 4c952ec2
 
 - 2026-11-21 (Robert Bo Davis): Filed from the backlog session 2026-11-21 after a gap review of the upcoming orchestration runs; the user chose to file it. Report a3 still says the fixes topics are on hold though the registry disagrees; asks.mjs has --done but no expiry or archive; a push needs a live session (a push service was out of scope for orchestration-2).
 - 2026-11-21 (plan/orchestration-3): Moved out of orchestration-3 by its planner (2026-11-21) to keep that PRD at six slices: orchestration-3 is the dispatcher core (B-392, B-426, B-427, B-428, B-439). The grouping and the row order of the four follow-on topics are the planner's; plans/orchestration-3-prd.md, Follow-on topics.
@@ -142,10 +156,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1036 · plan · A queue-tender role: a session whose only job is keeping the lanes moving (nudging stalled orchestrators, closing idle topics, restarting the dispatcher, reordering by the user's priorities), acting on its own and asking the user only when an action risks major work, data or something critical; today the backlog session does this between other work
 
-- status: in-progress
+- status: live
 - prd: queue-tender
 - owner: prd/queue-tender
-- commit:
+- commit: d6adf533
 
 - 2026-11-28 (Robert Bo Davis): The user, 2026-11-28, beside the keep-queues-moving rule now held by the backlog session. asks-relay already plans the backlog session as go-between for every agent's questions; its planner weighs a separate queue-tender against folding this into the backlog role, alongside RISA-1033 and RISA-1034's stall detection.
 
@@ -170,8 +184,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1194 · feature · Machine- and account-agnostic dispatch: one global queue from the fleet ranks across projects; each…
 
-- status: in-progress
-- prd: fleet-placement
+- status: triaged
+- prd: fleet-placement-2
 - owner: prd/fleet-placement
 - commit: 74fd9295
 
@@ -180,6 +194,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-29 (plan/fleet-placement): Planned as fleet-placement (6 slices: readiness, machine records, claims, account per start and per lane, the home's claims and offers); placement away from home, moving a lane at rotation and placed planners go to fleet-placement-2 (ask a207).
 - 2026-11-29 (prd/fleet-placement): fleet-placement slice 1 merged (74575ea0): risa ready readiness per project
 - 2026-11-29 (prd/fleet-placement): fleet-placement done at its last wave (PR #155); stays in-progress for fleet-placement-2 (placement away from home)
+- 2026-11-29 (plan/fleet-placement-2): Planned as fleet-placement-2 (2026-11-29, 4 slices: the queue and risa fleet queue; rotation, then reopen, ask and resume of a claimed lane away from home; placement). Moving a lane at rotation and placed planners cut to fleet-placement-3. Skeptics s95 (send-back), s96 (go).
 
 ### RISA-1197 · bug · Dispatcher restarts a closed topic (from caretook, v0.3.0): an orchestrator that closes its topic…
 
@@ -225,10 +240,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1201 · feature · Planners delegate exploration and landing to save context
 
-- status: triaged
+- status: live
 - prd: planner-context
-- owner:
-- commit:
+- owner: prd/planner-context
+- commit: 8baa6010
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: Planners burn context exploring code themselves and then carrying skeptic rounds, asks, landing and push output (queue-tender 166k, asks-relay-2 126k, central-backlog handed over at 165k). (1) The planner prompt and handbook have it brief one or two read-only helper agents with narrow questions; each returns a short survey saved as a research note, and the planner reads only the files it cites. (2) Plan landing, push, report and rm run through a small-model helper or a quiet mode that prints one line. (3) Optional: a planner past its soft limit after the skeptic's go hands the landing to a fresh small session. Keep decisions and PRD writing in the planner; never run the whole planner as a subagent (it holds the slot, waits on asks, rotates). (inbox key cb3749351f55)
 - 2026-11-29 (Robert Bo Davis): Own topic on the user's word (2026-11-29): helpers for planner exploration and landing; queued after private planning, which the user wants first.
@@ -274,22 +289,23 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1206 · bug · Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale
 
-- status: triaged
+- status: live
 - prd: fixes-bug
-- owner:
-- commit:
+- owner: prd/fixes-bug
+- commit: 5776a2bd
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: From caretook (v0.4.0): risa backlog prd move hit .git/index.lock held by another git process at commitContents' update-index (backlog/backlog.mjs:337). The commit had landed, but it threw and left the index stale (plans/backlog.md MM, working file equal to the trunk). Caretook repaired it with git add after checking the file matched HEAD. Fix: retry update-index on the lock, or repair the index before throwing. (inbox key 1f26aefc871c)
 - 2026-11-29 (Robert Bo Davis): From caretook (2026-11-29): wrong state left in the index after a commit that landed, so fixes-bug. Tell caretook when a release ships it.
 
 ### RISA-1207 · feature · Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2.
 
-- status: triaged
+- status: live
 - prd: private-planning-3
-- owner:
-- commit:
+- owner: prd/private-planning-3
+- commit: 5c11d845
 
 - 2026-11-29 (plan/private-planning-2): Cut from RISA-1199 by the private-planning-2 planner (2026-11-29): part 2 built the plan's home, risa backlog plans pull/save and the readers off running topics' hot files, inert until this part. RISA-1199's 'docs budget and heading checks read the store' was read as the plan's own size checks (anchors, check-plan --plan), which read the pulled copy: docs:budget and docs:headings read no plan. Mind: the move must leave no topic both in the store and the repo (a pulled tracked file shows modified).
+- 2026-11-29 (plan/private-planning-3): Planned by private-planning-3 (2026-11-29): six slices (plans pull --new; new's PRD and plan worktree pulls; the save rule in the orchestrator and plan prompts; land, rm and landed.mjs, dispatch's publishedPlan read a store topic). The move of the existing plans was cut to RISA-1214 (private-planning-4).
 
 ### RISA-1208 · bug · Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands
 
@@ -300,3 +316,100 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: loops/context-settings.json, the settings every Risa session opens with, carries only hooks and no permissions.allow. In auto mode the safety classifier then judges each command by its look and refuses risa rm <topic> (worktree and branch removal) in an unattended orchestrator, so a finished PRD sits idle holding a lane until the user approves it (fleet-placement, 2026-11-29). The same is likely behind backlog sessions' denied pushes of main. Fix: add an allow list of Risa's own lifecycle commands (risa rm, risa land, risa end, risa rotate, the backlog push of the trunk) to the session settings, scoped to Risa's commands only; document it in machinery. (inbox key f296c6caddbf)
 - 2026-11-29 (Robert Bo Davis): User (2026-11-29): go ahead. Wrong behaviour in Risa's tooling (sessions stall), fixes-tooling.
+
+### RISA-1209 · bug · risa check's silence limit counts time queued for a browser lease
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: c2c97534
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: From caretook's prd-fixes-ui (2026-11-29): slice 141's quick check (caretook commit accb5eed3) was killed as a hang (exit 124, 798 s) in its components step while both browser leases were held by main's web:components. No test failed; the same file then passed 33/33 alone. Fix: time spent waiting for a browser lease doesn't count as silence. (inbox key 3d42b9164eca)
+- 2026-11-29 (Robert Bo Davis): From caretook (2026-11-29): a false hang kill in the check, fixes-tooling. Tell caretook when a release ships it.
+
+### RISA-1210 · bug · backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: 8ca04460
+
+- 2026-11-29 (prd/queue-tender): RISA-1173 (archived) covered this test. It failed again on prd/queue-tender 0c2d38cd (run 46334128511) after passing on the same branch one run earlier; the only change between the two was loops/dispatch.mjs. Looks like a remaining race in the stale-lock waiter test.
+- 2026-11-29 (slice/fixes-tooling/87): Real lock bug, not test timing: the failing test in run 46334128511 was loops/backlog-lock.test.mjs (lib.sh), failing in about 1 s on the first run and again on the rerun on the same runner. Both locks compared mtimes with the system clock, so file times more than 10 s behind date made a live takeover guard look crashed, and two waiters both took the lock. Reproduced with a 15 s date shim. Fixed in slice 87 (48ea4199): ages are measured on the file clock via a probe file.
+
+### RISA-1211 · bug · Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: d69b347a
+
+- 2026-11-29 (prd/fixes-tooling): Found by slice 87 (RISA-1210): both lib.sh with_backlog_lock and backlog/lock.mjs judge a crashed guard old in two waiters at once; the slower rmdir removes the faster one's fresh guard, so both hold the lock. Needs a crashed guard plus concurrent waiters.
+
+### RISA-1212 · bug · dispatch.mjs's takeover guard may have the stale-guard rmdir race RISA-1211 fixed in the backlog locks
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: 5cc6cc94
+
+- 2026-11-29 (prd/fixes-tooling): Found by slice 88 (RISA-1211): loops/dispatch.mjs (~731) removes an old takeover guard as a crashed taker's, the same rule that let two waiters both hold the backlog lock; check and fix it the same way (owner file in the guard).
+
+### RISA-1213 · bug · dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210)
+
+- status: live
+- prd: fixes-tooling
+- owner: prd/fixes-tooling
+- commit: dce0f088
+
+- 2026-11-29 (prd/fixes-tooling): Found by slice 89 (RISA-1212): loops/dispatch.mjs guardOld compares Date.now() with the owner file's mtime; a skewed filesystem clock can misjudge a guard stale or fresh. Mirror backlog/lock.mjs fsNow (probe file).
+
+### RISA-1214 · feature · Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3.
+
+- status: triaged
+- prd: private-planning-4
+- owner:
+- commit:
+
+- 2026-11-29 (plan/private-planning-3): Cut from RISA-1207 by the private-planning-3 planner (2026-11-29): part 3 turns the writers on and teaches land, rm, landed.mjs and dispatch.mjs; moving the existing plans is this part. Mind: to-store today refuses once inbox.planning is set; part 3 leaves status-trim's code unchanged (it edits the pulled copy).
+
+### RISA-1215 · feature · Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app
+
+- status: in-progress
+- prd: web-console
+- owner: prd/web-console
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): "We need to talk about a web interface for riza in the morning with an installed PWA. The claude iphone app is painful." User (2026-11-29): "installed pwa if it will give me push. all three. go ahead and get a planner working on it on hold." Context from the backlog session: iOS 16.4+ gives Home Screen web apps Web Push (VAPID, Apple push service), no Apple developer account; needs HTTPS the phone reaches (proposed: tailnet-only via tailscale serve, plus a login, since it can act on the fleet); push permission needs a tap in the installed app; pushes from the ask hook (RISA_ASK_NOTIFY). Verify current iOS limits before planning. "All three" = asks to answer, fleet state, chat with the backlog session. Plan it, land the plan held: the build waits for the user.
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): "I also need to be able to see total context at a glance all the time for any chat i'm looking at. And the ability to see and interact with all risa based agents running"
+- 2026-11-29 (Robert Bo Davis): User (2026-11-29): "List of agents should have total context use as well for a quick glance"
+
+### RISA-1216 · feature · Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215).
+
+- status: dropped
+- prd: web-console-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/web-console): Cut from RISA-1215 by the web-console planner (2026-11-29): the item's 'interact with all risa based agents running' beyond answering their asks and reading their conversations, which part 1 does; part 1 sends only to backlog sessions.
+- 2026-11-29 (plan/web-console): Also from RISA-1215 (the user, 2026-11-29, a290): answering and dismissing asks in the app, which part 1 leaves out: 'I don't want to answer them in app (yet)'.
+- 2026-11-29 (Robert Bo Davis): Amended (the user, 2026-11-29, on the hold question: 'Can we get "asks" click button style interface in the chat in the first version?'): part 1 now answers questions from cards in the backlog chat; what stays here is answering and dismissing on the Asks tab.
+
+### RISA-1217 · feature · Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2.
+
+- status: triaged
+- prd: fleet-placement-3
+- owner:
+- commit:
+
+- 2026-11-29 (plan/fleet-placement-2): Cut from RISA-1194 by the fleet-placement-2 planner (2026-11-29): a PRD stays small.
+
+### RISA-1218 · bug · With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds
+
+- status: triaged
+- prd: fixes-bug
+- owner:
+- commit:
+
+- 2026-11-29 (prd/private-planning-3): Found by slice 2 of private-planning-3: inbox.repo pointing at a missing store makes the store read return nothing quietly. Proposal: a store read that fails (clone/fetch error) is an error to planHome, so pull warns and --new refuses.
+- 2026-11-29 (prd/private-planning-3): Moved from private-planning-3 at its last landing (18c1bf31) to fixes-bug: wrong behaviour, a small fix in plan-home's store read; the PRD's own scope is done.

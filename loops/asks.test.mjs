@@ -16,16 +16,21 @@ import {
   AskError,
   age,
   answerAsk,
+  archiveAsks,
   awaitsAnswer,
   blocksOf,
   clock,
   createAsk,
   dismissAsk,
+  expireReports,
   factsPaths,
   formatAsks,
   formatAsksShort,
+  formatRelay,
   getAsk,
   goBetweenLive,
+  isArchivable,
+  isExpired,
   isListed,
   listAsks,
   markAskerPush,
@@ -36,6 +41,7 @@ import {
   settleAsk,
   settleDue,
   shorten,
+  tidyAsks,
   withAskLock,
 } from "./asks.mjs";
 
@@ -713,5 +719,110 @@ describe("the go-between's relay (asks-relay)", () => {
       pushedAt: new Date(T).toISOString(),
     });
     expect(() => markRelayed(dir, report().id)).toThrow(AskError);
+  });
+});
+
+describe("the tidy: expiry and the archive (asks-relay-2)", () => {
+  const T = Date.parse("2026-11-29T10:00:00Z");
+  const hour = 3_600_000;
+  const day = 24 * hour;
+  const rep = (now) => createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed.", now });
+  const inArchive = () => readdirSync(join(dir, "archive")).sort();
+
+  it("expires a report filed 4 days ago, not one filed 2 days ago, and never a question", () => {
+    const old = rep(T - 4 * day);
+    const fresh = rep(T - 2 * day);
+    const q = question({ now: T - 10 * day });
+    expect(isExpired(old, T)).toBe(true);
+    expect(isExpired(fresh, T)).toBe(false);
+    expect(isExpired(q, T)).toBe(false);
+    expect(expireReports(dir, { now: T, days: 3 }).map((a) => a.id)).toEqual([old.id]);
+    expect(getAsk(dir, old.id)).toMatchObject({ doneAt: new Date(T).toISOString(), expired: true });
+    expect(getAsk(dir, fresh.id).doneAt).toBeNull();
+    expect(getAsk(dir, q.id).doneAt).toBeNull();
+  });
+
+  it("archives an answered question 2 days after, a dismissed report a day after; not the recent or the decided", () => {
+    const answered = question({ now: T - 3 * day });
+    answerAsk(dir, answered.id, "1", { now: T - 2 * day });
+    const recent = question({ now: T - 3 * day });
+    answerAsk(dir, recent.id, "1", { now: T - hour });
+    const dismissed = rep(T - 3 * day);
+    dismissAsk(dir, dismissed.id, { now: T - day - hour });
+    const decided = question({ defaults: true, waitMin: 0, now: T - 5 * day });
+    expect(settleAsk(dir, decided.id, { now: T - 4 * day }).settled).toBe(true);
+    expect(isArchivable(getAsk(dir, decided.id), T)).toBe(false);
+    expect(archiveAsks(dir, { now: T, days: 1 }).map((a) => a.id)).toEqual([answered.id, dismissed.id]);
+    expect(inArchive()).toEqual([`${answered.id}.json`, `${dismissed.id}.json`]);
+    expect(existsSync(join(dir, `${answered.id}.json`))).toBe(false);
+    expect(getAsk(dir, recent.id).archived).toBeUndefined();
+    expect(getAsk(dir, decided.id).archived).toBeUndefined();
+  });
+
+  it("finds an archived ask by id, never reuses its id, and refuses to write it", () => {
+    question({ now: T - 3 * day });
+    const last = question({ now: T - 3 * day });
+    answerAsk(dir, last.id, "1", { now: T - 2 * day });
+    archiveAsks(dir, { now: T });
+    expect(getAsk(dir, last.id)).toMatchObject({ id: last.id, answer: "yes", archived: true });
+    expect(
+      JSON.parse(readFileSync(join(dir, "archive", `${last.id}.json`), "utf8")).archived,
+    ).toBeUndefined();
+    expect(report().id).toBe("a3");
+    for (const write of [
+      () => answerAsk(dir, last.id, "1"),
+      () => dismissAsk(dir, last.id),
+      () => markRelayed(dir, last.id),
+    ])
+      expect(write).toThrow(`${last.id} is archived (answered or dismissed): read-only`);
+    expect(() => dismissAsk(dir, "a99")).toThrow("no ask a99");
+  });
+
+  it("listAsks leaves the archive out; with all it includes it", () => {
+    const gone = rep(T - 3 * day);
+    dismissAsk(dir, gone.id, { now: T - 2 * day });
+    const kept = rep(T);
+    archiveAsks(dir, { now: T });
+    expect(listAsks(dir).map((a) => a.id)).toEqual([kept.id]);
+    expect(listAsks(dir, { all: true }).map((a) => [a.id, a.archived === true])).toEqual([
+      [gone.id, true],
+      [kept.id, false],
+    ]);
+  });
+
+  it("tidyAsks expires, then archives, returns both lists, and a second run does nothing", () => {
+    const old = rep(T - 5 * day);
+    const answered = question({ now: T - 3 * day });
+    answerAsk(dir, answered.id, "1", { now: T - 2 * day });
+    const first = tidyAsks(dir, { now: T, reportDays: 3, archiveDays: 1 });
+    expect(first.expired.map((a) => a.id)).toEqual([old.id]);
+    expect(first.archived.map((a) => a.id)).toEqual([answered.id]);
+    expect(tidyAsks(dir, { now: T, reportDays: 3, archiveDays: 1 })).toEqual({ expired: [], archived: [] });
+    // The expired report moves a day after it expired.
+    expect(tidyAsks(dir, { now: T + day + hour }).archived.map((a) => a.id)).toEqual([old.id]);
+  });
+
+  it("skips an ask whose lock is held, and takes it the next time", () => {
+    const old = rep(T - 5 * day);
+    writeFileSync(join(dir, `.${old.id}.lock`), `${process.pid} held`);
+    expect(tidyAsks(dir, { now: T, lockWaitMs: 50 })).toEqual({ expired: [], archived: [] });
+    expect(getAsk(dir, old.id).doneAt).toBeNull();
+    rmSync(join(dir, `.${old.id}.lock`));
+    expect(tidyAsks(dir, { now: T }).expired.map((a) => a.id)).toEqual([old.id]);
+  });
+
+  it("relayPlan marks a report over a day old stale, and formatRelay says so", () => {
+    const old = rep(T - 2 * day);
+    const fresh = rep(T - hour);
+    const plan = relayPlan(listAsks(dir), {}, T);
+    expect(plan.reports.map((r) => [r.id, r.stale === true])).toEqual([
+      [old.id, true],
+      [fresh.id, false],
+    ]);
+    const lines = formatRelay(plan, T).split("\n");
+    expect(lines.find((l) => l.startsWith(`${old.id} `))).toBe(
+      `${old.id}  demo  2d ago, stale: re-check before passing on: Wave 1 landed.`,
+    );
+    expect(lines.find((l) => l.startsWith(`${fresh.id} `))).toBe(`${fresh.id}  demo  1h ago: Wave 1 landed.`);
   });
 });

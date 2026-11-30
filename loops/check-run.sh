@@ -16,6 +16,9 @@
 # the check prints the step and its last 30 lines and exits 124. A gap of over
 # RISA_CHECK_SLEEP_GAP (30 s) between two readings of the clock is the
 # machine asleep: it counts against neither limit, nor in the seconds logged.
+# Time a step spends queued for a lease (lease.sh's take, e.g. browser.sh's
+# browser lease) isn't silence: the take rewrites $RISA_CHECK_STATE/lease-wait
+# at each poll, and a change there counts as output (RISA-1209).
 # RISA_CLOCK_FILE (tests): epoch seconds to read instead of the clock;
 # RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for.
 # RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (prd.sh sets it
@@ -130,7 +133,7 @@ tees_done() {
 cleanup() { rm -rf "$state" "$counts"; }
 trap 'stop_tree "$child"; tees_done; cleanup; exit 143' TERM
 trap 'stop_tree "$child"; tees_done; cleanup; exit 130' INT
-breach="" slept=0 last=$t0 heard=$t0 size=0
+breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw=""
 while kill -0 "$child" 2>/dev/null; do
   t=$(now)
   # A long gap between two readings: the machine slept (or the clock jumped).
@@ -138,6 +141,8 @@ while kill -0 "$child" 2>/dev/null; do
   last=$t
   sz=$(wc -c < "$out" 2>/dev/null || echo 0); sz=${sz//[^0-9]/}
   if ((${sz:-0} != size)); then size=${sz:-0}; heard=$t; fi
+  lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
+  if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; fi
   if ((t - t0 - slept >= budget)); then breach=budget; break; fi
   if ((t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
   sleep 0.2

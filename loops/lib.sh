@@ -788,20 +788,27 @@ with_backlog_lock() {
   rm -rf "$lock"
   return "$status"
 }
-# _lock_older PATH SECONDS → true when PATH exists and is older than SECONDS.
+# _lock_older PATH SECONDS [PROBE_AT] → true when PATH exists and is older than
+# SECONDS, on the filesystem's own clock: against a probe touched beside
+# PROBE_AT (default PATH) now, so a file clock behind `date` can't make a live
+# guard look a crashed taker's and let two takers in (RISA-1210). No probe (an
+# unwritable dir): `date`.
 _lock_older() {
-  local t
+  local t now probe="${3:-$1}.clock.$$"
   t=$(file_mtime "$1") || return 1
-  (($(date +%s) - t > $2))
+  if touch "$probe" 2>/dev/null && now=$(file_mtime "$probe"); then :; else now=$(date +%s); fi
+  rm -f "$probe"
+  ((now - t > $2))
 }
 # _take_stale_lock LOCK → true when this caller now holds LOCK: under the guard
 # it re-checks LOCK (another waiter may have taken it fresh since) and replaces
-# it only while still stale. A guard older than 10 s is a crashed taker's and
-# is removed; a guard held by another taker means waiting.
+# it only while still stale. A guard held by another taker means waiting; one
+# whose owner file is older than 10 s is a crashed taker's and is removed
+# (_clear_stale_guard). The same rules as backlog/lock.mjs.
 _take_stale_lock() {
-  local lock=$1 guard=$1.takeover taken=1
-  if ! mkdir "$guard" 2>/dev/null; then
-    if _lock_older "$guard" 10; then rmdir "$guard" 2>/dev/null || true; fi
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
     return 1
   fi
   if _lock_older "$lock" 30; then
@@ -809,12 +816,50 @@ _take_stale_lock() {
     rm -rf "$lock"
     if mkdir "$lock" 2>/dev/null; then taken=0; fi
   fi
-  rmdir "$guard" 2>/dev/null || true
+  _drop_guard "$guard" "$owner"
   return "$taken"
+}
+# _take_guard GUARD → prints the owner file's name when this caller now holds
+# GUARD. The guard is made whole, never empty: a fresh directory holding one
+# owner file unique to this taker, renamed into place (rename(2), through node:
+# mv has no portable form that won't move it into a standing guard), which lands
+# only where no guard is or an empty one is left.
+_take_guard() {
+  local owner="owner.$$.$RANDOM$RANDOM" tmp
+  tmp="$1.new.$owner"
+  mkdir "$tmp" || return 1
+  if : > "$tmp/$owner" && node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$1" 2>/dev/null; then
+    echo "$owner"
+    return 0
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+# _drop_guard GUARD OWNER → drops GUARD's OWNER file, then GUARD if that left it
+# empty (a new taker's guard renamed onto the empty one meanwhile stays).
+_drop_guard() {
+  rm "$1/$2" 2>/dev/null || return 0
+  rmdir "$1" 2>/dev/null || true
+}
+# _clear_stale_guard GUARD → removes GUARD when its owner file is older than
+# 10 s, by that owner file's name: a guard made since holds another, so a slower
+# waiter never removes a fresh one (RISA-1211). An empty guard is left: the next
+# taker's rename replaces it.
+_clear_stale_guard() {
+  local f
+  for f in "$1"/owner.*; do
+    [[ -e $f ]] && _lock_older "$f" 10 "$1" || continue
+    _backlog_lock_guard_stale
+    _drop_guard "$1" "${f##*/}"
+  done
 }
 # _backlog_lock_seen_stale → a seam: runs when a waiter has judged the lock
 # stale, before its takeover (a test redefines it to line two waiters up).
 _backlog_lock_seen_stale() { :; }
+# _backlog_lock_guard_stale → a seam: runs when a waiter has judged a guard a
+# crashed taker's, just before it removes it (a test redefines it to let another
+# waiter replace the guard there).
+_backlog_lock_guard_stale() { :; }
 # _backlog_lock_taking → a seam: runs when a taker has judged the lock still
 # stale under the guard, just before it replaces it (a test redefines it to let a
 # second taker in there, which only a takeover without the guard does).

@@ -37,8 +37,9 @@
 //     once its tab opens;
 //   - keep-alive (keep-alive.mjs), beside the pick and outside the PRD slots:
 //     a fresh managed backlog session, and the inbox session (once its folder
-//     is trusted), through the opener when none is live, or its own question
-//     after three quick deaths. RISA_KEEP_SESSIONS=off;
+//     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
+//     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
+//     own question after three quick deaths. RISA_KEEP_SESSIONS=off;
 //   - session requests (session-requests.mjs), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
@@ -146,9 +147,13 @@
 // relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
-// send. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
+// send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
+// filed RISA_ASK_REPORT_DAYS (3) ago expires, and an ask answered or dismissed
+// RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
+// answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
 // start their helper only when `risa ask` printed its push line: while a go-between is
-// live it prints the relay line, and none starts.
+// live it prints the relay line, and none starts; a stall question addressed to a live
+// tender (asks.mjs TENDER_LINE) starts none either, and logs it as held for the tender.
 //
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
@@ -241,7 +246,10 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import {
+  ARCHIVE_DAYS,
   RELAY_MIN,
+  REPORT_DAYS,
+  TENDER_LINE,
   dismissAsk,
   fallbackPushes,
   getAsk,
@@ -251,6 +259,7 @@ import {
   pushText,
   settleDue,
   span,
+  tidyAsks,
   toPush,
 } from "./asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
@@ -310,7 +319,9 @@ import {
   clearKeepStops,
   hasRemoteControl,
   keepAliveDecision,
+  TENDER_KIND,
   keepAnswerAction,
+  keptKinds,
   remoteNamesOf,
 } from "./keep-alive.mjs";
 import { backlogDirty, openAsksOf } from "./bye.mjs";
@@ -728,25 +739,123 @@ export function lockHolder(/** @type {string} */ lock) {
   }
 }
 
-/** How long a takeover guard may stand before it counts as a crashed taker's and is removed. */
+/** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
 export const TAKEOVER_STALE_MS = 10_000;
 /** How long a taker waits for another's takeover guard before it gives up. */
 const TAKEOVER_WAIT_MS = 2_000;
+/** A takeover guard's owner file name starts so: `owner.<pid>.<random>`, unique to one taker. */
+const GUARD_OWNER = "owner.";
 
 const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** `guard`'s entries, or null when it is gone. */
+const guardNames = (/** @type {string} */ guard) => {
+  try {
+    return readdirSync(guard);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
+ * process clock when it can't be written (mirrors backlog/lock.mjs's, RISA-1213).
+ */
+const fsNow = (/** @type {string} */ path) => {
+  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
+  try {
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  } catch {
+    return Date.now();
+  } finally {
+    try {
+      unlinkSync(probe);
+    } catch {
+      /* never written */
+    }
+  }
+};
+
+/**
+ * True when `path` exists and is older than TAKEOVER_STALE_MS on the filesystem's
+ * own clock, so a skewed file clock can't misjudge a guard (RISA-1213). The clock
+ * probe goes beside `probeAt` (default `path`): an owner file is judged with no
+ * probe landing in its guard.
+ */
+const guardOld = (/** @type {string} */ path, /** @type {string} */ probeAt = path) => {
+  let mtime;
+  try {
+    mtime = statSync(path).mtimeMs;
+  } catch {
+    return false; // gone: released meanwhile
+  }
+  return fsNow(probeAt) - mtime > TAKEOVER_STALE_MS;
+};
+
+/**
+ * Takes `guard` for PID: its owner file name when this taker now holds it, null when
+ * another's stands. Made whole in a directory of its own (one owner file) and renamed
+ * into place, so a held guard is never empty; the rename lands only where no guard
+ * is or an empty leftover is. A fresh empty guard is an older taker's (made bare by
+ * mkdir) and is waited on.
+ */
+function takeGuard(/** @type {string} */ guard, /** @type {number} */ pid) {
+  const names = guardNames(guard);
+  if (names && names.length === 0 && !guardOld(guard)) return null;
+  const owner = `${GUARD_OWNER}${pid}.${Math.random().toString(16).slice(2, 14)}`;
+  const tmp = `${guard}.new.${owner}`;
+  mkdirSync(tmp);
+  try {
+    writeFileSync(join(tmp, owner), "");
+    renameSync(tmp, guard);
+    return owner;
+  } catch (e) {
+    try {
+      unlinkSync(join(tmp, owner));
+    } catch {
+      /* never written */
+    }
+    rmdirSync(tmp);
+    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? ""))
+      return null;
+    throw e;
+  }
+}
+
+/** Drops `guard`'s OWNER file, then the guard if that left it empty. */
+function dropGuard(/** @type {string} */ guard, /** @type {string} */ owner) {
+  try {
+    unlinkSync(join(guard, owner));
+  } catch {
+    return; // not ours (any more): leave whatever stands
+  }
+  try {
+    rmdirSync(guard);
+  } catch {
+    /* gone, or a new taker's guard was renamed onto the empty one meanwhile */
+  }
+}
 
 /**
  * Takes the lock: { ok: true } or { ok: false, pid } (another runs; 0 when a
  * racing taker's takeover outlasts the wait). A dead holder's lock is taken over
- * under a guard directory (`<lock>.takeover`, made atomically): only the guard's
- * holder re-reads the lock, removes a still-dead holder's and writes its own, so
- * of two takers racing over one stale lock exactly one holds it (B-454). A guard
- * older than TAKEOVER_STALE_MS is a crashed taker's and is removed.
- * `between` (tests only) runs after the stale holder is read, before the takeover.
+ * under a guard directory (`<lock>.takeover`, holding one owner file and renamed
+ * into place): only the guard's holder re-reads the lock, removes a still-dead
+ * holder's and writes its own, so of two takers racing over one stale lock exactly
+ * one holds it (B-454). A guard whose owner file is older than TAKEOVER_STALE_MS is
+ * a crashed taker's and is removed by that owner file's name, then rmdir: a fresh
+ * guard made meanwhile holds another owner file and survives (RISA-1212).
+ * `between` (tests only) runs after the stale holder is read, before the takeover;
+ * `onGuardStale` (tests only) after a guard is judged a crashed taker's, before its removal.
  */
 export function takeLock(
   /** @type {string} */ lock,
-  /** @type {{ pid?: number, between?: () => void }} */ { pid = process.pid, between } = {},
+  /** @type {{ pid?: number, between?: () => void, onGuardStale?: () => void }} */ {
+    pid = process.pid,
+    between,
+    onGuardStale,
+  } = {},
 ) {
   mkdirSync(dirname(lock), { recursive: true });
   const guard = `${lock}.takeover`;
@@ -761,15 +870,13 @@ export function takeLock(
     const holder = lockHolder(lock);
     if (holder && holder !== pid) return { ok: false, pid: holder };
     between?.();
-    try {
-      mkdirSync(guard);
-    } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    const owner = takeGuard(guard, pid);
+    if (!owner) {
       // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
-      try {
-        if (Date.now() - statSync(guard).mtimeMs > TAKEOVER_STALE_MS) rmdirSync(guard);
-      } catch {
-        /* its taker just finished */
+      for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
+        if (!guardOld(join(guard, name), guard)) continue;
+        onGuardStale?.();
+        dropGuard(guard, name);
       }
       if (Date.now() > deadline) return { ok: false, pid: lockHolder(lock) ?? 0 };
       pause(20);
@@ -790,11 +897,7 @@ export function takeLock(
       if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
       return { ok: false, pid: lockHolder(lock) ?? 0 };
     } finally {
-      try {
-        rmdirSync(guard);
-      } catch {
-        /* gone */
-      }
+      dropGuard(guard, owner);
     }
   }
 }
@@ -1074,6 +1177,13 @@ const pushLineOf = (/** @type {string} */ printed) =>
     .split("\n")
     .find((l) => l.startsWith(PUSH_PREFIX))
     ?.slice(PUSH_PREFIX.length) ?? null;
+/**
+ * Why no helper starts for a filed question that printed no push line: one `risa ask`
+ * addressed to a live tender (asks.mjs TENDER_LINE, `for: tender`) is held for it; any
+ * other the backlog session relays.
+ */
+const noPushWhy = (/** @type {string} */ printed) =>
+  `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
 
 /** The .loops worktrees: { name, branch, dir }. */
 export function worktreesOf(/** @type {string} */ main) {
@@ -1310,7 +1420,7 @@ function contextStep(
       out(`context: ${a.session} asked (${id})`);
       const push = pushLineOf(r.out);
       if (push === null) {
-        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         continue;
       }
       const helper = run(
@@ -1615,7 +1725,7 @@ function stuckStep(
       out(`stuck: ${a.session} asked (${id})`);
       const push = pushLineOf(r.out);
       if (push === null) {
-        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         continue;
       }
       const helper = run(
@@ -1885,7 +1995,8 @@ function requestStep(
       rotatingAt: r.rotatingAt,
     })),
     processes: processLines(env),
-    starting: [...starting, ...opening],
+    // The tender is no backlog session: its open never counts toward the limit.
+    starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND),
     paused: Boolean(state.paused),
     max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
     now,
@@ -3197,18 +3308,27 @@ function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
 
 /**
  * TOPIC's plan file on origin's trunk (the last fetched copy), or null: not there, or no
- * git to read it. What the offer needs before the fleet sees it.
+ * git to read it. With `inbox.planning`, the plan's home answers (`plans show … --ref
+ * origin/<trunk>`): the store's copy for a store topic. What the offer needs before the
+ * fleet sees it.
  * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} env
  */
 export function publishedPlan(main, topic, env = process.env) {
   try {
     const config = loadConfig({ env }).config;
-    const ref = `origin/${branchKinds(config).trunk}:${config.paths.plans}/${topic}-plan.md`;
-    return execFileSync("git", ["-C", main, "show", ref], {
+    const trunk = `origin/${branchKinds(config).trunk}`;
+    const opts = /** @type {const} */ ({
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
     });
+    if (config.inbox?.planning === true)
+      return execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        { ...opts, cwd: main, env },
+      );
+    return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
   } catch {
     return null;
   }
@@ -3283,6 +3403,12 @@ export function laneTick(p, { fleet, target, claims, machine, home, rows, claime
 
 // ---- one tick --------------------------------------------------------------------
 
+/** A number knob from the environment: unset, not a number or negative, the default. */
+const knob = (/** @type {string | undefined} */ v, /** @type {number} */ dflt) => {
+  const n = Number(v);
+  return v && n >= 0 ? n : dflt;
+};
+
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
  * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
@@ -3330,6 +3456,20 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
+    // The tidy (asks-relay-2): old reports expire, unlisted asks move to the archive.
+    try {
+      const { expired, archived } = tidyAsks(p.asks, {
+        now,
+        reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
+        archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
+      });
+      if (expired.length || archived.length) {
+        out(`asks: ${expired.length} reports expired, ${archived.length} archived`);
+        facts.asks = listAsks(p.asks);
+      }
+    } catch (e) {
+      out(`couldn't tidy the asks (${e instanceof Error ? e.message : String(e)})`);
+    }
     // The go-between's fallback (asks-relay): a question it didn't relay in time, or whose
     // go-between has gone, from an asker that can't push it, goes back to the dispatcher;
     // the push step sends it.
@@ -3930,7 +4070,8 @@ export function tick(
   /** @type {Record<string, string>} */
   const unready = {};
   // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
-  if (homeBlocked) unready.backlog = homeBlocked;
+  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender).
+  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = homeBlocked;
   if (homeInbox) unready.inbox = homeInbox;
   if (env.RISA_KEEP_SESSIONS !== "off" && !unready.inbox) {
     const why = inboxUntrusted(inboxDirOf(records.find((r) => r.name === "inbox")?.record, env));
@@ -3945,6 +4086,7 @@ export function tick(
   // Not while limited: the pause gate holds it then, as any kept session.
   const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe, mail });
   const keepDecisions = keepAliveDecision({
+    kinds: keptKinds(env),
     onDemand,
     unready,
     sessions: facts.sessions,
@@ -3959,7 +4101,9 @@ export function tick(
   });
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
-      out(`keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${d.action} (${d.why})`}`);
+      out(
+        `keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${dryRun && d.kind === TENDER_KIND && d.action === "open" ? "would open" : d.action} (${d.why})`}`,
+      );
 
   // Session requests: after the keep-alive (a kept session it opens counts), before starts.
   const requested = (/** @type {boolean} */ dry) => {
@@ -4086,7 +4230,7 @@ export function tick(
       out(`  filed ask ${id}`);
       const push = pushLineOf(r.out);
       if (push === null) {
-        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         continue;
       }
       const helper = openTab(
@@ -4232,7 +4376,7 @@ export function tick(
       const push = pushLineOf(r.out);
       out(`  filed ask ${id}`);
       if (push === null) {
-        out(`  ${HELPER_SESSION}: none started: the backlog session relays it`);
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
         break;
       }
       const helper = openTab(
