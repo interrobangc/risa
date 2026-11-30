@@ -2,7 +2,7 @@
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -139,6 +139,27 @@ describe("prd.sh sync and plans moved to the store", () => {
     expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "risa-plans/throwaway-x.aside")))).toBe(
       false,
     );
+  });
+
+  it("stops before merging, on one line, when the store is down with no cached clone at aside", () => {
+    branch({ [PLAN]: NEW, "web/own.ts": "own" });
+    toStore();
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    rmSync(store, { recursive: true, force: true });
+    rmSync(join(root, "clones"), { recursive: true, force: true });
+    const tip = inWt("rev-parse", "HEAD");
+    const r = syncIt("--force");
+    expect(r.status, r.stdout + r.stderr).not.toBe(0);
+    const line = r.stderr.split("\n").find((l) => l.startsWith("plan-sync: aside throwaway-x: "));
+    expect(line, r.stderr).toBeDefined();
+    expect(line).toContain("the sync stopped before merging");
+    expect(r.stderr).not.toMatch(/^\s+at /m);
+    expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "MERGE_HEAD")))).toBe(false);
+    expect(inWt("rev-parse", "HEAD")).toBe(tip);
+    expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "risa-plans/throwaway-x.aside")))).toBe(
+      false,
+    );
+    expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(NEW);
   });
 
   it("merges as before when the trunk changed nothing in plans/", () => {

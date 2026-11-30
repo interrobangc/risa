@@ -121,12 +121,22 @@ export function drop(topic, dir) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [cmd, topic, dir, trunk] = process.argv.slice(2);
-  const config = loadConfig().config;
-  if (cmd === "aside") for (const rel of aside(config, topic, dir, trunk)) console.log(rel);
-  else if (cmd === "restore") console.log(restore(config, topic, dir));
-  else if (cmd === "drop") drop(topic, dir);
-  else {
-    console.error(`plan-sync: unknown command "${cmd ?? ""}" (aside, restore, drop)`);
-    process.exit(2);
+  try {
+    const config = loadConfig().config;
+    if (cmd === "aside") for (const rel of aside(config, topic, dir, trunk)) console.log(rel);
+    else if (cmd === "restore") console.log(restore(config, topic, dir));
+    else if (cmd === "drop") drop(topic, dir);
+    else {
+      console.error(`plan-sync: unknown command "${cmd ?? ""}" (aside, restore, drop)`);
+      process.exit(2);
+    }
+  } catch (e) {
+    // One line, no stack (RISA-1241): an aside that can't read the store stops the sync
+    // before its merge, and nothing is left behind.
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
+    const next =
+      cmd === "aside" ? "; the sync stopped before merging: sync again once the store is reachable" : "";
+    console.error(`plan-sync: ${cmd} ${topic ?? ""}: ${why}${next}`);
+    process.exit(1);
   }
 }
