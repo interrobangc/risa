@@ -108,12 +108,14 @@ const listLines = (text) =>
 
 /**
  * What is wrong with the project's own data: one line per problem, none when it all loads.
- * @param {{ config: Record<string, any>, root: string, path?: string }} project a loaded
- *   config (its path, for the prompt golden's render: the root's config, in either form
- *   (configIn), when left out; both forms there throw its ConfigError)
+ * @param {{ config: Record<string, any>, root: string, path?: string,
+ *   render?: (path: string) => string }} project a loaded config (its path, for the
+ *   prompt golden's render: the root's config, in either form (configIn), when left
+ *   out; both forms there throw its ConfigError); RENDER renders the prompts on a
+ *   config's path (renderPrompts, else one the caller has cached)
  * @returns {string[]}
  */
-export function projectProblems({ config, root, path = configIn(root) ?? root }) {
+export function projectProblems({ config, root, path = configIn(root) ?? root, render = renderPrompts }) {
   /** @type {string[]} */
   const problems = [];
   const paths = config.paths ?? {};
@@ -232,7 +234,7 @@ export function projectProblems({ config, root, path = configIn(root) ?? root })
   // The prompt golden: every prompt rendered on the project's config, byte for byte.
   if (paths.promptGolden && exists(paths.promptGolden)) {
     const golden = readFileSync(join(root, paths.promptGolden), "utf8");
-    const rendered = renderPrompts(path);
+    const rendered = render(path);
     if (rendered !== golden) {
       const at = [...rendered].findIndex((c, i) => c !== golden[i]);
       const line = rendered
