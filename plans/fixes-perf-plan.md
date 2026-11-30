@@ -11,9 +11,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                                           | Merge into `prd/fixes-perf` |
-| ----- | ---- | --------- | ----- | --------------------------------------------------------------- | --------------------------- |
-| 11    | 3    | RISA-1144 | opus  | merged; gate green (2 load flakes, RISA-1171); PR #83 in review | 97947d3                     |
+| Slice | Wave | Item      | Model | State                                                          | Merge into `prd/fixes-perf` |
+| ----- | ---- | --------- | ----- | -------------------------------------------------------------- | --------------------------- |
+| 12    | 4    | RISA-1224 | opus  | merged; synced; `pnpm test` 4099/4099 green; PR + Codex review | 6794252                     |
+
+**2026-11-30, wave 4:** RISA-1224 (check-plan's exponential `depth()`) triaged to fixes-perf from Caretook's inbox; slice 12 written. No running topic holds `loops/check-plan.mjs`.
+
+**2026-11-29, wave 4 boundary:** RISA-1180 (CI unit shards) names `scripts/ci/shards.mjs` and `component-durations.json`, which exist only in Caretook (`~/git/caretook/caretook.com`); Risa's CI has no unit shards. Noted on the item; Adm Satie (backlog) agreed: RISA-1180 dropped and sent back to Caretook as B-863. Nothing waits for fixes-perf; idle, rotating to close.
 
 **Wave 2 landed** 2026-11-28 in main (db98785) through PR #67, Codex clean, tier none, on an unsynced tip (main's 4 newer commits shared no file): slices 5 (RISA-1132, 29c92a2), 6 (RISA-1133, c1adbe6), 7 (RISA-1120, RISA-1116, RISA-1117 docs, RISA-1121's planner.md line; sonnet; bb470ca, fix 7f2da64), 8 (RISA-1117 prompts, aa39741), 9 (RISA-1129, 8e1701c), 10 (RISA-1136, 27099b8); the rest opus. `pnpm test`: 2930/2931, the one failure the load flake RISA-1138 (noted there). Report filed; to-test/2026-11-28-2231-fixes-perf.md; slice worktrees removed; Adm Ross (backlog) told the urgent pair landed. Docs folded in by slice 7 itself (planner.md, orchestrator.md _Models_ and _Capacity_).
 
@@ -21,7 +25,7 @@
 
 **Answered:** a105 (RISA-1122 dropped), a106 (RISA-1116 keeps orchestrators on Opus; only the slice and helper rules tighten).
 
-**Wave 3** (2026-11-29): self-recovery-3 landed (PR #80), freeing the golden prompt; synced main into prd/fixes-perf; slice 11 (RISA-1144, opus) written.
+**Wave 3 landed** 2026-11-29 in main (dafd5f8) through PR #83, tier none, Codex out of credits (--no-review): slice 11 (RISA-1144, opus, 97947d3). `pnpm test` 3152/3153, load flakes in ask.test.mjs and recover-unattended.test.mjs (green alone; RISA-1171). Report filed; to-test/2026-11-29-0230-fixes-perf.md; slice worktree removed.
 
 **For the next session:**
 
@@ -155,3 +159,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/prompt.test.mjs`): the hotfix prompt carries the one-wait rule once and no per-command "in the background"; the golden prompt test passes.
+
+## Slice 12: check-plan's wave depth runs in linear time
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-plan.test.mjs
+
+**Build (RISA-1224):** `sliceWaves` in `loops/check-plan.mjs` (its `depth()`, about line 468) walks every `Blocked by` path with a copied seen set and no memo, so its cost grows about 3x per wave (14 waves take 1.2 s; a 21-wave plan takes minutes of CPU). It is reached by `check-plan --plan` and by `risa anchors` through `planBudget`. Memoize the depth per slice, keep the cycle guard, and never cache a result computed while inside a cycle. Keep every wave number it gives today.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-plan.test.mjs`): a wide 20-wave fixture plan (several slices per wave, each blocked by every slice of the wave before) gets its waves right well under a second; a plan with a `Blocked by` cycle still ends and reports as now.
