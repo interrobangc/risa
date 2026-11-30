@@ -19,7 +19,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /**
  * The files git sees in DIR (tracked, or untracked and not ignored by `.gitignore`,
@@ -58,7 +58,7 @@ export function runFormat(mode, dir = process.cwd()) {
   return res.status ?? 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const mode = process.argv[2];
   if (mode !== "--check" && mode !== "--write") {
     console.error("usage: node loops/format-check.mjs --check|--write");
