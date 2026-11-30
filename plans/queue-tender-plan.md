@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1** (slices 1, 4) merged 2026-11-29 (slice agents on opus); wave gate CI unit run 46326686874 red: loops/sessions.test.mjs (2 tests, session.sh kinds) fixed by slice 4 (35687b64), merged cf4f0893; gate green (unit run 46328057450 on b1da3daa). Worktrees removed; sync: no merge needed. PR #168: Codex out of credits, landed in main as 7797abcf with --no-review (Codex didn't review it), report filed. Docs at landing: nothing to fold (tend/tender rules live in module headers; machinery.md line is slice 6's). Worktrees kept until green.
+**Wave 1** (slices 1, 4) merged 2026-11-29 (slice agents on opus); wave gate CI unit run 46326686874 red: loops/sessions.test.mjs (2 tests, session.sh kinds) fixed by slice 4 (35687b64), merged cf4f0893; gate green (unit run 46328057450 on b1da3daa). Worktrees removed; sync: no merge needed. PR #168: Codex out of credits, landed in main as 7797abcf with --no-review (Codex didn't review it), report filed. Docs at landing: nothing to fold (tend/tender rules live in module headers; machinery.md line is slice 6's).
 
 | Slice | Wave | State   | Merge into `prd/queue-tender` |
 | ----- | ---- | ------- | ----------------------------- |
