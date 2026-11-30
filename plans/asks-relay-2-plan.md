@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-**Now:** wave 1 green (unit, run 46337553718, bfcb99e3); synced (nothing to merge); PR #173 open, Codex review out. Slice 1 worktree removed. Main was 2 B over the docs budget (`loops/docs/machinery.md`, from queue-tender); trimmed on this branch.
+**Now:** wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; CI unit green, run 46337553718; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Next session: `risa sync`, then start wave 2 (slices 2, 3, 4 at once, each on opus). Docs at landing: none folded for wave 1 (the store's rules live in `loops/asks.mjs`'s header; no asks area doc); fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry. Main had been 2 B over the docs budget (`loops/docs/machinery.md`); trimmed and landed here.
 
 | Slice | Wave | State  | Merge into `prd/asks-relay-2` |
 | ----- | ---- | ------ | ----------------------------- |
