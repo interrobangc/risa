@@ -156,7 +156,8 @@
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
 // send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
-// filed RISA_ASK_REPORT_DAYS (3) ago expires, and an ask answered or dismissed
+// filed RISA_ASK_REPORT_DAYS (3) ago expires, as does one whose topic is done (doneTopicsFor:
+// the tick's rows flagged done and the archive's rows; never `upstream`), and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
 // answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
 // start their helper only when `risa ask` printed its push line: while a go-between is
@@ -272,6 +273,7 @@ import {
   REPORT_DAYS,
   TENDER_LINE,
   dismissAsk,
+  doneTopicsOf,
   fallbackPushes,
   getAsk,
   handToDispatcher,
@@ -367,7 +369,8 @@ import {
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinTarget, pinWarningAt } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
-import { heldText } from "../backlog/registry.mjs";
+import { archivedRowsOf, heldText } from "../backlog/registry.mjs";
+import { archiveText } from "../backlog/backlog-home.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   readRequests,
@@ -1338,6 +1341,23 @@ const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) 
  */
 function withItemsLanded(main, landed) {
   return Object.fromEntries(Object.entries(landed).filter(([t]) => !itemsLeftOf(main, t)?.length));
+}
+
+/**
+ * The done topics the tidy retires reports on (asks.mjs doneTopicsOf): ROWS (the tick's
+ * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
+ * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
+ * @param {string} main @param {{ topic: string, flags?: string[], state?: string }[]} rows
+ * @param {NodeJS.ProcessEnv} env
+ */
+function doneTopicsFor(main, rows, env) {
+  let archived = [];
+  try {
+    archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
+  } catch {
+    /* no archive to read */
+  }
+  return doneTopicsOf(rows, archived);
 }
 
 /** Everything the pick needs, and the records for the bookkeeping. */
@@ -3708,10 +3728,12 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
-    // The tidy (asks-relay-2): old reports expire, unlisted asks move to the archive.
+    // The tidy (asks-relay-2): old reports and those on a done topic expire, unlisted asks
+    // move to the archive.
     try {
       const { expired, archived } = tidyAsks(p.asks, {
         now,
+        doneTopics: doneTopicsFor(p.main, facts.rows, env),
         reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
         archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
       });

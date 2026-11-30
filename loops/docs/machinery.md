@@ -8,7 +8,7 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h.
+- **`{{prd}} dispatch`** ticks per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h; asks tidy retires done topics' reports.
 - **The keep-alive** stands the inbox and first work repo's backlog session; others open on demand, close at 30 idle min.
 - **The tender** (off: `RISA_TENDER=off`) acts on `{{prd}} tend`.
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land/start.
@@ -29,12 +29,12 @@ A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goe
 
 ### Allowed commands
 
-`loops/context-settings.json` (the inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (it pushes the trunk): auto mode's classifier would stall an unattended session's own lifecycle. Nothing else; headless slices inherit it (`backlog note`).
+`loops/context-settings.json` (the inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (it pushes the trunk): auto mode would stall a session's own lifecycle. Nothing else; headless slices inherit it (`backlog note`).
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe (never dirty or unmerged work, main checkout, sessions).
-- `rm.sh <name>` removes worktree, stack, DB, slot, merged branch; dirty or leftover slices need `--force`.
+- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe (never dirty or unmerged work, main, sessions).
+- `rm.sh <name>` removes worktree, stack, DB, slot, merged branch; dirty or leftover slices: `--force`.
 - **A cross-repo side**: worktrees `<home>-<topic>[-<n>]`, its slices note the home's backlog; the home's `rm` ends both.
 - **`{{prd}} cost [<topic>]`**: tokens by model per slice (`.loops/.cost/`).
 - **Landing batches** queue in `.loops/.batch/`, led by the oldest live one.
