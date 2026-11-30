@@ -277,7 +277,8 @@ ${prd_cmd} <command>
                               from .loops/.run-log.jsonl, the check log and the flake log; works anywhere
     sync [--force]            merge dev into this PRD branch when its changes need it (shared or risky
                               files; Markdown isn't shared); --force merges anyway, when you need code
-                              another PRD landed. Dev's CI lists always come in (a commit when no merge)
+                              another PRD landed. Dev's CI lists always come in (a commit when no merge);
+                              a test dev took out of quarantine and changed makes a merge
     browser <check>           one browser check; at most four run at once machine-wide
     browser --changed         the checks this worktree's changes need (--base REF, --list)
     browser --smoke …         any of these in smoke mode: each check's core path only (after a merge)
@@ -715,12 +716,16 @@ case $cmd in
     # CI reads the branch's own copy of its two lists, so a sync always brings
     # dev's in. A list-only change keeps a CI verdict (check-plan.mjs, keepsVerdict).
     lists=$(trunk_lists "$branch")
+    # Test files dev took out of quarantine and this branch lacks dev's copy of:
+    # taking only the list would run the old, unfixed file unquarantined, so these
+    # make a merge, as --force does (RISA-1287).
+    unquarantined=$(trunk_unquarantined "$branch")
     if [[ -z $(trunk_drift "$branch") && -z $lists ]]; then
       echo "$branch is up to date with $trunk (only backlog commits are newer, if any)"
     elif [[ -z $(trunk_drift "$branch") ]]; then
       git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch (CI lists)" "$trunk"
       echo "Merged $trunk's CI lists into $branch (nothing else but backlog commits). No recheck needed"
-    elif [[ -z $sync_force ]] && unsynced_safe "$branch" "$trunk"; then
+    elif [[ -z $sync_force && -z $unquarantined ]] && unsynced_safe "$branch" "$trunk"; then
       if [[ -n $lists ]]; then
         # shellcheck disable=SC2086
         git -C "$dir" checkout "$trunk" -- $lists
@@ -730,6 +735,10 @@ case $cmd in
       fi
       echo "$branch needs no merge: $trunk's changes share no file with it and bring nothing risky. No recheck needed (${prd_cmd} sync --force merges anyway, when you need that code)"
     else
+      if [[ -z $sync_force && -n $unquarantined ]]; then
+        # shellcheck disable=SC2086
+        echo "$trunk took $(echo $unquarantined | tr ' ' ',') out of quarantine and changed it since $branch last merged: merging"
+      fi
       # Plan files the trunk moved to the store and this branch still tracks
       # (backlog/plan-sync.mjs): the merge takes the deletion, the branch's copies
       # stay as the worktree's pulled copy and are saved to the store.
