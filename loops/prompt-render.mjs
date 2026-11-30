@@ -88,6 +88,8 @@ export const CASES = [
   ["inbox", "extra"],
   ["recover"],
   ["tidy"],
+  ["tender"],
+  ["tender", "extra"],
   ["bogus", "T"],
 ];
 
