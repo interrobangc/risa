@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { projectProblems, sharedNameProblems } from "./project-check.mjs";
+import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "project-check-")));
@@ -18,7 +19,6 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", import.meta.url));
 const TIERS = JSON.parse(readFileSync(join(SAMPLE_CONFIG, "../tools/tiers.json"), "utf8"));
-const SAMPLE_GOLDEN = readFileSync(join(SAMPLE_CONFIG, "../prompt-golden.txt"), "utf8");
 
 /**
  * A sample repo with the check's data, changed: files added or replaced (null: left out).
@@ -32,8 +32,17 @@ const repo = (change = {}) => {
   makeRepo(main, { files: /** @type {Record<string, string>} */ (files) });
   return main;
 };
+// The golden's case renders two prompt cases, once: every case (CASES) is seconds
+// each and past a minute under full-suite load, and prompt-golden.test.mjs already
+// holds the sample's full render to its golden (RISA-1247).
+/** @type {Map<string, string>} */
+const renders = new Map();
+const render = (/** @type {string} */ path) => {
+  if (!renders.has(path)) renders.set(path, renderPrompts(path, { cases: [["tidy"], ["bogus", "T"]] }));
+  return /** @type {string} */ (renders.get(path));
+};
 const problems = (/** @type {string} */ main) =>
-  projectProblems(loadConfig({ path: join(main, "risa.json") }));
+  projectProblems({ ...loadConfig({ path: join(main, "risa.json") }), render });
 const withPaths = (/** @type {Record<string, string>} */ paths) =>
   JSON.stringify({ ...SAMPLE, paths: { ...SAMPLE.paths, ...paths } });
 
@@ -107,9 +116,11 @@ describe("the project-data check", () => {
 
   it("holds the prompt golden the config names to the prompts rendered on it, naming the first line that differs", () => {
     const golden = "tools/prompt-golden.txt";
-    const main = repo({ "risa.json": withPaths({ promptGolden: golden }), [golden]: SAMPLE_GOLDEN });
+    const main = repo({ "risa.json": withPaths({ promptGolden: golden }), [golden]: "" });
+    const rendered = render(join(main, "risa.json"));
+    writeFileSync(join(main, golden), rendered);
     expect(problems(main)).toEqual([]);
-    const lines = SAMPLE_GOLDEN.split("\n");
+    const lines = rendered.split("\n");
     lines[2] = `${lines[2]} (changed)`;
     writeFileSync(join(main, golden), lines.join("\n"));
     expect(problems(main)).toEqual([
