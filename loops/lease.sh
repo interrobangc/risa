@@ -552,9 +552,24 @@ lease_take() {
       lease_waiting_clear
       return 75
     fi
+    lease_wait_beat "$kind" "$waited"
     sleep "$poll"
     waited=$((waited + poll))
   done
+}
+
+# lease_wait_beat KIND WAITED → inside a check (RISA_CHECK_STATE, check-run.sh),
+# write "<pid> <kind> <seconds waited>" to its lease-wait file at each poll of a
+# queued take: check-run counts a change there as output, so time queued for a
+# lease isn't silence (RISA-1209). It advances only while the take polls, and
+# the take gives up at its wait limit, so a step stuck past the take is still
+# caught.
+lease_wait_beat() {
+  local f
+  [[ -n ${RISA_CHECK_STATE:-} && -d $RISA_CHECK_STATE ]] || return 0
+  f=$RISA_CHECK_STATE/lease-wait
+  printf '%s %s %s\n' "${lease_pid:-$$}" "$1" "$2" > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" 2>/dev/null
+  return 0
 }
 
 # lease_release → drop the lease this process took, synchronously, unless it

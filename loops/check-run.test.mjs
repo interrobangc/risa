@@ -273,6 +273,39 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.status).toBe(124);
     expect(lastRun()).toMatchObject({ reason: "slept then hung", breach: "budget" });
   });
+
+  // Time queued for a browser lease isn't silence (RISA-1209): one slot, held by
+  // a background sleep; the take waits quietly until the holder is gone, takes
+  // the lease over and runs its command.
+  const leaseEnv = (name) => ({
+    RISA_BROWSER_LEASES: join(root, name),
+    RISA_BROWSER_SLOTS: "1",
+    RISA_BROWSER_POLL: "1",
+    RISA_CHECK_LIMIT: "30",
+    RISA_CHECK_SILENCE: "2",
+    RISA_CHECK_KILL_GRACE: "1",
+  });
+  const heldBy = (dir, holder) =>
+    `${holder} >/dev/null 2>&1 & mkdir -p "${dir}/1"; printf 'pid=%s\\n' $! > "${dir}/1/name"`;
+
+  it("doesn't count time queued for a held browser lease as silence", () => {
+    const dir = join(root, "leases-wait");
+    const cmd = `${heldBy(dir, "sleep 6")}; bash "${join(HERE, "lease.sh")}" run browser --wait 30 -- echo got the lease`;
+    const r = run("slice", "queued for a lease", cmd, leaseEnv("leases-wait"));
+    expect(r.stderr).not.toMatch(/stopped/);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("got the lease");
+    expect(lastRun()).toMatchObject({ reason: "queued for a lease", exit: 0, breach: "" });
+  });
+
+  it("still stops a step as quiet with no lease wait", () => {
+    const dir = join(root, "leases-none");
+    const cmd = `${heldBy(dir, "sleep 6")}; echo started; sleep 6; echo too late`;
+    const r = run("slice", "quiet, no lease", cmd, leaseEnv("leases-none"));
+    expect(r.status).toBe(124);
+    expect(r.stderr).toMatch(/printed nothing for 2s/);
+    expect(lastRun()).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
+  });
 });
 
 describe("check-run.sh load reading", () => {
