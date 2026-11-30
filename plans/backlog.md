@@ -73,7 +73,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1220 | bug | triaged | fleet-placement-3 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
 | RISA-1221 | bug | live | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
 | RISA-1222 | bug | live | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
-| RISA-1223 | bug | triaged | self-recovery-7 |  | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
+| RISA-1223 | bug | in-progress | self-recovery-7 | prd/self-recovery-7 | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
 
 ## Items
 
@@ -250,9 +250,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1223 · bug · job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives
 
-- status: triaged
+- status: in-progress
 - prd: self-recovery-7
-- owner:
+- owner: prd/self-recovery-7
 - commit:
 
 - 2026-11-30 (prd/self-recovery-7): From slice 4's hand-off: an agent record's pid is the launcher's, gone once the session is up; tickActions' groupAlive should read the side session's isLive for kind agent. Fix before slice 6 lands, or in slice 6's wave.
