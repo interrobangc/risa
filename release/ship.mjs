@@ -8,7 +8,9 @@
 //   check <version>   fetches origin; refuses a v<version> tag already on origin, a
 //                     version not above origin's highest v* tag, and a release base
 //                     whose CI didn't pass (no run, a failed one, or one still running:
-//                     try again). A cancelled newest run (main's CI cancels in progress
+//                     try again), and a base whose CHANGELOG.md's `## Unreleased` holds no
+//                     list line though feat/fix commits came since that tag (RISA-1228,
+//                     changelogGap; ship refuses it too). A cancelled newest run (main's CI cancels in progress
 //                     per ref, RISA-1127) is run again on ci/<top tier>/release-v<version>,
 //                     which no push to main cancels: green passes. Prints tip=<sha>,
 //                     the release base.
@@ -319,6 +321,7 @@ export async function check(/** @type {string} */ version) {
     refuse(`v${version} is already tagged on origin (${tags.get(`v${version}`)?.slice(0, 8)})`);
   requireAbove(version, tags);
   const base = releaseBase();
+  requireChangelog(base, tags);
   await requireCi(base, version);
   say(`tip=${base}`);
 }
@@ -338,6 +341,58 @@ export function bumpChangelog(/** @type {string} */ text, /** @type {string} */ 
   if (!re.test(text)) refuse("CHANGELOG.md has no `## Unreleased` heading");
   return text.replace(re, `## Unreleased\n\n## v${version}`);
 }
+
+/** The Conventional Commit subjects a release's notes must cover: feat and fix, `!` included. */
+const NOTED = /^(feat|fix)(\([^)]*\))?!?:/;
+/** How many unnoted subjects a changelog refusal names. */
+const NAMED = 3;
+
+/**
+ * Why CHANGELOG.md's TEXT can't ship over SUBJECTS (the commit subjects since the last
+ * tag, newest first), or null (RISA-1228): its `## Unreleased` section holds no list
+ * line though a feat or fix commit is among them. Merges and `chore(release)` aren't
+ * feat or fix; the section's wording is the human's, so any list line passes.
+ */
+export function changelogGap(
+  /** @type {string} */ text,
+  /** @type {string[]} */ subjects,
+  since = "the last tag",
+) {
+  const noted = subjects.filter((s) => NOTED.test(s));
+  if (!noted.length) return null;
+  const at = text.search(/^## Unreleased[ \t]*$/m);
+  if (at < 0) return "CHANGELOG.md has no `## Unreleased` heading";
+  const rest = text.slice(at).split("\n").slice(1);
+  const end = rest.findIndex((l) => /^## /.test(l));
+  const section = end < 0 ? rest : rest.slice(0, end);
+  if (section.some((l) => /^\s*(?:[-*+]|\d+\.)\s+\S/.test(l))) return null;
+  const named = noted
+    .slice(0, NAMED)
+    .map((s) => `"${s}"`)
+    .join(", ");
+  const more = noted.length > NAMED ? `, and ${noted.length - NAMED} more` : "";
+  return (
+    `CHANGELOG.md's ## Unreleased is empty, but ${noted.length} feat/fix commit${noted.length === 1 ? "" : "s"} ` +
+    `came since ${since}: ${named}${more}: fill ## Unreleased first (loops/docs/ship.md)`
+  );
+}
+
+/** Refuses a release base BASE whose CHANGELOG.md doesn't note its feat/fix commits since origin's highest tag. */
+const requireChangelog = (
+  /** @type {string} */ base,
+  /** @type {Map<string, string>} */ tags,
+  cwd = process.cwd(),
+) => {
+  const highest = highestTag(tags.keys());
+  const from = highest ? tags.get(highest) : undefined;
+  if (highest && from && !git(["cat-file", "-e", `${from}^{commit}`], cwd).ok)
+    must(["fetch", "-q", "origin", `refs/tags/${highest}`], `fetching ${highest}`, cwd);
+  const range = from ? `${from}..${base}` : base;
+  const subjects = must(["log", "--no-merges", "--format=%s", range], `reading ${range}`, cwd).split("\n");
+  const text = must(["show", `${base}:CHANGELOG.md`], "reading CHANGELOG.md at the release base", cwd);
+  const gap = changelogGap(text, subjects.filter(Boolean), highest ?? "the first commit");
+  if (gap) refuse(gap);
+};
 
 const subjectOf = (/** @type {string} */ version) => `chore(release): v${version}`;
 
@@ -460,6 +515,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
       );
   } else {
     base = releaseBase(`origin/${TRUNK}`, cwd);
+    requireChangelog(base, tags, cwd);
     await requireCi(base, version, deps);
   }
   await inWorktree(cwd, /** @type {string} */ (base), async (dir) => {
