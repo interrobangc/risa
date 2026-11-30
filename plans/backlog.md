@@ -41,7 +41,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `queue-tender` | done | `asks-relay`, `fleet-placement` | `loops/tend`, `loops/ask.mjs`, `loops/asks.mjs`, `loops/ask-tender.test.mjs`, `loops/prd.sh`, `loops/prompt.sh`, `loops/prompts/tender.sh`, `loops/tender`, `loops/session.sh`, `loops/open-session`, `loops/keep-alive.mjs`, `loops/dispatch.mjs`, `loops/dispatch-tender.test.mjs`, `loops/prompts/backlog.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/machinery.md` | — |
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
-| `fixes-ui` | standing | — | — | — |
+| `fixes-ui` | standing | — | `CHANGELOG.md`, `loops/docs/ship.md` | — |
 | `asks-relay-2` | done | `asks-relay`, `fleet-placement` | `loops/asks.mjs`, `loops/ask.mjs`, `loops/prd.sh`, `loops/dispatch.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/asks.test.mjs`, `loops/ask.test.mjs`, `loops/asks-tidy-tick.test.mjs`, `loops/prompt.test.mjs` | — |
 | `ci-churn-2` | done | `ci-churn` | `ci/write-verdict.mjs`, `ci/tier-data.mjs`, `loops/check-plan.mjs`, `loops/landed.mjs`, `loops/lib.sh`, `loops/test-quarantine`, `vitest.config.mjs`, `risa.json`, `.github/workflows/ci.yml`, `ci/workflow.test.mjs` | — |
 | `fleet-placement-2` | done | `fleet-placement`, `private-planning-3` | `loops/fleet-queue.mjs`, `loops/fleet.mjs`, `loops/prd.sh`, `loops/dispatch-context.mjs`, `loops/dispatch-stuck.mjs`, `loops/land-idle.mjs`, `loops/dispatch.mjs`, `loops/fleet-queue.test.mjs`, `loops/fleet-away.test.mjs`, `loops/fleet-reopen.test.mjs`, `loops/dispatch-place.test.mjs` | — |
@@ -67,8 +67,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1203 | chore | inbox | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
 | RISA-1220 | bug | triaged | fleet-placement-3 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
-| RISA-1225 | bug | in-progress | fixes-bug | prd/fixes-bug | An older release can't follow a pin to a newer one when the config uses a key only the newer… |
-| RISA-1226 | bug | triaged | fixes-ui |  | v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session… |
+| RISA-1225 | bug | ready | fixes-bug | prd/fixes-bug | An older release can't follow a pin to a newer one when the config uses a key only the newer… |
+| RISA-1226 | bug | ready | fixes-ui | prd/fixes-ui | v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session… |
 
 ## Items
 
@@ -186,20 +186,20 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1225 · bug · An older release can't follow a pin to a newer one when the config uses a key only the newer…
 
-- status: in-progress
+- status: ready
 - prd: fixes-bug
 - owner: prd/fixes-bug
-- commit:
+- commit: 06b7ab82
 
 - 2026-11-30 (Robert Bo Davis): From the inbox: An older release can't follow a pin to a newer one when the config uses a key only the newer release knows: loops/pin.mjs reads risaVersion through loadConfig's full validation, so 0.4.0 on PATH in a project pinned to 0.5.0 with inbox.planning hits 'inbox.planning: unknown key', the pin fails open, and 0.4.0 runs and refuses every command (the dispatcher too: it re-execs onto 0.4.0). Fix: read risaVersion leniently (parse the JSON, take the field, skip validation) before following the pin; a test with an unknown key in a pinned config. Found moving risa-console to the store (2026-11-30). (inbox key 770820cd3182)
 - 2026-11-30 (Robert Bo Davis): Pin must work across releases: wrong behaviour, fixes-bug
 
 ### RISA-1226 · bug · v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session…
 
-- status: triaged
+- status: ready
 - prd: fixes-ui
-- owner:
-- commit:
+- owner: prd/fixes-ui
+- commit: d90a8225
 
 - 2026-11-30 (Robert Bo Davis): From the inbox: v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session the dispatcher now opens by default, report expiry and archiving (on caretook's first tick it dismissed 130 reports and archived 185 asks), risa job, headless slices and the question go-between. Add them to 0.5.0's entry under a heading for changes a project may need to act on, and have each later release list such changes there. From caretook (m23). (inbox key ca2b1062fa35)
 - 2026-11-30 (Robert Bo Davis): Release-notes wording gap, fixes-ui
