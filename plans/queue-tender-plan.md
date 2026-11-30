@@ -10,14 +10,14 @@
 
 **Wave 1** (slices 1, 4) starting 2026-11-29; slice agents on opus.
 
-| Slice | Wave | State   | Merge into `prd/queue-tender` |
-| ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | planned |                               |
-| 2     | 2    | planned |                               |
-| 3     | 2    | planned |                               |
-| 4     | 1    | planned |                               |
-| 5     | 3    | planned |                               |
-| 6     | 3    | planned |                               |
+| Slice | Wave | State                                       | Merge into `prd/queue-tender` |
+| ----- | ---- | ------------------------------------------- | ----------------------------- |
+| 1     | 1    | working (opus agent, .loops/queue-tender-1) |                               |
+| 2     | 2    | planned                                     |                               |
+| 3     | 2    | planned                                     |                               |
+| 4     | 1    | working (opus agent, .loops/queue-tender-4) |                               |
+| 5     | 3    | planned                                     |                               |
+| 6     | 3    | planned                                     |                               |
 
 **Backlog:** claim RISA-1036 as slice 1 starts; `done` after the last slice lands.
 
