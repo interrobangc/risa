@@ -218,6 +218,20 @@ describe("the user's prompts", () => {
     expect(command("UserPromptSubmit")).toEqual(command("PreToolUse"));
     expect(command("UserPromptSubmit")?.[0]).toMatch(/\$RISA_CONTEXT_HOOK\\?" hook /);
   });
+
+  it("the sessions' settings allow Risa's own lifecycle commands and nothing else (RISA-1208)", () => {
+    const settings = JSON.parse(readFileSync(new URL("./context-settings.json", import.meta.url), "utf8"));
+    const allow = settings.permissions?.allow ?? [];
+    expect(allow).toEqual(
+      expect.arrayContaining([
+        "Bash(risa rm:*)",
+        "Bash(risa land:*)",
+        "Bash(risa rotate:*)",
+        "Bash(risa end:*)",
+      ]),
+    );
+    for (const rule of allow) expect(rule).toMatch(/^Bash\(risa [a-z-]+:\*\)$/);
+  });
 });
 
 describe("the hook as a command", () => {

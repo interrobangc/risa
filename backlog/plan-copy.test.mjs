@@ -1,0 +1,172 @@
+// `risa backlog plans`: the pulled copy of a store topic's plan. A temp bare repo stands in
+// for the private store (holding `sample/t-prd.md` and `sample/t-plan.md`), the project is
+// a temp repo with `inbox.planning` and a worktree of its own, and the clones folders are
+// the test's (RISA_INBOX_STORE), so nothing reads ~/.risa or this checkout.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { parse, render } from "./format.mjs";
+import { BRANCH, storeFor } from "./inbox-store.mjs";
+
+const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const BASE_BACKLOG = `# Backlog
+
+## PRDs
+
+Which PRDs exist.
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`t\` | — | — | — | the store topic |
+| \`u\` | — | — | — | a repo topic, not written |
+
+## Items
+`;
+const PRD = "# PRD: t\n";
+const PLAN = "# Plan: t\n\n## Slice 1\n";
+const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+
+/** @type {string} */ let root;
+/** @type {string} */ let storeRemote;
+/** @type {string} */ let dir;
+/** @type {string} */ let wt;
+/** @type {Record<string, string | undefined>} */ let env;
+
+/** `backlog …` from CWD (default: the worktree), with the clones folder CLONES (a machine of its own). */
+const backlog = (args, { cwd = wt, clones = "clones" } = {}) => {
+  const r = spawnSync("node", [BACKLOG, ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...env, RISA_CONFIG: join(dir, "risa.json"), RISA_INBOX_STORE: join(root, clones) },
+  });
+  return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+};
+const elsewhere = () => storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(root, "clones-other") } });
+const storeFile = (file) => elsewhere().read(file);
+const storeCommits = () => Number(git(storeRemote, "rev-list", "--count", BRANCH));
+const local = (kind, at = wt) => join(at, "plans", `t-${kind}.md`);
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "plan-copy-")));
+  storeRemote = join(root, "store.git");
+  execFileSync("git", ["init", "-q", "--bare", storeRemote]);
+  env = {
+    ...process.env,
+    ...IDENTITY,
+    BACKLOG_BY: "",
+    BACKLOG_PICKUP: "off",
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+  };
+  Object.assign(process.env, IDENTITY);
+  dir = join(root, "sample");
+  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  for (const [k, v] of [
+    ["user.email", "t@example.com"],
+    ["user.name", "T"],
+    ["core.hooksPath", "/dev/null"],
+    ["commit.gpgsign", "false"],
+  ])
+    git(dir, "config", k, v);
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(
+    join(dir, "risa.json"),
+    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: storeRemote, planning: true } }, null, 2),
+  );
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "init");
+  wt = join(root, "wt");
+  git(dir, "worktree", "add", "-q", "-b", "slice/t/1", wt);
+  elsewhere().writeFiles(
+    ["sample/backlog.md", "sample/t-prd.md", "sample/t-plan.md"],
+    () => ({
+      "sample/backlog.md": render(parse(BASE_BACKLOG)),
+      "sample/t-prd.md": PRD,
+      "sample/t-plan.md": PLAN,
+    }),
+    "seed",
+    { log: () => {} },
+  );
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("backlog plans", () => {
+  it("pulls both files under plans/, hidden from git status, and reads saved", () => {
+    expect(backlog(["plans", "pull", "t"]).status).toBe(0);
+    expect(readFileSync(local("prd"), "utf8")).toBe(PRD);
+    expect(readFileSync(local("plan"), "utf8")).toBe(PLAN);
+    expect(existsSync(local("history"))).toBe(false);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+    // A second pull adds no exclude line twice.
+    expect(backlog(["plans", "pull", "t"]).status).toBe(0);
+    const exclude = readFileSync(
+      join(git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info/exclude"),
+      "utf8",
+    );
+    expect(exclude.split("\n").filter((l) => l === "/plans/t-plan.md")).toHaveLength(1);
+  });
+
+  it("names an edited plan unsaved, saves it in one store commit, then reads saved", () => {
+    backlog(["plans", "pull", "t"]);
+    writeFileSync(local("plan"), `${PLAN}\n## Slice 2\n`);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    const before = storeCommits();
+    expect(backlog(["plans", "save", "t", "-m", "m"]).status).toBe(0);
+    expect(storeCommits()).toBe(before + 1);
+    expect(git(storeRemote, "log", "-1", "--format=%s", BRANCH)).toBe("m");
+    expect(storeFile("sample/t-plan.md")).toBe(`${PLAN}\n## Slice 2\n`);
+    expect(storeFile("sample/t-prd.md")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+  });
+
+  it("refuses a save when another clone saved the plan since the pull, and leaves the store", () => {
+    backlog(["plans", "pull", "t"]);
+    const wt2 = join(root, "wt2");
+    git(dir, "worktree", "add", "-q", "-b", "slice/t/2", wt2);
+    expect(backlog(["plans", "pull", "t"], { cwd: wt2, clones: "clones-b" }).status).toBe(0);
+    writeFileSync(local("plan", wt2), "# Plan: theirs\n");
+    expect(backlog(["plans", "save", "t", "-m", "theirs"], { cwd: wt2, clones: "clones-b" }).status).toBe(0);
+
+    writeFileSync(local("plan"), "# Plan: mine\n");
+    const before = storeCommits();
+    const r = backlog(["plans", "save", "t", "-m", "mine"]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain("the store's t-plan.md changed since the pull: pull again and redo");
+    expect(storeCommits()).toBe(before);
+    expect(storeFile("sample/t-plan.md")).toBe("# Plan: theirs\n");
+  });
+
+  it("refuses a pull over an unsaved edit; a repo topic has nothing to pull; show prints the store's text", () => {
+    backlog(["plans", "pull", "t"]);
+    writeFileSync(local("plan"), "# Plan: edited\n");
+    const r = backlog(["plans", "pull", "t"]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain("t-plan.md differs from the pull");
+    expect(readFileSync(local("plan"), "utf8")).toBe("# Plan: edited\n");
+
+    expect(backlog(["plans", "pull", "u"])).toMatchObject({
+      status: 0,
+      out: "nothing to pull: u's plan is in the repo",
+    });
+    expect(backlog(["plans", "status", "u"])).toMatchObject({ status: 0, out: "in the repo" });
+    expect(backlog(["plans", "show", "t", "plan"])).toMatchObject({ status: 0, out: PLAN.trim() });
+    expect(backlog(["plans", "show", "t", "history"]).status).toBe(1);
+  });
+
+  it("prd list reads a row whose plan is only in the store as planned", () => {
+    const rows = JSON.parse(backlog(["prd", "list", "--json"], { cwd: dir }).out);
+    expect(rows.map((r) => [r.topic, r.state])).toEqual([
+      ["t", "planned"],
+      ["u", "to-write"],
+    ]);
+  });
+});

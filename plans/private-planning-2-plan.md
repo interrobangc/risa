@@ -6,13 +6,21 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State       | Merge into `prd/private-planning-2` |
-| ----- | ---- | ----------- | ----------------------------------- |
-| 1     | 1    | not started |                                     |
-| 2     | 2    | not started |                                     |
-| 3     | 2    | not started |                                     |
-| 4     | 3    | not started |                                     |
-| 5     | 3    | not started |                                     |
+| Slice | Wave | State  | Merge into `prd/private-planning-2` |
+| ----- | ---- | ------ | ----------------------------------- |
+| 1     | 1    | landed | 357b761a                            |
+| 2     | 2    | landed | 7ea6506d                            |
+| 3     | 2    | landed | 37e3e564                            |
+| 4     | 3    | merged | 8d393bc0                            |
+| 5     | 3    | merged | 9ef755a1                            |
+
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
+
+**Wave 1:** landed in main through PR #165 (2026-11-29; unit green, run 46325005616; `--no-review`, Codex out of credits). Slice 1 worktree removed. Report filed.
+
+**Wave 2:** landed in main as 1523f2f3 through PR #167 (2026-11-29; unit green, run 46327584122; `--no-review`, Codex out of credits; unsynced tip, main's 3 commits shared no file). Slice worktrees 2 and 3 removed. Report a272 filed.
+
+**Wave 3 (this session, 2026-11-29):** synced (no merge needed: main's 26 commits share no file); slices 4 and 5 started at once (worktrees `private-planning-2-4`, `-5`), agents spawned on opus, watch running. Slice 5 handed off (9231edf5); its check failed only on this plan file's unformatted table, now formatted. Slice 4 handed off (3d11413d). Both merged (8d393bc0, 9ef755a1); Wave CI green (unit, run 46329787130, 2001103b); sync needed no merge; slice worktrees 4 and 5 removed. PR and review next. Notes from wave 2: `plans status` prints kinds (`unsaved: plan`, exit 1; `saved`; `in the repo`); `pull`/`save` return `{ code, lines }` and throw `BacklogError` on refusal; `save` without a pull refuses (`plans pull <topic> first`); a repo topic's pull prints `nothing to pull: …` and exits 0. A `loops/` module that other test fixtures load imports `backlog/` lazily (or the fixture's copy list gains it). No docs at landing until part 3. The last landing ends with `risa rm private-planning-2`.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
@@ -41,9 +49,9 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: backlog/pl
 
 **Acceptance criteria:**
 
-- Unit test (new `backlog/plan-home.test.mjs`, temp bare store): `planningStore` gives `folder` with the setting (an `inbox.file` of `other.md` gives `other`); `planHome` is `"repo"` without the setting, `"repo"` with it and nothing in the store, and `"store"` once the store holds topic t's plan.
+- Unit test (new `backlog/plan-home.test.mjs`, temp bare store): `planningStore` gives `folder` with the setting (an `inbox.file` of "other.md" gives `other`); `planHome` is `"repo"` without the setting, `"repo"` with it and nothing in the store, and `"store"` once the store holds topic t's plan.
 - Same file: `planText` reads the store's copy for a store topic, the file at `ref` for a repo topic, and the file under `dir` with `dir`; null for a missing kind.
-- Same file: `writePlans` changing the plan and the history makes one store commit touching exactly those two paths; `storeTopics` lists `t` and not `backlog` (a store holding `backlog.md` and `t-plan.md`).
+- Same file: `writePlans` changing the plan and the history makes one store commit touching exactly those two paths; `storeTopics` lists `t` and not `backlog` (a store holding "backlog.md" and "t-plan.md").
 
 **Blocked by:** nothing. **Blocks:** 2, 3.
 
@@ -57,7 +65,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 1 · Check: backlog/plan-
 
 **Acceptance criteria:**
 
-- Unit test (new `backlog/plan-copy.test.mjs`, the CLI with `RISA_CONFIG` naming a temp project with `inbox.planning: true`, a temp bare store holding `t-prd.md` and `t-plan.md`, and a git worktree): `plans pull t` writes both files under `plans/`, `git status --porcelain` shows nothing, and `status t` prints `saved`.
+- Unit test (new `backlog/plan-copy.test.mjs`, the CLI with `RISA_CONFIG` naming a temp project with `inbox.planning: true`, a temp bare store holding "t-prd.md" and "t-plan.md", and a git worktree): `plans pull t` writes both files under `plans/`, `git status --porcelain` shows nothing, and `status t` prints `saved`.
 - Same file: an edited plan makes `status t` print `unsaved: plan` (exit 1); `save t -m m` makes one store commit with the new text, after which `status t` is `saved`; with a second clone saving the plan between the pull and this save, `save` refuses with the pull line and the store is unchanged.
 - Same file: `pull t` over an unsaved edit refuses and leaves the file; `pull u` for a topic only in the repo prints the nothing-to-pull line and exits 0; `show t plan` prints the store's text.
 - Same file: `prd list` reads a row whose plan is only in the store as `planned`.

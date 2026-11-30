@@ -54,7 +54,7 @@ const GIT_TIMEOUT_MS = 120_000;
  * @param {{ repo: string, file: string }} store
  */
 export const movedTo = (store) =>
-  /** @type {{ repo: string, backlog: string, archive: string }} */ (
+  /** @type {{ repo: string, folder: string, backlog: string, archive: string }} */ (
     planningStore({ inbox: { repo: store.repo, file: store.file, planning: true } })
   );
 

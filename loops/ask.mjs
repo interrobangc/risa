@@ -48,9 +48,13 @@
 //                                     { questions, reports }, each question's `push` a boolean and
 //                                     `pushLine` the line to send (null when not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
+//   asks --to-user <id>               the tender hands a question held for it to the user: drops
+//                                     its `for` under the lock (asks.mjs handToUser), so the next
+//                                     relay or fallback takes it at once
 //   asks --watch                      wait (polling every RISA_ASK_POLL seconds) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
-//                                     it started, or whose relay turned overdue; never on a timer
+//                                     it started (one held for the tender counts once it no longer
+//                                     is), or whose relay turned overdue; never on a timer
 //   answer <id> <option number or text…>   (refused on a defaulted ask)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
@@ -72,7 +76,13 @@
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
-// the dispatcher's tick pushes (asks.mjs fallbackPushes). Either kind also shows a desktop notification
+// the dispatcher's tick pushes (asks.mjs fallbackPushes). While a tender is live (asks.mjs
+// tenderLive) a question filed with --session dispatch-stuck (the dispatcher's stall
+// session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
+// is live, and prints "The tender takes it: send no PushNotification." in place of the push
+// line: it is held for the tender RISA_TENDER_MIN (30) minutes (asks.mjs heldForTender),
+// neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
+// Either kind also shows a desktop notification
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
@@ -90,6 +100,9 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   RELAY_MIN,
+  TENDER_ASKER,
+  TENDER_LINE,
+  TENDER_MIN,
   answerAsk,
   clock,
   createAsk,
@@ -100,6 +113,8 @@ import {
   formatRelay,
   getAsk,
   goBetweenLive,
+  handToUser,
+  heldForTender,
   isDue,
   listAsks,
   awaitsAnswer,
@@ -112,6 +127,7 @@ import {
   settleAsk,
   shorten,
   span,
+  tenderLive,
   validateAsk,
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
@@ -232,6 +248,8 @@ const minutesOf = (/** @type {string} */ key, /** @type {number} */ fallback) =>
 };
 /** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits. */
 const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
+/** RISA_TENDER_MIN: the minutes a stall question is held for a live tender. */
+const tenderMinutes = () => minutesOf("RISA_TENDER_MIN", TENDER_MIN);
 
 async function ask(argv) {
   const { opts, rest } = parse(
@@ -294,12 +312,18 @@ async function ask(argv) {
   // A live go-between takes every question first, a headless asker's too (the dispatcher
   // pushes it once the relay is overdue: asks.mjs fallbackPushes); with none, a headless
   // asker's goes to the dispatcher.
-  const relayed = kind === "question" && !opts.decided && goBetweenLive({ sessions: gatherSessions(dir) });
+  // A live tender takes the dispatcher's stall questions first (asks.mjs heldForTender),
+  // filed for the go-between, live or not, for when it hands one over or its window ends.
+  const open = kind === "question" && !opts.decided;
+  const sessions = open ? gatherSessions(dir) : [];
+  const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
+  const relayed = open && (tender || goBetweenLive({ sessions }));
   const record = createAsk(dir, {
     ...input,
     session,
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
+    ...(tender ? { for: "tender" } : {}),
     now: nowOf(),
   });
   console.log(record.id);
@@ -312,6 +336,7 @@ async function ask(argv) {
   if (kind === "question") {
     if (record.push === "dispatcher")
       console.log("Headless session: the dispatcher pushes this question; nothing to send.");
+    else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
     else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
     console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
@@ -361,6 +386,7 @@ async function wait(dir, id, timeout) {
   const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
   const end = Date.now() + limit * 1000;
   const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
+  const tenderMin = tenderMinutes();
   /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
   let headless = null;
   for (;;) {
@@ -385,10 +411,10 @@ async function wait(dir, id, timeout) {
       return;
     }
     if (a.doneAt) fail(`${id} was dismissed without an answer`);
-    if (relayOverdue(a, Date.now(), relayMin) && !(headless ??= askerHeadless(dir, a.session))) {
+    if (relayOverdue(a, Date.now(), relayMin, tenderMin) && !(headless ??= askerHeadless(dir, a.session))) {
       let mine = null;
       try {
-        mine = markAskerPush(dir, id, { relayMin });
+        mine = markAskerPush(dir, id, { relayMin, tenderMin });
       } catch (e) {
         if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
       }
@@ -473,7 +499,7 @@ async function openRows(main) {
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed"],
+    ["done", "relayed", "to-user"],
     ["json", "short", "relay", "pushed", "go-between", "watch"],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
@@ -487,6 +513,15 @@ async function asks(argv) {
   if (opts.relayed != null) {
     const a = markRelayed(dir, opts.relayed, { pushed: Boolean(opts.pushed) });
     console.log(`${a.id} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
+    return;
+  }
+  if (opts["to-user"] != null) {
+    const { handed, ask: a } = handToUser(dir, opts["to-user"]);
+    console.log(
+      handed
+        ? `${a.id} handed to the user: the next relay or fallback takes it`
+        : `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender" : "it awaits no answer"}`,
+    );
     return;
   }
   if (opts["go-between"]) {
@@ -503,6 +538,7 @@ async function asks(argv) {
       : null;
     const plan = relayPlan(listAsks(dir), { ...facts, promptAt }, now, {
       idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
+      tenderMin: tenderMinutes(),
       label: (a) => askerLabel(dir, a.session),
     });
     console.log(opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now));
@@ -536,15 +572,23 @@ async function asks(argv) {
 async function watch(dir) {
   const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
   const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
-  const open = () => listAsks(dir).filter((a) => awaitsAnswer(a) && !a.relayedAt);
-  const start = open();
+  const tenderMin = tenderMinutes();
+  // A question held for the tender isn't the go-between's yet: it counts as new once it isn't.
+  const open = (/** @type {number} */ now) => {
+    const asks = listAsks(dir);
+    // The records only when one is for the tender: most polls read no process.
+    const facts = { sessions: asks.some((a) => a.for === "tender") ? gatherSessions(dir) : [] };
+    return asks.filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldForTender(a, facts, now, tenderMin));
+  };
+  const t0 = Date.now();
+  const start = open(t0);
   const seen = new Set(start.map((a) => a.id));
-  const overdue = new Set(start.filter((a) => relayOverdue(a, Date.now(), relayMin)).map((a) => a.id));
+  const overdue = new Set(start.filter((a) => relayOverdue(a, t0, relayMin, tenderMin)).map((a) => a.id));
   for (;;) {
     await new Promise((r) => setTimeout(r, poll));
     const now = Date.now();
-    const woke = open().filter(
-      (a) => !seen.has(a.id) || (!overdue.has(a.id) && relayOverdue(a, now, relayMin)),
+    const woke = open(now).filter(
+      (a) => !seen.has(a.id) || (!overdue.has(a.id) && relayOverdue(a, now, relayMin, tenderMin)),
     );
     if (woke.length) {
       console.log(woke.map((a) => a.id).join(" "));

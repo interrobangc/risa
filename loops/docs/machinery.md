@@ -26,6 +26,10 @@ A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goe
 
 **Headless** (`claude --bg`): `loops/headless.mjs`'s header.
 
+### Allowed commands
+
+`loops/context-settings.json` (the inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (it pushes the trunk itself): auto mode's classifier would stall an unattended session's own lifecycle. Nothing else; headless slices inherit it (`backlog note`).
+
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe (never dirty or unmerged work, the main checkout, sessions).
