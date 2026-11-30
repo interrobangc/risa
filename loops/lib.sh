@@ -28,6 +28,101 @@ fi
 # see whether it is there, so a machine without one never starts Node for it.
 machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 
+# What Node works out from the machine and project configs, kept on disk so a source
+# of this file starts no Node while the files are as they were (RISA-1281: two Node
+# starts, about 0.4 s, on every lease.sh and prd.sh call). An entry is KEY's answer
+# with a copy of the file it came from: it answers only while that file reads the
+# same, byte for byte, and the Node script that gave it is no newer, so an edit (even
+# within the second) is read fresh. The folder: $TMPDIR/risa-cache-<uid>, this user's
+# own; when it can't be made, every read starts Node as before.
+#   cache_get KEY FILE SCRIPT → sets cache_out to the answer; false on a miss
+#   cache_put KEY TEXT OUT → stores OUT for KEY, TEXT the file's text it came from
+cache_file() {
+  local d=${TMPDIR:-/tmp} h
+  d=${d%/}/risa-cache-$UID
+  [[ -d $d ]] || mkdir -m 700 "$d" 2> /dev/null || [[ -d $d ]] || return 1
+  [[ -O $d && -w $d ]] || return 1
+  h=$(cksum <<< "$1") || return 1
+  cache_at=$d/${h// /-}
+}
+cache_get() {
+  local LC_ALL=C all text n f
+  cache_out=""
+  cache_file "$1" && f=$cache_at || return 1
+  [[ -f $f && -f $2 && ! $3 -nt $f ]] || return 1
+  IFS= read -r -d '' all < "$f" || true
+  [[ ${all%%$'\n'*} == "$1" ]] || return 1
+  all=${all#*$'\n'} n=${all%%$'\n'*} all=${all#*$'\n'}
+  [[ $n =~ ^[0-9]+$ ]] || return 1
+  IFS= read -r -d '' text < "$2" || true
+  [[ ${all:0:n} == "$text" ]] || return 1
+  cache_out=${all:n}
+}
+cache_put() {
+  local LC_ALL=C f tmp
+  cache_file "$1" && f=$cache_at || return 0
+  tmp=$f.$$.$RANDOM
+  printf '%s\n%s\n%s%s' "$1" "${#2}" "$2" "$3" > "$tmp" 2> /dev/null && mv -f "$tmp" "$f" 2> /dev/null \
+    || rm -f "$tmp"
+}
+# file_text FILE → sets file_text to FILE's text (empty when it can't be read).
+file_text() {
+  file_text=""
+  IFS= read -r -d '' file_text < "$1" 2> /dev/null || true
+}
+
+# config_in DIR → sets config_in_file to DIR's project config (config.mjs configIn:
+# .risa/config.json, else risa.json), empty when it has none; false on both forms
+# (Node's loader names them).
+config_in() {
+  config_in_file=""
+  local folder=$1/.risa/config.json file=$1/risa.json
+  if [[ -e $folder && -e $file ]]; then return 1; fi
+  if [[ -e $folder ]]; then config_in_file=$folder; elif [[ -e $file ]]; then config_in_file=$file; fi
+}
+
+# installed → whether this file is an installed copy (config.mjs's `installed`: a
+# path under node_modules, or a folder in $HOME/.risa/releases).
+installed() {
+  [[ /$loops_lib_dir/ == */node_modules/* ]] && return 0
+  local tool releases
+  releases=$(cd "${HOME:-}/.risa/releases" 2> /dev/null && pwd -P) || return 1
+  tool=$(cd "$loops_lib_dir/.." && pwd -P)
+  [[ ${tool%/*} == "$releases" ]]
+}
+
+# machine_repo CWD → machine.mjs repo --cwd CWD's lines and exit code (0: listed,
+# the main checkout and the config; 1: not listed; 2: a machine config that doesn't
+# load). Whether a main checkout is listed comes from the cache while the machine
+# config is unchanged; the config beside it (machine.mjs configFor) is found here.
+machine_repo() {
+  local cwd=$1 m top key out rc=0 before
+  m=$(git -C "$cwd" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')
+  key="machine-repo $loops_lib_dir $machine_file $m"
+  if cache_get "$key" "$machine_file" "$loops_lib_dir/machine.mjs"; then
+    [[ $cache_out == listed ]] || return 1
+    top=$(git -C "$cwd" rev-parse --show-toplevel 2> /dev/null) || top=$m
+    # The checkout's own config, else the main checkout's; both forms in the one
+    # it reads goes to Node, which names them.
+    if config_in "$top" && { [[ -n $config_in_file ]] || config_in "$m"; }; then
+      printf '%s\n%s\n' "$m" "${config_in_file:-$m/risa.json}"
+      return 0
+    fi
+  fi
+  file_text "$machine_file"
+  before=$file_text
+  out=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
+  file_text "$machine_file"
+  if [[ $file_text == "$before" ]]; then
+    case $rc in
+      0) cache_put "$key" "$before" listed ;;
+      1) cache_put "$key" "$before" unlisted ;;
+    esac
+  fi
+  [[ -z $out ]] || echo "$out"
+  return "$rc"
+}
+
 # find_repo [DIR] → sets main, the repo's main checkout (its first worktree,
 # which stays on the trunk), and loops, $main/.loops (every other worktree, and
 # the tool's state), for the repo DIR is in. With no DIR: the repo the current
@@ -53,7 +148,7 @@ find_repo() {
     cwd=$RISA_MAIN pinned=$RISA_MAIN
   fi
   if [[ -z $from && -n $machine_file && -f $machine_file ]]; then
-    listed=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
+    listed=$(machine_repo "$cwd") || rc=$?
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
@@ -63,13 +158,8 @@ find_repo() {
   # Unlisted, from an installed copy (config.mjs's `installed`: a path under
   # node_modules, or a folder in $HOME/.risa/releases): the checkout configPath takes
   # the config from, the nearest folder up from here holding .git when it has one.
-  local tool releases at
-  if [[ -z $from ]]; then
-    tool=$(cd "$loops_lib_dir/.." && pwd -P)
-    releases=$(cd "${HOME:-}/.risa/releases" 2>/dev/null && pwd -P)
-  fi
-  if [[ -z $from ]] && [[ /$loops_lib_dir/ == */node_modules/* \
-    || (-n $releases && ${tool%/*} == "$releases") ]]; then
+  local at
+  if [[ -z $from ]] && installed; then
     at=$cwd
     while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
     if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
@@ -108,16 +198,64 @@ work_switch() {
 }
 leases=$loops/.slots
 
-# The project config (risa.json; config.mjs is its loader and the only code that
-# knows where the file is). Bash reads it once per process: config_load starts
-# Node once and keeps every value, and config_get answers from that copy. It is
-# loaded here, as lib.sh is sourced, so a $(config_get …) never starts Node again.
+# The project config (risa.json; config.mjs is its loader, and config_where below
+# finds the same file only to key the cache). Bash reads it once per process:
+# config_load starts Node once and keeps every value, and config_get answers from
+# that copy. It is
+# loaded here, as lib.sh is sourced, so a $(config_get …) never starts Node again;
+# Node's dump is cached (cache_get) while the file reads the same, so a source
+# mostly starts none.
 #   config_get KEY → the value (a list: one item per line); fails, with a line
 #   on stderr, when the config has no value for KEY.
+# config_where → sets config_at to the file config.mjs's configPath reads, and
+# config_key to its cache key (the file, and for the folder form which rule files
+# its folder has: RULE_FILES fill unset paths); false when bash can't tell.
+config_where() {
+  local f
+  config_at=""
+  if [[ -n ${RISA_CONFIG:-} ]]; then
+    config_at=$RISA_CONFIG
+    [[ $config_at == /* ]] || config_at=$PWD/$config_at
+    [[ ! -d $config_at ]] || config_at=${config_at%/}/config.json
+  else
+    if installed; then
+      local at=$PWD
+      while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
+      if [[ -n $at ]]; then config_in "$at" || return 1; fi
+      config_at=$config_in_file
+    fi
+    if [[ -z $config_at ]]; then
+      config_in "${loops_lib_dir%/*}" || return 1
+      config_at=${config_in_file:-${loops_lib_dir%/*}/risa.json}
+    fi
+  fi
+  config_key="config-dump $loops_lib_dir $config_at"
+  if [[ $config_at == */.risa/config.json ]]; then
+    for f in tiers.json check-plan.json brake-list.txt quarantine.txt; do
+      [[ -e ${config_at%/*}/$f ]] && config_key+=" $f"
+    done
+  fi
+  return 0
+}
 config_load() {
   [[ -n ${_config_loaded:-} ]] && return 0
+  local before="" cacheable=""
+  if config_where && [[ -f $config_at ]]; then
+    if cache_get "$config_key" "$config_at" "$loops_lib_dir/config.mjs"; then
+      _config=$cache_out _config_loaded=1
+      return 0
+    fi
+    cacheable=1
+    file_text "$config_at"
+    before=$file_text
+  fi
   _config=$(node "$loops_lib_dir/config.mjs" dump) || return 1
   _config_loaded=1
+  if [[ -n $cacheable ]]; then
+    file_text "$config_at"
+    [[ $file_text != "$before" ]] || cache_put "$config_key" "$before" "$_config"
+  fi
+  return 0
 }
 config_get() {
   local line found=""
