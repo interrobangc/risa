@@ -4,6 +4,7 @@
 // volumes, sessions, the asks queue, a real claude or GitHub.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   copyFileSync,
   existsSync,
@@ -19,7 +20,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collectTidyFacts, processCwds, removeLease } from "./tidy-cli.mjs";
+import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.mjs";
+import { collectFacts } from "./inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 
@@ -105,12 +107,11 @@ beforeAll(() => {
   writeFileSync(join(env.SAMPLE_STACK_STATE, "leftovers"), LEFTOVERS);
 
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
-  for (const [k, v] of [
-    ["user.email", "test@example.com"],
-    ["user.name", "Test"],
-    ["commit.gpgsign", "false"],
-  ])
-    git(main, "config", k, v);
+  // The identity written in, not three `git config` processes.
+  appendFileSync(
+    join(main, ".git/config"),
+    "[user]\n\temail = test@example.com\n\tname = Test\n[commit]\n\tgpgsign = false\n",
+  );
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "backlog"), { recursive: true });
   for (const f of readdirSync(HERE).filter((f) => /\.(sh|mjs)$/.test(f) && !f.endsWith(".test.mjs")))
@@ -128,8 +129,12 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "chore: init");
   git(main, "branch", "prd/t");
 
-  const run = (...a) => execFileSync("bash", [join(main, "loops/new.sh"), ...a], { env, stdio: "pipe" });
-  for (const n of ["1", "2", "3"]) run("slice", "t", n);
+  // The slice worktrees as new.sh makes them here (no stack, the stub's hooks
+  // write nothing into them), but with one git process each, not new.sh's run
+  // of bash, node and git: three of those took the hook past its limit under
+  // load (RISA-1244).
+  for (const n of ["1", "2", "3"])
+    git(main, "worktree", "add", "-q", "-b", `slice/t/${n}`, join(loops, `t-${n}`), "prd/t");
   // Slices 1 and 2 are merged into prd/t; 2 then picks up uncommitted work.
   const prd = join(root, "prd-t");
   git(main, "worktree", "add", "-q", prd, "prd/t");
@@ -232,7 +237,20 @@ describe("tidy (no --yes)", () => {
 });
 
 describe("a failed process inspection", () => {
-  const facts = (lsof) => collectTidyFacts({ main, env, lsof });
+  // The whole facts once (lsof finding nothing), then for each lsof result or
+  // run listing only the step that reads it: three whole passes, each dozens of
+  // git and process calls, took a test past its limit under load (RISA-1244).
+  // No process table: these assert only the worktrees' verdicts.
+  const none = { status: 1, stdout: "", stderr: "" };
+  let once;
+  const facts = (lsof, outstanding = undefined) => {
+    if (!once) {
+      const base = collectFacts({ main, env });
+      once = { base, whole: collectTidyFacts({ main, env, base, lsof: none, table: new Map() }) };
+    }
+    const { worktrees } = worktreeFacts({ main, base: once.base, env, lsof, outstanding });
+    return { ...once.whole, worktrees };
+  };
   const t1 = (lists) => [...lists.safe, ...lists.kept].find((f) => f.target === "t-1");
 
   it("reads lsof's output, and its empty nothing-found exit as none", () => {
@@ -269,22 +287,21 @@ describe("a failed process inspection", () => {
   });
 
   it("keeps a merged slice while its topic's run has no verdict or GitHub can't say", () => {
-    const none = { status: 1, stdout: "", stderr: "" };
     const out = [{ ref: "ci/full/prd-t", name: "prd-t", sha: "a", run: 7, url: "https://ci.example/7" }];
-    let lists = sortFacts(collectTidyFacts({ main, env, lsof: none, outstanding: () => out }));
+    let lists = sortFacts(facts(none, () => out));
     expect(lists.safe.some((f) => f.target === "t-1")).toBe(false);
     expect(t1(lists)?.why).toBe(
       "slice/t/1 is merged into prd/t, but its topic's run has no verdict: ci/full/prd-t (https://ci.example/7)",
     );
-    lists = sortFacts(collectTidyFacts({ main, env, lsof: none, outstanding: () => null }));
+    lists = sortFacts(facts(none, () => null));
     expect(t1(lists)?.why).toMatch(/GitHub can't be read/);
     const other = [{ ...out[0], ref: "ci/full/prd-other", name: "prd-other" }];
-    lists = sortFacts(collectTidyFacts({ main, env, lsof: none, outstanding: () => other }));
+    lists = sortFacts(facts(none, () => other));
     expect(lists.safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "t-1" }));
   });
 
   it("an empty successful inspection still lets a merged worktree go", () => {
-    const lists = sortFacts(facts({ status: 1, stdout: "", stderr: "" }));
+    const lists = sortFacts(facts(none));
     expect(lists.safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "t-1" }));
   });
 
