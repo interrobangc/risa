@@ -74,8 +74,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1206 | bug | live | fixes-bug | prd/fixes-bug | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
 | RISA-1207 | feature | triaged | private-planning-3 |  | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
 | RISA-1208 | bug | live | fixes-tooling | prd/fixes-tooling | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
-| RISA-1209 | bug | ready | fixes-tooling | prd/fixes-tooling | risa check's silence limit counts time queued for a browser lease |
-| RISA-1210 | bug | ready | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
+| RISA-1209 | bug | live | fixes-tooling | prd/fixes-tooling | risa check's silence limit counts time queued for a browser lease |
+| RISA-1210 | bug | live | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
 | RISA-1211 | bug | triaged | fixes-tooling |  | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
 
 ## Items
@@ -306,7 +306,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1209 · bug · risa check's silence limit counts time queued for a browser lease
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
 - commit: c2c97534
@@ -316,7 +316,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1210 · bug · backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
 - commit: 8ca04460
