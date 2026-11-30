@@ -10,7 +10,7 @@
 
 **Wave 1:** landed in main as 2a1b9d0b through PR #180 (CI unit green, run 46350251009; Codex out of credits, `--no-review`); report a295; docs folded (inbox doc, changelog); slice worktrees removed.
 
-**Wave 2 (session 2, 2026-11-29):** ingest/list showed nothing new for this PRD; `risa sync` needed no merge. Slices 2 and 3 cut and their agents spawned on opus; watch running. Slice 1's notes for them: `pull --new` creates no `plans/` folder; plain `pull` of a recorded base with an empty store prints `nothing to pull` (only `save`/`status` read the base). At wave 2's landing fold the handbooks naming `plans save` (PRD _Notes_); after the last landing, `risa backlog done RISA-1207` and `risa rm private-planning-3`.
+**Wave 2 (session 2, 2026-11-29):** ingest/list showed nothing new for this PRD; `risa sync` needed no merge. Slices 2 and 3 cut, agents on opus; watch running. Slice 2 merged (f20980af); its finding (an unreachable store reads as empty) filed as RISA-1218, triaged for this PRD for the user to review. Slice 1's notes for them: `pull --new` creates no `plans/` folder; plain `pull` of a recorded base with an empty store prints `nothing to pull` (only `save`/`status` read the base). At wave 2's landing fold the handbooks naming `plans save` (PRD _Notes_); after the last landing, `risa backlog done RISA-1207` and `risa rm private-planning-3`.
 
 **Models:** all slices on opus (real logic); wave 1 done.
 
@@ -20,7 +20,7 @@
 | 4     | 1    | merged  | 11a94025                            |
 | 5     | 1    | merged  | f5b339f9                            |
 | 6     | 1    | merged  | 0ff55a77                            |
-| 2     | 2    | started |                                     |
+| 2     | 2    | merged  | f20980af                            |
 | 3     | 2    | started |                                     |
 
 ## Architectural decisions
