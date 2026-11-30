@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Models:** slices 1, 4, 5, 6 on opus (real logic).
+**Models:** slices 1, 4, 5, 6 on opus (real logic); agents spawned 2026-11-29 in worktrees `.loops/private-planning-3-<n>`.
 
 | Slice | Wave | State   | Merge into `prd/private-planning-3` |
 | ----- | ---- | ------- | ----------------------------------- |
