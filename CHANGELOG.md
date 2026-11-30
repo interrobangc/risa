@@ -7,6 +7,7 @@ Each release's changes a project may need to act on. A change to a generic role 
 - `inbox.planning: true` keeps the backlog, its PRD table and the archive in the inbox store; `risa backlog to-store` moves an existing backlog there (private store, one trunk commit).
 - `risa backlog plans pull|save|status|show <topic>` keeps a store topic's plan as a pulled copy in a worktree, saved back in one store commit (refused when the store's copy changed since the pull); with `inbox.planning`, `prd list` counts a plan only in the store as planned.
 - `risa backlog plans pull <topic> --new` gives a topic neither the trunk nor the worktree's HEAD holds an empty store copy (`new store topic: <topic>`); with `inbox.planning`, `land`, `rm`, the landed checks and the fleet's offer read a store topic's plan from the store, and `land` and `rm` refuse unsaved store edits; `new prd` and `new plan` pull the topic's copy at start, and the planner's and orchestrator's prompts save it to the store in place of committing it.
+- `risa message --console` files a signed console message (one JSON object `{ id, to, text, sentAt, sig }` on stdin, `to` `backlog`; HMAC-SHA256 with `console.key` in `RISA_CONSOLE_DIR`, else `~/.risa/console/`) in the project's mailbox with `via: "console"`. `messages` and the tool-call note print it `from the user (console)` only when its signature verifies; otherwise as a peer's, marked `(unverified console claim)`. The backlog prompt takes a verified one as the user's word and relays questions in console mode (RISA-1215).
 
 ## v0.4.0
 

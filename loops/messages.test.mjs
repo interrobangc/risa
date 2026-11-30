@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -28,8 +29,12 @@ import {
   parseQueue,
   removeFromQueue,
   renderQueue,
+  readConsoleKey,
   storeFileFor,
+  verifyConsole,
 } from "./messages.mjs";
+import { age } from "./asks.mjs";
+import { fileConsole, formatMessages } from "./message.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -194,5 +199,138 @@ describe("the mailbox", () => {
     expect(() => markDone(dir, "m99")).toThrow(MessageError);
     expect(() => markDone(dir, "bogus")).toThrow(MessageError);
     expect(readdirSync(dir).filter((n) => n.startsWith(".tmp-"))).toEqual([]);
+  });
+});
+
+// ---- console messages (web-console): the PRD's shared test vector ----
+describe("console messages", () => {
+  const KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  const VECTOR = {
+    id: "m1",
+    to: "backlog",
+    text: "Ship the fictional widget",
+    sentAt: "2026-01-02T03:04:05.000Z",
+    sig: "96a0a6b3f996adfbf6bb3cadb42e8485c91e77af029be44a8e3646a500e87566",
+  };
+  const AGE = age(new Date(NOW).toISOString(), NOW);
+  const SELF = { project: "sample", machine: "laptop", now: NOW };
+  const keyDir = () => {
+    const dir = mkdtempSync(join(root, "console-"));
+    writeFileSync(join(dir, "console.key"), KEY_HEX + "\n");
+    return dir;
+  };
+  const key = () => readConsoleKey({ RISA_CONSOLE_DIR: keyDir() });
+  const file = (dir, obj) => fileConsole(dir, JSON.stringify(obj), SELF);
+  const listed = (dir, k) => formatMessages(listMessages(dir, { now: NOW }), NOW, k);
+
+  it("reads the key file from RISA_CONSOLE_DIR, and none or a bad one as no key", () => {
+    expect(key()).toEqual(Buffer.from(KEY_HEX, "hex"));
+    expect(readConsoleKey({ RISA_CONSOLE_DIR: fresh() })).toBeNull();
+    const bad = fresh();
+    writeFileSync(join(bad, "console.key"), "not a key");
+    expect(readConsoleKey({ RISA_CONSOLE_DIR: bad })).toBeNull();
+  });
+
+  it("verifies the vector's message and sig", () => {
+    const { text, ...signed } = VECTOR;
+    expect(verifyConsole({ text, console: signed }, key())).toBe(true);
+    expect(verifyConsole({ text, console: signed }, null)).toBe(false);
+  });
+
+  it("files the vector as one message with via and sig that lists from the user (console)", () => {
+    const dir = fresh();
+    expect(file(dir, VECTOR)).toBe("filed console message m1 as m1");
+    const [m, ...others] = listMessages(dir, { now: NOW });
+    expect(others).toEqual([]);
+    expect(m).toMatchObject({
+      from: { project: "sample", machine: "laptop", session: "console" },
+      to: "sample",
+      text: VECTOR.text,
+      via: "console",
+      console: { id: "m1", to: "backlog", sentAt: VECTOR.sentAt, sig: VECTOR.sig },
+    });
+    expect(listed(dir, key())).toBe(`m1  from the user (console)  ${AGE} ago  Ship the fictional widget`);
+  });
+
+  it("lists a changed text, no sig, a changed console id or no key as a peer's unverified claim, still listed", () => {
+    const changed = (dir, edit) => {
+      file(dir, VECTOR);
+      const path = join(dir, "m1.json");
+      const m = JSON.parse(readFileSync(path, "utf8"));
+      edit(m);
+      writeFileSync(path, JSON.stringify(m));
+      return dir;
+    };
+    const cases = [
+      changed(fresh(), (m) => (m.text = "Ship the fictional gadget")),
+      changed(fresh(), (m) => delete m.console.sig),
+      changed(fresh(), (m) => (m.console.id = "m2")),
+    ];
+    for (const dir of cases) {
+      const out = listed(dir, key());
+      expect(out).toMatch(/^m1 {2}sample@laptop \(unverified console claim\) {2}/);
+      expect(out).not.toContain("from the user");
+    }
+    const noKey = fresh();
+    file(noKey, VECTOR);
+    expect(listed(noKey, readConsoleKey({ RISA_CONSOLE_DIR: fresh() }))).toContain(
+      "sample@laptop (unverified console claim)",
+    );
+  });
+
+  it("accepts a signed message copied into the mailbox by hand", () => {
+    const dir = fresh();
+    const { text, ...signed } = VECTOR;
+    createMessage(dir, { ...local(text), via: "console", console: signed });
+    expect(listed(dir, key())).toContain("from the user (console)");
+  });
+
+  it("lists a message without via exactly as before", () => {
+    const dir = fresh();
+    createMessage(dir, local("hi"));
+    expect(listed(dir, key())).toBe(`m1  fixture@laptop  ${AGE} ago  hi`);
+  });
+
+  it("refuses a bad shape with one line and writes nothing", () => {
+    const dir = fresh();
+    const bad = [
+      { ...VECTOR, to: "inbox" },
+      { ...VECTOR, text: "" },
+      { ...VECTOR, text: "x".repeat(MAX_TEXT + 1) },
+      { ...VECTOR, sentAt: "yesterday" },
+      { ...VECTOR, sig: VECTOR.sig.toUpperCase() },
+      [VECTOR],
+    ];
+    for (const obj of bad) expect(() => file(dir, obj)).toThrow(MessageError);
+    expect(() => fileConsole(dir, "{ not json", SELF)).toThrow(/not JSON/);
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+  });
+
+  it("files nothing for a second send with the same console id", () => {
+    const dir = fresh();
+    file(dir, VECTOR);
+    expect(file(dir, { ...VECTOR, text: "again" })).toBe(
+      "console message m1 is already in the mailbox: nothing filed",
+    );
+    expect(listMessages(dir, { now: NOW })).toHaveLength(1);
+  });
+
+  it("the command exits 1 with one line for a bad shape, writing nothing", () => {
+    const mail = join(fresh(), "mail");
+    for (const input of [JSON.stringify({ ...VECTOR, to: "inbox" }), "{ not json", ""]) {
+      const r = spawnSync(
+        process.execPath,
+        [join(HERE, "message.mjs"), "message", "--console", "--main", root],
+        {
+          input,
+          encoding: "utf8",
+          env: { PATH: process.env.PATH, RISA_MESSAGES_DIR: mail },
+        },
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr.trim().split("\n")).toHaveLength(1);
+      expect(r.stderr).toContain("not filed");
+    }
+    expect(existsSync(mail)).toBe(false);
   });
 });
