@@ -35,10 +35,19 @@
 # field or no testFile: the hook, as above. The full check stays at the wave's
 # gate.
 #
+# The affected tests (RISA-1254): on a slice branch, a slice check whose plan
+# slice has no Check field, in a config that sets commands.affectedTests, runs
+# the static step as above and then, as its `unit` step, commands.affectedTests
+# with the files the slice changed appended (`git diff --name-only BASE...HEAD`,
+# deleted files dropped): Risa's `vitest related --run`, the tests importing them.
+# No changed file: no test runs, and it says so. A failure goes into `failed` as
+# the command's text. No affectedTests: the hook, as above.
+#
 # The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
 # seconds and slowest files in `times` and `slowest`). After the slice's own check
-# above (RISA-1015), only its Check files, those among the tooling tests (the
+# above (RISA-1015), only its Check files (after the affected tests, its changed
+# test files; none, no tooling test runs), those among the tooling tests (the
 # others run nothing more), never the whole suite; and of those, none the `unit`
 # step already ran and passed (RISA-1021: --ran, check-tooling.mjs), so a Check
 # file that is also a tooling test (Risa's own repo) runs once.
@@ -62,21 +71,36 @@ config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
 }
-# slice_check → the slice's Check files, comma-separated, when this is a slice
-# check on a slice branch with commands.testFile set; false otherwise.
-slice_check() {
-  local branch rest plans files
-  [[ $mode == slice ]] && config_get commands.testFile > /dev/null 2>&1 || return 1
+# slice_field → the slice's Check field (empty for none), when this is a slice
+# check on a slice branch whose plan reads; false otherwise.
+slice_field() {
+  local branch rest plans
+  [[ $mode == slice ]] || return 1
   branch=$(git branch --show-current 2>/dev/null)
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   rest=${branch#"$slice_prefix"}
   plans=$(config_get paths.plans) || return 1
-  files=$(node "$here/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get check 2>/dev/null) || return 1
+  node "$here/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get check 2>/dev/null
+}
+# slice_check → the slice's Check files, comma-separated, when this is a slice
+# check on a slice branch with commands.testFile set; false otherwise.
+slice_check() {
+  local files
+  config_get commands.testFile > /dev/null 2>&1 || return 1
+  files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
+}
+# affected_check: whether this is a slice check on a slice branch with no Check
+# field and commands.affectedTests set (RISA-1254).
+affected_check() {
+  local files
+  config_get commands.affectedTests > /dev/null 2>&1 || return 1
+  files=$(slice_field) || return 1
+  [[ -z $files ]]
 }
 top=$(git rev-parse --show-toplevel) || exit
 if ((plan_steps)); then
-  if slice_check > /dev/null; then steps=static,unit; else steps=check; fi
+  if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
   exit 0
@@ -101,13 +125,13 @@ names_files() {
     [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
   done
 }
+# narrow: the tooling step runs only own_files (the Check files, or the changed
+# test files after the affected tests), never the whole suite.
+narrow=0 own_files=() unit=()
 if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"
-  state=${RISA_CHECK_STATE:-}
-  # step NAME: the step running, for check-run.sh's log.
-  step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
   if names_files "${entries[@]}"; then
-    own_files=("${entries[@]}")
+    narrow=1 own_files=("${entries[@]}")
     echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
     unit=(run_project testFile "${own_files[@]}")
     failed=("${own_files[@]}")
@@ -116,6 +140,30 @@ if own=$(slice_check); then
     unit=(eval "$own")
     failed=("$own")
   fi
+elif affected_check; then
+  diff=$(git -C "$top" diff --name-only --diff-filter=d "$base...HEAD") || {
+    echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
+    exit 2
+  }
+  changed=()
+  while IFS= read -r f; do [[ -z $f ]] || changed+=("$f"); done <<< "$diff"
+  narrow=1
+  for f in ${changed[@]+"${changed[@]}"}; do
+    [[ $f != *.test.* && $f != *.spec.* ]] || own_files+=("$f")
+  done
+  if ((${#changed[@]})); then
+    echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
+    unit=(run_project affectedTests "${changed[@]}")
+  else
+    echo "The slice has no Check field and changes no file against $base: the slice check runs the project's check without its tests, and no test."
+    unit=(true)
+  fi
+  failed=("$(config_get commands.affectedTests)")
+fi
+if ((${#unit[@]})); then
+  state=${RISA_CHECK_STATE:-}
+  # step NAME: the step running, for check-run.sh's log.
+  step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
   step static
   timed static static_check || exit
   step unit
@@ -132,8 +180,12 @@ fi
 harness=()
 [[ $tooling != 2 ]] || harness=(--harness)
 only=()
-if [[ -n ${own_files+x} ]]; then
-  echo "The tooling step runs only the slice's Check file(s) among the tooling tests, but none the unit step ran: ${own_files[*]}."
+if ((narrow)); then
+  ((${#own_files[@]})) || {
+    echo "The slice changed no test file, so the tooling step runs no tooling test."
+    exit 0
+  }
+  echo "The tooling step runs only the slice's own test file(s) among the tooling tests, but none the unit step ran: ${own_files[*]}."
   for f in "${own_files[@]}"; do only+=(--file "$f"); done
   only+=(--ran)
 fi
