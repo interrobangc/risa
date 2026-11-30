@@ -12,7 +12,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
-| `web-console` | hold | — | `loops/console`, `loops/console-server.mjs`, `loops/console.mjs`, `loops/messages.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/backlog.md`, `bin/risa` | RISA-1215; plan it now, land the plan held (user, 2026-11-29: a planner on it, on hold) |
+| `web-console` | hold | — | `loops/message.mjs`, `loops/messages.mjs`, `loops/context.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/backlog.md` | RISA-1215; plan it now, land the plan held (user, 2026-11-29: a planner on it, on hold) |
 | `private-planning` | done | — | `backlog/`, `loops/config.mjs`, `loops/ask.mjs`, `loops/cost.mjs`, `loops/planner-model.mjs`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 | `private-planning-2` | done | `private-planning` | `loops/config.mjs`, `backlog/plan-home.mjs`, `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/check-plan.mjs`, `loops/cross-gate.mjs`, `loops/new.sh`, `loops/prompts/slice.sh`, `loops/rotate.sh`, `CHANGELOG.md` | — |
 | `private-planning-3` | — | `private-planning-2` | `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/new.sh`, `loops/prompts/topic.sh`, `loops/prompts/orchestrator.sh`, `loops/prompts/plan.sh`, `loops/land.sh`, `loops/rm.sh`, `loops/landed.mjs`, `loops/dispatch.mjs` | — |
@@ -87,6 +87,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1215 | feature | triaged | web-console |  | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
 | RISA-1216 | feature | triaged | web-console-2 |  | Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215). |
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
+| RISA-1218 | bug | triaged | private-planning-3 |  | With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds |
 
 ## Items
 
@@ -402,3 +403,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (plan/fleet-placement-2): Cut from RISA-1194 by the fleet-placement-2 planner (2026-11-29): a PRD stays small.
+
+### RISA-1218 · bug · With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds
+
+- status: triaged
+- prd: private-planning-3
+- owner:
+- commit:
+
+- 2026-11-29 (prd/private-planning-3): Found by slice 2 of private-planning-3: inbox.repo pointing at a missing store makes the store read return nothing quietly. Proposal: a store read that fails (clone/fetch error) is an error to planHome, so pull warns and --new refuses.
