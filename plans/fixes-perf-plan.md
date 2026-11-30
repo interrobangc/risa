@@ -11,10 +11,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-perf` |
-| ----- | ---- | ---- | ----- | ----- | --------------------------- |
+| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-perf` |
+| ----- | ---- | --------- | ----- | -------- | --------------------------- |
+| 12    | 4    | RISA-1224 | opus  | starting | —                           |
 
-No slice in flight (idle hand-over: wave 3 landed; nothing waiting for fixes-perf).
+**2026-11-30, wave 4:** RISA-1224 (check-plan's exponential `depth()`) triaged to fixes-perf from Caretook's inbox; slice 12 written. No running topic holds `loops/check-plan.mjs`.
 
 **2026-11-29, wave 4 boundary:** RISA-1180 (CI unit shards) names `scripts/ci/shards.mjs` and `component-durations.json`, which exist only in Caretook (`~/git/caretook/caretook.com`); Risa's CI has no unit shards. Noted on the item; Adm Satie (backlog) agreed: RISA-1180 dropped and sent back to Caretook as B-863. Nothing waits for fixes-perf; idle, rotating to close.
 
@@ -158,3 +159,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - Unit test (`loops/prompt.test.mjs`): the hotfix prompt carries the one-wait rule once and no per-command "in the background"; the golden prompt test passes.
+
+## Slice 12: check-plan's wave depth runs in linear time
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-plan.test.mjs
+
+**Build (RISA-1224):** `sliceWaves` in `loops/check-plan.mjs` (its `depth()`, about line 468) walks every `Blocked by` path with a copied seen set and no memo, so its cost grows about 3x per wave (14 waves take 1.2 s; a 21-wave plan takes minutes of CPU). It is reached by `check-plan --plan` and by `risa anchors` through `planBudget`. Memoize the depth per slice, keep the cycle guard, and never cache a result computed while inside a cycle. Keep every wave number it gives today.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/check-plan.test.mjs`): a wide 20-wave fixture plan (several slices per wave, each blocked by every slice of the wave before) gets its waves right well under a second; a plan with a `Blocked by` cycle still ends and reports as now.
