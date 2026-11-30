@@ -16,8 +16,9 @@
 # topic; a plan with no slice table counts once a landing of the branch brought
 # code (landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
 # with the old prose table, or when _Status_ can't be read, it marks nothing and
-# says so. A topic it won't mark done because work is left (a slice still to run,
-# an item not landed: RISA-1248) refuses, removing nothing, unless --force (which
+# says so. With no slice left, the topic's in-progress items are landed first (backlog
+# prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left
+# (a slice still to run, an inbox or triaged item: RISA-1248) refuses, removing nothing, unless --force (which
 # removes it without marking it done) or --replan; a standing topic never does.
 # Not marking done for another reason (a code tail, an unreadable registry or item
 # list, no slice table) removes it as before. Such a docs tail is landed in dev (a local merge), or
@@ -230,12 +231,21 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     elif [[ -n $left ]]; then
       echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
       work_left="slices $left are still to run"
-    elif ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-      node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
-      echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
-      [[ -z $items ]] || work_left="$items aren't landed yet"
     else
-      mark_done=$topic
+      # The close-out (RISA-1293): no slice left, so the topic's in-progress items land first; inbox
+      # and triaged ones are still work left. A sweep that fails leaves them in-progress, so left.
+      if ! swept=$(cd "$main" && backlog_run prd sweep "$topic" 2>&1); then
+        echo "The close-out sweep of $topic failed: ${swept##*$'\n'}"
+      elif swept=${swept##*$'\n'} && [[ $swept == "swept: "* && $swept != "swept: none" ]]; then
+        echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
+      fi
+      if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
+        node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
+        echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
+        [[ -z $items ]] || work_left="$items aren't landed yet"
+      else
+        mark_done=$topic
+      fi
     fi
   else
     echo "Not marking $topic done: plans/$topic-plan.md has no _Status_ slice table to read, and no landing of $branch brought code"
