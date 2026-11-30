@@ -21,7 +21,7 @@
 | ----- | ---- | --------- | ----- | ------------- | ------------------------------ |
 | 90    | 30   | RISA-1213 | opus  | agent working | —                              |
 
-Wave 30 (2026-11-29): slice 90 (RISA-1213, `guardOld` on the filesystem clock). asks-relay-2 is done, so `loops/dispatch.mjs` is free; sync at the wave start needed no merge. Rotated mid-wave right after spawning slice 90, on the user's word above, so the fresh session loads the current settings.json: respawn slice 90 with `risa prompt slice fixes-tooling 90 --continue` (opus) and restart the watch. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+Wave 30 (2026-11-29): slice 90 (RISA-1213, `guardOld` on the filesystem clock). asks-relay-2 is done, so `loops/dispatch.mjs` is free; sync at the wave start needed no merge. Rotated mid-wave right after spawning slice 90, on the user's word above; the fresh session respawned slice 90 with `--continue` (opus; the worktree held uncommitted work in `loops/dispatch.mjs`) and restarted the watch. RISA-1203 still parked at inbox until a tag with the land schema is installed.
 
 **Wave 29 landed** 2026-11-29 in main as be7b350f through PR #177: slice 89, opus (RISA-1212; merge 5cc6cc94). The dispatcher's `takeLock` guard now holds an `owner.<pid>.<random>` file (renamed into place) and a stale guard is removed only by deleting that owner file, then `rmdir`, mirroring slice 88 inside the region (no new import). CI unit green on ba93ed8e (run 46342274175). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (no doc names the guard). Report filed; to-test/2026-11-29-2151-fixes-tooling.md; slice worktree removed.
 
