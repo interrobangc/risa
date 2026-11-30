@@ -172,6 +172,9 @@ ${prd_cmd} <command>
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
     asks --done <id>          dismiss one (a read report, a question no longer needed)
+    asks --tidy [--json]      tidy the queue (the dispatcher does it each tick): reports expire after
+                              \$RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
+                              \$RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
     asks --go-between         live or none: whether the main backlog session relays questions
     asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
