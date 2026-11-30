@@ -19,10 +19,10 @@
 
 | Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
 | ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 91    | 31   | RISA-1219 | opus  | merged | c1de4f1e                       |
+| 91    | 31   | RISA-1219 | opus  | merged | 5f229739                       |
 | 92    | 31   | RISA-1221 | opus  | merged | a528523d                       |
 
-**Wave 31** (2026-11-30): slices 91 and 92, two full-suite load flakes; hot files `loops/land-unsynced.test.mjs`, `loops/stack.test.mjs`, `loops/test-limits.mjs`, `loops/browser.sh` (slice 92: `kill_tree` signals a parent before its children, so no shell prints "Terminated: 15"). CI unit on af97fdb9 (run 46362622994) failed: `loops/test-limits.test.mjs` pins land-unsynced to `scaledWait(BASE.testTimeout)`; sent back to slice 91.
+**Wave 31** (2026-11-30): slices 91 and 92, two full-suite load flakes; hot files `loops/land-unsynced.test.mjs`, `loops/stack.test.mjs`, `loops/test-limits.mjs`, `loops/browser.sh` (slice 92: `kill_tree` signals a parent before its children, so no shell prints "Terminated: 15"). CI unit on af97fdb9 (run 46362622994) failed: `loops/test-limits.test.mjs` pins land-unsynced to `scaledWait(BASE.testTimeout)`; sent back to slice 91; its fix (37827fe4, the pin takes a single-digit multiple) merged as 5f229739.
 
 **Wave 30 landed** 2026-11-29 in main through PR #179: slice 90, opus (RISA-1213; merge dce0f088). The dispatcher's `guardOld` reads a takeover guard's age on the filesystem's clock: a local `fsNow` (probe file beside the guard, mirroring `backlog/lock.mjs`, no new import); the `TAKEOVER_WAIT_MS` deadline stays on `Date.now()`. CI unit green on 4c398d10 (run 46348487553). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold (no doc names the guard). Report filed; to-test/2026-11-29-2249-fixes-tooling.md; slice worktree removed. Idle after it: no fixes-tooling item triaged; RISA-1203 still parked at inbox until a tag with the land schema is installed. Lane closed (`risa rm fixes-tooling`), standing: the dispatcher reopens it for the next triaged item.
 
