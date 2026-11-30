@@ -61,7 +61,6 @@ import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import { FILE_EXT, mergedSlices, sliceFields, sliceRows, sliceSections } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
-import { planText } from "../backlog/plan-home.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -721,13 +720,15 @@ export function parseArgs(argv) {
  * @param {{ tier: string, reason: string }} wave this diff's proposal
  *  * @param {{ repo: string, head: string, branch: string, standing: boolean }} where
  */
-function capped(wave, { repo, head, branch, standing }) {
+async function capped(wave, { repo, head, branch, standing }) {
   const waveTier = tierData().WAVE_TIER;
   const kinds = branchKinds();
   const topic = kinds.nameOf(branch, "prd");
   if (!waveTier || standing || !topic) return wave;
   const git = (/** @type {string[]} */ ...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
-  // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home).
+  // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home):
+  // imported here, so a checkout carrying loops/ alone still runs every other mode.
+  const { planText } = await import("../backlog/plan-home.mjs");
   const shown = planText(loadConfig().config, repo, topic, "plan", { ref: head });
   const left = shown === null ? null : slicesLeft(shown);
   const last = !left || !left.length;
@@ -777,7 +778,7 @@ async function cli({ propose, opts }) {
   if (propose) {
     const wave = proposeTier(changed, readPackages(changed, { repo, base, head }));
     const { tier, reason } = opts.branch
-      ? capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing })
+      ? await capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing })
       : wave;
     console.log([tier, reason, declaredStatus(tier, declared)].join("\n"));
   } else {
