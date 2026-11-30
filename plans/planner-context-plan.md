@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Wave 1** (2026-11-29): merged; CI unit green on 8baa6010 (run 46342783990); sync needed no merge; slice worktrees removed; PR #178 open, Codex review out.
+**Wave 1** (2026-11-29): merged; CI unit green on 8baa6010; PR #178; Codex out of credits, landing with --no-review. Docs at landing: the handbook (slice 2) holds the decisions, nothing more to fold.
 
 | Slice | Wave | State  | Merge into `prd/planner-context` |
 | ----- | ---- | ------ | -------------------------------- |
