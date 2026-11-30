@@ -6,6 +6,8 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
 **Models:** slices on opus (none marked sonnet).
 
 | Slice | Wave | State   | Merge into `prd/fleet-placement-2` |
@@ -15,7 +17,7 @@
 | 3     | 2    | planned |                                    |
 | 4     | 3    | planned |                                    |
 
-**Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
+**Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
 ## Architectural decisions
 
