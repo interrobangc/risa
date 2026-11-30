@@ -60,6 +60,10 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 const SID = "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const BG = "5d1c2b3a";
 const NAME = "slice-w-2";
+// A script's wait knob in whole seconds, scaled for the load as the test limits are (RISA-1251):
+// each ends on its event (the record marked rotating, the row seen, the old pid gone), so a
+// longer cap costs nothing when idle, and under a full suite's load 5 s ran out.
+const secs = (/** @type {number} */ s) => String(Math.ceil(scaledWait(s * 1000) / 1000));
 
 /** @type {string} */ let dir;
 /** @type {string} */ let slState;
@@ -85,8 +89,10 @@ beforeAll(() => {
     RISA_CLAUDE_BIN: stub,
     SLICE_STATE: slState,
     RISA_MACHINE_CONFIG: machine,
-    RISA_HEADLESS_WAIT: "5",
-    RISA_ROTATE_WAIT: "5",
+    RISA_HEADLESS_WAIT: secs(5),
+    RISA_ROTATE_WAIT: secs(5),
+    // rotate.sh's wait for rotate-into to start (rotate.mjs handoff-wait); the fixture's is a fixed 5.
+    RISA_ROTATE_START_WAIT: secs(5),
     RISA_LOAD_GATE: "off",
     RISA_USAGE_DIR: join(root, "usage"),
     RISA_SESSION_NAME: NAME,
