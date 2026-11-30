@@ -113,7 +113,8 @@
 // pulled copy is the files under <dir>/<paths.plans>, excluded from git, their store
 // blobs recorded in the worktree's git dir as the base. A repo topic reads as today.
 //   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
-//                                            refuses over a copy that differs from its base
+//                                            refuses over a copy that differs from its base; --new:
+//                                            a topic in neither the store nor the repo gets an empty base
 //   backlog plans save <topic> [-m M|--message M] [--dir D]   the changed files, one store commit; refuses
 //                                            when the store's copy changed since the pull
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
@@ -244,6 +245,7 @@ function parseArgs(argv) {
         "fix",
         "first",
         "last",
+        "new",
         "push",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
@@ -1718,7 +1720,7 @@ function plans(pos, opts) {
   const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
   const r =
     sub === "pull"
-      ? c.pull(config, topic, dir)
+      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new) })
       : sub === "save"
         ? c.save(config, topic, dir, message)
         : sub === "status"
