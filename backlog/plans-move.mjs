@@ -247,8 +247,6 @@ export function movePlans(o) {
   let wrote = {};
   /** @type {string | null} */
   let storeSha = null;
-  /** @type {string[]} */
-  let moved = [];
   /** What the last try's trunk commit would have moved, for the refusal. */
   let what = "";
   try {
@@ -344,7 +342,7 @@ export function movePlans(o) {
           wrote = { ...wrote, ...writing };
         }
       }
-      moved = movedNow;
+      const moved = movedNow;
       const prefsMoves = /** @type {"moving" | "skipped" | null} */ (prefsLot) === "moving";
 
       const busyLines = busy.map(
