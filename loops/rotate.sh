@@ -8,7 +8,8 @@
 # shell's ancestor claude process: a session started before session.sh.
 #
 # Refuses when plans/<topic>-plan.md has uncommitted changes (commit _Status_
-# first), when it finds no session, or when slice worktrees of the topic exist
+# first), or, for a topic whose plan is in the planning store, unsaved ones (`backlog
+# plans status` in the PRD worktree reads unsaved: save it first), when it finds no session, or when slice worktrees of the topic exist
 # (their agents would die with the session) unless --mid-wave, which ends them
 # too: the fresh session respawns them with --continue. A mid-wave rotation
 # for context (--reason context) also waits for the slices still at work (a
@@ -321,6 +322,11 @@ log_name=$name log_topic=$topic
 plan=plans/$topic-plan.md
 [[ -z $(git -C "$dir" status --porcelain -- "$plan" 2>/dev/null) ]] ||
   refuse "rotate: $plan has uncommitted changes: commit _Status_ first, so the fresh session reads where you are"
+# A store topic's pulled plan is excluded from git: its unsaved edits hold the same way.
+# Best effort: a status that can't be read (no config, no store) holds nothing.
+saved=$(cd "$dir" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+[[ $saved != unsaved:* ]] ||
+  refuse "rotate: $topic's plan has unsaved changes (${saved#unsaved: }): $backlog_cmd plans save $topic first, so the fresh session reads where you are"
 
 # A wave's run decides whether its slices have more to do: no new session until it's back.
 if [[ -z $mid_wave ]]; then

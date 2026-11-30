@@ -18,6 +18,7 @@ import {
 } from "./rotate.mjs";
 import { pick } from "./dispatch-pick.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { BRANCH } from "../backlog/inbox-store.mjs";
 import {
   git,
   plan,
@@ -356,6 +357,74 @@ describe("pnpm prd rotate", () => {
     } finally {
       git(main, "worktree", "remove", "--force", join(loops, "w-1"));
       git(main, "branch", "-D", "slice/w/1");
+    }
+  });
+
+  it("holds on a store topic's unsaved pulled plan, and goes ahead once saved", async () => {
+    // A temp bare store holding fixture/s-{prd,plan}.md, a config with inbox.planning on it, and
+    // a PRD worktree of s with no plan in the repo: the pull fills it, excluded from git.
+    const remote = join(root, "plan-store.git");
+    const seed = join(root, "plan-store-seed");
+    const id = ["-c", "user.email=test@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false"];
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    execFileSync("git", ["init", "-q", seed]);
+    mkdirSync(join(seed, "fixture"));
+    writeFileSync(join(seed, "fixture/s-prd.md"), "# PRD: s\n");
+    writeFileSync(join(seed, "fixture/s-plan.md"), plan(`${MERGED}\n| 3 | 2 | not started | |`));
+    git(seed, "add", ".");
+    execFileSync("git", ["-C", seed, ...id, "commit", "-q", "-m", "seed"]);
+    git(seed, "push", "-q", remote, `HEAD:${BRANCH}`);
+    const config = join(root, "store-config.json");
+    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+    writeFileSync(config, JSON.stringify({ ...raw, inbox: { repo: remote, planning: true } }, null, 2));
+    const storeEnv = {
+      RISA_CONFIG: config,
+      RISA_INBOX_STORE: join(root, "plan-store-clones"),
+      RISA_MACHINE_CONFIG: join(root, "no-machine.json"),
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    };
+    const swt = join(loops, "s");
+    git(main, "worktree", "add", "-q", "-b", "prd/s", swt, "dev");
+    const plans = (...args) =>
+      spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", ...args], {
+        cwd: swt,
+        encoding: "utf8",
+        env: { ...env, ...storeEnv },
+      });
+    try {
+      expect(plans("pull", "s").status).toBe(0);
+      const planFile = join(swt, "plans/s-plan.md");
+      writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
+      expect(git(swt, "status", "--porcelain")).toBe("");
+      const log = runLog();
+      let r = run("prd.sh", ["rotate", "s"], { ...storeEnv, ...log.env });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(
+        "rotate: s's plan has unsaved changes (plan): pnpm backlog plans save s first, so the fresh session reads where you are",
+      );
+      expect(log.rotations()).toEqual([
+        expect.objectContaining({ topic: "s", name: "prd-s", outcome: "refused", line: r.stderr.trim() }),
+      ]);
+
+      expect(plans("save", "s").status).toBe(0);
+      const s = start(
+        "bash",
+        [scripts("session.sh"), "prd-s", "--", "x"],
+        { ...storeEnv, STUB_MODE: "wait", STUB_NAME: "prd-s" },
+        swt,
+      );
+      await until(() => existsSync(join(state, "ready")));
+      const pid = stubPid();
+      r = run("prd.sh", ["rotate", "s"], storeEnv);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      process.kill(pid, "SIGTERM");
+      await s.done;
+    } finally {
+      git(main, "worktree", "remove", "--force", swt);
+      git(main, "branch", "-D", "prd/s");
     }
   });
 
