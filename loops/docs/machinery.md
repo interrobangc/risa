@@ -8,22 +8,33 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks every 60 s in its own tab: one action from the pick (start, plan or reopen, by row, under the cap, no hot-file clash), the keep-alive (backlog, inbox), session requests, the context and stuck follow-ups, the pickup, `tidy` every 6 h.
-- **The stuck watch** asks once per stall of a managed run-through orchestrator ("rotate it now", idle standing: "close it out", or "leave it"; never defaults): **quiet** (no heartbeat for 30 min, nothing running), a watch action unhandled, or **notified** (a notice after its turn ended, no turn for 10 min).
-- **The fleet,** at the project's home: each tick applies store answers to local asks and the project's ranks to the pick (none when unreadable or `RISA_FLEET_RANKS=off`), and writes the digest when due.
-- **The stop mark:** `--stop` and `--restart` record the end (`stopped` in `.loops/.dispatch.json`: pid, time, why); each end logs to `.dispatch.log`; a gone pid with no mark crashed.
+- **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan, reopen, by row, capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h.
+- **The keep-alive** stands the inbox and first work repo's backlog session; others open on demand, close at 30 idle min.
+- **The tender** (unless `RISA_TENDER=off`) acts on `{{prd}} tend`.
+- **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land/start.
+- **The stuck watch** asks once per stalled run-through orchestrator: **quiet** (no heartbeat 30 min), an unhandled watch action, or **notified** (notice, no turn 10 min).
+- **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims or offers; claims renew, land, drop; inbox keeper: the machine's. Away: claimed lanes rotate, reopen, resume; places offers. `{{prd}} fleet`; `fleet queue`: offers, run here?
+- **A start's account:** most headroom, as `account`; a dry one moves.
+- **The stop mark:** `--stop`, `--restart` mark `stopped` in `.dispatch.json`; ends in `.dispatch.log`; a gone pid unmarked crashed.
 
 ## The load gate
 
-Busy: the 5-minute load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks and starts). Those wait, up to `RISA_LOAD_WAIT` (600 s); `{{prd}} start` only warns, the dispatcher starts nothing. An unread load isn't busy; `RISA_LOAD_GATE=off`.
+Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait up to `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns, the dispatcher starts nothing. Unread isn't busy; `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
-A `session.sh` session (prd, plan, backlog, inbox, hotfix, recovery) has `.loops/.sessions/<name>.json` (pid, kind, topic, dir, managed) until its worktree goes; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` branch is a loop) and lists what's open (exit 3), or releases its leases and ends it; a loop only reports.
+A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goes; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` loop only reports) and lists what's open (exit 3), or releases its leases and ends it.
+
+**Headless** (`claude --bg`): `loops/headless.mjs`'s header.
+
+### Allowed commands
+
+`loops/context-settings.json` (the inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (it pushes the trunk): auto mode's classifier would stall an unattended session's own lifecycle. Nothing else; headless slices inherit it (`backlog note`).
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe ones. Never dirty or unmerged work, the main checkout, sessions.
-- `rm.sh <name>` removes worktree, stack, test DB, slot, merged branch; refuses dirty work or leftover slices without `--force`.
-- **A cross-repo side** (`loops/cross.mjs`): worktrees `<home>-<topic>[-<n>]`, marker `.loops/.cross/<home>-<topic>.json`; its slices commit as `<home>-<topic>` and note the home's backlog; the home's `rm` ends both.
-- **`{{prd}} cost [<topic>]`**: tokens by model per slice, from transcripts and the ledger (`.loops/.cost/`).
+- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe (never dirty or unmerged work, main checkout, sessions).
+- `rm.sh <name>` removes worktree, stack, DB, slot, merged branch; dirty or leftover slices need `--force`.
+- **A cross-repo side**: worktrees `<home>-<topic>[-<n>]`, its slices note the home's backlog; the home's `rm` ends both.
+- **`{{prd}} cost [<topic>]`**: tokens by model per slice (`.loops/.cost/`).
+- **Landing batches** queue in `.loops/.batch/`, led by the oldest live one.

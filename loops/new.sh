@@ -10,6 +10,22 @@
 # (override the default), --base B (branch from B instead), --plan-file F (a
 # slice's plan text from F instead of the committed plan).
 #
+# The plan pulls (inbox.planning on): a store topic's slice, every prd worktree and
+# every plan worktree run `backlog plans pull <topic>` in the new worktree (a plan
+# worktree's with --new: a topic in neither the store nor the repo gets an empty store
+# copy); a failed pull warns and the cut goes on. Without the setting, no pull.
+#
+# A headless slice (RISA-912): on a machine whose config's `headless` lists
+# `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
+# own headless session (slice-session.mjs start: record slice-<topic>-<n>, the
+# plan's model, the orchestrator's config folder), and this prints its line
+# (`started headless: …` or `headless launch failed: …`; a failed launch doesn't
+# fail this: the orchestrator spawns the agent as before). --continue (before the
+# kind or after <n>) starts it with the --continue prompt, also on an existing
+# worktree; --restart on an existing worktree is slice-session.mjs restart (stop
+# the session, start it again with --continue) and nothing else. Neither starts
+# anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
+#
 # A slice whose plan gives `Repo: <project>` naming another configured project (a
 # side; cross.mjs) is made there, only by a `tool.self` home (Risa's own): this
 # file runs from the side's main checkout, `new.sh prd <home>-<topic>` first when
@@ -35,9 +51,11 @@ set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
-slot="" stack="" base="" plan_file=""
+slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0
 while [[ ${1:-} == --* ]]; do
   case $1 in
+    --restart) restart=1; shift ;;
+    --continue) continuing=1; shift ;;
     --slot) slot=${2:?--slot N}; shift 2 ;;
     --stack) stack=1; shift ;;
     --no-stack) stack=0; shift ;;
@@ -53,12 +71,32 @@ kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
   echo "refused: topic \"$topic\": lowercase letters, digits and dashes, starting with a letter or digit" >&2
   exit 1
 }
+if ((restart || continuing)) && [[ $kind != slice ]]; then
+  echo "--restart and --continue are a slice's" >&2; exit 1
+fi
 case $kind in
   prd) name=$topic branch=$prd_prefix$topic base=${base:-$trunk} stack=${stack:-1}
     if [[ ! -e $loops/$name ]] && (($(prd_count) >= max_prds)); then
       echo "already $(prd_count) PRD worktrees (cap $max_prds; from $max_prds_from: ${prd_cmd} dispatch --cap <n> changes it)" >&2; exit 1
     fi ;;
   slice) n=${3:?slice number}; [[ $n =~ ^[0-9]+$ ]] || { echo "slice number: digits" >&2; exit 1; }
+    for flag in "${@:4}"; do
+      case $flag in
+        --restart) restart=1 ;;
+        --continue) continuing=1 ;;
+        *) echo "slice takes --restart or --continue, not $flag" >&2; exit 1 ;;
+      esac
+    done
+    # A headless slice's session on an existing worktree: --restart, or --continue.
+    slice_session=$(dirname "$0")/slice-session.mjs
+    if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
+      [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
+      if ((restart)); then exec node "$slice_session" restart "$topic" "$n"; fi
+      if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+        node "$slice_session" start "$topic" "$n" --continue || true
+        exit 0
+      fi
+    fi
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
     # The registry's rows answer it as they answer rotate's close (rotate.mjs
@@ -76,8 +114,20 @@ case $kind in
       [[ -r $plan_file ]] || { echo "--plan-file $plan_file: no such file" >&2; exit 1; }
       plan_ref=$plan_file plan_text=$(<"$plan_file")
     else
-      plan_ref=${base:-$prd_prefix$topic}:$(config_get paths.plans)/$topic-plan.md
+      plan_at=${base:-$prd_prefix$topic}
+      plan_ref=$plan_at:$(config_get paths.plans)/$topic-plan.md
       plan_text=$(git -C "$main" show "$plan_ref" 2>/dev/null || true)
+      # A store topic's plan (inbox.planning; the plan's home): `plans show` prints the
+      # store's text, which then wins and names the store; for a repo topic it prints
+      # what the git show above read. Best effort: a store that can't be reached, or a
+      # show that fails, leaves the repo read, as before. Without the setting, no show.
+      store_text=""
+      if [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
+        store_text=$(cd "$main" && backlog_run plans show "$topic" plan --ref "$plan_at" 2>/dev/null) || store_text=""
+      fi
+      if [[ -n $store_text && $store_text != "$plan_text" ]]; then
+        plan_ref="inbox store: $topic-plan.md" plan_text=$store_text plan_from_store=1
+      fi
     fi
     planned=no model=opus
     if [[ -n $plan_text ]]; then
@@ -86,7 +136,11 @@ case $kind in
       # (RISA-1015). Resuming an existing branch is never refused.
       if ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
         ! grep -Eqi "^#{2,4}[[:space:]]+slice[[:space:]]+0*$((10#$n))([^[:alnum:]_]|$)" <<<"$plan_text"; then
-        echo "refused: slice $topic-$n: no \"Slice $n\" section in the committed plan ($plan_ref); commit the plan first" >&2
+        if ((plan_from_store)); then
+          echo "refused: slice $topic-$n: no \"Slice $n\" section in the saved plan ($plan_ref); save the plan first (backlog plans save $topic)" >&2
+        else
+          echo "refused: slice $topic-$n: no \"Slice $n\" section in the committed plan ($plan_ref); commit the plan first" >&2
+        fi
         exit 1
       fi
       planned=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
@@ -180,6 +234,23 @@ fi
 # The run log (run-log.mjs): a slice's start, for the metrics command. Never fails.
 [[ $kind != slice ]] || run_log slice-start "name=$name" "branch=$branch" "slice:=$n" "base=$base"
 cd "$dir"
+# A store topic's slice: the store's plan and PRD into the worktree (`plans pull`,
+# excluded from git), so its prompt, fields and check hook read them as a repo plan's.
+# A failed pull warns and the cut goes on.
+# A PRD or plan worktree, with inbox.planning on: `plans pull` too, so an orchestrator
+# reads and keeps a store topic's plan there; a plan worktree's pull is `--new`, so a
+# topic in neither the store nor the repo starts as an empty store copy that `plans
+# save` writes to the store. A repo topic pulls nothing. A failed pull warns, as a
+# slice's does. Without the setting, no pull.
+pull_opts=()
+if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
+  plan_from_store=1
+  [[ $kind == prd ]] || pull_opts+=(--new)
+fi
+if ((plan_from_store)); then
+  backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"} ||
+    echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
+fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
 # worktree, here).
 if project_command hooksInstall >/dev/null 2>&1; then run_project hooksInstall; fi
@@ -226,6 +297,12 @@ fi
 [[ $kind != slice ]] || echo "  model        spawn its agent on $model (the plan's Model field)"
 [[ $kind != slice || -z ${RISA_CROSS_HOME:-} ]] ||
   echo "  risa         $RISA_CROSS_HOME/bin/risa (the topic's Risa; plain risa runs the pinned release)"
+# A headless slice (RISA-912): its own session, when the machine lists `slice`.
+if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+  start_opts=()
+  ((continuing)) && start_opts+=(--continue)
+  node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
+fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"

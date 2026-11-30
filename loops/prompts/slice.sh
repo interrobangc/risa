@@ -13,9 +13,13 @@ for flag in "${@:4}"; do
   esac
 done
 # The slice's fields (Stack, Reads, Tests, Model) from its plan: this worktree's
-# copy, else prd/<topic>'s. Missing fields get the defaults and a warning; an
-# unknown Model refuses the prompt.
-plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null || git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
+# copy, else the plan's home's (`plans show`: a store topic's from the store, a repo
+# topic's at prd/<topic>; inbox.planning only), else prd/<topic>'s. Missing fields get
+# the defaults and a warning; an unknown Model refuses the prompt.
+plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
+  { [[ $(config_get inbox.planning 2>/dev/null || true) == true ]] &&
+    (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
+  git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
 fields_cli=$(dirname "$0")/slice-fields.mjs
 node "$fields_cli" "$n" --get model <<<"$plan_text" >/dev/null 2>&1 || {
   node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
@@ -102,8 +106,8 @@ cat <<EOF
 - Read your handbook ($(role_doc loop) prints it) and follow it exactly: its _Loop rules_, the rules across PRDs it points to, and the _Hand-off_ format for your final message.
 - **Batch your turns:** independent reads, greps, commands and edits go in one turn, and a file under about 400 lines is read whole, not in \`sed -n\` chunks (your handbook's _Reads and turns_).
 $stack_line Delete any scratch scripts before you commit.
-- Check with \`$prd_cmd check --quick "slice hand-off"\` (it takes a check lease and needs a clean tree, so commit first), never a bare \`$check_cmd\`. On your slice branch it is the slice check: typecheck, lint, format, then the test files your slice's \`Check:\` field names when the config runs one file (\`commands.testFile\`), else every unit test and only the integration and component test files you added or edited (and the tooling tests when you change the tooling). Run no other component test or browser check: the orchestrator runs the rest and sends you what breaks. Run it, and any command likely past about 2 minutes, with \`run_in_background\`, then wait with \`$prd_cmd wait check\`, never \`pgrep -f\`.$format_line
-- **Wait, never poll.** Wait on each background job with its one wait (\`$prd_cmd wait check\` for a check, run again each time it exits 75), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. After your hand-off, a turn woken by nothing new ends at once.
+- Check with \`$prd_cmd check --quick "slice hand-off"\` (it takes a check lease and needs a clean tree, so commit first), never a bare \`$check_cmd\`. On your slice branch it is the slice check: typecheck, lint, format, then the test files your slice's \`Check:\` field names when the config runs one file (\`commands.testFile\`), else every unit test and only the integration and component test files you added or edited (and the tooling tests when you change the tooling). Run no other component test or browser check: the orchestrator runs the rest and sends you what breaks. Run it as a job, \`$prd_cmd job run --label "slice check" -- $prd_cmd check --quick "slice hand-off"\`, with \`run_in_background\` (any command likely past about 2 minutes runs the same way, \`$prd_cmd job run --label <what> -- <command>\`): it prints \`job <id>\` and follows it to its end; from then on its one wait is \`$prd_cmd job wait <id>\`, never \`$prd_cmd wait check\` or \`pgrep -f\`.$format_line
+- **Wait, never poll.** Wait on each background job with its one wait (\`$prd_cmd job run\`, then \`$prd_cmd job wait <id>\`), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. After your hand-off, a turn woken by nothing new ends at once.
 - **Never end your turn before your hand-off is written:** a turn that ends while a check runs stops you with no hand-off.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion; long check output goes to a haiku helper too (your handbook's _Loop rules_).
 - Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`. The commit-msg hook refuses anything else.
@@ -116,6 +120,7 @@ if [[ -n $continuing ]]; then
   cat <<EOF
 
 **You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost. Before writing any code:
+- **Jobs first:** run \`$prd_cmd job list --mine\` before running any check again. Re-attach to a \`running\` one (a check the earlier agent started) with \`$prd_cmd job wait <id>\` in the background; read an ended one's result with \`$prd_cmd job show <id>\`.
 - Read what it did: \`$log_cmd --oneline $prd_branch..HEAD\`, \`git status\`, \`git diff $prd_branch...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken.
 - Check that against the slice's acceptance criteria and finish what's missing from there. Don't start over, and don't redo committed work.
 - If everything is committed and \`$prd_cmd check\` (or \`--quick\`) passes, don't rebuild: run whatever the slice's checks still need, and write the hand-off from the branch (its commits are the record).

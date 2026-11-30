@@ -202,7 +202,8 @@ describe("the session-request tick", () => {
   it("the keep-alive never reopens a named session", () => {
     deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
     writeFileSync(join(root, "processes"), "claude-stub --remote-control backlog You are\n");
-    ok(["--once"], { RISA_KEEP_SESSIONS: "on" });
+    // The tender (queue-tender) is its own kept kind: off here, so every open counts.
+    ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
     expect(openCalls()).toEqual([]);
   });
 

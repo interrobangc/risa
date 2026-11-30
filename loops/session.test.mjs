@@ -45,6 +45,7 @@ const SCRIPTS = [
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" > "$STUB_STATE/config-dir"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
+env > "$STUB_STATE/env"
 `;
 
 let root, tool, project, outside, state, env;
@@ -184,5 +185,83 @@ describe("session.sh's first record (RISA-1064)", () => {
     expect(readFileSync(join(state, "args"), "utf8")).toContain(
       `Capt ${personaFor("prd", "prd-lantern-wicks")?.name} · prd-lantern-wicks (project)`,
     );
+  });
+});
+
+describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
+  const hotfix = (/** @type {string[]} */ args) =>
+    spawnSync("bash", [join(tool, "loops/session.sh"), "hotfix-trim", "--", ...args], {
+      cwd: project,
+      encoding: "utf8",
+      env,
+    });
+  const rec = () => JSON.parse(readFileSync(join(project, ".loops/.sessions/hotfix-trim.json"), "utf8"));
+  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
+
+  it("gives a fresh hotfix an id and records it; --continue keeps it, --resume <id> records that one", () => {
+    expect(hotfix(["--model", "opus", "a prompt"]).status).toBe(0);
+    const id = rec().session;
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(args().slice(0, 2)).toEqual(["--session-id", id]);
+    expect(hotfix(["--model", "opus", "--continue"]).status).toBe(0);
+    expect(args()).not.toContain("--session-id");
+    expect(rec().session).toBe(id);
+    const other = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
+    expect(hotfix(["--resume", other]).status).toBe(0);
+    expect(args()).not.toContain("--session-id");
+    expect(rec().session).toBe(other);
+  });
+
+  it("gives no other kind an id", () => {
+    expect(session(project).status).toBe(0);
+    expect(args()).not.toContain("--session-id");
+    expect(record(project).session).toBeUndefined();
+  });
+});
+
+describe("session.sh started from inside a Claude Code session (RISA-1187)", () => {
+  it("starts claude without the parent's session identity, keeping the account and Risa's own", () => {
+    const parent = {
+      CLAUDECODE: "1",
+      CLAUDE_CODE_CHILD_SESSION: "1",
+      CLAUDE_CODE_SESSION_ID: "5b1e9c3a-7d2f-4a6e-9c8b-1f0e2d3c4b5a",
+      CLAUDE_CODE_SESSION_ATTENDED: "1",
+      CLAUDE_CODE_CHILD_NOTES_DIR: "/tmp/notes/",
+      CLAUDE_PID: "4242",
+      CLAUDE_CODE_MESSAGING_TOKEN: "fictional-token",
+      CLAUDE_CONFIG_DIR: "/acct/inherited",
+      CLAUDE_CODE_USE_BEDROCK: "1",
+      RISA_FLEET_NOTE: "kept",
+    };
+    for (const kind of ["prd-harbor-docks", "hotfix-trim"]) {
+      const r = spawnSync("bash", [join(tool, "loops/session.sh"), kind, "--", "a prompt"], {
+        cwd: project,
+        encoding: "utf8",
+        env: { ...env, ...parent },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      const seen = Object.fromEntries(
+        readFileSync(join(state, "env"), "utf8")
+          .split("\n")
+          .filter((l) => l.includes("="))
+          .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+      );
+      for (const gone of [
+        "CLAUDECODE",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_PID",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+      ])
+        expect(seen[gone], gone).toBeUndefined();
+      // The project's account (host.mjs), not the parent's; settings and RISA_* pass through.
+      expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/project");
+      expect(seen.CLAUDE_CODE_USE_BEDROCK).toBe("1");
+      expect(seen.RISA_FLEET_NOTE).toBe("kept");
+      expect(seen.RISA_SESSION_PID).toMatch(/^\d+$/);
+    }
   });
 });

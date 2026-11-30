@@ -28,12 +28,18 @@
 //   - plan: `new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
+//   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
+//     headlessKinds; RISA-438): the same line with --headless after --managed, run by the
+//     tick itself (bash -c, from the main checkout; no tab): a Claude Code background
+//     session (headless.mjs). One that exits non-zero opens the tab line as above, its
+//     line saying `headless launch failed (<why>); opened in a tab`;
 //   - reopen: the opener (`open-session.sh <worktree> --background`), counted
 //     once its tab opens;
 //   - keep-alive (keep-alive.mjs), beside the pick and outside the PRD slots:
 //     a fresh managed backlog session, and the inbox session (once its folder
-//     is trusted), through the opener when none is live, or its own question
-//     after three quick deaths. RISA_KEEP_SESSIONS=off;
+//     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
+//     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
+//     own question after three quick deaths. RISA_KEEP_SESSIONS=off;
 //   - session requests (session-requests.mjs), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
@@ -77,7 +83,9 @@
 // each managed prd or plan session not running a landing (marked stalled; KILL a tick
 // later if it ignored TERM), files one report naming the live hand-opened, backlog and
 // inbox ones (never ended), and opens no
-// claude at all: no helper, session request, context or stuck follow-up. An
+// claude at all (a headless record, RISA-438, is ended by `headless.mjs stop <name>`, never
+// a signal to its pid, here, at the account swap's end and at the end before a resume; a
+// tab record is signalled as before): no helper, session request, context or stuck follow-up. An
 // unknown reading never drains; with a session live past RISA_USAGE_STALE_MIN,
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
 // With the machine config's `accounts`, the drain judges the current account (account.mjs,
@@ -86,6 +94,12 @@
 // the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
+//
+// Then, after the drain's actions, the job tick (job-tick.mjs, RISA-1202): `node job.mjs tick
+// --drain <the drain's state>` in the main checkout (--dry-run on a dry tick), paused or not:
+// a waiting job whose runner is gone and a lost `--rearm` one are re-armed (an agent job not
+// while draining or limited), another lost one reported once. Each line it prints is logged
+// as `jobs: <line>`; a failure is one line, and the tick carries on.
 //
 // Then, before the pick, the resume after a limit (resume.mjs): each managed orchestrator
 // or planner marked stalled whose reset has passed is claimed (its mark cleared), so the
@@ -130,6 +144,23 @@
 // pin.mjs's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
 //
+// Each tick, not while limited, it pushes a headless session's question (RISA-438: the
+// session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
+// oldest unpushed open one goes through the helper (helperLine) with the line `ask` would
+// have printed, and is marked `pushedAt` once the helper started; a helper that didn't
+// start is retried next tick (pushStep). Beside the due defaults, the go-between's
+// fallback (asks-relay; asks.mjs fallbackPushes): a `push: "go-between"` question nobody
+// relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
+// go-between (the main backlog session) has gone, and whose asker is headless, ended or
+// the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
+// send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
+// filed RISA_ASK_REPORT_DAYS (3) ago expires, and an ask answered or dismissed
+// RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
+// answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
+// start their helper only when `risa ask` printed its push line: while a go-between is
+// live it prints the relay line, and none starts; a stall question addressed to a live
+// tender (asks.mjs TENDER_LINE) starts none either, and logs it as held for the tender.
+//
 // The message watcher (message-pickup.mjs watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
 // when this machine holds the home and none is live (.loops/.messages-watch.lock's
@@ -152,7 +183,7 @@
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
 //
-// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3):
+// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (1):
 // the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
@@ -180,6 +211,39 @@
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
+//
+// The machine record (fleet-machine.mjs, loaded with it): the inbox keeper's dispatcher
+// (home.mjs inboxKeeper) writes this machine's record to its inbox store when one is due,
+// each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
+//
+// The lane's account (account.mjs laneAccountStep, RISA-1194): each tick, this repo's live
+// managed lanes whose record names an account at the swap line or stalled move to the best
+// other (headroomAccount over the others), written to the record as `account` and
+// `accountAt`; the context hook tells the session to hand off, and its rotation opens on the
+// new one. A record's own account keeps it out of the machine's swap (autoSwapOf, swapOf).
+// RISA_FLEET_PLACEMENT=off or RISA_CLAUDE_CONFIG_DIR: none.
+//
+// The claims and the offer (fleet-claims.mjs, RISA-1194): at home, the store's claims (last
+// fetched copy) apply to the pick's facts after the budget (applyClaims: another machine's
+// running claim is a running row, its landed claim a done one); the pick's start claims
+// first (homeStep: a refused claim skips it, naming the holder), and one the machine can't
+// run (the load gate busy, or machine.json's `lanes` full) is the digest's `offer` while its
+// plan is on origin's trunk (`offer` in .dispatch.json keeps its `at`). Each tick, home or
+// not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
+// Away from the home (the homes file names another machine), this machine's running claims
+// are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
+// alone (fleet-queue.mjs awayFacts) takes its reopen, or its ask after the last reopen, past
+// the home gate, as does the resume of a lane's session; anything else stays held (the
+// tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
+//
+// The placement (fleet-queue.mjs placeTick, fleet-placement-2): away from the home, not
+// paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
+// resume, the first offer in the store's queue this machine can run (runnableHere), when it
+// is this project's, is claimed (claimIn, on the start's account), the main checkout checked
+// clean on the trunk, the trunk fast-forwarded to origin's, its readiness read (no fetch), and
+// it becomes this tick's start past the home gate (the worktree, the record, the session); a
+// failure after the claim, the start case's included, drops it (dropIn). A dry run prints
+// `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -200,8 +264,25 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { dismissAsk, getAsk, listAsks, settleDue, span } from "./asks.mjs";
-import { CAPTAIN_SESSION, nextCaptain } from "./captain.mjs";
+import {
+  ARCHIVE_DAYS,
+  RELAY_MIN,
+  REPORT_DAYS,
+  TENDER_LINE,
+  dismissAsk,
+  fallbackPushes,
+  getAsk,
+  handToDispatcher,
+  listAsks,
+  markPushed,
+  pushText,
+  settleDue,
+  span,
+  tidyAsks,
+  toPush,
+} from "./asks.mjs";
+import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
@@ -230,7 +311,16 @@ import {
   swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { MACHINE_DIR, accountsOf, loadMachineConfig, workSwitch } from "./machine.mjs";
+import {
+  MACHINE_DIR,
+  accountsOf,
+  headlessKinds,
+  laneCapOf,
+  loadMachineConfig,
+  repoEntry,
+  tagsOf,
+  workSwitch,
+} from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -243,10 +333,22 @@ import {
 import { doneFlags, landedTopics } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
-import { START_GRACE_MS, clearKeepStops, keepAliveDecision, keepAnswerAction } from "./keep-alive.mjs";
+import {
+  START_GRACE_MS,
+  clearKeepStops,
+  hasRemoteControl,
+  keepAliveDecision,
+  TENDER_KIND,
+  keepAnswerAction,
+  keptKinds,
+  remoteNamesOf,
+} from "./keep-alive.mjs";
+import { backlogDirty, openAsksOf } from "./bye.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
+import { listMessages, ownMailbox } from "./messages.mjs";
+import { frontDoor, idleDecision, idleMinOf, newMail, wakeOf } from "./on-demand.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -273,8 +375,8 @@ import {
 } from "./session-requests.mjs";
 import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
-import { clearStalled, markStalled, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
+import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -342,12 +444,13 @@ export function tidyDue(
 export const sh = (/** @type {string} */ s) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** The command a new managed, run-through session's tab runs. */
+/** The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless). */
 export function sessionLine(
-  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string }} */ s,
+  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string,
+   *   headless?: boolean }} */ s,
 ) {
   const name = `${s.kind}-${s.topic}`;
-  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed -- `;
+  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
@@ -502,17 +605,21 @@ export const staleCode = (
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
  * stopped. Before each tick but the first, CURRENT (the tool's own code
  * hash) is compared with STARTED: changed, it returns { stale: true } without
- * ticking, so the caller re-execs between ticks. --once ticks once.
+ * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
+ * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
+ * message in the mailbox, RISA-1169); without it the sleep is one call.
  */
 export async function runLoop(
   /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
-   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown> }} */ {
+   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown>,
+   *   woken?: () => boolean }} */ {
     every,
     once = false,
     step,
     started,
     current,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    woken,
   },
 ) {
   for (let n = 0; ; n++) {
@@ -522,7 +629,29 @@ export async function runLoop(
     }
     await step();
     if (once) return { stale: false };
-    await sleep(every * 1000);
+    if (!woken) {
+      await sleep(every * 1000);
+      continue;
+    }
+    for (let left = every * 1000; left > 0; left -= 1000) {
+      await sleep(Math.min(1000, left));
+      if (left > 1000 && woken()) break;
+    }
+  }
+}
+
+/**
+ * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
+ * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
+ * loop's sleep wakes on one the tick didn't see.
+ */
+export function undeliveredIds(/** @type {string} */ main, env = process.env) {
+  try {
+    return listMessages(ownMailbox(main, env))
+      .filter((m) => !m.deliveredAt)
+      .map((m) => String(m.id));
+  } catch {
+    return null;
   }
 }
 
@@ -580,6 +709,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   inboxReported?: boolean,
  *   home?: import("./home.mjs").HomeState,
  *   fleet?: import("./fleet-digest.mjs").DigestState,
+ *   machine?: import("./fleet-machine.mjs").MachineState,
  *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
  *   finish?: { reported?: string[] },
  *   landIdle?: import("./land-idle.mjs").LandIdleState,
@@ -628,25 +758,123 @@ export function lockHolder(/** @type {string} */ lock) {
   }
 }
 
-/** How long a takeover guard may stand before it counts as a crashed taker's and is removed. */
+/** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
 export const TAKEOVER_STALE_MS = 10_000;
 /** How long a taker waits for another's takeover guard before it gives up. */
 const TAKEOVER_WAIT_MS = 2_000;
+/** A takeover guard's owner file name starts so: `owner.<pid>.<random>`, unique to one taker. */
+const GUARD_OWNER = "owner.";
 
 const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** `guard`'s entries, or null when it is gone. */
+const guardNames = (/** @type {string} */ guard) => {
+  try {
+    return readdirSync(guard);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
+ * process clock when it can't be written (mirrors backlog/lock.mjs's, RISA-1213).
+ */
+const fsNow = (/** @type {string} */ path) => {
+  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
+  try {
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  } catch {
+    return Date.now();
+  } finally {
+    try {
+      unlinkSync(probe);
+    } catch {
+      /* never written */
+    }
+  }
+};
+
+/**
+ * True when `path` exists and is older than TAKEOVER_STALE_MS on the filesystem's
+ * own clock, so a skewed file clock can't misjudge a guard (RISA-1213). The clock
+ * probe goes beside `probeAt` (default `path`): an owner file is judged with no
+ * probe landing in its guard.
+ */
+const guardOld = (/** @type {string} */ path, /** @type {string} */ probeAt = path) => {
+  let mtime;
+  try {
+    mtime = statSync(path).mtimeMs;
+  } catch {
+    return false; // gone: released meanwhile
+  }
+  return fsNow(probeAt) - mtime > TAKEOVER_STALE_MS;
+};
+
+/**
+ * Takes `guard` for PID: its owner file name when this taker now holds it, null when
+ * another's stands. Made whole in a directory of its own (one owner file) and renamed
+ * into place, so a held guard is never empty; the rename lands only where no guard
+ * is or an empty leftover is. A fresh empty guard is an older taker's (made bare by
+ * mkdir) and is waited on.
+ */
+function takeGuard(/** @type {string} */ guard, /** @type {number} */ pid) {
+  const names = guardNames(guard);
+  if (names && names.length === 0 && !guardOld(guard)) return null;
+  const owner = `${GUARD_OWNER}${pid}.${Math.random().toString(16).slice(2, 14)}`;
+  const tmp = `${guard}.new.${owner}`;
+  mkdirSync(tmp);
+  try {
+    writeFileSync(join(tmp, owner), "");
+    renameSync(tmp, guard);
+    return owner;
+  } catch (e) {
+    try {
+      unlinkSync(join(tmp, owner));
+    } catch {
+      /* never written */
+    }
+    rmdirSync(tmp);
+    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? ""))
+      return null;
+    throw e;
+  }
+}
+
+/** Drops `guard`'s OWNER file, then the guard if that left it empty. */
+function dropGuard(/** @type {string} */ guard, /** @type {string} */ owner) {
+  try {
+    unlinkSync(join(guard, owner));
+  } catch {
+    return; // not ours (any more): leave whatever stands
+  }
+  try {
+    rmdirSync(guard);
+  } catch {
+    /* gone, or a new taker's guard was renamed onto the empty one meanwhile */
+  }
+}
 
 /**
  * Takes the lock: { ok: true } or { ok: false, pid } (another runs; 0 when a
  * racing taker's takeover outlasts the wait). A dead holder's lock is taken over
- * under a guard directory (`<lock>.takeover`, made atomically): only the guard's
- * holder re-reads the lock, removes a still-dead holder's and writes its own, so
- * of two takers racing over one stale lock exactly one holds it (B-454). A guard
- * older than TAKEOVER_STALE_MS is a crashed taker's and is removed.
- * `between` (tests only) runs after the stale holder is read, before the takeover.
+ * under a guard directory (`<lock>.takeover`, holding one owner file and renamed
+ * into place): only the guard's holder re-reads the lock, removes a still-dead
+ * holder's and writes its own, so of two takers racing over one stale lock exactly
+ * one holds it (B-454). A guard whose owner file is older than TAKEOVER_STALE_MS is
+ * a crashed taker's and is removed by that owner file's name, then rmdir: a fresh
+ * guard made meanwhile holds another owner file and survives (RISA-1212).
+ * `between` (tests only) runs after the stale holder is read, before the takeover;
+ * `onGuardStale` (tests only) after a guard is judged a crashed taker's, before its removal.
  */
 export function takeLock(
   /** @type {string} */ lock,
-  /** @type {{ pid?: number, between?: () => void }} */ { pid = process.pid, between } = {},
+  /** @type {{ pid?: number, between?: () => void, onGuardStale?: () => void }} */ {
+    pid = process.pid,
+    between,
+    onGuardStale,
+  } = {},
 ) {
   mkdirSync(dirname(lock), { recursive: true });
   const guard = `${lock}.takeover`;
@@ -661,15 +889,13 @@ export function takeLock(
     const holder = lockHolder(lock);
     if (holder && holder !== pid) return { ok: false, pid: holder };
     between?.();
-    try {
-      mkdirSync(guard);
-    } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    const owner = takeGuard(guard, pid);
+    if (!owner) {
       // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
-      try {
-        if (Date.now() - statSync(guard).mtimeMs > TAKEOVER_STALE_MS) rmdirSync(guard);
-      } catch {
-        /* its taker just finished */
+      for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
+        if (!guardOld(join(guard, name), guard)) continue;
+        onGuardStale?.();
+        dropGuard(guard, name);
       }
       if (Date.now() > deadline) return { ok: false, pid: lockHolder(lock) ?? 0 };
       pause(20);
@@ -690,11 +916,7 @@ export function takeLock(
       if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
       return { ok: false, pid: lockHolder(lock) ?? 0 };
     } finally {
-      try {
-        rmdirSync(guard);
-      } catch {
-        /* gone */
-      }
+      dropGuard(guard, owner);
     }
   }
 }
@@ -748,7 +970,13 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
 /**
  * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
  *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
- *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">>} FleetDigest
+ *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
+ *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+ *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
+ *   Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
+ *   Partial<Pick<typeof import("./fleet-claims.mjs"), "applyClaims" | "claimsNow" | "claimIn" | "renewIn" |
+ *     "landIn" | "dropIn" | "homeStep" | "laneStep">> &
+ *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -792,10 +1020,48 @@ async function loadFleet() {
   if (!digest) return null;
   const answers = await import("./fleet-asks.mjs").catch(() => null);
   const overlay = await import("./fleet-overlay.mjs").catch(() => null);
+  const budget = await import("./fleet-budget.mjs").catch(() => null);
+  const machine = await import("./fleet-machine.mjs").catch(() => null);
+  const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
+  const claims = await import("./fleet-claims.mjs").catch(() => null);
+  const queue = await import("./fleet-queue.mjs").catch(() => null);
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+    ...(budget
+      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
+    ...(machine && ready
+      ? {
+          readyAll: ready.readyAll,
+          readinessOf: ready.readinessOf,
+          machineStep: machine.machineStep,
+          machineRecordOf: machine.machineRecordOf,
+          runningLanes: machine.runningLanes,
+          machinesNow: machine.machinesNow,
+        }
+      : {}),
+    ...(claims
+      ? {
+          applyClaims: claims.applyClaims,
+          claimsNow: claims.claimsNow,
+          claimIn: claims.claimIn,
+          renewIn: claims.renewIn,
+          landIn: claims.landIn,
+          dropIn: claims.dropIn,
+          homeStep: claims.homeStep,
+          laneStep: claims.laneStep,
+        }
+      : {}),
+    ...(queue
+      ? {
+          awayFacts: queue.awayFacts,
+          placeTick: queue.placeTick,
+          queueNow: queue.queueNow,
+          hereOf: queue.hereOf,
+        }
+      : {}),
   };
 }
 
@@ -897,6 +1163,58 @@ export const run = (
 const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
   run("node", [join(HERE, "../backlog/backlog.mjs"), ...args], { cwd: main });
 
+/** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
+const headlessNames = (/** @type {{ records: { name: string, record: Record<string, any> }[] }} */ g) =>
+  new Set(
+    g.records.filter((r) => r.record.headless === true || r.record.headless === "true").map((r) => r.name),
+  );
+
+/**
+ * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
+ * `headless.mjs stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
+ * a signal to its pid; any other one's PID gets SIGNAL.
+ */
+function endSession(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {{ name: string, pid: number, headless: boolean, signal: "SIGTERM" | "SIGKILL" }} */ s,
+) {
+  if (s.headless) {
+    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
+      cwd: p.main,
+      env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+    });
+    return r.ok
+      ? "headless stop"
+      : `headless stop failed (${(r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`})`;
+  }
+  const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
+  try {
+    process.kill(s.pid, s.signal);
+    return word;
+  } catch (e) {
+    return `${word} failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
+  }
+}
+
+const PUSH_PREFIX = "Now send a PushNotification: ";
+/**
+ * The push line `risa ask` printed for the dispatcher's own question, or null when it
+ * printed none: a live go-between relays it (asks.mjs RELAY_LINE), so no helper starts.
+ */
+const pushLineOf = (/** @type {string} */ printed) =>
+  printed
+    .split("\n")
+    .find((l) => l.startsWith(PUSH_PREFIX))
+    ?.slice(PUSH_PREFIX.length) ?? null;
+/**
+ * Why no helper starts for a filed question that printed no push line: one `risa ask`
+ * addressed to a live tender (asks.mjs TENDER_LINE, `for: tender`) is held for it; any
+ * other the backlog session relays.
+ */
+const noPushWhy = (/** @type {string} */ printed) =>
+  `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
+
 /** The .loops worktrees: { name, branch, dir }. */
 export function worktreesOf(/** @type {string} */ main) {
   const loops = join(main, ".loops");
@@ -940,6 +1258,8 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       }
     return { name, record, live: isLive(record, processOf(record.pid ?? 0)), rotatingAt };
   });
+  // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
+  const psFailed = processOf(process.pid) === null;
   const state = readState(p.state);
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
@@ -970,6 +1290,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         managed: r.record.managed === true,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
+        ...(psFailed ? { unknown: true } : {}),
       })),
       asks: listAsks(p.asks),
       reopens: state.reopens ?? {},
@@ -978,7 +1299,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       caps: {
         prds: prdCapOf(p.cap, env).cap,
         planners: positive(env.RISA_MAX_PLANNERS, 1),
-        fixesMin: positive(env.RISA_FIXES_MIN, 3),
+        fixesMin: positive(env.RISA_FIXES_MIN, 1),
       },
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
@@ -1127,11 +1448,11 @@ function contextStep(
         s.context = { ...s.context, [a.session]: { pid: a.pid, askId: id } };
       });
       out(`context: ${a.session} asked (${id})`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${a.topic}: ${a.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
+        continue;
+      }
       const helper = run(
         "bash",
         [
@@ -1222,6 +1543,53 @@ function watchMarks(/** @type {string} */ file) {
       /* not a mark */
     }
   return out;
+}
+
+/**
+ * The push of a headless session's question (RISA-438): the oldest open ask with
+ * `push: "dispatcher"` and no `pushedAt` (asks.mjs toPush) goes through the helper with
+ * the line `ask` would have printed (the session's label, topic and text), one a tick;
+ * it is marked `pushedAt` once the helper started, and a helper that didn't start is
+ * tried again next tick. The tick never runs it while limited (the helper is a claude).
+ * Returns whether it started one.
+ */
+function pushStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const [ask] = toPush(listAsks(p.asks));
+  if (!ask) return false;
+  const record = g.records.find((r) => r.name === ask.session)?.record;
+  const lab = record?.kind
+    ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
+    : "";
+  const line = pushText(ask, lab ? `${lab} · ` : "");
+  const who = ask.session ?? "a headless session";
+  if (dryRun) {
+    out(`push: would push ${ask.id} for ${who}: ${line}`);
+    return false;
+  }
+  const helper = run(
+    "bash",
+    [
+      join(launchBin({ main: p.main, env }), "open-session.sh"),
+      "--command",
+      helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
+      "--title",
+      HELPER_SESSION,
+      "--background",
+    ],
+    { cwd: p.main },
+  );
+  if (!helper.ok) {
+    const why = (helper.err || helper.out).trim().split("\n").pop() || `exit ${helper.code ?? "timeout"}`;
+    out(`push: ${HELPER_SESSION} didn't start for ${ask.id} (tried again next tick): ${why}`);
+    return false;
+  }
+  markPushed(p.asks, ask.id, g.facts.now);
+  out(`push: pushed ${ask.id} (${ask.topic}) for ${who}`);
+  return true;
 }
 
 /** Gathers the stuck facts and applies the decision. Returns whether it did anything. */
@@ -1385,11 +1753,11 @@ function stuckStep(
         };
       });
       out(`stuck: ${a.session} asked (${id})`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${a.topic}: ${a.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
+        continue;
+      }
       const helper = run(
         "bash",
         [
@@ -1447,6 +1815,162 @@ export function processLines(env = process.env) {
   }
 }
 
+/**
+ * The backlog kind's on-demand facts (keep-alive.mjs `onDemand`): the front door from the
+ * machine config, each listed repo's config and store name, the homes the home step read
+ * (HOMES, null: none read; then a repo with a store ahead keeps this one standing), and the
+ * wake from MAIL, the undelivered messages the tick listed in its own mailbox (null,
+ * unreadable: none).
+ * Undefined when the machine config doesn't load: the keep-alive runs as before.
+ */
+function onDemandOf(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string,
+   *   mail: string[] | null }} */ { env, homes, me, mail },
+) {
+  let machineConfig;
+  try {
+    machineConfig = loadMachineConfig({ env });
+  } catch {
+    return undefined;
+  }
+  /** @type {Record<string, Record<string, any> | null>} */
+  const configs = {};
+  /** @type {Record<string, string | null>} */
+  const projects = {};
+  for (const r of machineConfig?.repos ?? []) {
+    let config = null;
+    try {
+      const file = configIn(r.path);
+      config = file ? loadConfig({ path: file, env }).config : null;
+    } catch {
+      /* unreadable: its `work` alone decides */
+    }
+    configs[r.path] = config;
+    projects[r.path] = config ? (inboxStore(config)?.file.replace(/\.md$/, "") ?? null) : null;
+  }
+  // This checkout's own config is the one the dispatcher runs on.
+  const self = machineConfig ? repoEntry(machineConfig, p.main) : null;
+  if (self)
+    try {
+      const own = loadConfig({ env }).config;
+      configs[self.path] = own;
+      projects[self.path] = inboxStore(own)?.file.replace(/\.md$/, "") ?? null;
+    } catch {
+      /* as read above */
+    }
+  const door = frontDoor({
+    main: p.main,
+    machineConfig,
+    env,
+    record: g.records.some((r) => r.name === CAPTAIN_SESSION),
+    configs,
+    projects,
+    homes,
+    me,
+  });
+  return { ...door, wake: wakeOf({ undelivered: mail?.length ?? 0 }) };
+}
+
+/**
+ * The idle close (on-demand.mjs idleDecision): the backlog session the keep-alive opened on
+ * demand (its entry marked `onDemand`) is ended through the end command once it is idle, and
+ * its entry cleared, so the close is no death. A mark whose session is gone (no live record,
+ * no process, past the start grace) is dropped: a session opened by hand later is never
+ * closed. ONDEMAND: this tick's front door facts (none: it stands); MAIL: the undelivered ids
+ * (null: unreadable). A dry run prints the decision and ends nothing. Returns whether it acted.
+ */
+function idleStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   onDemand: { standing: boolean } | undefined, mail: string[] | null, bin: string }} */ {
+    dryRun,
+    env,
+    out,
+    onDemand,
+    mail,
+    bin,
+  },
+) {
+  const kind = CAPTAIN_SESSION;
+  const entry = readState(p.state).keepAlive?.[kind];
+  if (!entry?.onDemand) return false;
+  const now = g.facts.now;
+  const rec = g.records.find((r) => r.name === kind);
+  if (!rec?.live) {
+    const processes = processLines(env);
+    const gone =
+      rec?.record.rotating !== true &&
+      processes !== null &&
+      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      now - (entry.openedAt ?? 0) >= START_GRACE_MS;
+    if (!gone) return false;
+    if (dryRun) {
+      out(`keep-alive ${kind}: would drop its on-demand mark (its session is gone)`);
+      return false;
+    }
+    updateState(p.state, (s) => {
+      if (s.keepAlive?.[kind]) delete s.keepAlive[kind].onDemand;
+    });
+    out(`keep-alive ${kind}: its on-demand session is gone: mark dropped`);
+    return true;
+  }
+  const pid = rec.record.pid ?? 0;
+  const heartbeat =
+    readHeartbeats(heartbeatDirOf(p.sessions), (s, hpid) => s === kind && hpid === pid).find(
+      (h) => !h.agent,
+    ) ?? null;
+  // An unreadable process table holds it: busy.
+  let busy = true;
+  try {
+    busy = busyUnder(pid, processTable());
+  } catch {
+    /* held */
+  }
+  const d = idleDecision({
+    entry,
+    record: {
+      name: rec.name,
+      live: true,
+      started: rec.record.started,
+      rotating: rec.record.rotating === true,
+    },
+    standing: onDemand?.standing ?? true,
+    heartbeat,
+    busy,
+    undelivered: mail === null ? null : mail.length,
+    dirty: backlogDirty(p.main),
+    openAsks: openAsksOf(p.asks, kind),
+    now,
+    idleMin: idleMinOf(env),
+  });
+  if (d.action === "none") {
+    if (dryRun) out(`keep-alive ${kind}: stays open (${d.why})`);
+    return false;
+  }
+  if (dryRun) {
+    out(`keep-alive ${kind}: would close (${d.why})`);
+    return false;
+  }
+  const r = run("bash", [join(bin, "end-session.sh"), kind], {
+    cwd: p.main,
+    env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+  });
+  if (!r.ok) {
+    out(
+      `keep-alive ${kind}: closing failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`,
+    );
+    return false;
+  }
+  updateState(p.state, (s) => {
+    delete s.keepAlive?.[kind];
+  });
+  out(`keep-alive ${kind}: closed (${d.why})`);
+  return true;
+}
+
 /** Applies the answers to the keep-alive's own questions. */
 function settleKeepAnswers(
   /** @type {ReturnType<typeof pathsOf>} */ p,
@@ -1501,7 +2025,8 @@ function requestStep(
       rotatingAt: r.rotatingAt,
     })),
     processes: processLines(env),
-    starting: [...starting, ...opening],
+    // The tender is no backlog session: its open never counts toward the limit.
+    starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND),
     paused: Boolean(state.paused),
     max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
     now,
@@ -1611,6 +2136,25 @@ function inboxReportStep(
   return true;
 }
 
+// ---- the job tick ----------------------------------------------------------------
+
+/**
+ * The job tick (job-tick.mjs, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
+ * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
+ * fails is one line, never the tick's failure.
+ */
+function jobStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {string} */ drain,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const args = [join(HERE, "job.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const r = run("node", args, { cwd: p.main, env });
+  for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
+  if (!r.ok)
+    out(`jobs: the job tick failed (exit ${r.code ?? "timeout"}): ${r.err.split("\n").pop() || "no output"}`);
+}
+
 // ---- the drain -------------------------------------------------------------------
 
 /** The `session` of the drain's own reports. */
@@ -1711,17 +2255,20 @@ function autoSwapOf(
   for (const r of g.records) {
     if (!r.live) continue;
     const role = roleOfKind(r.record.kind ?? r.name.replace(/-.*$/, ""));
-    if (!byRole.has(role)) {
+    // A record naming its own account (RISA-1194) is judged alone: its own choice.
+    const own = typeof r.record.account === "string";
+    const key = own ? `session:${r.name}` : role;
+    if (!byRole.has(key)) {
       let follows = true;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, env });
+        const choice = claudeChoiceFor({ main: p.main, role, session: own ? r.name : undefined, env });
         follows = !choice || choice.from.startsWith("the current account");
       } catch {
         /* unreadable: the current account's, as swapOf takes it */
       }
-      byRole.set(role, follows);
+      byRole.set(key, follows);
     }
-    if (byRole.get(role)) moving.add(r.name);
+    if (byRole.get(key)) moving.add(r.name);
   }
   return { decision, target, backup, moving, auto: a };
 }
@@ -1796,17 +2343,20 @@ function swapOf(
   for (const s of sessions) {
     if (!s.live) continue;
     const role = roleOfKind(s.kind ?? s.name.replace(/-.*$/, ""));
-    if (!byRole.has(role)) {
+    // A record naming its own account (RISA-1194) expects that one, not the machine's.
+    const own = typeof g.records.find((r) => r.name === s.name)?.record.account === "string";
+    const by = own ? `session:${s.name}` : role;
+    if (!byRole.has(by)) {
       let key = acct.account;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, env });
+        const choice = claudeChoiceFor({ main: p.main, role, session: own ? s.name : undefined, env });
         if (choice) key = accountKey(choice.dir, env);
       } catch {
         /* unreadable: the current account */
       }
-      byRole.set(role, key);
+      byRole.set(by, key);
     }
-    expected[s.name] = /** @type {string | null} */ (byRole.get(role));
+    expected[s.name] = /** @type {string | null} */ (byRole.get(by));
   }
   const step = swapActions({
     sessions,
@@ -1907,6 +2457,7 @@ function drainStep(
     drain.state === "limited" || g.records.some((r) => r.live && drains[r.name]?.state === "limited");
   /** @type {string[]} */
   let reported = limited ? (prev.reported ?? []) : [];
+  const headless = headlessNames(g);
   if (limited) {
     /** @type {Map<number, { ppid: number, args: string }> | null} */
     let table = null;
@@ -1978,25 +2529,24 @@ function drainStep(
           } catch (e) {
             marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
           }
-          let sent = "TERM";
-          try {
-            process.kill(a.pid, "SIGTERM");
-          } catch (e) {
-            sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-          }
+          const sent = endSession(p, env, {
+            name: a.session,
+            pid: a.pid,
+            headless: headless.has(a.session),
+            signal: "SIGTERM",
+          });
           out(`usage limited: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked})`);
+        } else if (headless.has(a.session)) {
+          const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+          out(`usage limited: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
         } else {
-          try {
-            process.kill(a.pid, "SIGKILL");
-          } catch {
-            /* gone meanwhile */
-          }
+          endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
           out(`usage limited: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
         }
       }
     }
   }
-  if (swap) acted = swapStep(p, swap, { dryRun, now, out, report }) || acted;
+  if (swap) acted = swapStep(p, swap, { dryRun, env, headless, now, out, report }) || acted;
   const allow = drain.allow ?? null;
   const allowChanged = (prev.allow ?? null) !== allow;
   if (
@@ -2036,8 +2586,11 @@ function drainStep(
 function swapStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {NonNullable<ReturnType<typeof swapOf>>} */ swap,
-  /** @type {{ dryRun: boolean, now: number, out: (l: string) => void, report: (text: string) => boolean }} */ {
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, headless: Set<string>, now: number,
+   *   out: (l: string) => void, report: (text: string) => boolean }} */ {
     dryRun,
+    env,
+    headless,
     now,
     out,
     report,
@@ -2081,21 +2634,20 @@ function swapStep(
       } catch (e) {
         marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
       }
-      let sent = "TERM";
-      try {
-        process.kill(a.pid, "SIGTERM");
-      } catch (e) {
-        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-      }
+      const sent = endSession(p, env, {
+        name: a.session,
+        pid: a.pid,
+        headless: headless.has(a.session),
+        signal: "SIGTERM",
+      });
       out(
         `account swap: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked}): reopened on ${swap.swap.account}`,
       );
+    } else if (headless.has(a.session)) {
+      const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+      out(`account swap: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
     } else {
-      try {
-        process.kill(a.pid, "SIGKILL");
-      } catch {
-        /* gone meanwhile */
-      }
+      endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`account swap: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     }
   }
@@ -2248,30 +2800,34 @@ function resumePrep(
 function resumeActs(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {import("./resume.mjs").ResumeDecision} */ d,
-  /** @type {{ now: number, out: (l: string) => void }} */ { now, out },
+  /** @type {{ now: number, out: (l: string) => void, env: NodeJS.ProcessEnv, headless: Set<string> }} */ {
+    now,
+    out,
+    env,
+    headless,
+  },
 ) {
   let acted = false;
   for (const a of d.acts) {
     acted = true;
     if (a.type === "end") {
-      let sent = "TERM";
-      try {
-        process.kill(a.pid, "SIGTERM");
-      } catch (e) {
-        sent = `TERM failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-      }
+      const sent = endSession(p, env, {
+        name: a.session,
+        pid: a.pid,
+        headless: headless.has(a.session),
+        signal: "SIGTERM",
+      });
       updateState(p.state, (s) => {
         const c = s.resume?.claimed?.[a.session];
         if (c) c.termPid = a.pid;
         if (c) c.termAt = now;
       });
       out(`resume: ended ${a.session} (pid ${a.pid}, ${sent}): resumed once it has ended`);
+    } else if (a.type === "kill" && headless.has(a.session)) {
+      const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });
+      out(`resume: ${a.session} outlived its stop: stopped it again (pid ${a.pid}, ${sent})`);
     } else if (a.type === "kill") {
-      try {
-        process.kill(a.pid, "SIGKILL");
-      } catch {
-        /* gone meanwhile */
-      }
+      endSession(p, env, { name: a.session, pid: a.pid, headless: false, signal: "SIGKILL" });
       out(`resume: ${a.session} ignored TERM: killed it (pid ${a.pid})`);
     } else {
       const r = run(
@@ -2399,11 +2955,14 @@ function finishStep(
 
 /** One land-idle report's text. @param {import("./land-idle.mjs").LandIdleAction} a @param {number} idleMin */
 function landIdleText(a, idleMin) {
-  const head = `${a.session} landed prd/${a.topic} at ${a.landedAt} and has sat idle ${a.minutes} min since with no rotation (${a.why}).`;
+  const head =
+    a.since === "start"
+      ? `${a.session} started at ${a.landedAt}, has landed nothing since and has sat idle ${a.minutes} min (${a.why}).`
+      : `${a.session} landed prd/${a.topic} at ${a.landedAt} and has sat idle ${a.minutes} min since with no rotation (${a.why}).`;
   if (a.type === "nudge")
     return `${head} If it stays idle ${2 * idleMin} min, the dispatcher runs ${toolCmd.prd} rotate ${a.topic} to free its lane.`;
   if (a.type === "report-refused")
-    return `${toolCmd.prd} rotate ${a.topic}, run by the dispatcher after ${a.session}'s landing at ${a.landedAt}, failed: ${a.line ?? "no output"}. It isn't tried again for this landing: rotate or close it by hand (${toolCmd.prd} rotate ${a.topic}).`;
+    return `${toolCmd.prd} rotate ${a.topic}, run by the dispatcher after ${a.session}'s ${a.since === "start" ? "start" : "landing"} at ${a.landedAt}, failed: ${a.line ?? "no output"}. It isn't tried again for this landing: rotate or close it by hand (${toolCmd.prd} rotate ${a.topic}).`;
   return head;
 }
 
@@ -2618,9 +3177,10 @@ function releaseOf(main, config) {
  * the step calls it. Writes the step's state (not on a dry run); returns its lines.
  * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
  * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
- *   machine: string, choice: import("./dispatch-pick.mjs").Pick, account: string | null }} opts
+ *   machine: string, choice: import("./dispatch-pick.mjs").Pick, account: string | null,
+ *   offer?: import("./fleet-claims.mjs").Offer | null }} opts
  */
-function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) {
+function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, offer = null }) {
   const config = loadConfig({ env }).config;
   const target = fleet.targetOf(config, env);
   if (!target) return [];
@@ -2641,6 +3201,7 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
       usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
       items: JSON.parse(listed.out),
       charter: fleet.charterOf(p.main, config),
+      offer,
     });
   };
   const r = fleet.digestStep({
@@ -2655,11 +3216,347 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account }) 
   return r.lines;
 }
 
+/**
+ * The account facts placement reads (RISA-1194): the machine config's accounts, each one's
+ * merged reading over every configured repo's usage folder, its plan's drain line, the live
+ * managed lanes on each (a record's `account`, else the current one's) over every configured
+ * repo, this repo's own live managed lanes, and from the inbox store's last fetched copy the
+ * machine records and the account budgets. Null with RISA_FLEET_PLACEMENT=off, no accounts,
+ * or RISA_CLAUDE_CONFIG_DIR set (every claude opens on it).
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow }} opts
+ */
+function accountFactsOf(p, { fleet, env, now, acct }) {
+  if (env.RISA_FLEET_PLACEMENT === "off" || env[CONFIG_DIR_VAR]) return null;
+  const m = loadMachineConfig({ env });
+  const accounts = accountsOf(m);
+  if (!accounts.length) return null;
+  /** @type {typeof import("./account.mjs")} */
+  const mod = requireHere("./account.mjs");
+  const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
+  const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
+  const staleMs = staleMsOf(env);
+  const watch = !drainSettings(env).off;
+  /** @type {Record<string, any>} */
+  const readings = {};
+  /** @type {Record<string, number>} */
+  const drains = {};
+  for (const a of accounts) {
+    const key = accountKey(a.dir, env);
+    readings[a.name] = mergeReadings(
+      all.filter((r) => (r.account ?? null) === key),
+      { now, staleMs },
+    );
+    if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
+  }
+  const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
+  /** @type {Record<string, number>} */
+  const lanesByAccount = {};
+  /** @type {{ name: string, account: string }[]} */
+  const lanes = [];
+  const sessionDirs = [
+    ...new Set([p.sessions, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".sessions"))]),
+  ];
+  for (const dir of sessionDirs)
+    for (const { name, record } of readRecords(dir))
+      if (
+        record?.managed === true &&
+        record.kind === "prd" &&
+        isLive(record, processOf(record.pid ?? 0), now)
+      ) {
+        const own = typeof record.account === "string" ? record.account : null;
+        lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
+        if (own && dir === p.sessions) lanes.push({ name, account: own });
+      }
+  let fleetRecords = {};
+  let budgets = null;
+  const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
+  if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
+  if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
+  return { mod, accounts, readings, drains, lanesByAccount, lanes, fleet: fleetRecords, budgets };
+}
+
+/**
+ * The account a start opens on (account.mjs headroomAccount, RISA-1194), from the account
+ * facts (accountFactsOf). Null with none, or no usable account.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow }} opts
+ * @returns {{ account: import("./machine.mjs").MachineAccount, why: string } | null}
+ */
+export function startAccountOf(p, opts) {
+  const f = accountFactsOf(p, opts);
+  if (!f) return null;
+  const { mod, lanes: _lanes, ...facts } = f;
+  return mod.headroomAccount({ ...facts, now: opts.now });
+}
+
+/**
+ * The lane's account (account.mjs laneAccountStep, RISA-1194): each of this repo's live
+ * managed lanes whose record account is at the swap line or stalled moves to the best other
+ * account; each change is written to its record (`account`, `accountAt`; not on a dry run),
+ * and the context hook tells the session to hand off. Its lines.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
+ *   acct: AccountsNow, dryRun: boolean }} opts
+ * @returns {string[]}
+ */
+export function laneAccountsTick(p, { dryRun, ...opts }) {
+  const f = accountFactsOf(p, opts);
+  if (!f || !f.lanes.length) return [];
+  const { mod, ...facts } = f;
+  const step = mod.laneAccountStep({ ...facts, swapLine: mod.swapPercent(opts.env), now: opts.now });
+  if (dryRun) return step.lines.map((l) => `would move ${l}`);
+  for (const c of step.changes)
+    writeRecord(p.sessions, c.name, { account: c.account, accountAt: c.accountAt });
+  return step.lines;
+}
+
+/**
+ * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
+ * gathers the load gate, the lane cap and running lanes, each account's merged reading over
+ * every configured repo's usage folder, the tags and each repo's readiness (last fetched
+ * copy), only when the step calls it. Writes the step's state (not on a dry run).
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
+ *   machine: string }} opts
+ */
+function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
+  const { machineStep, machineRecordOf, runningLanes, readyAll } = fleet;
+  if (!machineStep || !machineRecordOf || !runningLanes || !readyAll) return [];
+  const target = fleet.targetOf(loadConfig({ env }).config, env);
+  if (!target) return [];
+  const build = () => {
+    const m = loadMachineConfig({ env });
+    const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
+    const readings = dirs.flatMap((d) => (d ? readReadings(d) : []));
+    const merged = (/** @type {string | null} */ key) =>
+      mergeReadings(
+        readings.filter((r) => (r.account ?? null) === key),
+        { now, staleMs: staleMsOf(env) },
+      );
+    const listed = accountsOf(m);
+    const accounts = listed.length
+      ? listed.map((a) => ({ name: a.name, usage: merged(accountKey(a.dir, env)) }))
+      : [{ name: accountNameOf(accountsNow(env).account, env), usage: merged(accountsNow(env).account) }];
+    return machineRecordOf({
+      machine,
+      now,
+      load: g.gate,
+      lanes: { cap: laneCapOf(m), running: runningLanes(m, { now }) },
+      accounts,
+      tags: tagsOf(m),
+      projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
+    });
+  };
+  const r = machineStep({ store: target.store, machine, state: g.state.machine, build, now, dryRun });
+  if (!dryRun && r.state !== g.state.machine) updateState(p.state, (s) => void (s.machine = r.state));
+  return r.lines;
+}
+
+/**
+ * TOPIC's plan file on origin's trunk (the last fetched copy), or null: not there, or no
+ * git to read it. With `inbox.planning`, the plan's home answers (`plans show … --ref
+ * origin/<trunk>`): the store's copy for a store topic. What the offer needs before the
+ * fleet sees it.
+ * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} env
+ */
+export function publishedPlan(main, topic, env = process.env) {
+  try {
+    const config = loadConfig({ env }).config;
+    const trunk = `origin/${branchKinds(config).trunk}`;
+    const opts = /** @type {const} */ ({
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    });
+    if (config.inbox?.planning === true)
+      return execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        { ...opts, cwd: main, env },
+      );
+    return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether TOPIC's prd/ branch is merged into origin's trunk (the last fetched copy): a
+ * branch still there (origin's, else the local one) by ancestry; a gone one (the land's
+ * --delete-branch, rm's merged-branch removal) when DONE (its row reads done) or a trunk
+ * commit names it. Never throws.
+ * @param {string} main @param {string} topic
+ * @param {{ config: Record<string, any>, done: boolean }} opts
+ */
+export function branchMerged(main, topic, { config, done }) {
+  const kinds = branchKinds(config);
+  const trunk = `refs/remotes/origin/${kinds.trunk}`;
+  const branch = kinds.branch("prd", topic);
+  const git = (/** @type {string[]} */ args) => {
+    try {
+      return execFileSync("git", ["-C", main, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 10_000,
+      }).trim();
+    } catch {
+      return null;
+    }
+  };
+  for (const ref of [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`])
+    if (git(["rev-parse", "--verify", "--quiet", ref]) !== null)
+      return git(["merge-base", "--is-ancestor", ref, trunk]) !== null;
+  if (done) return true;
+  return Boolean(git(["log", trunk, "-1", "--format=%H", "--fixed-strings", `--grep=${branch}`]));
+}
+
+/**
+ * The tick's placement (fleet-queue.mjs placeTick) on a machine away from the project's home:
+ * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
+ * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
+ * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
+ * fast-forwarded to origin's (`git merge --ff-only`), readinessOf without a fetch, START
+ * making the topic the tick's start, and dropIn on a failure after the claim. Its lines go
+ * to OUT; the topic placed, else null. A dry run claims, fast-forwards and drops nothing: it
+ * prints `fleet: would place …` and starts nothing.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: Required<FleetDigest>, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
+ *   machine: string, gate: { busy?: boolean } | null, env: NodeJS.ProcessEnv, now: number,
+ *   dryRun: boolean, account: (topic: string) => string | null,
+ *   start: (topic: string, why: string) => void, out: (l: string) => void }} opts
+ * @returns {string | null}
+ */
+export function placeStep(p, { fleet, target, machine, gate, env, now, dryRun, account, start, out }) {
+  const { project, store } = target;
+  const m = loadMachineConfig({ env });
+  const { queue, records } = fleet.queueNow({ store, env, now });
+  const here = fleet.hereOf({
+    store,
+    records,
+    machine,
+    config: m,
+    env,
+    now,
+    gate,
+    self: { project, published: (topic) => publishedPlan(p.main, topic, env) !== null },
+  });
+  const trunk = branchKinds(loadConfig({ env }).config).trunk;
+  const git = (/** @type {string[]} */ args) => run("git", ["-C", p.main, ...args], { timeout: 30_000 });
+  const lastLine = (/** @type {{ out: string, err: string, code: number | null }} */ r) =>
+    (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
+  const ok = { ok: true, why: null };
+  if (dryRun) {
+    const r = fleet.placeTick({
+      project,
+      queue,
+      here,
+      claim: () => ({ ok: true, holder: machine }),
+      onTrunk: () => ok,
+      fastForward: () => ok,
+      ready: () => ok,
+      start: () => ok,
+      drop: () => {},
+      now,
+    });
+    if (r.placed)
+      out(
+        `fleet: would place ${project}/${r.placed} here (claim it, fast-forward ${trunk} to origin's, check its readiness, start it)`,
+      );
+    return null;
+  }
+  const r = fleet.placeTick({
+    project,
+    queue,
+    here,
+    claim: (e, { at }) => {
+      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
+      return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
+    },
+    onTrunk: () => {
+      const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
+      if (!dirty.ok) return { ok: false, why: `git status ${lastLine(dirty)}` };
+      if (dirty.out.trim()) return { ok: false, why: "the main checkout has uncommitted changes" };
+      const on = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      const branch = on.ok ? on.out.trim() : "";
+      if (branch !== trunk)
+        return {
+          ok: false,
+          why: `the main checkout isn't on ${trunk} (${branch ? `on ${branch}` : "no branch"})`,
+        };
+      return ok;
+    },
+    fastForward: () => {
+      const ff = git(["merge", "--ff-only", "--quiet", `origin/${trunk}`]);
+      return ff.ok ? ok : { ok: false, why: lastLine(ff) };
+    },
+    ready: () => {
+      const r = fleet.readinessOf({ main: p.main, env, fetch: false, machine: m });
+      return r.ready ? ok : { ok: false, why: r.why.join("; ") };
+    },
+    start: (e) => {
+      start(e.topic, `placed here from the fleet queue (offered by ${project}'s home)`);
+      return ok;
+    },
+    drop: (e) => void fleet.dropIn(store, { project, topic: e.topic, by: machine }),
+    now,
+  });
+  for (const l of r.lines) out(l);
+  return r.placed;
+}
+
+/**
+ * The tick's lane step (fleet-claims.mjs laneStep): this machine's claims on the project's
+ * topics, a lane live while its worktree is here (or CLAIMED, this tick's start); at HOME, a
+ * landed claim goes once its row reads done. No store write on a dry run. Its lines.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
+ *   claims: import("./fleet-claims.mjs").Claims, machine: string, home: boolean,
+ *   rows: { topic: string, state: string }[], claimed: string | null, env: NodeJS.ProcessEnv,
+ *   now: number, dryRun: boolean }} opts
+ * @returns {string[]}
+ */
+export function laneTick(p, { fleet, target, claims, machine, home, rows, claimed, env, now, dryRun }) {
+  if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return [];
+  const { renewIn, landIn, dropIn } = fleet;
+  const config = loadConfig({ env }).config;
+  const done = rows.filter((r) => r.state === "done").map((r) => r.topic);
+  const lanes = claims.claims
+    .filter((c) => c.project === target.project && c.machine === machine)
+    .map((c) => c.topic)
+    .filter((t) => t === claimed || existsSync(join(p.loops, t)));
+  const at = new Date(now).toISOString();
+  const { project } = target;
+  const r = fleet.laneStep({
+    project,
+    machine,
+    lanes,
+    claims,
+    renew: (c) => dryRun || renewIn(target.store, { project, topic: c.topic, machine, at }),
+    land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
+    drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
+    merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),
+    done: home ? done : [],
+    now,
+  });
+  return dryRun ? r.lines.map((l) => l.replace(/^fleet: /, "fleet: would have ")) : r.lines;
+}
+
 // ---- one tick --------------------------------------------------------------------
+
+/** A number knob from the environment: unset, not a number or negative, the default. */
+const knob = (/** @type {string | undefined} */ v, /** @type {number} */ dflt) => {
+  const n = Number(v);
+  return v && n >= 0 ? n : dflt;
+};
 
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
- * lines it printed and the pick. With dryRun it only picks and prints.
+ * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
+ * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
+ * picks and prints.
  */
 export function tick(
   /** @type {ReturnType<typeof pathsOf>} */ p,
@@ -2675,13 +3572,15 @@ export function tick(
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
+  // Listed first, so every return hands them back (the wake, runLoop's `woken`).
+  const mail = undeliveredIds(p.main, env);
   let g;
   try {
     g = gather(p, env);
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     for (const l of lines) say(l);
-    return { lines, action: "none", acted: false };
+    return { lines, action: "none", acted: false, mail, laneCare: false };
   }
   const { facts, records } = g;
   const now = facts.now;
@@ -2700,6 +3599,45 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
+    // The tidy (asks-relay-2): old reports expire, unlisted asks move to the archive.
+    try {
+      const { expired, archived } = tidyAsks(p.asks, {
+        now,
+        reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
+        archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
+      });
+      if (expired.length || archived.length) {
+        out(`asks: ${expired.length} reports expired, ${archived.length} archived`);
+        facts.asks = listAsks(p.asks);
+      }
+    } catch (e) {
+      out(`couldn't tidy the asks (${e instanceof Error ? e.message : String(e)})`);
+    }
+    // The go-between's fallback (asks-relay): a question it didn't relay in time, or whose
+    // go-between has gone, from an asker that can't push it, goes back to the dispatcher;
+    // the push step sends it.
+    try {
+      const relayMin = Number(env.RISA_ASK_RELAY_MIN);
+      const due = fallbackPushes(
+        listAsks(p.asks),
+        {
+          sessions: records.map((r) => ({
+            name: r.name,
+            kind: r.record.kind,
+            topic: r.record.topic,
+            live: r.live,
+            headless: r.record.headless === true || r.record.headless === "true",
+          })),
+        },
+        now,
+        { relayMin: env.RISA_ASK_RELAY_MIN && relayMin >= 0 ? relayMin : RELAY_MIN },
+      );
+      for (const a of due)
+        if (handToDispatcher(p.asks, a.id, { lockWaitMs: 500 }).handed)
+          out(`push: ${a.id} (${a.topic}) handed to the dispatcher: the backlog session didn't relay it`);
+    } catch (e) {
+      out(`push: couldn't hand over the unrelayed questions (${e instanceof Error ? e.message : String(e)})`);
+    }
     // The answers to the dispatcher's own asks, from earlier ticks.
     const asked = g.state.asked ?? {};
     for (const [session, { id, topic }] of Object.entries(asked)) {
@@ -2830,6 +3768,13 @@ export function tick(
   let holds = null;
   /** This machine's name, as the home step has it. */
   let homeMe = "unknown";
+  /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
+  /** @type {Record<string, { machine: string }> | null} */
+  let homeClaims = null;
+  /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
+  let keepsInbox = false;
+  /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
+  let away = false;
   if (home)
     try {
       const h = home.homeTick({
@@ -2863,6 +3808,9 @@ export function tick(
         homeInbox = h.inboxWhy;
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
+        homeClaims = h.homes ?? null;
+        keepsInbox = h.keepsInbox === true;
+        away = Boolean(h.away?.[h.name]);
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -2953,11 +3901,14 @@ export function tick(
   // The ranks (fleet-overlay.mjs), only while this machine holds the home: the pick reads
   // the overlay's facts; the digest step still gets the table's own rows (and this pick).
   let pickFacts = facts;
-  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true)
+  /** The ranks the overlay read: the budget's shares (null: none, or unreadable). */
+  let ranksRead = /** @type {import("./fleet-records.mjs").Ranks | null} */ (null);
+  if (fleet?.applyRanks && fleet.ranksNow && home && holds === true) {
     try {
       const target = fleet.targetOf(loadConfig({ env }).config, env);
       const ranks = target ? fleet.ranksNow({ store: target.store, env }) : null;
       if (target && ranks) {
+        ranksRead = ranks;
         const r = fleet.applyRanks(facts, ranks, target.project);
         pickFacts = r.facts;
         if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
@@ -2965,6 +3916,56 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
     }
+    // The account budget (fleet-budget.mjs, RISA-1170), on the overlay's facts: a lower lane
+    // cap from the budget and the account's other projects' digests and shares (the store's
+    // last fetched copy). An unreadable budgets file is one line and nothing applied.
+    if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
+      try {
+        const target = fleet.targetOf(loadConfig({ env }).config, env);
+        const budgets = target ? fleet.budgetsNow({ store: target.store, env }) : null;
+        if (target && budgets) {
+          const r = fleet.applyBudget(pickFacts, {
+            project: target.project,
+            account: accountNameOf(acct.account, env),
+            budgets,
+            digests: fleet.digestsNow({ store: target.store }),
+            ranks: ranksRead,
+            now,
+          });
+          pickFacts = r.facts;
+          if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+        }
+      } catch (e) {
+        homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
+      }
+  }
+  // The claims (fleet-claims.mjs, RISA-1194): the store's last fetched copy, read wherever
+  // the project has a store (the lane step's too); at home, applied after the budget.
+  const placing = env.RISA_FLEET_PLACEMENT !== "off";
+  /** @type {ReturnType<FleetDigest["targetOf"]>} */
+  let claimsTarget = null;
+  /** @type {import("./fleet-claims.mjs").Claims | null} */
+  let claimsRead = null;
+  if (placing && fleet?.claimsNow && home && holds !== null)
+    try {
+      claimsTarget = fleet.targetOf(loadConfig({ env }).config, env);
+      claimsRead = claimsTarget ? fleet.claimsNow({ store: claimsTarget.store }) : null;
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim read`);
+    }
+  // Away from the home, placement on: the topics this machine holds a running claim for here.
+  /** @type {string[]} */
+  const lanes =
+    placing && away && claimsTarget && claimsRead
+      ? claimsRead.claims
+          .filter((c) => c.state === "running" && c.machine === homeMe && c.project === claimsTarget.project)
+          .map((c) => c.topic)
+      : [];
+  if (claimsTarget && claimsRead && fleet?.applyClaims && holds === true) {
+    const r = fleet.applyClaims(pickFacts, claimsRead, { project: claimsTarget.project, machine: homeMe });
+    pickFacts = r.facts;
+    if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
+  }
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.
@@ -2982,8 +3983,30 @@ export function tick(
         ...choice.reasons,
       ],
     };
+  // Away from the home with claimed lanes (fleet-placement-2): the pick over those lanes alone
+  // (awayFacts); its reopen or reopen ask of a claimed topic passes the home gate, as does the
+  // resume of a claimed lane's session. laneCare: the tick takes one (placement waits on it).
+  let laneCare = false;
+  const laneSession = (/** @type {string | undefined} */ s) => lanes.some((t) => s === `prd-${t}`);
+  if (homeBlocked && lanes.length) {
+    if (choice.action === "resume" && laneSession(choice.session)) laneCare = true;
+    else if (fleet?.awayFacts) {
+      const lane = pick(fleet.awayFacts(pickFacts, { lanes }));
+      if ((lane.action === "reopen" || lane.action === "ask") && lane.topic && lanes.includes(lane.topic)) {
+        laneCare = true;
+        const held = choice.action !== "none" && choice.topic && choice.topic !== lane.topic;
+        choice = {
+          ...lane,
+          reasons: [
+            ...lane.reasons,
+            ...(held ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
+          ],
+        };
+      }
+    }
+  }
   // Another machine's home: the pick's start, plan, reopen, ask or resume waits.
-  if (homeBlocked && choice.action !== "none")
+  if (homeBlocked && !laneCare && choice.action !== "none")
     choice = {
       action: "none",
       why: homeBlocked,
@@ -2992,6 +4015,129 @@ export function tick(
         ...choice.reasons,
       ],
     };
+  // The home's start (fleet-claims.mjs homeStep): it claims first, a refused claim skips it
+  // naming the holder; one this machine can't run (the gate, the machine's lane cap) is the
+  // digest's offer while its plan is on origin's trunk.
+  /** The start's account (startAccountOf), picked once for the claim and the record. */
+  let opensOn = /** @type {ReturnType<typeof startAccountOf> | undefined} */ (undefined);
+  const accountOfStart = (/** @type {string} */ topic) => {
+    if (opensOn !== undefined) return opensOn;
+    try {
+      opensOn = startAccountOf(p, { fleet, env, now, acct });
+    } catch (e) {
+      opensOn = null;
+      out(`  prd-${topic}: no account picked (${e instanceof Error ? e.message : String(e)})`);
+    }
+    return opensOn;
+  };
+  /** @type {ReturnType<NonNullable<FleetDigest["homeStep"]>> | null} */
+  let started = null;
+  const claimer = claimsTarget;
+  if (placing && fleet?.homeStep && fleet.claimIn && claimer && holds === true && !homeBlocked) {
+    const { claimIn } = fleet;
+    // The gate holds the pick's start: the start it would have chosen is the one offered.
+    const candidate =
+      choice.action === "start"
+        ? choice
+        : choice.action === "none" && pickFacts.busy
+          ? pick({ ...pickFacts, busy: false })
+          : null;
+    try {
+      const m = loadMachineConfig({ env });
+      const at = new Date(now).toISOString();
+      started = fleet.homeStep({
+        project: claimer.project,
+        machine: homeMe,
+        choice: candidate,
+        offered: g.state.offer ?? null,
+        gate: g.gate,
+        laneRoom: fleet.runningLanes ? { cap: laneCapOf(m), running: fleet.runningLanes(m, { now }) } : null,
+        published: (topic) => publishedPlan(p.main, topic, env),
+        claim: (topic) => {
+          const account = accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env);
+          if (dryRun)
+            return {
+              holder: {
+                project: claimer.project,
+                topic,
+                machine: homeMe,
+                account,
+                at,
+                renewedAt: at,
+                state: /** @type {const} */ ("running"),
+              },
+            };
+          return claimIn(claimer.store, { project: claimer.project, topic, machine: homeMe, account, at });
+        },
+        now,
+      });
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim or offer`);
+    }
+    if (started) {
+      homeLines.push(
+        ...started.lines.map((l) => (dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l)),
+      );
+      const topic = candidate?.topic;
+      if (topic && !started.start && started.why) {
+        const why = started.why;
+        choice = {
+          action: "none",
+          why: choice.action === "start" ? `${topic}: ${why}` : choice.why,
+          reasons: [{ topic, why }, ...choice.reasons.filter((r) => r.topic !== topic)],
+        };
+      }
+      const offer = started.offer;
+      if (!dryRun && JSON.stringify(offer) !== JSON.stringify(g.state.offer ?? null))
+        updateState(p.state, (s) => {
+          if (offer) s.offer = offer;
+          else delete s.offer;
+        });
+    }
+  }
+  // The placement (fleet-queue.mjs placeTick): away from the home, no brake on and no claimed
+  // lane cared for, the queue's first offer this machine can run, when it is this project's.
+  /** The topic placed here this tick: its claim this machine's, its start this tick's. */
+  let placed = /** @type {string | null} */ (null);
+  const placer = claimsTarget;
+  if (
+    placing &&
+    away &&
+    !laneCare &&
+    placer &&
+    claimsRead &&
+    fleet?.placeTick &&
+    fleet.queueNow &&
+    fleet.hereOf &&
+    fleet.claimIn &&
+    fleet.dropIn &&
+    fleet.readinessOf &&
+    !facts.paused &&
+    (facts.drain?.state ?? "normal") === "normal"
+  )
+    try {
+      placed = placeStep(p, {
+        fleet: /** @type {Required<FleetDigest>} */ (fleet),
+        target: placer,
+        machine: homeMe,
+        gate: g.gate,
+        env,
+        now,
+        dryRun,
+        account: (topic) => accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env),
+        start: (topic, why) => {
+          choice = {
+            action: "start",
+            topic,
+            why,
+            reasons: choice.reasons.filter((r) => r.topic !== topic),
+          };
+        },
+        out: (l) => homeLines.push(l),
+      });
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; nothing placed`);
+    }
   // A dry run names a hold's date and reason beside it (the list rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
@@ -3024,10 +4170,54 @@ export function tick(
   if (fleet && home && holds === true)
     try {
       lines.push(
-        ...fleetStep(p, g, { fleet, env, now, dryRun, machine: homeMe, choice, account: acct.account }),
+        ...fleetStep(p, g, {
+          fleet,
+          env,
+          now,
+          dryRun,
+          machine: homeMe,
+          choice,
+          account: acct.account,
+          offer: started?.offer ?? null,
+        }),
       );
     } catch (e) {
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  // The machine record (fleet-machine.mjs): the inbox keeper's dispatcher only, home held or not.
+  if (fleet?.machineStep && home && keepsInbox)
+    try {
+      lines.push(...machineTick(p, g, { fleet, env, now, dryRun, machine: homeMe }));
+    } catch (e) {
+      out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+
+  // The lane's account (account.mjs laneAccountStep): a lane whose own account runs dry moves.
+  try {
+    lines.push(...laneAccountsTick(p, { fleet, env, now, acct, dryRun }));
+  } catch (e) {
+    out(`lane account: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // The lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
+  if (placing && claimsTarget && claimsRead)
+    try {
+      lines.push(
+        ...laneTick(p, {
+          fleet,
+          target: claimsTarget,
+          claims: claimsRead,
+          machine: homeMe,
+          home: holds === true,
+          rows: facts.rows,
+          claimed: placed ?? (started?.start ? (choice.topic ?? null) : null),
+          env,
+          now,
+          dryRun,
+        }),
+      );
+    } catch (e) {
+      out(`fleet: the lane step: ${e instanceof Error ? e.message : String(e)}`);
     }
 
   // The pickup: lines pushed to origin/dev reach the main checkout. Beside the
@@ -3056,8 +4246,18 @@ export function tick(
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // The job tick (job-tick.mjs), after the drain: a job's re-arm or report; a failure is one line.
+  try {
+    jobStep(p, facts.drain.state, { dryRun, env, out });
+  } catch (e) {
+    out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
+  // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
+  /** @type {import("./dispatch-context.mjs").RotationGates} */
   const gates = { project: homeBlocked, inbox: homeInbox };
+  if (placing && away && claimsTarget && claimsRead) gates.lanes = lanes;
   // The context follow-up: apart from the pick, and never in the way of its action.
   // Not while limited: a rotation or its question's helper opens a claude.
   try {
@@ -3071,6 +4271,13 @@ export function tick(
     if (!limited && stuckStep(p, g, { dryRun, env, out, every, gates })) watched = true;
   } catch (e) {
     out(`stuck: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // A headless session's question, pushed for it (RISA-438). Not while limited: the helper is a claude.
+  try {
+    if (!limited && pushStep(p, g, { dryRun, env, out })) watched = true;
+  } catch (e) {
+    out(`push: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // The finish of a landed topic: after the pick, one topic a tick.
@@ -3092,7 +4299,8 @@ export function tick(
   /** @type {Record<string, string>} */
   const unready = {};
   // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
-  if (homeBlocked) unready.backlog = homeBlocked;
+  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender).
+  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = homeBlocked;
   if (homeInbox) unready.inbox = homeInbox;
   if (env.RISA_KEEP_SESSIONS !== "off" && !unready.inbox) {
     const why = inboxUntrusted(inboxDirOf(records.find((r) => r.name === "inbox")?.record, env));
@@ -3103,7 +4311,12 @@ export function tick(
       out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // On demand (on-demand.mjs): off the front door, the backlog session opens for a message.
+  // Not while limited: the pause gate holds it then, as any kept session.
+  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe, mail });
   const keepDecisions = keepAliveDecision({
+    kinds: keptKinds(env),
+    onDemand,
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
@@ -3117,7 +4330,9 @@ export function tick(
   });
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
-      out(`keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${d.action} (${d.why})`}`);
+      out(
+        `keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${dryRun && d.kind === TENDER_KIND && d.action === "open" ? "would open" : d.action} (${d.why})`}`,
+      );
 
   // Session requests: after the keep-alive (a kept session it opens counts), before starts.
   const requested = (/** @type {boolean} */ dry) => {
@@ -3137,11 +4352,23 @@ export function tick(
     }
   };
 
+  // The idle close: after the keep-alive's opens, never while limited or draining.
+  const idle = (/** @type {boolean} */ dry, /** @type {string} */ bin) => {
+    if (limited || drain.state !== "normal") return false;
+    try {
+      return idleStep(p, g, { dryRun: dry, env, out, onDemand, mail, bin });
+    } catch (e) {
+      out(`keep-alive backlog: the idle close: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  };
+
   if (dryRun) {
+    idle(true, launchBin({ main: p.main, env }));
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false };
+    return { lines, action: choice.action, acted: false, mail, laneCare };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -3162,7 +4389,10 @@ export function tick(
   for (const d of keepDecisions) {
     if (d.reset)
       updateState(p.state, (s) => {
-        delete s.keepAlive?.[d.kind];
+        // The on-demand mark and its open's time stay: they make the session closable.
+        const e = s.keepAlive?.[d.kind];
+        if (e?.onDemand) s.keepAlive[d.kind] = { deaths: 0, openedAt: e.openedAt, onDemand: true };
+        else delete s.keepAlive?.[d.kind];
       });
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
@@ -3183,7 +4413,10 @@ export function tick(
         rotating: undefined,
       });
       updateState(p.state, (s) => {
-        s.keepAlive = { ...s.keepAlive, [d.kind]: { deaths: d.deaths ?? 0, openedAt: now } };
+        s.keepAlive = {
+          ...s.keepAlive,
+          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now, ...(d.onDemand ? { onDemand: true } : {}) },
+        };
       });
       const r = run("bash", [join(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
       // A tab that never opened is no quick death: the entry goes back as it was.
@@ -3224,11 +4457,11 @@ export function tick(
         };
       });
       out(`  filed ask ${id}`);
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${d.kind}: ${d.text}`;
+      const push = pushLineOf(r.out);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
+        continue;
+      }
       const helper = openTab(
         helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
         HELPER_SESSION,
@@ -3237,12 +4470,24 @@ export function tick(
     }
   }
 
+  if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
-  // The resume's acts: ending a live stalled session, or this tick's one resume.
-  if (resume?.decision.acts.length && !homeBlocked)
+  // The resume's acts: ending a live stalled session, or this tick's one resume. Another
+  // machine's home: only a claimed lane's resume (laneCare), its open alone.
+  const resumeHere = !resume
+    ? null
+    : !homeBlocked
+      ? resume.decision
+      : laneCare && choice.action === "resume"
+        ? {
+            ...resume.decision,
+            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
+          }
+        : null;
+  if (resumeHere?.acts.length)
     try {
-      if (resumeActs(p, resume.decision, { now, out })) keptActed = true;
+      if (resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) })) keptActed = true;
     } catch (e) {
       out(`resume: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -3259,6 +4504,16 @@ export function tick(
       // Undoes this tick's worktree (rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so rm.sh could mark the topic done or clear a standing row's hot files).
+      // A placed start that never ran gives its claim back (placeStep's claim).
+      const unplace = () => {
+        if (placed !== topic || !claimsTarget || !fleet?.dropIn) return "";
+        try {
+          fleet.dropIn(claimsTarget.store, { project: claimsTarget.project, topic, by: homeMe });
+          return `; its claim on ${claimsTarget.project}/${topic} dropped`;
+        } catch (e) {
+          return `; dropping its claim failed (${e instanceof Error ? e.message : String(e)})`;
+        }
+      };
       const undo = (/** @type {boolean} */ force) => {
         const gone = run("bash", [join(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
           cwd: p.main,
@@ -3274,20 +4529,53 @@ export function tick(
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
-        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
+        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : unplace()}`);
         if (!made.ok) break;
       }
-      writeRecord(p.sessions, session, { kind, topic, managed: true, auto: true });
+      // The account it opens on (headroomAccount): every launch of the session, rotations
+      // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
+      if (choice.action === "start") accountOfStart(topic);
+      if (opensOn) out(`  ${session}: on account ${opensOn.account.name} (${opensOn.why})`);
+      // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
+      // a headless launch writes its own), so a tab session, the fallback's too, has none.
+      writeRecord(p.sessions, session, {
+        kind,
+        topic,
+        managed: true,
+        auto: true,
+        headless: undefined,
+        sessionId: undefined,
+        bgId: undefined,
+        configDir: undefined,
+        settingsFile: undefined,
+        account: opensOn?.account.name,
+        accountAt: opensOn ? new Date(now).toISOString() : undefined,
+      });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
-      const opened = openTab(
-        sessionLine({ kind, topic, dir, wrapper: join(bin, "session.sh"), model }),
-        session,
-      );
-      if (opened.ok) out(`  ${session}: ${result(opened)}`);
+      const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
+      // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
+      let failed = "";
+      /** @type {string[]} */
+      let kinds = [];
+      try {
+        kinds = headlessKinds(loadMachineConfig({ env }));
+      } catch {
+        /* a machine config that doesn't load: a tab, as without one */
+      }
+      if (kinds.includes(kind)) {
+        const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
+        if (bg.ok) {
+          out(`  ${session}: started headless (${result(bg)})`);
+          break;
+        }
+        failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
+      }
+      const opened = openTab(sessionLine(line), session);
+      if (opened.ok) out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
       else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
-        out(`  ${session}: ${neverOpened(opened)}${fresh ? undo(false) : ""}`);
+        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
       }
       break;
     }
@@ -3335,12 +4623,12 @@ export function tick(
       updateState(p.state, (s) => {
         s.asked = { ...s.asked, [session]: { id, topic } };
       });
-      const push =
-        r.out
-          .split("\n")
-          .find((l) => l.startsWith("Now send a PushNotification: "))
-          ?.slice("Now send a PushNotification: ".length) ?? `${topic}: ${choice.text}`;
+      const push = pushLineOf(r.out);
       out(`  filed ask ${id}`);
+      if (push === null) {
+        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
+        break;
+      }
       const helper = openTab(
         helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
         HELPER_SESSION,
@@ -3358,11 +4646,17 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true };
+        return { lines, action: "tidy", acted: true, mail, laneCare };
       }
   }
   for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed };
+  return {
+    lines,
+    action: choice.action,
+    acted: choice.action !== "none" || watched || keptActed,
+    mail,
+    laneCare,
+  };
 }
 
 // ---- the command line ------------------------------------------------------------
@@ -3690,9 +4984,13 @@ async function main() {
   let last = "";
   /** @type {ReturnType<typeof staleness> | null} */
   let check = null;
+  // The undelivered message ids the last tick saw: one it didn't wakes the sleep (RISA-1169).
+  /** @type {string[]} */
+  let seen = [];
   const end = await runLoop({
     every: o.every,
     once: o.once,
+    woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
     started: CODE_AT_START,
     current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
     step: async () => {
@@ -3719,6 +5017,7 @@ async function main() {
         home,
         watcher: o.once ? null : realWatcher,
       });
+      seen = t.mail ?? [];
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);

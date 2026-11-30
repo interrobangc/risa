@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Run a recorded claude session: an orchestrator, planner, backlog, hotfix,
-# recovery or inbox session.
+# Run a recorded claude session: an orchestrator, planner, slice, side agent,
+# backlog, hotfix, recovery, inbox or tender session.
 #
-#   session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
 # .loops/.sessions/<name>.json (sessions.mjs): at start pid, kind, topic,
 # started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
 # claude gets it qualified, session-names.mjs), dir (where it runs), auto and
-# managed (--managed: the dispatcher started it), persona (with a Remote Control
+# managed (--managed: the dispatcher started it), session (a hotfix's Claude
+# conversation id, below), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
 # clearing rotating, ended and exit; when it exits, ended and exit, but
 # only while the record's pid is still this session's (sessions.mjs set
@@ -17,8 +18,31 @@
 # live, and this one says so on stderr. It exits with the session's code. The
 # record stays until rm.sh removes the worktree.
 #
+# --headless (RISA-438; plan, prd, slice and side only, RISA-912, RISA-1202): the same steps up
+# to the launch, then a Claude Code background session (headless.mjs launch: `claude --bg`,
+# no tab owns it) in place of claude in the foreground. The record then has
+# headless (the string "true"), pid (the session's own, from `agents --json`:
+# not this script's, which is gone at once), started (that pid's start, from
+# ps), sessionId (the UUID the launcher chose: --session-id), bgId (its
+# background id: the UUID's first 8 hex digits), configDir (the Claude config
+# folder it runs under) and settingsFile (its own settings, with Risa's hooks,
+# status line and an env block: the daemon's environment wins over this
+# script's; a slice's are the prd kind's plus its hand-off Stop hook and its
+# own context hook, a side's the prd kind's plus its job result Stop hook,
+# headless.mjs settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
+# with headless.mjs's one line (an untrusted folder, no row in time), with no
+# record written. A headless session's end is not this script's to record:
+# isLive reads its pid, and `headless.mjs stop` writes ended. --headless
+# --resume: a dead headless record woken with its conversation and saved
+# options; the only claude arg is the prompt, this script adds no --settings,
+# --name or Remote Control name of its own (any other flag starts a copy
+# without the saved options), and the record keeps its sessionId, bgId,
+# settingsFile, model and remote.
+#
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
-# hotfix-<name>, backlog, backlog-<name>, inbox, recover: kind recovery). The
+# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
+# tender, recover: kind recovery). A side's host kind is its own (side), so no
+# account choice moves it off the folder it is given (RISA_CLAUDE_CONFIG_DIR). The
 # pid is the claude process itself: a shell that records its own pid, then
 # execs claude. Outside any repo, the project is RISA_MAIN's (RISA-1038).
 set -euo pipefail
@@ -42,35 +66,46 @@ cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 name=${1:-}; (($#)) && shift
-[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|backlog|hotfix|recovery|inbox] [--topic <t>] [--auto] [--managed] -- <claude args…>"
-kind="" topic="" auto=false managed=false
+[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender] [--topic <t>] [--auto] [--managed] -- <claude args…>"
+kind="" topic="" auto=false managed=false headless=false resume=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
   plan-*) kind=plan topic=${name#plan-} ;;
+  slice-?*-[0-9]*) kind=slice topic=${name#slice-} topic=${topic%-*} ;;
+  side-?*) kind=side ;;
   hotfix-*) kind=hotfix topic=${name#hotfix-} ;;
   backlog | backlog-*) kind=backlog ;;
   inbox) kind=inbox ;;
+  tender) kind=tender ;;
   recover) kind=recovery ;;
 esac
 while (($#)); do
   case $1 in
-    --kind) kind=${2:?--kind prd|plan|backlog|hotfix|recovery|inbox}; shift ;;
+    --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender}; shift ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
+    --headless) headless=true ;;
+    --resume) resume=true ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --topic, --auto, --managed, then -- and claude's args)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --topic, --auto, --managed, --headless, --resume, then -- and claude's args)" ;;
   esac
   shift
 done
 case $kind in
-  prd | plan | backlog | hotfix | recovery | inbox) ;;
-  *) die "session.sh: --kind prd|plan|backlog|hotfix|recovery|inbox (${kind:-none from the name $name})" ;;
+  prd | plan | slice | side | backlog | hotfix | recovery | inbox | tender) ;;
+  *) die "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender (${kind:-none from the name $name})" ;;
 esac
+if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
+if $headless; then
+  case $kind in prd | plan | slice | side) ;; *) die "session.sh: only plan, prd, slice and side sessions run headless, not $kind" ;; esac
+  if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
+fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
 
 # The command as a line, each long argument (the prompt) cut short.
 command=$claude_bin
+if $headless; then command+=" --bg"; fi
 for a in "$@"; do
   ((${#a} > 120)) && a="${a:0:117}..."
   command+=" $(printf %q "$a")"
@@ -83,6 +118,32 @@ for a in "$@"; do
   case $a in --model=*) model=${a#--model=}; break ;; esac
   prev=$a
 done
+
+# The Claude conversation's id, kept so a reopen resumes that one by id
+# (open-session.mjs) rather than by --continue (RISA-1186): a hotfix started
+# from inside another claude session (`hotfix --open` from a backlog session)
+# inherited that session's child-session environment, and its saved transcript,
+# though in the worktree's projects folder, was one --continue didn't pick (that
+# environment is cleared below now, RISA-1187; the id stays the surer way). A
+# fresh hotfix is given an id (--session-id); one named by --session-id or
+# --resume <id> keeps that; --continue leaves the record's.
+claude_session="" prev=""
+if [[ $kind == hotfix ]]; then
+  given=false
+  for a in "$@"; do
+    if [[ $prev == --session-id || $prev == --resume || $prev == -r ]] && [[ $a != -* ]]; then claude_session=$a; given=true; break; fi
+    case $a in
+      --session-id=* | --resume=*) claude_session=${a#*=}; given=true; break ;;
+      --continue | -c | --resume | -r | --fork-session | --session-id) given=true ;;
+    esac
+    prev=$a
+  done
+  if ! $given; then
+    claude_session=$(node -e 'console.log(require("node:crypto").randomUUID())')
+    set -- --session-id "$claude_session" "$@"
+  fi
+fi
+session_field=${claude_session:+"session=$claude_session"}
 
 # The Remote Control name, kept so a rotation reopens under the same one.
 remote="" prev=""
@@ -107,7 +168,8 @@ if [[ -n $remote ]]; then
   { read -r display || true; read -r persona || true; } <<< "$named"
   [[ -n $display ]] || die "session.sh: couldn't name $name for the outside"
   persona_field="persona=$persona"
-  has_name=false
+  # Headless, the launcher gives the --name (headless.mjs launch --display).
+  has_name=$headless
   for a in "$@"; do
     case $a in --name | --name=* | -n) has_name=true ;; esac
   done
@@ -151,11 +213,15 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # Claude Code's side, from the host layer (host.mjs claude-session): the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
 # or left as it is when nothing names one), and the settings file its
-# kind runs with. The context watch (context.mjs) comes in through that file:
-# orchestrators, planners, backlog and inbox sessions get its hook, so the user's own
+# kind runs with; the session's name, so its record's account (the dispatcher's
+# headroom pick) opens every launch of it. The context watch (context.mjs) comes in through that file:
+# orchestrators, planners, backlog, tender and inbox sessions get its hook, so the user's own
 # sessions never run it. Any other kind clears what it could inherit from a
-# session that started it.
-claude_lines=$(node "$bin/host.mjs" claude-session "$kind" "${main:-$(pwd -P)}") || exit 2
+# session that started it. The tender goes as the role backlog: the backlog
+# session's settings and account (its limits are context.mjs's for its record).
+host_kind=$kind
+[[ $kind != tender ]] || host_kind=backlog
+claude_lines=$(node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name") || exit 2
 { read -r claude_env || true; read -r settings || true; } <<< "$claude_lines"
 case $claude_env in
   "") ;;
@@ -163,9 +229,42 @@ case $claude_env in
   *) unset "$claude_env" ;;
 esac
 unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK
-if [[ -n $settings ]]; then
+# Nor the Claude Code session it was started from (RISA-1187): every shell a
+# claude session runs carries that session's identity (CLAUDECODE,
+# CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_CHILD_SESSION, ...), and a claude started
+# with it takes itself for that session's subprocess: the parent's child in its
+# lineage, its transcript saving off or not one --continue picks. These are the
+# variables Claude Code sets for its own shells, and the ones it clears itself
+# when it launches a fresh session. CLAUDE_CONFIG_DIR (the account, set above),
+# Claude Code's settings variables (CLAUDE_CODE_USE_BEDROCK, ...) and RISA_* stay.
+unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
+  CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED \
+  CLAUDE_CODE_CHILD_NOTES_DIR CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS \
+  CLAUDE_CODE_BRIDGE_SESSION_ID CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO \
+  CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
+  CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
+  CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
+if [[ -n $settings ]] && ! $headless; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
   set -- --settings "$settings" "$@"
+fi
+
+# Headless: the background launch, then the record from what it printed, and done.
+if $headless; then
+  if $resume; then
+    launch=(launch "$name" --resume)
+    kept=()
+  else
+    launch=(launch "$name" "$kind" --display "${display:-$name}")
+    kept=(model="$model" remote="$remote" ${persona_field:+"$persona_field"})
+  fi
+  printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  fields=()
+  while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
+  node "$bin/sessions.mjs" set "$name" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
+    dir="$(pwd -P)" rotating= ended= exit= ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
+    die "session.sh: $name started headless but its record wasn't written"
+  exit 0
 fi
 
 # The child records its own pid, then becomes claude, so the recorded pid is
@@ -174,9 +273,9 @@ fi
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"' EXIT
 code=0
-bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= ${13:+"${13}"} &&
-  echo $$ > "${12}" && shift 13 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
-  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$claude_bin" "$@" || code=$?
+bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= ${13:+"${13}"} ${14:+"${14}"} &&
+  echo $$ > "${12}" && shift 14 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
+  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then

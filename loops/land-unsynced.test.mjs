@@ -23,7 +23,17 @@ useLandRepo();
 // Each test runs land.sh once or more (dozens of node and git starts, ~5 s at a
 // load of 25, no wait among them), synchronously: no inner wait to scale, so the
 // limits follow the load as this file starts, not only as the run did (RISA-994).
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// Twice the base: Vitest fixes a test's limit as the file is collected, but a
+// landing (a CI gate, a worktree typecheck in a lease and blame's narrowed run:
+// ~35 node and ~100 git starts, 6-12 s idle) slows with the load the run builds
+// after that, which the load read then (a 1-minute average, lagging) misses. A
+// full run took the CI-verdict landing from 7.6 s alone to 23.2 s on the idle
+// 20 s (RISA-1219). A synchronous test can't be cut short by its limit anyway:
+// spawnSync holds the worker, and Vitest only compares the time it took.
+vi.setConfig({
+  testTimeout: scaledWait(2 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
 
 describe("land.sh on an unsynced tip", () => {
   const OWN = "loops/own.sh";
@@ -201,6 +211,43 @@ exit 0
       expect(r.stderr).toContain("has moved since");
     }
     expect(steps()).toEqual([]);
+  });
+
+  // RISA-1200: with the branch's worktree gone, the refusal names what to run from
+  // the main checkout, never a command in the missing folder.
+  describe("with no worktree, --local", () => {
+    const refused = () => {
+      const r = landWith({ ...env(), RISA_UNSYNCED: "off" }, "--local");
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(
+        "has moved since prd/throwaway-x last synced (RISA_UNSYNCED=off), and its worktree is gone",
+      );
+      expect(r.stderr).not.toContain(".loops/throwaway-x");
+      expect(existsSync(wt())).toBe(false);
+      return r.stderr;
+    };
+
+    it("names the main-checkout command that puts it back", () => {
+      branch({ [OWN]: "own" });
+      toDev({ "web/dev.ts": "d" });
+      expect(refused()).toMatch(
+        new RegExp(`from the main checkout, run \`cd ${repo} && .+ start throwaway-x\` to put it back`),
+      );
+    });
+
+    it("points a Markdown tail past the last landing at rm", () => {
+      branch({ [OWN]: "own" });
+      git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): land", "prd/throwaway-x");
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "docs/after.md": "status" }, "docs(throwaway-x): after");
+      git("checkout", "-q", "dev");
+      toDev({ "web/dev.ts": "d" });
+      expect(refused()).toMatch(
+        new RegExp(
+          `all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${repo} && [^&\`]+ rm throwaway-x\``,
+        ),
+      );
+    });
   });
 
   describe("on the branch's CI verdict", () => {

@@ -136,7 +136,9 @@ describe("scaledWait", () => {
   ])("scales %s's waits", (file) => {
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
     expect(src).toContain('import { BASE, scaledWait } from "./test-limits.mjs";');
-    expect(src).toContain("vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout)");
+    // A multiple of the base is still the scaled limit: land-unsynced's landings
+    // take twice it, for the load a run builds after the file is collected (RISA-1219).
+    expect(src).toMatch(/vi\.setConfig\(\{\s*testTimeout: scaledWait\((\d \* )?BASE\.testTimeout\)/);
     expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
   });
 });

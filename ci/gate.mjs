@@ -60,7 +60,8 @@ export const carries = (v, touched) =>
 
 /**
  * @typedef {{ verdict: any, run: any }} Found
- * @typedef {{ verdict: any, run: any, carried: Found | null, need: string, why?: string }} Walked
+ * @typedef {{ sync: string, tip: string, kind: string, ranTier: string }} Vouched
+ * @typedef {{ verdict: any, run: any, carried: Found | null, need: string, vouched: Vouched[], why?: string }} Walked
  */
 
 /**
@@ -71,20 +72,28 @@ export const carries = (v, touched) =>
  * blame, and the tip needs a recheck at the tier the syncs brought (syncTier),
  * found on a commit no newer sync follows. A sync that brought the tier or more asks
  * for the tier itself on the tip, as before.
+ * A trunk sync the trunk vouches for (`vouches`: its files share none with the
+ * branch's, and its trunk tip has a carrying verdict of the tier or higher) asks for
+ * nothing: it keeps the verdict like a tooling commit, and is listed in `vouched`
+ * (the merge, the trunk tip, and that verdict's kind and ranTier). `vouches` is asked
+ * only for a sync that brought some tier, after the base verdict is found and carries;
+ * absent, or null for a sync, that sync is gated as above.
  * A verdict on an ancestor counts only when it carries (green, or a flake outside the
  * branch's files): a failing one asks for a fresh run on the tip, with `why`, since the
- * commits since may be its fix.
+ * commits since may be its fix, vouched syncs or not.
  * `need` is the tier to request when `verdict` is null.
  * @param {{ commits: string[], tier: string, touched: string[],
  *   verdictAt: (sha: string, tier: string) => Found | null,
- *   changeOf: (sha: string) => string | null }} request `verdictAt` is null when
- *   GitHub can't be read; `changeOf` is a commit's own tier (none keeps a verdict), null for
- *   one no carry crosses
+ *   changeOf: (sha: string) => string | { tier: string, sync: true } | null,
+ *   vouches?: (sha: string) => { tip: string, kind: string, ranTier: string } | null }} request
+ *   `verdictAt` is null when GitHub can't be read; `changeOf` is a commit's own tier
+ *   (none keeps a verdict), `{ tier, sync: true }` for a trunk sync (a plain string is
+ *   not one), null for one no carry crosses; `vouches` is null when it can't vouch
  * @returns {Walked | null} null when GitHub can't be read
  */
-export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf }) {
-  const none = { verdict: null, run: null, carried: null, need: tier };
-  /** @type {{ sha: string, rank: number }[]} */ const steps = [];
+export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouches }) {
+  const none = { verdict: null, run: null, carried: null, need: tier, vouched: [] };
+  /** @type {{ sha: string, rank: number, sync: boolean }[]} */ const steps = [];
   /** @type {Found | null} */ let base = null;
   for (const sha of commits) {
     const found = verdictAt(sha, tier);
@@ -94,8 +103,9 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf }) {
       break;
     }
     const change = changeOf(sha);
-    if (change === null || tierRank(change) < 0) break;
-    steps.push({ sha, rank: tierRank(change) });
+    const own = typeof change === "string" ? change : (change?.tier ?? null);
+    if (own === null || tierRank(own) < 0) break;
+    steps.push({ sha, rank: tierRank(own), sync: typeof change === "object" && change?.sync === true });
   }
   if (!base) return none;
   if (steps.length && !carries(base.verdict, touched))
@@ -105,8 +115,16 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf }) {
         `the ${base.verdict.kind} verdict on ${String(base.verdict.commit).slice(0, 8)} is not carried ` +
         `past the ${steps.length} commit${steps.length === 1 ? "" : "s"} since: a fresh run on the tip`,
     };
+  /** @type {Vouched[]} */ const vouched = [];
+  for (const step of steps) {
+    if (!step.sync || !step.rank || !vouches) continue;
+    const trunk = vouches(step.sha);
+    if (!trunk) continue;
+    vouched.push({ sync: step.sha, tip: trunk.tip, kind: trunk.kind, ranTier: trunk.ranTier });
+    step.rank = 0;
+  }
   const demand = Math.max(0, ...steps.map((s) => s.rank));
-  if (!demand) return { ...base, carried: null, need: tier };
+  if (!demand) return { ...base, carried: null, need: tier, vouched };
   // Never above the declared tier: dev's own landing vouched for its files alone.
   if (demand >= tierRank(tier)) return none;
   const need = /** @type {string} */ (proposedTiers()[demand]);
@@ -114,9 +132,9 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf }) {
   for (const { sha } of steps.slice(0, newest + 1)) {
     const found = verdictAt(sha, need);
     if (found === null) return null;
-    if (found.verdict) return { ...found, carried: base, need };
+    if (found.verdict) return { ...found, carried: base, need, vouched };
   }
-  return { verdict: null, run: null, carried: base, need };
+  return { verdict: null, run: null, carried: base, need, vouched };
 }
 
 /** Blame is worth running only on a failure that a flake in the branch's files hasn't already refused. */

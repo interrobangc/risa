@@ -31,6 +31,8 @@ const MODULES = [
   "context.mjs",
   "heartbeat.mjs",
   "keep-alive.mjs",
+  "on-demand.mjs",
+  "bye.mjs",
   "session-requests.mjs",
   "notices.mjs",
   "messages.mjs",
@@ -146,7 +148,7 @@ beforeAll(() => {
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
-  for (const f of ["registry.mjs", "format.mjs"])
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
     copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");

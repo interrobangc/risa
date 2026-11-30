@@ -10,7 +10,11 @@
 // The session settings files (host.mjs settingsFor: orchestrators, planners, backlog
 // and inbox sessions) run `usage.mjs statusline` as the status line, every 60 s as well as on
 // Claude Code's own updates, and `usage.mjs stop-failure` on StopFailure. Both are found
-// beside RISA_CONTEXT_HOOK. Neither ever fails: any error is swallowed (exit 0).
+// beside RISA_CONTEXT_HOOK. Neither ever fails: any error is swallowed (exit 0). The pid
+// is RISA_SESSION_PID's when set; else, for a headless session (its record read by
+// RISA_SESSION_NAME, as the context hook reads it), heartbeat.mjs sessionPidFor's, and an
+// input that rule doesn't take for the record's (a copy, the daemon's other session)
+// writes nothing.
 //
 // One reading per session, written atomically (a temp file renamed in, under a short lock):
 //   .loops/.usage/<session>.json  (RISA_USAGE_DIR; else .usage beside RISA_SESSIONS_DIR)
@@ -40,6 +44,8 @@ import { isMain } from "./is-main.mjs";
 import { span } from "./asks.mjs";
 import { updateRecord } from "./context.mjs";
 import { claudeAccount, claudeInput } from "./host.mjs";
+import { sessionPidFor } from "./heartbeat.mjs";
+import { readRecord } from "./sessions.mjs";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */
@@ -463,9 +469,18 @@ const sessionOf = (/** @type {NodeJS.ProcessEnv} */ env, /** @type {string | nul
   const name = env.RISA_SESSION_NAME || id || "";
   return NAME_OK.test(name) ? name : null;
 };
-const pidOf = (/** @type {NodeJS.ProcessEnv} */ env) => {
+/**
+ * The session's pid: RISA_SESSION_PID's; else a headless record's by sessionPidFor (false:
+ * the input isn't that session's, write nothing); else null (unknown, as ever).
+ * @param {NodeJS.ProcessEnv} env @param {string} session @param {unknown} input
+ * @returns {number | null | false}
+ */
+const pidOf = (env, session, input) => {
   const n = Number(env.RISA_SESSION_PID);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  if (env.RISA_SESSION_PID) return Number.isInteger(n) && n > 0 ? n : null;
+  const record = env.RISA_SESSIONS_DIR ? readRecord(env.RISA_SESSIONS_DIR, session) : null;
+  if (record?.headless !== true && record?.headless !== "true") return null;
+  return sessionPidFor(env, record, input) ?? false;
 };
 
 /**
@@ -478,8 +493,8 @@ export function runStatusLine(raw, env = process.env, now = Date.now()) {
   if (!parsed) return "";
   const dir = usageDirOf(env);
   const session = sessionOf(env, parsed.sessionId);
-  if (dir && session) {
-    const pid = pidOf(env);
+  const pid = dir && session ? pidOf(env, session, raw) : false;
+  if (dir && session && pid !== false) {
     updateRecord(join(dir, `${session}.json`), (current) =>
       nextReading(current, parsed, { session, pid, now, account: claudeAccount(env) }),
     );
@@ -497,10 +512,12 @@ export function runStopFailure(raw, env = process.env, now = Date.now()) {
   const dir = usageDirOf(env);
   const session = sessionOf(env, input.sessionId);
   if (!dir || !session) return false;
+  const pid = pidOf(env, session, raw);
+  if (pid === false) return false;
   markStalled(dir, session, {
     error: "rate_limit",
     resetsAt: resetFromInput(raw, now),
-    pid: pidOf(env),
+    pid,
     now,
     account: claudeAccount(env),
   });

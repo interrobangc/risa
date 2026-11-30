@@ -28,6 +28,11 @@ ${prd_cmd} <command>
                               blocks until there is one and exits with it (75 at the timeout), run in the background
     watch [topic] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>]
                               record what was done (.loops/.watch/<topic>/; left: its recheck time)
+    watch [topic] --handoff <n>   print slice n's hand-off (its at, head and text) and raise it; exit 1 with none
+    tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dead
+                              dispatcher) and its step (nudge, answer, to-user, restart) with the line to run
+    tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
+    tend --watch              exit printing the keys of items new since it started (every \$RISA_TEND_POLL s, 30)
     ready [topic]             the ready-to-land report: link, what it addresses, blockers
 
   Start and stop work
@@ -62,6 +67,8 @@ ${prd_cmd} <command>
                               inbox store's homes.json; take moves one here: another machine's dispatcher
                               then leaves it alone within about five minutes (a project with inbox only)
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
+    slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
+                              with the --continue prompt (a dead one after a limit too); nothing else
     hotfix <name> [--open] [--model <m>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from dev, for a fix
                               outside any PRD (reused if it exists); --open starts its session here
                               (on opus; --model <m> for another model)
@@ -86,8 +93,9 @@ ${prd_cmd} <command>
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
-    cost [<topic>] [--json]   tokens by model for a topic's planning, orchestration and each slice, from its
-                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each
+    cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
+                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
+                              --ci: the CI turns' tokens, their share, the runs and the tokens per run
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
@@ -146,9 +154,30 @@ ${prd_cmd} <command>
                               data, check plan rules, CI lists, role docs, never list, gates, boundary);
                               one line per problem, exit 1 on any; the tooling tests and the check run it first
 
+  Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
+    job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
+                              its own and print its id; --then: a follow-up the runner runs once it ends;
+                              --at (HH:MM, an ISO time, +<n>m): waiting until then; --rearm: the tick starts
+                              it again, once, after its runner was lost
+    job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
+    job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
+    job list [--mine] [--all] [--json]   running jobs and those ended in the last day (--all: every one)
+    job show <id>             its record's fields and its log's last 30 lines
+    job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
+                              session too
+    job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"   side work as a headless side session
+                              (side-<id>, default opus) under a runner; prints the id: its final message reaches
+                              the log (job wait <id>). Only where the machine config's headless lists side
+    job tick [--drain <state>] [--dry-run]   re-arm a waiting job whose runner is gone and a lost --rearm
+                              one, report a lost one; a line an action (the dispatcher runs it each tick)
+
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-                              file a question past a skeptic (the dispatcher's own need none); prints its id and the PushNotification line to send; a desktop
+        [--blocks now|soon|no]
+                              file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
+                              now (the default), soon, or not; prints its id and the PushNotification line to send,
+                              or, while the main backlog session is live, the relay line (it relays it: send no
+                              push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
                               notification, and \$RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
                               (failures ignored). With a recommendation, --defaults takes it after
                               \$RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
@@ -158,21 +187,31 @@ ${prd_cmd} <command>
     ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
                               PushNotification line); the same desktop notification and hook
     ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
-                              applies a due default and says so
+                              applies a due default and says so; 76: no go-between relayed it in
+                              \$RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
     asks --done <id>          dismiss one (a read report, a question no longer needed)
+    asks --tidy [--json]      tidy the queue (the dispatcher does it each tick): reports expire after
+                              \$RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
+                              \$RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
+    asks --go-between         live or none: whether the main backlog session relays questions
+    asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
+    asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
+    asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
+    asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
-    prompt skeptic ask|land|plan|stall --evidence <file>   print its brief: the rules and the evidence
-    skeptic record --kind ask|land|plan|stall --verdict <v> --why "<one line>" [--option <a>]
+    prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
+    skeptic record --kind ask|land|plan|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
+                              [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
-                              stall: restart, leave, ask);
+                              stall: restart, leave, ask; hard: decide, user);
                               prints the id; counts for \$RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
 
@@ -189,6 +228,8 @@ ${prd_cmd} <command>
     message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
                               or through the inbox store for its home machine; prints where it went; a project
                               nothing knows (nor this one) is refused with the reason
+    message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) in this
+                              project's own mailbox; it reads as the user's only when it verifies (console.key)
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
@@ -197,6 +238,15 @@ ${prd_cmd} <command>
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
                               asks and items; the family's usage: fleet help
+    fleet ready [<project>] [--json] [--no-fetch]   can each repo the machine config lists (or the one named)
+                              run a start here: checkout, config, work switch, pinned release, a clean trunk
+                              equal to origin's after a fetch; every reason when not; exit 1 when any can't
+    fleet machines [--json] [--no-fetch]   each machine's record: load, lanes, accounts' percents, tags,
+                              the projects it can't run and why; one not written for 60 minutes marked stale
+    fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
+                              a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
+    fleet queue [--json]   the offered starts across projects, least running for their share first, each
+                              with whether this machine could run it and why not (the store's last fetched copy)
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
@@ -269,7 +319,7 @@ ${prd_cmd} <command>
   prompt orchestrator|plan|slice <topic> [n|--auto]   the first prompt for a session (prompt backlog: no topic)
                      recover: the recovery agent (${prd_cmd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
-                     skeptic ask|land|plan|stall --evidence <file>: the brief for a fresh skeptic
+                     skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 USAGE
@@ -284,8 +334,8 @@ cmd=${1:-help}; (($#)) && shift
 known_cmds=" status ls status-watch ready watch metrics land serve browser rm stack gc reclaim tidy finish cost ci
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
-  answer skeptic notice notices usage ship help "
-known_cmds+=" message messages fleet "
+  answer skeptic notice notices usage ship help tend "
+known_cmds+=" message messages fleet job "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -302,6 +352,13 @@ cmd_usage() {
 if [[ $known_cmds == *" $cmd "* && $self_help != *" $cmd "* && (${1:-} == --help || ${1:-} == -h) ]]; then
   cmd_usage "$cmd"; exit 0
 fi
+# From a shell whose folder is gone (lib.sh's RISA_GONE_CWD: a worktree `rm` removed,
+# RISA-1200), only the commands that never act on the current worktree run; any
+# other would act on the folder lib.sh moved to instead, so it refuses in one line.
+gone_ok=" bye land rm status ls doc help end start plan hotfix ask asks answer tend notice notices message messages usage fleet open "
+if [[ -n ${RISA_GONE_CWD:-} && $gone_ok != *" $cmd "* ]]; then
+  die "$cmd: this shell's folder $RISA_GONE_CWD is gone (its worktree was removed): run it from the main checkout (cd $main)"
+fi
 # The commands that wrap new.sh and take a topic or name first refuse an
 # argument that starts with a dash and isn't one of their own flags, before any
 # worktree, branch or session (new.sh's topic rule stays the backstop).
@@ -312,6 +369,7 @@ case $cmd in
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
         plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
+        slice:--restart | slice:--continue) ;;
         plan:--model | hotfix:--model) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac
@@ -423,7 +481,7 @@ case $cmd in
       esac
     done
     tip=$(git rev-parse HEAD) || die "not in a git worktree"
-    proposed=$(propose_tier "$tbase" "$tip") || die "can't propose a tier for $tbase...HEAD"
+    proposed=$(propose_tier "$tbase" "$tip" "" "$(git branch --show-current)") || die "can't propose a tier for $tbase...HEAD"
     { read -r ptier; read -r pwhy; } <<< "$proposed"
     echo "$ptier ($pwhy)"
     [[ -z $(git status --porcelain) ]] || echo "(uncommitted changes don't count: commit them first)" >&2
@@ -670,6 +728,7 @@ case $cmd in
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
     ;;
+  tend) RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} exec node "$bin/tend.mjs" "$@" ;;
   ask | asks | answer)
     # The asking session and topic default to the worktree's: plan-<t> → plan-<t>, else prd-<topic>.
     export RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks}
@@ -700,10 +759,15 @@ case $cmd in
     fi
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
+  job) exec node "$bin/job.mjs" "$@" ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
-  fleet) exec node "$bin/fleet.mjs" "$@" --main "$main" ;;
+  fleet)
+    # A --source fable write reads the skeptic store for its filed Fable decision.
+    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
+    exec node "$bin/fleet.mjs" "$@" --main "$main"
+    ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

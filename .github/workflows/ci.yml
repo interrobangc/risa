@@ -6,6 +6,10 @@
 # `risa ci run --wait` reads (ci/write-verdict.mjs; the artifact's name is ci/ci-io.mjs's
 # VERDICT_ARTIFACT, its file VERDICT_FILE).
 # Every action is pinned to a full commit SHA, its version in the comment.
+# Concurrency: a newer push to a ci/ ref or a PR cancels the run it supersedes, but each
+# push to main gets a group of its own (its SHA in the name), so every main commit's run
+# reaches a verdict: in one group the backlog commits that follow a landing cancelled the
+# landing's own run (RISA-1189).
 name: CI
 
 on:
@@ -19,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -47,6 +51,21 @@ jobs:
         id: check
         env:
           RISA_CI_REPORT: ${{ runner.temp }}/vitest.json
+      # A failed check whose report names failed test files runs those files once more,
+      # with a second report: every failed test passing there makes the verdict a flake
+      # (ci/write-verdict.mjs's VERDICT_RERUN). A lint, format or docs failure names no
+      # test file, so it gets no rerun.
+      - name: Rerun the failed test files once
+        if: failure() && steps.check.outcome == 'failure'
+        continue-on-error: true
+        env:
+          FIRST_REPORT: ${{ runner.temp }}/vitest.json
+          RISA_CI_REPORT: ${{ runner.temp }}/vitest-rerun.json
+        run: |
+          [ -f "$FIRST_REPORT" ] || { echo "no test report: no rerun"; exit 0; }
+          files=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const failed = (r.testResults ?? []).filter((t) => t.status === "failed" || (t.assertionResults ?? []).some((a) => a.status === "failed")); console.log(failed.map((t) => require("path").relative(process.cwd(), t.name)).join(" "));' "$FIRST_REPORT")
+          [ -n "$files" ] || { echo "no failed test file: no rerun"; exit 0; }
+          pnpm exec vitest run $files
       - run: node ci/write-verdict.mjs
         if: always()
         env:
@@ -56,6 +75,7 @@ jobs:
           VERDICT_REF: ${{ github.ref_name }}
           CHECK_OUTCOME: ${{ steps.check.outcome }}
           VERDICT_REPORT: ${{ runner.temp }}/vitest.json
+          VERDICT_RERUN: ${{ runner.temp }}/vitest-rerun.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

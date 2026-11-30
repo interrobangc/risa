@@ -210,6 +210,40 @@ describe("digestOf", () => {
     expect(d.rows).toHaveLength(3);
     expect(d.charter?.text.length).toBe(CHARTER_CAP);
   });
+
+  it("cuts by worth: the question keeps its text, the newest reports keep theirs, the oldest are marked", () => {
+    const reports = Array.from({ length: 300 }, (_, i) => ({
+      id: `r${i + 10}`,
+      kind: "report",
+      topic: "pantry",
+      session: "prd-pantry",
+      text: `Report ${i}: ${"w".repeat(290)}`,
+      askedAt: new Date(NOW - (300 - i) * 60_000).toISOString(),
+    }));
+    const question = { ...facts().asks[0], text: `Which shelf? ${"q".repeat(280)}` };
+    const d = digestOf(input({ facts: facts({ asks: [question, ...reports] }) }));
+    expect(Buffer.byteLength(digestText(d))).toBeLessThanOrEqual(DIGEST_MAX_BYTES);
+    expect(d.cut).toEqual(["items", "asks"]);
+    expect(d.asks[0].text).toBe(question.text);
+    expect(d.asks[0].textCut).toBeUndefined();
+    const out = d.asks.slice(1);
+    const kept = out.filter((a) => !a.textCut);
+    const cut = out.filter((a) => a.textCut);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(cut.length).toBeGreaterThan(0);
+    // the oldest lost their text, the newest kept it (shortened), and none sits between
+    expect(cut.every((a) => a.text === "")).toBe(true);
+    expect(out.findIndex((a) => !a.textCut)).toBe(cut.length);
+    expect(out.at(-1)?.text).toMatch(/^Report 299: w+…$/);
+    expect(out.at(-1)?.text.length).toBe(80);
+  });
+
+  it("leaves a digest that fits as it was", () => {
+    const d = digestOf(input());
+    expect(d.cut).toEqual([]);
+    expect(d.asks.every((a) => !("textCut" in a))).toBe(true);
+    expect(d.asks[0].text).toBe("Which shelf takes the jars?");
+  });
 });
 
 describe("parseDigest", () => {

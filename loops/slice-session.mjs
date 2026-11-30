@@ -1,0 +1,270 @@
+#!/usr/bin/env node
+// The slice launcher (RISA-912): a slice run as its own headless session
+// (session.sh --headless, kind slice, record slice-<topic>-<n>) in its worktree,
+// in place of a subagent inside the orchestrator's session. new.sh slice runs it
+// when the machine config's `headless` lists `slice` (machine.mjs headlessKinds).
+//
+// Pure parts:
+//   headlessPrompt({ prompt, brief, n })  the session's first prompt: BRIEF first
+//       (when given), then the slice PROMPT (prompt.sh slice), then the addendum:
+//       it runs headless, opens its final hand-off with `Hand-off: slice <n>`, its
+//       orchestrator reads that from a file and messages it by name, and past its
+//       hard context limit it rotates itself (`risa rotate --self --brief <file>`)
+//   recordName(topic, n)      slice-<topic>-<n>
+//   configDirFor(records, topic, env)  the Claude config folder it runs under: the
+//       prd-<topic> record's configDir (one folder keeps SendMessage working
+//       between the orchestrator and the slice), else CLAUDE_CONFIG_DIR (or
+//       undefined: Claude Code's default)
+//   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
+//   isHeadless(record)         a record session.sh --headless wrote
+//
+// CLI (the main checkout: RISA_MAIN, else the current repo's first worktree; the
+// records: RISA_SESSIONS_DIR, else <main>/.loops/.sessions; the worktree is
+// <main>/.loops/<topic>-<n>):
+//   node slice-session.mjs start <topic> <n> [--continue] [--brief <file>]
+//       the prompt from `prompt.sh slice <topic> <n>` (with --continue), the model
+//       from the worktree's plan (slice-fields.mjs; opus with no plan), then
+//       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
+//       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
+//       configDirFor's folder. A fresh start (no --continue) first removes the
+//       slice's old hand-off file. Prints `started headless: <name> (<the name
+//       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
+//       failed: <why>; spawn its agent as usual` and exits 1 (also for a record
+//       that is already live: restart it).
+//   node slice-session.mjs restart <topic> <n>
+//       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
+//       then `start --continue`
+//   node slice-session.mjs live <topic> <n>
+//       exit 0 when the slice's record is live and headless, else 1; prints nothing
+//   node slice-session.mjs enabled
+//       exit 0 when the machine config's `headless` lists `slice`, else 1
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
+import { headlessKinds, loadMachineConfig } from "./machine.mjs";
+import { isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
+import { handoffPath } from "./slice-handoff.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** The first line of a headless slice's final hand-off. */
+export const handoffMarker = (/** @type {number | string} */ n) => `Hand-off: slice ${n}`;
+
+/**
+ * The headless slice's first prompt: the brief (when given), the slice prompt, the addendum. Pure.
+ * @param {{ prompt: string, brief?: string | null, n: number | string }} parts
+ */
+export function headlessPrompt({ prompt, brief, n }) {
+  const addendum = [
+    "## Running headless",
+    "",
+    "- You run as your own headless Claude Code session, not as a subagent: no one sees your turns as they happen.",
+    `- Open your final hand-off with the line \`${handoffMarker(n)}\`, alone on the first line, then the hand-off as your handbook says.`,
+    "- Your orchestrator reads that hand-off from a file and messages you by name (SendMessage); answer its messages as you would a subagent's.",
+    "- Past your hard context limit, commit, write a brief of what is left to a file, and run `risa rotate --self --brief <file>`: a fresh session picks the slice up.",
+  ].join("\n");
+  const parts = [];
+  if (brief && brief.trim()) parts.push(brief.trim());
+  parts.push(prompt.trim());
+  parts.push(addendum);
+  return `${parts.join("\n\n")}\n`;
+}
+
+/** The slice's session record name. Pure. */
+export const recordName = (/** @type {string} */ topic, /** @type {number | string} */ n) =>
+  `slice-${topic}-${n}`;
+
+/**
+ * The Claude config folder the slice runs under: the orchestrator record's, else ENV's. Pure.
+ * @param {{ name: string, record: Record<string, any> | null }[]} records
+ * @param {string} topic
+ * @param {Record<string, string | undefined>} env
+ * @returns {string | undefined}
+ */
+export function configDirFor(records, topic, env) {
+  const prd = records.find((r) => r.name === `prd-${topic}`)?.record;
+  if (prd && typeof prd.configDir === "string" && prd.configDir) return prd.configDir;
+  return env.CLAUDE_CONFIG_DIR || undefined;
+}
+
+/** Where the slice's hand-off file is (the hand-off writer's). Pure. */
+export { handoffPath };
+
+/** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
+export const isHeadless = (/** @type {Record<string, any> | null | undefined} */ record) =>
+  record?.headless === true || record?.headless === "true";
+
+/** The main checkout: RISA_MAIN, else the repo's first worktree from CWD. */
+function mainCheckout(cwd = process.cwd()) {
+  if (process.env.RISA_MAIN) return process.env.RISA_MAIN;
+  const r = spawnSync("git", ["-C", cwd, "worktree", "list", "--porcelain"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const first = r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") : "";
+  if (!first) throw new Failure("not in a git repository");
+  return first;
+}
+
+class Failure extends Error {}
+
+/** The facts every verb uses. */
+function where(/** @type {string} */ topic, /** @type {string} */ n) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(topic ?? "")) throw new Failure(`topic "${topic ?? ""}": not a topic`);
+  if (!/^[0-9]+$/.test(n ?? "")) throw new Failure(`slice number "${n ?? ""}": digits`);
+  const main = mainCheckout();
+  const sessions = process.env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  return { main, sessions, worktree: join(main, ".loops", `${topic}-${n}`), name: recordName(topic, n) };
+}
+
+/** Whether NAME's record in SESSIONS is live and headless. */
+function liveHeadless(/** @type {string} */ sessions, /** @type {string} */ name) {
+  const record = /** @type {Record<string, any> | null} */ (readRecord(sessions, name));
+  return !!record && isHeadless(record) && isLive(record, processOf(record.pid ?? 0));
+}
+
+/** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */
+const lastLine = (/** @type {string} */ out) =>
+  (
+    out
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .at(-1) ?? ""
+  ).replace(/^(?:headless|session\.sh):\s*/, "");
+
+/** The slice's model from the worktree's plan: opus with no plan; a bad Model fails. */
+function modelOf(/** @type {string} */ worktree, /** @type {string} */ topic, /** @type {string} */ n) {
+  const got = spawnSync("node", [join(HERE, "config.mjs"), "get", "paths.plans"], {
+    cwd: worktree,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const plans = (got.status === 0 && got.stdout.trim()) || "plans";
+  const plan = join(worktree, plans, `${topic}-plan.md`);
+  if (!existsSync(plan)) return "opus";
+  const r = spawnSync("node", [join(HERE, "slice-fields.mjs"), n, plan, "--get", "model"], {
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);
+  return r.stdout.trim() || "opus";
+}
+
+/** `start`: the headless session; returns its line. */
+function start(
+  /** @type {string} */ topic,
+  /** @type {string} */ n,
+  /** @type {{ continuing: boolean, brief: string | null }} */ opts,
+) {
+  const w = where(topic, n);
+  if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
+  if (liveHeadless(w.sessions, w.name)) throw new Failure(`${w.name} is already live: restart it`);
+  let brief = null;
+  if (opts.brief) {
+    try {
+      brief = readFileSync(opts.brief, "utf8");
+    } catch {
+      throw new Failure(`--brief ${opts.brief}: can't read it`);
+    }
+  }
+  if (!opts.continuing) rmSync(handoffPath(w.main, topic, n), { force: true });
+  const p = spawnSync(
+    "bash",
+    [join(HERE, "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
+    { cwd: w.worktree, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  if (p.status !== 0 || !p.stdout.trim())
+    throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
+  const model = modelOf(w.worktree, topic, n);
+  const prompt = headlessPrompt({ prompt: p.stdout, brief, n });
+  const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
+  const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
+  if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
+  const r = spawnSync(
+    "bash",
+    [
+      join(HERE, "session.sh"),
+      w.name,
+      "--kind",
+      "slice",
+      "--topic",
+      topic,
+      "--headless",
+      "--",
+      "--model",
+      model,
+      prompt,
+    ],
+    { cwd: w.worktree, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  if (r.status !== 0)
+    throw new Failure(lastLine(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}`);
+  // session.sh gives a slice with no Remote Control name its record name as --name:
+  // the name SendMessage reaches it by.
+  return `started headless: ${w.name} (${w.name}); spawn no agent for this slice`;
+}
+
+/** `restart`: the headless stop, then `start --continue`. */
+function restart(/** @type {string} */ topic, /** @type {string} */ n) {
+  const w = where(topic, n);
+  const record = /** @type {Record<string, any> | null} */ (readRecord(w.sessions, w.name));
+  if (isHeadless(record)) {
+    const s = spawnSync("node", [join(HERE, "headless.mjs"), "stop", w.name], {
+      env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (s.status !== 0 && liveHeadless(w.sessions, w.name))
+      throw new Failure(lastLine(s.stderr) || `headless stop exited ${s.status}`);
+  }
+  return start(topic, n, { continuing: true, brief: null });
+}
+
+if (isMain(import.meta.url)) {
+  const [cmd, topic, n, ...rest] = process.argv.slice(2);
+  const usage =
+    "usage: slice-session.mjs start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | enabled";
+  if (cmd === "enabled") {
+    let kinds = [];
+    try {
+      kinds = headlessKinds(loadMachineConfig());
+    } catch {
+      /* a machine config that doesn't load lists nothing */
+    }
+    process.exitCode = /** @type {string[]} */ (kinds).includes("slice") ? 0 : 1;
+  } else if (cmd === "live") {
+    try {
+      const w = where(/** @type {string} */ (topic), /** @type {string} */ (n));
+      process.exitCode = liveHeadless(w.sessions, w.name) ? 0 : 1;
+    } catch {
+      process.exitCode = 1;
+    }
+  } else if (cmd === "start" || cmd === "restart") {
+    try {
+      let line;
+      if (cmd === "restart") {
+        if (rest.length) throw new Failure(usage);
+        line = restart(/** @type {string} */ (topic), /** @type {string} */ (n));
+      } else {
+        const opts = { continuing: false, brief: /** @type {string | null} */ (null) };
+        for (let i = 0; i < rest.length; i++) {
+          if (rest[i] === "--continue") opts.continuing = true;
+          else if (rest[i] === "--brief" && rest[i + 1]) opts.brief = /** @type {string} */ (rest[++i]);
+          else throw new Failure(usage);
+        }
+        line = start(/** @type {string} */ (topic), /** @type {string} */ (n), opts);
+      }
+      console.log(line);
+    } catch (e) {
+      console.log(
+        `headless launch failed: ${e instanceof Error ? e.message : String(e)}; spawn its agent as usual`,
+      );
+      process.exitCode = 1;
+    }
+  } else {
+    console.error(usage);
+    process.exitCode = 2;
+  }
+}

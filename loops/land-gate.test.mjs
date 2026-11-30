@@ -257,18 +257,30 @@ describe("land.sh's CI gate", () => {
     expect(filed()).toEqual([]);
   });
 
-  it("a dev brake refuses naming its item, and --fixes with that item lands", () => {
+  // One landing per test (RISA-1204): the three in one test took 10 s on an idle
+  // machine, half the 20 s limit, and timed out under a loaded run.
+  describe("a dev brake", () => {
     const brake = { jobs: [], tests: [failing], files: [] };
-    const fixture = { ...on(verdict("brake", { failed, brake })), devFails: [failing] };
-    let r = land(fixture);
-    expect(r.status).toBe(1);
-    expect(out(r)).toContain(`${TEST}: fails (B-77)`);
-    expect(merged()).toBe(false);
-    r = land(fixture, ["--fixes", "B-8"]);
-    expect(r.status).toBe(1);
-    r = land(fixture, ["--fixes", "B-77"]);
-    expect(r.status, out(r)).toBe(0);
-    expect(merged()).toBe(true);
+    const fixture = () => ({ ...on(verdict("brake", { failed, brake })), devFails: [failing] });
+
+    it("refuses naming its item", () => {
+      const r = land(fixture());
+      expect(r.status).toBe(1);
+      expect(out(r)).toContain(`${TEST}: fails (B-77)`);
+      expect(merged()).toBe(false);
+    });
+
+    it("refuses --fixes with another item", () => {
+      const r = land(fixture(), ["--fixes", "B-8"]);
+      expect(r.status).toBe(1);
+      expect(merged()).toBe(false);
+    });
+
+    it("lands with --fixes naming its item", () => {
+      const r = land(fixture(), ["--fixes", "B-77"]);
+      expect(r.status, out(r)).toBe(0);
+      expect(merged()).toBe(true);
+    });
   });
 
   it.each([

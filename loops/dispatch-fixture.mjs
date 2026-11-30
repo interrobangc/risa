@@ -102,14 +102,25 @@ export const calls = (f) => {
   return existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
 };
 export const openCalls = () => calls("open").map((l) => l.split("\x1f").filter(Boolean));
-export const dispatch = (args = ["--once"], extra = {}) =>
+/** A dispatch run's hard limit: one that never exits (a dropped --once) fails its test, not the whole run. */
+export const DISPATCH_TIMEOUT_MS = 60_000;
+export const dispatch = (args = ["--once"], extra = {}, timeout = DISPATCH_TIMEOUT_MS) =>
   spawnSync("node", [scripts("dispatch.mjs"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...extra },
+    timeout,
+    killSignal: "SIGKILL",
   });
 export const ok = (args, extra) => {
   const r = dispatch(args, extra);
+  if (r.error || r.signal)
+    throw new Error(
+      `dispatch ${(args ?? ["--once"]).join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${DISPATCH_TIMEOUT_MS / 1000} s)`.replace(
+        /\s+/g,
+        " ",
+      ),
+    );
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
   return r.stdout;
@@ -199,6 +210,7 @@ export function useDispatchRepo() {
       "context.mjs",
       "heartbeat.mjs",
       "keep-alive.mjs",
+      "on-demand.mjs",
       "session-requests.mjs",
       "notices.mjs",
       "messages.mjs",
@@ -231,15 +243,19 @@ export function useDispatchRepo() {
       "landed.mjs",
       "resume.mjs",
       "account.mjs",
+      "bye.mjs",
     ])
       copyFileSync(join(HERE, f), scripts(f));
+    // The job modules (the job tick, RISA-1202), whichever there are.
+    for (const f of readdirSync(HERE))
+      if (/^job(-[a-z]+)?\.mjs$/.test(f)) copyFileSync(join(HERE, f), scripts(f));
     writeFileSync(scripts("new.sh"), NEW_SH);
     writeFileSync(scripts("open-session.sh"), OPEN_SH);
     writeFileSync(scripts("rm.sh"), RM_SH);
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("prd.sh"), PRD_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
-    for (const f of ["registry.mjs", "format.mjs"])
+    for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
       copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
@@ -278,6 +294,8 @@ export function useDispatchRepo() {
       RISA_USAGE_STOP: "",
       RISA_USAGE_STALE_MIN: "",
       RISA_LANDING_DIR: "",
+      // The job tick: the repo's own .loops/.jobs unless a test names a folder.
+      RISA_JOBS_DIR: "",
       // Off unless a test turns it on; never the machine's own inbox folder or Claude Code files.
       RISA_PICKUP_EVERY: "off",
       RISA_INBOX_DIR: inboxDir,

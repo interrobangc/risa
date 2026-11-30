@@ -458,6 +458,37 @@ describe("releasing", SLOW, () => {
       }
     }, 3000);
   });
+
+  // RISA-1222: children first let the shell reap its killed sleep and print "Terminated: 15".
+  it("lease_kill_tree ends a shell and its child, the shell first, with nothing on its stderr", async () => {
+    const shell = spawn("bash", ["-c", "sleep 30; echo after"], { stdio: ["ignore", "pipe", "pipe"] });
+    children.push(shell);
+    let err = "";
+    shell.stderr.on("data", (d) => (err += d));
+    const exit = new Promise((r) => shell.once("exit", (code, signal) => r(code ?? signal)));
+    const kids = () => spawnSync("pgrep", ["-P", String(shell.pid)], { encoding: "utf8" }).stdout.trim();
+    await until(() => kids() !== "");
+    const sleepPid = Number(kids());
+    const r = spawnSync(
+      "bash",
+      ["-c", 'source "$1"; lease_kill_tree "$2"', "kill-tree", LEASE_SH, String(shell.pid)],
+      {
+        env,
+        encoding: "utf8",
+      },
+    );
+    expect(r.status).toBe(0);
+    expect(await exit).toBe("SIGTERM");
+    await until(() => {
+      try {
+        process.kill(sleepPid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    }, 3000);
+    expect(err).not.toMatch(/Terminated/);
+  });
 });
 
 describe("pnpm prd check's check lease", SLOW, () => {

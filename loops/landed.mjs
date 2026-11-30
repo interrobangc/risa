@@ -8,6 +8,9 @@
 //     commits, not the trunk's), or null when the branch never landed. A slice
 //     merge or a dev sync on the branch is first-parent there too, so a sync
 //     after the landing still finds it.
+//   - landingsOf(repo, branch, trunk): every such merge, newest first, each with
+//     the branch tip it brought ([] when the branch never landed): a PRD's earlier
+//     waves, which the wave cap's proposal over the whole PRD reads (check-plan.mjs).
 //   - tailOf(repo, branch, trunk, topic): the kind of the branch past that
 //     landing: `merged` (the trunk has all of it), `unlanded` (no landing),
 //     `empty` (commits whose diff is nothing), `plan` (only its own plan file:
@@ -15,10 +18,18 @@
 //     rm), `code` (anything else: the topic isn't finished).
 //   - landedTopics(repo, topics, trunk): for the dispatcher's guard, the topics
 //     whose last landing is in the trunk, with nothing but docs past it and no
-//     slice left in the branch's plan: { [topic]: { sha } }.
+//     slice left in the branch's plan (with inbox.planning, the plan's home's: `backlog
+//     plans show <topic> plan --ref <branch>`, the store's copy for a store topic, run
+//     as a child so nothing here imports backlog/): { [topic]: { sha } }. A plan with no
+//     slice table left (RISA-1197: a close-out that rewrote _Status_ and dropped
+//     it, or removed the plan) counts as finished once a landing brought code:
+//     a landing of the plan alone doesn't.
 //   - slicesLeft(planText): the slices the plan's _Status_ table still has to
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), or null when _Status_ has no slice table to read.
+//   - planLeft(repo, branch, trunk, planText): slicesLeft, but a plan with no
+//     slice table reads as finished ([]) once a landing of the branch brought
+//     code (RISA-1197), else null: what landedTopics and rm both read (RISA-1205).
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
 //     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (rotate.mjs re-exports both.)
@@ -28,16 +39,21 @@
 // CLI:
 //   node landed.mjs tail <repo> <branch> <trunk> <topic>
 //       → one line: <kind> <landing sha or -> <commits past it>
-//   node landed.mjs slices-left <plan file>   the slices left, one line, space-
-//       separated (empty: none); exit 2 when there is no table to read
+//   node landed.mjs slices-left <plan file> [<repo> <branch> <trunk>]   the
+//       slices left, one line, space-separated (empty: none); exit 2 when there
+//       is no table to read (with the branch: and no landing of it brought code,
+//       planLeft). A plan file of - reads stdin.
 //   node landed.mjs done-flags <topic>        stdin: `backlog prd list
 //       --json`; prints the flags to set (exit 0), or why not (exit 1)
 //   node landed.mjs items-left        stdin: the items' JSON; prints the ids
 //                                      left (exit 1), or nothing (exit 0)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { branchKinds } from "./config.mjs";
+import { branchKinds, loadConfig, planningStore } from "./config.mjs";
+
+const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 /** A State that means the slice has nothing left to run. */
 const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped)\b/i;
@@ -118,16 +134,37 @@ function trunkFacts(repo, trunk) {
 }
 
 /**
+ * The branch's own first-parent line: its commits, not the trunk's.
+ * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
+ */
+const ownLine = (repo, branch, t) =>
+  new Set(
+    lines(tryGit(repo, ["rev-list", "--first-parent", branch, "--"])).filter((c) => !t.firstParent.has(c)),
+  );
+
+/**
  * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
  * @returns {{ sha: string, tip: string } | null} the landing merge, and the branch's tip it brought
  */
 function landingIn(repo, branch, t) {
-  const own = new Set(
-    lines(tryGit(repo, ["rev-list", "--first-parent", branch, "--"])).filter((c) => !t.firstParent.has(c)),
-  );
+  const own = ownLine(repo, branch, t);
   if (!own.size) return null;
   const m = t.merges.find((parts) => parts.slice(2).some((p) => own.has(p)));
   return m ? { sha: m[0], tip: m.slice(2).find((p) => own.has(p)) ?? "" } : null;
+}
+
+/**
+ * Every landing of the branch on the trunk, newest first.
+ * @param {string} repo @param {string} branch @param {string} trunk
+ * @returns {{ sha: string, tip: string }[]}
+ */
+export function landingsOf(repo, branch, trunk) {
+  const t = trunkFacts(repo, trunk);
+  const own = ownLine(repo, branch, t);
+  return t.merges.flatMap((parts) => {
+    const tip = parts.slice(2).find((p) => own.has(p));
+    return tip ? [{ sha: /** @type {string} */ (parts[0]), tip }] : [];
+  });
 }
 
 /** @param {string} repo @param {string} branch @param {string} trunk */
@@ -160,10 +197,58 @@ export function tailOf(repo, branch, trunk, topic, t = trunkFacts(repo, trunk)) 
 }
 
 /**
+ * Whether any landing of the branch brought the trunk something other than
+ * Markdown: its work, not just its plan.
+ * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
+ */
+function landedCode(repo, branch, t) {
+  const own = ownLine(repo, branch, t);
+  return t.merges.some(
+    (parts) =>
+      parts.slice(2).some((p) => own.has(p)) &&
+      lines(tryGit(repo, ["diff", "--name-only", "--no-renames", `${parts[0]}^1`, parts[0], "--"])).some(
+        (f) => !f.endsWith(".md"),
+      ),
+  );
+}
+
+/**
+ * The slices the branch's plan still has to run, as slicesLeft reads them; with no
+ * slice table, [] (finished) once a landing of the branch brought code, else null.
+ * @param {string} repo @param {string} branch @param {string} trunk @param {string} planText
+ * @param {ReturnType<typeof trunkFacts>} [t]
+ * @returns {string[] | null}
+ */
+export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, trunk)) {
+  return slicesLeft(planText) ?? (landedCode(repo, branch, t) ? [] : null);
+}
+
+/**
+ * The topic's plan at BRANCH: with PLANNING, `backlog plans show` (the store's copy for a
+ * store topic, else the branch's), else the branch's own copy; "" when missing.
+ * @param {string} repo @param {string} branch @param {string} topic @param {boolean} planning
+ */
+function planAt(repo, branch, topic, planning) {
+  if (!planning) return tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "";
+  try {
+    return execFileSync(process.execPath, [BACKLOG, "plans", "show", topic, "plan", "--ref", branch], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch {
+    return "";
+  }
+}
+
+/**
  * The topics the dispatcher must never start or reopen: a prd/ branch whose last
  * landing is in the trunk, nothing but docs past it, and no slice left in its
- * plan (the branch's copy). A topic with no branch, no landing or no _Status_
- * table isn't one. Never throws: an unreadable repo gives {}.
+ * plan (the branch's copy; with inbox.planning, the plan's home's). With no slice table to read (a close-out dropped it,
+ * RISA-1197), a landing that brought code stands for the plan: a topic whose
+ * landings brought only Markdown (its plan) isn't one. A topic with no branch,
+ * no landing or a code tail isn't one. Never throws: an unreadable repo gives {}.
  * @param {string} repo @param {string[]} topics @param {string} [trunk]
  * @returns {Record<string, { sha: string }>}
  */
@@ -174,6 +259,7 @@ export function landedTopics(repo, topics, trunk) {
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
+    const planning = planningStore(loadConfig().config) !== null;
     let t = null;
     for (const topic of topics) {
       const branch = kinds.branch("prd", topic);
@@ -181,7 +267,7 @@ export function landedTopics(repo, topics, trunk) {
       t ??= trunkFacts(repo, tr);
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
-      const left = slicesLeft(tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "");
+      const left = planLeft(repo, branch, tr, planAt(repo, branch, topic, planning), t);
       if (left && !left.length) out[topic] = { sha: tail.landing };
     }
   } catch {
@@ -204,11 +290,12 @@ if (isMain(import.meta.url)) {
   } else if (cmd === "slices-left") {
     let text = "";
     try {
-      text = readFileSync(args[0] ?? "", "utf8");
+      text = readFileSync(args[0] === "-" ? 0 : (args[0] ?? ""), "utf8");
     } catch {
       /* no plan: no table */
     }
-    const left = slicesLeft(text);
+    const [repo, branch, trunk] = args.slice(1);
+    const left = repo && branch && trunk ? planLeft(repo, branch, trunk, text) : slicesLeft(text);
     if (!left) process.exit(2);
     console.log(left.join(" "));
   } else if (cmd === "done-flags") {
@@ -226,7 +313,7 @@ if (isMain(import.meta.url)) {
     }
   } else {
     console.error(
-      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> | done-flags <topic> | items-left",
+      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | items-left",
     );
     process.exit(2);
   }

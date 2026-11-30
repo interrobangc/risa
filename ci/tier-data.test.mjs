@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { CONFIG_NAME, configPath, loadConfig } from "../loops/config.mjs";
-import { TierDataError, tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
+import { TierDataError, measureForMode, tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** This repo's config, whose tier data path a test points at a broken file. */
@@ -106,6 +106,72 @@ describe("tiersFrom", () => {
     expect(g.measures.quick.armed).toBe(false);
   });
 
+  it("loads a project's own measure with its limits, listed after the built-ins", () => {
+    const g = tiersFrom({
+      ...SAMPLE,
+      gates: { measures: { e2e: { aim: 100, cutoff: 120, armed: true } } },
+    }).GATES;
+    expect(g.measures.e2e).toEqual({ aim: 100, cutoff: 120, armed: true });
+    expect(Object.keys(g.measures)).toEqual(["unit", "components", "quick", "e2e"]);
+    expect(g.local).toBe("quick");
+  });
+
+  it("fills what a measure leaves out from gates.defaults, a built-in left out too", () => {
+    const g = tiersFrom({
+      ...SAMPLE,
+      gates: { defaults: { aim: 200, cutoff: 250 }, measures: { e2e: { armed: true } } },
+    }).GATES;
+    expect(g.measures.e2e).toEqual({ aim: 200, cutoff: 250, armed: true });
+    expect(g.measures.unit).toEqual({ aim: 200, cutoff: 250, armed: false });
+    const armed = tiersFrom({ ...SAMPLE, gates: { defaults: { armed: true } } }).GATES;
+    expect(armed.measures.quick).toEqual({ aim: 300, cutoff: 360, armed: true });
+  });
+
+  it("takes the local measure from gates.local, with its modes", () => {
+    const g = tiersFrom({
+      ...SAMPLE,
+      gates: { local: "e2e", measures: { e2e: { modes: ["quick", "e2e-local"] } } },
+    }).GATES;
+    expect(g.local).toBe("e2e");
+    expect(g.localModes).toEqual(["quick", "e2e-local"]);
+    expect(measureForMode(g, "e2e-local")).toBe("e2e");
+    expect(measureForMode(g, "quick")).toBe("e2e");
+    expect(measureForMode(g, "slice")).toBeNull();
+    // A built-in named local, no modes given: the default modes.
+    const unit = tiersFrom({ ...SAMPLE, gates: { local: "unit" } }).GATES;
+    expect(measureForMode(unit, "slice")).toBe("unit");
+  });
+
+  it("loads data with no defaults or local as before", () => {
+    const g = tiersFrom({ ...SAMPLE, gates: { measures: { quick: { aim: 100, modes: ["slice"] } } } }).GATES;
+    expect(g).toEqual({
+      quietLoadPerCore: 1,
+      measures: {
+        unit: { aim: 300, cutoff: 360, armed: false },
+        components: { aim: 300, cutoff: 360, armed: false },
+        quick: { aim: 100, cutoff: 360, armed: false },
+      },
+      local: "quick",
+      localModes: ["slice"],
+    });
+    expect(measureForMode(g, "slice")).toBe("quick");
+  });
+
+  it("gives the wave tier the data names, null when it names none", () => {
+    expect(t.WAVE_TIER).toBeNull();
+    expect(tiersFrom({ ...SAMPLE, waveTier: "tests" }).WAVE_TIER).toBe("tests");
+    const comps = tiersFrom({
+      ...SAMPLE,
+      tiers: ["unit", "components", "full"],
+      jobs: { unit: ["u"], components: ["c"], full: ["f"] },
+      fileGroups: [{ group: "all", pattern: "*", tier: "unit" }],
+      narrowedTiers: ["unit"],
+      waveTier: "components",
+    });
+    expect(comps.WAVE_TIER).toBe("components");
+    expect(comps.TRUNK_TIER).toBe("unit");
+  });
+
   it("can't be changed by its callers", () => {
     expect(() => /** @type {any} */ (t.TIERS).push("x")).toThrow();
     expect(() => /** @type {any} */ (t.TIER_JOBS.lint).push("x")).toThrow();
@@ -137,6 +203,9 @@ describe("tierDataProblems", () => {
       "browserCheck: must be a path with one `*`",
     ],
     ["a marker with a `*`", (d) => (d.narrowedFile = "*.json"), "narrowedFile: must be a path"],
+    ["a wave tier the data doesn't list", (d) => (d.waveTier = "full"), "waveTier: must be one of the tiers"],
+    ["a wave tier that isn't a name", (d) => (d.waveTier = 2), "waveTier: must be one of the tiers"],
+    ["the none tier as a wave tier", (d) => (d.waveTier = "none"), "waveTier: must be one of the tiers"],
     ["a prefix with no slash", (d) => (d.refPrefix = "ci"), "refPrefix: must be a ref prefix"],
     [
       "a gate's aim above its cutoff",
@@ -144,9 +213,49 @@ describe("tierDataProblems", () => {
       "gates.measures.unit.aim: 400 s is above its cutoff (300 s)",
     ],
     [
-      "a gate for an unknown measure",
-      (d) => (d.gates = { measures: { e2e: {} } }),
-      "gates.measures.e2e: unknown measure",
+      "a gate whose name isn't one",
+      (d) => (d.gates = { measures: { "a b": {} } }),
+      "gates.measures.a b: not a measure name",
+    ],
+    [
+      "a named measure's unknown key",
+      (d) => (d.gates = { measures: { e2e: { limit: 1 } } }),
+      "gates.measures.e2e.limit: unknown key",
+    ],
+    [
+      "defaults with the aim above the cutoff",
+      (d) => (d.gates = { defaults: { aim: 300, cutoff: 200 } }),
+      "gates.defaults.aim: 300 s is above its cutoff (200 s)",
+    ],
+    [
+      "a measure's aim above the defaults' cutoff",
+      (d) => (d.gates = { defaults: { aim: 200, cutoff: 250 }, measures: { unit: { aim: 260 } } }),
+      "gates.measures.unit.aim: 260 s is above its cutoff (250 s)",
+    ],
+    [
+      "a default that isn't a limit",
+      (d) => (d.gates = { defaults: { limit: 1 } }),
+      "gates.defaults.limit: unknown key",
+    ],
+    [
+      "modes in the defaults",
+      (d) => (d.gates = { defaults: { modes: ["quick"] } }),
+      "gates.defaults.modes: unknown key",
+    ],
+    [
+      "a local measure the data doesn't know",
+      (d) => (d.gates = { local: "e2e" }),
+      "gates.local: must name a measure (unit, components, quick)",
+    ],
+    [
+      "a local measure that isn't a name",
+      (d) => (d.gates = { local: 1 }),
+      "gates.local: must name a measure",
+    ],
+    [
+      "modes on a measure that isn't local",
+      (d) => (d.gates = { local: "e2e", measures: { e2e: {}, quick: { modes: ["quick"] } } }),
+      "gates.measures.quick.modes: only the local measure (e2e) has modes",
     ],
   ])("refuses %s", (_what, change, problem) => {
     const problems = tierDataProblems(changed(change));

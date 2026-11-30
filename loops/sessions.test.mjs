@@ -382,7 +382,7 @@ beforeAll(() => {
     copyFileSync(join(HERE, f), scripts(f));
   cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs"])
+  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
     copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   mkdirSync(join(main, "plans"));
@@ -493,16 +493,19 @@ describe("session.sh", () => {
     });
     const r = run("session.sh", ["other", "--", "x"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/--kind prd\|plan\|backlog\|hotfix\|recovery/);
+    expect(r.stderr).toMatch(/--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery/);
     const bad = run("session.sh", ["other", "--kind", "nope", "--", "x"]);
     expect(bad.status).toBe(1);
-    expect(bad.stderr).toMatch(/--kind prd\|plan\|backlog\|hotfix\|recovery\|inbox \(nope\)/);
+    expect(bad.stderr).toMatch(
+      /--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery\|inbox\|tender \(nope\)/,
+    );
   });
 
   it.each([
     ["backlog", "backlog", undefined],
     ["backlog-triage", "backlog", undefined],
     ["hotfix-trim", "hotfix", "trim"],
+    ["slice-trim-2", "slice", "trim"],
     ["recover", "recovery", undefined],
   ])("records %s as kind %s, with its model", (name, kind, topic) => {
     const r = run("session.sh", [name, "--", "--model", "sonnet", "--remote-control", name, "a prompt"], {
@@ -554,7 +557,8 @@ describe("liveness", () => {
     expect(argsOf()).toEqual(["--settings", scripts("context-settings.json"), "go"]);
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect(run("session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
-    expect(argsOf()).toEqual(["go"]);
+    // Only the conversation id it records (RISA-1186): no settings.
+    expect(argsOf()).toEqual(["--session-id", record("hotfix-t").session, "go"]);
     const shown = join(root, "env-stub");
     writeFileSync(
       shown,
@@ -782,7 +786,10 @@ describe("sessions start through the wrapper", () => {
       exit: 0,
     });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(args.slice(0, 4)).toEqual([
+    // A fresh hotfix leads with the conversation id it records (RISA-1186).
+    expect(args.slice(0, 6)).toEqual([
+      "--session-id",
+      record("hotfix-trim").session,
       "--model",
       "sonnet",
       "--remote-control",
@@ -878,7 +885,7 @@ describe("the inbox session", () => {
     const r = run("session.sh", ["nobody", "--", "x"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain(
-      "session.sh: --kind prd|plan|backlog|hotfix|recovery|inbox (none from the name nobody)",
+      "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender (none from the name nobody)",
     );
   });
 

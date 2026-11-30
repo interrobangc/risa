@@ -7,14 +7,22 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, rows, asks, items, charter, cut }
+//     usage, lanes: { running, cap }, next, offer, rows, asks, items, charter, cut }
+//
+// `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
+// busy, or the machine's lane cap full), `{ topic, at, needs }`, or null; an urgent part.
 //
 // with the caps (an ask's text 300 characters, an item's title 100, the charter 4,000)
-// and then the 64 KB cut: item titles go first (the counts stay), then ask texts; rows,
-// lanes and the charter are never cut. `cut` names each part the cut shortened.
+// and then the 64 KB cut: item titles go first (the counts stay), then ask texts by worth
+// (RISA-1192): the reports' texts shorten to 80 characters, then lose their text oldest
+// first; only when no report keeps any do the questions shorten, then lose theirs, oldest
+// first too. An ask whose text was cut away carries `textCut: true` and an empty text,
+// which the readers show as cut (askTextOf), and drops its null and empty fields; the
+// file holds each ask on one line (digestText). Rows, lanes and the charter are never cut.
+// `cut` names each part the cut shortened.
 //
 // digestStep writes it when one is due (digestDue, pure): the urgent parts (asks, each
-// row's state and flags, lanes, the drain state, paused) differ from the last written
+// row's state and flags, lanes, the drain state, paused, the offer) differ from the last written
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (`fleet` in .dispatch.json). A dry run prints
@@ -82,6 +90,7 @@ const CLOSED = new Set(["done", "live", "dropped"]);
  *   usage: { fiveHour: number | null, sevenDay: number | null, resetsAt: string | null } | null,
  *   lanes: { running: string[], cap: number | null },
  *   next: { action: string, topic: string | null, why: string | null } | null,
+ *   offer: { topic: string, at: string, needs: string[] } | null,
  *   rows: Record<string, any>[], asks: Record<string, any>[],
  *   items: { counts: Record<string, number>, list: Record<string, any>[] },
  *   charter: { text: string, cut: boolean } | null, cut: string[] }} Digest
@@ -92,13 +101,25 @@ const CLOSED = new Set(["done", "live", "dropped"]);
  * @param {{ project: string, machine: string, account?: string | null, release?: string | null,
  *   now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
  *   usage?: Record<string, any> | null, items?: Record<string, any>[] | null,
- *   charter?: string | null }} input
+ *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null }} input
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
  *   merged reading (usage.mjs mergeReadings); items: `backlog list --json`'s rows; charter:
- *   charter.md's text
+ *   charter.md's text; offer: the home's offer (homeStep)
  * @returns {Digest}
  */
-export function digestOf({ project, machine, account, release, now, facts, choice, usage, items, charter }) {
+export function digestOf({
+  project,
+  machine,
+  account,
+  release,
+  now,
+  facts,
+  choice,
+  usage,
+  items,
+  charter,
+  offer,
+}) {
   const rows = (facts.rows ?? [])
     .filter((/** @type {any} */ r) => r.state !== "done")
     .map((/** @type {any} */ r) => ({
@@ -155,6 +176,7 @@ export function digestOf({ project, machine, account, release, now, facts, choic
       cap: prds,
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,
+    offer: offer ? { topic: offer.topic, at: offer.at, needs: offer.needs ?? [] } : null,
     rows,
     asks,
     items: {
@@ -176,12 +198,20 @@ export function digestOf({ project, machine, account, release, now, facts, choic
   return fit(d);
 }
 
-/** The digest's file text. @param {Digest} d */
-export const digestText = (d) => `${JSON.stringify(d, null, 2)}\n`;
+/**
+ * The digest's file text: indented JSON, each ask on one line (a fleet of reports would
+ * spend most of the 64 KB on indentation otherwise). Pure. @param {Digest} d
+ */
+export const digestText = (d) => {
+  const text = JSON.stringify({ ...d, asks: [] }, null, 2);
+  if (!d.asks.length) return `${text}\n`;
+  const asks = `[\n${d.asks.map((a) => `    ${JSON.stringify(a)}`).join(",\n")}\n  ]`;
+  return `${text.replace('\n  "asks": []', () => `\n  "asks": ${asks}`)}\n`;
+};
 
 const size = (/** @type {Digest} */ d) => Buffer.byteLength(digestText(d));
 
-/** The 64 KB cut, in the PRD's order: item titles (the counts stay), then ask texts. */
+/** The 64 KB cut, in the PRD's order: item titles (the counts stay), then ask texts by worth. */
 function fit(/** @type {Digest} */ d) {
   if (size(d) <= DIGEST_MAX_BYTES) return d;
   d.cut.push("items");
@@ -189,10 +219,66 @@ function fit(/** @type {Digest} */ d) {
   if (size(d) > DIGEST_MAX_BYTES) d.items.list = [];
   if (size(d) <= DIGEST_MAX_BYTES) return d;
   d.cut.push("asks");
-  for (const a of d.asks) a.text = cap(a.text, ASK_TEXT_CUT);
-  if (size(d) > DIGEST_MAX_BYTES) for (const a of d.asks) a.text = "";
+  const oldest = (/** @type {string} */ kind) =>
+    d.asks
+      .filter((a) => (kind === "report" ? a.kind === "report" : a.kind !== "report"))
+      .sort((a, b) => (Date.parse(a.askedAt ?? "") || 0) - (Date.parse(b.askedAt ?? "") || 0));
+  const shorten = (/** @type {Record<string, any>} */ a) => ({ ...a, text: cap(a.text, ASK_TEXT_CUT) });
+  // A cut ask keeps what a reader needs to name and acknowledge it.
+  const drop = (/** @type {Record<string, any>} */ a) => ({
+    ...Object.fromEntries(Object.entries(a).filter(([k, v]) => KEEP.has(k) || (v !== null && !isEmpty(v)))),
+    text: "",
+    textCut: true,
+  });
+  const reports = oldest("report");
+  const questions = oldest("question");
+  if (trim(d, reports, shorten, true)) return d;
+  if (trim(d, reports, drop)) return d;
+  if (trim(d, questions, shorten)) return d;
+  trim(d, questions, drop);
   return d;
 }
+
+/** The fields a cut ask keeps even when empty; the rest go when null or empty. */
+const KEEP = new Set(["id", "kind", "topic", "askedAt"]);
+const isEmpty = (/** @type {unknown} */ v) => Array.isArray(v) && v.length === 0;
+
+/**
+ * Applies CHANGE to the fewest of ASKS (in their order) that makes D fit, or to all of
+ * them (ALL: to every one at once); true when D then fits.
+ * @param {Digest} d @param {Record<string, any>[]} asks
+ * @param {(a: Record<string, any>) => Record<string, any>} change @param {boolean} [all]
+ */
+function trim(d, asks, change, all = false) {
+  const was = asks.map((a) => ({ ...a }));
+  const upTo = (/** @type {number} */ k) =>
+    asks.forEach((a, i) => {
+      for (const key of Object.keys(a)) delete a[key];
+      Object.assign(a, i < k ? change(was[i]) : was[i]);
+    });
+  if (all || !asks.length) {
+    upTo(asks.length);
+    return size(d) <= DIGEST_MAX_BYTES;
+  }
+  // Each step only shrinks the digest, so the fewest that fits is a binary search.
+  let lo = 0;
+  let hi = asks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    upTo(mid);
+    if (size(d) <= DIGEST_MAX_BYTES) hi = mid;
+    else lo = mid + 1;
+  }
+  upTo(lo);
+  return size(d) <= DIGEST_MAX_BYTES;
+}
+
+/**
+ * An ask's text for a reader: the text, or a line saying it was cut away and where to read
+ * it. Pure. @param {Record<string, any>} ask @param {string | null | undefined} machine
+ */
+export const askTextOf = (ask, machine) =>
+  ask.textCut ? `(text cut from the digest: read it on ${machine || "its home machine"})` : ask.text;
 
 /**
  * A digest file's object. Throws a DigestError naming FILE when it isn't JSON, isn't one
@@ -226,6 +312,8 @@ export function digestHashes(d) {
       lanes: d.lanes,
       drain: d.dispatcher.drain,
       paused: d.dispatcher.paused,
+      // Only when there is one: a digest with none hashes as before the offer.
+      ...(d.offer ? { offer: d.offer } : {}),
     }),
     all: hash(rest),
   };
