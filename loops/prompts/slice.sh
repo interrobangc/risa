@@ -113,6 +113,7 @@ $stack_line Delete any scratch scripts before you commit.
 - Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`. The commit-msg hook refuses anything else.
 - You may update your backlog items' notes (\`$note_cmd\`). Don't claim, land or reassign items; your orchestrator does that.
 - **Your hand-off releases your stack:** run \`$prd_cmd stack down\` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
+$(report_rule)
 - **A message of just 'bye'**: first the checks $(role_doc loop) names under _Bye_, then run \`$prd_cmd bye\` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
 - **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd check --quick "slice fix"\` on your own tests; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
 EOF

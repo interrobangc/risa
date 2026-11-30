@@ -1278,8 +1278,8 @@ describe("inbox", () => {
     );
     expect(text).not.toContain("pnpm backlog ingest");
     expect(text).not.toContain("pnpm prd");
-    // Its prd commands are its jobs' re-attach (RISA-913), its own hand-off and its bye.
-    expect(text.match(/ prd [a-z-]+/g)).toEqual([" prd job", " prd rotate", " prd bye"]);
+    // Its prd commands are its fault reports (RISA-1289), its jobs' re-attach (RISA-913), its own hand-off and its bye.
+    expect(text.match(/ prd [a-z-]+/g)).toEqual([" prd report", " prd job", " prd rotate", " prd bye"]);
   });
 
   it("hands off to a fresh inbox session by the main checkout's path, with no brief", () => {
@@ -1312,8 +1312,8 @@ describe("inbox", () => {
   it("runs with no topic, refuses one, and stays short", () => {
     // Under a fixed size, the main checkout's path (a test's temporary one) counted as one word;
     // 2200 since the hand-off took the backlog session's and the dispatcher's requests (RISA-1077);
-    // 2350 since a fresh session re-attaches to its jobs (RISA-913).
-    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2350);
+    // 2350 since a fresh session re-attaches to its jobs (RISA-913); 2950 since it reports faults (RISA-1289).
+    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2950);
     const r = prompt("inbox", "T");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("prompt: inbox takes no topic or options");
@@ -1379,6 +1379,44 @@ describe("bye", () => {
 
   it("the briefs that aren't a role get none", () => {
     expect(ok("tidy")).not.toContain("bye");
+  });
+});
+
+describe("the report rule (RISA-1289)", () => {
+  const RULE = "- **Report every fault and inefficiency** to the project's backlog session:";
+
+  it.each([
+    ["plan", ["plan", "T"], "pnpm prd"],
+    ["plan --auto", ["plan", "T", "--auto"], "pnpm prd"],
+    ["orchestrator", ["orchestrator", "T"], "pnpm prd"],
+    ["orchestrator --auto", ["orchestrator", "T", "--auto"], "pnpm prd"],
+    ["orchestrator --resume", ["orchestrator", "T", "--resume"], "pnpm prd"],
+    ["slice", ["slice", "T", "1"], "pnpm prd"],
+    ["slice --continue", ["slice", "T", "1", "--continue"], "pnpm prd"],
+    ["hotfix", ["hotfix", "x", "the fix"], "pnpm prd"],
+    ["inbox", ["inbox"], null],
+    ["tender", ["tender"], "pnpm prd"],
+    ["recover", ["recover"], "pnpm prd"],
+    ["tidy", ["tidy"], "pnpm prd"],
+  ])("%s carries it once: risa report, --risa, --upstream, helpers through the briefer", (_, args, cmd) => {
+    const text = ok(...args);
+    expect(text.split(RULE)).toHaveLength(2);
+    const line = text.slice(text.indexOf(RULE)).split("\n")[0];
+    const c = cmd ?? `pnpm -s -C ${main} prd`;
+    expect(line).toContain(
+      `\`${c} report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"\``,
+    );
+    expect(line).toContain("even one you worked around");
+    expect(line).toContain("A fault in Risa itself, outside Risa's own repository, adds `--risa`");
+    expect(line).toContain("one whose fix lies upstream adds `--upstream`");
+    expect(line).toContain("A helper agent you brief doesn't report: you report what it found.");
+    // The inbox reads no doc; every other kind points to the recovery doc's paragraph.
+    if (cmd) expect(line).toMatch(/carry on\. `pnpm prd doc recovery` says more\.$/);
+    else expect(line).toMatch(/carry on\.$/);
+  });
+
+  it("the backlog session, the receiver, doesn't carry it", () => {
+    expect(ok("backlog")).not.toContain(RULE);
   });
 });
 

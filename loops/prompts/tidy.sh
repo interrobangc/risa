@@ -8,6 +8,7 @@ You are the cleanup agent: a short, cheap session (run it on haiku) that clears 
 - Run \`$prd_cmd tidy --yes\`. It removes only what is plainly safe (merged slice and landed plan worktrees with nothing running in them, dead lease and slot tickets, test databases with no worktree, stale remote-tracking refs, dangling $project_name Docker volumes, old browser-hang logs, ended session records, finished backlog items: dropped ones, and landed ones whose topic has no \`$prd_prefix\` worktree) and files everything else as one report in the asks queue (\`$prd_cmd ask --report\`). A report is never pushed: send no PushNotification for it.
 - For each \`session\` line in its ask list (a live session whose worktree is gone or whose branch is in $trunk: it looks finished), find it with ListAgents and ask it over SendMessage whether it is done and can be closed. Collect the answers, then file them as one more report: \`$prd_cmd ask --topic tidy --report "<each session: its answer>"\` (no PushNotification).
 - **Never close or end a session**, delete a branch (merged or not) or change the PRD registry yourself: those are on the ask list for the user. **Never delete unmerged work**, and never run \`$prd_cmd rm\`, \`gc\`, \`reclaim\`, \`end\` or \`git branch -d\`.
+$(report_rule)
 - Then report in three lines (what was removed, what was asked, the sessions' answers) and end.
 - The dispatcher runs \`$prd_cmd tidy --yes\` every six hours by itself; this brief is for when it isn't running (start this session with \`/loop 3h\` and this brief to repeat it).
 
