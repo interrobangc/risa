@@ -2,17 +2,6 @@
 
 > Risa's standing fix topic for wrong behaviour or data. No PRD: this plan is the whole spec. One slice per backlog item, appended at each wave boundary; every slice reads [`plans/fixes-rules.md`](fixes-rules.md).
 
-## Slice 66: risa rm marks a no-table closed topic done and lands a docs tail without a worktree
-
-Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rm-done.test.mjs
-
-**Build (RISA-1205):** Wave 25 taught `landedTopics` (`loops/landed.mjs`) that a plan with no _Status_ slice table, whose code landed and whose only tail is Markdown, is finished (RISA-1197). `risa rm` (`loops/rm.sh`) still disagrees: its slices-left path refuses with "has no _Status_ slice table to read" (line ~185), so the topic is never marked done. It also refuses outright with "no worktree at $dir" (line ~65), so land's hint for a Markdown tail has to be `risa start <topic> && risa rm <topic>`. Make rm read a finished topic the way `landedTopics` does (reuse its logic rather than a second copy): no table, code landed and only a Markdown tail counts as done. With no worktree, rm lands the docs tail from the `prd/<topic>` branch itself and marks the row done, with no worktree to remove. A code tail, a `todo` slice, or a branch that never landed still refuses as now. Then make land's Markdown-tail hint (RISA-1200's, in `loops/land.sh`) say just `risa rm <topic>`. Say in the hand-off how rm lands the tail with no worktree.
-
-**Acceptance criteria:**
-
-- Unit test (`loops/rm-done.test.mjs`): a landed topic whose plan has no slice table and only a Markdown commit past its landing is marked done; one with a code commit past its landing still refuses.
-- Unit test (`loops/rm-done.test.mjs`): with the worktree already removed, `risa rm <topic>` lands the Markdown tail into the trunk from the branch and marks the row done; with a code tail it refuses and names what to run.
-
 ## Status
 
 **From the user:** (none yet)
@@ -45,24 +34,17 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 | 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
 | 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
 | 66    | 26   | RISA-1205 | opus  | merged | 5dffabaa                   |
+| 67    | 27   | RISA-1206 | opus  | merged | 5776a2bd                   |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
-Waves 8–12 (slices 30–39) landed 2026-11-28/29; their lines are in the history too. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
+Waves 8–25 (slices 30–65) landed 2026-11-28/29; their lines are in the history. A fixture copying the dispatcher's modules must include `loops/run-group.mjs`; `loops/peers.mjs` and `storeProjects` read a project's config through `configIn()` (either form).
 
-Wave 13 (slices 40–42) landed 2026-11-29 as 7373ce1 (PR #76).
+**Wave 26** (slice 66, RISA-1205): landed 2026-11-29 in main through PR #163 (tier unit, run 46323644431 on 56a1a186, after `risa sync --force` for a plans/backlog.md conflict, resolved to main's copy; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1838-fixes-bug.md`; report filed. Slice worktree removed. Folded into `loops/docs/recovery.md` (rm with the worktree gone). Slice notes for later: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
 
-Waves 14–17 (slices 43–55) landed 2026-11-29 through PRs #79, #81, #86 and #96, all at tier unit (16 and 17 `--no-review`: Codex out of credits); their to-test files are in `to-test/`. Folded into `loops/docs/ship.md` and `loops/docs/machinery.md`. RISA-1173 (main's backlog-lock race) was filed from wave 16. A possible later item from slice 54: the dispatcher re-execs only on a changed `.mjs` code hash, so a `.sh`-only release keeps old dispatcher code.
+**Wave 27** (slice 67, RISA-1206): private-planning-2 landed its last wave (2026-11-29), releasing `backlog/backlog.mjs`; synced with `--force` to take its copy. Slice 67 handed off (652fe238), merged (5776a2bd); wave CI green (unit, run 46331524250, 65d688c1); sync needed nothing; slice worktree removed. PR #171; Codex out of credits, so landing `--no-review`. No lasting doc decision to fold (the behaviour lives in commitContents' comment). Hand-off notes: a lock held from the start is now met only at the refresh, so the commit lands and the stale-entry line prints (no pre-check).
 
-Waves 18–21 (slices 56–60, RISA-1178/1179/1183/1184/1186) landed 2026-11-29 in main through PRs #100, #103, #109 and #116, all at tier unit and `--no-review` (Codex out of credits); to-test files in `to-test/`. Folded into `loops/docs/project-config.md`, `loops/docs/machinery.md` and `loops/docs/hotfix.md`. Filed RISA-1188 (fixes-tooling).
-
-Waves 22–24 (slices 61–63, RISA-1187/722/1192) landed 2026-11-29 in main as 201aee4, 0f20141 and ef39d01 through PRs #119, #124 and #130, all at tier unit and `--no-review` (Codex out of credits); to-test files in `to-test/`; no doc folds (the code comments record them).
-
-**Wave 25** (slices 64, 65; RISA-1197, RISA-1200): landed 2026-11-29 in main as 0b9c35d0 through PR #161 (tier unit, run 46320740514 on eb18fc56; Codex out of credits, so landed `--no-review`, unreviewed; unsynced tip, main's 1 commit shared no file); to-test file `to-test/2026-11-29-1809-fixes-bug.md`; report filed. Slice worktrees removed. No doc fold: no doc describes bye's or land's gone-worktree handling or the landed guard's no-table case; the comments in `loops/lib.sh`, `loops/bye.mjs` and `loops/landed.mjs` record them. Both items came from caretook, which wants word when they ship: the backlog session (Adm Komack) was asked to tell it at the release tag carrying 0b9c35d0. Filed RISA-1205 (fixes-bug, triaged): `risa rm` refuses a plan with no slice table and needs a worktree to land a docs tail.
-
-**Wave 26** (slice 66, RISA-1205): worktree `fixes-bug-66` made 2026-11-29, agent spawned on opus; handed off 5a0ea15d, merged as 5dffabaa; hot files set to loops/rm.sh, loops/rm-done.test.mjs, loops/land.sh, loops/landed.mjs. Next: `risa ci run unit --wait` (out), then land. Slice notes: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
-
-**Standing lessons:** a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
+**Standing lessons:** a new slice goes at the end of the file, after the last slice (_Status_ sits near the top). a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
 **Notes:** run local checks with `env -u CLAUDE_CONFIG_DIR` until RISA-1076 lands; past a load of about 15 the local full check times out (RISA-1088), so gate on `risa ci run <tier> --wait`. When a tagged release carries RISA-1065 (acb0975), RISA-1070 (3aa2773) or RISA-1050 (790a082), tell Caretook's backlog session (and prd-test-time-gates-2 for RISA-1065; their notes ask). The slice gate is `risa check` with no argument (only `--quick "<why>"` takes one).
 
@@ -728,3 +710,25 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/bye.test.mjs`): a prd session whose worktree was removed, with its branch merged and its row done, reads clean; one whose branch still has unlanded code lists it.
 - Unit test (land's test file, if land changes): `land <topic> --local` with no worktree prints the main-checkout hint, never a path inside the missing worktree.
+
+## Slice 66: risa rm marks a no-table closed topic done and lands a docs tail without a worktree
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/rm-done.test.mjs
+
+**Build (RISA-1205):** Wave 25 taught `landedTopics` (`loops/landed.mjs`) that a plan with no _Status_ slice table, whose code landed and whose only tail is Markdown, is finished (RISA-1197). `risa rm` (`loops/rm.sh`) still disagrees: its slices-left path refuses with "has no _Status_ slice table to read" (line ~185), so the topic is never marked done. It also refuses outright with "no worktree at $dir" (line ~65), so land's hint for a Markdown tail has to be `risa start <topic> && risa rm <topic>`. Make rm read a finished topic the way `landedTopics` does (reuse its logic rather than a second copy): no table, code landed and only a Markdown tail counts as done. With no worktree, rm lands the docs tail from the `prd/<topic>` branch itself and marks the row done, with no worktree to remove. A code tail, a `todo` slice, or a branch that never landed still refuses as now. Then make land's Markdown-tail hint (RISA-1200's, in `loops/land.sh`) say just `risa rm <topic>`. Say in the hand-off how rm lands the tail with no worktree.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/rm-done.test.mjs`): a landed topic whose plan has no slice table and only a Markdown commit past its landing is marked done; one with a code commit past its landing still refuses.
+- Unit test (`loops/rm-done.test.mjs`): with the worktree already removed, `risa rm <topic>` lands the Markdown tail into the trunk from the branch and marks the row done; with a code tail it refuses and names what to run.
+
+## Slice 67: A backlog commit that landed doesn't throw on a held index lock, and leaves the real index current
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/index-lock.test.mjs
+
+**Build (RISA-1206):** `commitContents` (`backlog/backlog.mjs`, ~line 376) builds the commit in a temporary index, moves HEAD with `update-ref`, and only then refreshes the main checkout's real index with `git update-index --add --cacheinfo` per file. When another git process holds `.git/index.lock` at that step, `update-index` fails and the command throws, though the commit has already landed: the real index keeps the old blobs, so the file reads `MM` with a working copy equal to the trunk (seen in Caretook on `risa backlog prd move`). Once `update-ref` has succeeded, the index refresh must not turn a landed commit into a failure: retry it while the lock is held (a short bounded wait, as git's own lock retries do), and if the lock is still held after that, return the commit as made and print one line naming the files whose index entries are stale and the command that repairs them (`git -C <checkout> update-index --add --cacheinfo …` or `git add <file>` when the working file matches HEAD). Never touch the user's own unstaged edits: refresh only the entries this commit wrote, as now. A lock held before the commit is built still fails as today, with nothing moved.
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/index-lock.test.mjs`): with `.git/index.lock` held through the index refresh and released within the retry window, the backlog command succeeds, HEAD carries the commit and `git status --short` shows the backlog file clean.
+- Unit test (`backlog/index-lock.test.mjs`): with the lock held past the retry window, the command still exits 0 with the commit on HEAD, and prints the stale files and the repair command; nothing else in the index changes.
