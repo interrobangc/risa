@@ -18,7 +18,7 @@
 
 **Wave 1:** landed in main through PR #165 (2026-11-29; unit green, run 46325005616; `--no-review`, Codex out of credits). Slice 1 worktree removed. Report filed.
 
-**Wave 2 (session 2, 2026-11-29):** synced (no merge needed); slices 2 and 3 started at once, worktrees `.loops/private-planning-2-2` and `-3`, agents on opus. Slice 2 handed off (check passed; `status` prints kinds, `unsaved: plan`; `pull`/`save` return `{ code, lines }`) and merged 7ea6506d. Slice 3 handed off (check passed; land-fixture.mjs now copies backlog/plan-home.mjs and its imports) and merged. Wave gate: unit run 46326504038 failed (fixtures that copy only loops/ miss backlog/plan-home.mjs: check-hook, branch-prefixes, config-folder, project-check tests); sent back to slice 3's agent; fix (lazy import in check-plan) merged 83a2a3fa; gate rerun. Then wave 3 (slices 4 and 5). For slices 2-3: `planText`'s `ref` defaults to HEAD; pass the reader's ref (check-plan: `head`; cross gate: `opts.branch`). No docs at landing until part 3; slice 2 adds the changelog line.
+**Wave 2 (session 2, 2026-11-29):** slices 2 (7ea6506d) and 3 (37e3e564, fix 83a2a3fa) merged; agents on opus. Gate green: unit run 46327584122 on 656c58f1 (the first run, 46326504038, failed: fixtures copying only loops/ missed backlog/plan-home.mjs; check-plan now imports it lazily). Sync: no merge needed. Slice worktrees removed. PR #167 open; Codex review waited on, then land at tier unit. After landing: rotate; wave 3 (slices 4 and 5) in the fresh session. Lesson for 4-5: a `loops/` module loaded by other fixtures imports `backlog/` lazily. No docs at landing until part 3.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
