@@ -46,7 +46,7 @@ set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
-slot="" stack="" base="" plan_file="" restart=0 continuing=0
+slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --restart) restart=1; shift ;;
@@ -109,8 +109,17 @@ case $kind in
       [[ -r $plan_file ]] || { echo "--plan-file $plan_file: no such file" >&2; exit 1; }
       plan_ref=$plan_file plan_text=$(<"$plan_file")
     else
-      plan_ref=${base:-$prd_prefix$topic}:$(config_get paths.plans)/$topic-plan.md
+      plan_at=${base:-$prd_prefix$topic}
+      plan_ref=$plan_at:$(config_get paths.plans)/$topic-plan.md
       plan_text=$(git -C "$main" show "$plan_ref" 2>/dev/null || true)
+      # A store topic's plan (inbox.planning; the plan's home): `plans show` prints the
+      # store's text, which then wins and names the store; for a repo topic it prints
+      # what the git show above read. Best effort: a store that can't be reached, or a
+      # show that fails, leaves the repo read, as before.
+      store_text=$(cd "$main" && backlog_run plans show "$topic" plan --ref "$plan_at" 2>/dev/null) || store_text=""
+      if [[ -n $store_text && $store_text != "$plan_text" ]]; then
+        plan_ref="inbox store: $topic-plan.md" plan_text=$store_text plan_from_store=1
+      fi
     fi
     planned=no model=opus
     if [[ -n $plan_text ]]; then
@@ -119,7 +128,11 @@ case $kind in
       # (RISA-1015). Resuming an existing branch is never refused.
       if ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
         ! grep -Eqi "^#{2,4}[[:space:]]+slice[[:space:]]+0*$((10#$n))([^[:alnum:]_]|$)" <<<"$plan_text"; then
-        echo "refused: slice $topic-$n: no \"Slice $n\" section in the committed plan ($plan_ref); commit the plan first" >&2
+        if ((plan_from_store)); then
+          echo "refused: slice $topic-$n: no \"Slice $n\" section in the saved plan ($plan_ref); save the plan first (backlog plans save $topic)" >&2
+        else
+          echo "refused: slice $topic-$n: no \"Slice $n\" section in the committed plan ($plan_ref); commit the plan first" >&2
+        fi
         exit 1
       fi
       planned=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
@@ -213,6 +226,13 @@ fi
 # The run log (run-log.mjs): a slice's start, for the metrics command. Never fails.
 [[ $kind != slice ]] || run_log slice-start "name=$name" "branch=$branch" "slice:=$n" "base=$base"
 cd "$dir"
+# A store topic's slice: the store's plan and PRD into the worktree (`plans pull`,
+# excluded from git), so its prompt, fields and check hook read them as a repo plan's.
+# A failed pull warns and the cut goes on.
+if ((plan_from_store)); then
+  backlog_run plans pull "$topic" --dir "$dir" ||
+    echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
+fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
 # worktree, here).
 if project_command hooksInstall >/dev/null 2>&1; then run_project hooksInstall; fi
