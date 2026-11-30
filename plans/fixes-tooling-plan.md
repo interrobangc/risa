@@ -16,12 +16,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 86    | 27   | RISA-1209 | opus  | merged | c2c97534                       |
-| 87    | 27   | RISA-1210 | opus  | merged | 8ca04460                       |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 27 (2026-11-29): the lane reopened for two new triaged items; RISA-1203 still waits at inbox until a tag with the land schema is installed. Both slices merged; wave gate: CI unit run on the merged tip. RISA-1211 (slice 87's find: the stale-guard rmdir race) is triaged for a later wave.
+No slice in flight (2026-11-29, after wave 27). Waiting: RISA-1211 (triaged, slice 87's find: the stale-guard rmdir race in both locks) for wave 28; RISA-1203 still parked at inbox until a tag with the land schema is installed.
+
+**Wave 27 landed** 2026-11-29 in main as 26e64445 through PR #174: slices 86 (RISA-1209; merge c2c97534) and 87 (RISA-1210; merge 8ca04460), both opus. A lease wait inside a check rewrites `$RISA_CHECK_STATE/lease-wait` (`lease_wait_beat` in `loops/lease.sh`), which resets `check-run.sh`'s silence clock. Both backlog locks (`lib.sh` `_lock_older`, `backlog/lock.mjs` `fsNow`) read ages on the filesystem's clock via a probe file; the CI flake was the shell test `loops/backlog-lock.test.mjs`, not the one the slice named. CI unit green on c03d3159 (run 46337975710). Codex out of credits: landed `--no-review` on an unsynced tip (main's 11 commits shared no file). No docs fold (no role doc names the silence limit or the lock clock). Report filed; to-test/2026-11-29-2108-fixes-tooling.md; slice worktrees removed. Caretook asked to be told when a release ships RISA-1209.
 
 **Wave 26 landed** 2026-11-29 in main as 81cef3a0 through PR #166: slice 85, opus (RISA-1208; merge 015de16e). Session settings (`loops/context-settings.json`, mirrored in `loops/inbox-settings.json`; headless slices inherit them) allow `Bash(risa rm|land|end|rotate|backlog:*)` and nothing else. CI unit green on 60eee9bd (run 46326723542). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). Docs folded in the slice (machinery.md _Allowed commands_; its budget rose to 2707 B). Report a271; to-test/2026-11-29-1916-fixes-tooling.md; slice worktree removed.
 
