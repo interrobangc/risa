@@ -71,8 +71,13 @@ function writeBase(dir, topic, /** @type {Record<string, string>} */ base) {
   writeFileSync(path, PLAN_KINDS.map((kind) => `${kind} ${base[kind] ?? "-"}\n`).join(""));
 }
 
-/** Adds the topic's paths to the repo's info/exclude, each once. */
-function exclude(config, dir, topic) {
+/**
+ * Adds the topic's paths to the repo's info/exclude, each once (no store read).
+ * @param {Record<string, any>} config a valid config
+ * @param {string} dir the worktree
+ * @param {string} topic
+ */
+export function exclude(config, dir, topic) {
   const path = join(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"])), "info", "exclude");
   const have = new Set((readLocal(path) ?? "").split("\n"));
   const lines = PLAN_KINDS.map((kind) => `/${config.paths.plans}/${fileName(topic, kind)}`).filter(

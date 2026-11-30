@@ -706,6 +706,12 @@ case $cmd in
       --force) sync_force=1 ;;
       *) die "sync: unknown option $1 (--force merges even when dev's changes don't need it)" ;;
     esac
+    # A pulled plan's edit an earlier sync couldn't save goes to the store first
+    # (backlog/plan-sync.mjs retry, RISA-1242); one that fails again keeps its copies.
+    # Only a worktree holding a pulled copy (a recorded base) starts node for it.
+    if [[ -f $(git -C "$dir" rev-parse --path-format=absolute --git-path "risa-plans/${branch#*/}.base") ]]; then
+      node "$bin/../backlog/plan-sync.mjs" retry "${branch#*/}" "$dir" || true
+    fi
     # CI reads the branch's own copy of its two lists, so a sync always brings
     # dev's in. A list-only change keeps a CI verdict (check-plan.mjs, keepsVerdict).
     lists=$(trunk_lists "$branch")
@@ -735,16 +741,21 @@ case $cmd in
       if [[ -z $plans_moved ]]; then
         git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk"
       else
-        git -C "$dir" merge --no-ff --no-commit -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk" || true
+        # git's output stays in a variable: its CONFLICT lines for the moved plan files
+        # are resolved below, so only a failure prints it.
+        merge_out=$(git -C "$dir" merge --no-ff --no-commit -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk" 2>&1) || true
         if ! git -C "$dir" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+          printf '%s\n' "$merge_out"
           node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
           die "the merge of $trunk into $branch didn't start"
         fi
         # shellcheck disable=SC2086
         git -C "$dir" rm -q --cached --ignore-unmatch -- $plans_moved
         node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
-        [[ -z $(git -C "$dir" diff --name-only --diff-filter=U) ]] ||
+        if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
+          printf '%s\n' "$merge_out"
           die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"
+        fi
         git -C "$dir" commit -q --no-edit
       fi
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"

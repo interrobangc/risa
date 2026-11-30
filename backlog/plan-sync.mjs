@@ -11,8 +11,17 @@
 //   restore <topic> <dir>         after the merge took the deletion: the copies back into
 //                                 the worktree as its pulled copy (plan-copy.mjs's pull
 //                                 --keep), saved to the store when they differ from it; one
-//                                 line naming what moved and the store commit.
+//                                 line naming what moved and the store commit. A pull
+//                                 that fails (the store unreachable or unreadable) keeps
+//                                 the copies, excluded from git, saves nothing and names
+//                                 the commands that finish it: the merge still commits.
 //   drop <topic> <dir>            the copies aside removed (a merge that never started).
+//   retry <topic> <dir>           first, on every sync: a pulled copy with an unsaved edit (a
+//                                 recorded base, `risa-plans/<topic>.base`, that a worktree
+//                                 copy differs from: what `plans save` commits) saved to the
+//                                 store, one line; a save that fails again keeps the copies
+//                                 and prints restore's "not saved" line (RISA-1242). No base,
+//                                 or no edit: nothing, and no store read.
 //
 // A file the branch didn't change since the merge base is no edit: the merge deletes it
 // and the pull writes the store's copy.
@@ -20,7 +29,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadConfig } from "../loops/config.mjs";
-import { pull, save } from "./plan-copy.mjs";
+import { exclude, pull, save, status } from "./plan-copy.mjs";
 import { PLAN_KINDS, planHome } from "./plan-home.mjs";
 
 /** @typedef {{ env?: Record<string, string | undefined> }} Opts */
@@ -89,11 +98,45 @@ export function restore(config, topic, dir, { env = process.env } = {}) {
     mkdirSync(join(dir, config.paths.plans), { recursive: true });
     writeFileSync(join(dir, config.paths.plans, name), readFileSync(join(from, name), "utf8"));
   }
-  pull(config, topic, dir, { env, keep: true });
+  try {
+    pull(config, topic, dir, { env, keep: true });
+  } catch (e) {
+    // The branch's copies stay, out of git; the pull and the save wait for the store.
+    exclude(config, dir, topic);
+    rmSync(from, { recursive: true, force: true });
+    const why = e instanceof Error ? e.message : String(e);
+    return `${topic}'s plan left git, the branch's copies kept in the worktree; not pulled or saved (${why}): plans pull ${topic} --keep, then plans save ${topic}`;
+  }
   rmSync(from, { recursive: true, force: true });
   const what = `${topic}'s plan left git for the store's pulled copy`;
   try {
     const saved = save(config, topic, dir, `docs(${topic}): the branch's plan copies, moved by a sync`, {
+      env,
+      log: () => {},
+    });
+    return `${what}; ${saved.lines.join("; ")}`;
+  } catch (e) {
+    return `${what}; not saved (${e instanceof Error ? e.message : e}): plans save ${topic}`;
+  }
+}
+
+/**
+ * A pulled copy's unsaved edit (one a sync couldn't save, RISA-1242) saved to the store:
+ * one line, or "" when the worktree has no recorded base or no edit. Detects the edit as
+ * `plans status` does, locally: a copy whose blob differs from its recorded base. Never
+ * writes the worktree's copies; a save that fails keeps them, naming `plans save`.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} topic
+ * @param {string} dir the worktree
+ * @param {Opts} [opts]
+ * @returns {string}
+ */
+export function retry(config, topic, dir, { env = process.env } = {}) {
+  const base = resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]).trim());
+  if (!existsSync(base) || status(config, topic, dir, { env, fetch: false }).code === 0) return "";
+  const what = `${topic}'s plan had an edit no sync saved`;
+  try {
+    const saved = save(config, topic, dir, `docs(${topic}): the plan edit an earlier sync couldn't save`, {
       env,
       log: () => {},
     });
@@ -110,12 +153,25 @@ export function drop(topic, dir) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [cmd, topic, dir, trunk] = process.argv.slice(2);
-  const config = loadConfig().config;
-  if (cmd === "aside") for (const rel of aside(config, topic, dir, trunk)) console.log(rel);
-  else if (cmd === "restore") console.log(restore(config, topic, dir));
-  else if (cmd === "drop") drop(topic, dir);
-  else {
-    console.error(`plan-sync: unknown command "${cmd ?? ""}" (aside, restore, drop)`);
-    process.exit(2);
+  try {
+    const config = loadConfig().config;
+    if (cmd === "aside") for (const rel of aside(config, topic, dir, trunk)) console.log(rel);
+    else if (cmd === "restore") console.log(restore(config, topic, dir));
+    else if (cmd === "drop") drop(topic, dir);
+    else if (cmd === "retry") {
+      const line = retry(config, topic, dir);
+      if (line) console.log(line);
+    } else {
+      console.error(`plan-sync: unknown command "${cmd ?? ""}" (aside, restore, drop, retry)`);
+      process.exit(2);
+    }
+  } catch (e) {
+    // One line, no stack (RISA-1241): an aside that can't read the store stops the sync
+    // before its merge, and nothing is left behind.
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
+    const next =
+      cmd === "aside" ? "; the sync stopped before merging: sync again once the store is reachable" : "";
+    console.error(`plan-sync: ${cmd} ${topic ?? ""}: ${why}${next}`);
+    process.exit(1);
   }
 }

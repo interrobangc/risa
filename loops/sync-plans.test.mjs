@@ -2,7 +2,7 @@
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,12 +32,13 @@ describe("prd.sh sync and plans moved to the store", () => {
   const storeAt = () => storeFor(store, { env: { RISA_INBOX_STORE: join(root, "clones-other") } });
   const storeCommits = () =>
     Number(execFileSync("git", ["-C", store, "rev-list", "--count", BRANCH]).toString());
-  const syncIt = (/** @type {string[]} */ ...args) =>
+  const syncWith = (/** @type {Record<string, string>} */ extra, /** @type {string[]} */ ...args) =>
     spawnSync("bash", [join(wt(), "loops/prd.sh"), "sync", ...args], {
       cwd: wt(),
       encoding: "utf8",
       env: {
         ...process.env,
+        ...extra,
         ...IDENTITY,
         RISA_INBOX_STORE: join(root, "clones"),
         RISA_MACHINE_CONFIG: join(root, "machine.json"),
@@ -46,6 +47,7 @@ describe("prd.sh sync and plans moved to the store", () => {
         RISA_LOAD_GATE: "off",
       },
     });
+  const syncIt = (/** @type {string[]} */ ...args) => syncWith({}, ...args);
   /** The trunk's to-store: the store gets the trunk's copies, the trunk deletes them. */
   const toStore = () => {
     storeAt().writeFiles(
@@ -105,6 +107,59 @@ describe("prd.sh sync and plans moved to the store", () => {
     expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(OLD);
     expect(inWt("ls-files", "plans")).toBe("");
     expect(storeCommits()).toBe(before);
+  });
+
+  it("finishes the merge when the store can't be read at restore, keeping the branch's copy", () => {
+    branch({ [PLAN]: NEW, "web/own.ts": "own" });
+    toStore();
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    // A `node` first on PATH that, for the restore, takes the store and its clone away.
+    const bin = join(root, "bin-broken-store");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "node"),
+      [
+        "#!/bin/sh",
+        `case "$*" in *"plan-sync.mjs restore"*) rm -rf '${store}' '${join(root, "clones")}' ;; esac`,
+        `exec '${process.execPath}' "$@"`,
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const r = syncWith({ PATH: `${bin}:${process.env.PATH}` }, "--force");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(existsSync(store)).toBe(false);
+    expect(r.stdout).toContain("plans pull throwaway-x --keep, then plans save throwaway-x");
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "MERGE_HEAD")))).toBe(false);
+    expect(inWt("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3);
+    expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(NEW);
+    expect(inWt("ls-files", "plans")).toBe("");
+    expect(inWt("status", "--short")).toBe("");
+    expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "risa-plans/throwaway-x.aside")))).toBe(
+      false,
+    );
+  });
+
+  it("stops before merging, on one line, when the store is down with no cached clone at aside", () => {
+    branch({ [PLAN]: NEW, "web/own.ts": "own" });
+    toStore();
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    rmSync(store, { recursive: true, force: true });
+    rmSync(join(root, "clones"), { recursive: true, force: true });
+    const tip = inWt("rev-parse", "HEAD");
+    const r = syncIt("--force");
+    expect(r.status, r.stdout + r.stderr).not.toBe(0);
+    const line = r.stderr.split("\n").find((l) => l.startsWith("plan-sync: aside throwaway-x: "));
+    expect(line, r.stderr).toBeDefined();
+    expect(line).toContain("the sync stopped before merging");
+    expect(r.stderr).not.toMatch(/^\s+at /m);
+    expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "MERGE_HEAD")))).toBe(false);
+    expect(inWt("rev-parse", "HEAD")).toBe(tip);
+    expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "risa-plans/throwaway-x.aside")))).toBe(
+      false,
+    );
+    expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(NEW);
   });
 
   it("merges as before when the trunk changed nothing in plans/", () => {
