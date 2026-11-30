@@ -1,7 +1,7 @@
 // rotate-into.sh for a headless orchestrator (RISA-438), against
 // rotate-fixture.mjs's throwaway repo and a stub claude of this file's that
 // answers `--bg`, `agents --json` and `stop` as the spike saw Claude Code do
-// (plans/self-recovery-4-spike.md), logging each call. The old and new
+// (`risa research show self-recovery-4-spike`), logging each call. The old and new
 // sessions' pids are real sleeping processes of the test's, so `ps` has a
 // start to read; the stub's `stop` ends the old one. A tab record's rotation
 // is rotate-into.test.mjs's.

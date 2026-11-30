@@ -4,7 +4,7 @@
 // terminal tab. This is the one file that runs claude's background commands
 // (`--bg`, `agents --json`, `stop`, `attach`) or reads their output; every other
 // file calls this CLI. The facts it relies on are the spike's
-// (plans/self-recovery-4-spike.md, Claude Code 2.1.332):
+// (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
 //   - `claude --bg …` exits at once, printing `backgrounded · <id> · <name>`: the
 //     id is the session UUID's first 8 hex digits. An untrusted folder exits 1
