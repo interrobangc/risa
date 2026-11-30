@@ -66,5 +66,5 @@
     "tooling": ["core:unit", "tooling:unit"],
     "browserHarness": "tooling:browser"
   },
-  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git" }
+  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git", "planning": true }
 }

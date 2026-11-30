@@ -1,10 +1,20 @@
 # Changelog
 
-Each release's changes a project may need to act on. A change to a generic role doc's `##` headings or its last section (`loops/docs/*.md`; a project's additions name them) gets a line here naming the doc and the heading, or `pnpm check` fails (`loops/docs-headings.mjs`).
+Each release's changes. Its behaviour changes a project may need to act on come first, under `### Changes a project may need to act on`, each saying what a project does (a config key, a command, nothing); `risa ship` fills it from `git log <prev>..HEAD` before tagging (`loops/docs/ship.md`). A change to a generic role doc's `##` headings or its last section (`loops/docs/*.md`; a project's additions name them) gets a line here naming the doc and the heading, or `pnpm check` fails (`loops/docs-headings.mjs`).
 
 ## Unreleased
 
 ## v0.5.0
+
+### Changes a project may need to act on
+
+- **The tender:** the dispatcher's keep-alive now opens a `tender` session by default (main checkout, sonnet, `RISA_TENDER_MODEL` to change it): it nudges stalled orchestrators, closes out idle standing topics through the close-out answer, restarts a dispatcher that died, moves registry rows to the user's stated priorities, takes the dispatcher's stall questions first for `RISA_TENDER_MIN` (30) minutes and files a report (topic `tender`) for each act; the backlog session leaves the lanes to it. To turn it off, set `RISA_TENDER=off` in the dispatcher's environment (`RISA_KEEP_SESSIONS=off` stops every kept session) (RISA-1036).
+- **Report expiry and ask archiving:** every dispatcher tick now tidies the asks: a report filed over 3 days ago is dismissed (`expired: true`), and an ask no longer listed (answered or dismissed) over 1 day ago moves to the asks folder's `archive/`, read-only but still found by id. Nothing runs it until the tick, so the first tick after the upgrade sweeps every old one at once (on one project, 130 reports dismissed and 185 asks archived). `RISA_ASK_REPORT_DAYS` and `RISA_ASK_ARCHIVE_DAYS` set the ages; `risa asks --tidy` runs it by hand (RISA-429).
+- **`risa job`:** `start`, `run`, `wait`, `list`, `show`, `stop`, `agent` and `tick` run a long command under a runner of its own (records and logs in `.loops/.jobs/`, `RISA_JOBS_DIR`), so it outlives the session that started it; the prompts now run long work (checks among it) as jobs, the dispatcher runs `job tick` each tick and `risa tidy` removes old ended jobs. Nothing to do; `job agent` (a headless side agent) runs only where the machine config's `headless` lists `side` (RISA-913, RISA-1202).
+- **Headless slices:** on a machine whose config's `headless` lists `slice`, `risa slice` starts each new slice as its own Claude Code background session (`slice-<topic>-<n>`, on the plan's `Model:`), with no tab or subagent, and `risa slice <topic> <n> --restart` restarts one; the usage kill and the swap end them. Off unless `headless` (`plan`, `prd`, `slice`, `side`) names the kind: add it to turn it on (RISA-438, RISA-912).
+- **The question go-between:** while the main backlog session is live, a tab session's `risa ask` question is filed `push: "go-between"` and the backlog session relays it to the user and decides the push (`asks --relay`, `asks --relayed`), the asker sending no PushNotification; one not relayed within `RISA_ASK_RELAY_MIN` (10) minutes, or whose go-between has gone, is pushed by its asker or, for a headless, ended or dispatcher asker, by the dispatcher. Nothing to do; a report over a day old is marked stale for the go-between to re-check (RISA-467, RISA-429).
+
+### Other changes
 
 - `inbox.planning: true` keeps the backlog, its PRD table and the archive in the inbox store; `risa backlog to-store` moves an existing backlog there (private store, one trunk commit).
 - `risa backlog plans pull|save|status|show <topic>` keeps a store topic's plan as a pulled copy in a worktree, saved back in one store commit (refused when the store's copy changed since the pull); with `inbox.planning`, `prd list` counts a plan only in the store as planned.
