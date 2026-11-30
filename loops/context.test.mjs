@@ -28,6 +28,7 @@ import { createMessage, listMessages } from "./messages.mjs";
 import { toolCmd } from "./config.mjs";
 import { handOffLine } from "./account.mjs";
 import { processOf } from "./sessions.mjs";
+import { label, personaFor } from "./flavor.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
@@ -953,6 +954,40 @@ describe("pnpm prd context", () => {
         note: "230k over soft",
       });
       expect(cli(["--all"]).stdout).toContain("prd-big  230k OVER hard\n");
+    } finally {
+      child.kill();
+    }
+  });
+
+  it("--all --json gives each row its flavor label: starfleet's, and null under none", () => {
+    const child = spawn("sleep", ["600"], { stdio: "ignore" });
+    try {
+      const started = new Date().toISOString();
+      writeFileSync(
+        join(sessions, "backlog.json"),
+        JSON.stringify({ pid: child.pid, kind: "backlog", started, remote: "Adm Morrow · backlog (sample)" }),
+      );
+      writeFileSync(join(sessions, "prd-x.json"), JSON.stringify({ pid: child.pid, kind: "prd", started }));
+      mkdirSync(context);
+      writeFileSync(join(context, "prd-x.json"), JSON.stringify({ pid: child.pid, size: 50_000 }));
+      const listed = (flavor) => {
+        const machine = join(root, `machine-${flavor}.json`);
+        writeFileSync(machine, JSON.stringify({ flavor, repos: [] }));
+        const out = cli(["--all", "--json"], { RISA_MACHINE_CONFIG: machine });
+        return Object.fromEntries(JSON.parse(out.stdout).map((r) => [r.name, r]));
+      };
+      const starfleet = listed("starfleet");
+      const prd = label(personaFor("prd", "prd-x", "starfleet"));
+      expect(prd).not.toBe("");
+      expect(starfleet.backlog.label).toBe("Admiral Morrow");
+      expect(starfleet["prd-x"].label).toBe(prd);
+      const none = listed("none");
+      expect(none.backlog.label).toBeNull();
+      expect(none["prd-x"].label).toBeNull();
+      // Every other field the same under either flavor.
+      const rest = (/** @type {any} */ r) => ({ ...r, label: undefined });
+      for (const name of ["backlog", "prd-x"]) expect(rest(none[name])).toEqual(rest(starfleet[name]));
+      expect(starfleet["prd-x"]).toMatchObject({ size: 50_000, limit: 120_000, hard: 225_000, over: false });
     } finally {
       child.kill();
     }
