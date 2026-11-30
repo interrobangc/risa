@@ -61,6 +61,7 @@ import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import { FILE_EXT, mergedSlices, sliceFields, sliceRows, sliceSections } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
+import { planText } from "../backlog/plan-home.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -726,9 +727,9 @@ function capped(wave, { repo, head, branch, standing }) {
   const topic = kinds.nameOf(branch, "prd");
   if (!waveTier || standing || !topic) return wave;
   const git = (/** @type {string[]} */ ...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
-  const plansDir = loadConfig().config.paths.plans;
-  const shown = git("show", `${head}:${plansDir}/${topic}-plan.md`);
-  const left = shown.status === 0 ? slicesLeft(shown.stdout) : null;
+  // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home).
+  const shown = planText(loadConfig().config, repo, topic, "plan", { ref: head });
+  const left = shown === null ? null : slicesLeft(shown);
   const last = !left || !left.length;
   let whole = wave; // this diff's, then each earlier landing's
   for (const { sha } of landingsOf(repo, branch, kinds.trunk)) {
