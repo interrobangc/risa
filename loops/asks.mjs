@@ -63,6 +63,17 @@
 // question filed at the end of its window (relayOverdue counts from there); with no
 // go-between live, fallbackPushes hands it to the dispatcher at once. handToUser drops `for`
 // (the tender's `asks --to-user`), so the next relay or fallback takes it at once.
+//
+// The tidy (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
+// read): a report filed more than REPORT_DAYS ago expires (isExpired; dismissed with `doneAt`
+// and `expired: true`), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
+// more than ARCHIVE_DAYS old moves to `<dir>/archive/<id>.json` (isArchivable; one rename, so
+// a reader sees it in one folder or the other). Nothing is deleted. Both write under the ask's
+// lock with a short wait, re-reading it inside; a busy or changed ask is left for the next
+// tidy. An archived ask is read-only: getAsk alone falls back to the archive (marking what it
+// returns `archived: true`, not on disk), every write reads the folder only and refuses an id
+// found only in the archive, and the id count reads the folder, then the archive, so no id is
+// reused. relayPlan marks a report over STALE_MS old `stale` (re-check it before passing it on).
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -96,14 +107,25 @@ export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-ke
 export const BLOCKS = ["now", "soon", "no"];
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */
 const LOCK_STALE_MS = 60_000;
+/** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
+export const REPORT_DAYS = 3;
+/** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
+export const ARCHIVE_DAYS = 1;
+/** The archive folder's name, inside the asks folder. */
+export const ARCHIVE = "archive";
+/** How old a report is before the relay marks it stale. */
+export const STALE_MS = 86_400_000;
+/** How long the tidy waits for an ask's lock before leaving it for the next tidy. */
+const TIDY_LOCK_WAIT_MS = 500;
+const DAY_MS = 86_400_000;
 
 export class AskError extends Error {}
 
 const nowIso = (now) => new Date(now ?? Date.now()).toISOString();
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 
-/** @param {string} dir @returns {number[]} the numbers of the ids in dir */
-const idNumbers = (dir) => {
+/** @param {string} dir @returns {number[]} the numbers of the ids in dir (the folder only) */
+const folderIds = (dir) => {
   let names;
   try {
     names = readdirSync(dir);
@@ -116,6 +138,9 @@ const idNumbers = (dir) => {
     return m ? [Number(m[1])] : [];
   });
 };
+
+/** @param {string} dir @returns {number[]} the ids in dir, then its archive (folder first: a move is seen in one) */
+const idNumbers = (dir) => [...folderIds(dir), ...folderIds(join(dir, ARCHIVE))];
 
 // An option given by its text or its 1-based number.
 const pickOption = (options, value) =>
@@ -259,15 +284,27 @@ export function createAsk(
   }
 }
 
-/** @param {string} dir @param {string} id @returns {object | null} the ask, or null when there's none */
-export function getAsk(dir, id) {
+/** The ask in one folder, or null when it has none. */
+const readIn = (folder, id) => {
   if (!/^a\d+$/.test(id)) return null;
   try {
-    return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+    return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8"));
   } catch (e) {
     if (e.code === "ENOENT") return null;
     throw e;
   }
+};
+
+/**
+ * The ask from the folder, else from its archive (returned with `archived: true`); null when
+ * there's none.
+ * @param {string} dir @param {string} id @returns {any}
+ */
+export function getAsk(dir, id) {
+  const ask = readIn(dir, id);
+  if (ask) return ask;
+  const old = readIn(join(dir, ARCHIVE), id);
+  return old ? { ...old, archived: true } : null;
 }
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
@@ -369,9 +406,12 @@ export function rankAsks(asks, facts = {}) {
     .map(({ raised: _raised, ...a }) => a);
 }
 
-/** @param {string} dir @param {{ all?: boolean }} [opts] the asks (listed ones unless all), oldest first */
+/**
+ * The asks (listed ones unless all; all adds the archive's), oldest first.
+ * @param {string} dir @param {{ all?: boolean }} [opts]
+ */
 export function listAsks(dir, { all = false } = {}) {
-  return idNumbers(dir)
+  return [...new Set(all ? idNumbers(dir) : folderIds(dir))]
     .sort((a, b) => a - b)
     .map((n) => getAsk(dir, `a${n}`))
     .filter((a) => a && (all || isListed(a)));
@@ -384,10 +424,13 @@ const save = (dir, ask) => {
   return ask;
 };
 
+/** The writers' read: the folder only; an id found only in the archive is refused. */
 const mustGet = (dir, id) => {
-  const ask = getAsk(dir, id);
-  if (!ask) throw new AskError(`no ask ${id}`);
-  return ask;
+  const ask = readIn(dir, id);
+  if (ask) return ask;
+  if (readIn(join(dir, ARCHIVE), id))
+    throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+  throw new AskError(`no ask ${id}`);
 };
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -579,6 +622,100 @@ export function settleDue(dir, { now } = {}) {
   return settled;
 }
 
+/** Whether the tidy expires a report: one not dismissed, filed more than days ago. Pure. */
+export const isExpired = (ask, now = Date.now(), days = REPORT_DAYS) =>
+  ask.kind === "report" && !ask.doneAt && now - Date.parse(ask.askedAt) > days * DAY_MS;
+
+/**
+ * Whether the tidy archives an ask: not listed (isListed), and its latest of `answeredAt`
+ * and `doneAt` more than days ago. Pure.
+ */
+export const isArchivable = (ask, now = Date.now(), days = ARCHIVE_DAYS) => {
+  if (isListed(ask)) return false;
+  const last = Math.max(
+    ...[ask.answeredAt, ask.doneAt].map((t) => Date.parse(t ?? "")).filter((t) => !Number.isNaN(t)),
+  );
+  return Number.isFinite(last) && now - last > days * DAY_MS;
+};
+
+/**
+ * Under each ask's lock (a short wait), re-read it from the folder and, when `due` still
+ * holds, apply `write`; a busy or gone one is left for the next tidy. Returns what each write returned.
+ */
+const tidyEach = (dir, due, write, lockWaitMs) => {
+  const done = [];
+  for (const n of folderIds(dir).sort((x, y) => x - y)) {
+    const a = readIn(dir, `a${n}`);
+    if (!a || !due(a)) continue;
+    try {
+      const r = withAskLock(
+        dir,
+        a.id,
+        () => {
+          const fresh = readIn(dir, a.id);
+          return fresh && due(fresh) ? write(fresh) : null;
+        },
+        { waitMs: lockWaitMs },
+      );
+      if (r) done.push(r);
+    } catch (e) {
+      if (!(e instanceof AskError)) throw e;
+    }
+  }
+  return done;
+};
+
+/**
+ * Expire each report filed more than days ago (isExpired): dismissed with `doneAt` and
+ * `expired: true`, under its lock. Returns the expired asks.
+ * @param {string} dir @param {{ now?: number, days?: number, lockWaitMs?: number }} [opts]
+ */
+export function expireReports(dir, { now, days = REPORT_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
+  const at = now ?? Date.now();
+  return tidyEach(
+    dir,
+    (a) => isExpired(a, at, days),
+    (a) => save(dir, { ...a, doneAt: nowIso(at), expired: true }),
+    lockWaitMs,
+  );
+}
+
+/**
+ * Move each archivable ask (isArchivable) to `<dir>/archive/<id>.json`, one rename under its
+ * lock. Returns the archived asks (as they were).
+ * @param {string} dir @param {{ now?: number, days?: number, lockWaitMs?: number }} [opts]
+ */
+export function archiveAsks(dir, { now, days = ARCHIVE_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
+  const at = now ?? Date.now();
+  const archive = join(dir, ARCHIVE);
+  return tidyEach(
+    dir,
+    (a) => isArchivable(a, at, days),
+    (a) => {
+      mkdirSync(archive, { recursive: true });
+      renameSync(join(dir, `${a.id}.json`), join(archive, `${a.id}.json`));
+      return a;
+    },
+    lockWaitMs,
+  );
+}
+
+/**
+ * The tidy: expire the old reports, then archive what is no longer listed. Returns
+ * { expired, archived } (the asks). An expired report is archived archiveDays after it expired.
+ * @param {string} dir
+ * @param {{ now?: number, reportDays?: number, archiveDays?: number, lockWaitMs?: number }} [opts]
+ */
+export function tidyAsks(
+  dir,
+  { now, reportDays = REPORT_DAYS, archiveDays = ARCHIVE_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {},
+) {
+  const at = now ?? Date.now();
+  const expired = expireReports(dir, { now: at, days: reportDays, lockWaitMs });
+  const archived = archiveAsks(dir, { now: at, days: archiveDays, lockWaitMs });
+  return { expired, archived };
+}
+
 /** The asks the dispatcher pushes now: open questions with `push: "dispatcher"` and no `pushedAt`, oldest first. */
 export const toPush = (/** @type {any[]} */ asks) =>
   asks
@@ -668,9 +805,14 @@ export function relayPlan(
       const push = a.urgency === "now" && a.push === "go-between" && !a.pushedAt && !active;
       return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
     });
-  const reports = ranked.filter((a) => a.kind === "report" && isListed(a));
+  const reports = ranked
+    .filter((a) => a.kind === "report" && isListed(a))
+    .map((a) => (isStale(a, now) ? { ...a, stale: true } : a));
   return { questions, reports };
 }
+
+/** Whether a report is over a day old (STALE_MS): the go-between re-checks it before passing it on. */
+const isStale = (ask, now) => now - Date.parse(ask.askedAt) > STALE_MS;
 
 /** `asks --relay`'s text: each question in full with its urgency, reasons and push; then the reports' digest. */
 export function formatRelay({ questions, reports }, now = Date.now()) {
@@ -692,7 +834,10 @@ export function formatRelay({ questions, reports }, now = Date.now()) {
     parts.push(
       [
         `REPORTS (${reports.length}; a digest, never pushed)`,
-        ...reports.map((r) => `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago: ${shorten(r.text, 160)}`),
+        ...reports.map(
+          (r) =>
+            `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago${r.stale || isStale(r, now) ? ", stale: re-check before passing on" : ""}: ${shorten(r.text, 160)}`,
+        ),
       ].join("\n"),
     );
   return parts.join("\n\n");
