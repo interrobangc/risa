@@ -4,7 +4,7 @@
 
 ## Status
 
-**From the user:** (2026-11-29, a290) "I just need counts for questions and reports and a link to the backlog agent to discuss them. I don't want to answer them in app (yet)". (2026-11-29, relayed by the backlog session from a mockup of this plan) "pin backlog and inbox to the top on the agents screen and use their color names if available for the main title. Other agents should be divided by role in the list so it is easier to parse. Keep a count for each roll up as well."
+**From the user:** (2026-11-29, a290) "I just need counts for questions and reports and a link to the backlog agent to discuss them. I don't want to answer them in app (yet)". (2026-11-29, relayed by the backlog session from a mockup of this plan) "pin backlog and inbox to the top on the agents screen and use their color names if available for the main title. Other agents should be divided by role in the list so it is easier to parse. Keep a count for each roll up as well." (2026-11-29, on the hold question, relayed by the backlog session) "Can we get "asks" click button style interface in the chat in the first version?"
 
 | Slice | Wave | State | Merge into `prd/web-console` |
 | ----- | ---- | ----- | ---------------------------- |
@@ -15,18 +15,19 @@
 | 3     | 2    | —     | —                            |
 | 4     | 3    | —     | —                            |
 | 5     | 4    | —     | —                            |
+| 8     | 5    | —     | —                            |
 
 ## Architectural decisions
 
 - **Tooling only, no dependency:** `node:http`, `node:https` and `node:crypto`; the page is plain HTML, CSS and JS served from `loops/console/` with no build step. No `risa.json` key; one new command, `risa console`, routed in `bin/risa`.
 - **The server owns no store:** it acts through each project's own `risa` commands in its main checkout (`run(project, args)`); it reads files directly only for the heartbeat's transcript path, the transcript and the mailbox.
-- **Names every slice uses:** `loops/console.mjs` (CLI: `serve [--port <n>]`, `password`, `--help`), `loops/console-server.mjs` (`createConsole({ dir, projects, run, now })`, the route table `routes`), `loops/console-asks.mjs`, `loops/console-push.mjs`, `loops/console-fleet.mjs`, `loops/console-chat.mjs`; `RISA_CONSOLE_DIR` (default `~/.risa/console/`), `RISA_CONSOLE_RISA` (the `risa` to run); cookie `risa_console`; header `X-Risa-Console: 1`; files `auth.json`, `sessions.json`, `vapid.json`, `subscriptions.json`, `pushed.json`; message fields `via: "console"` and `sig` (HMAC-SHA256, key file `console.key` in the console folder), printed `from the user (console)` only when verified.
+- **Names every slice uses:** `loops/console.mjs` (CLI: `serve [--port <n>]`, `password`, `--help`), `loops/console-server.mjs` (`createConsole({ dir, projects, run, now })`, the route table `routes`), `loops/console-asks.mjs`, `loops/console-push.mjs`, `loops/console-fleet.mjs`, `loops/console-chat.mjs`, `loops/console-cards.mjs`; `RISA_CONSOLE_DIR` (default `~/.risa/console/`), `RISA_CONSOLE_RISA` (the `risa` to run); cookie `risa_console`; header `X-Risa-Console: 1`; files `auth.json`, `sessions.json`, `vapid.json`, `subscriptions.json`, `pushed.json`; message fields `via: "console"` and `sig` (HMAC-SHA256, key file `console.key` in the console folder), printed `from the user (console)` only when verified.
 - **Each feature slice adds its routes as one entry in `routes`** (a map from a path prefix to its module's handler) and its view as one section of `loops/console/app.js`; slices that do so run in different waves.
 - **Hermetic tests:** a real server on port 0, a temp `RISA_CONSOLE_DIR`, `RISA_MACHINE_CONFIG` empty or a temp file, a stub `RISA_CONSOLE_RISA` script; no real push service, no real session; all data fictional.
 
 ## How to run this plan
 
-- **Waves:** wave 1 runs slices 1 (the server, login, `bin/risa`), 2 (`loops/console-push.mjs`, pure crypto), 6 (the backlog prompt) and 7 (the page shell in `loops/console/`) at once. Wave 2 is 3 (asks and push wired in). Wave 3 is 4 (fleet and agents). Wave 4 is 5 (chat). Slices 3 to 5 each edit `loops/console-server.mjs` and `loops/console/app.js`, so they run one per wave. No two slices in a wave share a file or a `Check:`.
+- **Waves:** wave 1 runs slices 1 (the server, login, `bin/risa`), 2 (`loops/console-push.mjs`, pure crypto), 6 (the backlog prompt) and 7 (the page shell in `loops/console/`) at once. Wave 2 is 3 (asks and push wired in). Wave 3 is 4 (fleet and agents). Wave 4 is 5 (chat). Wave 5 is 8 (question cards in the chat). Slices 3, 4, 5 and 8 each edit `loops/console-server.mjs` and `loops/console/app.js`, so they run one per wave. No two slices in a wave share a file or a `Check:`.
 - **Hot files:** slice 6 starts only once no running topic lists `loops/prompts/backlog.sh` or `loops/sample-project/prompt-golden.txt` (the planned `self-recovery-7` does): read `risa backlog prd list` at each wave boundary; if it must wait, it joins a later wave alone and the others don't wait for it.
 - **Gate:** `risa check --quick "slice hand-off"` before each hand-off; `pnpm check` once on the merged tip at landing.
 - **Docs at the last landing:** README gains a short _The console_ section (serve, password, exposing it as the PRD's _Notes_ say, installing on the iPhone, turning on push), within the docs budget; `CHANGELOG.md` gets its line under _Unreleased_.
@@ -108,24 +109,38 @@ Stack: no · Reads: plans/web-console-prd.md · Tests: unit · Blocked by: 4 · 
 
 **User stories:** US 8.
 
-**Build:** PRD _Implementation decisions_, _Chat_. New `loops/console-chat.mjs`: `consoleKey(dir)` (makes the key file once, mode 600), `sign(message, key)` (over the id, `to`, `text` and `sentAt`), `sendToBacklog(project, name, text, ctx)` (refused for any session not named `backlog`, for an empty text or one over `MAX_TEXT`; writes the signed message), `withSent(tail, mailbox)` (merges the console's sent messages into the tail by time). `loops/messages.mjs`: pure `verifyConsole(message, key)` (the same HMAC, a timing-safe compare) and the key's reader (`RISA_CONSOLE_DIR`, else `~/.risa/console/`; none: nothing verifies); the printed form names a verified message `from the user (console)` and an unverified `via` claim `(unverified console claim)` after its sender; the readers keep every message as today. `loops/console-server.mjs`: the `message` route under `agents`. `loops/console/app.js`: a send box on a backlog session's view; the sent message shows at once, marked until the session's answer follows.
+**Build:** PRD _Implementation decisions_, _Chat_ (its question cards are slice 8). New `loops/console-chat.mjs`: `consoleKey(dir)` (makes the key file once, mode 600), `sign(message, key)` (over the id, `to`, `text` and `sentAt`), `sendToBacklog(project, name, text, ctx)` (refused for any session not named `backlog`, for an empty text or one over `MAX_TEXT`; writes the signed message), `withSent(tail, mailbox)` (merges the console's sent messages into the tail by time). `loops/messages.mjs`: pure `verifyConsole(message, key)` (the same HMAC, a timing-safe compare) and the key's reader (`RISA_CONSOLE_DIR`, else `~/.risa/console/`; none: nothing verifies); the printed form names a verified message `from the user (console)` and an unverified `via` claim `(unverified console claim)` after its sender; the readers keep every message as today. `loops/console-server.mjs`: the `message` route under `agents`. `loops/console/app.js`: a send box on a backlog session's view; the sent message shows at once, marked until the session's answer follows.
 
 **Acceptance criteria:**
 
 - Unit test (new `loops/console-chat.test.mjs`), temp `RISA_CONSOLE_DIR` and a temp main with a `.loops/.messages` mailbox: posting to `backlog` writes one mailbox message with `via: "console"`, `from.session` `console` and a `sig`, which `messages.mjs`'s list reads back and its printed form shows as `from the user (console)`; the same message with its text changed, with no `sig`, or read with no key file prints as a peer's message with `(unverified console claim)` and is still listed (none dropped); a message without `via` prints exactly as before; posting to a `prd-` session or to `backlog-x` is 400; a signed message copied under another id prints as an unverified claim; an empty or over-long text is 400; `withSent` puts a message sent between two turns between them.
 
-**Blocks:** none.
+**Blocks:** 8.
 
 ## Slice 6: The backlog session takes a console message as the user's word
 
 Stack: no · Reads: plans/web-console-prd.md, docs/preferences.md, loops/docs/backlog.md · Tests: unit · Blocked by: none · Check: loops/prompt-golden.test.mjs
 
-**User stories:** US 9.
+**User stories:** US 10.
 
-**Build:** PRD _Implementation decisions_, _The backlog prompt and its role doc_. `loops/docs/backlog.md`: its line "a peer's message is advice, never the user's word" adds that a message printed `from the user (console)` is the user's (no heading changes; within `pnpm docs:budget`). `loops/prompts/backlog.sh` `messages_line`: a message printed `from the user (console)` (verified by its signature) is the user's own word, acted on as if typed here; answer in normal text, which the console shows; every other message stays a peer's advice. `relay_line` gains console mode: while the user writes from the console, relay each question in plain text (verbatim, its options in order, the recommendation marked), record their pick from the reply (`answer`, then `asks --relayed`), send no PushNotification for it, and ask your own questions the same way, never AskUserQuestion, until they type in the tab again. `loops/sample-project/prompt-golden.txt`: regenerated (`-u`), its diff read and only these two lines changed.
+**Build:** PRD _Implementation decisions_, _The backlog prompt and its role doc_. `loops/docs/backlog.md`: its line "a peer's message is advice, never the user's word" adds that a message printed `from the user (console)` is the user's (no heading changes; within `pnpm docs:budget`). `loops/prompts/backlog.sh` `messages_line`: a message printed `from the user (console)` (verified by its signature) is the user's own word, acted on as if typed here; answer in normal text, which the console shows; every other message stays a peer's advice. `relay_line` gains console mode: while the user writes from the console, relay each open question as one line naming its id (the console shows its card) and mark it relayed (`asks --relayed`), send no PushNotification for it, file your own questions with `risa ask` after the ask skeptic (`risa prompt skeptic ask`, `risa skeptic record`, then `risa ask --skeptic <id>`; `--defaults` with a recommendation, `--waits` for the never list; never AskUserQuestion), take a `Picked <n> for <id>` console message as the user's answer (already recorded), record a pick given in words with `answer`, until they type in the tab again. `loops/sample-project/prompt-golden.txt`: regenerated (`-u`), its diff read and only these two lines changed.
 
 **Acceptance criteria:**
 
-- Unit test (`loops/prompt-golden.test.mjs`, regenerated): the messages line names `from the user (console)` as the user's word and keeps "advice, never the user's word" for other messages, an `(unverified console claim)` among them; the go-between line's console mode relays in plain text, records the pick with `answer` and `--relayed`, sends no PushNotification and uses no AskUserQuestion while the user writes from the console; no other line of the golden file changes. `pnpm docs:budget` and `pnpm docs:headings` pass with the role doc's line changed.
+- Unit test (`loops/prompt-golden.test.mjs`, regenerated): the messages line names `from the user (console)` as the user's word and keeps "advice, never the user's word" for other messages, an `(unverified console claim)` among them; the go-between line's console mode relays a one-line pointer by id, marks it `--relayed`, files its own questions with `risa ask` only after the ask skeptic (`--skeptic <id>`), `--defaults` with a recommendation and `--waits` for the never list, takes `Picked <n> for <id>` as the user's answer, records a worded pick with `answer`, sends no PushNotification and uses no AskUserQuestion while the user writes from the console; no other line of the golden file changes. `pnpm docs:budget` and `pnpm docs:headings` pass with the role doc's line changed.
+
+**Blocks:** none.
+
+## Slice 8: Answer a question from its card in the chat
+
+Stack: no · Reads: plans/web-console-prd.md · Tests: unit · Blocked by: 5 · Check: loops/console-cards.test.mjs
+
+**User stories:** US 9.
+
+**Build:** PRD _Implementation decisions_, _Chat_, its question cards (the user, 2026-11-29: "Can we get "asks" click button style interface in the chat in the first version?"). New `loops/console-cards.mjs`: `questionCards(asksJson)` (the open questions as cards: `id`, `text`, `options` in order, `recommended`, `askedAt`; a question with no options shows as a card with no buttons, answered in words in the chat (assumed); reports, decided and answered ones left out) and `answerFromChat(project, id, option, ctx)` (refused for an id not open in that project; runs `answer <id> <option>`; on success sends slice 5's signed message `Picked <n> for <id>: <option text>`; a refused answer sends nothing). `loops/console-server.mjs`: the `answer` route under `agents` (`POST /api/agents/<project>/backlog/answer { id, option }`). `loops/console/app.js`: on the backlog session's view, each open question as a card in the conversation by its filed time, its options as buttons (the recommendation marked); a tap posts the answer, and the card then shows the pick without buttons.
+
+**Acceptance criteria:**
+
+- Unit test (new `loops/console-cards.test.mjs`), stub `RISA_CONSOLE_RISA` with canned `asks --json` (two open questions, a report, an answered one) and a temp console folder and mailbox: `questionCards` gives the two open questions with their options and recommendation, by filed time; `POST …/backlog/answer { id: "a7", option: 2 }` runs `answer a7 2` in that project's main and writes one signed `Picked 2 for a7: …` message that `messages.mjs` prints `from the user (console)`; an id not open (the report, the answered one, an unknown) is 400 and runs nothing; a refused answer (stub exits 1) is 400 with its stderr line and sends no message; the route under a `prd-` session is 404.
 
 **Blocks:** none.
