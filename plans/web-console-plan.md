@@ -16,7 +16,7 @@
 
 **Wave 1 landed** 2026-11-30 through PR #182 (main 88390b9), tier unit green (run 46357628961); Codex out of credits, so `--no-review`. Report filed; to-test `to-test/2026-11-30-0019-web-console.md`. CHANGELOG _Unreleased_ has the `message --console` line; slice 3 adds `label` to it.
 
-**Wave 2:** synced with main 2026-11-30 (no merge needed); slice 3 (opus) handed off 358a90db, merged 2154a05f; wave run: tier unit. RISA-1215 stays claimed and in progress until slice 3 lands; then `risa backlog done RISA-1215` and `risa rm web-console`.
+**Wave 2:** synced with main 2026-11-30 (no merge needed); slice 3 (opus) handed off 358a90db, merged 2154a05f; wave run green (unit, run 46359285753); PR #189; Codex out of credits, landing `--no-review`. RISA-1215 marked done. After landing: `risa rm web-console`. RISA-1215 stays claimed and in progress until slice 3 lands; then `risa backlog done RISA-1215` and `risa rm web-console`.
 
 **Notes:** the hook note prints `- m1 from the user (console), <age> ago: text`; the prompt keys on the exact `from the user (console)`. `loops/docs/backlog.md` has 4 bytes of budget left. Load flakes filed: RISA-1219 (land-unsynced.test.mjs), RISA-1221 (stack.test.mjs), both fixes-tooling.
 
