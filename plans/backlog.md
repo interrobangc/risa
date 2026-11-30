@@ -54,7 +54,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | Id | Type | Status | PRD | Owner | Title |
 | -- | ---- | ------ | --- | ----- | ----- |
 | RISA-404 | feature | triaged | staging-ship |  | One command to ship dev to staging: push dev, open the dev into staging PR, wait for Codex's review, triage its findings into the backlog (verified against the code, duplicates noted on the existing item), merge the PR when nothing is a blocker, and notify the user only when something is |
-| RISA-429 | change | triaged | asks-relay-2 |  | Asks queue hygiene: reports that go stale are re-checked or expire, answered asks are archived, and an ask whose session has died still reaches the user |
+| RISA-429 | change | in-progress | asks-relay-2 | prd/asks-relay-2 | Asks queue hygiene: reports that go stale are re-checked or expire, answered asks are archived, and an ask whose session has died still reaches the user |
 | RISA-430 | feature | triaged | staging-ship |  | Codex findings on a PRD pull request become backlog items by tool: verified against the code, duplicates noted on the existing item, as B-404 does for the staging PR |
 | RISA-436 | feature | triaged | staging-ship |  | A to-test report for a staging ship, like the landing reports of B-410 |
 | RISA-584 | chore | triaged | staging-ship |  | Backlog prompt: "deploy staging" trigger that promotes dev and notifies my phone |
@@ -75,7 +75,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1207 | feature | triaged | private-planning-3 |  | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
 | RISA-1208 | bug | live | fixes-tooling | prd/fixes-tooling | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
 | RISA-1209 | bug | ready | fixes-tooling | prd/fixes-tooling | risa check's silence limit counts time queued for a browser lease |
-| RISA-1210 | bug | in-progress | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
+| RISA-1210 | bug | ready | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
+| RISA-1211 | bug | triaged | fixes-tooling |  | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
 
 ## Items
 
@@ -93,9 +94,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-429 · change · Asks queue hygiene: reports that go stale are re-checked or expire, answered asks are archived, and an ask whose session has died still reaches the user
 
-- status: triaged
+- status: in-progress
 - prd: asks-relay-2
-- owner:
+- owner: prd/asks-relay-2
 - commit:
 
 - 2026-11-21 (Robert Bo Davis): Filed from the backlog session 2026-11-21 after a gap review of the upcoming orchestration runs; the user chose to file it. Report a3 still says the fixes topics are on hold though the registry disagrees; asks.mjs has --done but no expiry or archive; a push needs a live session (a push service was out of scope for orchestration-2).
@@ -315,9 +316,19 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1210 · bug · backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173
 
-- status: in-progress
+- status: ready
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
-- commit:
+- commit: 8ca04460
 
 - 2026-11-29 (prd/queue-tender): RISA-1173 (archived) covered this test. It failed again on prd/queue-tender 0c2d38cd (run 46334128511) after passing on the same branch one run earlier; the only change between the two was loops/dispatch.mjs. Looks like a remaining race in the stale-lock waiter test.
+- 2026-11-29 (slice/fixes-tooling/87): Real lock bug, not test timing: the failing test in run 46334128511 was loops/backlog-lock.test.mjs (lib.sh), failing in about 1 s on the first run and again on the rerun on the same runner. Both locks compared mtimes with the system clock, so file times more than 10 s behind date made a live takeover guard look crashed, and two waiters both took the lock. Reproduced with a 15 s date shim. Fixed in slice 87 (48ea4199): ages are measured on the file clock via a probe file.
+
+### RISA-1211 · bug · Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-29 (prd/fixes-tooling): Found by slice 87 (RISA-1210): both lib.sh with_backlog_lock and backlog/lock.mjs judge a crashed guard old in two waiters at once; the slower rmdir removes the faster one's fresh guard, so both hold the lock. Needs a crashed guard plus concurrent waiters.
