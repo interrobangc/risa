@@ -15,6 +15,12 @@
 // save creates the store's files) and `status` reads it before the store holds anything.
 // A store the plan's home can't read throws (a StoreError naming it): no "nothing to pull",
 // and no new store topic started for one the store may already hold.
+//
+// `pull --keep` adopts the worktree's copies as edits over the store's: it records the
+// store's blobs as the base, as a pull does, but leaves a local copy that differs from
+// the store's in place (an unsaved edit, which `save` then writes) and writes the store's
+// copy only where the worktree has none. It is how a worktree holding newer copies than
+// the store's (a branch that tracked them before they moved; prd.sh's sync) saves them.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -26,7 +32,7 @@ import { storeFor } from "./inbox-store.mjs";
 
 /** @typedef {import("./plan-home.mjs").PlanKind} PlanKind */
 /** @typedef {{ env?: Record<string, string | undefined>, log?: (line: string) => void }} Opts */
-/** @typedef {Opts & { fresh?: boolean }} PullOpts */
+/** @typedef {Opts & { fresh?: boolean, keep?: boolean }} PullOpts */
 /** What a command prints, and its exit code. @typedef {{ code: number, lines: string[] }} Result */
 
 /** git's blob id of TEXT. @param {string} text */
@@ -138,14 +144,15 @@ function storeTexts(config, topic, env) {
  * The store's copies of a store topic's files into DIR's paths.plans, excluded from git,
  * with their bases recorded. Refuses over a local copy that differs from its base. With
  * FRESH and `inbox.planning`, a topic in neither the store nor the repo (the trunk, the
- * worktree's HEAD) becomes a new store topic: an all-"-" base and the excludes.
+ * worktree's HEAD) becomes a new store topic: an all-"-" base and the excludes. With
+ * KEEP, a local copy that differs from the store's stays, as an unsaved edit over it.
  * @param {Record<string, any>} config a valid config
  * @param {string} topic
  * @param {string} dir the worktree
  * @param {PullOpts} [opts]
  * @returns {Result}
  */
-export function pull(config, topic, dir, { env = process.env, fresh = false } = {}) {
+export function pull(config, topic, dir, { env = process.env, fresh = false, keep = false } = {}) {
   if (planHome(config, topic, { env }) === "repo") {
     if (!fresh || !planningStore(config) || inRepo(config, dir, topic))
       return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
@@ -155,13 +162,20 @@ export function pull(config, topic, dir, { env = process.env, fresh = false } = 
     return { code: 0, lines: [`new store topic: ${topic}`] };
   }
   const texts = storeTexts(config, topic, env);
-  refuseUnsaved(config, dir, topic, texts);
+  if (!keep) refuseUnsaved(config, dir, topic, texts);
   /** @type {Record<string, string>} */
   const base = {};
   const pulled = [];
+  const kept = [];
   for (const kind of PLAN_KINDS) {
     const path = localPath(config, dir, topic, kind);
     const text = texts[kind];
+    const mine = keep ? readLocal(path) : null;
+    if (mine !== null && mine !== text) {
+      base[kind] = text === null ? "-" : blob(text);
+      kept.push(fileName(topic, kind));
+      continue;
+    }
     if (text === null) {
       rmSync(path, { force: true });
       base[kind] = "-";
@@ -174,7 +188,14 @@ export function pull(config, topic, dir, { env = process.env, fresh = false } = 
   }
   exclude(config, dir, topic);
   writeBase(dir, topic, base);
-  return { code: 0, lines: [`pulled ${pulled.join(", ")} into ${join(dir, config.paths.plans)}`] };
+  const into = join(dir, config.paths.plans);
+  return {
+    code: 0,
+    lines: [
+      `pulled ${pulled.join(", ") || "nothing"} into ${into}`,
+      ...(kept.length ? [`kept ${kept.join(", ")} as unsaved edits (plans save ${topic})`] : []),
+    ],
+  };
 }
 
 /**
