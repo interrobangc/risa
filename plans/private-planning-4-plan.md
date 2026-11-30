@@ -9,11 +9,11 @@
 | Slice | Wave | State   | Merge into `prd/private-planning-4` |
 | ----- | ---- | ------- | ----------------------------------- |
 | 1     | 1    | landed  | ce3e3917                            |
-| 2     | 2    | started |                                     |
+| 2     | 2    | merged  | 5e40881a                            |
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 2 (2026-11-30):** backlog ingest found nothing new; sync needed no merge; slice 2 worktree `private-planning-4-2` made and its agent spawned on opus. **Next:** merge slice 2, CI unit, PR, review, land; fold the PRD _Notes_ docs in at the landing; then `risa rm private-planning-4`.
+**Wave 2 (2026-11-30):** backlog ingest found nothing new; sync needed no merge; slice 2 (opus) handed off 45f98fcc, check green, merged 5e40881a. **Next:** CI unit on the tip, PR, review, land; fold the PRD _Notes_ docs in at the landing; then `risa rm private-planning-4`.
 
 **Wave 1 landed** in main as 1044df7e via PR #185 (no Codex review: out of credits); report filed.
 
