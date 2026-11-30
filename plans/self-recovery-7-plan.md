@@ -18,7 +18,7 @@
 | 4     | 2    | agent working         | —                                |
 | 5     | 2    | handed off (6b62355b) | —                                |
 | 6     | 3    | —                     | —                                |
-| 7     | 2    | agent working         | —                                |
+| 7     | 2    | handed off (6014138c) | —                                |
 
 ## Architectural decisions
 
