@@ -18,7 +18,9 @@
 //     rm), `code` (anything else: the topic isn't finished).
 //   - landedTopics(repo, topics, trunk): for the dispatcher's guard, the topics
 //     whose last landing is in the trunk, with nothing but docs past it and no
-//     slice left in the branch's plan: { [topic]: { sha } }. A plan with no
+//     slice left in the branch's plan (with inbox.planning, the plan's home's: `backlog
+//     plans show <topic> plan --ref <branch>`, the store's copy for a store topic, run
+//     as a child so nothing here imports backlog/): { [topic]: { sha } }. A plan with no
 //     slice table left (RISA-1197: a close-out that rewrote _Status_ and dropped
 //     it, or removed the plan) counts as finished once a landing brought code:
 //     a landing of the plan alone doesn't.
@@ -47,8 +49,11 @@
 //                                      left (exit 1), or nothing (exit 0)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { branchKinds } from "./config.mjs";
+import { branchKinds, loadConfig, planningStore } from "./config.mjs";
+
+const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 /** A State that means the slice has nothing left to run. */
 const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped)\b/i;
@@ -219,9 +224,28 @@ export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, tru
 }
 
 /**
+ * The topic's plan at BRANCH: with PLANNING, `backlog plans show` (the store's copy for a
+ * store topic, else the branch's), else the branch's own copy; "" when missing.
+ * @param {string} repo @param {string} branch @param {string} topic @param {boolean} planning
+ */
+function planAt(repo, branch, topic, planning) {
+  if (!planning) return tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "";
+  try {
+    return execFileSync(process.execPath, [BACKLOG, "plans", "show", topic, "plan", "--ref", branch], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch {
+    return "";
+  }
+}
+
+/**
  * The topics the dispatcher must never start or reopen: a prd/ branch whose last
  * landing is in the trunk, nothing but docs past it, and no slice left in its
- * plan (the branch's copy). With no slice table to read (a close-out dropped it,
+ * plan (the branch's copy; with inbox.planning, the plan's home's). With no slice table to read (a close-out dropped it,
  * RISA-1197), a landing that brought code stands for the plan: a topic whose
  * landings brought only Markdown (its plan) isn't one. A topic with no branch,
  * no landing or a code tail isn't one. Never throws: an unreadable repo gives {}.
@@ -235,6 +259,7 @@ export function landedTopics(repo, topics, trunk) {
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
+    const planning = planningStore(loadConfig().config) !== null;
     let t = null;
     for (const topic of topics) {
       const branch = kinds.branch("prd", topic);
@@ -242,13 +267,7 @@ export function landedTopics(repo, topics, trunk) {
       t ??= trunkFacts(repo, tr);
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
-      const left = planLeft(
-        repo,
-        branch,
-        tr,
-        tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "",
-        t,
-      );
+      const left = planLeft(repo, branch, tr, planAt(repo, branch, topic, planning), t);
       if (left && !left.length) out[topic] = { sha: tail.landing };
     }
   } catch {
