@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-**Now:** wave 1: slice 1 merged (459e84fb); wave CI run next. RISA-429 claimed. Main was 2 B over the docs budget (`loops/docs/machinery.md`, from queue-tender); trimmed on this branch (docs(machinery) commit).
+**Now:** wave 1 green (unit, run 46337553718, bfcb99e3); synced (nothing to merge); PR #173 open, Codex review out. Slice 1 worktree removed. Main was 2 B over the docs budget (`loops/docs/machinery.md`, from queue-tender); trimmed on this branch.
 
 | Slice | Wave | State  | Merge into `prd/asks-relay-2` |
 | ----- | ---- | ------ | ----------------------------- |
