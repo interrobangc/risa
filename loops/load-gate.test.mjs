@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
+import { budgetState, countLiveSlices, liveSlices, sayBudget, sliceBudget } from "./slice-budget.mjs";
 import { stubHookConfig } from "./config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -119,6 +120,53 @@ describe("readLoadGate and the words", () => {
   });
 });
 
+describe("the slice budget", () => {
+  it("is the check slots times 3, and RISA_MAX_SLICES wins", () => {
+    expect(sliceBudget({})).toEqual({ budget: 6, slots: 2, from: "check slots" });
+    expect(sliceBudget({ RISA_CHECK_SLOTS: "3" })).toMatchObject({ budget: 9, slots: 3 });
+    expect(sliceBudget({ RISA_CHECK_SLOTS: "3", RISA_MAX_SLICES: "4" })).toMatchObject({
+      budget: 4,
+      from: "RISA_MAX_SLICES",
+    });
+    for (const bad of ["", "0", "-1", "2.5", "lots"]) {
+      expect(sliceBudget({ RISA_MAX_SLICES: bad }).budget).toBe(6);
+      expect(sliceBudget({ RISA_CHECK_SLOTS: bad }).budget).toBe(6);
+    }
+  });
+
+  it("is full at the budget, off with the load gate off, and never full unread", () => {
+    expect(budgetState(5, {}).state).toBe("ok");
+    expect(budgetState(6, {}).state).toBe("full");
+    expect(budgetState(1, { RISA_MAX_SLICES: "1" }).state).toBe("full");
+    expect(budgetState(9, { RISA_LOAD_GATE: "off" }).state).toBe("off");
+    expect(budgetState(9, { RISA_LEASES: "off" }).state).toBe("off");
+    expect(budgetState(null, {}).state).toBe("unread");
+    expect(sayBudget(budgetState(6, {}))).toBe(
+      "slice budget: 6 of 6 live slices (2 check slots x 3): FULL, new slices wait",
+    );
+    expect(sayBudget(budgetState(1, { RISA_MAX_SLICES: "4" }))).toBe(
+      "slice budget: 1 of 4 live slices (RISA_MAX_SLICES)",
+    );
+  });
+
+  it("counts a slice live by its live headless session or a working subagent", () => {
+    const rec = (name, live, extra = {}) => ({ name, live, record: { headless: "true", pid: 1, ...extra } });
+    const slices = ["a-1", "a-2", "a-3", "a-4", "a-5", "a-6"];
+    const records = [
+      rec("slice-a-1", true),
+      rec("slice-a-2", false),
+      rec("slice-a-3", true, { ended: "2026-11-30T00:00:00Z" }),
+      { name: "slice-a-4", live: true, record: { pid: 1 } },
+    ];
+    const heartbeats = [
+      { session: "prd-a", agent: "x", worktree: "a-5", stoppedAt: null, running: {} },
+      { session: "prd-a", agent: "y", worktree: "a-6", stoppedAt: "2026-11-30T00:00:00Z", running: {} },
+      { session: "prd-a", agent: null, worktree: "a-4", stoppedAt: null, running: {} },
+    ];
+    expect(liveSlices({ slices, records, heartbeats })).toEqual(["a-1", "a-5"]);
+  });
+});
+
 // The scripts, in a throwaway repo.
 const PLAN = `# Plan: T
 
@@ -195,6 +243,9 @@ describe("the scripts that wait or warn", () => {
       RISA_LOAD_GATE: "",
       RISA_LEASES: "",
       RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_MAX_SLICES: "",
+      RISA_CHECK_SLOTS: "",
+      RISA_SLICE_WAIT: "",
     };
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     for (const [k, v] of [
@@ -204,13 +255,9 @@ describe("the scripts that wait or warn", () => {
     ])
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
+    // Every module (slice-budget.mjs reads sessions, heartbeats and the machine config).
     for (const f of readdirSync(HERE).filter(
-      (f) =>
-        f.endsWith(".sh") ||
-        f === "slice-fields.mjs" ||
-        f === "config.mjs" ||
-        f === "load-gate.mjs" ||
-        f === "is-main.mjs",
+      (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
     ))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     // The stack and test DB hooks: the sample project's stub.
@@ -299,6 +346,96 @@ describe("the scripts that wait or warn", () => {
     } finally {
       quiet();
       fresh("t-1");
+    }
+  });
+
+  // A live slice elsewhere on the machine: a worktree on its slice branch and a
+  // live headless session record (a real process, started now).
+  const liveSlice = (name, topic, n, sleeper) => {
+    git(main, "worktree", "add", "-q", "-B", `slice/${topic}/${n}`, join(loops, name), "dev");
+    mkdirSync(join(loops, ".sessions"), { recursive: true });
+    writeFileSync(
+      join(loops, ".sessions", `slice-${name}.json`),
+      JSON.stringify({ pid: sleeper.pid, started: new Date().toISOString(), headless: "true" }),
+    );
+  };
+  const dropSlice = (name) => {
+    rmSync(join(loops, ".sessions", `slice-${name}.json`), { force: true });
+    fresh(name);
+  };
+
+  it("counts the live slices of a repo: a headless session's and a working subagent's", () => {
+    const sleeper = spawn("sleep", ["300"]);
+    const orchestrator = spawn("sleep", ["300"]);
+    try {
+      liveSlice("u-1", "u", 1, sleeper);
+      git(main, "worktree", "add", "-q", "-B", "slice/u/2", join(loops, "u-2"), "dev");
+      git(main, "worktree", "add", "-q", "-B", "slice/u/3", join(loops, "u-3"), "dev");
+      writeFileSync(
+        join(loops, ".sessions", "prd-u.json"),
+        JSON.stringify({ pid: orchestrator.pid, started: new Date().toISOString() }),
+      );
+      mkdirSync(join(loops, ".heartbeat", "prd-u"), { recursive: true });
+      const beat = (agent, worktree, stoppedAt) =>
+        writeFileSync(
+          join(loops, ".heartbeat", "prd-u", `${agent}.json`),
+          JSON.stringify({ pid: orchestrator.pid, agent, worktree, stoppedAt, running: {} }),
+        );
+      beat("a2", "u-2", null);
+      beat("a3", "u-3", "2026-11-30T00:00:00Z");
+      expect(countLiveSlices([main]).sort()).toEqual([join(loops, "u-1"), join(loops, "u-2")]);
+    } finally {
+      sleeper.kill();
+      orchestrator.kill();
+      rmSync(join(loops, ".sessions", "prd-u.json"), { force: true });
+      rmSync(join(loops, ".heartbeat"), { recursive: true, force: true });
+      for (const n of ["u-1", "u-2", "u-3"]) dropSlice(n);
+    }
+  });
+
+  it("a slice start waits while the live slices reach the budget, naming count and budget", async () => {
+    const sleeper = spawn("sleep", ["300"]);
+    try {
+      liveSlice("v-1", "v", 1, sleeper);
+      const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
+      await until(() => /waiting up to/.test(s.out()), "the budget line");
+      expect(s.out()).toMatch(
+        /The machine runs 1 live slices \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
+      );
+      expect(existsSync(join(loops, "t-1"))).toBe(false);
+      rmSync(join(loops, ".sessions", "slice-v-1.json"));
+      const r = await s.done;
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/A slice slot came free \(0 of 1\) after \d+s: starting slice t-1/);
+      expect(existsSync(join(loops, "t-1"))).toBe(true);
+    } finally {
+      sleeper.kill();
+      dropSlice("v-1");
+      fresh("t-1");
+    }
+  });
+
+  it("a restart takes no slot, and below the budget a slice starts as now", async () => {
+    const sleeper = spawn("sleep", ["300"]);
+    try {
+      liveSlice("v-1", "v", 1, sleeper);
+      for (const [args, extra] of [
+        [["slice", "t", "1", "--continue"], { RISA_MAX_SLICES: "1" }],
+        [["slice", "t", "1"], { RISA_MAX_SLICES: "2" }],
+        [["slice", "t", "1"], {}],
+      ]) {
+        try {
+          const r = await run("new.sh", args, { ...extra, RISA_SLICE_WAIT: "30" });
+          expect(r.status, r.out).toBe(0);
+          expect(r.out).not.toMatch(/live slices|slice slot/);
+          expect(existsSync(join(loops, "t-1"))).toBe(true);
+        } finally {
+          fresh("t-1");
+        }
+      }
+    } finally {
+      sleeper.kill();
+      dropSlice("v-1");
     }
   });
 
