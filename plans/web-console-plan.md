@@ -4,7 +4,7 @@
 
 ## Status
 
-**From the user:** none yet.
+**From the user:** (2026-11-29, relayed by the backlog session from a mockup of this plan) "pin backlog and inbox to the top on the agents screen and use their color names if available for the main title. Other agents should be divided by role in the list so it is easier to parse. Keep a count for each roll up as well."
 
 | Slice | Wave | State | Merge into `prd/web-console` |
 | ----- | ---- | ----- | ---------------------------- |
@@ -94,11 +94,11 @@ Stack: no · Reads: plans/web-console-prd.md · Tests: unit · Blocked by: 3 · 
 
 **User stories:** US 5, 6, 7.
 
-**Build:** PRD _Implementation decisions_, _The fleet and agents_. New `loops/console-fleet.mjs`: `fleetView(projects, run)`, `agentsView(projects, run)` (kind by prefix; heartbeat's `lastEnd`/`stoppedAt` and `transcript`), `agentView(project, name, …)` with `transcriptTail(file, n)`. `loops/console-server.mjs`: `routes` entries `fleet` and `agents`. `loops/console/app.js`: the Fleet view (projects, their running and held rows, next pick, usage), the Agents view (each agent's name, project, kind and `size / limit`, the nearest to its limit first, over-soft ones marked), and an agent's view: its conversation, its open asks (answerable as in the Asks view) and the context bar fixed at the top, refreshed by the poll.
+**Build:** PRD _Implementation decisions_, _The fleet and agents_. New `loops/console-fleet.mjs`: `fleetView(projects, run)`, `agentsView(projects, run)` (kind by prefix; the label from `loops/session-names.mjs` under the machine's flavor, as the ask push label is, else none; heartbeat's `lastEnd`/`stoppedAt` and `transcript`; grouped as the view shows, each group with its count), `agentView(project, name, …)` with `transcriptTail(file, n)`. `loops/console-server.mjs`: `routes` entries `fleet` and `agents`. `loops/console/app.js`: the Fleet view (projects, their running and held rows, next pick, usage), the Agents view (backlog and inbox sessions pinned at the top; then a group per role, in order planners, orchestrators, slices, hotfixes, each headed with its count; each agent titled by its flavor label, e.g. `Adm Nogura`, with its session name beneath, the session name alone under flavor `none`; its project and `size / limit`, the nearest to its limit first within its group, over-soft ones marked), and an agent's view: its conversation, its open asks (answerable as in the Asks view) and the context bar fixed at the top, refreshed by the poll.
 
 **Acceptance criteria:**
 
-- Unit test (new `loops/console-fleet.test.mjs`), stub `RISA_CONSOLE_RISA` with canned `fleet --json`, `backlog prd list --json` and `context --all --json`, and a temp main with a heartbeat record pointing at a fixture transcript: `/api/fleet` drops done rows; `/api/agents` gives each live session its project, kind, size and limit; `/api/agents/<p>/<name>` gives its row, its asks and a tail holding the typed prompts and the assistant's text in order, without tool calls, tool results or task notifications; `transcriptTail` caps at N and skips a malformed line; a name with `/` or `..` is 404.
+- Unit test (new `loops/console-fleet.test.mjs`), stub `RISA_CONSOLE_RISA` with canned `fleet --json`, `backlog prd list --json` and `context --all --json`, and a temp main with a heartbeat record pointing at a fixture transcript: `/api/fleet` drops done rows; `/api/agents` gives each live session its project, kind, label, size and limit, the backlog and inbox ones first, then groups by role in order with their counts (no label under flavor `none`); `/api/agents/<p>/<name>` gives its row, its asks and a tail holding the typed prompts and the assistant's text in order, without tool calls, tool results or task notifications; `transcriptTail` caps at N and skips a malformed line; a name with `/` or `..` is 404.
 
 **Blocks:** 5.
 
