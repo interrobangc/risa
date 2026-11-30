@@ -27,7 +27,7 @@ PRDs run side by side and land alone; keep out of the others' way:
 
 ## The check gate
 
-`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait for it. Tier none (docs, tooling) runs tooling tests only. A sync sharing no file from a green trunk tip keeps the verdict. The tier data's `waveTier` caps a wave before the PRD's last; the last takes the PRD's highest.
+`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait for it. Tier none (docs, tooling) runs tooling tests only. With the tier data's `toolingTier`, a tooling file proposes that tier instead, so CI stands in for the local run. A sync sharing no file from a green trunk tip keeps the verdict. The tier data's `waveTier` caps a wave before the PRD's last; the last takes the PRD's highest.
 
 ## Docs at landing
 

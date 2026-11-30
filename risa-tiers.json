@@ -1,5 +1,6 @@
 {
   "tiers": ["unit"],
+  "toolingTier": "unit",
   "jobs": {
     "unit": ["check"]
   },
