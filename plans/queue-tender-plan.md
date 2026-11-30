@@ -17,7 +17,7 @@
 | 3     | 2    | merged  | d6db06ae                      |
 | 4     | 1    | merged  | c067f322                      |
 | 5     | 3    | started |                               |
-| 6     | 3    | started |                               |
+| 6     | 3    | handed off (7caac759) |                               |
 
 **Wave 2** (slices 2, 3) merged 2026-11-29 (opus agents) as 42f169f6, d6db06ae; gate green (unit run 46329780982 on bf06342c); worktrees removed. PR #170: Codex out of credits, landed in main as 83b384f with --no-review (Codex didn't review it), on an unsynced tip (main's 4 commits shared no file); report filed. Docs at landing: nothing to fold (rules in the tender prompt and module headers; machinery.md line is slice 6's).
 
