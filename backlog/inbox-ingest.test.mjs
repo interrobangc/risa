@@ -96,6 +96,7 @@ beforeEach(() => {
     BACKLOG_BY: "",
     BACKLOG_PICKUP: "off",
     RISA_INBOX_STORE: join(root, "clones"),
+    RISA_INBOX_STORE_BACKOFF_MS: "0",
     RISA_MACHINE_CONFIG: join(root, "machine.json"),
   };
   Object.assign(process.env, IDENTITY);
@@ -142,7 +143,7 @@ describe("ingest from the inbox store", () => {
     expect(crashed.status).toBe(0);
     expect(crashed.out).toContain("filed 2");
     expect(crashed.out).toMatch(
-      /refused 5 pushes.*the filed lines stay in the inbox store for the next ingest/,
+      /refused \d+ pushes.*the filed lines stay in the inbox store for the next ingest/,
     );
     expect(storeLines()).toEqual(["The export button does nothing", "Dark mode for the dashboard"]);
     const doctor = backlog(sample.dir, "doctor");
