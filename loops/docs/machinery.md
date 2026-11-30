@@ -19,7 +19,7 @@ What runs `{{prd}}` (`loops/`).
 
 ## The load gate
 
-Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait ≤ `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns; the dispatcher waits. Unread isn't busy; `RISA_LOAD_GATE=off`.
+Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait ≤ `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns; dispatch waits. Unread isn't busy; `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
