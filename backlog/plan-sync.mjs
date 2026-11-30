@@ -11,7 +11,10 @@
 //   restore <topic> <dir>         after the merge took the deletion: the copies back into
 //                                 the worktree as its pulled copy (plan-copy.mjs's pull
 //                                 --keep), saved to the store when they differ from it; one
-//                                 line naming what moved and the store commit.
+//                                 line naming what moved and the store commit. A pull
+//                                 that fails (the store unreachable or unreadable) keeps
+//                                 the copies, excluded from git, saves nothing and names
+//                                 the commands that finish it: the merge still commits.
 //   drop <topic> <dir>            the copies aside removed (a merge that never started).
 //
 // A file the branch didn't change since the merge base is no edit: the merge deletes it
@@ -20,7 +23,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadConfig } from "../loops/config.mjs";
-import { pull, save } from "./plan-copy.mjs";
+import { exclude, pull, save } from "./plan-copy.mjs";
 import { PLAN_KINDS, planHome } from "./plan-home.mjs";
 
 /** @typedef {{ env?: Record<string, string | undefined> }} Opts */
@@ -89,7 +92,15 @@ export function restore(config, topic, dir, { env = process.env } = {}) {
     mkdirSync(join(dir, config.paths.plans), { recursive: true });
     writeFileSync(join(dir, config.paths.plans, name), readFileSync(join(from, name), "utf8"));
   }
-  pull(config, topic, dir, { env, keep: true });
+  try {
+    pull(config, topic, dir, { env, keep: true });
+  } catch (e) {
+    // The branch's copies stay, out of git; the pull and the save wait for the store.
+    exclude(config, dir, topic);
+    rmSync(from, { recursive: true, force: true });
+    const why = e instanceof Error ? e.message : String(e);
+    return `${topic}'s plan left git, the branch's copies kept in the worktree; not pulled or saved (${why}): plans pull ${topic} --keep, then plans save ${topic}`;
+  }
   rmSync(from, { recursive: true, force: true });
   const what = `${topic}'s plan left git for the store's pulled copy`;
   try {
