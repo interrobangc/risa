@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- Risa's own ship hooks (`release/ship.mjs`) refuse a release whose `## Unreleased` holds no list line while `feat` or `fix` commits came since the last tag, in `check` and again before the release commit (RISA-1228).
+
+## v0.5.1
+
+### Other changes
+
+- A release older than a project's pin now follows its `risaVersion` even when the project's config holds keys only a newer release knows: the pin is read without validating the config's other keys, where the older release used to refuse the config. Nothing to do (RISA-1225).
+- v0.5.0's section lists the changes a project may need to act on, and `loops/docs/ship.md` says ship fills them from `git log <prev>..HEAD` before tagging (RISA-1226).
+
 ## v0.5.0
 
 ### Changes a project may need to act on
