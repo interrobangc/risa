@@ -20,6 +20,8 @@
 //   waveTier        optional: the wave cap (one of tiers), given as WAVE_TIER (null
 //                   when absent: no cap): a wave before its PRD's last proposes no
 //                   higher than it; the last proposes the PRD's whole diff
+//   toolingTier     optional: the tier a tooling file proposes (one of tiers), given as
+//                   TOOLING_TIER (null when absent: tooling proposes none)
 //   gates           optional: the time gates' data (time-gate.mjs judges with it),
 //                   given as GATES with every default filled in; every field optional:
 //     quietLoadPerCore           a quiet machine's 5-minute load per core (1)
@@ -52,7 +54,7 @@ const KEYS = [
   "refPrefix",
 ];
 /** The keys a tier data file may leave out. */
-const OPTIONAL = ["gates", "trunkTier", "waveTier"];
+const OPTIONAL = ["gates", "trunkTier", "waveTier", "toolingTier"];
 
 // The time gates' data.
 /** The built-in measures, and which is local (judged on load) when gates.local names none. */
@@ -271,7 +273,7 @@ export function tierDataProblems(data) {
     if (k in d && !(isText(d[k]) && !d[k].includes("*"))) problems.push(`${k}: must be a path`);
   if ("refPrefix" in d && !(typeof d.refPrefix === "string" && /^[\w.-]+(\/[\w.-]+)*\/$/.test(d.refPrefix)))
     problems.push("refPrefix: must be a ref prefix ending in a slash (`ci/`)");
-  for (const k of ["trunkTier", "waveTier"])
+  for (const k of ["trunkTier", "waveTier", "toolingTier"])
     if (k in d && !(isName(d[k]) && isTier(d[k]) && tiers)) problems.push(`${k}: must be one of the tiers`);
   problems.push(...gatesProblems(d.gates));
   return problems;
@@ -328,6 +330,8 @@ export function tiersFrom(data, source = "the tier data") {
     TRUNK_TIER: /** @type {string} */ (d.trunkTier ?? TIERS[0]),
     /** The wave cap: the highest tier a wave before its PRD's last proposes, or null (none). */
     WAVE_TIER: /** @type {string | null} */ (d.waveTier ?? null),
+    /** The tier a tooling file proposes, or null (tooling proposes none). */
+    TOOLING_TIER: /** @type {string | null} */ (d.toolingTier ?? null),
     /** The file list a narrowed run's throwaway commit adds, at the repo root. */
     NARROWED_FILE: /** @type {string} */ (d.narrowedFile),
     /** The marker of a proof run's throwaway commit: its check fails once. */

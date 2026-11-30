@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- Tier data: optional `toolingTier`, the CI tier a tooling-only change waits for (default none).
+
 ## v0.5.3
 
 ### Changes a project may need to act on
