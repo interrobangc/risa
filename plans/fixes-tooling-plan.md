@@ -16,12 +16,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
-| 86    | 27   | RISA-1209 | opus  | merged  | c2c97534                       |
-| 87    | 27   | RISA-1210 | opus  | working | —                              |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
+| 86    | 27   | RISA-1209 | opus  | merged | c2c97534                       |
+| 87    | 27   | RISA-1210 | opus  | merged | 8ca04460                       |
 
-Wave 27 (2026-11-29): the lane reopened for two new triaged items; RISA-1203 still waits at inbox until a tag with the land schema is installed.
+Wave 27 (2026-11-29): the lane reopened for two new triaged items; RISA-1203 still waits at inbox until a tag with the land schema is installed. Both slices merged; wave gate: CI unit run on the merged tip. RISA-1211 (slice 87's find: the stale-guard rmdir race) is triaged for a later wave.
 
 **Wave 26 landed** 2026-11-29 in main as 81cef3a0 through PR #166: slice 85, opus (RISA-1208; merge 015de16e). Session settings (`loops/context-settings.json`, mirrored in `loops/inbox-settings.json`; headless slices inherit them) allow `Bash(risa rm|land|end|rotate|backlog:*)` and nothing else. CI unit green on 60eee9bd (run 46326723542). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). Docs folded in the slice (machinery.md _Allowed commands_; its budget rose to 2707 B). Report a271; to-test/2026-11-29-1916-fixes-tooling.md; slice worktree removed.
 
