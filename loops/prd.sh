@@ -706,6 +706,12 @@ case $cmd in
       --force) sync_force=1 ;;
       *) die "sync: unknown option $1 (--force merges even when dev's changes don't need it)" ;;
     esac
+    # A pulled plan's edit an earlier sync couldn't save goes to the store first
+    # (backlog/plan-sync.mjs retry, RISA-1242); one that fails again keeps its copies.
+    # Only a worktree holding a pulled copy (a recorded base) starts node for it.
+    if [[ -f $(git -C "$dir" rev-parse --path-format=absolute --git-path "risa-plans/${branch#*/}.base") ]]; then
+      node "$bin/../backlog/plan-sync.mjs" retry "${branch#*/}" "$dir" || true
+    fi
     # CI reads the branch's own copy of its two lists, so a sync always brings
     # dev's in. A list-only change keeps a CI verdict (check-plan.mjs, keepsVerdict).
     lists=$(trunk_lists "$branch")
