@@ -25,7 +25,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `fixes-bug-urgent` | standing | — | — | Urgent fixes in Risa's repo (wrong behaviour, tooling included) that go before other work: a broken release, a dead dispatcher, lost data. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `fixes-test` | standing | — | — | Test fixes: flakes, the test harness, timeouts under load, ranked apart from other fixes. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `fixes-tooling` | standing | — | — | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
-| `fixes-perf` | standing | — | `loops/check-plan.mjs`, `loops/check-plan.test.mjs` | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
+| `fixes-perf` | standing | — | — | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `central-backlog` | done | `self-recovery-3` | `loops/fleet`, `loops/dispatch.mjs`, `backlog/inbox-store.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `loops/docs/inbox.md` | Replanned 2026-11-29 to the fleet-prioritization shape (plans/central-backlog-prd.md, skeptic s50 go): each home dispatcher writes a digest to the store, risa fleet shows every project, ranks and the user's preference ledger live in the store and are written only from the front door, dispatchers apply ranks as an overlay on the pick. Six slices, steps 1 to 3; steps 4 and 5 are central-backlog-2 and -3. Still on hold from the old design's send-backs: the backlog session lifts it (flags-=hold). |
 | `central-backlog-2` | done | `central-backlog` | `loops/on-demand`, `loops/keep-alive`, `loops/dispatch.mjs`, `loops/dispatch-keep-alive.test.mjs`, `loops/dispatch-wake`, `loops/fleet-budget`, `loops/fleet.mjs`, `loops/fleet-overlay.test.mjs`, `loops/bye.mjs`, `loops/prompts/orchestrator.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/machinery.md`, `loops/docs/backlog.md` | Step 4 of the fleet build order: asks through the store, answered from the front door; project backlog sessions on demand. Cut from central-backlog's replan (2026-11-29). |
 | `central-backlog-3` | done | `central-backlog-2` | `loops/skeptics.mjs`, `loops/skeptic.mjs`, `loops/prd.sh`, `loops/prompt.sh`, `loops/fleet.mjs`, `loops/fleet-hard.test.mjs`, `loops/ask.mjs`, `loops/asks.mjs`, `loops/fleet-prompt.test.mjs`, `loops/docs/inbox.md` | Step 5 of the fleet build order: Fable takes the HARD calls on checkable triggers. Cut from central-backlog's replan (2026-11-29). |
@@ -74,7 +74,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1221 | bug | live | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
 | RISA-1222 | bug | live | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
 | RISA-1223 | bug | live | self-recovery-7 | prd/self-recovery-7 | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
-| RISA-1224 | bug | ready | fixes-perf | prd/fixes-perf | check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave… |
+| RISA-1224 | bug | live | fixes-perf | prd/fixes-perf | check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave… |
 
 ## Items
 
@@ -260,7 +260,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1224 · bug · check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave…
 
-- status: ready
+- status: live
 - prd: fixes-perf
 - owner: prd/fixes-perf
 - commit: 67942522
