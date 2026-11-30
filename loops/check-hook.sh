@@ -41,7 +41,11 @@
 # with the files the slice changed appended (`git diff --name-only BASE...HEAD`,
 # deleted files dropped): Risa's `vitest related --run`, the tests importing them.
 # No changed file: no test runs, and it says so. A failure goes into `failed` as
-# the command's text. No affectedTests: the hook, as above.
+# the command's text. No affectedTests: the hook, as above. vitest related follows
+# imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
+# shell script; RISA-1284) adds the test files that name it (check-plan.mjs
+# --script-tests, one pass over the tests' text); one that no test names makes the
+# tooling step run the whole tooling tests, not just the changed test files.
 #
 # The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
@@ -153,7 +157,22 @@ elif affected_check; then
   done
   if ((${#changed[@]})); then
     echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
-    unit=(run_project affectedTests "${changed[@]}")
+    scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top") || {
+      echo "The slice check can't tell which tests name the scripts the slice changed." >&2
+      exit 2
+    }
+    { read -r script_mode; read -r script_tests; read -r unnamed; } <<< "$scripts"
+    named=()
+    [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
+    if ((${#named[@]})); then
+      echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      own_files+=("${named[@]}")
+    fi
+    if [[ $script_mode == full ]]; then
+      narrow=0
+      echo "No test names $unnamed, so the tooling step runs the whole tooling tests."
+    fi
+    unit=(run_project affectedTests "${changed[@]}" ${named[@]+"${named[@]}"})
   else
     echo "The slice has no Check field and changes no file against $base: the slice check runs the project's check without its tests, and no test."
     unit=(true)
