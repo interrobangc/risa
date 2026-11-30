@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-**Now:** wave 2 merged (slices 2, 3, 4 on opus; merges 7c6caee7, 78583459, 817e7474); CI unit run 46339100605 failed: two tests in `loops/dispatch-stuck-tick.test.mjs` (the tick's tidy, slice 3); fix sent to slice 3's agent. Wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Docs at landing: fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry.
+**Now:** wave 2 merged (slices 2, 3, 4 on opus; merges 7c6caee7, 78583459, 817e7474); CI unit run 46339100605 failed: two tests in `loops/dispatch-stuck-tick.test.mjs` (the tick's tidy, slice 3); fix merged as 86fc10b7 (answer and asks --done now stamp from `RISA_CLOCK_FILE`); CI unit rerun requested. Wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Docs at landing: fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry.
 
 | Slice | Wave | State  | Merge into `prd/asks-relay-2` |
 | ----- | ---- | ------ | ----------------------------- |
