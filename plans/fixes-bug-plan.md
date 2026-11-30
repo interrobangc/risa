@@ -34,6 +34,7 @@
 | 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
 | 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
 | 66    | 26   | RISA-1205 | opus  | merged | 5dffabaa                   |
+| 67    | 27   | RISA-1206 | opus  | todo   |                            |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -41,7 +42,7 @@ Waves 8–25 (slices 30–65) landed 2026-11-28/29; their lines are in the histo
 
 **Wave 26** (slice 66, RISA-1205): landed 2026-11-29 in main through PR #163 (tier unit, run 46323644431 on 56a1a186, after `risa sync --force` for a plans/backlog.md conflict, resolved to main's copy; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1838-fixes-bug.md`; report filed. Slice worktree removed. Folded into `loops/docs/recovery.md` (rm with the worktree gone). Slice notes for later: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
 
-**For the next session:** no slice in flight (idle hand-over after wave 26 landed). RISA-1206 waits (triaged, prd=fixes-bug: a backlog commit throws on a held `.git/index.lock` and leaves the main checkout's index stale). Its fix is in `backlog/backlog.mjs` (commitContents, ~line 337), which is private-planning-2's hot file (running, checked 2026-11-29), so write it as slice 67 once private-planning-2 lands or releases that file. A background wait watches `risa backlog prd list` for that, and for any new triaged fixes-bug item. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`.
+**Wave 27** (slice 67, RISA-1206): private-planning-2 landed its last wave (2026-11-29), releasing `backlog/backlog.mjs`; synced with `--force` to take its copy. Slice 67 written; starting it on opus.
 
 **Standing lessons:** a new slice goes at the end of the file, after the last slice (_Status_ sits near the top). a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -720,3 +721,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/rm-done.test.mjs`): a landed topic whose plan has no slice table and only a Markdown commit past its landing is marked done; one with a code commit past its landing still refuses.
 - Unit test (`loops/rm-done.test.mjs`): with the worktree already removed, `risa rm <topic>` lands the Markdown tail into the trunk from the branch and marks the row done; with a code tail it refuses and names what to run.
+
+## Slice 67: A backlog commit that landed doesn't throw on a held index lock, and leaves the real index current
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/index-lock.test.mjs
+
+**Build (RISA-1206):** `commitContents` (`backlog/backlog.mjs`, ~line 376) builds the commit in a temporary index, moves HEAD with `update-ref`, and only then refreshes the main checkout's real index with `git update-index --add --cacheinfo` per file. When another git process holds `.git/index.lock` at that step, `update-index` fails and the command throws, though the commit has already landed: the real index keeps the old blobs, so the file reads `MM` with a working copy equal to the trunk (seen in Caretook on `risa backlog prd move`). Once `update-ref` has succeeded, the index refresh must not turn a landed commit into a failure: retry it while the lock is held (a short bounded wait, as git's own lock retries do), and if the lock is still held after that, return the commit as made and print one line naming the files whose index entries are stale and the command that repairs them (`git -C <checkout> update-index --add --cacheinfo …` or `git add <file>` when the working file matches HEAD). Never touch the user's own unstaged edits: refresh only the entries this commit wrote, as now. A lock held before the commit is built still fails as today, with nothing moved.
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/index-lock.test.mjs`): with `.git/index.lock` held through the index refresh and released within the retry window, the backlog command succeeds, HEAD carries the commit and `git status --short` shows the backlog file clean.
+- Unit test (`backlog/index-lock.test.mjs`): with the lock held past the retry window, the command still exits 0 with the commit on HEAD, and prints the stale files and the repair command; nothing else in the index changes.
