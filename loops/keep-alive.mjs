@@ -89,18 +89,28 @@ const asTime = (/** @type {number | string | null | undefined} */ t) =>
 /**
  * Whether a ps command line is a claude process under exactly this Remote
  * Control name (`backlog`, not `backlog-x` or `backlog - x`). A prompt that only
- * quotes the flag in backticks doesn't match.
+ * quotes the flag in backticks doesn't match. A name qualified with its project
+ * (`Adm Morrow · backlog (risa)`, session-names.mjs) counts only for PROJECT, the
+ * config's `name` session.sh qualifies it with (RISA-1230); one with no suffix, or
+ * no PROJECT given, matches as before.
  */
 export function hasRemoteControl(
   /** @type {string} */ args,
   /** @type {string} */ name,
   /** @type {string} */ claude = CLAUDE,
+  /** @type {string | null | undefined} */ project = null,
 ) {
   if (!runs(args, claude)) return false;
   const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
+  const re = new RegExp(
     `(?:^|\\s)--remote-control[ =](?:${PERSONA_TAG})?(?:${MACHINE_TAG})?${word}(?=\\s|$)(?!\\s+-\\s)`,
-  ).test(args);
+    "g",
+  );
+  for (const m of args.matchAll(re)) {
+    const own = /^ \(([^()]+)\)/.exec(args.slice((m.index ?? 0) + m[0].length))?.[1];
+    if (!project || own === undefined || own === project) return true;
+  }
+  return false;
 }
 
 /** The Remote Control names a kept kind's session may run under: its own, and for backlog each captain's. */
@@ -129,7 +139,8 @@ export function clearKeepStops(/** @type {KeepState | undefined} */ keep) {
  * One decision per kept kind.
  * @param {{ kinds?: string[], sessions?: KeepSession[], processes?: string[] | null, keep?: KeepState,
  *   paused?: boolean, off?: boolean, now: number, work?: { on: boolean, why: string } | null, claude?: string, unready?: Record<string, string>,
- *   onDemand?: OnDemand }} facts ONDEMAND: the backlog kind's front door and wake (on-demand.mjs)
+ *   onDemand?: OnDemand, project?: string | null }} facts ONDEMAND: the backlog kind's front door and wake
+ *   (on-demand.mjs); PROJECT: the config's `name`, so another project's qualified session isn't this one's
  * @returns {KeepDecision[]}
  */
 export function keepAliveDecision({
@@ -144,6 +155,7 @@ export function keepAliveDecision({
   unready = {},
   work = null,
   onDemand,
+  project = null,
 }) {
   const workOff = workOffWhy(work);
   return kinds.map((kind) => {
@@ -169,7 +181,7 @@ export function keepAliveDecision({
       if (Number.isNaN(at) || now - at < ROTATING_GRACE_MS) return none("being rotated");
     }
     if (processes === null) return none("the process list can't be read");
-    if (processes.some((args) => remoteNamesOf(kind).some((n) => hasRemoteControl(args, n, claude))))
+    if (processes.some((args) => remoteNamesOf(kind).some((n) => hasRemoteControl(args, n, claude, project))))
       return none("live, opened by hand", recovered);
     // Nothing waiting holds only the open: a live on-demand session still clears its count above.
     if (demand && !demand.wake.open) return none(`on demand: ${demand.wake.why} (${demand.why})`);
