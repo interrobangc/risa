@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "./config-fixture.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 export const HERE = new URL(".", import.meta.url).pathname;
 export const git = (cwd, ...a) =>
@@ -168,8 +169,11 @@ export const answer = (id, text) =>
     encoding: "utf8",
   });
 export const askFile = (id) => JSON.parse(readFileSync(join(asks, `${id}.json`), "utf8"));
+// A poll's wait, scaled for the machine's load (scaledWait): the same at a load of
+// 15 or under, up to five times above it, so a loaded check's slow git and node
+// starts don't time out a wait that passes alone (RISA-1259).
 export const until = async (what, ms = 10_000) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + scaledWait(ms);
   while (!what()) {
     if (Date.now() > end) throw new Error("timed out waiting");
     await new Promise((r) => setTimeout(r, 50));
