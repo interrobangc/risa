@@ -8,7 +8,9 @@
 // names another project (`Repo: side`) is made in that side, from a Risa (tool.self)
 // home only: the side's topic worktree and marker, then its slice worktree; an
 // unlisted side, one with work off, a home that isn't Risa's own, or the side's PRD
-// cap refuses, making nothing (RISA-820). A throwaway repo with the stub stack hook
+// cap refuses, making nothing (RISA-820). With inbox.planning, a prd worktree pulls a
+// store topic's plan (excluded from git) and a plan worktree of a topic in neither place
+// starts as an empty store copy; a failed pull warns; without it, neither pulls. A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (two beside it for a side).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -172,6 +174,19 @@ describe("new.sh slice and the committed plan", () => {
     expect(r.status, r.out).toBe(0);
     expect(branch("plan/v-1")).not.toBe("");
     expect(existsSync(join(loops, "plan-v-1"))).toBe(true);
+  });
+
+  it("runs no plan pull for a prd or plan worktree without inbox.planning", () => {
+    for (const [kind, topic, dir] of [
+      ["prd", "x", "x"],
+      ["plan", "y", "plan-y"],
+    ]) {
+      const r = newSh("--no-stack", kind, topic);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toMatch(/pull|new store topic/);
+      const gitDir = git(join(loops, dir), "rev-parse", "--absolute-git-dir");
+      expect(existsSync(join(gitDir, "risa-plans"))).toBe(false);
+    }
   });
 
   it("starts a slice of a topic with no plan file, as before", () => {
@@ -541,6 +556,7 @@ describe("new.sh slice of a store topic (inbox.planning)", () => {
 Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
   const STORE_PRD = "# PRD: S\n";
+  const STORE_T_PLAN = "# Plan: T\n";
   let root, main, loops, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -552,6 +568,16 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
+
+  const newSh = (args, extraEnv = {}) => {
+    const r = spawnSync("bash", [join(main, "loops/new.sh"), ...args], {
+      cwd: main,
+      env: { ...env, ...extraEnv },
+      encoding: "utf8",
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  let cfg;
 
   beforeAll(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "new-sh-store-")));
@@ -612,7 +638,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     mkdirSync(join(main, "backlog"));
     for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
       copyFileSync(join(backlogDir, f), join(main, "backlog", f));
-    const cfg = stubHookConfig(main);
+    cfg = stubHookConfig(main);
     const raw = JSON.parse(readFileSync(cfg, "utf8"));
     writeFileSync(
       cfg,
@@ -633,8 +659,12 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     Object.assign(process.env, identity);
     try {
       storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
-        ["sample/s-plan.md", "sample/s-prd.md"],
-        () => ({ "sample/s-plan.md": STORE_PLAN, "sample/s-prd.md": STORE_PRD }),
+        ["sample/s-plan.md", "sample/s-prd.md", "sample/t-plan.md"],
+        () => ({
+          "sample/s-plan.md": STORE_PLAN,
+          "sample/s-prd.md": STORE_PRD,
+          "sample/t-plan.md": STORE_T_PLAN,
+        }),
         "seed",
         { log: () => {} },
       );
@@ -666,5 +696,38 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     );
     expect(git(main, "branch", "--list", "slice/s/2")).toBe("");
     expect(existsSync(join(loops, "s-2"))).toBe(false);
+  });
+
+  it("pulls a store topic's plan into a new prd worktree, excluded from git", () => {
+    const r = newSh(["--no-stack", "prd", "t"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("Warning: plans pull");
+    const wt = join(loops, "t");
+    expect(readFileSync(join(wt, "plans/t-plan.md"), "utf8")).toBe(STORE_T_PLAN);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+  });
+
+  it("starts a new plan worktree of a topic in neither place as an empty store copy", () => {
+    const r = newSh(["plan", "u"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("new store topic: u");
+    const wt = join(loops, "plan-u");
+    const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "u"], {
+      cwd: wt,
+      env,
+      encoding: "utf8",
+    });
+    expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
+    expect(status.stdout.trim()).toBe("saved");
+  });
+
+  it("warns when the pull fails (the store's clone can't be made) and still makes the worktree", () => {
+    // The clones folder is a file: no clone, so the store can't be read and the pull fails.
+    const blocked = join(root, "clones-blocked");
+    writeFileSync(blocked, "not a folder\n");
+    const r = newSh(["--no-stack", "prd", "w"], { RISA_INBOX_STORE: blocked });
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("Warning: plans pull w failed:");
+    expect(git(join(loops, "w"), "branch", "--show-current")).toBe("prd/w");
   });
 });
