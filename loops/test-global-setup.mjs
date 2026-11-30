@@ -1,7 +1,18 @@
 // The Vitest global setup (vitest.config.mjs's globalSetup): it runs once, before any
 // test file, and stops the whole run with machine.mjs's one line on a git under
 // GIT_FLOOR, so no fixture's `git init -b` ever falls back on an older git's ways.
+// It also moves the run's temp files under one `risa-tests.noindex` folder in the OS
+// temp folder: Spotlight skips a folder named `*.noindex`, so the thousands of fixture
+// repos a run makes are not indexed and rescanned (RISA-1300). Vitest starts its workers
+// after this runs, and they and the scripts they spawn inherit its TMPDIR, so their
+// `os.tmpdir()`, `mktemp` and `${TMPDIR:-/tmp}` all land under it.
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { gitFloorLine } from "./machine.mjs";
+
+/** The folder every test run's temp files go under, in the OS temp folder. */
+export const NOINDEX_TEMP = "risa-tests.noindex";
 
 /**
  * Throws the one line when the git on ENV's PATH is under the floor; returns otherwise.
@@ -12,6 +23,20 @@ export function checkGit(env = process.env) {
   if (line) throw new Error(line);
 }
 
+/**
+ * Makes `<base>/risa-tests.noindex` and points ENV's TMPDIR at it; a BASE already
+ * named so is kept, not nested. Returns the folder.
+ * @param {Record<string, string | undefined>} [env]
+ * @param {string} [base] the temp folder at start
+ */
+export function noindexTemp(env = process.env, base = tmpdir()) {
+  const dir = basename(base) === NOINDEX_TEMP ? base : join(base, NOINDEX_TEMP);
+  mkdirSync(dir, { recursive: true });
+  env.TMPDIR = dir;
+  return dir;
+}
+
 export default function setup() {
   checkGit();
+  noindexTemp();
 }
