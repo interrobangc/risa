@@ -25,12 +25,12 @@ import {
 } from "./dispatch-fixture.mjs";
 
 describe("the machine config's headless", () => {
-  it("accepts a list of plan, prd and slice, and refuses any other kind or a string", () => {
+  it("accepts a list of plan, prd, slice and side, and refuses any other kind or a string", () => {
     expect(machineProblems({ repos: [], headless: ["plan"] })).toEqual([]);
     expect(machineProblems({ repos: [], headless: ["plan", "prd"] })).toEqual([]);
     for (const bad of [["backlog"], "plan"])
       expect(machineProblems({ repos: [], headless: bad })).toEqual([
-        "headless: must be a list of plan, prd and slice (the kinds started headless)",
+        "headless: must be a list of plan, prd, slice and side (the kinds started headless)",
       ]);
   });
 

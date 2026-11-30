@@ -6,15 +6,19 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State | Merge into `prd/self-recovery-7` |
-| ----- | ---- | ----- | -------------------------------- |
-| 1     | 1    | ready | —                                |
-| 2     | 1    | ready | —                                |
-| 3     | 1    | ready | —                                |
-| 4     | 2    | —     | —                                |
-| 5     | 2    | —     | —                                |
-| 6     | 3    | —     | —                                |
-| 7     | 2    | —     | —                                |
+**Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
+
+**Now:** wave 1 landed as fdb406e3 (PR #191); wave 2 (slices 4, 5, 7) landed 2026-11-30 through PR #193. Wave 3 started 2026-11-30: slice 6 (opus) handed off 22eec5d8, merged 43660c5a; RISA-1223 fixed by an opus agent as 2b82cb1f (job-tick.mjs, tidy-cli.mjs, job-agent.mjs workAlive); recovery.md Jobs line folded in. Wave 3 CI green (unit run 46370608691 on b60a0da4); slice 6 worktree removed; PR #194 open, Codex review awaited. `risa sync` at the boundary: no merge needed. At the last landing: the recovery.md _Jobs_ line (_How to run this plan_).
+
+| Slice | Wave | State  | Merge into `prd/self-recovery-7` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 795241cc                         |
+| 2     | 1    | merged | f001bdb0                         |
+| 3     | 1    | merged | f332c993                         |
+| 4     | 2    | merged | 40ec58cb                         |
+| 5     | 2    | merged | 2ec06879                         |
+| 6     | 3    | merged | 43660c5a                         |
+| 7     | 2    | merged | a8986740                         |
 
 ## Architectural decisions
 
@@ -78,7 +82,7 @@ Stack: no · Reads: plans/self-recovery-7-prd.md, plans/self-recovery-4-spike.md
 
 **User stories:** US 1, 2.
 
-**Build:** PRD _Implementation decisions_, _The agent job_. New `loops/job-agent.mjs`: pure `agentPrompt(prompt, id)` (the prompt, then an addendum: it runs as a headless job, opens its final message with `Job result: <id>` alone on the first line, and that message is its result), `isResult(text, id)`; `startAgent(args, env, cwd)` (`[--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`; refuses with `side agents are off on this machine (the machine config's headless lists no side): use a subagent` unless `headlessKinds` lists `side`; writes the record, kind `agent`, `session: side-<id>`, `model` (default opus), `configDir` (the caller's `CLAUDE_CONFIG_DIR`, null for the default), and starts the runner as `start` does); `superviseAgent(record, env)` (called by `supervise` for kind `agent`: `session.sh side-<id> --kind side --headless -- --model <m> "<agentPrompt>"` in the job's cwd with `RISA_JOB_ID` set and `RISA_CLAUDE_CONFIG_DIR` the record's `configDir` (so a runner the tick re-armed under the dispatcher's environment still opens it in the caller's folder), then polls the result file and the session record (`sessions.mjs isLive`) every `RISA_JOB_POLL_MS`; the result: append its text to the log, `headless.mjs stop side-<id>`, exit 0; the session ending first: one line, exit 1; a failed launch: its line, exit 1); `stopHook(input, env)` (writes `{ at, text }` to `<jobs dir>/<RISA_JOB_ID>.result.json` atomically when the record named by `RISA_SESSION_NAME` is that job's session and `isResult` holds; else nothing; any error exits 0); CLI `stop-hook`. `loops/job.mjs`: `agent` routes to `startAgent` (and `run`'s follow behaviour: `agent` prints the id; the header says to wait with `risa job wait`); `supervise` hands an `agent` record to `superviseAgent`; `stop` on an `agent` job also runs `headless.mjs stop <session>`; `show` prints the session.
+**Build:** PRD _Implementation decisions_, _The agent job_. New `loops/job-agent.mjs`: pure `agentPrompt(prompt, id)` (the prompt, then an addendum: it runs as a headless job, opens its final message with `Job result: <id>` alone on the first line, and that message is its result), `isResult(text, id)`; `startAgent(args, env, cwd)` (`[--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`; refuses with `side agents are off on this machine (the machine config's headless lists no side): use a subagent` unless `headlessKinds` lists `side`; writes the record, kind `agent`, `session: side-<id>`, `model` (default opus), `configDir` (the caller's `CLAUDE_CONFIG_DIR`, null for the default), and starts the runner as `start` does); `superviseAgent(record, env)` (called by `supervise` for kind `agent`: `session.sh side-<id> --kind side --headless -- --model <m> "<agentPrompt>"` in the job's cwd with `RISA_JOB_ID` set and `RISA_CLAUDE_CONFIG_DIR` the record's `configDir` (so a runner the tick re-armed under the dispatcher's environment still opens it in the caller's folder), then polls the result file and the session record (`sessions.mjs isLive`) every `RISA_JOB_POLL_MS`; the result: append its text to the log, `headless.mjs stop side-<id>`, exit 0; the session ending first: one line, exit 1; a failed launch: its line, exit 1); `stopHook(input, env)` (writes `{ at, text }` to `<jobs dir>/<RISA_JOB_ID>.result.json` atomically when the record named by `RISA_SESSION_NAME` is that job's session and `isResult` holds; else nothing; any error exits 0); CLI `stop-hook`. `loops/job.mjs`: a new `agent` command routes to `startAgent` (and `run`'s follow behaviour: `agent` prints the id; the header says to wait with `risa job wait`); `supervise` hands an `agent` record to `superviseAgent`; `stop` on an `agent` job also runs `headless.mjs stop <session>`; `show` prints the session.
 
 **Acceptance criteria:**
 

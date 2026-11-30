@@ -238,7 +238,7 @@ export function moveBacklog(o) {
  * Refuses unless gh says REPO is private.
  * @param {string} repo
  */
-function checkPrivate(repo) {
+export function checkPrivate(repo) {
   const view = gh(["repo", "view", ghTarget(repo), "--json", "visibility"]);
   if (!view.ok) throw new fmt.BacklogError(`gh can't find ${repo} (or isn't signed in); nothing was written`);
   let visibility = "";

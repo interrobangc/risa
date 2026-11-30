@@ -94,7 +94,7 @@ describe("settingsFor a slice", () => {
     const s = settingsFor("prd", base, env);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/context.mjs");
-    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd and slice/);
+    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice and side/);
   });
 });
 
@@ -102,7 +102,7 @@ describe("the machine config's headless", () => {
   it("accepts plan and slice, and refuses hotfix", () => {
     expect(machineProblems({ repos: [], headless: ["plan", "slice"] })).toEqual([]);
     expect(machineProblems({ repos: [], headless: ["hotfix"] })).toEqual([
-      "headless: must be a list of plan, prd and slice (the kinds started headless)",
+      "headless: must be a list of plan, prd, slice and side (the kinds started headless)",
     ]);
   });
 });
