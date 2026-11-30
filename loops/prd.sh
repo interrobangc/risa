@@ -175,6 +175,7 @@ ${prd_cmd} <command>
     asks --go-between         live or none: whether the main backlog session relays questions
     asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
+    asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)
