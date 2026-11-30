@@ -16,10 +16,10 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------- | ------------------------------ |
-| 86    | 27   | RISA-1209 | opus  | starting | —                              |
-| 87    | 27   | RISA-1210 | opus  | starting | —                              |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
+| 86    | 27   | RISA-1209 | opus  | working | —                              |
+| 87    | 27   | RISA-1210 | opus  | working | —                              |
 
 Wave 27 (2026-11-29): the lane reopened for two new triaged items; RISA-1203 still waits at inbox until a tag with the land schema is installed.
 
