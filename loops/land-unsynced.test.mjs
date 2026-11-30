@@ -544,6 +544,39 @@ exit 0
     expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
   });
 
+  // RISA-1287: the fixture config's quarantine list is quarantine.txt.
+  const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
+  it("sync merges when dev un-quarantines a test and changes its file", () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": "", "web/flaky.test.ts": "fixed" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("dev took web/flaky.test.ts out of quarantine");
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(inWt("show", "HEAD:web/flaky.test.ts")).toBe("fixed");
+  });
+
+  it("sync still skips the merge when dev only adds a quarantine line", () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`, "web/dev.ts": "d" });
+    const added = syncIt();
+    expect(added.status, added.stdout + added.stderr).toBe(0);
+    expect(added.stdout).toContain("needs no merge");
+    expect(inWt("show", "HEAD:quarantine.txt")).toContain("web/other.test.ts");
+  });
+
+  it("sync still skips the merge when dev drops a quarantine line for a file it didn't change", () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
+    const dropped = syncIt();
+    expect(dropped.status, dropped.stdout + dropped.stderr).toBe(0);
+    expect(dropped.stdout).toContain("needs no merge");
+    expect(inWt("show", "HEAD:quarantine.txt")).toBe("");
+  });
+
   it("sync treats a backlog archive commit as no drift", () => {
     started();
     toDev({ "plans/backlog-archive.md": "archived" });
