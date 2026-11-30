@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **The preferences doc can live in the store:** with `inbox.planning` on, `backlog to-store` now moves `paths.preferences` into the inbox store too (once no topic is busy); the skeptic brief, the project check and the backlog, tender and plan prompts read it from there, and the new `backlog prefs pull|save|show` reads and writes it. To move it, run `backlog to-store` once the project pins this release; without `inbox.planning`, nothing changes (RISA-1240).
+
 ## v0.5.3
 
 ### Changes a project may need to act on

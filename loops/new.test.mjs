@@ -725,6 +725,9 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     const r = newSh(["plan", "u"]);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("new store topic: u");
+    // The store holds no preferences here: the repo home, nothing pulled.
+    expect(r.out).toContain("nothing to pull: the repo holds the preferences");
+    expect(r.out).not.toContain("Warning: prefs pull");
     const wt = join(loops, "plan-u");
     const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "u"], {
       cwd: wt,
