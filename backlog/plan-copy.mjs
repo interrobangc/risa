@@ -14,7 +14,9 @@
 // worktree a store copy whatever the plan's home says, so `save` writes from it (the first
 // save creates the store's files) and `status` reads it before the store holds anything.
 // A store the plan's home can't read throws (a StoreError naming it): no "nothing to pull",
-// and no new store topic started for one the store may already hold.
+// and no new store topic started for one the store may already hold. A new standing fixes
+// topic (`fixes-*`, no planning phase) gets its plan seeded with fixesPlan's skeleton, an
+// unsaved copy that `save` writes (new.sh saves a prd worktree's at once; RISA-1233).
 //
 // `pull --keep` adopts the worktree's copies as edits over the store's: it records the
 // store's blobs as the base, as a pull does, but leaves a local copy that differs from
@@ -141,6 +143,38 @@ function storeTexts(config, topic, env) {
 }
 
 /**
+ * A standing fixes topic's plan skeleton (the one place it is written): its title, a
+ * _Status_ with _From the user_, the landing mode and an empty slice table (header and
+ * separator), and _How to run this plan_.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} topic
+ */
+export function fixesPlan(config, topic) {
+  const merge = `Merge into \`${config.branches?.prefixes?.prd ?? "prd/"}${topic}\``;
+  const cols = ["Slice", "Wave", "Item", "Model", "State", merge];
+  return `# Plan: ${topic}
+
+> A standing fix topic: no PRD, this plan is the whole spec. One slice per backlog item, appended at each wave boundary.
+
+## Status
+
+**From the user:** (none yet)
+
+**Landing mode:** not set yet: ask before the first landing, and record it here.
+
+| ${cols.join(" | ")} |
+| ${cols.map((c) => "-".repeat(c.length)).join(" | ")} |
+
+## How to run this plan
+
+- **Slices:** one per triaged backlog item, appended after the last slice at each wave boundary, numbered on from \`status-trim ${topic} --next\`.
+- **Gate:** each slice's check before its hand-off; the wave's check on the merged tip at landing.
+- **Hot files:** a fix touching a running topic's hot files waits for a later wave.
+- **Save the plan before a slice:** a slice reads the saved plan (\`plans save ${topic}\`).
+`;
+}
+
+/**
  * The store's copies of a store topic's files into DIR's paths.plans, excluded from git,
  * with their bases recorded. Refuses over a local copy that differs from its base. With
  * FRESH and `inbox.planning`, a topic in neither the store nor the repo (the trunk, the
@@ -159,7 +193,14 @@ export function pull(config, topic, dir, { env = process.env, fresh = false, kee
     refuseUnsaved(config, dir, topic, { prd: null, plan: null, history: null });
     exclude(config, dir, topic);
     writeBase(dir, topic, {});
-    return { code: 0, lines: [`new store topic: ${topic}`] };
+    if (!topic.startsWith("fixes-")) return { code: 0, lines: [`new store topic: ${topic}`] };
+    const path = localPath(config, dir, topic, "plan");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, fixesPlan(config, topic));
+    return {
+      code: 0,
+      lines: [`new store topic: ${topic} (a fixes plan skeleton, unsaved: plans save ${topic})`],
+    };
   }
   const texts = storeTexts(config, topic, env);
   if (!keep) refuseUnsaved(config, dir, topic, texts);
