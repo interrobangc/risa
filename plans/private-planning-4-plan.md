@@ -13,7 +13,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 2 (2026-11-30):** backlog ingest found nothing new; sync needed no merge; slice 2 (opus) handed off 45f98fcc, check green, merged 5e40881a. **Next:** CI unit on the tip, PR, review, land; fold the PRD _Notes_ docs in at the landing; then `risa rm private-planning-4`.
+**Wave 2 (2026-11-30):** backlog ingest found nothing new; sync needed no merge; slice 2 (opus) handed off 45f98fcc, check green, merged 5e40881a. Docs folded in (inbox doc, changelog) 0ffc176a; CI unit green on 0ffc176a (run 46357740484; a first run failed only on this file's format); sync needed no merge; slice 2 worktree removed; PR #187 open, Codex review out. **Next:** triage the review, land with `--tier unit`, file the report, `status-trim`, then `risa rm private-planning-4`.
 
 **Wave 1 landed** in main as 1044df7e via PR #185 (no Codex review: out of credits); report filed.
 
