@@ -7,7 +7,7 @@ import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
+import { storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
