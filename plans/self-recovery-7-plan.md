@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1 green (unit, run 46365163040, da5d887a); sync skipped (no shared files); slice worktrees removed. PR + Codex review next, then land wave 1.
+**Now:** wave 1 green (unit, run 46365163040); PR #191; Codex out of credits (review exit 4), landing wave 1 with --no-review. Docs fold at the last landing (plan). Next session: wave 2 (slices 4, 5, 7; check `risa backlog prd list` for dispatch.mjs before 5).
 
 | Slice | Wave | State  | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ------ | -------------------------------- |
