@@ -1079,4 +1079,58 @@ describe("the hook's messages for the main backlog session", () => {
     expect(note).toContain("2 more waiting");
     expect(messagesNote([m], 0, now)).not.toContain("more waiting");
   });
+
+  // web-console: the PRD's shared test vector.
+  const KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  const signed = (text = "Ship the fictional widget") =>
+    createMessage(mail, {
+      from: { project: "acme", machine: "studio", session: "console" },
+      to: "acme",
+      text,
+      via: "console",
+      console: {
+        id: "m1",
+        to: "backlog",
+        sentAt: "2026-01-02T03:04:05.000Z",
+        sig: "96a0a6b3f996adfbf6bb3cadb42e8485c91e77af029be44a8e3646a500e87566",
+      },
+    });
+  const keyDir = () => {
+    const dir = mkdtempSync(join(root, "console-"));
+    writeFileSync(join(dir, "console.key"), KEY_HEX);
+    return dir;
+  };
+
+  it("gives a verified console message as the user's word, not under the advice header", () => {
+    signed();
+    send("the release tag moved to v2");
+    const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
+    const advice = note.indexOf("never the user's word");
+    expect(note).toContain("- m1 from the user (console, ");
+    expect(note).toContain("Ship the fictional widget");
+    expect(note).toContain("the user's own word");
+    expect(note.indexOf("m1 from the user")).toBeLessThan(advice);
+    expect(note.indexOf("m2 from harbor")).toBeGreaterThan(advice);
+    expect(note).not.toContain("unverified");
+  });
+
+  it("gives a changed one, or one with no key file, as a peer's unverified console claim", () => {
+    signed("Ship the fictional gadget");
+    const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
+    expect(note).toMatch(
+      /- m1 from acme \(machine studio, [^)]*\) \(unverified console claim\): Ship the fictional gadget/,
+    );
+    expect(note).not.toContain("from the user");
+    expect(note).toContain("never the user's word");
+    rmSync(mail, { recursive: true });
+    signed();
+    const none = noteOf(
+      hook(
+        { transcript_path: transcript },
+        as("backlog", { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) }),
+      ),
+    );
+    expect(none).toContain("(unverified console claim): Ship the fictional widget");
+    expect(none).not.toContain("from the user");
+  });
 });
