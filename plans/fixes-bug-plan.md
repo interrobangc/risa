@@ -8,33 +8,34 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-bug` |
-| ----- | ---- | --------- | ----- | ------ | -------------------------- |
-| 43    | 14   | RISA-1103 | opus  | merged | fc837e1                    |
-| 44    | 14   | RISA-1158 | opus  | merged | ea9e51a                    |
-| 45    | 15   | RISA-1161 | opus  | merged | 900b3bc, 915fd8b           |
-| 46    | 15   | RISA-1162 | opus  | merged | 6c62a8e                    |
-| 47    | 15   | RISA-1163 | opus  | merged | d737d2a                    |
-| 48    | 15   | RISA-1165 | opus  | merged | 5400ecc, 5b69545           |
-| 49    | 16   | RISA-1107 | opus  | merged | b32a4b9                    |
-| 50    | 16   | RISA-1124 | opus  | merged | 08f83e9                    |
-| 51    | 16   | RISA-1166 | opus  | merged | c48f908                    |
-| 52    | 16   | RISA-1167 | opus  | merged | 283cf6a                    |
-| 53    | 16   | RISA-1168 | opus  | merged | 156ca2e, 6b0b151           |
-| 54    | 16   | RISA-1125 | opus  | merged | 76f39e2                    |
-| 55    | 17   | RISA-1172 | opus  | merged | a862813                    |
-| 56    | 18   | RISA-1178 | opus  | merged | 25331dd                    |
-| 57    | 18   | RISA-1179 | opus  | merged | bc309de                    |
-| 58    | 19   | RISA-1183 | opus  | merged | 85d100b                    |
-| 59    | 20   | RISA-1184 | opus  | merged | bbad3fd                    |
-| 60    | 21   | RISA-1186 | opus  | merged | 621f18d                    |
-| 61    | 22   | RISA-1187 | opus  | merged | fb82656                    |
-| 62    | 23   | RISA-722  | opus  | merged | 4a33af7                    |
-| 63    | 24   | RISA-1192 | opus  | merged | 2a78b9d                    |
-| 64    | 25   | RISA-1197 | opus  | merged | 766f014                    |
-| 65    | 25   | RISA-1200 | opus  | merged | ffbd458                    |
-| 66    | 26   | RISA-1205 | opus  | merged | 5dffabaa                   |
-| 67    | 27   | RISA-1206 | opus  | merged | 5776a2bd                   |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-bug` |
+| ----- | ---- | --------- | ----- | ------- | -------------------------- |
+| 43    | 14   | RISA-1103 | opus  | merged  | fc837e1                    |
+| 44    | 14   | RISA-1158 | opus  | merged  | ea9e51a                    |
+| 45    | 15   | RISA-1161 | opus  | merged  | 900b3bc, 915fd8b           |
+| 46    | 15   | RISA-1162 | opus  | merged  | 6c62a8e                    |
+| 47    | 15   | RISA-1163 | opus  | merged  | d737d2a                    |
+| 48    | 15   | RISA-1165 | opus  | merged  | 5400ecc, 5b69545           |
+| 49    | 16   | RISA-1107 | opus  | merged  | b32a4b9                    |
+| 50    | 16   | RISA-1124 | opus  | merged  | 08f83e9                    |
+| 51    | 16   | RISA-1166 | opus  | merged  | c48f908                    |
+| 52    | 16   | RISA-1167 | opus  | merged  | 283cf6a                    |
+| 53    | 16   | RISA-1168 | opus  | merged  | 156ca2e, 6b0b151           |
+| 54    | 16   | RISA-1125 | opus  | merged  | 76f39e2                    |
+| 55    | 17   | RISA-1172 | opus  | merged  | a862813                    |
+| 56    | 18   | RISA-1178 | opus  | merged  | 25331dd                    |
+| 57    | 18   | RISA-1179 | opus  | merged  | bc309de                    |
+| 58    | 19   | RISA-1183 | opus  | merged  | 85d100b                    |
+| 59    | 20   | RISA-1184 | opus  | merged  | bbad3fd                    |
+| 60    | 21   | RISA-1186 | opus  | merged  | 621f18d                    |
+| 61    | 22   | RISA-1187 | opus  | merged  | fb82656                    |
+| 62    | 23   | RISA-722  | opus  | merged  | 4a33af7                    |
+| 63    | 24   | RISA-1192 | opus  | merged  | 2a78b9d                    |
+| 64    | 25   | RISA-1197 | opus  | merged  | 766f014                    |
+| 65    | 25   | RISA-1200 | opus  | merged  | ffbd458                    |
+| 66    | 26   | RISA-1205 | opus  | merged  | 5dffabaa                   |
+| 67    | 27   | RISA-1206 | opus  | merged  | 5776a2bd                   |
+| 68    | 28   | RISA-1218 | opus  | started | —                          |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -42,7 +43,9 @@ Waves 8–25 (slices 30–65) landed 2026-11-28/29; their lines are in the histo
 
 **Wave 26** (slice 66, RISA-1205): landed 2026-11-29 in main through PR #163 (tier unit, run 46323644431 on 56a1a186, after `risa sync --force` for a plans/backlog.md conflict, resolved to main's copy; Codex out of credits, so landed `--no-review`, unreviewed); to-test file `to-test/2026-11-29-1838-fixes-bug.md`; report filed. Slice worktree removed. Folded into `loops/docs/recovery.md` (rm with the worktree gone). Slice notes for later: land.sh's own done marking after a land still reads a no-table plan as "nothing to say"; rm's no-worktree cross-repo teardown is untested.
 
-**Wave 27** (slice 67, RISA-1206): private-planning-2 landed its last wave (2026-11-29), releasing `backlog/backlog.mjs`; synced with `--force` to take its copy. Slice 67 handed off (652fe238), merged (5776a2bd); wave CI green (unit, run 46331524250, 65d688c1); sync needed nothing; slice worktree removed. PR #171; Codex out of credits, so landing `--no-review`. No lasting doc decision to fold (the behaviour lives in commitContents' comment). Hand-off notes: a lock held from the start is now met only at the refresh, so the commit lands and the stale-entry line prints (no pre-check).
+**Wave 27** (slice 67, RISA-1206): landed 2026-11-29 in main as 85fd5367 through PR #171 (tier unit, run 46331524250 on 65d688c1; Codex out of credits, so `--no-review`, unreviewed); to-test file `to-test/2026-11-29-2004-fixes-bug.md`; report filed. Slice worktree removed. No doc fold (the behaviour lives in commitContents' comment). Slice note: a lock held from the start is met only at the index refresh, so the commit lands and the stale-entry line prints (no pre-check). Caretook asked to be told when a release ships RISA-1206.
+
+**Wave 28** (slice 68, RISA-1218): merged as ecbb4952; gate green (unit, run 46353883806 on 24fdb9eb); slice worktree removed; PR #183; Codex out of credits, so landing `--no-review`, unreviewed. No doc fold (the rule lives in plan-home.mjs's comments). Slice note: `prd list` now errors on a never-fetched, unreachable planning store instead of counting no store topics.
 
 **Standing lessons:** a new slice goes at the end of the file, after the last slice (_Status_ sits near the top). a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -732,3 +735,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`backlog/index-lock.test.mjs`): with `.git/index.lock` held through the index refresh and released within the retry window, the backlog command succeeds, HEAD carries the commit and `git status --short` shows the backlog file clean.
 - Unit test (`backlog/index-lock.test.mjs`): with the lock held past the retry window, the command still exits 0 with the commit on HEAD, and prints the stale files and the repair command; nothing else in the index changes.
+
+## Slice 68: An unreachable planning store is an error, not an empty store
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/plan-home.test.mjs backlog/plan-copy.test.mjs
+
+**Build (RISA-1218):** with `inbox.planning` on and `inbox.repo` pointing at a store that can't be reached (a missing path, a clone or fetch error) and no fetched copy in the local clone, the store's `read` (`backlog/inbox-store.mjs`) returns null exactly as for a file the store doesn't hold. So `planHome` (`backlog/plan-home.mjs`) calls a store topic a repo topic, `plans pull` prints "nothing to pull: <topic>'s plan is in the repo" with no warning, and `pull --new` (`backlog/plan-copy.mjs`, `fresh`) in a plan worktree starts a new store topic for one the store may already hold. Make "the store couldn't be read" distinct from "no such file": a read where the fetch failed and the clone has no tip to fall back on is an error to the plan's home (a `StoreError` or `BacklogError` naming the store's repo and the git error), not null. Keep the best effort that exists: a failed fetch with a last fetched tip still reads that copy, and `fetch: false` reads stay network-free. Then `planHome` and `storeTopics` throw on an unreachable store; `plans pull` exits non-zero naming the store and the cause; `pull --new` refuses to start a store topic it can't check; `loops/new.sh`'s pull warning already covers a failed pull, so it needs no change beyond the message reaching the user. Other store readers (the inbox, the backlog's home) keep their behaviour: put the strictness behind an option or a planning-only path, not a change to every `read`.
+
+**Acceptance criteria:**
+
+- Unit test (`backlog/plan-home.test.mjs`): with `inbox.repo` naming a missing store and no clone, `planHome` throws naming the store; with a clone holding a fetched tip and the remote gone, it reads that tip as today.
+- Unit test (`backlog/plan-copy.test.mjs`): `pull` on an unreachable store exits non-zero with the store's name and no "nothing to pull" line; `pull --new` refuses and writes no base or excludes; a reachable store with no such topic still pulls `--new` as today.

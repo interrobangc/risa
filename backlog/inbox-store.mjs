@@ -134,14 +134,28 @@ export function storeFor(repo, { env = process.env } = {}) {
    * Fetches the branch; false when the remote can't be reached. A remote that answers
    * with no branch (empty) is reachable, and clears the tracking ref: its old tip is gone.
    */
+  let fetchError = "";
   const fetch = () => {
-    if (tryRun(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]) !== null) return true;
+    try {
+      run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
+      return true;
+    } catch (e) {
+      fetchError = gitError(e);
+    }
     const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
     if (heads !== "") return false;
     tryRun(["update-ref", "-d", TRACKING]);
     return true;
   };
   const tip = () => tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
+  /**
+   * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
+   * on throws (the store couldn't be read), where a plain read sees no file.
+   */
+  const refresh = (/** @type {boolean} */ doFetch, /** @type {boolean} */ strict) => {
+    if (doFetch && !fetch() && strict && !tip())
+      throw new StoreError(`couldn't read the store (${repo}): ${fetchError || "the fetch failed"}`);
+  };
   /** The file at a commit, or null. */
   const show = (rev, file) => {
     if (!rev) return null;
@@ -215,18 +229,19 @@ export function storeFor(repo, { env = process.env } = {}) {
     /**
      * The file's text at the store's tip, or null when there is no such file. Fetches
      * first, best effort (offline: the last fetched copy); `fetch: false` reads that
-     * copy with no network.
+     * copy with no network. `strict` (the plan's home) throws a StoreError, naming the
+     * repo and git's error, when the fetch fails and there is no fetched copy to read.
      * @param {string} file a store file (risa.md, research/topic.md)
-     * @param {{ fetch?: boolean }} [opts]
+     * @param {{ fetch?: boolean, strict?: boolean }} [opts]
      * @returns {string | null}
      */
-    read(file, { fetch: doFetch = true } = {}) {
+    read(file, { fetch: doFetch = true, strict = false } = {}) {
       checkFile(file);
       if (!existsSync(join(dir, "HEAD"))) {
         if (!doFetch) return null;
         ensure();
       }
-      if (doFetch) fetch();
+      refresh(doFetch, strict);
       return show(tip(), file);
     },
     /**
@@ -252,18 +267,18 @@ export function storeFor(repo, { env = process.env } = {}) {
      * The `.md` files in FOLDER at the store's tip (the research notes), sorted, each
      * with the date (YYYY-MM-DD) of the last commit that changed it; none when there is
      * no clone, branch or folder. Fetches as `files` does; `fetch: false` lists the last
-     * fetched copy with no network.
+     * fetched copy with no network; `strict` throws as `read`'s does.
      * @param {string} folder a folder at the store's root (research)
-     * @param {{ fetch?: boolean }} [opts]
+     * @param {{ fetch?: boolean, strict?: boolean }} [opts]
      * @returns {{ name: string, changed: string }[]}
      */
-    notes(folder, { fetch: doFetch = true } = {}) {
+    notes(folder, { fetch: doFetch = true, strict = false } = {}) {
       checkFile(`${folder}/x.md`);
       if (!existsSync(join(dir, "HEAD"))) {
         if (!doFetch) return [];
         ensure();
       }
-      if (doFetch) fetch();
+      refresh(doFetch, strict);
       const at = tip();
       const paths = at ? tryRun(["ls-tree", "--name-only", at, "--", `${folder}/`]) : null;
       return (paths ? paths.split("\n") : [])
@@ -324,6 +339,16 @@ export function storeFor(repo, { env = process.env } = {}) {
     writeFiles,
   };
 }
+
+/** Git's error from a failed run: its first fatal or error line, else its first line. */
+const gitError = (/** @type {unknown} */ e) => {
+  const err = /** @type {{ stderr?: unknown, message?: string }} */ (e);
+  const lines = String(err?.stderr || err?.message || e)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "";
+};
 
 const NAME = /^[\w][\w.-]*$/;
 /**
