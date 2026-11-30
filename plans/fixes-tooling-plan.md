@@ -16,11 +16,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                                                | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------------------------------------------------------- | ------------------------------ |
-| 88    | 28   | RISA-1211 | opus  | merged 2026-11-29 (owner file in the guard; check green on 06e00a21) | d69b347a                       |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
+| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
 
-Wave 28 (2026-11-29): slice 88 only; hot files set to lib.sh, backlog/lock.mjs and both lock tests. Filed RISA-1212 (slice 88's find: dispatch.mjs's takeover guard, same race) triaged for wave 29. Gate: CI run on the merged tip. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+No slice in flight (2026-11-29, after wave 28). Waiting: RISA-1212 (triaged, slice 88's find: `loops/dispatch.mjs` ~731 takeover guard may have the same stale-guard race) for wave 29, but `loops/dispatch.mjs` is a hot file of the running asks-relay-2: wait until it lands or work only in a region of its own. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+
+**Wave 28 landed** 2026-11-29 in main as 2f15e40b through PR #175: slice 88, opus (RISA-1211; merge d69b347a). Both backlog locks make a guard non-empty (an `owner.<pid>.<random>` file, renamed into place from `<lock>.takeover.new.<owner>`) and remove a stale guard only by deleting that owner file, then `rmdir`: a fresh guard has a different owner file and survives; an empty guard is a leftover the next taker replaces. CI unit green on 590a4bf0 (run 46339877471). Codex out of credits: landed `--no-review` on an unsynced tip (main's 12 commits shared no file). No docs fold (recovery.md's lock line stays true). Report filed; to-test/2026-11-29-2127-fixes-tooling.md; slice worktree removed.
 
 **Wave 27 landed** 2026-11-29 in main as 26e64445 through PR #174: slices 86 (RISA-1209; merge c2c97534) and 87 (RISA-1210; merge 8ca04460), both opus. A lease wait inside a check rewrites `$RISA_CHECK_STATE/lease-wait` (`lease_wait_beat` in `loops/lease.sh`), which resets `check-run.sh`'s silence clock. Both backlog locks (`lib.sh` `_lock_older`, `backlog/lock.mjs` `fsNow`) read ages on the filesystem's clock via a probe file; the CI flake was the shell test `loops/backlog-lock.test.mjs`, not the one the slice named. CI unit green on c03d3159 (run 46337975710). Codex out of credits: landed `--no-review` on an unsynced tip (main's 11 commits shared no file). No docs fold (no role doc names the silence limit or the lock clock). Report filed; to-test/2026-11-29-2108-fixes-tooling.md; slice worktrees removed. Caretook asked to be told when a release ships RISA-1209.
 
