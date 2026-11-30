@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 
@@ -122,63 +122,83 @@ export const land = (...args) => landWith({}, ...args);
 
 /** Each test's throwaway repo: call once at the top of a test file. */
 export function useLandRepo() {
+  // The repo is built once per file, into a template root; each test copies it
+  // into its own root and points the copy's origin at the copy's bare repo.
+  let template;
+  beforeAll(() => {
+    template = realpathSync(mkdtempSync(join(tmpdir(), "land-template-")));
+    buildTemplate(template);
+  });
+  afterAll(() => {
+    if (template) rmSync(template, { recursive: true, force: true });
+  });
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "land-")));
     repo = join(root, "repo");
+    cpSync(template, root, { recursive: true });
+    git("remote", "set-url", "origin", join(root, "origin.git"));
     // The run log outside the throwaway repo, whose .loops/ isn't ignored: a log
     // there would be committed by a test's `git add -A`.
     process.env.RISA_RUN_LOG = join(root, "run-log.jsonl");
     // The landing journal outside it too, for the same reason.
     process.env.RISA_LANDING_DIR = join(root, "landing");
     // The scripts land runs read the config through RISA_CONFIG (they pass process.env on).
-    config = process.env.RISA_CONFIG = sampleFoldersConfig(join(root, "config"));
-    mkdirSync(join(root, "bin"));
-    writeFileSync(join(root, "bin", "gh"), GH);
-    chmodSync(join(root, "bin", "gh"), 0o755);
-    execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(root, "origin.git")]);
-    execFileSync("git", ["init", "-q", "-b", "dev", repo]);
-    git("config", "user.email", "t@example.com");
-    git("config", "user.name", "T");
-    git("config", "core.hooksPath", "/dev/null");
-    git("remote", "add", "origin", join(root, "origin.git"));
-    mkdirSync(repo, { recursive: true });
-    for (const dir of ["loops", "ci"])
-      cpSync(join(HERE, "..", dir), join(repo, dir), {
-        recursive: true,
-        filter: (src) => !src.endsWith(".test.mjs"),
-      });
-    // The plan's home, which the plan check and the cross gate read through.
-    mkdirSync(join(repo, "backlog"), { recursive: true });
-    for (const file of ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"])
-      cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
-    // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
-    const items = [
-      {
-        id: "B-1",
-        type: "feature",
-        status: "ready",
-        title: "A throwaway feature",
-        commitRef: "prd/throwaway-x",
-      },
-      { id: "B-2", type: "bug", status: "triaged", title: "A follow-up bug" },
-      { id: "B-3", type: "feature", status: "landed", title: "An earlier wave" },
-    ];
-    commit(
-      {
-        "web/a.ts": "1",
-        "README.md": "r",
-        "backlog/backlog.mjs": BACKLOG(items),
-      },
-      "base",
-    );
-    git("push", "-q", "origin", "dev");
-    git("checkout", "-qb", "feature");
-    git("checkout", "-q", "dev");
+    config = process.env.RISA_CONFIG = join(root, "config", "risa.json");
   });
   afterEach(() => {
     process.env.RISA_CONFIG = FIXTURE_CONFIG;
     rmSync(root, { recursive: true, force: true });
   });
+}
+
+// What every test starts from, built under DIR: the config, the stub gh, the
+// bare origin and the repo with its base commit pushed, on dev.
+function buildTemplate(dir) {
+  root = dir;
+  repo = join(dir, "repo");
+  sampleFoldersConfig(join(dir, "config"));
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", "gh"), GH);
+  chmodSync(join(dir, "bin", "gh"), 0o755);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
+  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "T");
+  git("config", "core.hooksPath", "/dev/null");
+  git("remote", "add", "origin", join(dir, "origin.git"));
+  for (const sub of ["loops", "ci"])
+    cpSync(join(HERE, "..", sub), join(repo, sub), {
+      recursive: true,
+      filter: (src) => !src.endsWith(".test.mjs"),
+    });
+  // The plan's home, which the plan check and the cross gate read through.
+  mkdirSync(join(repo, "backlog"), { recursive: true });
+  for (const file of ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"])
+    cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
+  // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
+  const items = [
+    {
+      id: "B-1",
+      type: "feature",
+      status: "ready",
+      title: "A throwaway feature",
+      commitRef: "prd/throwaway-x",
+    },
+    { id: "B-2", type: "bug", status: "triaged", title: "A follow-up bug" },
+    { id: "B-3", type: "feature", status: "landed", title: "An earlier wave" },
+  ];
+  commit(
+    {
+      "web/a.ts": "1",
+      "README.md": "r",
+      "backlog/backlog.mjs": BACKLOG(items),
+    },
+    "base",
+  );
+  git("push", "-q", "origin", "dev");
+  git("checkout", "-qb", "feature");
+  git("checkout", "-q", "dev");
+  root = repo = undefined;
 }
 
 export const branch = (files) => {
