@@ -88,6 +88,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1216 | feature | dropped | web-console-2 |  | Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215). |
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
 | RISA-1218 | bug | live | fixes-bug | prd/fixes-bug | With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds |
+| RISA-1219 | bug | triaged | fixes-tooling |  | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
+| RISA-1220 | bug | triaged | fleet-placement-2 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
 
 ## Items
 
@@ -413,3 +415,21 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (prd/private-planning-3): Found by slice 2 of private-planning-3: inbox.repo pointing at a missing store makes the store read return nothing quietly. Proposal: a store read that fails (clone/fetch error) is an error to planHome, so pull warns and --new refuses.
 - 2026-11-29 (prd/private-planning-3): Moved from private-planning-3 at its last landing (18c1bf31) to fixes-bug: wrong behaviour, a small fix in plan-home's store read; the PRD's own scope is done.
+
+### RISA-1219 · bug · land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-29 (prd/web-console): 2026-11-29, web-console post-sync quick check: timed out at 23.2s (limit 20s) in the full run; the file alone passes 45/45 in 200s. Flake under load.
+
+### RISA-1220 · bug · Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened
+
+- status: triaged
+- prd: fleet-placement-2
+- owner:
+- commit:
+
+- 2026-11-29 (prd/fleet-placement-2): Found by slice 3's agent (wave 2). Fix: limit resumePrep to lane sessions when away. Proposed for fleet-placement-2 (slice 4 or a fix); user reviews.
