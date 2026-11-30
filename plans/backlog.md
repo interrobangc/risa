@@ -74,7 +74,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1221 | bug | live | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
 | RISA-1222 | bug | live | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
 | RISA-1223 | bug | live | self-recovery-7 | prd/self-recovery-7 | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
-| RISA-1224 | bug | inbox |  |  | check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave… |
+| RISA-1224 | bug | triaged | fixes-perf |  | check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave… |
 
 ## Items
 
@@ -260,9 +260,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1224 · bug · check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave…
 
-- status: inbox
-- prd:
+- status: triaged
+- prd: fixes-perf
 - owner:
 - commit:
 
 - 2026-11-30 (Robert Bo Davis): From the inbox: check-plan's sliceWaves (loops/check-plan.mjs, depth() about line 504) is exponential in wave count: it walks every Blocked by path with a copied seen set and no memo, about 3x per wave (14 waves 1.2 s; caretook's 21-wave i18n plan takes minutes of CPU). Reached by check-plan --plan and risa anchors through planBudget. Fix: memoize depth per slice, keep the cycle guard (don't cache a result computed inside a cycle), and add a test with a wide 20-wave plan. From caretook (m22). (inbox key 1a48eb76b6be)
+- 2026-11-30 (Robert Bo Davis): CPU time grows exponentially with plan depth: memoize depth() per slice (fixes-perf)
