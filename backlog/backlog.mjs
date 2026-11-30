@@ -126,7 +126,8 @@
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
-//   backlog prd list [--json]           each topic with its worked-out state (not the archived ones)
+//   backlog prd list [--json] [--fetch]   each topic with its worked-out state (not the archived ones),
+//                                            from the store's last fetched copy (--fetch: fetch it first)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //   backlog prd set <topic> flags=… after=… hot=… notes=…   comma-separated; — clears
@@ -211,9 +212,9 @@ const tryGit = (cwd, ...args) => {
 };
 
 const here = process.cwd();
-const mainCheckout = git(here, "worktree", "list", "--porcelain")
-  .split("\n")[0]
-  .replace(/^worktree /, "");
+// Read once: the registry's facts read it again (RISA-1250).
+const worktreeList = git(here, "worktree", "list", "--porcelain");
+const mainCheckout = worktreeList.split("\n")[0].replace(/^worktree /, "");
 const file = join(mainCheckout, REL);
 const inboxFile = join(mainCheckout, INBOX_REL);
 const archiveFile = join(mainCheckout, ARCHIVE_REL);
@@ -249,6 +250,7 @@ function parseArgs(argv) {
         "archived",
         "force",
         "no-fetch",
+        "fetch",
         "json",
         "fix",
         "first",
@@ -288,12 +290,16 @@ const readText = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null
 // With the setting, a command's first store read fetches; later ones (and those inside a
 // store write, which has just fetched its tip) read that copy with no network.
 let storeFetched = false;
+// A read-only command (prd list, RISA-1250) sets this: its first read takes the last
+// fetched copy, and fetches only when there is none (no clone yet).
+let storeCached = false;
 /** @param {"backlog" | "archive"} which */
 const storeText = (which) => {
   const h = /** @type {NonNullable<typeof home>} */ (home);
-  const text = (which === "backlog" ? h.backlogText : h.archiveText)(config, mainCheckout, {
-    fetch: !storeFetched,
-  });
+  const textAt = (/** @type {boolean} */ fetch) =>
+    (which === "backlog" ? h.backlogText : h.archiveText)(config, mainCheckout, { fetch });
+  let text = textAt(!storeFetched && !storeCached);
+  if (text === null && !storeFetched && storeCached) text = textAt(true);
   storeFetched = true;
   return text;
 };
@@ -1537,7 +1543,7 @@ function registryFacts(items) {
       .filter(Boolean),
   );
   const worktrees = new Set(
-    [...git(mainCheckout, "worktree", "list", "--porcelain").matchAll(/^branch refs\/heads\/(.+)$/gm)]
+    [...worktreeList.matchAll(/^branch refs\/heads\/(.+)$/gm)]
       .map((m) => m[1])
       .filter((b) => b.startsWith(PREFIX.prd))
       .map((b) => b.slice(PREFIX.prd.length)),
@@ -1591,6 +1597,8 @@ function prd(pos, opts) {
   switch (sub) {
     case "list":
     case undefined: {
+      // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
+      if (!opts.fetch) storeCached = true;
       const b = read();
       // An After naming an archived (done) topic is met: the dispatcher reads this list.
       const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows().map((r) => r.topic)));

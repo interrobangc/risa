@@ -142,7 +142,7 @@ export function storeTopics(config, { env = process.env, fetch = true } = {}) {
   const planning = planningStore(config);
   if (!planning) return [];
   return storeFor(planning.repo, { env })
-    .notes(planning.folder, { fetch, strict: true })
+    .notes(planning.folder, { fetch, strict: true, dates: false })
     .map(({ name }) => name)
     .filter((name) => name.endsWith("-plan.md"))
     .map((name) => name.slice(0, -"-plan.md".length));

@@ -267,12 +267,13 @@ export function storeFor(repo, { env = process.env } = {}) {
      * The `.md` files in FOLDER at the store's tip (the research notes), sorted, each
      * with the date (YYYY-MM-DD) of the last commit that changed it; none when there is
      * no clone, branch or folder. Fetches as `files` does; `fetch: false` lists the last
-     * fetched copy with no network; `strict` throws as `read`'s does.
+     * fetched copy with no network; `strict` throws as `read`'s does; `dates: false`
+     * leaves each date "" (one git call in all, not one per file).
      * @param {string} folder a folder at the store's root (research)
-     * @param {{ fetch?: boolean, strict?: boolean }} [opts]
+     * @param {{ fetch?: boolean, strict?: boolean, dates?: boolean }} [opts]
      * @returns {{ name: string, changed: string }[]}
      */
-    notes(folder, { fetch: doFetch = true, strict = false } = {}) {
+    notes(folder, { fetch: doFetch = true, strict = false, dates = true } = {}) {
       checkFile(`${folder}/x.md`);
       if (!existsSync(join(dir, "HEAD"))) {
         if (!doFetch) return [];
@@ -286,7 +287,9 @@ export function storeFor(repo, { env = process.env } = {}) {
         .sort()
         .map((path) => ({
           name: path.slice(folder.length + 1),
-          changed: tryRun(["log", "-1", "--format=%cs", /** @type {string} */ (at), "--", path]) ?? "",
+          changed: dates
+            ? (tryRun(["log", "-1", "--format=%cs", /** @type {string} */ (at), "--", path]) ?? "")
+            : "",
         }));
     },
     /**
