@@ -144,6 +144,30 @@ describe("check-hook.sh", () => {
     expect(hook(["full", "abc123", "2"]).ran).toEqual([`${TOOLS} --project tools:browser`]);
   });
 
+  it("runs no tooling test again that the hook ran and passed, and says so (RISA-1273)", () => {
+    const r = hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "tools:unit other:unit" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toMatch(/^sample check: full abc123\n/);
+    expect(r.out).toContain(
+      "tooling: the project's check already ran and passed tools:unit, so the tooling step doesn't run it again\n",
+    );
+    expect(r.ran).toEqual([]);
+    expect(r.step).toBe("tooling");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
+    // The browser harness the hook didn't run still runs, alone.
+    expect(hook(["full", "abc123", "2"], { SAMPLE_CHECK_PROJECTS: "tools:unit" }).ran).toEqual([
+      "run --project tools:browser",
+    ]);
+  });
+
+  it("runs its tooling step as now when the hook ran other tests (RISA-1273)", () => {
+    const r = hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "app:unit" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("already ran");
+    expect(r.ran).toEqual([TOOLS]);
+    expect(hook(["full", "abc123", "1"]).ran).toEqual([TOOLS]);
+  });
+
   it("fails the tooling step on the project-data check, with its lines, before any test", () => {
     const inbox = join(repo, "work/inbox.md");
     const text = readFileSync(inbox, "utf8");

@@ -59,7 +59,8 @@
 # leader pushes one candidate of every member's merge through one CI run. `land`: it
 # finishes from mark, its check line and report naming the batch, its members, tier
 # and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
-# again, and that tip lands alone through the gate.
+# again, and that tip lands alone through the gate. A batch of one (no other member
+# at the close, or none other merged) goes on in the same run to land alone.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -411,11 +412,12 @@ run_gate() {
 }
 # typecheck_merge DEV → the temporary merge's typecheck, in a check lease taken
 # from the main checkout (so the worktree's own leases can be told apart). TERM
-# and INT reach it: a background job ignores INT, so both go on as TERM.
+# and INT reach it: a background job ignores INT, so both go on as TERM. A
+# landing's check: it takes a freed slot ahead of slice checks (RISA_LEASE_PRIORITY).
 typecheck_merge() {
   local here pid rc=0
   here=$(cd "$(dirname "$0")" && pwd)
-  (cd "$main" && exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
     "$here/unsynced.sh" typecheck "$dir" "$(git -C "$main" rev-parse "$branch")" "$1") &
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
@@ -919,6 +921,11 @@ land_in_batch() {
   if [[ $said != "land $stamp" ]]; then
     journal_drop
     (cd "$main" && node "$batch_bin" leave "$branch") > /dev/null 2>&1 || true
+    # Alone at the close (RISA-1292): this run lands alone, as a rerun would.
+    if [[ $said == "fallback a batch of one" ]]; then
+      echo "batch $stamp closed with no other landing: landing alone through the gate"
+      return 0
+    fi
     echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
     exit 75
   fi
