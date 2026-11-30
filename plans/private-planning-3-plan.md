@@ -10,7 +10,7 @@
 
 **Wave 1:** landed in main as 2a1b9d0b through PR #180 (CI unit green, run 46350251009; Codex out of credits, `--no-review`); report a295; docs folded (inbox doc, changelog); slice worktrees removed.
 
-**Wave 2 (session 2, 2026-11-29):** ingest/list showed nothing new for this PRD; `risa sync` needed no merge. Slices 2 and 3 cut, agents on opus; watch running. Slice 2 merged (f20980af), slice 3 merged (a764427a); wave 2 CI gate next; its finding (an unreachable store reads as empty) filed as RISA-1218, triaged for this PRD for the user to review. Slice 1's notes for them: `pull --new` creates no `plans/` folder; plain `pull` of a recorded base with an empty store prints `nothing to pull` (only `save`/`status` read the base). At wave 2's landing fold the handbooks naming `plans save` (PRD _Notes_); after the last landing, `risa backlog done RISA-1207` and `risa rm private-planning-3`.
+**Wave 2 (session 2, 2026-11-29):** ingest/list showed nothing new for this PRD; `risa sync` needed no merge. Slices 2 and 3 cut, agents on opus; watch running. Slice 2 merged (f20980af), slice 3 merged (a764427a); CI unit green (run 46351988949, 79e136b2); docs folded (inbox doc, changelog); slice worktrees removed; PR and land next; its finding (an unreachable store reads as empty) filed as RISA-1218, triaged for this PRD for the user to review. Slice 1's notes for them: `pull --new` creates no `plans/` folder; plain `pull` of a recorded base with an empty store prints `nothing to pull` (only `save`/`status` read the base). At wave 2's landing fold the handbooks naming `plans save` (PRD _Notes_); after the last landing, `risa backlog done RISA-1207` and `risa rm private-planning-3`.
 
 **Models:** all slices on opus (real logic); wave 1 done.
 

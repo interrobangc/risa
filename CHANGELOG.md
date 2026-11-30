@@ -5,8 +5,8 @@ Each release's changes a project may need to act on. A change to a generic role 
 ## Unreleased
 
 - `inbox.planning: true` keeps the backlog, its PRD table and the archive in the inbox store; `risa backlog to-store` moves an existing backlog there (private store, one trunk commit).
-- `risa backlog plans pull|save|status|show <topic>` keeps a store topic's plan as a pulled copy in a worktree, saved back in one store commit (refused when the store's copy changed since the pull); with `inbox.planning`, `prd list` counts a plan only in the store as planned. Inert until the writers put plans in the store.
-- `risa backlog plans pull <topic> --new` gives a topic neither the trunk nor the worktree's HEAD holds an empty store copy (`new store topic: <topic>`); with `inbox.planning`, `land`, `rm`, the landed checks and the fleet's offer read a store topic's plan from the store, and `land` and `rm` refuse unsaved store edits.
+- `risa backlog plans pull|save|status|show <topic>` keeps a store topic's plan as a pulled copy in a worktree, saved back in one store commit (refused when the store's copy changed since the pull); with `inbox.planning`, `prd list` counts a plan only in the store as planned.
+- `risa backlog plans pull <topic> --new` gives a topic neither the trunk nor the worktree's HEAD holds an empty store copy (`new store topic: <topic>`); with `inbox.planning`, `land`, `rm`, the landed checks and the fleet's offer read a store topic's plan from the store, and `land` and `rm` refuse unsaved store edits; `new prd` and `new plan` pull the topic's copy at start, and the planner's and orchestrator's prompts save it to the store in place of committing it.
 
 ## v0.4.0
 
