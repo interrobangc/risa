@@ -10,14 +10,14 @@
 
 **Models:** slices 1, 4, 5, 6 on opus (real logic); agents spawned 2026-11-29 in worktrees `.loops/private-planning-3-<n>`.
 
-| Slice | Wave | State   | Merge into `prd/private-planning-3` |
-| ----- | ---- | ------- | ----------------------------------- |
-| 1     | 1    | started |                                     |
-| 4     | 1    | started |                                     |
-| 5     | 1    | started |                                     |
-| 6     | 1    | started |                                     |
-| 2     | 2    | waiting |                                     |
-| 3     | 2    | waiting |                                     |
+| Slice | Wave | State                 | Merge into `prd/private-planning-3` |
+| ----- | ---- | --------------------- | ----------------------------------- |
+| 1     | 1    | started               |                                     |
+| 4     | 1    | started               |                                     |
+| 5     | 1    | started               |                                     |
+| 6     | 1    | handed off (b8d48ce9) |                                     |
+| 2     | 2    | waiting               |                                     |
+| 3     | 2    | waiting               |                                     |
 
 ## Architectural decisions
 
