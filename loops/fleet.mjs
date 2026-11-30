@@ -23,7 +23,9 @@
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
 // `ready`: each repo's readiness on this machine (ready.mjs). `machines`: each machine's
 // record (fleet-machine.mjs), one past its 60 minutes marked stale; `claims`: the claims
-// (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write).
+// (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write). `queue`: the
+// offered starts across projects in placement's order, each with this machine's verdict
+// (fleet-queue.mjs), from the store's last fetched copy.
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
@@ -88,14 +90,15 @@ import {
 } from "./fleet-records.mjs";
 import { STALE_MS as MACHINE_STALE_MS, MachineRecordError, parseMachineRecord } from "./fleet-machine.mjs";
 import { machineName } from "./home.mjs";
+import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { readyCli } from "./ready.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { checkFable, getRecord } from "./skeptics.mjs";
 
-/** A digest older than this is marked stale. */
-export const STALE_MS = 45 * 60_000;
+/** A digest older than this is marked stale (and left out of the queue). */
+export const STALE_MS = DIGEST_STALE_MS;
 /** A status file's suffix: `<project>.status.json`. */
 const STATUS_SUFFIX = ".status.json";
 /** The records' files, read into the fleet when the store has them. */
@@ -157,6 +160,10 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 claimed and renewed); a running one unrenewed for 20 minutes marked stale
   fleet claims drop <project>/<topic>
                                 drop a topic's claim, whoever holds it (a dead machine's, say)
+  fleet queue [--json]          the offered starts across projects, the one least running for its share
+                                first (then the oldest offer): each with its age, needs, share and running
+                                lanes, and whether this machine could run it, else why not; from the store's
+                                last fetched copy (\`risa fleet\` fetches); --json one object per entry
   fleet prompt-lines            the backlog prompt's fleet rule and this project's ranks, from the store's
                                 last fetched copy (nothing when the store holds no digest)
   fleet help                    this text
@@ -1247,6 +1254,42 @@ function claims({ main, args, env }) {
   else console.log(formatClaims(got, { now: Date.now() }));
 }
 
+/**
+ * `queue [--json]`: the queue with this machine's verdict on each entry, from the store's
+ * last fetched copy.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ */
+function queue({ main, args, env }) {
+  const { opts, rest } = options("fleet queue", args, { "--json": "flag" });
+  if (rest.length) throw new UsageError(`fleet queue: unexpected ${rest.join(" ")}`);
+  const store = viewStore(main, env);
+  const now = Date.now();
+  let got;
+  try {
+    got = queueNow({ store, env, now });
+  } catch (e) {
+    if (e instanceof ClaimsError || e instanceof RecordError) throw new FleetError(e.message);
+    throw e;
+  }
+  const rows = verdictsHere(got.queue, {
+    store,
+    records: got.records,
+    machine: machineName(env),
+    config: loadMachineConfig({ env }),
+    env,
+    now,
+  });
+  if (opts["--json"])
+    console.log(
+      JSON.stringify(
+        rows.map(({ entry, verdict }) => ({ ...entry, here: verdict })),
+        null,
+        2,
+      ),
+    );
+  else console.log(formatQueue(rows, { now }));
+}
+
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS =
   /** @type {Record<string, (ctx: { main: string, args: string[], env: Record<string, string | undefined> }) => void>} */ ({
@@ -1258,6 +1301,7 @@ export const VERBS =
     prefer,
     prefs,
     "prompt-lines": promptLinesVerb,
+    queue,
     rank,
     ranks,
     ready: ({ args, env }) => {

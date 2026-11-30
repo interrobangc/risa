@@ -208,6 +208,8 @@ ${prd_cmd} <command>
     message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
                               or through the inbox store for its home machine; prints where it went; a project
                               nothing knows (nor this one) is refused with the reason
+    message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) in this
+                              project's own mailbox; it reads as the user's only when it verifies (console.key)
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
@@ -223,6 +225,8 @@ ${prd_cmd} <command>
                               the projects it can't run and why; one not written for 60 minutes marked stale
     fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
                               a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
+    fleet queue [--json]   the offered starts across projects, least running for their share first, each
+                              with whether this machine could run it and why not (the store's last fetched copy)
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)

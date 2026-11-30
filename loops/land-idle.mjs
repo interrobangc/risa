@@ -140,7 +140,7 @@ export function landIdleDecide(facts, state, now) {
       next[t.topic] = { landedAt: anchor.at, ...(since === "start" ? { since } : {}), nudgedAt: now };
     } else if (r.ago >= 2 * windowMs) {
       // The home is another machine's: no fresh orchestrator here (RISA-1084).
-      const gated = rotationGate("prd", facts.gates);
+      const gated = rotationGate("prd", facts.gates, t.topic);
       if (gated) {
         actions.push({ type: "gated", ...base, minutes: r.minutes, why: gated });
         next[t.topic] = { ...entry, gated };
