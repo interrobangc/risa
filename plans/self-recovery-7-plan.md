@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1 merged; CI gate next. Merged slices keep worktrees until the wave is green.
+**Now:** wave 1 green (unit, run 46365163040, da5d887a); sync skipped (no shared files); slice worktrees removed. PR + Codex review next, then land wave 1.
 
 | Slice | Wave | State  | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ------ | -------------------------------- |
