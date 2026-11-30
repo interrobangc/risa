@@ -869,6 +869,27 @@ describe("plan and backlog", () => {
     expect(plan).toContain("report the decisions you assumed");
   });
 
+  it("both planner prompts explore through at most two Sonnet helpers whose surveys are saved as research", () => {
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      expect(plan).toContain('`pnpm prd research append plan-T "<survey>"`');
+      expect(plan).toContain('`model: "sonnet"`');
+      expect(plan).toContain("at most two");
+      expect(plan).toContain("Read only the files the surveys cite");
+      expect(plan).toContain("never run yourself as a subagent");
+    }
+  });
+
+  it("both planner prompts land into a log outside the worktree and show only the Landed line", () => {
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      expect(plan).toContain('land-plan-T.log" 2>&1');
+      expect(plan).toContain("`grep '^Landed '");
+      expect(plan).toContain("the whole log");
+      const log = plan.match(/> "([^"]*land-plan-T\.log)" 2>&1/)?.[1] ?? "";
+      expect(log).toBe("${TMPDIR:-/tmp}/land-plan-T.log");
+      expect(log).not.toContain(".loops/plan-T/");
+    }
+  });
+
   it("both asking paragraphs send a question past a fresh Opus skeptic, then ask or file the decision", () => {
     for (const out of [ok("orchestrator", "T", "--auto"), ok("plan", "T", "--auto", "B-1")]) {
       expect(out).toContain("**A fresh skeptic reads every question first.**");

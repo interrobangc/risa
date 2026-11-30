@@ -4,10 +4,16 @@
 
 ## Status
 
-| Slice | Wave | State   | Merge into `prd/planner-context` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | planned | —                                |
-| 2     | 1    | planned | —                                |
+**From the user:** none yet.
+
+**Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
+
+**Wave 1** (2026-11-29): merged; CI unit green on 8baa6010; PR #178; Codex out of credits, landing with --no-review. Docs at landing: the handbook (slice 2) holds the decisions, nothing more to fold.
+
+| Slice | Wave | State  | Merge into `prd/planner-context` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 04d78aed                         |
+| 2     | 1    | merged | b167173c                         |
 
 ## Architectural decisions
 
