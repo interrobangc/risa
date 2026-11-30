@@ -23,7 +23,17 @@ useLandRepo();
 // Each test runs land.sh once or more (dozens of node and git starts, ~5 s at a
 // load of 25, no wait among them), synchronously: no inner wait to scale, so the
 // limits follow the load as this file starts, not only as the run did (RISA-994).
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// Twice the base: Vitest fixes a test's limit as the file is collected, but a
+// landing (a CI gate, a worktree typecheck in a lease and blame's narrowed run:
+// ~35 node and ~100 git starts, 6-12 s idle) slows with the load the run builds
+// after that, which the load read then (a 1-minute average, lagging) misses. A
+// full run took the CI-verdict landing from 7.6 s alone to 23.2 s on the idle
+// 20 s (RISA-1219). A synchronous test can't be cut short by its limit anyway:
+// spawnSync holds the worker, and Vitest only compares the time it took.
+vi.setConfig({
+  testTimeout: scaledWait(2 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
 
 describe("land.sh on an unsynced tip", () => {
   const OWN = "loops/own.sh";
