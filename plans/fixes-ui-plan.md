@@ -10,11 +10,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-ui` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------- |
-| 1     | 1    | RISA-1131 | opus  | merged | 1846c58                   |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-ui` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------- |
+| 1     | 1    | RISA-1131 | opus  | merged  | 1846c58                   |
+| 2     | 2    | RISA-1226 | opus  | started | —                         |
 
 **Wave 1** (slice 1: RISA-1131), 2026-11-29: first session; no plan existed, so this one was written from the item. Ingest empty. RISA-1131 is one line from the inbox ("The hand-off doesn't tell me which session took over"); read as rotate's hand-off, whose lines say "a fresh $name opens" by its internal name, never the Remote Control name the user sees on the phone (the main backlog's is a new captain). Hot files: loops/prompts/orchestrator.sh and loops/sample-project/prompt-golden.txt are central-backlog-2's (running), so the slice leaves the prompts and the golden alone. Item claimed, hot files set (loops/rotate, loops/session-names). Slice 1 started (worktree `.loops/fixes-ui-1`, opus). Handed off (3e23afc: rotate.sh names the fresh session `as "<display>" on Remote Control`, falling back to the old wording; tests rotate-self, rotate, rotate-standing). Merged (1846c58); RISA-1131 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on c3593ee (run 46268438838). Slice worktree removed. Sync skipped (main up to date). PR #111; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main through PR #111 (tier unit, `--no-review`); to-test `to-test/2026-11-29-0847-fixes-ui.md`. Report filed.
+
+**Wave 2** (slice 2: RISA-1226), 2026-11-30: ingest empty; one waiting item. Synced main in (`risa sync --force`, 066a2c4: the slice needs main's CHANGELOG). Docs only (CHANGELOG.md, loops/docs/ship.md): opus, since the lines are read from v0.5.0's code. Gate: no tier; `pnpm test`, then PR without review (docs only).
 
 ## How to run this plan
 
@@ -38,3 +41,19 @@ Don't touch `loops/prompts/*` nor `loops/sample-project/prompt-golden.txt` (hot 
 
 - Unit test (`loops/rotate-self.test.mjs`): the main backlog's `rotate --self` prints the new captain's qualified Remote Control name (`… (<project>)`) on its hand-off line; an orchestrator's prints its qualified name.
 - Unit test: when the display name can't be read, the rotation still goes ahead with the old wording.
+
+## Slice 2: v0.5.0's CHANGELOG names the changes a project must act on
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/ship.md · Tests: unit · Blocked by: none · Check: loops/docs-headings.test.mjs
+
+**Build (RISA-1226):** from caretook (inbox, 2026-11-30): "v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session the dispatcher now opens by default, report expiry and archiving (on caretook's first tick it dismissed 130 reports and archived 185 asks), risa job, headless slices and the question go-between. Add them to 0.5.0's entry under a heading for changes a project may need to act on, and have each later release list such changes there."
+
+- In `CHANGELOG.md`, under `## v0.5.0`, add a `### Changes a project may need to act on` subsection (first in the entry) with one line each for: the tender session the dispatcher opens by default (and how a project turns it off), report expiry and ask archiving (what is dismissed or archived, after how long, and that the first tick sweeps the backlog of old ones), `risa job`, headless slices, and the question go-between (the asks relay). Each line says what changed and what a project does about it (a config key, a command, nothing), read from the code at `v0.5.0` (`git show v0.5.0:<file>`, `git log v0.4.0..v0.5.0`), never guessed. Keep the existing lines below it.
+- Make the rule last: the file's intro says each release lists behaviour changes a project may need to act on under that heading, and the ship doc (`loops/docs/ship.md`, the `risa ship` steps) tells the shipper to fill it from `git log <prev>..HEAD` before tagging. No new `##` heading in a role doc (the docs-headings rule); if `docs:headings` or `docs:budget` objects, trim or reword rather than grow.
+
+Touch only `CHANGELOG.md` and `loops/docs/ship.md`. Markdown only: run `pnpm format:check`, `pnpm docs:budget`, `pnpm docs:headings`.
+
+**Acceptance criteria:**
+
+- `CHANGELOG.md`'s `## v0.5.0` opens with `### Changes a project may need to act on`, naming the tender, report expiry and archiving, `risa job`, headless slices and the question go-between, each with what a project does.
+- `pnpm docs:headings` and `pnpm docs:budget` pass.
