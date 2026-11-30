@@ -496,7 +496,9 @@ describe("session.sh", () => {
     expect(r.stderr).toMatch(/--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery/);
     const bad = run("session.sh", ["other", "--kind", "nope", "--", "x"]);
     expect(bad.status).toBe(1);
-    expect(bad.stderr).toMatch(/--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery\|inbox\|tender \(nope\)/);
+    expect(bad.stderr).toMatch(
+      /--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery\|inbox\|tender \(nope\)/,
+    );
   });
 
   it.each([
