@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { agentPrompt, isResult, resultPath, stopHook } from "./job-agent.mjs";
+import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -83,6 +84,30 @@ describe("agentPrompt and isResult", () => {
     expect(isResult("Job result: j-2\n", "j-1")).toBe(false);
     expect(isResult("Job result: j-1 and more", "j-1")).toBe(false);
     expect(isResult(undefined, "j-1")).toBe(false);
+  });
+});
+
+describe("the job modules alone", () => {
+  it("load and run with no other module beside them (the dispatch fixture copies only these)", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "job-agent-alone-")));
+    try {
+      for (const f of ["job.mjs", "job-tick.mjs", "job-agent.mjs"]) copyFileSync(join(HERE, f), join(dir, f));
+      const jobs = join(dir, "jobs");
+      mkdirSync(jobs);
+      writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));
+      for (const args of [["list", "--all"], ["tick"]]) {
+        const r = spawnSync("node", [join(dir, "job.mjs"), ...args], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, RISA_JOBS_DIR: jobs },
+        });
+        expect(r.stderr).toBe("");
+        expect(r.status).toBe(0);
+        expect(r.stdout).toBe("");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -245,6 +270,8 @@ describe("risa job agent", () => {
     expect(existsSync(resultPath(c.jobs, id))).toBe(false);
     expect(stopHook(JSON.stringify(input(text)), hookEnv)).toBe(resultPath(c.jobs, id));
     expect(JSON.parse(readFileSync(resultPath(c.jobs, id), "utf8")).text).toBe(text);
+    // The result file is no record of its own.
+    expect(readRecords(c.jobs).map((r) => r.id)).toEqual([id]);
 
     const w = c.cli(["wait", id]);
     expect(w.status, w.err).toBe(0);

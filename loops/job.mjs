@@ -239,11 +239,11 @@ export function writeRecord(dir, record) {
   renameSync(tmp, recordPath(dir, record.id));
 }
 
-/** Every record in the folder, oldest first. @param {string} dir */
+/** Every record in the folder, oldest first (an agent job's `<id>.result.json` is none). @param {string} dir */
 export function readRecords(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((f) => f.endsWith(".json") && !f.startsWith("."))
+    .filter((f) => f.endsWith(".json") && !f.startsWith(".") && !f.endsWith(".result.json"))
     .map((f) => readRecord(dir, f.slice(0, -5)))
     .filter(Boolean)
     .sort((a, b) => String(a.started).localeCompare(String(b.started)));

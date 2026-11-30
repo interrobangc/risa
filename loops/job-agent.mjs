@@ -23,11 +23,19 @@
 // (`headless.mjs stop`), state done, exit 0. The session ending first, or a failed
 // launch: one line, state failed, exit 1.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
 import {
   JobRefusal,
   callerOwner,
@@ -41,8 +49,15 @@ import {
   spawnRunner,
   writeRecord,
 } from "./job.mjs";
-import { headlessKinds, loadMachineConfig } from "./machine.mjs";
-import { isLive, processOf, readRecord as readSession } from "./sessions.mjs";
+
+// machine.mjs and sessions.mjs (and what they import) load only when a function here
+// needs them: job.mjs imports this module, and the tick (job-tick.mjs) runs where only
+// the job modules are copied (dispatch-fixture.mjs).
+const require = createRequire(import.meta.url);
+/** @returns {typeof import("./machine.mjs")} */
+const machineMod = () => require("./machine.mjs");
+/** @returns {typeof import("./sessions.mjs")} */
+const sessionsMod = () => require("./sessions.mjs");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE = 'usage: risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
@@ -154,11 +169,11 @@ export function startAgent(args, env, cwd) {
   if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
   let machine;
   try {
-    machine = loadMachineConfig({ env });
+    machine = machineMod().loadMachineConfig({ env });
   } catch (e) {
     throw new JobRefusal(e instanceof Error ? e.message : String(e));
   }
-  if (!headlessKinds(machine).includes("side")) throw new JobRefusal(OFF_LINE);
+  if (!machineMod().headlessKinds(machine).includes("side")) throw new JobRefusal(OFF_LINE);
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
   const id = newId(owner, new Date());
@@ -285,6 +300,7 @@ export function superviseAgent(record, env) {
     }
     const check = () => {
       if (ended || result()) return;
+      const { isLive, processOf, readRecord: readSession } = sessionsMod();
       const s = /** @type {any} */ (readSession(sessions, record.session));
       if (s && isLive(s, processOf(s.pid ?? 0))) return;
       if (result()) return;
@@ -312,7 +328,7 @@ export function stopHook(input, env = process.env, now = Date.now()) {
   const job = readRecord(dir, id);
   if (!job || job.kind !== "agent" || job.session !== name) return null;
   if (env.RISA_SESSIONS_DIR) {
-    const s = /** @type {any} */ (readSession(env.RISA_SESSIONS_DIR, name));
+    const s = /** @type {any} */ (sessionsMod().readRecord(env.RISA_SESSIONS_DIR, name));
     if (!s || s.kind !== "side") return null;
     const sid = parsed.session_id;
     if (typeof sid === "string" && sid && s.sessionId && sid !== s.sessionId) return null;
@@ -326,7 +342,16 @@ export function stopHook(input, env = process.env, now = Date.now()) {
   return file;
 }
 
-if (isMain(import.meta.url)) {
+/** Whether this module is the script node runs (through any symlink), as is-main.mjs reads it. */
+const isMain = () => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
   const [cmd] = process.argv.slice(2);
   if (cmd === "stop-hook") {
     // The hook can never hurt a session: exit 0 on any error.
