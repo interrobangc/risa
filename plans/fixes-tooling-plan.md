@@ -16,10 +16,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------- | ------------------------------ |
+| 86    | 27   | RISA-1209 | opus  | starting | —                              |
+| 87    | 27   | RISA-1210 | opus  | starting | —                              |
 
-No slice in flight (2026-11-29, lane closed after wave 26: only RISA-1203 waits, parked at inbox until a tag with the land schema is installed).
+Wave 27 (2026-11-29): the lane reopened for two new triaged items; RISA-1203 still waits at inbox until a tag with the land schema is installed.
 
 **Wave 26 landed** 2026-11-29 in main as 81cef3a0 through PR #166: slice 85, opus (RISA-1208; merge 015de16e). Session settings (`loops/context-settings.json`, mirrored in `loops/inbox-settings.json`; headless slices inherit them) allow `Bash(risa rm|land|end|rotate|backlog:*)` and nothing else. CI unit green on 60eee9bd (run 46326723542). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). Docs folded in the slice (machinery.md _Allowed commands_; its budget rose to 2707 B). Report a271; to-test/2026-11-29-1916-fixes-tooling.md; slice worktree removed.
 
@@ -916,3 +918,23 @@ Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit
 
 - Unit test beside the settings test in `loops/heartbeat.test.mjs`: `context-settings.json` allows `Bash(risa rm:*)`, `Bash(risa land:*)`, `Bash(risa rotate:*)` and `Bash(risa end:*)`, and every allow rule starts `Bash(risa ` (nothing outside Risa's own command).
 - `loops/sessions.test.mjs`'s inbox-settings equality still passes.
+
+## Slice 86: the check's silence limit leaves out time queued for a browser lease
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/check-run.test.mjs
+
+**Build (RISA-1209):** `loops/check-run.sh` stops a check that prints nothing for its silence limit (`RISA_CHECK_SILENCE`, ~142). A step that waits for a browser lease (`loops/lease.sh`, `loops/browser.sh`) while other runs hold both leases prints nothing, so the check is killed as a hang (Caretook's slice 141: exit 124 after 798 s, no test failed). Time spent queued for a browser lease must not count as silence: have the lease wait print a line while it waits (or mark the wait so check-run resets its silence clock), whichever keeps the hang detection for a step that is really stuck. Say which and why in the hand-off.
+
+**Acceptance criteria:**
+
+- Unit test in `loops/check-run.test.mjs`: a command that waits on a held browser lease longer than a short `RISA_CHECK_SILENCE`, then prints and exits 0, isn't stopped; a command silent with no lease wait still is.
+
+## Slice 87: backlog lock's two-waiters-on-a-stale-lock test stops flaking
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/lock.test.mjs
+
+**Build (RISA-1210):** `backlog/lock.test.mjs` "two waiters on it: exactly one takes it, the other waits and takes it after release" (~60) failed again in CI on prd/queue-tender 0c2d38cd (run 46334128511) after RISA-1173's fix, passing one run earlier on the same code. Find the remaining race, in the test's timing or in `backlog/lock.mjs`'s stale-lock takeover (if two waiters can both take it, that's a real bug: fix the lock, not the test). Say which in the hand-off.
+
+**Acceptance criteria:**
+
+- The test passes 50 runs in a row under load (`for i in $(seq 50)`, with parallel CPU load), noted in the hand-off; any lock fix has its own unit test.
