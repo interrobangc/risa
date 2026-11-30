@@ -8,16 +8,18 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1** (slices 1, 4) starting 2026-11-29; slice agents on opus.
+**Wave 1** (slices 1, 4) merged 2026-11-29 (slice agents on opus); wave gate CI unit run 46326686874 red: loops/sessions.test.mjs (2 tests, session.sh kinds) sent back to slice 4's agent. Worktrees kept until green.
 
 | Slice | Wave | State   | Merge into `prd/queue-tender` |
 | ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | planned |                               |
+| 1     | 1    | merged  | 0315cd24                      |
 | 2     | 2    | planned |                               |
 | 3     | 2    | planned |                               |
-| 4     | 1    | planned |                               |
+| 4     | 1    | merged  | c067f322                      |
 | 5     | 3    | planned |                               |
 | 6     | 3    | planned |                               |
+
+**Open issues:** slice 4: `context.mjs` has no `tender` kind, so the tender takes the `plan` limits (same soft/urgent as backlog, plus a 225k hard one); `context.mjs` was held for `fleet-placement`, now done: consider a follow-up.
 
 **Backlog:** claim RISA-1036 as slice 1 starts; `done` after the last slice lands.
 
