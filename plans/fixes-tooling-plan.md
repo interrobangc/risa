@@ -17,10 +17,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
+| 94    | 33   | RISA-1232 | opus  | started | —                              |
 
-No slice in flight: wave 32 landed; no triaged item waits.
+Wave 33 (2026-11-30): slice 94, project-check skips paths.backlog/archive under `inbox.planning`. Hot: loops/project-check.
 
 **Wave 32 landed** 2026-11-30 in main as bf017f59 through PR #192: slice 93, opus (RISA-1222; merge e456e3cc): lease.sh's `lease_kill_tree` lists children, signals the parent, then recurses, as browser.sh's `kill_tree` does. CI unit green on dad377f1 (run 46366690494). Codex out of credits: landed `--no-review` on an unsynced tip (main's 22 commits shared no file). No docs fold. Report filed; to-test/2026-11-30-0139-fixes-tooling.md; slice worktree removed.
 
@@ -1003,3 +1004,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/lease.test.mjs`): a tree of a shell parent running a child `sleep`; `lease_kill_tree` on the parent ends every process in it and leaves nothing like "Terminated" on the parent's stderr.
 - The other tests in `loops/lease.test.mjs` pass unchanged.
+
+## Slice 94: project-check skips the backlog and archive paths while the planning store holds them
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/project-check.test.mjs
+
+**Build (RISA-1232):** main's e4b80dd1 moved Risa's backlog and archive into the inbox store (`inbox.planning: true` in `risa.json`) and deleted `plans/backlog.md` and `plans/backlog-archive.md`, but `projectProblems` in `loops/project-check.mjs` (~126) still reports every `paths.*` entry missing from disk, so the check's tooling step fails in a slice worktree ("plans/backlog.md: missing (paths.backlog)") and runs no tests. It already skips `paths.inbox` while `inbox.repo` is set: skip `paths.backlog` and `paths.archive` the same way while `config.inbox?.planning` is true (the store holds them: `loops/config.mjs` ~239, `backlog/backlog-home.mjs`). Leave the other paths' checks as they are.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/project-check.test.mjs`): a fixture config with `inbox: { repo, planning: true }` and no backlog or archive file on disk reports no `paths.backlog` or `paths.archive` problem; without `planning` the same missing files are still reported.
+- The other tests in `loops/project-check.test.mjs` pass unchanged.
