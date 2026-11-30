@@ -29,7 +29,8 @@
 #
 # Where each part lives: this file only picks the kind's part and sources it,
 # so open just the one you change.
-#   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind)
+#   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
+#                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289)
 #   prompts/backlog.sh       backlog and its --guide
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
