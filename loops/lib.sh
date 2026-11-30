@@ -702,6 +702,28 @@ trunk_lists() {
   done
 }
 
+# quarantine_lines REF LIST → LIST's entries at REF, sorted: each line is
+# <file><TAB><test's full name><TAB><id>, and # lines are comments.
+quarantine_lines() {
+  git -C "$main" show "$1:$2" 2>/dev/null | grep -v '^[[:space:]]*\(#\|$\)' | sort -u || true
+}
+
+# trunk_unquarantined BRANCH [REF] → the test files whose quarantine lines dev (or
+# REF) dropped since BRANCH last merged it, where BRANCH's copy isn't REF's: a
+# skipped merge would run BRANCH's old, unfixed file unquarantined (RISA-1287), so
+# `sync` merges for these. Empty with no quarantine list (paths.quarantine).
+trunk_unquarantined() {
+  local list base ref=${2:-$trunk} f
+  list=$(config_get paths.quarantine 2>/dev/null) || return 0
+  base=$(git -C "$main" merge-base "$1" "$ref") || return 0
+  git -C "$main" diff --quiet "$base" "$ref" -- "$list" && return 0
+  comm -23 <(quarantine_lines "$base" "$list") <(quarantine_lines "$ref" "$list") | cut -f1 | sort -u |
+    while IFS= read -r f; do
+      [[ -n $f ]] || continue
+      git -C "$main" diff --quiet "$1" "$ref" -- "$f" || echo "$f"
+    done
+}
+
 # Machine-wide leases (browser checks, check) live in lease.sh.
 
 # fmt_secs N → 1m05s.

@@ -151,6 +151,38 @@ describe("land.sh's --force and --no-review", () => {
     });
   });
 
+  describe("a PR head behind the local tip", () => {
+    const remote = () => git("ls-remote", "origin", "refs/heads/prd/throwaway-x").split("\t")[0];
+    beforeEach(() => {
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "web/b.ts": "2" }, "code");
+      git("checkout", "-q", "dev");
+      tip = git("rev-parse", "prd/throwaway-x");
+      git("push", "-q", "origin", "prd/throwaway-x~1:refs/heads/prd/throwaway-x");
+    });
+
+    it("refuses without --no-review, pushing nothing", () => {
+      const stale = remote();
+      const r = seam(["--force", "--by-user"], {}, { PR_HEAD_REMOTE: "1" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(
+        `PR #7's head is ${stale.slice(0, 7)}, not prd/throwaway-x's local tip ${tip.slice(0, 7)}: push it`,
+      );
+      expect(remote()).toBe(stale);
+    });
+
+    it("pushes the tip under --no-review and lands, saying so in the report", () => {
+      const stale = remote();
+      const r = seam(["--force", "--no-review", "--by-user"], {}, { PR_HEAD_REMOTE: "1", ...unseamed });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      const said = `PR #7's head was ${stale.slice(0, 7)}: land pushed prd/throwaway-x's local tip ${tip.slice(0, 7)} to it (--no-review)`;
+      expect(r.stdout).toContain(said);
+      expect(remote()).toBe(tip);
+      expect(git("rev-parse", "origin/dev")).toBe(tip);
+      expect(report()).toContain(said);
+    });
+  });
+
   describe("where a go doesn't reach", () => {
     it("a brake on the branch's tip needs --by-user", () => {
       const refused = seam(["--force", "--skeptic", record()], brakeOn(tip));

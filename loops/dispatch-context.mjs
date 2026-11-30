@@ -1,7 +1,7 @@
 // The dispatcher's context follow-up: what it does about a managed orchestrator,
 // backlog or inbox session that stays over the hard context limit
-// (RISA_CONTEXT_HARD_LIMIT, 225k; the hook alone handles the soft one; the
-// inbox session's hard limit is its soft one, 160k). Pure: the tick (dispatch.mjs) gathers the
+// (RISA_CONTEXT_HARD_LIMIT, 225k; the hook alone handles the soft and urgent ones; a
+// backlog or inbox session has no hard limit of its own and takes this one). Pure: the tick (dispatch.mjs) gathers the
 // size records, session records, asks and running commands, and acts.
 //
 // For a live managed orchestrator, backlog or inbox session over the hard limit with no keep:
@@ -130,7 +130,7 @@ export function commandUnder(pid, table) {
  *   entries?: Record<string, ContextEntry>, asks?: Record<string, any>, running?: Set<string>,
  *   briefs?: Record<string, number>, paused?: boolean, limit: number, inboxLimit?: number,
  *   waitMs: number, now: number, gates?: RotationGates }} facts `briefs`: a session's usable brief
- *   file, by when it was written (ms); `inboxLimit`: the inbox session's hard limit (its soft one),
+ *   file, by when it was written (ms); `inboxLimit`: the inbox session's follow-up limit,
  *   else `limit`; `gates`: what stops a rotation on this machine (rotationGate)
  * @returns {ContextAction[]}
  */
