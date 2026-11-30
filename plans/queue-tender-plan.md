@@ -13,13 +13,13 @@
 | Slice | Wave | State   | Merge into `prd/queue-tender` |
 | ----- | ---- | ------- | ----------------------------- |
 | 1     | 1    | merged  | 0315cd24                      |
-| 2     | 2    | planned |                               |
-| 3     | 2    | planned |                               |
+| 2     | 2    | started |                               |
+| 3     | 2    | started |                               |
 | 4     | 1    | merged  | c067f322                      |
 | 5     | 3    | planned |                               |
 | 6     | 3    | planned |                               |
 
-**Next (fresh session):** wave 2: slices 2 and 3 (both blocked only by 1, merged), opus agents. Check `risa backlog prd list` hot files first.
+**Wave 2** (slices 2, 3) started 2026-11-29 on opus agents; hot files checked (private-planning-2 and fixes-bug share none); sync: no merge needed.
 
 **Open issues:** slice 4: `context.mjs` has no `tender` kind, so the tender takes the `plan` limits (same soft/urgent as backlog, plus a 225k hard one); `context.mjs` was held for `fleet-placement`, now done: consider a follow-up.
 
