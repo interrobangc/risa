@@ -264,7 +264,7 @@ export function superviseAgent(record, env) {
   const result = () => {
     const file = resultPath(dir, id);
     if (!existsSync(file)) return false;
-    let text = "";
+    let text;
     try {
       text = String(JSON.parse(readFileSync(file, "utf8")).text ?? "");
     } catch {
