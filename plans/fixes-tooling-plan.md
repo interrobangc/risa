@@ -16,9 +16,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State              | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------ | ------------------------------ |
-| 89    | 29   | RISA-1212 | opus  | started 2026-11-29 | —                              |
+| Slice | Wave | Item      | Model | State                    | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------------ | ------------------------------ |
+| 89    | 29   | RISA-1212 | opus  | agent spawned 2026-11-29 | —                              |
 
 Wave 29: slice 89 only `takeLock` in `loops/dispatch.mjs` (~731 to ~800), a region of its own: asks-relay-2's hunks there are at ~147 to ~259 and ~3296 on. RISA-1203 still parked at inbox until a tag with the land schema is installed.
 
