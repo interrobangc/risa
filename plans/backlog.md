@@ -72,7 +72,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1219 | bug | live | fixes-tooling | prd/fixes-tooling | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
 | RISA-1220 | bug | triaged | fleet-placement-3 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
 | RISA-1221 | bug | live | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
-| RISA-1222 | bug | in-progress | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
+| RISA-1222 | bug | ready | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
+| RISA-1223 | bug | triaged | self-recovery-7 |  | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
 
 ## Items
 
@@ -167,6 +168,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (plan/self-recovery-6): Split from RISA-913 by the self-recovery-6 planner (2026-11-29): machine.mjs, dispatch.mjs and prd.sh are hot files of the running fleet-placement and fixes-tooling. Carry the risk from RISA-913's audit note: the usage kill (drain.mjs, KEPT_KINDS) would end a managed:true headless slice record. See plans/self-recovery-6-prd.md, Out of scope.
 - 2026-11-30 (prd/self-recovery-7): slice 2 hand-off: dispatch.mjs limited tick skips its can't-read-process-table refusal when only unmanaged slices are live (harmless: no landing under a slice); swapOf builds expected only from live sessions, so a slice whose prd-<topic> isn't live falls back to its own role's account. Weigh in slice 5.
+- 2026-11-30 (slice/self-recovery-7/5): slice 5 hand-off: dispatch.mjs jobStep runs node <HERE>/job.mjs tick --drain <facts.drain.state> (a swap hold counts as draining) after the drain step, paused or not, dry ticks too; dispatch-fixture.mjs copies every loops/job*.mjs (so job-agent.mjs and its imports must stay among the fixture's copied files, else every dispatch test gains a 'jobs: the job tick failed' line). Slice 2's notes weighed: no change needed for the job tick.
 
 ### RISA-1203 · chore · risa.json: land.batchWindow 15 once an installed release knows the key
 
@@ -239,9 +241,18 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1222 · bug · lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load
 
-- status: in-progress
+- status: ready
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
-- commit:
+- commit: e456e3cc
 
 - 2026-11-30 (prd/fixes-tooling): 2026-11-30 (prd/fixes-tooling): slice 92 (RISA-1221) found browser.sh's kill_tree printing 'Terminated: 15' on stderr under load: children were signalled before the parent shell, which reaped one and reported it. Fixed there by signalling the parent first (as stop_tree does). lease.sh's lease_kill_tree has the same children-first order; no flake seen from it yet.
+
+### RISA-1223 · bug · job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives
+
+- status: triaged
+- prd: self-recovery-7
+- owner:
+- commit:
+
+- 2026-11-30 (prd/self-recovery-7): From slice 4's hand-off: an agent record's pid is the launcher's, gone once the session is up; tickActions' groupAlive should read the side session's isLive for kind agent. Fix before slice 6 lands, or in slice 6's wave.
