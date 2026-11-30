@@ -16,11 +16,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                    | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------------ | ------------------------------ |
-| 89    | 29   | RISA-1212 | opus  | agent spawned 2026-11-29 | —                              |
+| Slice | Wave | Item      | Model | State             | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------- | ------------------------------ |
+| 89    | 29   | RISA-1212 | opus  | merged 2026-11-29 | 5cc6cc94                       |
 
-Wave 29: slice 89 only `takeLock` in `loops/dispatch.mjs` (~731 to ~800), a region of its own: asks-relay-2's hunks there are at ~147 to ~259 and ~3296 on. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+Wave 29: slice 89 only `takeLock` in `loops/dispatch.mjs` (~731 to ~800), a region of its own: asks-relay-2's hunks there are at ~147 to ~259 and ~3296 on. RISA-1203 still parked at inbox until a tag with the land schema is installed. Slice 89 found RISA-1213 (triaged: takeLock judges guard age by `Date.now()`, not the filesystem clock) for a later wave. Gate: CI unit.
 
 **Wave 28 landed** 2026-11-29 in main as 2f15e40b through PR #175: slice 88, opus (RISA-1211; merge d69b347a). Both backlog locks make a guard non-empty (an `owner.<pid>.<random>` file, renamed into place from `<lock>.takeover.new.<owner>`) and remove a stale guard only by deleting that owner file, then `rmdir`: a fresh guard has a different owner file and survives; an empty guard is a leftover the next taker replaces. CI unit green on 590a4bf0 (run 46339877471). Codex out of credits: landed `--no-review` on an unsynced tip (main's 12 commits shared no file). No docs fold (recovery.md's lock line stays true). Report filed; to-test/2026-11-29-2127-fixes-tooling.md; slice worktree removed.
 
