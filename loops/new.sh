@@ -10,6 +10,11 @@
 # (override the default), --base B (branch from B instead), --plan-file F (a
 # slice's plan text from F instead of the committed plan).
 #
+# The plan pulls (inbox.planning on): a store topic's slice, every prd worktree and
+# every plan worktree run `backlog plans pull <topic>` in the new worktree (a plan
+# worktree's with --new: a topic in neither the store nor the repo gets an empty store
+# copy); a failed pull warns and the cut goes on. Without the setting, no pull.
+#
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
 # `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
 # own headless session (slice-session.mjs start: record slice-<topic>-<n>, the
@@ -232,8 +237,18 @@ cd "$dir"
 # A store topic's slice: the store's plan and PRD into the worktree (`plans pull`,
 # excluded from git), so its prompt, fields and check hook read them as a repo plan's.
 # A failed pull warns and the cut goes on.
+# A PRD or plan worktree, with inbox.planning on: `plans pull` too, so an orchestrator
+# reads and keeps a store topic's plan there; a plan worktree's pull is `--new`, so a
+# topic in neither the store nor the repo starts as an empty store copy that `plans
+# save` writes to the store. A repo topic pulls nothing. A failed pull warns, as a
+# slice's does. Without the setting, no pull.
+pull_opts=()
+if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
+  plan_from_store=1
+  [[ $kind == prd ]] || pull_opts+=(--new)
+fi
 if ((plan_from_store)); then
-  backlog_run plans pull "$topic" --dir "$dir" ||
+  backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"} ||
     echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
 fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
