@@ -95,6 +95,12 @@
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
 //
+// Then, after the drain's actions, the job tick (job-tick.mjs, RISA-1202): `node job.mjs tick
+// --drain <the drain's state>` in the main checkout (--dry-run on a dry tick), paused or not:
+// a waiting job whose runner is gone and a lost `--rearm` one are re-armed (an agent job not
+// while draining or limited), another lost one reported once. Each line it prints is logged
+// as `jobs: <line>`; a failure is one line, and the tick carries on.
+//
 // Then, before the pick, the resume after a limit (resume.mjs): each managed orchestrator
 // or planner marked stalled whose reset has passed is claimed (its mark cleared), so the
 // pick never counts it as a death; a live one is ended (TERM, KILL a tick later), and a
@@ -2128,6 +2134,25 @@ function inboxReportStep(
   });
   out("keep-alive inbox: reported it can't open");
   return true;
+}
+
+// ---- the job tick ----------------------------------------------------------------
+
+/**
+ * The job tick (job-tick.mjs, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
+ * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
+ * fails is one line, never the tick's failure.
+ */
+function jobStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {string} */ drain,
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+) {
+  const args = [join(HERE, "job.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const r = run("node", args, { cwd: p.main, env });
+  for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
+  if (!r.ok)
+    out(`jobs: the job tick failed (exit ${r.code ?? "timeout"}): ${r.err.split("\n").pop() || "no output"}`);
 }
 
 // ---- the drain -------------------------------------------------------------------
@@ -4219,6 +4244,13 @@ export function tick(
     watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap, auto });
   } catch (e) {
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // The job tick (job-tick.mjs), after the drain: a job's re-arm or report; a failure is one line.
+  try {
+    jobStep(p, facts.drain.state, { dryRun, env, out });
+  } catch (e) {
+    out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
