@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1 landed in main as fdb406e3 (PR #191, --no-review: Codex out of credits). Wave 2 (slices 4, 5, 7, agents on opus) merged 2026-11-30; next: its CI run, then sync, PR, review, land. Open: the lost agent job re-arm issue (backlog, from slice 4's hand-off).
+**Now:** wave 1 landed as fdb406e3 (PR #191); wave 2 (slices 4, 5, 7) landed 2026-11-30 through PR #193 (unit run 46367457782, --no-review: Codex out of credits), report filed. Next session: wave 3, slice 6, blocked only by merged slices; before it, check `risa backlog prd list` that no running topic lists `loops/sample-project/prompt-golden.txt` or `loops/prompts/orchestrator.sh`. Weigh RISA-1223 (lost agent job re-arm reads the launcher's dead pid) for wave 3. At the last landing: the recovery.md _Jobs_ line (_How to run this plan_).
 
 | Slice | Wave | State  | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ------ | -------------------------------- |
