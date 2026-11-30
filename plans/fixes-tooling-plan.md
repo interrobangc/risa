@@ -16,9 +16,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------- | ------------------------------ |
-| 90    | 30   | RISA-1213 | opus  | starting | —                              |
+| Slice | Wave | Item      | Model | State         | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------- | ------------------------------ |
+| 90    | 30   | RISA-1213 | opus  | agent working | —                              |
 
 Wave 30 (2026-11-29): slice 90 (RISA-1213, `guardOld` on the filesystem clock). asks-relay-2 is done, so `loops/dispatch.mjs` is free; sync at the wave start needed no merge. RISA-1203 still parked at inbox until a tag with the land schema is installed.
 
