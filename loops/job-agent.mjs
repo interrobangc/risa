@@ -1,0 +1,367 @@
+// Agent jobs (RISA-1202): side work that needs an agent, run as a headless side session
+// (`side-<job id>`, kind `side`) under a job's runner, so a hand-off doesn't cut it off
+// and the next session under the same owner re-attaches with `risa job wait`. `job.mjs`
+// owns the records; this module reads and writes them through its reader and writer.
+//
+//   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
+//       writes a record of kind `agent` (session side-<id>, model, default opus, the
+//       prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
+//       starts its runner as `start` does; prints the id. Refused, one line, unless the
+//       machine config's `headless` lists `side`.
+//   node job-agent.mjs stop-hook
+//       the side session's Stop hook (headless.mjs settingsFor adds it): writes
+//       `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
+//       RISA_SESSION_NAME is that job's session and the turn's message opens with
+//       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
+//
+// The runner, for an agent job (superviseAgent): `session.sh side-<id> --kind side
+// --headless -- --model <m> "<prompt + addendum>"` in the job's cwd, with RISA_JOB_ID set
+// and RISA_CLAUDE_CONFIG_DIR the record's configDir (so a runner the tick re-armed under
+// the dispatcher's environment still opens it in the caller's folder); then every
+// RISA_JOB_POLL_MS it looks for the result file and at the session's record
+// (sessions.mjs isLive). The result: its text appended to the log, the session stopped
+// (`headless.mjs stop`), state done, exit 0. The session ending first, or a failed
+// launch: one line, state failed, exit 1.
+import { spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import {
+  JobRefusal,
+  callerOwner,
+  finishJob,
+  jobsDir,
+  logPath,
+  mainCheckout,
+  newId,
+  readRecord,
+  runnerCmdOf,
+  spawnRunner,
+  writeRecord,
+} from "./job.mjs";
+
+// machine.mjs and sessions.mjs (and what they import) load only when a function here
+// needs them: job.mjs imports this module, and the tick (job-tick.mjs) runs where only
+// the job modules are copied (dispatch-fixture.mjs).
+const require = createRequire(import.meta.url);
+/** @returns {typeof import("./machine.mjs")} */
+const machineMod = () => require("./machine.mjs");
+/** @returns {typeof import("./sessions.mjs")} */
+const sessionsMod = () => require("./sessions.mjs");
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const AGENT_USAGE = 'usage: risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+/** The model an agent job runs on unless told otherwise. */
+export const DEFAULT_MODEL = "opus";
+export const OFF_LINE =
+  "side agents are off on this machine (the machine config's headless lists no side): use a subagent";
+
+// ---- pure ----------------------------------------------------------------------
+
+/** The first line an agent job's final message opens with. @param {string} id */
+export const resultLine = (id) => `Job result: ${id}`;
+
+/**
+ * The prompt the side session gets: PROMPT, then the addendum on how its result is read.
+ * @param {string} prompt @param {string} id
+ */
+export const agentPrompt = (prompt, id) =>
+  `${prompt.trimEnd()}
+
+---
+You run as a headless job (${id}): nobody watches this session, and no one answers a question you ask here. When the work is done, open your final message with this line alone on the first line:
+
+${resultLine(id)}
+
+That message, all of it, is the job's result: put in it what the one who started the job needs.`;
+
+/**
+ * Whether TEXT is job ID's result: its first line (trimmed) is `Job result: <id>`.
+ * @param {unknown} text @param {string} id
+ */
+export function isResult(text, id) {
+  if (typeof text !== "string" || !id) return false;
+  return text.split("\n")[0].trim() === resultLine(id);
+}
+
+/** The session name of job ID. @param {string} id */
+export const sessionOf = (id) => `side-${id}`;
+
+/** The result file of job ID. @param {string} dir @param {string} id */
+export const resultPath = (dir, id) => join(dir, `${id}.result.json`);
+
+/**
+ * A new agent record, before its runner starts.
+ * @param {{ id: string, label: string, prompt: string, model: string, configDir: string | null, cwd: string, owner: string, now: Date, then?: string }} o
+ */
+export const newAgentRecord = ({ id, label, prompt, model, configDir, cwd, owner, now, then }) => ({
+  id,
+  kind: "agent",
+  label,
+  prompt,
+  model,
+  session: sessionOf(id),
+  configDir,
+  cwd,
+  owner,
+  started: now.toISOString(),
+  runnerPid: null,
+  runnerCmd: null,
+  pid: null,
+  state: "running",
+  ...(then ? { then: { cmd: then } } : {}),
+});
+
+// ---- helpers -------------------------------------------------------------------
+
+/** The session records' folder for a job in CWD. @param {Record<string, string | undefined>} env @param {string} cwd */
+export function sessionsDirOf(env, cwd) {
+  if (env.RISA_SESSIONS_DIR) return env.RISA_SESSIONS_DIR;
+  const main = mainCheckout(cwd);
+  return join(main ?? cwd, ".loops", ".sessions");
+}
+
+/**
+ * `headless.mjs stop <session>` for an agent record; returns its one line.
+ * @param {any} record @param {Record<string, string | undefined>} env
+ */
+export function stopSession(record, env) {
+  const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
+  const r = spawnSync("node", [join(HERE, "headless.mjs"), "stop", record.session], {
+    cwd,
+    env: { ...env, RISA_SESSIONS_DIR: sessionsDirOf(env, cwd) },
+    encoding: "utf8",
+  });
+  return `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").pop() ?? "";
+}
+
+// ---- the commands ----------------------------------------------------------------
+
+/**
+ * `agent`: the record, the detached runner; returns the id.
+ * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
+ */
+export function startAgent(args, env, cwd) {
+  let label = "";
+  let model = DEFAULT_MODEL;
+  let then = "";
+  let i = 0;
+  for (; i < args.length && args[i] !== "--"; i++) {
+    if (args[i] === "--label" && i + 1 < args.length) label = args[++i];
+    else if (args[i] === "--model" && i + 1 < args.length) model = args[++i];
+    else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
+    else throw new JobRefusal(`unknown option ${args[i]}; ${AGENT_USAGE}`);
+  }
+  const prompt = args
+    .slice(i + 1)
+    .join(" ")
+    .trim();
+  if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
+  let machine;
+  try {
+    machine = machineMod().loadMachineConfig({ env });
+  } catch (e) {
+    throw new JobRefusal(e instanceof Error ? e.message : String(e));
+  }
+  if (!machineMod().headlessKinds(machine).includes("side")) throw new JobRefusal(OFF_LINE);
+  const dir = jobsDir(env, cwd);
+  const owner = callerOwner(env, cwd);
+  const id = newId(owner, new Date());
+  writeRecord(
+    dir,
+    newAgentRecord({
+      id,
+      label: label || prompt.replace(/\s+/g, " ").slice(0, 60),
+      prompt,
+      model,
+      configDir: env.CLAUDE_CONFIG_DIR || null,
+      cwd,
+      owner,
+      now: new Date(),
+      then,
+    }),
+  );
+  spawnRunner(dir, id, env, cwd);
+  return id;
+}
+
+/**
+ * The runner for an agent record: the launch, then the poll for its result or end.
+ * @param {any} record @param {Record<string, string | undefined>} env
+ */
+export function superviseAgent(record, env) {
+  const id = record.id;
+  const dir = jobsDir(env, process.cwd());
+  const log = openSync(logPath(dir, id), "a");
+  const close = () => {
+    closeSync(log);
+    process.exit(0);
+  };
+  const say = (/** @type {string} */ line) => writeFileSync(log, `${line}\n`, { flag: "a" });
+  writeRecord(dir, { ...record, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) });
+  const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
+  const sessions = sessionsDirOf(env, cwd);
+  const poll = Math.max(1, Number(env.RISA_JOB_POLL_MS) || 1000);
+  let ended = false;
+  /** @type {number | null | undefined} */ let thenPid = null;
+  /** @type {NodeJS.Timeout | undefined} */ let timer;
+  const end = (/** @type {object} */ result) => {
+    if (ended) return;
+    ended = true;
+    if (timer) clearInterval(timer);
+    thenPid = finishJob(id, env, dir, log, result, close);
+  };
+  process.on("SIGHUP", () => {});
+  process.on("SIGINT", () => {});
+  process.on("SIGTERM", () => {
+    if (thenPid) {
+      try {
+        process.kill(-thenPid, "SIGTERM");
+      } catch {
+        // the follow-up is gone
+      }
+      return;
+    }
+    if (ended) return;
+    if (launcher.pid && launching)
+      try {
+        process.kill(-launcher.pid, "SIGTERM");
+      } catch {
+        // gone
+      }
+    end({ state: "stopped", exit: null, signal: "SIGTERM" });
+  });
+  const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
+  let launching = true;
+  const launcher = spawn(
+    "bash",
+    [
+      join(HERE, "session.sh"),
+      record.session,
+      "--kind",
+      "side",
+      "--headless",
+      "--",
+      "--model",
+      record.model || DEFAULT_MODEL,
+      agentPrompt(record.prompt, id),
+    ],
+    {
+      cwd,
+      detached: true,
+      stdio: ["ignore", log, log],
+      env: {
+        ...env,
+        RISA_JOB_ID: id,
+        RISA_JOBS_DIR: dir,
+        RISA_SESSIONS_DIR: sessions,
+        RISA_CLAUDE_CONFIG_DIR: configDir,
+      },
+    },
+  );
+  writeRecord(dir, { ...readRecord(dir, id), pid: launcher.pid ?? null });
+  launcher.on("error", (e) => {
+    launching = false;
+    say(`job: ${record.session} didn't start: ${e.message}`);
+    end({ state: "failed", exit: 1, signal: null });
+  });
+  /** The result, once its file is there: the log, the session stopped, done. */
+  const result = () => {
+    const file = resultPath(dir, id);
+    if (!existsSync(file)) return false;
+    let text;
+    try {
+      text = String(JSON.parse(readFileSync(file, "utf8")).text ?? "");
+    } catch {
+      return false;
+    }
+    say(text.replace(/\n$/, ""));
+    const stopped = stopSession(record, env);
+    if (stopped) say(`--- ${stopped}`);
+    end({ state: "done", exit: 0, signal: null });
+    return true;
+  };
+  launcher.on("exit", (code) => {
+    launching = false;
+    if (ended) return;
+    if (code !== 0) {
+      say(`job: ${record.session} didn't start headless (session.sh exited ${code})`);
+      return end({ state: "failed", exit: 1, signal: null });
+    }
+    const check = () => {
+      if (ended || result()) return;
+      const { isLive, processOf, readRecord: readSession } = sessionsMod();
+      const s = /** @type {any} */ (readSession(sessions, record.session));
+      if (s && isLive(s, processOf(s.pid ?? 0))) return;
+      if (result()) return;
+      say(`job: ${record.session} ended with no result (no message opening "${resultLine(id)}")`);
+      end({ state: "failed", exit: 1, signal: null });
+    };
+    timer = setInterval(check, poll);
+    check();
+  });
+}
+
+/**
+ * The Stop hook: writes the result file for this turn's message when it is the job's
+ * session's and opens with the result line. Returns the file written, or null.
+ * @param {string | Record<string, unknown>} input the hook's input (JSON text or parsed)
+ * @param {Record<string, string | undefined>} env
+ */
+export function stopHook(input, env = process.env, now = Date.now()) {
+  const id = env.RISA_JOB_ID;
+  const name = env.RISA_SESSION_NAME;
+  if (!id || !name || name !== sessionOf(id)) return null;
+  const parsed = typeof input === "string" ? JSON.parse(input) : input;
+  if (!parsed || typeof parsed !== "object") return null;
+  const dir = jobsDir(env, typeof parsed.cwd === "string" && parsed.cwd ? parsed.cwd : process.cwd());
+  const job = readRecord(dir, id);
+  if (!job || job.kind !== "agent" || job.session !== name) return null;
+  if (env.RISA_SESSIONS_DIR) {
+    const s = /** @type {any} */ (sessionsMod().readRecord(env.RISA_SESSIONS_DIR, name));
+    if (!s || s.kind !== "side") return null;
+    const sid = parsed.session_id;
+    if (typeof sid === "string" && sid && s.sessionId && sid !== s.sessionId) return null;
+  }
+  const text = parsed.last_assistant_message;
+  if (!isResult(text, id)) return null;
+  const file = resultPath(dir, id);
+  const tmp = join(dir, `.${id}.result.json.${process.pid}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify({ at: new Date(now).toISOString(), text }, null, 2)}\n`);
+  renameSync(tmp, file);
+  return file;
+}
+
+/** Whether this module is the script node runs (through any symlink), as is-main.mjs reads it. */
+const isMain = () => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
+  const [cmd] = process.argv.slice(2);
+  if (cmd === "stop-hook") {
+    // The hook can never hurt a session: exit 0 on any error.
+    try {
+      stopHook(readFileSync(0, "utf8"));
+    } catch {
+      /* swallowed */
+    }
+    process.exit(0);
+  }
+  console.error("usage: job-agent.mjs stop-hook");
+  process.exit(1);
+}
