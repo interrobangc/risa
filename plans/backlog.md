@@ -12,7 +12,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
-| `web-console` | — | — | — | RISA-1215; plan it now, land the plan held (user, 2026-11-29: a planner on it, on hold) |
+| `web-console` | hold | — | — | RISA-1215; plan it now, land the plan held (user, 2026-11-29: a planner on it, on hold) |
 | `private-planning` | done | — | `backlog/`, `loops/config.mjs`, `loops/ask.mjs`, `loops/cost.mjs`, `loops/planner-model.mjs`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
 | `private-planning-2` | done | `private-planning` | `loops/config.mjs`, `backlog/plan-home.mjs`, `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/check-plan.mjs`, `loops/cross-gate.mjs`, `loops/new.sh`, `loops/prompts/slice.sh`, `loops/rotate.sh`, `CHANGELOG.md` | — |
 | `private-planning-3` | — | `private-planning-2` | `backlog/plan-copy.mjs`, `backlog/backlog.mjs`, `loops/new.sh`, `loops/prompts/topic.sh`, `loops/prompts/orchestrator.sh`, `loops/prompts/plan.sh`, `loops/land.sh`, `loops/rm.sh`, `loops/landed.mjs`, `loops/dispatch.mjs` | — |
@@ -48,6 +48,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `ci-churn-3` | done | `ci-churn` | `loops/land-batch`, `loops/land-candidate`, `loops/land.sh`, `loops/land-journal.mjs`, `loops/config.mjs`, `risa.json`, `loops/docs/project-config.md`, `loops/docs/machinery.md` | — |
 | `self-recovery-7` | — | `self-recovery-6`, `fleet-placement` | `loops/headless.mjs`, `loops/machine.mjs`, `loops/session.sh`, `loops/drain.mjs`, `loops/resume.mjs`, `loops/job`, `loops/tidy-cli.mjs`, `loops/dispatch.mjs`, `loops/prompts/orchestrator.sh`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prd.sh` | — |
 | `private-planning-4` | — | `private-planning-3` | — | — |
+| `web-console-2` | — | `web-console` | — | RISA-1216; part 2 of the console |
 
 ## Summary
 
@@ -80,9 +81,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1210 | bug | live | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
 | RISA-1211 | bug | live | fixes-tooling | prd/fixes-tooling | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
 | RISA-1212 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs's takeover guard may have the stale-guard rmdir race RISA-1211 fixed in the backlog locks |
-| RISA-1213 | bug | triaged | fixes-tooling |  | dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210) |
+| RISA-1213 | bug | ready | fixes-tooling | prd/fixes-tooling | dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210) |
 | RISA-1214 | feature | triaged | private-planning-4 |  | Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3. |
 | RISA-1215 | feature | triaged | web-console |  | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
+| RISA-1216 | feature | triaged | web-console-2 |  | Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215). |
 
 ## Items
 
@@ -351,10 +353,10 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1213 · bug · dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210)
 
-- status: triaged
+- status: ready
 - prd: fixes-tooling
-- owner:
-- commit:
+- owner: prd/fixes-tooling
+- commit: dce0f088
 
 - 2026-11-29 (prd/fixes-tooling): Found by slice 89 (RISA-1212): loops/dispatch.mjs guardOld compares Date.now() with the owner file's mtime; a skewed filesystem clock can misjudge a guard stale or fresh. Mirror backlog/lock.mjs fsNow (probe file).
 
@@ -377,3 +379,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-29 (Robert Bo Davis): User (2026-11-29): "We need to talk about a web interface for riza in the morning with an installed PWA. The claude iphone app is painful." User (2026-11-29): "installed pwa if it will give me push. all three. go ahead and get a planner working on it on hold." Context from the backlog session: iOS 16.4+ gives Home Screen web apps Web Push (VAPID, Apple push service), no Apple developer account; needs HTTPS the phone reaches (proposed: tailnet-only via tailscale serve, plus a login, since it can act on the fleet); push permission needs a tap in the installed app; pushes from the ask hook (RISA_ASK_NOTIFY). Verify current iOS limits before planning. "All three" = asks to answer, fleet state, chat with the backlog session. Plan it, land the plan held: the build waits for the user.
 - 2026-11-29 (Robert Bo Davis): User (2026-11-29): "I also need to be able to see total context at a glance all the time for any chat i'm looking at. And the ability to see and interact with all risa based agents running"
 - 2026-11-29 (Robert Bo Davis): User (2026-11-29): "List of agents should have total context use as well for a quick glance"
+
+### RISA-1216 · feature · Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215).
+
+- status: triaged
+- prd: web-console-2
+- owner:
+- commit:
+
+- 2026-11-29 (plan/web-console): Cut from RISA-1215 by the web-console planner (2026-11-29): the item's 'interact with all risa based agents running' beyond answering their asks and reading their conversations, which part 1 does; part 1 sends only to backlog sessions.
