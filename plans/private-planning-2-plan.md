@@ -20,7 +20,7 @@
 
 **Wave 2:** landed in main as 1523f2f3 through PR #167 (2026-11-29; unit green, run 46327584122; `--no-review`, Codex out of credits; unsynced tip, main's 3 commits shared no file). Slice worktrees 2 and 3 removed. Report a272 filed.
 
-**Wave 3 (this session, 2026-11-29):** synced (no merge needed: main's 26 commits share no file); slices 4 and 5 started at once, agents on opus. Notes from wave 2: `plans status` prints kinds (`unsaved: plan`, exit 1; `saved`; `in the repo`); `pull`/`save` return `{ code, lines }` and throw `BacklogError` on refusal; `save` without a pull refuses (`plans pull <topic> first`); a repo topic's pull prints `nothing to pull: …` and exits 0. A `loops/` module that other test fixtures load imports `backlog/` lazily (or the fixture's copy list gains it). No docs at landing until part 3. The last landing ends with `risa rm private-planning-2`.
+**Wave 3 (this session, 2026-11-29):** synced (no merge needed: main's 26 commits share no file); slices 4 and 5 started at once (worktrees `private-planning-2-4`, `-5`), agents spawned on opus, watch running. Notes from wave 2: `plans status` prints kinds (`unsaved: plan`, exit 1; `saved`; `in the repo`); `pull`/`save` return `{ code, lines }` and throw `BacklogError` on refusal; `save` without a pull refuses (`plans pull <topic> first`); a repo topic's pull prints `nothing to pull: …` and exits 0. A `loops/` module that other test fixtures load imports `backlog/` lazily (or the fixture's copy list gains it). No docs at landing until part 3. The last landing ends with `risa rm private-planning-2`.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
