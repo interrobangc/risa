@@ -938,3 +938,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 **Acceptance criteria:**
 
 - The test passes 50 runs in a row under load (`for i in $(seq 50)`, with parallel CPU load), noted in the hand-off; any lock fix has its own unit test.
+
+## Slice 88: a waiter never removes a stale lock guard another waiter just made
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: backlog/lock.test.mjs loops/backlog-lock.test.mjs
+
+**Build (RISA-1211):** both backlog locks take over a stale lock under a guard directory, and remove a guard left by a crashed taker once it is old: `loops/lib.sh` `with_backlog_lock`'s helper (~809, `_lock_older "$guard" 10` then `rmdir "$guard"`) and `backlog/lock.mjs` (~64, `rmdirSync(guard)`). Two waiters can both judge the crashed guard old; the faster removes it and makes a fresh guard, then the slower one's `rmdir` removes that fresh guard, and both go on to hold the lock. Make removing a stale guard safe against this race in both locks (for instance: rename the stale guard to a name unique to the waiter and remove that, so only one waiter's rename succeeds and a fresh guard is never the one renamed; or re-check the guard's identity before removing it). Keep the two locks' behaviour the same, and say in the hand-off which way and why.
+
+**Acceptance criteria:**
+
+- Unit test in `backlog/lock.test.mjs`: with a crashed (old) guard and a hook that lets a second waiter act between the first waiter's removal of the stale guard and its takeover, the fresh guard survives and exactly one waiter holds the lock.
+- Unit test in `loops/backlog-lock.test.mjs`: the same for `with_backlog_lock` (two shell waiters on an old guard: exactly one runs its command at a time).
