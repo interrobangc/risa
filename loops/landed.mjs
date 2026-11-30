@@ -39,8 +39,8 @@
 //     standing topic, or already done. (rotate.mjs re-exports both.)
 //   - itemsLeft(items): the ids of a topic's items that aren't finished (landed,
 //     staging, live or dropped), from `backlog list --all --prd <t> --json`.
-//   - itemsLeftOf(repo, topic): itemsLeft of that list, run as a child in REPO;
-//     null when it can't be read.
+//   - itemsOf(repo, topic): that list ({ id, status }), run as a child in REPO;
+//     null when it can't be read. itemsLeftOf(repo, topic): itemsLeft of it.
 //   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
 //     landedTopics reads it ("" when missing).
 //
@@ -304,12 +304,12 @@ export function itemsLeft(items) {
 }
 
 /**
- * The topic's items not finished (`backlog list --all --prd <topic> --json`, run in REPO as a
- * child), or null when the list can't be read. @param {string} repo @param {string} topic
+ * The topic's items (`backlog list --all --prd <topic> --json`, run in REPO as a child), or null
+ * when the list can't be read. @param {string} repo @param {string} topic
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {string[] | null}
+ * @returns {{ id: string, status: string }[] | null}
  */
-export function itemsLeftOf(repo, topic, env = process.env) {
+export function itemsOf(repo, topic, env = process.env) {
   try {
     const out = execFileSync(process.execPath, [BACKLOG, "list", "--all", "--prd", topic, "--json"], {
       cwd: repo,
@@ -318,10 +318,20 @@ export function itemsLeftOf(repo, topic, env = process.env) {
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
     });
-    return itemsLeft(JSON.parse(out));
+    return JSON.parse(out);
   } catch {
     return null;
   }
+}
+
+/**
+ * The topic's items not finished (itemsOf), or null when the list can't be read.
+ * @param {string} repo @param {string} topic @param {NodeJS.ProcessEnv} [env]
+ * @returns {string[] | null}
+ */
+export function itemsLeftOf(repo, topic, env = process.env) {
+  const items = itemsOf(repo, topic, env);
+  return items && itemsLeft(items);
 }
 
 if (isMain(import.meta.url)) {
