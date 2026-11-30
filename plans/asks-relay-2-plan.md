@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-**Now:** wave 2 starting (session 2): synced (up to date with main), slices 2, 3, 4 started at once, each on opus. Wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Docs at landing: fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry.
+**Now:** wave 2 merged (slices 2, 3, 4 on opus; merges 7c6caee7, 78583459, 817e7474); CI unit run requested as the wave gate. Wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Docs at landing: fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry.
 
-| Slice | Wave | State                 | Merge into `prd/asks-relay-2` |
-| ----- | ---- | --------------------- | ----------------------------- |
-| 1     | 1    | merged                | 459e84fb                      |
-| 2     | 2    | started               | —                             |
-| 3     | 2    | handed off (0c3c1b0a) | —                             |
-| 4     | 2    | handed off (db396f22) | —                             |
+| Slice | Wave | State  | Merge into `prd/asks-relay-2` |
+| ----- | ---- | ------ | ----------------------------- |
+| 1     | 1    | merged | 459e84fb                      |
+| 2     | 2    | merged | 7c6caee7                      |
+| 3     | 2    | merged | 78583459                      |
+| 4     | 2    | merged | 817e7474                      |
 
 **Backlog:** claim RISA-429 as slice 1 starts; `done` after the last slice lands.
 
