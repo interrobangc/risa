@@ -330,6 +330,7 @@ import {
   finishDecision,
   finishPick,
   gatherFinish,
+  idleOf,
   landedWithCode,
 } from "./finish.mjs";
 import { doneFlags, itemsLeftOf, landedTopics } from "./landed.mjs";
@@ -375,7 +376,16 @@ import {
   requestNotice,
   settleRequest,
 } from "./session-requests.mjs";
-import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import {
+  isLive,
+  processOf,
+  processTable,
+  readRecord,
+  readRecords,
+  runs,
+  wrappedAs,
+  writeRecord,
+} from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
 import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
@@ -1210,6 +1220,76 @@ function endSession(
   } catch (e) {
     return `${word} failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
   }
+}
+
+/**
+ * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
+ * the record is live, and every live claude under `session.sh <session>` (a reopen the
+ * record doesn't name, or one left running after its worktree went). One running a call
+ * (finish.mjs idleOf) is `busy`: never ended mid-call, the launch waits a tick. Pure.
+ * @param {string} session
+ * @param {{ record: Record<string, any> | null, live: boolean,
+ *   table: Map<number, { ppid: number, args: string }>, claude: string,
+ *   heartbeats: { session: string, pid: number, running?: Record<string, { tool?: string }> }[] }} facts
+ * @returns {{ end: { pid: number, headless: boolean }[], busy: { pid: number, tool: string }[] }}
+ */
+export function supersededOf(session, { record, live, table, claude, heartbeats }) {
+  const headless = live && (record?.headless === true || record?.headless === "true");
+  const pids = new Set(live && Number(record?.pid) > 0 ? [Number(record?.pid)] : []);
+  for (const pid of table.keys())
+    if (runs(table.get(pid)?.args ?? "", claude) && wrappedAs(pid, table, claude) === session) pids.add(pid);
+  /** @type {{ pid: number, headless: boolean }[]} */ const end = [];
+  /** @type {{ pid: number, tool: string }[]} */ const busy = [];
+  for (const pid of pids) {
+    const hb = heartbeats.filter((h) => h.session === session && h.pid === pid);
+    const { call } = idleOf(hb, 0, 0);
+    if (call) busy.push({ pid, tool: call.tool ?? "a tool" });
+    else end.push({ pid, headless: headless && pid === Number(record?.pid) });
+  }
+  return { end, busy };
+}
+
+/**
+ * Before a launch of SESSION (a start, plan or reopen), ends the earlier sessions it
+ * supersedes (supersededOf), so one topic never has two orchestrators: a headless one
+ * through `headless.mjs stop`, any other with TERM, its record marked ended (only while it
+ * still names that pid). Returns false, ending nothing, when one is running a call: the
+ * launch waits a tick, as finish does.
+ */
+function endSuperseded(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {string} */ session,
+  /** @type {(l: string) => void} */ out,
+) {
+  const record = readRecord(p.sessions, session);
+  const live = !!record && isLive(record, processOf(record.pid ?? 0));
+  /** @type {Map<number, { ppid: number, args: string }>} */
+  let table = new Map();
+  try {
+    table = processTable();
+  } catch {
+    /* ps refused: the record alone */
+  }
+  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
+  const { end, busy } = supersededOf(session, { record, live, table, claude: claudeName(env), heartbeats });
+  if (busy.length) {
+    const calls = busy.map((b) => `pid ${b.pid} is running ${b.tool}`).join("; ");
+    out(`  ${session}: waits a tick: the earlier ${session} is mid-call (${calls})`);
+    return false;
+  }
+  for (const s of end) {
+    const how = endSession(p, env, { name: session, pid: s.pid, headless: s.headless, signal: "SIGTERM" });
+    if (!s.headless)
+      writeRecord(
+        p.sessions,
+        session,
+        { ended: new Date().toISOString(), exit: "superseded" },
+        { ifPid: s.pid },
+      );
+    out(`  ${session}: ended the earlier ${session} (pid ${s.pid}, ${how}): superseded by this launch`);
+  }
+  return true;
 }
 
 const PUSH_PREFIX = "Now send a PushNotification: ";
@@ -4530,6 +4610,8 @@ export function tick(
       const session = `${kind}-${topic}`;
       const dir = join(p.loops, name);
       const fresh = !existsSync(dir);
+      // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
+      if (!endSuperseded(p, env, session, out)) break;
       // Undoes this tick's worktree (rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so rm.sh could mark the topic done or clear a standing row's hot files).
@@ -4610,6 +4692,8 @@ export function tick(
     }
     case "reopen": {
       const session = /** @type {string} */ (choice.session);
+      // A live claude the dead record no longer names is ended first (RISA-1249).
+      if (!endSuperseded(p, env, session, out)) break;
       const r = run(
         "bash",
         [join(bin, "open-session.sh"), /** @type {string} */ (choice.worktree), "--background"],
