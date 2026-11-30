@@ -4,6 +4,20 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Affected-only slice checks:** a slice whose plan gives no `Check:` field now runs only the tests its diff affects, through the new config key `commands.affectedTests` (`loops/docs/project-config.md`), in place of the whole suite. To use it, set `commands.affectedTests` once the project pins this release; without it, the check runs as before (RISA-1254).
+- **The dispatcher's finish and `risa rm`** now leave a topic alone while it has items not landed or slices left, even when its `prd/` branch is fully merged into main; before, a landing during an orchestrator handover could tear the lane down. A `## Slice <n>` heading past the _Status_ table's last row, and a Slice cell holding a title after its number, now count as slices left. Nothing to do (RISA-1248).
+
+### Other changes
+
+- Plan sync: an edit a sync couldn't save to the store is saved by the next sync (RISA-1242); a sync whose store pull fails still finishes its merge with the branch's plan copies kept (RISA-1239); a sync with the store down and no cached clone stops with one line, not a stack trace (RISA-1241); its merge keeps git's conflict noise to itself (RISA-1243).
+- `risa backlog prd list` reads the cached plan store with no git call per file, and answers in about a second (RISA-1250).
+- Risa's own CI runs its tests in four shards beside a static job and joins their verdicts; a `prd/` or `hotfix/` pull request runs nothing, since its `ci/` push runs the same code (RISA-1255, RISA-1256).
+- The format check skips the excluded store plan copies (RISA-1246); `risa tidy` asks about branches whose tree still carries `plans/` (RISA-1236); `risa.json` sets the landing batch window to 15 minutes (RISA-1203).
+- Slice rotation's start wait scales with the load (RISA-1251); the tidy-cli and project-check golden tests hold under full-suite load (RISA-1244, RISA-1247).
+- `fixes-rules.md` says where it lives under `inbox.planning`, and `pr.sh`'s review line is reworded (RISA-1238); the self-recovery-4 spike moved into the store's research notes (RISA-1237).
+
 ## v0.5.2
 
 ### Other changes
