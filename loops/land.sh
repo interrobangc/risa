@@ -82,8 +82,9 @@
 # goes through its open PR, and land says it skipped the verdict.
 #
 # After a merge of a prd/ or hotfix/ branch whose diff isn't Markdown only, land
-# writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored): what
-# landed, how to try it, what wasn't checked, the follow-ups. Land writes it
+# writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored: risa
+# init adds the line, setup.mjs): what landed, how to try it, what wasn't
+# checked, the follow-ups. Land writes it
 # itself so it exists even if the session dies after merging; agents only add
 # files there. No file for a plan/ branch, a docs-only landing or a failed merge.
 # The same landings post a notice on the notice board (notice.mjs) for six

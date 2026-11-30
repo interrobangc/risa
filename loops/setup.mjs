@@ -27,6 +27,9 @@
 //       for), the backlog (its PRDs table, empty), the inbox and the archive; and, each
 //       only when missing (never over a file there), the skeptic brief's docs: the
 //       preferences doc and the planner's additions under docs/, plans/fixes-rules.md.
+//       Makes sure the repo's .gitignore has IGNORED's lines (.loops/, the worktrees;
+//       to-test/, land's reports), appending only the missing ones (creating the file
+//       when absent) and printing one line naming them; a rerun adds nothing.
 //       Prints a step for what it can't guess (a missing agents doc, a kept doc the
 //       brief can't read, another .md beside the preferences doc), the machine config
 //       line and the commit. Exit 2 with one line, writing nothing: outside a repo, a
@@ -34,7 +37,7 @@
 //       value the loader refuses (a prefix among them); exit 2 with the usage line on an
 //       unknown flag or --prefix kind, or a --prefix with no `=`.
 //
-// migratePlan and initFiles are the pure halves (no file system, no git), for tests.
+// migratePlan, initFiles and withIgnores are the pure halves (no file system, no git), for tests.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -63,6 +66,9 @@ const KEPT = new Set([PREFERENCES, PLANNER, FIXES_RULES]);
 // The never list's line as the skeptic brief reads it (skeptics.mjs's readRules).
 const NEVER_LINE =
   /\*\*Default on silence:\*\*.*Never \(`--waits`\):\s*.+?\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/m;
+
+/** The lines a project's .gitignore needs: the loops' worktrees, land's reports (land.sh). */
+export const IGNORED = [".loops/", "to-test/"];
 
 /** A refusal: one line, exit 2, nothing changed. */
 class Refusal extends Error {}
@@ -248,6 +254,35 @@ export function initFiles({
   };
 }
 
+/**
+ * TEXT (a .gitignore's, null when there's none) with IGNORED's missing lines appended,
+ * every other line as it was. A line matches with or without its leading or trailing
+ * slash.
+ * @param {string | null} text
+ * @returns {{ text: string, added: string[] }}
+ */
+export function withIgnores(text) {
+  const have = new Set((text ?? "").split("\n").map((l) => l.trim().replace(/^\/|\/$/g, "")));
+  const added = IGNORED.filter((line) => !have.has(line.replace(/\/$/, "")));
+  if (!added.length) return { text: text ?? "", added };
+  const head = text && !text.endsWith("\n") ? `${text}\n` : (text ?? "");
+  return { text: `${head}${added.join("\n")}\n`, added };
+}
+
+/**
+ * Makes ROOT's .gitignore have IGNORED's lines. Returns the line to print, or none.
+ * @param {string} root
+ * @returns {string[]}
+ */
+export function ensureIgnores(root) {
+  const file = join(root, ".gitignore");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : null;
+  const { text, added } = withIgnores(before);
+  if (!added.length) return [];
+  writeFileSync(file, text);
+  return [`${before === null ? "wrote" : "added to"} .gitignore: ${added.join(" ")}`];
+}
+
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, ...args) =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -402,12 +437,14 @@ export function init({ cwd = process.cwd(), name, trunk, check, prefixes }) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   }
+  const ignored = ensureIgnores(root);
   const config = JSON.parse(files[FOLDER_CONFIG] ?? "{}");
   const missing = [config.paths.agentsDoc, config.paths.docs].filter((rel) => !existsSync(join(root, rel)));
   return [
     ...Object.keys(files).map((rel) =>
       there.includes(rel) ? `kept ${rel} (already there)` : `wrote ${rel}`,
     ),
+    ...ignored,
     ...keptDocSteps(root, there),
     ...(missing.length
       ? [
@@ -415,7 +452,7 @@ export function init({ cwd = process.cwd(), name, trunk, check, prefixes }) {
         ]
       : []),
     `add this repo to ~/.risa/machine.json's repos: ${JSON.stringify({ path: main, work: true })}`,
-    `then commit: git add ${[...new Set(Object.keys(files).map((rel) => rel.split("/")[0]))].join(" ")} && git commit -m "chore: start risa"`,
+    `then commit: git add ${[...new Set(Object.keys(files).map((rel) => rel.split("/")[0])), ...(ignored.length ? [".gitignore"] : [])].join(" ")} && git commit -m "chore: start risa"`,
   ];
 }
 

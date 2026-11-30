@@ -178,6 +178,28 @@ describe("backlog plans", () => {
     expect(backlog(["plans", "show", "t", "history"]).status).toBe(1);
   });
 
+  it("pull --keep adopts a never-pulled worktree's differing copy as an edit, which save writes", () => {
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    const mine = `${PLAN}\n## Status\n\nthe branch's hand-over\n`;
+    writeFileSync(local("plan"), mine);
+    // Plain pull still refuses over it, and save refuses a worktree that never pulled.
+    const refused = backlog(["plans", "pull", "t"]);
+    expect(refused.status).toBe(1);
+    expect(refused.err).toContain("t-plan.md differs from the pull");
+    expect(backlog(["plans", "save", "t"]).err).toContain("hasn't pulled t");
+
+    const kept = backlog(["plans", "pull", "t", "--keep"]);
+    expect(kept.status, kept.err).toBe(0);
+    expect(kept.out).toContain("kept t-plan.md as unsaved edits");
+    expect(readFileSync(local("plan"), "utf8")).toBe(mine);
+    expect(readFileSync(local("prd"), "utf8")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    expect(backlog(["plans", "save", "t", "-m", "adopt"]).status).toBe(0);
+    expect(storeFile("sample/t-plan.md")).toBe(mine);
+    expect(storeFile("sample/t-prd.md")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+  });
+
   it("prd list reads a row whose plan is only in the store as planned", () => {
     const rows = JSON.parse(backlog(["prd", "list", "--json"], { cwd: dir }).out);
     expect(rows.map((r) => [r.topic, r.state])).toEqual([
