@@ -55,6 +55,7 @@ const ARCHIVE = `# Backlog archive
 - owner:
 - commit:
 `;
+const NOTHING_TO_MOVE = "nothing to move: origin/dev's plans/ holds no topic's plans";
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 /** A file at a revision, byte for byte. */
 const showRaw = (cwd, rev, rel) =>
@@ -164,6 +165,7 @@ describe("backlog to-store", () => {
     expect(r.out.split("\n")).toEqual([
       `moved ${BACKLOG_REL} and ${ARCHIVE_REL} to ${store} sample/backlog.md and sample/backlog-archive.md as ${git(store, "rev-parse", "main").slice(0, 7)}`,
       `risa.json sets inbox.planning and ${BACKLOG_REL} and ${ARCHIVE_REL} are gone, on origin/dev as ${originTip().slice(0, 7)}`,
+      NOTHING_TO_MOVE,
     ]);
     // The store: one commit, origin's texts byte for byte.
     expect(storeCommits()).toBe(1);
@@ -188,10 +190,59 @@ describe("backlog to-store", () => {
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
     expect(projectConfig().inbox.planning).toBe(true);
     expect(backlog(["list", "--all"])).toEqual(listed);
-    // A second move refuses, on the config the pickup brought.
+    // A second move, on the config the pickup brought, moves the plans: there are none.
     const again = backlog(["to-store"]);
-    expect(again.status).toBe(1);
-    expect(again.err).toBe("backlog: risa.json already sets inbox.planning: the backlog is in the store");
+    expect(again.err).toBe("");
+    expect(again.status).toBe(0);
+    expect(again.out).toBe(NOTHING_TO_MOVE);
+    expect(storeCommits()).toBe(1);
+  });
+
+  it("moves the plans with the backlog, leaving a topic with a worktree for a rerun once it's gone", () => {
+    for (const t of ["a", "b"]) writeFileSync(join(dir, `plans/${t}-plan.md`), `# ${t}'s plan\n`);
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "plans");
+    git(dir, "push", "-q", "origin", "dev");
+    git(dir, "branch", "prd/a"); // a leftover branch: no worktree, not busy
+    const wt = join(root, "sample-b");
+    git(dir, "worktree", "add", "-q", "-b", "prd/b", wt);
+    const before = originTip();
+
+    const r = backlog(["to-store"]);
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    const lines = r.out.split("\n");
+    expect(lines.slice(0, 2)).toEqual([
+      `moved ${BACKLOG_REL} and ${ARCHIVE_REL} to ${store} sample/backlog.md and sample/backlog-archive.md as ${git(store, "rev-parse", "main~").slice(0, 7)}`,
+      `risa.json sets inbox.planning and ${BACKLOG_REL} and ${ARCHIVE_REL} are gone, on origin/dev as ${git(origin, "rev-parse", "dev~").slice(0, 7)}`,
+    ]);
+    expect(lines.slice(2)).toEqual([
+      `moved the plans of a to ${store} sample/ as ${git(store, "rev-parse", "main").slice(0, 7)}`,
+      `plans/a-plan.md is gone, on origin/dev as ${originTip().slice(0, 7)}`,
+      "left b's plans on dev: a worktree on prd/b; a rerun moves them once it lands",
+    ]);
+    // Two trunk commits on the old tip, two store commits.
+    expect(git(origin, "rev-parse", "dev~2")).toBe(before);
+    expect(storeCommits()).toBe(2);
+    expect(showRaw(store, "main", "sample/a-plan.md")).toBe("# a's plan\n");
+    expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/b-plan.md");
+
+    // Once b's worktree is gone, a rerun (the setting on, after the pickup) moves b.
+    git(dir, "worktree", "remove", wt);
+    git(dir, "pull", "-q", "--ff-only", "origin", "dev");
+    const rerun = backlog(["to-store"]);
+    expect(rerun.err).toBe("");
+    expect(rerun.status).toBe(0);
+    expect(rerun.out.split("\n")).toEqual([
+      `moved the plans of b to ${store} sample/ as ${git(store, "rev-parse", "main").slice(0, 7)}`,
+      `plans/b-plan.md is gone, on origin/dev as ${originTip().slice(0, 7)}`,
+    ]);
+    expect(showRaw(store, "main", "sample/b-plan.md")).toBe("# b's plan\n");
+
+    git(dir, "pull", "-q", "--ff-only", "origin", "dev");
+    const done = backlog(["to-store"]);
+    expect(done.status).toBe(0);
+    expect(done.out).toBe(NOTHING_TO_MOVE);
   });
 
   describe("refuses, writing nothing to the store or the trunk", () => {
@@ -234,6 +285,21 @@ describe("backlog to-store", () => {
         originTip(),
         0,
       );
+    });
+
+    it("with an uncommitted change to a plan, before the backlog moves", () => {
+      writeFileSync(join(dir, "plans/a-plan.md"), "# a's plan\n");
+      git(dir, "add", ".");
+      git(dir, "commit", "-q", "-m", "a plan");
+      git(dir, "push", "-q", "origin", "dev");
+      writeFileSync(join(dir, "plans/a-plan.md"), "# a's plan, edited\n");
+      refused(
+        backlog(["to-store"]),
+        `plans/a-plan.md has uncommitted changes in ${dir}: commit and push them, or drop them, first; nothing was written`,
+        originTip(),
+        0,
+      );
+      expect(showRaw(origin, "dev", BACKLOG_REL)).toBe(TRACKER);
     });
 
     it("when the store already holds a backlog", () => {
