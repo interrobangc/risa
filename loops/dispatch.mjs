@@ -111,7 +111,9 @@
 //
 // After the pick, the finish of a landed topic (finish.mjs, finishStep): a non-standing
 // topic landed in the trunk (landedTopics or landedWithCode) with a worktree, a slot or a
-// row not done left; the first in row order whose decision acts (ends its idle recorded
+// row not done left. A merged topic with a slice or an item left is running, not finished
+// (RISA-1248), and rule 8's landed facts leave out one with an item left, so it's reopened.
+// The first in row order whose decision acts (ends its idle recorded
 // sessions, runs rm, files one report) or reports (once per topic, reasons and tip:
 // .dispatch.json `finish.reported`). Never while paused or draining; --dry-run prints
 // `finish: would …`.
@@ -330,7 +332,7 @@ import {
   gatherFinish,
   landedWithCode,
 } from "./finish.mjs";
-import { doneFlags, landedTopics } from "./landed.mjs";
+import { doneFlags, itemsLeftOf, landedTopics } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
 import {
@@ -1248,6 +1250,16 @@ export function worktreesOf(/** @type {string} */ main) {
 const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) =>
   s && Number(s) > 0 ? Number(s) : d;
 
+/**
+ * The landed topics (rule 8's guard) less any with an item not landed (RISA-1248): merged is
+ * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
+ * An unreadable item list keeps the topic landed, as before.
+ * @param {string} main @param {Record<string, { sha: string }>} landed
+ */
+function withItemsLanded(main, landed) {
+  return Object.fromEntries(Object.entries(landed).filter(([t]) => !itemsLeftOf(main, t)?.length));
+}
+
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
   const listed = backlog(p.main, ["prd", "list", "--json"]);
@@ -1296,7 +1308,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
     facts: {
       rows,
       worktrees,
-      landed: landedTopics(p.main, [...candidates]),
+      landed: withItemsLanded(p.main, landedTopics(p.main, [...candidates])),
       sessions: records.map((r) => ({
         name: r.name,
         live: r.live,
