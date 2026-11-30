@@ -6,7 +6,9 @@
 
 **From the user:** (none yet)
 
-**Now:** planned; not started.
+**Landing mode:** run everything through (started run-through; land each green wave unasked).
+
+**Now:** wave 1: slice 1 starting (agent on opus). RISA-429 claimed.
 
 | Slice | Wave | State | Merge into `prd/asks-relay-2` |
 | ----- | ---- | ----- | ----------------------------- |
