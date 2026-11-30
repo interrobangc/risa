@@ -166,6 +166,46 @@ describe("Risa's own rules", () => {
   });
 });
 
+describe("the tier data's toolingTier", () => {
+  /** The fixture project's plan, its tier data with `extra` merged in, in a temp root. */
+  const fixtureWith = (/** @type {object} */ extra) => {
+    const from = join(HERE, "fixture-project");
+    const project = loadConfig({ path: join(from, CONFIG_NAME) });
+    const dir = mkdtempSync(join(tmpdir(), "check-plan-tooling-"));
+    try {
+      const { tierData, checkPlanRules } = project.config.paths;
+      copyFileSync(join(from, checkPlanRules), join(dir, checkPlanRules));
+      const tiers = JSON.parse(readFileSync(join(from, tierData), "utf8"));
+      writeFileSync(join(dir, tierData), JSON.stringify({ ...tiers, ...extra }));
+      return checkPlanFor({ ...project, root: dir });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("set to unit, a tooling file proposes unit and keeps no verdict; docs still propose none", () => {
+    const p = fixtureWith({ toolingTier: "unit" });
+    expect(p.proposeTier(["loops/x.mjs"])).toEqual({ tier: "unit", reason: "tooling (loops/x.mjs)" });
+    expect(p.proposeTier(["loops/docs/x.md"])).toEqual({ tier: "none", reason: "docs and tooling only" });
+    expect(p.keepsVerdict(["loops/x.mjs"])).toBe(false);
+    expect(p.keepsVerdict(["README.md"])).toBe(true);
+  });
+
+  it("absent, a tooling file proposes none and keeps a verdict, as before", () => {
+    const p = fixtureWith({});
+    expect(p.proposeTier(["loops/x.mjs"])).toEqual({ tier: "none", reason: "docs and tooling only" });
+    expect(p.keepsVerdict(["loops/x.mjs"])).toBe(true);
+  });
+
+  it("this repo's own tier data asks for unit on a loops/ file", () => {
+    const risa = loadConfig({ path: join(HERE, "..", CONFIG_NAME) });
+    expect(JSON.parse(readFileSync(join(risa.root, risa.config.paths.tierData), "utf8")).toolingTier).toBe(
+      "unit",
+    );
+    expect(checkPlanFor(risa).proposeTier(["loops/x.mjs"]).tier).toBe("unit");
+  });
+});
+
 describe("reading the tier data", () => {
   it("waits until it is asked for: a broken tier file fails no import, and the CLI says so in one line", () => {
     const root = mkdtempSync(join(tmpdir(), "check-plan-tiers-"));

@@ -8,7 +8,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Models
 
-**Coding goes to opus or stronger:** any slice or fix with real logic (state, sync, permissions, new UX, refactors, unexplained bugs); if unsure it's mechanical, it isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic to work out: a rename, moving files, an edit spelled out line by line). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Redo a thin result on opus.
+**Coding goes to opus or stronger:** any slice or fix with real logic (state, sync, permissions, new UX, refactors, unexplained bugs); if unsure it's mechanical, it isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic: a rename, moving files, an edit spelled out line by line). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Redo a thin result on opus.
 
 ## Recovery
 
@@ -18,20 +18,20 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Rules across PRDs
 
-PRDs run side by side and land alone; keep out of the others' way:
+PRDs run side by side and land alone:
 
-- **Migrations take the next number** at landing, not when written: renumber on a clash with the trunk; never edit a landed one.
+- **Migrations take the next number** at landing, not when written: renumber on a clash; never edit a landed one.
 - **Seeds:** add rows; change one another topic's tests read only in a slice the plan names.
 - **Registries** (a manifest, an index, `CHANGELOG.md`): add your own entry in order; never rewrite the list.
 - **Hot files get regions first:** a running topic's hot files (`{{backlog}} prd list`) are edited only in a region of your own; more waits for a later wave.
 
 ## The check gate
 
-`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait for it. Tier none (docs, tooling) runs tooling tests only. A sync sharing no file from a green trunk tip keeps the verdict. The tier data's `waveTier` caps a wave before the PRD's last; the last takes the PRD's highest.
+`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait for it. Tier none (docs, tooling) runs tooling tests only; with the tier data's `toolingTier`, tooling proposes that tier, so CI stands in. A sync sharing no file from a green trunk tip keeps the verdict. `waveTier` caps a wave before the PRD's last, which takes the PRD's highest.
 
 ## Docs at landing
 
-At each landing, fold the wave's lasting decisions into the docs: the area doc they touch (_Area index_; a new area gets a doc and a row), the role doc for how a role works, the core for rules and pointers. Trim at least what you add. Then `{{prd}} status-trim <topic>`.
+At each landing, fold lasting decisions into the docs: the area doc they touch (_Area index_; a new area gets a doc and a row), the role doc for a role's work, the core for rules and pointers. Trim at least what you add. Then `{{prd}} status-trim <topic>`.
 
 ## Starting and steering
 

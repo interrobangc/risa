@@ -42,10 +42,11 @@
 //                   the core's own files (CORE_HARNESS), and the tier a change to it asks
 //                   for (optional: none, no harness)
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
-//                   core's own folders: a change only to tooling asks for no tier
+//                   core's own folders: a change only to tooling asks for no tier,
+//                   or the tier data's toolingTier when it sets one
 // A file's tier is the first that answers: Markdown (none), a package.json's scripts
-// (none), the suite's rules, byPath, the browser harness, tooling (none), else the
-// suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
+// (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
+// none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
 // them still asks for none.
 //   reachesCode     [{ match, why }]: what reaches a branch's code without an import,
@@ -212,7 +213,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
       `${file}: can't read the check plan's rules (${e instanceof Error ? e.message : e})`,
     ]);
   }
-  const { TIERS } = tierData(project);
+  const { TIERS, TOOLING_TIER } = tierData(project);
   const problems = checkPlanRulesProblems(data, TIERS);
   if (problems.length) throw new CheckPlanRulesError(problems.map((p) => `${file}: ${p}`));
 
@@ -257,7 +258,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
     if (isHarness(file)) return { tier: harnessTier, why: "the browser harness" };
-    if (isTooling(file)) return { tier: "none", why: "tooling" };
+    if (isTooling(file)) return { tier: TOOLING_TIER ?? "none", why: "tooling" };
     return { tier: suiteTier, why: "a file no rule covers" };
   };
 
@@ -325,8 +326,9 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     },
 
     /**
-     * Whether commits changing these files keep a verdict from before them: docs,
-     * tooling and CI's two lists. The browser harness doesn't, since a verdict ran it.
+     * Whether commits changing these files keep a verdict from before them: what
+     * proposes none (docs, and tooling without a toolingTier) and CI's two lists. The
+     * browser harness doesn't, since a verdict ran it.
      * @param {string[]} changed
      * @param {Map<string, { base: string | null, head: string | null }>} [packages]
      */
