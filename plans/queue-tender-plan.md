@@ -21,7 +21,7 @@
 
 **Wave 2** (slices 2, 3) merged 2026-11-29 (opus agents) as 42f169f6, d6db06ae; gate green (unit run 46329780982 on bf06342c); worktrees removed. PR #170: Codex out of credits, landed in main as 83b384f with --no-review (Codex didn't review it), on an unsynced tip (main's 4 commits shared no file); report filed. Docs at landing: nothing to fold (rules in the tender prompt and module headers; machinery.md line is slice 6's).
 
-**Wave 3** (slices 5, 6, opus agents): started 2026-11-29 by a fresh session; sync: no merge needed (main shares no file).
+**Wave 3** (slices 5, 6, opus agents): started 2026-11-29 by a fresh session, worktrees made, agents spawned; sync: no merge needed (main shares no file).
 
 **Open issues:** slice 5 must pass `tenderMin` (from `RISA_TENDER_MIN`) to `fallbackPushes` in `dispatch.mjs`, as it does `relayMin` (slice 2's note); the 'held for the tender' log line can use `TENDER_LINE` from asks.mjs. A `for: tender` ask whose tender dies early still counts `relayOverdue` from askedAt + TENDER_MIN (no death time recorded). slice 4: `context.mjs` has no `tender` kind, so the tender takes the `plan` limits (same soft/urgent as backlog, plus a 225k hard one); `context.mjs` was held for `fleet-placement`, now done: consider a follow-up.
 
