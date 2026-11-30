@@ -84,7 +84,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1212 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs's takeover guard may have the stale-guard rmdir race RISA-1211 fixed in the backlog locks |
 | RISA-1213 | bug | live | fixes-tooling | prd/fixes-tooling | dispatch.mjs takeLock judges a takeover guard's age by Date.now(), not the filesystem's clock as the backlog locks do (RISA-1210) |
 | RISA-1214 | feature | triaged | private-planning-4 |  | Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3. |
-| RISA-1215 | feature | triaged | web-console |  | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
+| RISA-1215 | feature | in-progress | web-console | prd/web-console | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
 | RISA-1216 | feature | dropped | web-console-2 |  | Risa console, part 2: send a message to any running Risa agent from the console (delivered by its hook on its next tool call; one waiting in the background gets it when it wakes), and start the console at login and after a reboot, so web push keeps running. After web-console (RISA-1215). |
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
 | RISA-1218 | bug | triaged | private-planning-3 |  | With inbox.planning on, an unreachable store reads as empty: planHome calls a store topic a repo topic, plans pull prints nothing to pull without a warning, and pull --new in a plan worktree starts a new store topic for one the store already holds |
@@ -375,9 +375,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1215 · feature · Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app
 
-- status: triaged
+- status: in-progress
 - prd: web-console
-- owner:
+- owner: prd/web-console
 - commit:
 
 - 2026-11-29 (Robert Bo Davis): User (2026-11-29): "We need to talk about a web interface for riza in the morning with an installed PWA. The claude iphone app is painful." User (2026-11-29): "installed pwa if it will give me push. all three. go ahead and get a planner working on it on hold." Context from the backlog session: iOS 16.4+ gives Home Screen web apps Web Push (VAPID, Apple push service), no Apple developer account; needs HTTPS the phone reaches (proposed: tailnet-only via tailscale serve, plus a login, since it can act on the fleet); push permission needs a tap in the installed app; pushes from the ask hook (RISA_ASK_NOTIFY). Verify current iOS limits before planning. "All three" = asks to answer, fleet state, chat with the backlog session. Plan it, land the plan held: the build waits for the user.
