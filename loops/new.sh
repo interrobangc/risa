@@ -12,8 +12,9 @@
 #
 # The plan pulls (inbox.planning on): a store topic's slice, every prd worktree and
 # every plan worktree run `backlog plans pull <topic>` in the new worktree (a plan
-# worktree's with --new: a topic in neither the store nor the repo gets an empty store
-# copy); a failed pull warns and the cut goes on. Without the setting, no pull.
+# worktree's, and a fixes-* prd worktree's, with --new: a topic in neither the store nor
+# the repo gets an empty store copy, a fixes topic's seeded with its plan skeleton and
+# saved); a failed pull warns and the cut goes on. Without the setting, no pull.
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
 # `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
@@ -240,16 +241,27 @@ cd "$dir"
 # A PRD or plan worktree, with inbox.planning on: `plans pull` too, so an orchestrator
 # reads and keeps a store topic's plan there; a plan worktree's pull is `--new`, so a
 # topic in neither the store nor the repo starts as an empty store copy that `plans
-# save` writes to the store. A repo topic pulls nothing. A failed pull warns, as a
-# slice's does. Without the setting, no pull.
+# save` writes to the store. A standing fixes topic (`fixes-*`, no planning phase)
+# pulls `--new` in its prd worktree too (RISA-1233): a new one gets the fixes plan
+# skeleton (plan-copy.mjs), saved to the store here in one store commit, so `plans
+# status` reads saved and the prompt's store line shows. A repo topic pulls nothing. A
+# failed pull or save warns, as a slice's pull does. Without the setting, no pull.
 pull_opts=()
 if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
   plan_from_store=1
-  [[ $kind == prd ]] || pull_opts+=(--new)
+  [[ $kind == prd && $topic != fixes-* ]] || pull_opts+=(--new)
 fi
 if ((plan_from_store)); then
-  backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"} ||
+  if pulled=$(backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"}); then
+    printf '%s\n' "$pulled"
+    if [[ $kind == prd && $pulled == "new store topic: $topic "* ]]; then
+      backlog_run plans save "$topic" --dir "$dir" -m "docs($topic): start the fixes plan" ||
+        echo "Warning: plans save $topic failed: $dir's skeleton plan is unsaved (risa backlog plans save $topic there)" >&2
+    fi
+  else
+    [[ -z $pulled ]] || printf '%s\n' "$pulled"
     echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
+  fi
 fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
 # worktree, here).

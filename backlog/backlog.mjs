@@ -117,7 +117,8 @@
 // blobs recorded in the worktree's git dir as the base. A repo topic reads as today.
 //   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
 //                                            refuses over a copy that differs from its base; --new:
-//                                            a topic in neither the store nor the repo gets an empty base;
+//                                            a topic in neither the store nor the repo gets an empty base
+//                                            (a fixes-* one an unsaved plan skeleton);
 //                                            --keep: a copy that differs stays, an unsaved edit over the store's
 //   backlog plans save <topic> [-m M|--message M] [--dir D]   the changed files, one store commit; refuses
 //                                            when the store's copy changed since the pull
