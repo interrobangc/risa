@@ -19,7 +19,7 @@
 # (RISA_CHECK_SLOTS, default 2), anything else (RISA_<KIND>_SLOTS,
 # default 1). The wait is --wait S, else RISA_<KIND>_WAIT, else 1200 s
 # (check: 1800 s); giving up exits 75. Waiters poll every RISA_<KIND>_POLL
-# (else RISA_LEASE_POLL, else 5) seconds.
+# (else RISA_LEASE_POLL, else 5) seconds, fractions allowed (tests poll fast).
 #
 # A lease is the directory <dir>/<N> (mkdir is the atomic take), holding a
 # `name` file of key=value lines: kind, worktree, check (what the holder is
@@ -131,6 +131,15 @@ lease_wait_max() {
   lease_env "$1" WAIT "$d"
 }
 lease_poll() { lease_env "$1" POLL "${RISA_LEASE_POLL:-5}"; }
+# lease_ms SECS → SECS (whole or a decimal, as 0.2) in milliseconds; else 5 s's.
+lease_ms() {
+  local i f=""
+  [[ $1 =~ ^[0-9]*(\.[0-9]*)?$ && $1 =~ [0-9] ]] || { echo 5000; return 0; }
+  i=${1%%.*}
+  [[ $1 != *.* ]] || f=${1#*.}
+  f=${f}000
+  echo $((10#${i:-0} * 1000 + 10#${f:0:3}))
+}
 
 # lease_here → the worktree's name (main for the main checkout).
 lease_here() {
@@ -457,7 +466,7 @@ lease_results() {
 # for, it prints the last result recorded, if any, and returns 0.
 lease_wait() {
   local kind=$1 wt=$2 timeout=$3 poll waited=0 mine announced="" log from=0 leased="" results
-  poll=$(lease_poll "$kind")
+  poll=$(lease_poll "$kind") # (waited counts milliseconds, so a poll may be a fraction)
   log=$(lease_result_log "$kind")
   [[ -z $log ]] || from=$(lease_bytes "$log")
   while :; do
@@ -469,7 +478,7 @@ lease_wait() {
         [[ -z ${results:-} ]] || printf '%s\n%s\n' "Its last $kind result, in $log:" "$results"
         return 0
       fi
-      echo "$wt's $kind is done (waited $(fmt_secs "$waited"))."
+      echo "$wt's $kind is done (waited $(fmt_secs $((waited / 1000))))."
       [[ -n $log ]] || return 0
       results=$(lease_results "$kind" "$wt" "$log" "${leased:-$from}")
       if [[ -z $results ]]; then
@@ -487,12 +496,12 @@ lease_wait() {
       printf '%s\n%s\n' "Waiting (up to $(fmt_secs "$timeout")) for $wt's $kind:" "$mine"
       announced=1
     fi
-    if ((waited >= timeout)); then
-      printf '%s\n%s\n' "Gave up after $(fmt_secs "$waited"): $wt's $kind is still running:" "$mine" >&2
+    if ((waited >= timeout * 1000)); then
+      printf '%s\n%s\n' "Gave up after $(fmt_secs $((waited / 1000))): $wt's $kind is still running:" "$mine" >&2
       return 75
     fi
     sleep "$poll"
-    waited=$((waited + poll))
+    waited=$((waited + $(lease_ms "$poll")))
   done
 }
 
@@ -506,7 +515,7 @@ lease_take() {
     lease_kind=$kind lease_path="" lease_n=0
     return 0
   fi
-  dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind")
+  dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind") # (waited: ms)
   [[ -n $wait_max ]] || wait_max=$(lease_wait_max "$kind")
   mkdir -p "$dir"
   while :; do
@@ -517,7 +526,7 @@ lease_take() {
     if ((old > 0)); then
       if lease_take_counted "$kind" "$label" "$slots" "$old"; then
         lease_waiting_clear
-        [[ -n $announced ]] && echo "Took $kind lease $lease_n of $slots after waiting $(fmt_secs "$waited")." >&2
+        [[ -n $announced ]] && echo "Took $kind lease $lease_n of $slots after waiting $(fmt_secs $((waited / 1000)))." >&2
         return 0
       fi
     fi
@@ -525,7 +534,7 @@ lease_take() {
       if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
         lease_waiting_clear
         if [[ -n $announced ]]; then
-          echo "Took $kind lease $n of $slots after waiting $(fmt_secs "$waited")." >&2
+          echo "Took $kind lease $n of $slots after waiting $(fmt_secs $((waited / 1000)))." >&2
         else
           ${lease_say:-:} "Took $kind lease $n of $slots."
         fi
@@ -546,15 +555,15 @@ lease_take() {
       lease_list_old "$kind" >&2
       announced=1
     fi
-    if ((waited >= wait_max)); then
-      echo "Gave up after $(fmt_secs "$waited") waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)). Holders:" >&2
+    if ((waited >= wait_max * 1000)); then
+      echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)). Holders:" >&2
       lease_list "$kind" >&2
       lease_waiting_clear
       return 75
     fi
-    lease_wait_beat "$kind" "$waited"
+    lease_wait_beat "$kind" $((waited / 1000))
     sleep "$poll"
-    waited=$((waited + poll))
+    waited=$((waited + $(lease_ms "$poll")))
   done
 }
 
