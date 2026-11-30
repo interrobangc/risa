@@ -1097,6 +1097,7 @@ function toStore(args) {
     gitDir,
     store: to,
     plansRel: config.paths.plans,
+    prefsRel: config.paths.preferences ?? null,
     configRel,
     remote: REMOTE,
     trunk: TRUNK,
