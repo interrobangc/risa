@@ -4,7 +4,8 @@
 // the real repository. The two-waiter test starts both waiters on a fresh lock
 // and ages it only once both are waiting, and its seams put both waiters at the
 // replace step at once unless the guard keeps one out, so a takeover without the
-// guard fails it every run (RISA-1173).
+// guard fails it every run (RISA-1173). With `date` 15 s ahead of the file
+// clock, a live guard looked a crashed taker's and both took it (RISA-1210).
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -15,6 +16,7 @@ import {
   realpathSync,
   rmSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,7 +62,8 @@ async function until(files, ms) {
 // waiter to get there too, which only a takeover without the guard lets happen;
 // there "b" goes second, so it replaces the lock "a" has just made. Under the
 // lock it logs its stay.
-const waiter = (id, all, meet = scaledWait(1000) / 1000) =>
+// With `skew`, its `date +%s` runs that many seconds ahead of the file clock.
+const waiter = (id, all, { meet = scaledWait(1000) / 1000, skew = 0 } = {}) =>
   new Promise((resolve) => {
     const every = (kind) => all.map((w) => `[[ -e $B/${kind}-${w} ]]`).join(" && ");
     const script = `source loops/lib.sh
@@ -77,7 +80,16 @@ _backlog_lock_taking() {
 hold() { echo "in $ID" >> "$B/log"; sleep 0.5; echo "out $ID" >> "$B/log"; }
 touch "$B/waiting-$ID"
 with_backlog_lock hold`;
-    const child = spawn("bash", ["-c", script], { cwd: repo, env: { ...process.env, B: root, ID: id } });
+    const env = { ...process.env, B: root, ID: id };
+    if (skew) {
+      const shim = join(root, "shim");
+      mkdirSync(shim, { recursive: true });
+      const real = execFileSync("bash", ["-c", "command -v date"], { encoding: "utf8" }).trim();
+      const date = `#!/bin/bash\nif [[ $1 == +%s ]]; then echo $(( $(${real} +%s) + ${skew} )); else exec ${real} "$@"; fi\n`;
+      writeFileSync(join(shim, "date"), date, { mode: 0o755 });
+      env.PATH = `${shim}:${env.PATH}`;
+    }
+    const child = spawn("bash", ["-c", script], { cwd: repo, env });
     let err = "";
     child.stderr.on("data", (d) => (err += d));
     child.on("close", (status) => resolve({ status, err }));
@@ -108,6 +120,22 @@ describe("with_backlog_lock over a stale lock", () => {
     const other = id === "a" ? "b" : "a";
     // Never two holders at once: one stay ends before the other starts.
     expect([first, ...rest]).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
+    expect(existsSync(lock)).toBe(false);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it("two waiters whose date runs 15 s ahead of the file clock: still one at a time (RISA-1210)", async () => {
+    const both = Promise.all([waiter("a", ["a", "b"], { skew: 15 }), waiter("b", ["a", "b"], { skew: 15 })]);
+    await until(["waiting-a", "waiting-b"], scaledWait(5000));
+    stale();
+    expect(await both).toEqual([
+      { status: 0, err: "" },
+      { status: 0, err: "" },
+    ]);
+    const [first] = log();
+    const id = first.slice(3);
+    const other = id === "a" ? "b" : "a";
+    expect(log()).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.takeover`)).toBe(false);
   });
