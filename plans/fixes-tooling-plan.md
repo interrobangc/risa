@@ -16,10 +16,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State              | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------ | ------------------------------ |
+| 85    | 26   | RISA-1208 | opus  | started 2026-11-29 | —                              |
 
-No slice in flight (2026-11-29, lane closed after wave 25: only RISA-1203 waits, parked at inbox until a tag with the land schema is installed).
+Wave 26 opened 2026-11-29 on RISA-1208 (session permission rules). RISA-1203 stays parked at inbox until a tag with the land schema is installed.
 
 **Wave 25 landed** 2026-11-29 in main as 770c12a through PR #164: slice 84, opus (RISA-1204; merge 9e39248b). land-batch's outcome waits pass the window's stamp (the spawned wait raced the outcome write), pinned by an in-process test; land-gate's three-landing dev-brake test split into three. CI unit green on the synced tip ca01df1c (run 46323910127). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (tests only). Report a269; to-test/2026-11-29-1843-fixes-tooling.md; slice worktree removed. When land.sh starts calling `land-batch.mjs wait`, it must pass join's stamp.
 
