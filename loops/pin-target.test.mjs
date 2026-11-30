@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { loadConfig } from "./config.mjs";
 import { pinTarget } from "./pin.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 
@@ -38,11 +39,17 @@ const release = (/** @type {string} */ home, /** @type {string} */ tag) => {
   return d;
 };
 
-/** A checkout (a `.git` folder) whose risa.json pins PIN (undefined: none). */
-const project = (/** @type {string | undefined} */ pin) => {
+/**
+ * A checkout (a `.git` folder) whose risa.json pins PIN (undefined: none), with EXTRA's
+ * keys added (keys only a newer release knows).
+ */
+const project = (
+  /** @type {string | undefined} */ pin,
+  /** @type {Record<string, unknown>} */ extra = {},
+) => {
   const d = fresh("project");
   mkdirSync(join(d, ".git"));
-  const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const raw = { ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), ...extra };
   if (pin === undefined) delete raw.risaVersion;
   else raw.risaVersion = pin;
   writeFileSync(join(d, "risa.json"), `${JSON.stringify(raw)}\n`);
@@ -146,6 +153,24 @@ describe("pinTarget", () => {
     raw.risaVersion = "0.2.0";
     writeFileSync(join(own.tree, "risa.json"), `${JSON.stringify(raw)}\n`);
     expect(pinTarget({ toolRoot: tool, env: {}, cwd: own.tree, home })).toEqual({ kind: "none" });
+  });
+
+  it("follows a pin in a config with a key only a newer release knows (RISA-1225)", () => {
+    const home = fresh("home");
+    const tool = release(home, "v0.2.0");
+    const newer = { newerOnlyKey: { planning: "store" } };
+    const d = project("0.1.0", newer);
+    // The full loader refuses it; the pin is read without it.
+    expect(() => loadConfig({ path: join(d, "risa.json") })).toThrow(/newerOnlyKey/);
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home })).toEqual({ kind: "missing", line: MISSING });
+    const older = release(home, "v0.1.0");
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home })).toEqual({ kind: "run", root: older });
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: project("0.2.0", newer), home })).toEqual({
+      kind: "none",
+    });
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: project(undefined, newer), home })).toEqual({
+      kind: "none",
+    });
   });
 
   it("is none for a config that doesn't load", () => {
