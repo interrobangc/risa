@@ -1,10 +1,9 @@
 // The stuck watch's `notified` stall (RISA-1033): a session whose newest transcript
 // event is a delivered notification and that has taken no turn since. Fixture
 // transcripts and heartbeats only, in the OS temp dir: no real session.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   STUCK_SESSION,
   notifiedAtOf,
@@ -13,6 +12,7 @@ import {
   transcriptNotifiedAt,
 } from "./dispatch-stuck.mjs";
 import { applyHeartbeat, heartbeatEvent } from "./heartbeat.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const LIMIT = 30 * 60_000;
@@ -88,8 +88,8 @@ describe("notifiedAtOf: the transcript's newest event is a notification", () => 
   });
 
   it("reads a transcript file's end; a missing file is null", () => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-stuck-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    // Removed when the test ends: a hook registered in a test body never runs (RISA-1274).
+    const dir = testTempDir("risa-stuck-");
     const file = join(dir, "t.jsonl");
     writeFileSync(file, `${[assistant(20), enqueue(11)].join("\n")}\n`);
     expect(transcriptNotifiedAt(file)).toBe(msAgo(11));

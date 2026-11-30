@@ -3,12 +3,12 @@
 // seam stops land before the merge, so nothing is pushed. A test file calls
 // useLandRepo() once; root and repo are each test's own.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** Each test's config (`root/config/`), for RISA_CONFIG: sampleFoldersConfig's. */
@@ -127,14 +127,14 @@ export function useLandRepo() {
   // into its own root and points the copy's origin at the copy's bare repo.
   let template;
   beforeAll(() => {
-    template = realpathSync(mkdtempSync(join(tmpdir(), "land-template-")));
+    template = realpathSync(tempDir("land-template-"));
     buildTemplate(template);
   });
   afterAll(() => {
-    if (template) rmSync(template, { recursive: true, force: true });
+    if (template) removeTemp(template);
   });
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "land-")));
+    root = realpathSync(tempDir("land-"));
     repo = join(root, "repo");
     cpSync(template, root, { recursive: true });
     git("remote", "set-url", "origin", join(root, "origin.git"));
@@ -148,7 +148,7 @@ export function useLandRepo() {
   });
   afterEach(() => {
     process.env.RISA_CONFIG = FIXTURE_CONFIG;
-    rmSync(root, { recursive: true, force: true });
+    removeTemp(root);
   });
 }
 
