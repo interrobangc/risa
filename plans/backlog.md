@@ -74,6 +74,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1206 | bug | live | fixes-bug | prd/fixes-bug | Backlog commit throws on a held .git/index.lock and leaves the main checkout's index stale |
 | RISA-1207 | feature | triaged | private-planning-3 |  | Private planning, part 3: the writers put PRDs and plans in the store (the planner's landing, the orchestrator's Status saved there, status-trim, fixes topics' appended slices, a PRD worktree pulled at start), the readers in land.sh, rm.sh, landed.mjs and dispatch.mjs read through the plan's home, risa backlog to-store moves the existing plans, and the docs. After part 2. |
 | RISA-1208 | bug | live | fixes-tooling | prd/fixes-tooling | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
+| RISA-1209 | bug | inbox |  |  | risa check's silence limit counts time queued for a browser lease |
 
 ## Items
 
@@ -300,3 +301,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (Robert Bo Davis): From the inbox: loops/context-settings.json, the settings every Risa session opens with, carries only hooks and no permissions.allow. In auto mode the safety classifier then judges each command by its look and refuses risa rm <topic> (worktree and branch removal) in an unattended orchestrator, so a finished PRD sits idle holding a lane until the user approves it (fleet-placement, 2026-11-29). The same is likely behind backlog sessions' denied pushes of main. Fix: add an allow list of Risa's own lifecycle commands (risa rm, risa land, risa end, risa rotate, the backlog push of the trunk) to the session settings, scoped to Risa's commands only; document it in machinery. (inbox key f296c6caddbf)
 - 2026-11-29 (Robert Bo Davis): User (2026-11-29): go ahead. Wrong behaviour in Risa's tooling (sessions stall), fixes-tooling.
+
+### RISA-1209 · bug · risa check's silence limit counts time queued for a browser lease
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-29 (Robert Bo Davis): From the inbox: From caretook's prd-fixes-ui (2026-11-29): slice 141's quick check (caretook commit accb5eed3) was killed as a hang (exit 124, 798 s) in its components step while both browser leases were held by main's web:components. No test failed; the same file then passed 33/33 alone. Fix: time spent waiting for a browser lease doesn't count as silence. (inbox key 3d42b9164eca)
