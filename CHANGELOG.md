@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.5.2
+
 ### Other changes
 
 - Risa's own ship hooks (`release/ship.mjs`) refuse a release whose `## Unreleased` holds no list line while `feat` or `fix` commits came since the last tag, in `check` and again before the release commit (RISA-1228).
