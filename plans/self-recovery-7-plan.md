@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1 landed in main as fdb406e3 (PR #191, unit run 46365163040, --no-review: Codex out of credits). Wave 2 started 2026-11-30 (slices 4, 5, 7, agents on opus); sync skipped (main shares no file); `fixes-tooling` lists only `loops/lease.sh`, so slice 5 is clear. Slice 2 left notes on RISA-1202 for slice 5 (dispatch.mjs swapOf/limited tick).
+**Now:** wave 1 landed in main as fdb406e3 (PR #191, --no-review: Codex out of credits). Wave 2 (slices 4, 5, 7, agents on opus) merged 2026-11-30; next: its CI run, then sync, PR, review, land. Open: the lost agent job re-arm issue (backlog, from slice 4's hand-off).
 
-| Slice | Wave | State                 | Merge into `prd/self-recovery-7` |
-| ----- | ---- | --------------------- | -------------------------------- |
-| 1     | 1    | merged                | 795241cc                         |
-| 2     | 1    | merged                | f001bdb0                         |
-| 3     | 1    | merged                | f332c993                         |
-| 4     | 2    | agent working         | —                                |
-| 5     | 2    | handed off (6b62355b) | —                                |
-| 6     | 3    | —                     | —                                |
-| 7     | 2    | handed off (6014138c) | —                                |
+| Slice | Wave | State  | Merge into `prd/self-recovery-7` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 795241cc                         |
+| 2     | 1    | merged | f001bdb0                         |
+| 3     | 1    | merged | f332c993                         |
+| 4     | 2    | merged | 40ec58cb                         |
+| 5     | 2    | merged | 2ec06879                         |
+| 6     | 3    | —      | —                                |
+| 7     | 2    | merged | a8986740                         |
 
 ## Architectural decisions
 
