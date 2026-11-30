@@ -1,0 +1,229 @@
+// tend.mjs: tendPlan's steps over stub facts, and `tend` through prd.sh on a temp .loops
+// (its own asks, sessions and dispatcher state; never the real .loops).
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { markState, tendPlan, tenderLive } from "./tend.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+
+const NOW = Date.parse("2026-11-29T03:00:00Z");
+const MIN = 60_000;
+const SINCE = NOW - 40 * MIN;
+const KEY = `stall:prd-demo:${SINCE}`;
+const ask = (id, more = {}) => ({
+  id,
+  kind: "question",
+  topic: "demo",
+  session: STUCK_SESSION,
+  askedAt: new Date(SINCE).toISOString(),
+  ...more,
+});
+const stall = (more = {}) => ({
+  stuck: { "prd-demo": { pid: 4242, since: SINCE, askId: "a3", ...more } },
+  asks: [ask("a3")],
+});
+const marked = (key, mark, minsAgo) => markState({}, key, mark, NOW - minsAgo * MIN);
+
+describe("tendPlan", () => {
+  it("a stall with an open question and no nudge gives nudge naming the session", () => {
+    const items = tendPlan(stall(), {}, NOW);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ key: KEY, step: "nudge", session: "prd-demo", askId: "a3" });
+    expect(items[0].line).toMatch(/stalled since/);
+  });
+
+  it("nudged 5 minutes ago gives nothing; 11 minutes ago gives to-user with asks --to-user and the id", () => {
+    expect(tendPlan(stall(), marked(KEY, "nudged", 5), NOW)).toEqual([]);
+    const items = tendPlan(stall(), marked(KEY, "nudged", 11), NOW);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ step: "to-user", askId: "a3" });
+    expect(items[0].line).toMatch(/asks --to-user a3$/);
+  });
+
+  it("an idle standing stall gives answer with close it out at once", () => {
+    const items = tendPlan(stall({ idle: true }), {}, NOW);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ step: "answer", askId: "a3" });
+    expect(items[0].line).toContain('answer a3 "close it out"');
+    expect(items[0].line).toContain("--report");
+  });
+
+  it("a stall whose ask is answered, gone, or marked handed gives nothing", () => {
+    const f = stall();
+    expect(
+      tendPlan({ ...f, asks: [ask("a3", { answeredAt: new Date(NOW).toISOString() })] }, {}, NOW),
+    ).toEqual([]);
+    expect(tendPlan({ ...f, asks: [] }, {}, NOW)).toEqual([]);
+    expect(tendPlan(f, marked(KEY, "handed", 1), NOW)).toEqual([]);
+    expect(tendPlan(stall({ idle: true }), marked(KEY, "answered", 1), NOW)).toEqual([]);
+    expect(tendPlan({ stuck: { "prd-demo": { pid: 1, since: SINCE } }, asks: [] }, {}, NOW)).toEqual([]);
+  });
+
+  it("a new stall of the same session (another since) is a new key", () => {
+    const f = stall({ since: SINCE + MIN });
+    const items = tendPlan(f, marked(KEY, "handed", 1), NOW);
+    expect(items.map((i) => i.step)).toEqual(["nudge"]);
+  });
+
+  it("a lock naming a gone pid: restart with no stop mark, nothing with one, to-user after two restarts in a day", () => {
+    const dead = { lock: { pid: 777, alive: false } };
+    const items = tendPlan(dead, {}, NOW);
+    expect(items).toEqual([expect.objectContaining({ key: "dispatch:777", step: "restart" })]);
+    expect(items[0].line).toMatch(/dispatch --restart$/);
+    const stopped = {
+      ...dead,
+      stopped: { pid: 777, why: "SIGTERM", stoppedAt: new Date(NOW).toISOString() },
+    };
+    expect(tendPlan(stopped, {}, NOW)).toEqual([]);
+    expect(tendPlan({ lock: { pid: 777, alive: true } }, {}, NOW)).toEqual([]);
+    expect(tendPlan({ lock: { pid: null, alive: false } }, {}, NOW)).toEqual([]);
+    const twice = markState(
+      marked("dispatch:500", "restarted", 600),
+      "dispatch:600",
+      "restarted",
+      NOW - 60 * MIN,
+    );
+    const second = tendPlan(dead, twice, NOW);
+    expect(second).toHaveLength(1);
+    expect(second[0]).toMatchObject({ key: "dispatch:777", step: "to-user" });
+    // One of the two over a day ago: a restart again.
+    const old = markState(
+      marked("dispatch:500", "restarted", 25 * 60),
+      "dispatch:600",
+      "restarted",
+      NOW - MIN,
+    );
+    expect(tendPlan(dead, old, NOW).map((i) => i.step)).toEqual(["restart"]);
+    // The restart of this pid marked, or the death handed: nothing.
+    expect(tendPlan(dead, marked("dispatch:777", "restarted", 1), NOW)).toEqual([]);
+    expect(tendPlan(dead, markState(twice, "dispatch:777", "handed", NOW), NOW)).toEqual([]);
+  });
+
+  it("no input ever gives rotate it now", () => {
+    const states = [{}, marked(KEY, "nudged", 1), marked(KEY, "nudged", 30), marked(KEY, "restarted", 1)];
+    const factsList = [
+      stall(),
+      stall({ idle: true }),
+      stall({ answer: "rotate" }),
+      { ...stall(), lock: { pid: 9, alive: false } },
+    ];
+    for (const f of factsList)
+      for (const s of states)
+        for (const at of [NOW, NOW + 120 * MIN])
+          for (const i of tendPlan(f, s, at)) expect(`${i.line} ${i.why}`).not.toMatch(/rotate/);
+  });
+
+  it("markState refuses an unknown mark", () => {
+    expect(() => markState({}, KEY, "rotated", NOW)).toThrow(/a mark is one of/);
+  });
+
+  it("tenderLive: a live record named tender, kind tender", () => {
+    expect(tenderLive({ sessions: [{ name: "tender", kind: "tender", live: true }] })).toBe(true);
+    expect(tenderLive({ sessions: [{ name: "tender", kind: "tender", live: false }] })).toBe(false);
+    expect(tenderLive({ sessions: [{ name: "tender", kind: "backlog", live: true }] })).toBe(false);
+    expect(tenderLive({})).toBe(false);
+  });
+});
+
+describe("tend through prd.sh", () => {
+  const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+  const root = mkdtempSync(join(tmpdir(), "tend-test-"));
+  /** @type {import("node:child_process").ChildProcess[]} */
+  const children = [];
+  let loops, asks, sessions, env;
+  beforeEach(() => {
+    loops = join(mkdtempSync(join(root, "main-")), ".loops");
+    asks = join(loops, ".asks");
+    sessions = join(loops, ".sessions");
+    mkdirSync(asks, { recursive: true });
+    mkdirSync(sessions, { recursive: true });
+    env = { ...process.env, RISA_ASKS_DIR: asks, RISA_SESSIONS_DIR: sessions, RISA_TEND_POLL: "1" };
+    delete env.RISA_TENDER_NUDGE_MIN;
+  });
+  afterEach(() => {
+    for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const run = (args) => spawnSync("bash", [PRD_SH, "tend", ...args], { cwd: root, encoding: "utf8", env });
+  const json = (args = []) => {
+    const r = run(["--json", ...args]);
+    expect(r.status, r.stderr).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  const since = Date.now() - 40 * MIN;
+  const fileStall = () => {
+    writeFileSync(
+      join(asks, "a1.json"),
+      JSON.stringify({
+        id: "a1",
+        kind: "question",
+        topic: "demo",
+        session: STUCK_SESSION,
+        text: "prd-demo looks stuck",
+        options: ["rotate it now", "leave it"],
+        askedAt: new Date(since).toISOString(),
+      }),
+    );
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ stuck: { sessions: { "prd-demo": { pid: 4242, since, askId: "a1" } } } }),
+    );
+  };
+  const liveTender = () =>
+    writeFileSync(
+      join(sessions, "tender.json"),
+      JSON.stringify({
+        kind: "tender",
+        pid: process.pid,
+        started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      }),
+    );
+
+  it("tend --json prints the items and tender none, then live with a live tender record", () => {
+    fileStall();
+    const out = json();
+    expect(out.tender).toBe("none");
+    expect(out.items).toEqual([
+      expect.objectContaining({ key: `stall:prd-demo:${since}`, step: "nudge", askId: "a1" }),
+    ]);
+    liveTender();
+    expect(json().tender).toBe("live");
+    const text = run([]);
+    expect(text.stdout.split("\n")[0]).toBe("tender: live");
+  });
+
+  it("--mark writes the state and a second tend reflects it", () => {
+    fileStall();
+    const key = `stall:prd-demo:${since}`;
+    const r = run(["--mark", key, "nudged"]);
+    expect(r.status, r.stderr).toBe(0);
+    const state = JSON.parse(readFileSync(join(loops, ".tender.json"), "utf8"));
+    expect(state.marks[key].mark).toBe("nudged");
+    expect(json().items).toEqual([]);
+    expect(run(["--mark", key, "nudged", "extra"]).status).toBe(2);
+    expect(run(["--mark", key, "bogus"]).status).toBe(2);
+  });
+
+  it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {
+    const child = spawn("bash", [PRD_SH, "tend", "--watch"], {
+      cwd: root,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(child);
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    const exit = new Promise((r) => child.once("exit", (code) => r(code)));
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(child.exitCode).toBe(null);
+    fileStall();
+    expect(await exit).toBe(0);
+    expect(out).toBe(`stall:prd-demo:${since}\n`);
+  });
+});
