@@ -6,10 +6,10 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State   | Merge into `prd/private-planning-4` |
-| ----- | ---- | ------- | ----------------------------------- |
-| 1     | 1    | pending |                                     |
-| 2     | 2    | pending |                                     |
+| Slice | Wave | State                                               | Merge into `prd/private-planning-4` |
+| ----- | ---- | --------------------------------------------------- | ----------------------------------- |
+| 1     | 1    | running (opus agent, worktree private-planning-4-1) |                                     |
+| 2     | 2    | pending                                             |                                     |
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
