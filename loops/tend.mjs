@@ -38,12 +38,15 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, factsPaths, listAsks } from "./asks.mjs";
+import { awaitsAnswer, factsPaths, listAsks, tenderLive } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { isMain } from "./is-main.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { lockPid } from "./status-extra.mjs";
+
+/** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
+export { tenderLive };
 
 /** Minutes after a nudge before a stall still open goes to the user (RISA_TENDER_NUDGE_MIN). */
 export const NUDGE_MIN = 10;
@@ -54,14 +57,6 @@ export const RESTART_WINDOW_MS = 24 * 60 * 60_000;
 export const MARKS = ["nudged", "answered", "restarted", "handed"];
 /** Seconds between `tend --watch`'s polls (RISA_TEND_POLL). */
 export const POLL_S = 30;
-
-/**
- * Whether a tender is live: a live record named `tender`, kind `tender`. Slice 2's
- * asks.mjs tenderLive replaces this copy. Pure.
- * @param {{ sessions?: { name: string, kind?: string, live: boolean }[] }} facts
- */
-export const tenderLive = (facts = {}) =>
-  (facts.sessions ?? []).some((s) => s.name === "tender" && s.kind === "tender" && s.live);
 
 /**
  * @typedef {{ pid?: number, since: number, askId?: string, idle?: boolean, answer?: string }} Stall
