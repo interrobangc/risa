@@ -318,6 +318,121 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   });
 });
 
+describe("the slice check's affected tests, for a slice with no Check field (RISA-1254)", () => {
+  // A sample repo like the one above, its config setting commands.affectedTests
+  // too (a stub that echoes the files it is given); the slice branch commits a
+  // change, a new tooling-like test and a deletion against `base`.
+  const PLAN =
+    "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
+  let aff, base;
+  const git = (...a) => spawnSync("git", ["-C", aff, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    aff = join(root, "affected");
+    makeRepo(aff, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "src/x.mjs": "export const x = 1;\n",
+        "src/gone.mjs": "export const gone = 1;\n",
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "echo static ran",
+      testFile: "echo test file:",
+      affectedTests: "echo affected:",
+    });
+    writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    git("commit", "-qam", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/4");
+    writeFileSync(join(aff, "src/x.mjs"), "export const x = 2;\n");
+    writeFileSync(join(aff, "src/y.test.mjs"), "// a test\n");
+    rmSync(join(aff, "src/gone.mjs"));
+    git("add", "-A");
+    git("commit", "-qm", "the slice");
+    mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
+    writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
+    chmodSync(join(aff, "node_modules/.bin/vitest"), 0o755);
+  });
+  const on = (branch, args, extra = {}) => {
+    git("checkout", "-q", branch);
+    return hook(args, extra, aff, aff);
+  };
+
+  it("runs static, then affectedTests with exactly the changed files, not the hook", () => {
+    const r = on("part/t/4", ["slice", base, "0"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("sample check:");
+    expect(r.out).toContain("static ran\naffected: src/x.mjs src/y.test.mjs\n");
+    expect(r.step).toBe("unit");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("then runs only the changed test files of the tooling projects, never the whole suite", () => {
+    const r = on("part/t/4", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests src/y.test.mjs`]);
+  });
+
+  it("runs no test with no changed file, and says so", () => {
+    git("checkout", "-q", "part/t/4");
+    const head = git("rev-parse", "HEAD").stdout.trim();
+    const r = on("part/t/4", ["slice", head, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("changes no file");
+    expect(r.out).not.toContain("affected:");
+    expect(r.out).toContain("runs no tooling test");
+    expect(r.ran).toEqual([]);
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("puts the command in failed when the affected tests fail", () => {
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    const failing = { ...cfg, commands: { ...cfg.commands, affectedTests: "false" } };
+    writeFileSync(join(aff, "risa.json"), JSON.stringify(failing));
+    try {
+      const r = on("part/t/4", ["slice", base, "1"]);
+      expect(r.status).toBe(1);
+      expect(r.failed).toEqual(["false"]);
+      expect(r.ran).toEqual([]);
+    } finally {
+      writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+
+  it("--steps prints static,unit for it", () => {
+    expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("static,unit\n");
+    expect(on("part/t/4", ["--steps", "slice", base, "1"]).out).toBe("static,unit,tooling\n");
+    expect(on("part/t/4", ["--steps", "quick", base, "0"]).out).toBe("check\n");
+  });
+
+  it("leaves a Check field to win over affectedTests", () => {
+    git("checkout", "-q", "-B", "part/t/3", "part/t/4");
+    const r = on("part/t/3", ["slice", base, "0"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("test file: loops/a.test.mjs\n");
+    expect(r.out).not.toContain("affected:");
+  });
+
+  it("runs the hook as now with affectedTests unset", () => {
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(join(aff, "risa.json"), JSON.stringify({ ...cfg, commands }));
+    try {
+      const r = on("part/t/4", ["slice", base, "1"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toMatch(/^sample check: slice /);
+      expect(r.out).not.toContain("affected:");
+      expect(r.ran).toEqual([TOOLS]);
+      expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("check\n");
+    } finally {
+      writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+});
+
 describe("the check's tooling step reruns a failed test file", () => {
   it("a file that passes alone passes the step and is reported as a flake", () => {
     const r = hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:1" });
