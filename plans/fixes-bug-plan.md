@@ -35,7 +35,8 @@
 | 65    | 25   | RISA-1200 | opus  | merged  | ffbd458                    |
 | 66    | 26   | RISA-1205 | opus  | merged  | 5dffabaa                   |
 | 67    | 27   | RISA-1206 | opus  | merged  | 5776a2bd                   |
-| 68    | 28   | RISA-1218 | opus  | started | —                          |
+| 68    | 28   | RISA-1218 | opus  | merged  | ecbb4952                   |
+| 69    | 29   | RISA-1225 | opus  | planned | —                          |
 
 Slices 1–42 (waves 1–13) are merged and landed (their merge SHAs are in git: `git log --merges main`). Waves 1–7 (slices 1–29) landed 2026-11-28; their lines are in [`fixes-bug-history.md`](fixes-bug-history.md).
 
@@ -47,7 +48,7 @@ Waves 8–25 (slices 30–65) landed 2026-11-28/29; their lines are in the histo
 
 **Wave 28** (slice 68, RISA-1218): landed 2026-11-29 in main as 0e7f0947 through PR #183 (tier unit, run 46353883806 on 24fdb9eb; Codex out of credits, so `--no-review`, unreviewed; landed on an unsynced tip, main's one new commit sharing no file); to-test file `to-test/2026-11-29-2340-fixes-bug.md`; report filed. Slice worktree removed. No doc fold (the rule lives in plan-home.mjs's comments). Slice note: `prd list` now errors on a never-fetched, unreachable planning store instead of counting no store topics.
 
-**For the next session:** no slice in flight (idle hand-over after wave 28 landed); no triaged fixes-bug item waits. First `risa backlog ingest`, `risa backlog list`, `risa backlog prd list`, `risa sync`; with nothing waiting, set a background wait on `risa backlog list` for a new triaged fixes-bug item.
+**Wave 29** (slice 69, RISA-1225, opus): planned 2026-11-30; hot files `loops/pin.mjs`, `loops/pin-target.test.mjs`, `loops/pin.test.mjs`, `bin/risa`.
 
 **Standing lessons:** a new slice goes at the end of the file, after the last slice (_Status_ sits near the top). a test fixture that copies `loops/pin.mjs` into a fake release must copy `loops/machine.mjs` and `loops/flavor.mjs` too (ls.sh hides the import error). land any wave that touches `loops/*.mjs` or `backlog/*.mjs` code at tier unit, never none (macOS and the CI's Linux differ). The full local check fails under load; gate on `risa ci run unit --wait`. `risa wait check --timeout` takes whole seconds. Pipe `risa slice` to a file, never to `head`. `risa pr` refuses when main has moved: sync right before it. The CI gate tests this branch's tip, so when a fix the gate needs is in main, `risa sync --force` (plain sync skips a merge sharing no file). Push the tip with `risa pr` after any _Status_ commit, before `land`. `risa serve --restart` has no hook here: skip it. The backlog session is `Adm Cartwright · backlog (risa)`.
 
@@ -748,3 +749,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`backlog/plan-home.test.mjs`): with `inbox.repo` naming a missing store and no clone, `planHome` throws naming the store; with a clone holding a fetched tip and the remote gone, it reads that tip as today.
 - Unit test (`backlog/plan-copy.test.mjs`): `pull` on an unreachable store exits non-zero with the store's name and no "nothing to pull" line; `pull --new` refuses and writes no base or excludes; a reachable store with no such topic still pulls `--new` as today.
+
+## Slice 69: An older release follows a pin even when the config uses a key only the newer one knows
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/pin-target.test.mjs loops/pin.test.mjs
+
+**Build (RISA-1225):** `pinTarget` and `pinWarningAt` (`loops/pin.mjs`) read `risaVersion` through `loadConfig`, which validates the whole config. So release 0.4.0 on PATH, in a project pinned to 0.5.0 whose config uses a key only 0.5.0 knows (`inbox.planning`), hits "inbox.planning: unknown key", the catch returns `none`, and 0.4.0 runs and then refuses every command (the dispatcher too: it re-execs onto 0.4.0). Read the pin leniently: parse the config file (whatever forms `configPath`/`configFor` can name, as `loadConfig` parses them, with no key validation), take `risaVersion`, and follow it; the full validation stays for the run itself, under the release the pin picks. A config that doesn't parse at all still has no pin (`none`), as today. Find any other place that reads the pin before re-exec (the dispatcher, `bin/risa`) and route it through the same lenient read; say in the hand-off which ones there were.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/pin-target.test.mjs`): a pinned config with an unknown key follows the pin (`run` the installed pinned release, or `missing` with the install line when it isn't installed); an unparseable config still gives `none`; the existing cases pass unchanged.
+- Unit test (`loops/pin.test.mjs`): `pinWarningAt` warns on a mismatched pin in a config with an unknown key.
