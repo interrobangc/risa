@@ -16,19 +16,17 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                                                | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------------------------------------------------------- | ------------------------------ |
-| 88    | 28   | RISA-1211 | opus  | merged 2026-11-29 (owner file in the guard; check green on 06e00a21) | d69b347a                       |
+| Slice | Wave | Item      | Model | State             | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------- | ------------------------------ |
+| 89    | 29   | RISA-1212 | opus  | merged 2026-11-29 | 5cc6cc94                       |
 
-Wave 28 (2026-11-29): slice 88 only; hot files set to lib.sh, backlog/lock.mjs and both lock tests. Filed RISA-1212 (slice 88's find: dispatch.mjs's takeover guard, same race) triaged for wave 29. Gate: CI run on the merged tip. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+Wave 29: slice 89 only `takeLock` in `loops/dispatch.mjs` (~731 to ~800), a region of its own: asks-relay-2's hunks there are at ~147 to ~259 and ~3296 on. RISA-1203 still parked at inbox until a tag with the land schema is installed. Slice 89 found RISA-1213 (triaged: takeLock judges guard age by `Date.now()`, not the filesystem clock) for a later wave. Gate: CI unit.
+
+**Wave 28 landed** 2026-11-29 in main as 2f15e40b through PR #175: slice 88, opus (RISA-1211; merge d69b347a). Both backlog locks make a guard non-empty (an `owner.<pid>.<random>` file, renamed into place from `<lock>.takeover.new.<owner>`) and remove a stale guard only by deleting that owner file, then `rmdir`: a fresh guard has a different owner file and survives; an empty guard is a leftover the next taker replaces. CI unit green on 590a4bf0 (run 46339877471). Codex out of credits: landed `--no-review` on an unsynced tip (main's 12 commits shared no file). No docs fold (recovery.md's lock line stays true). Report filed; to-test/2026-11-29-2127-fixes-tooling.md; slice worktree removed.
 
 **Wave 27 landed** 2026-11-29 in main as 26e64445 through PR #174: slices 86 (RISA-1209; merge c2c97534) and 87 (RISA-1210; merge 8ca04460), both opus. A lease wait inside a check rewrites `$RISA_CHECK_STATE/lease-wait` (`lease_wait_beat` in `loops/lease.sh`), which resets `check-run.sh`'s silence clock. Both backlog locks (`lib.sh` `_lock_older`, `backlog/lock.mjs` `fsNow`) read ages on the filesystem's clock via a probe file; the CI flake was the shell test `loops/backlog-lock.test.mjs`, not the one the slice named. CI unit green on c03d3159 (run 46337975710). Codex out of credits: landed `--no-review` on an unsynced tip (main's 11 commits shared no file). No docs fold (no role doc names the silence limit or the lock clock). Report filed; to-test/2026-11-29-2108-fixes-tooling.md; slice worktrees removed. Caretook asked to be told when a release ships RISA-1209.
 
-**Wave 26 landed** 2026-11-29 in main as 81cef3a0 through PR #166: slice 85, opus (RISA-1208; merge 015de16e). Session settings (`loops/context-settings.json`, mirrored in `loops/inbox-settings.json`; headless slices inherit them) allow `Bash(risa rm|land|end|rotate|backlog:*)` and nothing else. CI unit green on 60eee9bd (run 46326723542). Codex out of credits: landed `--no-review` on an unsynced tip (main's 3 commits shared no file). Docs folded in the slice (machinery.md _Allowed commands_; its budget rose to 2707 B). Report a271; to-test/2026-11-29-1916-fixes-tooling.md; slice worktree removed.
-
-**Wave 25 landed** 2026-11-29 in main as 770c12a through PR #164: slice 84, opus (RISA-1204; merge 9e39248b). land-batch's outcome waits pass the window's stamp (the spawned wait raced the outcome write), pinned by an in-process test; land-gate's three-landing dev-brake test split into three. CI unit green on the synced tip ca01df1c (run 46323910127). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (tests only). Report a269; to-test/2026-11-29-1843-fixes-tooling.md; slice worktree removed. When land.sh starts calling `land-batch.mjs wait`, it must pass join's stamp.
-
-Waves 1 to 24: in git history (waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 26: in git history (waves 25 and 26: land-batch waits pass the window's stamp, sessions allow Risa's lifecycle commands; waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
@@ -950,3 +948,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test in `backlog/lock.test.mjs`: with a crashed (old) guard and a hook that lets a second waiter act between the first waiter's removal of the stale guard and its takeover, the fresh guard survives and exactly one waiter holds the lock.
 - Unit test in `loops/backlog-lock.test.mjs`: the same for `with_backlog_lock` (two shell waiters on an old guard: exactly one runs its command at a time).
+
+## Slice 89: the dispatcher's lock takeover never removes a fresh guard another taker just made
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1212):** `loops/dispatch.mjs` `takeLock` (~731 to ~800) takes over a dead holder's lock under a guard directory `<lock>.takeover`, and removes a guard older than `TAKEOVER_STALE_MS` as a crashed taker's (`rmdirSync(guard)` ~770). Two takers can both judge the crashed guard old; the faster removes it and makes a fresh guard, then the slower one's `rmdirSync` removes that fresh guard, and both go on to take the lock. Fix it the way slice 88 (RISA-1211) fixed the backlog locks in `backlog/lock.mjs`: the guard holds an owner file (`owner.<pid>.<random>`, renamed into place), a stale guard is removed only by deleting the owner file it was judged by and then `rmdir`, so a fresh guard (another owner file) survives, and an empty guard is a leftover the next taker replaces. Reuse `backlog/lock.mjs`'s helpers if they can be shared without a new import cycle; otherwise mirror them. `loops/dispatch.mjs` is a hot file of asks-relay-2: edit only inside `takeLock` and its constants (lines ~731 to ~800), nothing else in the file.
+
+**Acceptance criteria:**
+
+- Unit test in `loops/dispatch-lock.test.mjs`: with a crashed (old) guard and a hook that lets a second taker act between the first taker's judging the guard stale and its removal, the fresh guard survives and exactly one taker holds the lock.
+- The existing takeover tests in `loops/dispatch-lock.test.mjs` pass unchanged.
