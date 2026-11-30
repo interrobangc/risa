@@ -1106,7 +1106,7 @@ describe("the hook's messages for the main backlog session", () => {
     send("the release tag moved to v2");
     const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
     const advice = note.indexOf("never the user's word");
-    expect(note).toContain("- m1 from the user (console, ");
+    expect(note).toContain("- m1 from the user (console), ");
     expect(note).toContain("Ship the fictional widget");
     expect(note).toContain("the user's own word");
     expect(note.indexOf("m1 from the user")).toBeLessThan(advice);

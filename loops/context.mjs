@@ -557,7 +557,7 @@ export function messagesNote(list, more, now = Date.now(), key = null) {
   const user = list.filter((m) => speakerOf(m, key) === "user");
   const peers = list.filter((m) => speakerOf(m, key) !== "user");
   const userLines = user.map(
-    (m) => `- ${m.id} from the user (console, ${age(m.sentAt, now)} ago): ${m.text}`,
+    (m) => `- ${m.id} from the user (console), ${age(m.sentAt, now)} ago: ${m.text}`,
   );
   const peerLines = peers.map(
     (m) =>
