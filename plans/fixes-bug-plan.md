@@ -758,3 +758,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test (`loops/pin-target.test.mjs`): a pinned config with an unknown key follows the pin (`run` the installed pinned release, or `missing` with the install line when it isn't installed); an unparseable config still gives `none`; the existing cases pass unchanged.
 - Unit test (`loops/pin.test.mjs`): `pinWarningAt` warns on a mismatched pin in a config with an unknown key.
+
+## Slice 70: risa ship never tags a release whose CHANGELOG section is empty
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: release/ship.test.mjs
+
+**Build (RISA-1228):** `risa ship 0.5.1` tagged a release whose `## v0.5.1` section in `CHANGELOG.md` is empty, though `git log v0.5.0..v0.5.1` holds a `fix` (RISA-1225) and a `docs` change (RISA-1226): `bumpChangelog` (`release/ship.mjs`) only renames `## Unreleased`, and the fill that `loops/docs/ship.md` asks for ("First: fill … from `git log <prev>..HEAD`") is left to whoever runs ship. Make the hooks enforce it: in `check` (so a dry run says so before any CI) and again in `ship` before the release commit, read the `## Unreleased` section at the release base and the `feat`/`fix` commits (by Conventional Commit type, `!` included; merges and `chore(release)` excluded) between the highest `v*` tag on origin and the base. When there is at least one such commit and the section holds no list line, refuse (exit 2 through `refuse`) with a line naming the count and the first few subjects, and saying to fill `## Unreleased` first. A section with any line passes (the human's wording wins; no per-commit matching). With no feat/fix since the last tag, an empty section passes, as today. Keep the parsing pure (a function over the CHANGELOG text and a list of subjects) so the test needs no git. Also fill the empty `## v0.5.1` section in `CHANGELOG.md` with the release's changes (RISA-1225's lenient pin read, as a project would read it; RISA-1226's docs line under _Other changes_ if that's the file's form), keeping `pnpm docs:headings` green. Say the refusal in `loops/docs/ship.md`'s _First_ bullet, within its budget.
+
+**Acceptance criteria:**
+
+- Unit test (`release/ship.test.mjs`): an empty `## Unreleased` with a `fix(…)` subject since the tag refuses, naming it; the same with a list line passes; only `docs`/`chore` subjects pass with an empty section; a `feat!:` subject counts; `chore(release): v…` and merge subjects don't.
