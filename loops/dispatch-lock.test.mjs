@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   utimesSync,
@@ -291,6 +292,39 @@ describe("taking over a stale lock (B-454)", () => {
     mkdirSync(`${lock}.takeover`);
     expect(takeLock(lock, { pid: A })).toEqual({ ok: false, pid: 0 });
     expect(held()).toBe(dead);
+  });
+
+  /** Makes \`<lock>.takeover\` holding OWNER, its owner file AGE ms old. */
+  const guardWith = (/** @type {string} */ owner, /** @type {number} */ age) => {
+    const guard = `${lock}.takeover`;
+    mkdirSync(guard);
+    writeFileSync(join(guard, owner), "");
+    const at = (Date.now() - age) / 1000;
+    utimesSync(join(guard, owner), at, at);
+  };
+
+  it("a crashed taker's guard is removed by its owner file; the lock is then taken (RISA-1212)", () => {
+    guardWith(`owner.${dead}.crashed`, TAKEOVER_STALE_MS + 1000);
+    expect(takeLock(lock, { pid: A })).toEqual({ ok: true });
+    expect(held()).toBe(A);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it("a fresh guard made between judging a crashed one and removing it survives (RISA-1212)", () => {
+    guardWith(`owner.${dead}.crashed`, TAKEOVER_STALE_MS + 1000);
+    let judged = 0;
+    // The faster taker, B: it clears the crashed guard, makes its own and takes the lock under it.
+    const faster = () => {
+      judged++;
+      rmSync(`${lock}.takeover`, { recursive: true });
+      guardWith(`owner.${B}.fresh`, 0);
+      writeFileSync(lock, `${B}\n`);
+    };
+    const outer = takeLock(lock, { pid: A, onGuardStale: faster });
+    expect(judged).toBe(1);
+    expect(readdirSync(`${lock}.takeover`)).toEqual([`owner.${B}.fresh`]);
+    expect(outer).toEqual({ ok: false, pid: B });
+    expect(held()).toBe(B);
   });
 });
 
