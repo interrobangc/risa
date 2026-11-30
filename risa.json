@@ -45,6 +45,7 @@
     "check": "pnpm check",
     "staticCheck": "pnpm format:check && pnpm lint && pnpm docs:budget",
     "testFile": "pnpm exec vitest run",
+    "affectedTests": "pnpm exec vitest related --run",
     "typecheck": "true",
     "typegen": "true",
     "toolingTests": "pnpm test",
