@@ -6,14 +6,16 @@
 
 **From the user:** (none yet)
 
-**Now:** planned; not started.
+**Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-| Slice | Wave | State | Merge into `prd/asks-relay-2` |
-| ----- | ---- | ----- | ----------------------------- |
-| 1     | 1    | —     | —                             |
-| 2     | 2    | —     | —                             |
-| 3     | 2    | —     | —                             |
-| 4     | 2    | —     | —                             |
+**Now:** wave 1 green (unit, run 46337553718, bfcb99e3); synced (nothing to merge); PR #173 open, Codex review out. Slice 1 worktree removed. Main was 2 B over the docs budget (`loops/docs/machinery.md`, from queue-tender); trimmed on this branch.
+
+| Slice | Wave | State  | Merge into `prd/asks-relay-2` |
+| ----- | ---- | ------ | ----------------------------- |
+| 1     | 1    | merged | 459e84fb                      |
+| 2     | 2    | —      | —                             |
+| 3     | 2    | —      | —                             |
+| 4     | 2    | —      | —                             |
 
 **Backlog:** claim RISA-429 as slice 1 starts; `done` after the last slice lands.
 
