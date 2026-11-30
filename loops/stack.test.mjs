@@ -544,11 +544,13 @@ describe("rm.sh from inside the worktree it removes (B-812)", () => {
 
 describe("status and gc", () => {
   // Every ls.sh and gc.sh call walks every worktree, with a dozen or more git
-  // starts each (B-740), so this test has a repo of its own with just the two
-  // it reads: a fresh slice (t-1) and the one it merges (t-3). On the file's
-  // repo (t-1 and t-2 besides) it took 12-15 s at load 10-100 and hit 20 s at
-  // load 60; here 7-9 s. ls.sh runs once per state, not once per assertion.
+  // and node starts each (B-740): a walk is 1-2 s alone and several times that
+  // under load, a worktree more adds a fraction of that. So each test sets up
+  // every state it reads side by side, in bare worktrees (new.sh's are its own
+  // tests'), and reads them in one walk per script, not one per state
+  // (RISA-1258: at 3-5 walks a state apart, 9 s alone and past 20 s at load 28).
   describe("a merged slice", () => {
+    // A repo of its own: the slices it reads and no others.
     beforeAll(() => {
       use(fixture());
       ok("new.sh", ["slice", "t", "1"]);
@@ -559,28 +561,36 @@ describe("status and gc", () => {
     });
 
     it("flags a merged slice, not a fresh one, and gc removes it only after a yes", () => {
-      ok("new.sh", ["slice", "t", "3"]);
-      expect(ok("ls.sh", [])).not.toMatch(/merged:/);
-      const dir = join(loops, "t-3");
-      writeFileSync(join(dir, "work.txt"), "done\n");
-      git(dir, "add", "work.txt");
-      git(dir, "commit", "-q", "-m", "feat(t): work");
+      // t-1 fresh; t-3 merged and landed; t-5 merged after the landing, so its
+      // wave hasn't: the worktree stays for a fix, and says so.
       const prd = join(root, "prd-t");
       git(main, "worktree", "add", "-q", prd, "prd/t");
-      git(prd, "merge", "--no-ff", "-q", "-m", "feat(t): merge slice 3", "slice/t/3");
-      // Its wave hasn't landed: the worktree stays for a fix, and says so.
-      const handedOff = ok("ls.sh", []);
-      expect(handedOff).not.toMatch(/merged: t-3/);
-      expect(handedOff).toMatch(/^ {2}t-3: handed off$/m);
-      expect(ok("gc.sh", ["--list"])).toMatch(/^keep {8}t-3 \(merged, but its wave hasn't landed\)/m);
+      for (const n of [3, 5]) {
+        const dir = join(loops, `t-${n}`);
+        git(main, "worktree", "add", "-q", "-b", `slice/t/${n}`, dir, "prd/t");
+        writeFileSync(join(dir, `work-${n}.txt`), "done\n");
+        git(dir, "add", ".");
+        git(dir, "commit", "-q", "-m", `feat(t): work ${n}`);
+      }
+      const merge = (n) =>
+        git(prd, "merge", "--no-ff", "-q", "-m", `feat(t): merge slice ${n}`, `slice/t/${n}`);
+      merge(3);
       git(main, "merge", "--no-ff", "-q", "-m", "feat(t): land", "prd/t");
+      merge(5);
+
       const status = ok("ls.sh", []);
-      expect(status).toMatch(/merged: t-3 \(slice\/t\/3 is merged into prd\/t\): pnpm prd gc/);
-      expect(status).not.toMatch(/merged: t-1/);
+      expect(status.match(/^merged: .*$/gm)).toEqual([
+        "merged: t-3 (slice/t/3 is merged into prd/t): pnpm prd gc",
+      ]);
+      expect(status).toMatch(/^ {2}t-5: handed off$/m);
       expect(status).toMatch(/sample test database: stopped/);
 
-      expect(ok("gc.sh", ["--list"])).toMatch(/^remove {6}t-3 /m);
-      expect(ok("gc.sh", [], { input: "n\n" })).toMatch(/Nothing changed/);
+      // gc lists what it would take and what it keeps before it asks.
+      const no = ok("gc.sh", [], { input: "n\n" });
+      expect(no).toMatch(/^remove {6}t-3 /m);
+      expect(no).toMatch(/^keep {8}t-5 \(merged, but its wave hasn't landed\)/m);
+      expect(no).not.toMatch(/t-1/);
+      expect(no).toMatch(/Nothing changed/);
       expect(existsSync(join(loops, "t-3"))).toBe(true);
 
       const out = ok("gc.sh", [], { input: "y\n" });
@@ -588,37 +598,57 @@ describe("status and gc", () => {
       expect(existsSync(join(loops, "t-3"))).toBe(false);
       expect(git(main, "branch", "--list", "slice/t/3")).toBe("");
       expect(calls()).toMatch(/^test-db drop t-3$/m);
-      expect(existsSync(join(loops, "t-1"))).toBe(true);
+      for (const n of [1, 5]) expect(existsSync(join(loops, `t-${n}`))).toBe(true);
     });
   });
 
   it("flags a stack stopped for over a day, and gc takes it down but keeps the worktree", () => {
-    // The ready hook's stopped_secs: three days, then running, then a minute.
+    // t-2's stack stopped three days, beside three bare worktrees with a stack
+    // the stub reads from their .sample-stack: stopped three days but running
+    // again, stopped a minute, and one whose ready hook fails.
     const dir = join(loops, "t-2");
-    const secs = join(dir, ".sample-stopped-secs");
     setRunning("sample-loop1", false);
-    writeFileSync(secs, `${3 * 86400}\n`);
-    expect(ok("ls.sh", [])).toMatch(/stopped stack: t-2 \(sample-loop1 stopped 3d ago\)/);
-    setRunning("sample-loop1", true);
-    expect(ok("ls.sh", [])).not.toMatch(/stopped stack/);
-    expect(ok("gc.sh", ["--list"])).toMatch(/Nothing to clean up/);
-    setRunning("sample-loop1", false);
-    writeFileSync(secs, "60\n");
-    expect(ok("ls.sh", [])).not.toMatch(/stopped stack/);
+    writeFileSync(join(dir, ".sample-stopped-secs"), `${3 * 86400}\n`);
+    const others = { run: [true, 3 * 86400], fresh: [false, 60], fail: [false, 3 * 86400] };
+    const failed = { env: { SAMPLE_STACK_FAIL: "ready:st-fail" } };
+    try {
+      for (const [i, [n, [running, secs]]] of Object.entries(others).entries()) {
+        const d = join(loops, `st-${n}`);
+        git(main, "worktree", "add", "-q", "-b", `hotfix/st-${n}`, d, "dev");
+        writeFileSync(join(d, ".sample-stack"), `project=sample-${n}\nweb_port=${7073 + i * 100}\n`);
+        writeFileSync(join(d, ".sample-stopped-secs"), `${secs}\n`);
+        setRunning(`sample-${n}`, running);
+      }
+      const status = ok("ls.sh", [], failed);
+      expect(status.match(/^stopped stack: .*$/gm)).toEqual([
+        "stopped stack: t-2 (sample-loop1 stopped 3d ago): pnpm prd gc",
+      ]);
+      // A failed ready hook is no answer, not "no stack": ls says unknown, gc keeps it.
+      expect(status).toMatch(/^st-fail +\? .* unknown +\? \(the stackReady hook failed\)$/m);
+      const listed = ok("gc.sh", ["--list"], failed);
+      expect(listed).toMatch(/^keep {8}st-fail \(its stack is unknown: the stackReady hook failed\)$/m);
+      expect(listed.match(/^stack down .*$/gm)).toEqual([
+        "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
+      ]);
 
-    writeFileSync(secs, `${3 * 86400}\n`);
-    // A failed ready hook is no answer, not "no stack": ls says unknown, gc keeps it.
-    const failed = { env: { SAMPLE_STACK_FAIL: "ready:t-2" } };
-    expect(ok("ls.sh", [], failed)).toMatch(/^t-2 +\? .* unknown +\? \(the stackReady hook failed\)$/m);
-    const kept = ok("gc.sh", ["--list"], failed);
-    expect(kept).toMatch(/^keep {8}t-2 \(its stack is unknown: the stackReady hook failed\)$/m);
-    expect(kept).not.toMatch(/stack down/);
-    const out = ok("gc.sh", ["--yes"]);
-    expect(out).toMatch(/^stack down {2}t-2 /m);
-    expect(calls()).toMatch(/^stack down t-2/m);
-    expect(existsSync(dir)).toBe(true);
-    expect(stack(dir)).toBeNull();
-    expect(leases()).toEqual([]);
+      const out = ok("gc.sh", ["--yes"], failed);
+      expect(out.match(/^stack down .*$/gm)).toEqual([
+        "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
+      ]);
+      expect(calls().match(/^stack down .*$/gm)).toEqual([expect.stringMatching(/^stack down t-2\b/)]);
+      expect(existsSync(dir)).toBe(true);
+      expect(stack(dir)).toBeNull();
+      expect(leases()).toEqual([]);
+      for (const n of Object.keys(others)) expect(stack(join(loops, `st-${n}`))).toMatch(/^project=sample-/m);
+    } finally {
+      for (const n of Object.keys(others)) {
+        if (existsSync(join(loops, `st-${n}`)))
+          git(main, "worktree", "remove", "--force", join(loops, `st-${n}`));
+        if (git(main, "branch", "--list", `hotfix/st-${n}`))
+          git(main, "branch", "-q", "-D", `hotfix/st-${n}`);
+        setRunning(`sample-${n}`, false);
+      }
+    }
   });
 });
 
