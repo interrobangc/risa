@@ -41,11 +41,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `fixes-bug-later` | standing | — | — | Fixes in Risa's repo that can wait: real but rare or cosmetic-adjacent, below the planned topics. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `queue-tender` | done | `asks-relay`, `fleet-placement` | `loops/tend`, `loops/ask.mjs`, `loops/asks.mjs`, `loops/ask-tender.test.mjs`, `loops/prd.sh`, `loops/prompt.sh`, `loops/prompts/tender.sh`, `loops/tender`, `loops/session.sh`, `loops/open-session`, `loops/keep-alive.mjs`, `loops/dispatch.mjs`, `loops/dispatch-tender.test.mjs`, `loops/prompts/backlog.sh`, `loops/prompt.test.mjs`, `loops/sample-project/prompt-golden.txt`, `loops/docs/machinery.md` | — |
 | `research-store` | done | — | `backlog/inbox-store`, `loops/research`, `bin/risa`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
-| `fixes-ui` | standing | — | `CHANGELOG.md`, `loops/docs/ship.md` | — |
+| `fixes-ui` | standing | — | — | — |
 | `asks-relay-2` | done | `asks-relay`, `fleet-placement` | `loops/asks.mjs`, `loops/ask.mjs`, `loops/prd.sh`, `loops/dispatch.mjs`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/asks.test.mjs`, `loops/ask.test.mjs`, `loops/asks-tidy-tick.test.mjs`, `loops/prompt.test.mjs` | — |
 | `ci-churn-2` | done | `ci-churn` | `ci/write-verdict.mjs`, `ci/tier-data.mjs`, `loops/check-plan.mjs`, `loops/landed.mjs`, `loops/lib.sh`, `loops/test-quarantine`, `vitest.config.mjs`, `risa.json`, `.github/workflows/ci.yml`, `ci/workflow.test.mjs` | — |
 | `fleet-placement-2` | done | `fleet-placement`, `private-planning-3` | `loops/fleet-queue.mjs`, `loops/fleet.mjs`, `loops/prd.sh`, `loops/dispatch-context.mjs`, `loops/dispatch-stuck.mjs`, `loops/land-idle.mjs`, `loops/dispatch.mjs`, `loops/fleet-queue.test.mjs`, `loops/fleet-away.test.mjs`, `loops/fleet-reopen.test.mjs`, `loops/dispatch-place.test.mjs` | — |
-| `fleet-placement-3` | hold (2026-11-30: hold while Risa's backlog and plans move to the private store (to-store)) | `fleet-placement-2` | — | — |
+| `fleet-placement-3` | hold (2026-11-30: hold while Risa's backlog and plans move to the private store (to-store)) | `fleet-placement-2` | `loops/dispatch.mjs`, `loops/fleet-claims.mjs`, `loops/fleet-queue.mjs`, `loops/fleet-move.mjs`, `loops/fleet-away-asks.mjs`, `loops/new.sh`, `loops/rotate.sh`, `loops/rotate-into.sh`, `loops/asks.mjs` | — |
+| `fleet-placement-4` | — | `fleet-placement-3` | — | — |
 | `ci-churn-3` | done | `ci-churn` | `loops/land-batch`, `loops/land-candidate`, `loops/land.sh`, `loops/land-journal.mjs`, `loops/config.mjs`, `risa.json`, `loops/docs/project-config.md`, `loops/docs/machinery.md` | — |
 | `self-recovery-7` | done | `self-recovery-6`, `fleet-placement` | `loops/headless.mjs`, `loops/machine.mjs`, `loops/session.sh`, `loops/drain.mjs`, `loops/resume.mjs`, `loops/job`, `loops/tidy-cli.mjs`, `loops/dispatch.mjs`, `loops/prompts/orchestrator.sh`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prd.sh` | — |
 | `private-planning-4` | done | `private-planning-3` | `backlog/plans-move.mjs`, `backlog/plans-move.test.mjs`, `backlog/backlog-move.mjs`, `backlog/backlog-move.test.mjs`, `backlog/backlog.mjs`, `loops/docs/inbox.md`, `CHANGELOG.md` | — |
@@ -68,7 +69,8 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
 | RISA-1220 | bug | triaged | fleet-placement-3 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
 | RISA-1225 | bug | ready | fixes-bug | prd/fixes-bug | An older release can't follow a pin to a newer one when the config uses a key only the newer… |
-| RISA-1226 | bug | ready | fixes-ui | prd/fixes-ui | v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session… |
+| RISA-1226 | bug | live | fixes-ui | prd/fixes-ui | v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session… |
+| RISA-1227 | feature | triaged | fleet-placement-4 |  | Fleet placement, part 4: placed planners (a planner on a machine that isn't its project's home, the home's offer naming a planner, its plan branch pushed to origin and landed by the home). After fleet-placement-3, whose asks routing a placed planner's questions need. |
 
 ## Items
 
@@ -143,6 +145,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - 2026-11-29 (prd/fleet-placement): fleet-placement slice 1 merged (74575ea0): risa ready readiness per project
 - 2026-11-29 (prd/fleet-placement): fleet-placement done at its last wave (PR #155); stays in-progress for fleet-placement-2 (placement away from home)
 - 2026-11-29 (plan/fleet-placement-2): Planned as fleet-placement-2 (2026-11-29, 4 slices: the queue and risa fleet queue; rotation, then reopen, ask and resume of a claimed lane away from home; placement). Moving a lane at rotation and placed planners cut to fleet-placement-3. Skeptics s95 (send-back), s96 (go).
+- 2026-11-30 (plan/fleet-placement-3): fleet-placement-3 planned (2026-11-30): moving lanes at rotation and asks routing; placed planners in fleet-placement-4.
 
 ### RISA-1199 · feature · Private planning, part 2: with the same setting, PRDs and plans live in the private store, a record…
 
@@ -173,6 +176,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (plan/fleet-placement-2): Cut from RISA-1194 by the fleet-placement-2 planner (2026-11-29): a PRD stays small.
+- 2026-11-30 (plan/fleet-placement-3): Planned in fleet-placement-3 (2026-11-30): moving a lane at rotation (slices 2-4); placed planners cut to fleet-placement-4 (ask a318). Skeptics s105, s106 (send-back twice; held, ask a320: fix all three and land held).
 
 ### RISA-1220 · bug · Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened
 
@@ -183,6 +187,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (prd/fleet-placement-2): Found by slice 3's agent (wave 2). Fix: limit resumePrep to lane sessions when away. Proposed for fleet-placement-2 (slice 4 or a fix); user reviews.
 - 2026-11-30 (prd/fleet-placement-2): Moved from fleet-placement-2 to fleet-placement-3 at wave 3's landing (ask a304, defaulted to the recommendation): fleet-placement-3 works the same resume/reopen region. Fix: limit resumePrep to lane sessions when away.
+- 2026-11-30 (plan/fleet-placement-3): Planned as fleet-placement-3 slice 1 (2026-11-30): the resume away from home reads only claimed lanes' sessions.
 
 ### RISA-1225 · bug · An older release can't follow a pin to a newer one when the config uses a key only the newer…
 
@@ -196,10 +201,19 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1226 · bug · v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session…
 
-- status: ready
+- status: live
 - prd: fixes-ui
 - owner: prd/fixes-ui
 - commit: d90a8225
 
 - 2026-11-30 (Robert Bo Davis): From the inbox: v0.5.0's CHANGELOG leaves out behaviour changes a project may need to act on: the tender session the dispatcher now opens by default, report expiry and archiving (on caretook's first tick it dismissed 130 reports and archived 185 asks), risa job, headless slices and the question go-between. Add them to 0.5.0's entry under a heading for changes a project may need to act on, and have each later release list such changes there. From caretook (m23). (inbox key ca2b1062fa35)
 - 2026-11-30 (Robert Bo Davis): Release-notes wording gap, fixes-ui
+
+### RISA-1227 · feature · Fleet placement, part 4: placed planners (a planner on a machine that isn't its project's home, the home's offer naming a planner, its plan branch pushed to origin and landed by the home). After fleet-placement-3, whose asks routing a placed planner's questions need.
+
+- status: triaged
+- prd: fleet-placement-4
+- owner:
+- commit:
+
+- 2026-11-30 (plan/fleet-placement-3): Cut from RISA-1217 by the fleet-placement-3 planner (2026-11-30, ask a318 defaulted to the recommendation)
