@@ -253,41 +253,119 @@ export function checkPrivate(repo) {
     );
 }
 
-const STR = String.raw`"(?:[^"\\]|\\.)*"`;
+/**
+ * The index just past the JSON string that opens at I, or -1 when it never closes.
+ * @param {string} text
+ * @param {number} i
+ */
+function stringEnd(text, i) {
+  for (let j = i + 1; j < text.length; j++) {
+    if (text[j] === "\\") j++;
+    else if (text[j] === '"') return j + 1;
+  }
+  return -1;
+}
 
 /**
- * The config's text with `"planning": true` in its `inbox` group (after the group's
- * last member, in its style; a `"planning": false` becomes true), the rest as written.
- * A text this can't edit cleanly is written again whole.
+ * A group's members (the text inside its braces), split at each comma outside strings
+ * and nested groups, as [from, to] ranges; null when it doesn't nest.
+ * @param {string} text
+ * @returns {Array<[number, number]> | null}
+ */
+function members(text) {
+  /** @type {Array<[number, number]>} */
+  const out = [];
+  let at = 0;
+  let depth = 0;
+  for (let j = 0; j < text.length; j++) {
+    const c = text[j];
+    if (c === '"') {
+      j = stringEnd(text, j) - 1;
+      if (j < 0) return null;
+    } else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") {
+      if (--depth < 0) return null;
+    } else if (c === "," && depth === 0) {
+      out.push([at, j]);
+      at = j + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  out.push([at, text.length]);
+  return out;
+}
+
+/**
+ * The inside of the config's top-level `inbox` group (between its braces), found
+ * outside strings and other groups: a `roles.inbox` before it is someone else's.
+ * @param {string} text
+ * @returns {{ start: number, end: number } | null}
+ */
+function inboxGroup(text) {
+  const open = text.indexOf("{");
+  if (open < 0) return null;
+  let depth = 1;
+  for (let j = open + 1; j < text.length; j++) {
+    const c = text[j];
+    if (c === '"') {
+      const after = stringEnd(text, j);
+      if (after < 0) return null;
+      if (depth === 1 && text.slice(j, after) === '"inbox"') {
+        const brace = /^\s*:\s*\{/.exec(text.slice(after));
+        if (brace) {
+          const start = after + brace[0].length;
+          let inner = 1;
+          for (let k = start; k < text.length; k++) {
+            const d = text[k];
+            if (d === '"') {
+              k = stringEnd(text, k) - 1;
+              if (k < 0) return null;
+            } else if (d === "{" || d === "[") inner++;
+            else if ((d === "}" || d === "]") && --inner === 0) return d === "}" ? { start, end: k } : null;
+          }
+          return null;
+        }
+      }
+      j = after - 1;
+    } else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+  }
+  return null;
+}
+
+/**
+ * The config's text with `"planning": true` in its top-level `inbox` group (after the
+ * group's last member, in its style; a `"planning": false` becomes true), the rest as
+ * written, so a prettier-clean file stays clean. A text this can't edit cleanly is
+ * written again whole.
  * @param {string} text a config's JSON, with an `inbox` group
  */
 export function withPlanning(text) {
   const want = JSON.parse(text);
   want.inbox = { ...want.inbox, planning: true };
-  const open = /"inbox"\s*:\s*\{/.exec(text);
-  if (open) {
-    const start = open.index + open[0].length;
-    // The group's closing brace: its members are strings, booleans and numbers.
-    const end = new RegExp(String.raw`^(?:${STR}|[^"}])*`).exec(text.slice(start))?.[0].length;
-    if (end !== undefined && text[start + end] === "}") {
-      const group = text.slice(start, start + end);
-      const set = group.replace(/("planning"\s*:\s*)false/, "$1true");
-      let out = set;
-      if (set === group) {
-        const body = group.replace(/\s*$/, "");
-        const tail = group.slice(body.length);
-        const indent = /\n([ \t]*)[^\n]*$/.exec(body)?.[1];
-        out =
-          indent === undefined
-            ? `${body}${body.trim() ? "," : ""} "planning": true${tail || " "}`
-            : `${body},\n${indent}"planning": true${tail}`;
-      }
-      const edited = text.slice(0, start) + out + text.slice(start + end);
-      try {
-        if (JSON.stringify(JSON.parse(edited)) === JSON.stringify(want)) return edited;
-      } catch {
-        // written again whole, below
-      }
+  const at = inboxGroup(text);
+  if (at) {
+    const { start, end } = at;
+    const group = text.slice(start, end);
+    const off = members(group)?.find(([a, b]) => /^\s*"planning"\s*:\s*false\s*$/.test(group.slice(a, b)));
+    let out;
+    if (off) {
+      const member = group.slice(off[0], off[1]).replace(/false(\s*)$/, "true$1");
+      out = group.slice(0, off[0]) + member + group.slice(off[1]);
+    } else {
+      const body = group.replace(/\s*$/, "");
+      const tail = group.slice(body.length);
+      const indent = /\n([ \t]*)[^\n]*$/.exec(body)?.[1];
+      out =
+        indent === undefined
+          ? `${body}${body.trim() ? "," : ""} "planning": true${tail || " "}`
+          : `${body},\n${indent}"planning": true${tail}`;
+    }
+    const edited = text.slice(0, start) + out + text.slice(end);
+    try {
+      if (JSON.stringify(JSON.parse(edited)) === JSON.stringify(want)) return edited;
+    } catch {
+      // written again whole, below
     }
   }
   return `${JSON.stringify(want, null, 2)}\n`;
