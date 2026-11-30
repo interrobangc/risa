@@ -8,16 +8,18 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
+**Wave 1:** all four merged; CI gate next.
+
 **Models:** slices 1, 4, 5, 6 on opus (real logic); agents spawned 2026-11-29 in worktrees `.loops/private-planning-3-<n>`.
 
-| Slice | Wave | State                 | Merge into `prd/private-planning-3` |
-| ----- | ---- | --------------------- | ----------------------------------- |
-| 1     | 1    | merged                | 4383f4fd                            |
-| 4     | 1    | merged                | 11a94025                            |
-| 5     | 1    | started               |                                     |
-| 6     | 1    | handed off (b8d48ce9) |                                     |
-| 2     | 2    | waiting               |                                     |
-| 3     | 2    | waiting               |                                     |
+| Slice | Wave | State   | Merge into `prd/private-planning-3` |
+| ----- | ---- | ------- | ----------------------------------- |
+| 1     | 1    | merged  | 4383f4fd                            |
+| 4     | 1    | merged  | 11a94025                            |
+| 5     | 1    | merged  | f5b339f9                            |
+| 6     | 1    | merged  | 0ff55a77                            |
+| 2     | 2    | waiting |                                     |
+| 3     | 2    | waiting |                                     |
 
 ## Architectural decisions
 
