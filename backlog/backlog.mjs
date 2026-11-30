@@ -125,6 +125,15 @@
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //
+// The preferences (paths.preferences; their home is backlog/prefs-home.mjs, the pulled
+// copy backlog/prefs-copy.mjs): with the store home, the doc's copy in a worktree.
+//   backlog prefs pull [--dir D]   the store's copy into D's paths.preferences, excluded from git;
+//                                            refuses over an unsaved copy; the repo home: nothing
+//   backlog prefs save [-m M|--message M] [--dir D]   the changed copy, one store commit; refuses when
+//                                            the store's copy changed since the pull; the repo home:
+//                                            commit it on the branch
+//   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
+//
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
 //   backlog prd list [--json] [--fetch]   each topic with its worked-out state (not the archived ones),
 //                                            from the store's last fetched copy (--fetch: fetch it first)
@@ -190,6 +199,8 @@ const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.m
 const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet-claims.mjs") : null;
 // Loaded only for the plans commands.
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
+// Loaded only for the prefs commands.
+const prefsCopy = process.argv[2] === "prefs" ? await import("./prefs-copy.mjs") : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
 
@@ -1826,6 +1837,28 @@ function plans(pos, opts) {
   if (r.code) process.exitCode = r.code;
 }
 
+/** `prefs pull|save|show`: the pulled copy of the preferences (prefs-copy.mjs). */
+function prefs(pos, opts) {
+  const c = /** @type {NonNullable<typeof prefsCopy>} */ (prefsCopy);
+  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
+  const m = pos.indexOf("-m");
+  const message = m >= 0 ? pos.splice(m, 2)[1] : opts.message;
+  const [sub] = pos;
+  const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
+  const r =
+    sub === "pull"
+      ? c.pull(config, dir)
+      : sub === "save"
+        ? c.save(config, dir, message)
+        : sub === "show"
+          ? c.show(config, dir)
+          : null;
+  if (!r) throw new fmt.BacklogError(`unknown prefs command "${sub ?? ""}" (pull, save, show)`);
+  if ("text" in r && r.text !== null) process.stdout.write(r.text);
+  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
+  if (r.code) process.exitCode = r.code;
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, opts } = parseArgs(rest);
@@ -2071,6 +2104,8 @@ function main() {
       return prd(pos, opts);
     case "plans":
       return plans(pos, opts);
+    case "prefs":
+      return prefs(pos, opts);
     case "archive": {
       const wanted = pos.length ? ids(pos) : [];
       const moved = write(
