@@ -128,3 +128,29 @@ describe("the writers' prompts for a store topic", () => {
     expect(prompt("slice", "s", "1")).not.toContain("plans save");
   });
 });
+
+describe("the preferences in a store project's prompts", () => {
+  /** @type {string} */ const doc = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).paths.preferences;
+  it("name `prefs show` for the backlog and tender, how a rule is written, and the plan's save", () => {
+    for (const kind of ["backlog", "tender"]) {
+      const out = prompt(kind);
+      expect(out, kind).toContain("`risa backlog prefs show`");
+      expect(out, kind).not.toContain(doc);
+    }
+    const out = prompt("backlog");
+    expect(out).toContain("`risa backlog prefs pull --dir <checkout>`");
+    expect(out).toContain('`risa backlog prefs save -m "<subject>"');
+    const plan = prompt("plan", "s");
+    expect(plan).toContain(`Read ${doc} (`);
+    expect(plan).toContain('`risa backlog prefs save -m "<subject>"`');
+  });
+
+  it("name the path and no prefs command with the setting off", () => {
+    configure(false);
+    for (const args of [["backlog"], ["tender"], ["plan", "s"]]) {
+      const out = prompt(...args);
+      expect(out, args[0]).toContain(doc);
+      expect(out, args[0]).not.toContain("backlog prefs");
+    }
+  });
+});

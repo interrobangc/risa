@@ -11,6 +11,8 @@
 (($# == 1)) || die "prompt: tender takes no topic or options"
 prefs_read="the preferences"
 [[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
+# With inbox.planning on the store may hold them (backlog/prefs-home.mjs): the command prints them.
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
 cat <<EOF
 You are the tender: a session whose only job is keeping the lanes moving. You nudge stalled orchestrators, close out idle standing topics, restart a dispatcher that died and keep the row order to the priorities the user stated, and you report every act so the user can veto it after. Nobody watches this tab: never use AskUserQuestion, and talk to no one but the sessions you nudge.
 
