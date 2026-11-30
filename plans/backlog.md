@@ -67,6 +67,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1203 | chore | inbox | fixes-tooling |  | risa.json: land.batchWindow 15 once an installed release knows the key |
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
 | RISA-1220 | bug | triaged | fleet-placement-3 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
+| RISA-1225 | bug | inbox |  |  | An older release can't follow a pin to a newer one when the config uses a key only the newer… |
 
 ## Items
 
@@ -181,3 +182,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 - 2026-11-29 (prd/fleet-placement-2): Found by slice 3's agent (wave 2). Fix: limit resumePrep to lane sessions when away. Proposed for fleet-placement-2 (slice 4 or a fix); user reviews.
 - 2026-11-30 (prd/fleet-placement-2): Moved from fleet-placement-2 to fleet-placement-3 at wave 3's landing (ask a304, defaulted to the recommendation): fleet-placement-3 works the same resume/reopen region. Fix: limit resumePrep to lane sessions when away.
+
+### RISA-1225 · bug · An older release can't follow a pin to a newer one when the config uses a key only the newer…
+
+- status: inbox
+- prd:
+- owner:
+- commit:
+
+- 2026-11-30 (Robert Bo Davis): From the inbox: An older release can't follow a pin to a newer one when the config uses a key only the newer release knows: loops/pin.mjs reads risaVersion through loadConfig's full validation, so 0.4.0 on PATH in a project pinned to 0.5.0 with inbox.planning hits 'inbox.planning: unknown key', the pin fails open, and 0.4.0 runs and refuses every command (the dispatcher too: it re-execs onto 0.4.0). Fix: read risaVersion leniently (parse the JSON, take the field, skip validation) before following the pin; a test with an unknown key in a pinned config. Found moving risa-console to the store (2026-11-30). (inbox key 770820cd3182)
