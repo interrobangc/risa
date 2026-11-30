@@ -201,10 +201,9 @@ leases=$loops/.slots
 # The project config (risa.json; config.mjs is its loader, and config_where below
 # finds the same file only to key the cache). Bash reads it once per process:
 # config_load starts Node once and keeps every value, and config_get answers from
-# that copy. It is
-# loaded here, as lib.sh is sourced, so a $(config_get …) never starts Node again;
-# Node's dump is cached (cache_get) while the file reads the same, so a source
-# mostly starts none.
+# that copy. It is loaded here, as lib.sh is sourced, so a $(config_get …) never
+# starts Node again; Node's dump is cached (cache_get) while the file reads the
+# same, so a source mostly starts none.
 #   config_get KEY → the value (a list: one item per line); fails, with a line
 #   on stderr, when the config has no value for KEY.
 # config_where → sets config_at to the file config.mjs's configPath reads, and
