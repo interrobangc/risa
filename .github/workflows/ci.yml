@@ -10,6 +10,8 @@
 # One run per landing (RISA-1256): a pull request from a prd/ or hotfix/ branch runs
 # nothing (each job's `if`): its ci/<tier>/ push runs the same code, and `risa ci` reads
 # that run's verdict. A pull request from any other branch gets its run.
+# One run per tree: on a main push or a PR, `prior` runs first and carries a passing ci/
+# verdict for the same tree as this run's own; then nothing else runs.
 # Every action is pinned to a full commit SHA, its version in the comment.
 # Concurrency: a newer push to a ci/ ref or a PR cancels the run it supersedes, but each
 # push to main gets a group of its own (its SHA in the name), so every main commit's run
@@ -32,8 +34,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A main push or a PR whose commit, or a parent with the same tree (a landing that was in
+  # sync, a release merge), already has a passing verdict from a ci/ run carries that
+  # verdict (ci/prior-verdict.mjs) and runs nothing else: `found` skips the other jobs.
+  # Skipped on ci/ pushes and dispatches, where `found` is empty and the others run.
+  prior:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      found: ${{ steps.prior.outputs.found }}
+    steps:
+      # The commit and its parents, for the tree match.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # No install: the part imports only Node built-ins and Risa's own files.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+      - run: node ci/prior-verdict.mjs
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_SHA: ${{ github.sha }}
+          VERDICT_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERDICT_RUN_ID: ${{ github.run_id }}
+          VERDICT_OUT: verdict.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.prior.outputs.found == 'true'
+        with:
+          name: verdict
+          path: verdict.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   static:
-    if: github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/'))
+    needs: prior
+    if: "!cancelled() && needs.prior.outputs.found != 'true' && (github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/')))"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,7 +95,8 @@ jobs:
       - run: pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings
 
   test:
-    if: github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/'))
+    needs: prior
+    if: "!cancelled() && needs.prior.outputs.found != 'true' && (github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/')))"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -105,8 +148,8 @@ jobs:
           overwrite: true
 
   verdict:
-    needs: [static, test]
-    if: always() && (github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/')))
+    needs: [prior, static, test]
+    if: always() && needs.prior.outputs.found != 'true' && (github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'prd/') || startsWith(github.head_ref, 'hotfix/')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
