@@ -10,18 +10,18 @@
 
 **Wave 1** (slices 1, 4) merged 2026-11-29 (slice agents on opus); wave gate CI unit run 46326686874 red: loops/sessions.test.mjs (2 tests, session.sh kinds) fixed by slice 4 (35687b64), merged cf4f0893; gate green (unit run 46328057450 on b1da3daa). Worktrees removed; sync: no merge needed. Both handed off (checks passed) and merged; gate green (unit run 46329780982 on bf06342c); worktrees removed; sync: no merge needed. PR #170: Codex out of credits; landing with --no-review (Codex didn't review it). Docs at landing: nothing to fold (rules in the tender prompt and module headers; machinery.md line is slice 6's). PR #168: Codex out of credits, landed in main as 7797abcf with --no-review (Codex didn't review it), report filed. Docs at landing: nothing to fold (tend/tender rules live in module headers; machinery.md line is slice 6's).
 
-| Slice | Wave | State   | Merge into `prd/queue-tender` |
-| ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | merged  | 0315cd24                      |
-| 2     | 2    | merged  | 42f169f6                      |
-| 3     | 2    | merged  | d6db06ae                      |
-| 4     | 1    | merged  | c067f322                      |
-| 5     | 3    | started |                               |
-| 6     | 3    | started |                               |
+| Slice | Wave | State  | Merge into `prd/queue-tender` |
+| ----- | ---- | ------ | ----------------------------- |
+| 1     | 1    | merged | 0315cd24                      |
+| 2     | 2    | merged | 42f169f6                      |
+| 3     | 2    | merged | d6db06ae                      |
+| 4     | 1    | merged | c067f322                      |
+| 5     | 3    | merged | 51d94bcf                      |
+| 6     | 3    | merged | 1af21073                      |
 
 **Wave 2** (slices 2, 3) merged 2026-11-29 (opus agents) as 42f169f6, d6db06ae; gate green (unit run 46329780982 on bf06342c); worktrees removed. PR #170: Codex out of credits, landed in main as 83b384f with --no-review (Codex didn't review it), on an unsynced tip (main's 4 commits shared no file); report filed. Docs at landing: nothing to fold (rules in the tender prompt and module headers; machinery.md line is slice 6's).
 
-**Wave 3** (slices 5, 6, opus agents): started 2026-11-29 by a fresh session; sync: no merge needed (main shares no file).
+**Wave 3** (slices 5, 6, opus agents): started 2026-11-29 by a fresh session, worktrees made, agents spawned; both merged (51d94bcf, 1af21073); gate unit run 46331962549 red: dispatch-requests.test.mjs (2) and home.test.mjs (1), blamed on the branch, sent to slice 5 for a fix; sync: no merge needed (main shares no file).
 
 **Open issues:** slice 5 must pass `tenderMin` (from `RISA_TENDER_MIN`) to `fallbackPushes` in `dispatch.mjs`, as it does `relayMin` (slice 2's note); the 'held for the tender' log line can use `TENDER_LINE` from asks.mjs. A `for: tender` ask whose tender dies early still counts `relayOverdue` from askedAt + TENDER_MIN (no death time recorded). slice 4: `context.mjs` has no `tender` kind, so the tender takes the `plan` limits (same soft/urgent as backlog, plus a 225k hard one); `context.mjs` was held for `fleet-placement`, now done: consider a follow-up.
 
