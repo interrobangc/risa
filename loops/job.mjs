@@ -23,7 +23,14 @@
 //                                          too) and the log's last 30 lines
 //   risa job stop <id>                     TERM the job's process group, KILL after
 //                                          RISA_JOB_KILL_GRACE seconds (10); state stopped (a
-//                                          waiting one ends before it runs anything)
+//                                          waiting one ends before it runs anything; an agent
+//                                          job's session is stopped too)
+//   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
+//                                          (job-agent.mjs) side work as a headless side
+//                                          session (side-<id>, model default opus) under a
+//                                          runner; prints the id: wait for its result with
+//                                          `risa job wait <id>` (its final message, in the log).
+//                                          Only where the machine config's headless lists side
 //   risa job tick [--drain <state>] [--dry-run]
 //                                          (job-tick.mjs) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one; one
@@ -60,11 +67,12 @@ import {
 import { constants } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startAgent, stopSession, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | tick [--drain <state>] [--dry-run]';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 const DAY = 24 * 60 * 60 * 1000;
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
@@ -359,6 +367,7 @@ export function supervise(id, env) {
   const dir = jobsDir(env, process.cwd());
   const first = readRecord(dir, id);
   if (!first) throw new JobRefusal(`no job ${id}`);
+  if (first.kind === "agent") return superviseAgent(first, env);
   const log = openSync(logPath(dir, id), "a");
   const close = () => {
     closeSync(log);
@@ -395,6 +404,44 @@ export function supervise(id, env) {
 }
 
 /**
+ * A job's end: its RESULT written with `ended`, then its follow-up (if any, and not
+ * stopped) run and its exit written, then CLOSE; returns the follow-up's pid, else null
+ * (the command runner's and the agent runner's).
+ * @param {string} id @param {Record<string, string | undefined>} env @param {string} dir
+ * @param {number} log @param {object} result @param {() => void} close
+ * @returns {number | null}
+ */
+export function finishJob(id, env, dir, log, result, close) {
+  const done = { ...readRecord(dir, id), ...result, ended: new Date().toISOString() };
+  writeRecord(dir, done);
+  if (!done.then?.cmd || done.state === "stopped") {
+    close();
+    return null;
+  }
+  let written = false;
+  const exited = (/** @type {number} */ exit) => {
+    if (written) return;
+    written = true;
+    const r = readRecord(dir, id);
+    writeRecord(dir, { ...r, then: { ...r.then, exit } });
+    close();
+  };
+  writeFileSync(log, `--- then: ${done.then.cmd}\n`, { flag: "a" });
+  const f = spawn("bash", ["-c", done.then.cmd], {
+    cwd: done.cwd,
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...env, RISA_JOB_ID: id, RISA_JOB_EXIT: String(exitOf(done)), RISA_JOB_LOG: logPath(dir, id) },
+  });
+  f.on("error", (e) => {
+    writeFileSync(log, `job: ${e.message}\n`, { flag: "a" });
+    exited(127);
+  });
+  f.on("exit", (code, signal) => exited(exitOf({ exit: code, signal })));
+  return f.pid ?? null;
+}
+
+/**
  * The runner's command, once due: returns its TERM handler.
  * @param {string} id @param {Record<string, string | undefined>} env @param {string} dir
  * @param {number} log @param {any} record @param {() => void} close
@@ -409,34 +456,7 @@ function runCommand(id, env, dir, log, record, close) {
     if (ended) return;
     ended = true;
     if (killer) clearTimeout(killer);
-    const done = { ...readRecord(dir, id), ...result, ended: new Date().toISOString() };
-    writeRecord(dir, done);
-    if (!done.then?.cmd || done.state === "stopped") return close();
-    followUp(done);
-  };
-  /** Runs the follow-up and writes its exit. @param {any} done */
-  const followUp = (done) => {
-    let written = false;
-    const result = (/** @type {number} */ exit) => {
-      if (written) return;
-      written = true;
-      const r = readRecord(dir, id);
-      writeRecord(dir, { ...r, then: { ...r.then, exit } });
-      close();
-    };
-    writeFileSync(log, `--- then: ${done.then.cmd}\n`, { flag: "a" });
-    const f = spawn("bash", ["-c", done.then.cmd], {
-      cwd: done.cwd,
-      detached: true,
-      stdio: ["ignore", log, log],
-      env: { ...env, RISA_JOB_ID: id, RISA_JOB_EXIT: String(exitOf(done)), RISA_JOB_LOG: logPath(dir, id) },
-    });
-    thenPid = f.pid;
-    f.on("error", (e) => {
-      writeFileSync(log, `job: ${e.message}\n`, { flag: "a" });
-      result(127);
-    });
-    f.on("exit", (code, signal) => result(exitOf({ exit: code, signal })));
+    thenPid = finishJob(id, env, dir, log, result, close) ?? undefined;
   };
   const child = spawn(record.cmd[0], record.cmd.slice(1), {
     cwd: record.cwd,
@@ -656,6 +676,9 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
     case "start":
       out(`${start(args, env, cwd)}\n`);
       return 0;
+    case "agent":
+      out(`${startAgent(args, env, cwd)}\n`);
+      return 0;
     case "run": {
       const id = start(args, env, cwd);
       err(`job ${id}`);
@@ -669,9 +692,19 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
     case "show":
       show(args, env, cwd, out);
       return 0;
-    case "stop":
+    case "stop": {
+      const was = args[0] ? readRecord(jobsDir(env, cwd), args[0]) : null;
+      const live = was && ["waiting", "running", "lost"].includes(jobState(was, runnerAlive(was)));
       stop(args, env, cwd, out);
+      // An agent job's session ends with it (its runner is stopped first, so it never
+      // reads the session's end as its own failure).
+      const r = args[0] ? readRecord(jobsDir(env, cwd), args[0]) : null;
+      if (live && r?.kind === "agent" && r.session) {
+        const line = stopSession(r, env);
+        if (line) out(`job ${r.id}: ${line}\n`);
+      }
       return 0;
+    }
     case "tick":
       return tick(args, env, cwd, out);
     default:
