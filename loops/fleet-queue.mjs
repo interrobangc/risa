@@ -28,6 +28,12 @@
 // claimsNow, machinesNow). verdictsHere gathers this machine's side of each verdict (the
 // machine config, the homes file's last fetched copy, the load gate, the lanes, each
 // project's checkout here) for `risa fleet queue` (fleet.mjs), which formatQueue renders.
+//
+// awayFacts (pure) is the pick's facts on a machine away from the project's home, reduced
+// to the topics this machine holds a running claim for (`lanes`): their rows, their
+// worktrees (prd/, plan/ and slice/ branches) and their sessions, each kept row waiting on
+// AWAY_MARK (an `after` no row is), so the pick over them reopens, asks or does nothing,
+// never starts or plans (dispatch.mjs takes its reopen or ask past the home gate).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -58,6 +64,37 @@ export const DIGEST_STALE_MS = 45 * 60_000;
  *   laneRoom: { cap: number | null, running: number } | null, tags: string[],
  *   published: boolean, dispatcher: Verdict }} Here
  */
+
+/** The `after` awayFacts adds to each kept row: no row is it, so the pick never starts or plans one. */
+export const AWAY_MARK = "its home's dispatcher (started and planned at home only)";
+
+/**
+ * The pick's facts reduced to the claimed LANES' rows, worktrees and sessions, nothing
+ * startable or plannable. FACTS is left as it was. Pure.
+ * @template {import("./dispatch-pick.mjs").PickFacts} F
+ * @param {F} facts @param {{ lanes: string[] }} opts
+ * @returns {F}
+ */
+export function awayFacts(facts, { lanes }) {
+  const claimed = new Set(lanes);
+  const kinds = branchKinds();
+  /** The topic a worktree's branch works on: prd/<t>, plan/<t> or a slice of <t>; else null. */
+  const topicOf = (/** @type {string} */ branch) => {
+    const kind = kinds.kindOf(branch);
+    if (kind === "prd" || kind === "plan") return kinds.nameOf(branch, kind);
+    return kinds.sliceOf(branch)?.topic ?? null;
+  };
+  const sessionOf = (/** @type {string} */ name) =>
+    [...claimed].some((t) => name === `prd-${t}` || name === `plan-${t}`);
+  return {
+    ...facts,
+    rows: (facts.rows ?? [])
+      .filter((r) => claimed.has(r.topic))
+      .map((r) => ({ ...r, after: [...(r.after ?? []), AWAY_MARK] })),
+    worktrees: (facts.worktrees ?? []).filter((w) => claimed.has(topicOf(w.branch) ?? "")),
+    sessions: (facts.sessions ?? []).filter((s) => sessionOf(s.name)),
+  };
+}
 
 /**
  * The ordered offers. Pure.
