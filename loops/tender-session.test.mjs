@@ -1,0 +1,159 @@
+// The tender's session kind (queue-tender slice 4): session.sh records a session
+// named `tender` (or given --kind tender) as kind `tender`, with the backlog
+// session's settings (the context hook); the opener builds its line in the main
+// checkout under the Remote Control name `tender`, on RISA_TENDER_MODEL (sonnet).
+// Against a throwaway repo with these scripts copied in, a stub claude that
+// writes down its args and environment, and a throwaway sessions folder.
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { chooseMainCommand, chooseMainFor } from "./open-session.mjs";
+import { writeRecord } from "./sessions.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+
+const HERE = new URL(".", import.meta.url).pathname;
+const SCRIPTS = [
+  "lib.sh",
+  "config.mjs",
+  "session.sh",
+  "sessions.mjs",
+  "host.mjs",
+  "is-main.mjs",
+  "captain.mjs",
+  "flavor.mjs",
+  "session-names.mjs",
+  "machine.mjs",
+  "inbox-settings.json",
+  "context-settings.json",
+];
+const STUB = `#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$STUB_STATE/args"
+env > "$STUB_STATE/env"
+`;
+
+let root, project, state, env;
+
+beforeAll(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "tender-session-test-")));
+  project = join(root, "project");
+  state = join(root, "state");
+  mkdirSync(project);
+  execFileSync("git", ["init", "-q", "-b", "dev", project]);
+  const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(join(project, "risa.json"), JSON.stringify({ ...config, name: "harbor" }, null, 2));
+  for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
+    if (existsSync(join(FIXTURE_CONFIG, "..", f)))
+      copyFileSync(join(FIXTURE_CONFIG, "..", f), join(project, f));
+  mkdirSync(join(project, "loops"));
+  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(project, "loops", f));
+  cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
+  const stub = join(root, "claude-stub");
+  writeFileSync(stub, STUB);
+  chmodSync(stub, 0o755);
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/harbor" }] }));
+  env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub, STUB_STATE: state };
+  for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
+    delete env[k];
+}, scaledWait(60_000));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+beforeEach(() => {
+  rmSync(state, { recursive: true, force: true });
+  mkdirSync(state);
+  rmSync(join(project, ".loops"), { recursive: true, force: true });
+});
+
+const run = (/** @type {string[]} */ args) =>
+  spawnSync("bash", [join(project, "loops/session.sh"), ...args], { cwd: project, encoding: "utf8", env });
+const rec = (/** @type {string} */ name) =>
+  JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
+const seenEnv = () =>
+  Object.fromEntries(
+    readFileSync(join(state, "env"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes("="))
+      .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+  );
+
+describe("session.sh tender", () => {
+  it("records kind tender from the name, with the backlog session's context hook", () => {
+    const r = run(["tender", "--", "--model", "sonnet", "--remote-control", "tender", "a prompt"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const record = rec("tender");
+    expect(record).toMatchObject({ kind: "tender", model: "sonnet", remote: "tender" });
+    expect(record.persona).toBeFalsy();
+    const args = readFileSync(join(state, "args"), "utf8").split("\n");
+    expect(args.slice(0, 2)).toEqual(["--settings", join(project, "loops/context-settings.json")]);
+    const seen = seenEnv();
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/context.mjs"));
+    expect(seen.RISA_SESSION_NAME).toBe("tender");
+    expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
+  });
+
+  it("records kind tender given --kind tender", () => {
+    expect(run(["tender-b", "--kind", "tender", "--", "a prompt"]).status).toBe(0);
+    expect(rec("tender-b").kind).toBe("tender");
+  });
+
+  it("never runs headless", () => {
+    const r = run(["tender", "--headless", "--", "a prompt"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/only plan, prd, slice and side sessions run headless, not tender/);
+  });
+});
+
+describe("opening the tender", () => {
+  const wrapper = join("/o", "session.sh");
+  const line = (/** @type {string} */ model, managed = " --managed") =>
+    `cd /m && ${wrapper} tender --kind tender${managed} -- --model ${model} --remote-control tender "$(/o/prompt.sh tender)"`;
+
+  it("opens fresh in the main checkout as tender on sonnet, whatever its record says", () => {
+    const record = { kind: "tender", managed: true, model: "opus", remote: "elsewhere" };
+    expect(chooseMainCommand({ name: "tender", main: "/m", wrapper, record, env: {} })).toEqual({
+      session: "tender",
+      kind: "tender",
+      topic: "",
+      mode: "fresh",
+      auto: false,
+      managed: true,
+      command: line("sonnet"),
+    });
+  });
+
+  it("takes RISA_TENDER_MODEL's model", () => {
+    const record = { kind: "tender" };
+    expect(
+      chooseMainCommand({ name: "tender", main: "/m", wrapper, record, env: { RISA_TENDER_MODEL: "opus" } })
+        .command,
+    ).toBe(line("opus", ""));
+  });
+
+  it("reads a recorded tender (the dispatcher's managed record) from the sessions folder", () => {
+    const sessions = join(root, "sessions");
+    rmSync(sessions, { recursive: true, force: true });
+    mkdirSync(sessions);
+    writeRecord(sessions, "tender", { kind: "tender", managed: true });
+    const choice = chooseMainFor("tender", "/m", sessions);
+    expect(choice).toMatchObject({ session: "tender", kind: "tender", mode: "fresh", managed: true });
+    expect(choice.command).toMatch(
+      /^cd \/m && \S+\/session\.sh tender --kind tender --managed -- --model \S+ --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
+    );
+  });
+});

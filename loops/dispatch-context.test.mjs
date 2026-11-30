@@ -510,6 +510,8 @@ describe("the tick", () => {
       "context.mjs",
       "heartbeat.mjs",
       "keep-alive.mjs",
+      "on-demand.mjs",
+      "bye.mjs",
       "session-requests.mjs",
       "notices.mjs",
       "messages.mjs",
@@ -546,7 +548,7 @@ describe("the tick", () => {
     writeFileSync(scripts("open-session.sh"), OPEN_SH);
     writeFileSync(scripts("rotate.sh"), ROTATE_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
-    for (const f of ["registry.mjs", "format.mjs"])
+    for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
       copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
     writeFileSync(join(root, "load"), "1 1 1");
     env = {

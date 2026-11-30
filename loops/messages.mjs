@@ -12,6 +12,13 @@
 // written temp file; the high-water folder, so an id is never reused after its
 // file is pruned). Each mailbox file keeps `storeId` (null for a local send),
 // `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`.
+//
+// A console message (RISA-1215: `message --console`) also keeps `via: "console"` and
+// `console: { id, to, sentAt, sig }`, the signed fields as the console sent them. It is
+// the user's word only when `verifyConsole` holds under the key file `console.key` in
+// RISA_CONSOLE_DIR (else ~/.risa/console/); otherwise it reads as a peer's message
+// marked an unverified console claim. Nothing is dropped.
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,
   mkdirSync,
@@ -21,6 +28,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { raiseSeq, readSeq } from "./notices.mjs";
 
@@ -108,6 +116,59 @@ export function removeFromQueue(text, ids, file) {
   return renderQueue(parseQueue(text, file).filter((m) => !drop.has(m.id)));
 }
 
+// ---- console messages ----
+
+/** The console key's folder: RISA_CONSOLE_DIR, else ~/.risa/console. @param {NodeJS.ProcessEnv} [env] */
+export const consoleDir = (env = process.env) => env.RISA_CONSOLE_DIR || join(homedir(), ".risa", "console");
+
+const HEX_KEY = /^[0-9a-f]{64}$/i;
+
+/**
+ * The console key: the 32 bytes the key file's 64 hex characters decode to, or null
+ * (no file, or not a key: nothing verifies). @param {NodeJS.ProcessEnv} [env]
+ * @returns {Buffer | null}
+ */
+export function readConsoleKey(env = process.env) {
+  let text;
+  try {
+    text = readFileSync(join(consoleDir(env), "console.key"), "utf8").trim();
+  } catch {
+    return null;
+  }
+  return HEX_KEY.test(text) ? Buffer.from(text, "hex") : null;
+}
+
+/** The hex HMAC-SHA256 a console signs a message with. @param {Buffer} key @param {{ id: string, to: string, text: string, sentAt: string }} fields */
+export const consoleSig = (key, { id, to, text, sentAt }) =>
+  createHmac("sha256", key)
+    .update(Buffer.from(JSON.stringify([id, to, text, sentAt]), "utf8"))
+    .digest("hex");
+
+/**
+ * Whether a mailbox message's console signature holds under KEY: the HMAC-SHA256
+ * over `JSON.stringify([console.id, console.to, text, console.sentAt])`, compared
+ * timing-safe with `console.sig`. Pure. @param {any} message @param {Buffer | null} key
+ */
+export function verifyConsole(message, key) {
+  const c = message?.console;
+  if (!key || !c || typeof c !== "object") return false;
+  if (![c.id, c.to, c.sentAt, message.text].every(isText)) return false;
+  if (!isText(c.sig) || !/^[0-9a-f]{64}$/.test(c.sig)) return false;
+  const want = Buffer.from(
+    consoleSig(key, { id: c.id, to: c.to, text: message.text, sentAt: c.sentAt }),
+    "hex",
+  );
+  return timingSafeEqual(want, Buffer.from(c.sig, "hex"));
+}
+
+/**
+ * Who a mailbox message speaks for: "user" (a console message that verifies),
+ * "claim" (`via: "console"` that doesn't) or "peer". @param {any} message @param {Buffer | null} key
+ * @returns {"user" | "claim" | "peer"}
+ */
+export const speakerOf = (message, key) =>
+  message?.via === "console" ? (verifyConsole(message, key) ? "user" : "claim") : "peer";
+
 // ---- the mailbox ----
 
 /** A project's mailbox folder, from its main checkout. @param {string} main */
@@ -180,16 +241,18 @@ function rewrite(dir, record) {
 
 /**
  * Put a message in the mailbox; returns the stored record, or null (writing
- * nothing) when a message with its storeId is already there.
+ * nothing) when a message with its storeId, or its console id, is already there.
+ * `via` and `console` are kept when given (a console message).
  * @param {string} dir
- * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, now?: number }} message
+ * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, now?: number }} message
  */
-export function createMessage(dir, { from, to, text, sentAt, storeId = null, now }) {
+export function createMessage(dir, { from, to, text, sentAt, storeId = null, via, console: signed, now }) {
   checkText(text);
   const at = now ?? Date.now();
   mkdirSync(dir, { recursive: true });
   const present = readAll(dir, at);
   if (storeId && present.some((m) => m.storeId === storeId)) return null;
+  if (signed && present.some((m) => m.console?.id === signed.id)) return null;
   const base = {
     storeId: storeId || null,
     from: { project: from.project, machine: from.machine, session: from.session ?? null },
@@ -198,6 +261,8 @@ export function createMessage(dir, { from, to, text, sentAt, storeId = null, now
     sentAt: sentAt ?? new Date(at).toISOString(),
     deliveredAt: null,
     doneAt: null,
+    ...(via ? { via } : {}),
+    ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
   };
   let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
   for (;;) {

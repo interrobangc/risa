@@ -1,0 +1,1 @@
+# Risa's own known flakes, skipped in every test run (loops/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.

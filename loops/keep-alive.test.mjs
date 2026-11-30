@@ -73,6 +73,7 @@ describe("keepAliveDecision", () => {
     expect(ds.map((d) => [d.kind, d.action])).toEqual([
       ["backlog", "none"],
       ["inbox", "none"],
+      ["tender", "none"],
     ]);
     for (const d of ds) {
       expect(d.why).toBe(workOffWhy(off));
@@ -84,6 +85,7 @@ describe("keepAliveDecision", () => {
     expect(on.map((d) => [d.kind, d.action])).toEqual([
       ["backlog", "open"],
       ["inbox", "open"],
+      ["tender", "open"],
     ]);
     expect(workOffWhy({ on: true, why: "x" })).toBeNull();
     expect(workOffWhy(undefined)).toBeNull();
@@ -148,6 +150,7 @@ describe("the inbox session", () => {
     expect(ds.map((d) => [d.kind, d.action])).toEqual([
       ["backlog", "none"],
       ["inbox", "open"],
+      ["tender", "open"],
     ]);
     expect(inbox({ processes: ["claude --model opus --remote-control inbox You are"] })).toMatchObject({
       action: "none",
@@ -187,6 +190,43 @@ describe("hasRemoteControl", () => {
     expect(hasRemoteControl("claude --remote-control prd-a see `--remote-control backlog`", "backlog")).toBe(
       false,
     );
+  });
+
+  it("counts a project-qualified name only for its own project (RISA-1230)", () => {
+    const rc = (name) => `claude --remote-control ${name} --name x`;
+    expect(hasRemoteControl(rc("Adm Morrow · backlog (risa)"), "backlog", "claude", "risa-console")).toBe(
+      false,
+    );
+    expect(
+      hasRemoteControl(rc("Adm Morrow · backlog (risa-console)"), "backlog", "claude", "risa-console"),
+    ).toBe(true);
+    expect(hasRemoteControl(rc("backlog"), "backlog", "claude", "risa-console")).toBe(true);
+    expect(hasRemoteControl(rc("Adm Morrow · backlog (risa)"), "backlog", "claude", "risa")).toBe(true);
+    // The old order, project before the persona.
+    expect(hasRemoteControl(rc("backlog (risa) · Admiral Morrow"), "backlog", "claude", "risa-console")).toBe(
+      false,
+    );
+    // No project asked: any suffix matches, as before.
+    expect(hasRemoteControl(rc("backlog (risa)"), "backlog")).toBe(true);
+    // Another project's and this one's both running: this one's counts.
+    expect(
+      hasRemoteControl(
+        "claude --remote-control backlog (risa) x --remote-control backlog (risa-console)",
+        "backlog",
+        "claude",
+        "risa-console",
+      ),
+    ).toBe(true);
+  });
+
+  it("keep-alive opens this project's session past another project's live one", () => {
+    const processes = ["claude --remote-control Adm Morrow · backlog (risa) --name x"];
+    const facts = { kinds: ["backlog"], processes, now: 1e12, claude: "claude" };
+    expect(keepAliveDecision({ ...facts, project: "risa-console" })[0]).toMatchObject({ action: "open" });
+    expect(keepAliveDecision({ ...facts, project: "risa" })[0]).toMatchObject({
+      action: "none",
+      why: "live, opened by hand",
+    });
   });
 });
 

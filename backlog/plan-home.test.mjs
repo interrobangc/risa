@@ -1,0 +1,182 @@
+// The plan's home: a temp bare repo stands in for the private store, each clone's
+// folder is the test's own (RISA_INBOX_STORE), the configs are temp files and the
+// main checkout a temp repo, so nothing reads ~/.risa.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { loadConfig, planningStore } from "../loops/config.mjs";
+import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
+import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.mjs";
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const quiet = () => {};
+
+/** @type {string} */ let root;
+/** @type {string} */ let remote;
+/** @type {Record<string, string | undefined>} */ let env;
+const saved = { ...process.env };
+
+const store = () => storeFor(remote, { env });
+const onRemote = (...args) => execFileSync("git", ["-C", remote, ...args], { encoding: "utf8" }).trim();
+const commits = () => Number(onRemote("rev-list", "--count", BRANCH));
+const touched = (sha) =>
+  onRemote("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha).split("\n").sort();
+
+/** The sample config with INBOX as its `inbox` group (undefined: none), loaded from a temp file. */
+const configWith = (inbox) => {
+  const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  if (inbox === undefined) delete raw.inbox;
+  else raw.inbox = inbox;
+  const path = join(root, "cfg.json");
+  writeFileSync(path, JSON.stringify(raw));
+  return loadConfig({ path }).config;
+};
+const planned = () => configWith({ repo: remote, planning: true });
+
+/** A main checkout with FILES (relative path: text) committed on its HEAD. */
+const mainWith = (files) => {
+  const main = join(root, "main");
+  execFileSync("git", ["init", "-q", main]);
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(main, rel, ".."), { recursive: true });
+    writeFileSync(join(main, rel), text);
+  }
+  execFileSync("git", ["-C", main, "add", "-A"]);
+  execFileSync("git", ["-C", main, "commit", "-q", "-m", "plans"]);
+  return main;
+};
+
+beforeEach(() => {
+  Object.assign(process.env, IDENTITY);
+  root = realpathSync(mkdtempSync(join(tmpdir(), "plan-home-")));
+  remote = join(root, "store.git");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  env = { ...process.env, RISA_INBOX_STORE: join(root, "clones") };
+});
+afterEach(() => {
+  for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("the planning folder", () => {
+  it("is the store name's folder, with the setting", () => {
+    expect(planningStore(planned())?.folder).toBe("sample");
+    expect(planningStore(configWith({ repo: remote, file: "other.md", planning: true }))?.folder).toBe(
+      "other",
+    );
+    expect(planPath(planned(), "t", "plan")).toBe("sample/t-plan.md");
+    expect(planPath(configWith(undefined), "t", "plan")).toBeNull();
+  });
+});
+
+describe("planHome", () => {
+  it("is the repo without the setting, with it and nothing in the store, and the store once it holds the plan", () => {
+    expect(planHome(configWith(undefined), "t", { env })).toBe("repo");
+    expect(planHome(planned(), "t", { env })).toBe("repo");
+    store().write("sample/t-plan.md", () => "# Plan\n", "plan", { log: quiet });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+    expect(planHome(planned(), "u", { env })).toBe("repo");
+  });
+
+  it("throws naming the store when it can't be reached and was never fetched", () => {
+    const gone = join(root, "gone.git");
+    const config = configWith({ repo: gone, planning: true });
+    expect(() => planHome(config, "t", { env })).toThrow(gone);
+    expect(() => planHome(config, "t", { env })).toThrow(
+      /couldn't read the store.*does not appear to be a git repository/,
+    );
+    expect(() => storeTopics(config, { env })).toThrow(gone);
+    // No fetch: no network, and nothing fetched to read.
+    expect(planHome(config, "t", { env, fetch: false })).toBe("repo");
+  });
+
+  it("reads the last fetched tip when the remote is gone", () => {
+    store().write("sample/t-plan.md", () => "# Plan\n", "plan", { log: quiet });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+    rmSync(remote, { recursive: true, force: true });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+    expect(planHome(planned(), "u", { env })).toBe("repo");
+    expect(storeTopics(planned(), { env })).toEqual(["t"]);
+  });
+
+  it("is the store when it holds only the PRD", () => {
+    store().write("sample/t-prd.md", () => "# PRD\n", "prd", { log: quiet });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+  });
+});
+
+describe("planText", () => {
+  it("reads the store's copy for a store topic", () => {
+    const main = mainWith({ "work/plans/t-plan.md": "repo plan\n" });
+    store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
+    expect(planText(planned(), main, "t", "plan", { env })).toBe("store plan\n");
+    expect(planText(planned(), main, "t", "history", { env })).toBeNull();
+  });
+
+  it("reads the file at ref for a repo topic, the file under dir with dir, and null for a missing kind", () => {
+    const main = mainWith({ "work/plans/t-plan.md": "repo plan\n" });
+    const dir = join(root, "wt");
+    mkdirSync(join(dir, "work/plans"), { recursive: true });
+    writeFileSync(join(dir, "work/plans/t-plan.md"), "pulled plan\n");
+    for (const config of [configWith(undefined), planned()]) {
+      expect(planText(config, main, "t", "plan", { env })).toBe("repo plan\n");
+      expect(planText(config, main, "t", "plan", { ref: "HEAD", env })).toBe("repo plan\n");
+      expect(planText(config, main, "t", "plan", { dir, env })).toBe("pulled plan\n");
+      expect(planText(config, main, "t", "prd", { env })).toBeNull();
+      expect(planText(config, main, "t", "prd", { dir, env })).toBeNull();
+    }
+    expect(planText(configWith(undefined), main, "t", "plan", { ref: "no-such-ref" })).toBeNull();
+  });
+});
+
+describe("writePlans", () => {
+  it("changes the plan and the history in one store commit touching exactly those two paths", () => {
+    store().write("sample/t-prd.md", () => "# PRD\n", "prd", { log: quiet });
+    const before = commits();
+    const seen = [];
+    const sha = writePlans(
+      planned(),
+      "t",
+      (texts) => {
+        seen.push(texts);
+        return { plan: "# Plan\n", history: "# History\n" };
+      },
+      "plans: t",
+      { env, log: quiet },
+    );
+    expect(seen).toEqual([{ prd: "# PRD\n", plan: null, history: null }]);
+    expect(sha).toBe(onRemote("rev-parse", BRANCH));
+    expect(commits()).toBe(before + 1);
+    expect(touched(sha)).toEqual(["sample/t-history.md", "sample/t-plan.md"]);
+    expect(planText(planned(), root, "t", "plan", { env })).toBe("# Plan\n");
+  });
+
+  it("throws without the setting", () => {
+    expect(() => writePlans(configWith(undefined), "t", () => ({}), "m", { env })).toThrow(/in the repo/);
+  });
+});
+
+describe("storeTopics", () => {
+  it("lists the topics with a plan in the store, not the backlog", () => {
+    store().writeFiles(
+      ["sample/backlog.md", "sample/t-plan.md", "sample/u-prd.md"],
+      () => ({
+        "sample/backlog.md": "# Backlog\n",
+        "sample/t-plan.md": "# Plan\n",
+        "sample/u-prd.md": "# PRD\n",
+      }),
+      "m",
+      { log: quiet },
+    );
+    expect(storeTopics(planned(), { env })).toEqual(["t"]);
+    expect(storeTopics(configWith(undefined), { env })).toEqual([]);
+  });
+});

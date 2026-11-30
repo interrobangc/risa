@@ -1,0 +1,121 @@
+// prd.sh sync on a branch that still tracks plan files the trunk moved to the store
+// (backlog to-store; backlog/plan-sync.mjs, RISA-1229). land-fixture.mjs's throwaway repo,
+// with `inbox.planning` on a temp bare store and the clones folders under the test's root.
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
+import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+
+useLandRepo();
+vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const PLAN = "plans/throwaway-x-plan.md";
+const PRD = "plans/throwaway-x-prd.md";
+const OLD = "# Plan: throwaway-x\n\n## Status\n\nwave 1 planned\n";
+const NEW = `${OLD}\nwave 1 landed; hand-over: slice 3 next\n`;
+const PRD_TEXT = "# PRD: throwaway-x\n";
+
+describe("prd.sh sync and plans moved to the store", () => {
+  /** @type {string} */ let store;
+  const wt = () => join(repo, ".loops", "throwaway-x");
+  const inWt = (...a) => execFileSync("git", ["-C", wt(), ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const storeAt = () => storeFor(store, { env: { RISA_INBOX_STORE: join(root, "clones-other") } });
+  const storeCommits = () =>
+    Number(execFileSync("git", ["-C", store, "rev-list", "--count", BRANCH]).toString());
+  const syncIt = (/** @type {string[]} */ ...args) =>
+    spawnSync("bash", [join(wt(), "loops/prd.sh"), "sync", ...args], {
+      cwd: wt(),
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ...IDENTITY,
+        RISA_INBOX_STORE: join(root, "clones"),
+        RISA_MACHINE_CONFIG: join(root, "machine.json"),
+        RISA_LEASE_ROOT: join(root, "leases"),
+        RISA_NOTICES_DIR: join(root, "notices"),
+        RISA_LOAD_GATE: "off",
+      },
+    });
+  /** The trunk's to-store: the store gets the trunk's copies, the trunk deletes them. */
+  const toStore = () => {
+    storeAt().writeFiles(
+      ["fixture/throwaway-x-plan.md", "fixture/throwaway-x-prd.md"],
+      () => ({ "fixture/throwaway-x-plan.md": OLD, "fixture/throwaway-x-prd.md": PRD_TEXT }),
+      "seed",
+      { log: () => {} },
+    );
+    git("rm", "-q", PLAN, PRD);
+    git("commit", "-qm", "chore(backlog): plans to the store");
+  };
+
+  beforeEach(() => {
+    Object.assign(process.env, IDENTITY);
+    store = join(root, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", store]);
+    const config = JSON.parse(readFileSync(/** @type {string} */ (process.env.RISA_CONFIG), "utf8"));
+    writeFileSync(
+      /** @type {string} */ (process.env.RISA_CONFIG),
+      JSON.stringify({ ...config, inbox: { repo: store, planning: true } }, null, 2),
+    );
+    // The plan modules the sync runs (the fixture's backlog.mjs stays a stub).
+    const here = new URL("../backlog/", import.meta.url).pathname;
+    for (const file of ["plan-copy.mjs", "plan-sync.mjs", "format.mjs"])
+      cpSync(join(here, file), join(repo, "backlog", file));
+    commit({ [PLAN]: OLD, [PRD]: PRD_TEXT }, "plans and modules");
+  });
+
+  it("keeps the branch's unlanded hand-over and saves it over the store's older copy", () => {
+    // The standing branch, with no worktree, changes its plan's Status.
+    branch({ [PLAN]: NEW, "web/own.ts": "own" });
+    toStore();
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    const before = storeCommits();
+    const r = syncIt("--force");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("throwaway-x's plan left git for the store's pulled copy");
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(NEW);
+    expect(readFileSync(join(wt(), PRD), "utf8")).toBe(PRD_TEXT);
+    expect(inWt("ls-files", "plans")).toBe("");
+    expect(inWt("status", "--porcelain")).toBe("");
+    expect(inWt("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3);
+    expect(storeAt().read("fixture/throwaway-x-plan.md")).toBe(NEW);
+    expect(storeAt().read("fixture/throwaway-x-prd.md")).toBe(PRD_TEXT);
+    expect(storeCommits()).toBe(before + 1);
+  });
+
+  it("takes the store's copy of a plan the branch never changed, saving nothing", () => {
+    branch({ "web/own.ts": "own" });
+    toStore();
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    const before = storeCommits();
+    const r = syncIt("--force");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("nothing to save");
+    expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(OLD);
+    expect(inWt("ls-files", "plans")).toBe("");
+    expect(storeCommits()).toBe(before);
+  });
+
+  it("merges as before when the trunk changed nothing in plans/", () => {
+    branch({ [PLAN]: NEW });
+    commit({ "web/dev.ts": "d" }, "dev work");
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    const r = syncIt("--force");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).not.toContain("left git");
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(inWt("ls-files", "plans")).toBe(`${PLAN}\n${PRD}`.split("\n").sort().join("\n"));
+    expect(existsSync(join(wt(), "web/dev.ts"))).toBe(true);
+  });
+});

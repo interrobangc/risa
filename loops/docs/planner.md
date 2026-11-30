@@ -13,6 +13,8 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 5. **The skeptic pass** (below), then land and report.
 6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
 
+**Exploring (step 1) through helpers.** Brief one or two read-only helper agents on Sonnet (the Explore type where the host has one), one narrow question each: where a thing lives, what calls it, what a test covers. Each answers in a survey of at most about 40 lines citing `path` and function names, saved with `{{prd}} research append plan-<topic>` (skipped with no store), so a planner taking over or a replan reads it again. Read only the files it cites. Decisions, asks, the skeptic pass and the writing stay yours; never run the whole planner as a subagent: it holds the slot, waits on asks and rotates.
+
 **Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills:** they interview and wait; this handbook replaces them.
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
@@ -40,15 +42,15 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). Run `node loops/check-plan.mjs --plan <file>` on your draft first and fix what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). Run `node loops/check-plan.mjs --plan <file>` on the draft first; fix what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
-- **Go:** fix what's right, note what you declined, and why, under the table, and ask only what it rightly moved to "ask".
+- **Go:** fix what's right, note what you declined and why under the table, and ask only what it rightly moved to "ask".
 - **Send-back:** rework, then run a fresh skeptic once more (one retry).
-- **A second send-back** is the user's. Attended: AskUserQuestion. Unattended: first flag the row `hold` (keeping its other flags) so the dispatcher skips it; then a `--waits` question with `--skeptic <its id>`. Land only after the answer, with `hold` still on; the report says how to lift it.
+- **A second send-back** is the user's: AskUserQuestion, unless unattended or `{{prd}} asks --go-between` says `live`; then add `hold` to the row's flags so the dispatcher skips it and file a `--waits` question, `--skeptic <its id>`. Land after the answer, `hold` on; the report says how to lift it.
 
 ## Landing a plan branch
 
-After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Then the report, then `{{prd}} rm`.
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Send its output to `${TMPDIR:-/tmp}/land-plan-<topic>.log` (outside the worktree, so `rm` finds nothing uncommitted) and show only its `Landed …` line, or the whole log on a refusal. Then the report, then `{{prd}} rm`.
 
 ## The plan's shape
 

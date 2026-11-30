@@ -3,6 +3,14 @@
 # every other `risa …` is the orchestration command (loops/prd.sh). The repo it acts
 # on is the one the current directory is in, as the machine config lists it.
 set -euo pipefail
+# A shell left in a removed worktree (RISA-1200): run from the nearest folder still
+# there, naming the gone one, as lib.sh does (it explains), so the pin's Node starts.
+if [[ ! -d $PWD ]]; then
+  export RISA_GONE_CWD=$PWD
+  _at=$PWD
+  while [[ -n $_at && ! -d $_at ]]; do _at=${_at%/*}; done
+  cd "${_at:-/}"
+fi
 self=$(readlink -f "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
 # `risa install <version>` (loops/install.mjs) goes first, before anything loads a
@@ -48,5 +56,11 @@ fi
 if [[ ${1:-} == research ]]; then
   shift
   exec node "$root/loops/research.mjs" "$@"
+fi
+# `risa job …` (loops/job.mjs) runs a command that outlives its session, from any folder
+# of a checkout, so it goes before prd.sh too.
+if [[ ${1:-} == job ]]; then
+  shift
+  exec node "$root/loops/job.mjs" "$@"
 fi
 exec bash "$root/loops/prd.sh" "$@"

@@ -20,7 +20,7 @@ import { tiersFrom } from "../ci/tier-data.mjs";
 import { checkPlanFor } from "./check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { cli, initFiles, migratePlan } from "./setup.mjs";
+import { cli, ensureIgnores, initFiles, migratePlan, withIgnores } from "./setup.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
@@ -318,6 +318,37 @@ describe("risa init", () => {
     expect(g.stdout).toContain("kept docs/preferences.md (already there)");
     expect(g.stdout).not.toMatch(/never list|no role names/);
     expect(readFileSync(join(good, "docs/preferences.md"), "utf8")).toBe(prefs);
+  });
+
+  it("creates a .gitignore with the loops' and land's lines when there's none", () => {
+    const root = fresh();
+    const r = run(root, args);
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(".loops/\nto-test/\n");
+    expect(r.stdout).toContain("wrote .gitignore: .loops/ to-test/");
+    expect(r.stdout).toContain("git add .risa plans docs .gitignore");
+    expect(ensureIgnores(root)).toEqual([]);
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(".loops/\nto-test/\n");
+  });
+
+  it("appends only the missing line to a .gitignore, keeping the rest; a rerun changes nothing", () => {
+    const root = fresh();
+    const ours = "# ours\nnode_modules/\n\n.loops/\n*.log";
+    writeFileSync(join(root, ".gitignore"), ours);
+    const r = run(root, args);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("added to .gitignore: to-test/");
+    expect(r.stdout).not.toContain(".gitignore: .loops/");
+    const after = readFileSync(join(root, ".gitignore"), "utf8");
+    expect(after).toBe(`${ours}\nto-test/\n`);
+    expect(ensureIgnores(root)).toEqual([]);
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(after);
+  });
+
+  it("withIgnores counts a line with or without its slashes, and adds nothing to a full file", () => {
+    expect(withIgnores(null)).toEqual({ text: ".loops/\nto-test/\n", added: [".loops/", "to-test/"] });
+    expect(withIgnores("/.loops\n/to-test/\n")).toEqual({ text: "/.loops\n/to-test/\n", added: [] });
+    expect(withIgnores("a\n")).toEqual({ text: "a\n.loops/\nto-test/\n", added: [".loops/", "to-test/"] });
   });
 
   it("a failing --check fails the check hook", () => {

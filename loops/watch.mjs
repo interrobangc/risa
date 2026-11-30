@@ -1,11 +1,27 @@
 // watch [<topic>] [--json] [--wait [--timeout <s>]] [--mark <slice> nudged|replied|restarted|left|asked]
+//       [--handoff <slice>]
 // The watch: each slice agent of a topic, its state and the orchestrator's next
 // action, from the worker reader's facts (workers.mjs).
 //
 // States: ok, slow (past the slowest usual slice), quiet (no tool call for the
 // quiet limit), no-progress (calls, but no commit or tracked or unignored change
 // for the no-progress limit), stopped (its stop recorded), unknown (no heartbeat
-// names the worktree). Actions: none, nudge, restart, skeptic.
+// names the worktree). Actions: none, handoff, nudge, restart, skeptic.
+//
+// Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.mjs
+// readHandoff; none for a slice with no worktree). A final one whose `at` is newer
+// than the one last raised for that slice (state.json's `handoffs`) is action
+// `handoff`, shown before any other action for the slice; `--wait` returns on it
+// and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
+// `head` and text (exit 1 with none).
+//
+// Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
+// workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
+// and it is stopped only once its record has `ended`. A turn that ended without a
+// final hand-off and no call since for the quiet limit is quiet, as for a subagent
+// (with a final hand-off in, quiet is left alone). Its nudge line names the
+// SendMessage name (the record's), its restart line `<tool> slice <topic> <n>
+// --restart`.
 //
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
@@ -29,14 +45,17 @@
 //   marks.jsonl  what the orchestrator did, appended by --mark: { slice, mark, at,
 //                until? (left: its recheck time), ask? (asked: its id), note? }
 //   state.json   the last reading's time, the clock reset, each slice's pending
-//                action and since when (the dispatcher reads it), raised findings
+//                action and since when (the dispatcher reads it), raised findings,
+//                and `handoffs`: { "<slice>": the `at` of its hand-off last raised }
 //
 // Settings (minutes unless said): RISA_WATCH_QUIET_MIN (20),
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
+// RISA_WATCH_BUSY_STALE_MIN (90, no progress under a running child: a hung run),
 // RISA_WATCH_LEFT_MIN (60, a `left` mark's recheck without --until),
 // RISA_WATCH_SLEEP_GAP (seconds, 600), RISA_WATCH_POLL (seconds, 60);
 // RISA_WATCH_WAKE=off ignores the wake time (tests).
 // `--wait` exits 0 with the actions once there is one, 75 at --timeout (14400 s).
+// `--handoff <slice>` exits 0 with the hand-off, 1 when there is none.
 //
 // Pure: decide, watchFacts, planStates, readingClock, parseUntil. The rest
 // gathers, reads and writes; a failed state write never fails the watch.
@@ -47,12 +66,13 @@ import { isMain } from "./is-main.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "./asks.mjs";
 import { readData, usualTime } from "./metrics.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "./workers.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
 export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown"];
-export const ACTIONS = ["none", "nudge", "restart", "skeptic"];
+export const ACTIONS = ["none", "handoff", "nudge", "restart", "skeptic"];
 
 const MIN = 60_000;
 const ms = (/** @type {string | null | undefined} */ t) => {
@@ -72,6 +92,7 @@ export function settingsFrom(/** @type {NodeJS.ProcessEnv} */ env = {}) {
     quietMin: num("RISA_WATCH_QUIET_MIN", 20),
     restartMin: num("RISA_WATCH_RESTART_MIN", 10),
     noProgressMin: num("RISA_WATCH_NO_PROGRESS_MIN", 45),
+    busyStaleMin: num("RISA_WATCH_BUSY_STALE_MIN", 90),
     leftMin: num("RISA_WATCH_LEFT_MIN", 60),
     sleepGapSec: num("RISA_WATCH_SLEEP_GAP", 600),
     pollSec: num("RISA_WATCH_POLL", 60),
@@ -121,9 +142,10 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
 /**
  * The watch's facts for TOPIC, from the worker reader's. Pure.
  * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
- *   asks: any[], merging?: Record<string, boolean> }} input `asks`: the open questions of the topic
+ *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any> }} input
+ *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number
  */
-export function watchFacts({ topic, facts, plan, asks, merging = {} }) {
+export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = {} }) {
   const re = new RegExp(`^${topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`);
   const workers = [];
   /** @type {{ lastActivityAt: string | null, stopped: boolean, running: boolean } | null} */
@@ -143,7 +165,9 @@ export function watchFacts({ topic, facts, plan, asks, merging = {} }) {
     }
     const n = re.exec(f.name)?.[1];
     if (!n || f.branch !== branchKinds().branch("slice", topic, n)) continue;
-    const agents = f.agents.filter((a) => a.agent);
+    // A live headless slice's agent is its session's own heartbeat.
+    const own = f.headless?.live ? f.headless.name : null;
+    const agents = f.agents.filter((a) => a.agent || (own && a.session === own));
     const firsts = agents.map((a) => ms(a.firstAt)).filter((t) => t !== null);
     const names = new RegExp(`\\b(slice ${n}|${f.name})\\b`, "i");
     const migration = f.changes.find(isMigration);
@@ -152,7 +176,11 @@ export function watchFacts({ topic, facts, plan, asks, merging = {} }) {
       name: f.name,
       status: plan[n] ?? null,
       unknown: f.unknown,
-      stopped: agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
+      stopped: f.headless
+        ? f.stopped
+        : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
+      headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
+      handoff: handoffs[n] ?? null,
       // The latest agent's first call: a restarted agent starts its own clocks.
       firstAt: firsts.length ? iso(Math.max(...firsts)) : null,
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
@@ -180,7 +208,9 @@ export function watchFacts({ topic, facts, plan, asks, merging = {} }) {
  *   clockFrom?: number | null,
  *   askOpen?: (id: string) => boolean,
  *   raised?: string[],
- * }} input `askOpen`: whether an `asked` mark's ask still awaits an answer (default: yes)
+ *   handoffsRaised?: Record<string, string>,
+ * }} input `askOpen`: whether an `asked` mark's ask still awaits an answer (default: yes);
+ *   `handoffsRaised`: each slice's hand-off `at` last raised
  */
 export function decide({
   now,
@@ -192,6 +222,7 @@ export function decide({
   clockFrom = null,
   askOpen = () => true,
   raised = [],
+  handoffsRaised = {},
 }) {
   const quietMs = settings.quietMin * MIN;
   const restartMs = settings.restartMin * MIN;
@@ -213,6 +244,13 @@ export function decide({
     let s;
     if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
     else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
+    else if (busy.length && progress !== null && now - progress >= settings.busyStaleMin * MIN)
+      // A live child past the busy limit with no commit or change: likely a hung run.
+      s = {
+        state: "no-progress",
+        since: progress,
+        reason: `running ${shorten(busy[0], 80)}, but no commit or change for ${ago(now - progress)}`,
+      };
     else if (busy.length) s = { state: "ok", since: null, reason: `running ${shorten(busy[0], 80)}` };
     else if (isQuiet(last))
       s = { state: "quiet", since: last, reason: `no tool call for ${ago(now - (last ?? now))}` };
@@ -236,13 +274,34 @@ export function decide({
       };
     else s = { state: "ok", since: null, reason: last === null ? "" : `last call ${ago(now - last)} ago` };
 
+    /** How the action is taken, for a live headless slice. */
+    const how = (/** @type {string} */ action) =>
+      !w.headless
+        ? ""
+        : action === "nudge"
+          ? `SendMessage to ${w.headless.name}`
+          : action === "restart"
+            ? `restart with ${w.headless.restart}`
+            : "";
     const result = (/** @type {string} */ action, /** @type {string} */ why = "") => ({
       ...base,
       state: s.state,
       action,
-      reason: [s.reason, why].filter(Boolean).join("; "),
+      reason: [s.reason, why, how(action)].filter(Boolean).join("; "),
       since: s.since === null ? null : iso(s.since),
     });
+
+    // A final hand-off newer than the one last raised comes before anything else.
+    const h = w.handoff;
+    if (h?.final === true) {
+      const hAt = ms(h.at);
+      const before = ms(handoffsRaised[w.n]);
+      if (hAt !== null && (before === null || hAt > before))
+        return {
+          ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
+          handoffAt: h.at,
+        };
+    }
 
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (s.state === "stopped") {
@@ -251,6 +310,7 @@ export function decide({
       return result("none", restarted ? "stop confirmed: spawn its --continue agent" : "");
     }
     if (s.state === "ok" || s.state === "unknown") return result("none");
+    if (h?.final === true && s.state === "quiet") return result("none", "its final hand-off is in");
     if (w.openAsk) return result("none", `open ask ${w.openAsk}`);
 
     const all = [...(marks[w.n] ?? [])].sort((a, b) => (ms(a.at) ?? 0) - (ms(b.at) ?? 0));
@@ -273,7 +333,11 @@ export function decide({
     if (latest?.mark === "restarted") {
       // Still quiet, not stopped, no new agent's call: the old agent's stop isn't confirmed.
       const markedFor = now - (ms(latest.at) ?? now);
-      if (markedFor < restartMs) return result("none", "restart under way: confirm its stop, then spawn");
+      if (markedFor < restartMs)
+        return result(
+          "none",
+          w.headless ? "restart under way" : "restart under way: confirm its stop, then spawn",
+        );
       return result("skeptic", `its stop isn't confirmed ${ago(markedFor)} after the restart: spawn nothing`);
     }
 
@@ -405,11 +469,17 @@ export function nextState(
   }
   let findings = Array.isArray(prev?.findings) ? prev.findings : [];
   if (raise && d.finding && !d.finding.raised) findings = [...findings, d.finding.key].slice(-20);
+  /** @type {Record<string, string>} */
+  const handoffs = { ...(prev?.handoffs ?? {}) };
+  if (raise)
+    for (const w of d.workers)
+      if (w.action === "handoff" && "handoffAt" in w && w.handoffAt) handoffs[w.n] = String(w.handoffAt);
   return {
     lastReadingAt: iso(now),
     clockFrom: clockFrom === null ? null : iso(clockFrom),
     actions,
     findings,
+    handoffs,
   };
 }
 
@@ -462,14 +532,19 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   /** @type {Map<number, string>} */
   const live = new Map();
-  for (const { name, record } of readRecords(sessionsDir))
-    if (record.pid && isLive(record, processOf(record.pid, now), now)) live.set(record.pid, name);
+  const records = readRecords(sessionsDir).map(({ name, record }) => ({
+    name,
+    record,
+    live: Boolean(record.pid && isLive(record, processOf(record.pid, now), now)),
+  }));
+  for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
   const facts = workerFacts({
     loops,
     sessionsDir,
     leaseRoot: env.RISA_LEASE_ROOT || join(loops, ".lease"),
     browserRoot: env.RISA_BROWSER_LEASES || undefined,
     live: (session, pid) => live.get(pid) === session,
+    records,
     now,
   });
   let plan = {};
@@ -489,7 +564,15 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   const merging = {};
   for (const f of facts)
     if (f.branch.startsWith(branchKinds().branch("slice", topic, ""))) merging[f.name] = mergingIn(f.dir);
-  const { workers, orchestrator } = watchFacts({ topic, facts, plan, asks, merging });
+  /** @type {Record<string, any>} */
+  const handoffs = {};
+  for (const f of facts) {
+    const n = f.branch.startsWith(branchKinds().branch("slice", topic, ""))
+      ? /-(\d+)$/.exec(f.name)?.[1]
+      : undefined;
+    if (n) handoffs[n] = readHandoff(dirname(loops), topic, n);
+  }
+  const { workers, orchestrator } = watchFacts({ topic, facts, plan, asks, merging, handoffs });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
@@ -514,6 +597,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
       }
     },
     raised: Array.isArray(prev?.findings) ? prev.findings : [],
+    handoffsRaised: prev?.handoffs ?? {},
   });
   writeState(watchDir, topic, nextState(prev, d, now, clockFrom, { raise: raise && hasAction(d) }));
   return { topic, at: iso(now), clockFrom: clockFrom === null ? null : iso(clockFrom), gapSeconds, ...d };
@@ -535,7 +619,8 @@ export function formatReading(/** @type {ReturnType<typeof reading>} */ r) {
 function usage(/** @type {string} */ why) {
   console.error(`watch: ${why}
 usage: ${toolCmd.prd} watch [<topic>] [--json] [--wait [--timeout <s>]]
-       ${toolCmd.prd} watch [<topic>] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>] [--note <text>]`);
+       ${toolCmd.prd} watch [<topic>] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>] [--note <text>]
+       ${toolCmd.prd} watch [<topic>] --handoff <slice>`);
   process.exit(2);
 }
 
@@ -547,6 +632,8 @@ async function main(/** @type {string[]} */ argv) {
   let timeout = 14_400;
   /** @type {string[] | null} */
   let mark = null;
+  /** @type {string | null} */
+  let handoff = null;
   /** @type {Record<string, string>} */
   const opt = {};
   for (let i = 0; i < rest.length; i++) {
@@ -555,12 +642,35 @@ async function main(/** @type {string[]} */ argv) {
     else if (a === "--wait") wait = true;
     else if (a === "--timeout") timeout = Number(rest[++i]);
     else if (a === "--mark") mark = [rest[++i], rest[++i]];
+    else if (a === "--handoff") handoff = rest[++i] ?? "";
     else if (["--until", "--ask", "--note"].includes(a)) opt[a.slice(2)] = rest[++i];
     else usage(`unknown argument ${a}`);
   }
   const env = process.env;
   if (!env.RISA_SESSIONS_DIR) usage("RISA_SESSIONS_DIR must be set");
   const watchDir = env.RISA_WATCH_DIR || join(dirname(env.RISA_SESSIONS_DIR ?? ""), ".watch");
+
+  if (handoff !== null) {
+    const n = /^(?:.*-)?(\d+)$/.exec(handoff)?.[1];
+    if (!n) usage(`--handoff takes a slice number, not ${handoff || "nothing"}`);
+    const h = readHandoff(dirname(dirname(env.RISA_SESSIONS_DIR ?? "")), topic, String(n));
+    if (!h) {
+      console.error(`watch: ${topic}-${n} has no hand-off`);
+      return 1;
+    }
+    process.stdout.write(
+      `hand-off of ${topic}-${n}${h.final === true ? "" : " (not final: its last turn)"}\nat: ${h.at ?? "?"}\nhead: ${h.head ?? "?"}\n\n${String(h.text ?? "").trimEnd()}\n`,
+    );
+    // Read is raised: --wait won't return on it again.
+    if (h.final === true && h.at) {
+      const prev = readState(watchDir, topic) ?? {};
+      writeState(watchDir, topic, {
+        ...prev,
+        handoffs: { ...(prev.handoffs ?? {}), [String(n)]: String(h.at) },
+      });
+    }
+    return 0;
+  }
 
   if (mark) {
     const [slice, what] = mark;

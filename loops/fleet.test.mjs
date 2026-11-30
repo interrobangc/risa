@@ -305,6 +305,31 @@ describe("formatFleet", () => {
     expect(stale).toContain("  stale: no digest for 46m (its dispatcher may be down)");
   });
 
+  it("shows an ask whose text was cut from the digest as cut, never an empty text", () => {
+    const ask = {
+      id: "r9",
+      kind: "report",
+      topic: "orchard-2",
+      text: "",
+      textCut: true,
+      options: [],
+      answer: null,
+    };
+    const out = formatFleet(
+      {
+        store: "x",
+        projects: { orchard: /** @type {any} */ (digest({ asks: [ask], cut: ["asks"] })) },
+        problems: [],
+        outside: [],
+      },
+      { now: NOW },
+    );
+    expect(out).toContain(
+      "  asks waiting on you:\n    r9 (report, orchard-2): (text cut from the digest: read it on mac-b)",
+    );
+    expect(out).not.toMatch(/r9 \(report, orchard-2\): *$/m);
+  });
+
   it("says so when no project has written a digest", () => {
     expect(formatFleet({ store: "x", projects: {}, problems: [], outside: [] }, { now: NOW })).toBe(
       "no project has written a digest to the inbox store yet",

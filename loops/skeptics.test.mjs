@@ -10,8 +10,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import {
   SLICE_SIZE_RULE,
   SkepticError,
+  TRIGGERS,
   VERDICTS,
+  checkFable,
   checkRecord,
+  formatRecords,
   getRecord,
   listRecords,
   maxAgeMin,
@@ -311,6 +314,93 @@ describe("a stall verdict", () => {
   });
 });
 
+describe("a hard verdict", () => {
+  const hard = (over = {}) =>
+    recordVerdict(dir, {
+      kind: "hard",
+      verdict: "decide",
+      option: "keep",
+      why: "the ledger favours the older charter",
+      topic: "t",
+      trigger: "charters",
+      question: Q,
+      offers: OPTIONS,
+      askerClass: "defaults",
+      now: NOW,
+      ...over,
+    });
+  const hardUser = (over = {}) => hard({ verdict: "user", option: null, ...over });
+  const fable = (r, opts = {}) => checkFable(r, { now: NOW, ...opts });
+
+  it("records decide with its trigger, question and offers, and lists the trigger", () => {
+    expect(VERDICTS.hard).toEqual(["decide", "user"]);
+    expect(TRIGGERS).toEqual(["charters", "running", "sent-back"]);
+    const r = hard();
+    expect(getRecord(dir, r.id)).toMatchObject({
+      kind: "hard",
+      verdict: "decide",
+      option: "keep",
+      trigger: "charters",
+      questionHash: HASH,
+      askerClass: "defaults",
+    });
+    expect(formatRecords(listRecords(dir))).toContain(`t  hard charters: decide "keep": the ledger`);
+    expect(ask().trigger).toBeNull();
+    for (const trigger of TRIGGERS) expect(hardUser({ trigger }).trigger).toBe(trigger);
+  });
+
+  it.each([
+    ["no trigger", () => hard({ trigger: null }), /names its trigger/],
+    ["an unknown trigger", () => hard({ trigger: "urgent" }), /names its trigger/],
+    ["a trigger on a plan record", () => plan({ trigger: "running" }), /only a hard verdict has a trigger/],
+    ["decide with waits", () => hard({ askerClass: "waits" }), /user's: .*answer user/],
+    ["decide naming no offer", () => hard({ option: "neither" }), /one of the question's options/],
+    ["no question", () => hard({ question: "" }), /a hard verdict needs the question/],
+    ["no class", () => hard({ askerClass: null }), /a hard verdict needs the asker's class/],
+    ["repeated offers", () => hard({ offers: ["keep", "keep"] }), /must differ/],
+    ["an ask verdict", () => hard({ verdict: "ask", option: null }), /answers decide or user/],
+  ])("refuses a hard record with %s", (_name, make, reason) => {
+    expect(make).toThrow(reason);
+    expect(listRecords(dir)).toEqual([]);
+  });
+
+  it("lets an ask take a hard user for its question and class, and sends a decide to --decided", () => {
+    expect(check(hardUser(), wantAsk())).toEqual({ ok: true });
+    expect(check(hardUser(), wantAsk({ questionHash: questionHash("Else?", OPTIONS) })).reason).toMatch(
+      /another question/,
+    );
+    const never = hardUser({ askerClass: "waits" });
+    expect(check(never, wantAsk()).reason).toMatch(/--waits question, not --defaults/);
+    expect(check(never, wantAsk({ askerClass: "waits" }))).toEqual({ ok: true });
+    expect(check(hard(), wantAsk()).reason).toMatch(/ask --decided --skeptic s\d+/);
+  });
+
+  it("files a hard decide as a decision for its question and option", () => {
+    expect(check(hard(), wantDecided())).toEqual({ ok: true });
+    expect(check(hard(), wantDecided({ chose: "drop" })).reason).toMatch(/chose "keep"/);
+    expect(check(hard(), wantDecided({ questionHash: "x" })).reason).toMatch(/another/);
+    expect(check(hardUser(), wantDecided()).reason).toMatch(/isn't a decide/);
+  });
+
+  it("lets a fleet write use only a filed, fresh hard decide, and spends nothing", () => {
+    const r = hard();
+    expect(fable(r).reason).toBe(`${r.id} isn't filed yet: ask --decided --skeptic ${r.id} first`);
+    const user = hardUser();
+    useRecord(dir, user.id, wantAsk(), { now: NOW });
+    expect(fable(getRecord(dir, user.id)).reason).toBe(`${user.id} is Fable's user: the call is the user's`);
+    const a = decide();
+    useRecord(dir, a.id, wantDecided(), { now: NOW });
+    expect(fable(getRecord(dir, a.id)).reason).toBe(`${a.id} is an ask record, not Fable's`);
+    expect(fable(null).reason).toMatch(/no such/);
+    useRecord(dir, r.id, wantDecided(), { now: NOW });
+    const filed = getRecord(dir, r.id);
+    expect(fable(filed, { now: NOW + 61 * 60_000 }).reason).toBe(`${r.id} is over 60 minutes old`);
+    expect(fable(filed, { now: NOW + 6 * 60_000, maxMin: 5 }).reason).toMatch(/over 5 minutes/);
+    expect(fable(filed, { now: NOW + 30 * 60_000 })).toEqual({ ok: true });
+    expect(fable(getRecord(dir, r.id), { now: NOW + 31 * 60_000 })).toEqual({ ok: true });
+  });
+});
+
 describe("the brief", () => {
   const rules = () => readRules(FIXTURE);
   const preferencesNever = () =>
@@ -331,6 +421,7 @@ describe("the brief", () => {
     ["land", ["**go**", "**no**"]],
     ["plan", ["**go**", "**send-back**", "once more", "a slice too big"]],
     ["stall", ["**restart**", "**leave**", "**ask**", "restarted once", "never resets, cleans or removes"]],
+    ["hard", ["`decide <option> | user`", "**user**", "always user", "A charter edit is always user"]],
   ])("the %s brief has the evidence, the never list and its verdict words", (kind, words) => {
     const brief = skepticBrief(kind, { evidence: "EVIDENCE-LINE", rules: rules() });
     expect(brief).toContain("EVIDENCE-LINE");
@@ -452,6 +543,39 @@ describe("the commands", () => {
       askerClass: "defaults",
       option: "keep",
     });
+  });
+
+  it("records a hard verdict with its trigger and prints Fable's brief", () => {
+    const made = prd(
+      "skeptic",
+      "record",
+      "--kind",
+      "hard",
+      "--verdict",
+      "user",
+      "--why",
+      "a lane stop is the user's",
+      "--trigger",
+      "running",
+      "--question",
+      Q,
+      "--offer",
+      "keep",
+      "--offer",
+      "drop",
+      "--waits",
+      "--topic",
+      "t",
+    );
+    expect(made.err).toBe("");
+    expect(getRecord(dir, "s1")).toMatchObject({ kind: "hard", trigger: "running", questionHash: HASH });
+    expect(prd("skeptic").out).toContain("hard running: user: a lane stop is the user's");
+    const file = join(dir, "evidence.md");
+    writeFileSync(file, "two charters disagree\n");
+    const brief = prd("prompt", "skeptic", "hard", "--evidence", file);
+    expect(brief.code).toBe(0);
+    expect(brief.out).toContain("two charters disagree");
+    expect(brief.out).toContain("`decide <option> | user`");
   });
 
   it("refuses a bad verdict and files nothing", () => {

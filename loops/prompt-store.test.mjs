@@ -1,0 +1,130 @@
+// The writers' prompts for a store topic (inbox.planning, the plan's home): the
+// orchestrator's and the planner's carry the save line when this worktree's pulled
+// copy reads saved or unsaved, and are today's for a repo topic or with the setting
+// off. Rendered as prompt-golden.test.mjs does (a throwaway repo on the sample
+// config, prompt.sh run in it), with the store a temp bare repo, its clones the
+// test's (RISA_INBOX_STORE), the config the throwaway repo's (RISA_CONFIG) and HOME
+// a temp folder, so nothing reads ~/.risa.
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writePlans } from "../backlog/plan-home.mjs";
+import { loadConfig } from "./config.mjs";
+import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+
+const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+
+/** @type {string} */ let root;
+/** @type {string} */ let main;
+/** @type {string} */ let remote;
+/** @type {string} */ let plans;
+/** @type {Record<string, string>} */ let env;
+
+/** The sample config as the throwaway repo's risa.json, with the store and `inbox.planning` on or off. */
+const configure = (/** @type {boolean} */ planning) => {
+  const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  writeFileSync(
+    join(main, "risa.json"),
+    JSON.stringify({ ...raw, inbox: { repo: remote, planning } }, null, 2),
+  );
+};
+const backlog = (/** @type {string[]} */ ...args) =>
+  execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
+/** prompt.sh's output for ARGS, run in the throwaway repo. */
+const prompt = (/** @type {string[]} */ ...args) => {
+  const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], { cwd: main, encoding: "utf8", env });
+  expect(r.status, r.stderr).toBe(0);
+  return r.stdout;
+};
+const saveLine = (/** @type {string} */ topic) =>
+  `\`risa backlog plans save ${topic} -m "<subject>"\` instead`;
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-store-")));
+  main = join(root, "main");
+  remote = join(root, "store.git");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  const home = join(root, "home");
+  mkdirSync(home);
+  ({
+    paths: { plans },
+  } = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")));
+  // A repo topic, r, committed; the store topic, s, only in the store.
+  makeRepo(main, { files: { [`${plans}/r-plan.md`]: "# Plan: r\n", [`${plans}/r-prd.md`]: "# PRD: r\n" } });
+  // The prompts' store calls run backlog/ beside loops/, as in an install.
+  cpSync(join(TOOL_DIR, "backlog"), join(main, "backlog"), {
+    recursive: true,
+    filter: (src) => !src.endsWith(".test.mjs"),
+  });
+  env = {
+    PATH: /** @type {string} */ (process.env.PATH),
+    HOME: home,
+    ...IDENTITY,
+    RISA_CONFIG: join(main, "risa.json"),
+    RISA_INBOX_STORE: join(root, "clones"),
+    RISA_MACHINE_CONFIG: "",
+    RISA_CAPTAIN: "Nechayev",
+    RISA_TOOL_DIR: TOOL_DIR,
+    BACKLOG_BY: "",
+    BACKLOG_PICKUP: "off",
+  };
+  configure(true);
+  const config = loadConfig({ path: join(main, "risa.json"), env }).config;
+  writePlans(
+    config,
+    "s",
+    () => ({
+      prd: "# PRD: s\n",
+      plan: "# Plan: s\n\n## Slice 1: A\n\nStack: no · Reads: none · Tests: unit\n",
+    }),
+    "plans: s",
+    { env, log: () => {} },
+  );
+  backlog("plans", "pull", "s");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("the writers' prompts for a store topic", () => {
+  it("carry the save line, on a line of its own, with a pulled store copy, saved or unsaved", () => {
+    for (const kind of ["orchestrator", "plan"]) {
+      const out = prompt(kind, "s");
+      expect(out, kind).toContain(saveLine("s"));
+      expect(out, kind).toMatch(
+        /\n- \*\*This is a store topic:\*\* work\/plans\/s-prd\.md, .* lands nothing\.\n- /,
+      );
+    }
+    writeFileSync(join(main, plans, "s-plan.md"), "# Plan: s\n\n## Slice 1\n");
+    const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "s"], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
+    expect(status.stdout.trim()).toBe("unsaved: plan");
+    for (const kind of ["orchestrator", "plan"]) expect(prompt(kind, "s"), kind).toContain(saveLine("s"));
+  });
+
+  it("are today's for a repo topic, and with the setting off", () => {
+    for (const kind of ["orchestrator", "plan"]) {
+      expect(prompt(kind, "r"), kind).not.toContain("plans save");
+      expect(prompt(kind, "r"), kind).not.toContain("store topic");
+    }
+    configure(false);
+    for (const kind of ["orchestrator", "plan"]) {
+      expect(prompt(kind, "s"), kind).not.toContain("plans save");
+      expect(prompt(kind, "s"), kind).not.toContain("store topic");
+    }
+  });
+
+  it("leave the slice prompt as it is", () => {
+    expect(prompt("slice", "s", "1")).not.toContain("plans save");
+  });
+});

@@ -4,6 +4,9 @@
 // this project's mailbox (the shape and both stores' codecs are messages.mjs's).
 //
 //   message <project> "<text>" [--session <s>]   send one; prints where it went
+//   message --console                             file one signed console message, the
+//                                                 JSON object { id, to, text, sentAt, sig }
+//                                                 on stdin, in this project's own mailbox
 //   messages [--json]                             the undone messages, oldest first
 //   messages --done <id>                          mark one done
 //   messages --wait                               block until an undelivered one is here,
@@ -20,6 +23,7 @@
 // session's);
 // a store send appends to `<project>.messages.json` through the store module. --wait
 // polls every second (RISA_MESSAGES_POLL_MS overrides).
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
@@ -28,6 +32,7 @@ import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { MachineConfigError } from "./machine.mjs";
 import {
+  MAX_TEXT,
   MessageError,
   appendQueue,
   createMessage,
@@ -37,6 +42,8 @@ import {
   markDone,
   newStoreId,
   ownMailbox,
+  readConsoleKey,
+  speakerOf,
   storeFileFor,
 } from "./messages.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
@@ -194,11 +201,78 @@ export function send({ main, project, text, session = null, env = process.env })
   return `sent to ${project} through the inbox store (home: ${route.home ?? "no home yet"})`;
 }
 
-/** The listing's lines. @param {object[]} list @param {number} [now] */
-export function formatMessages(list, now = Date.now()) {
+const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+/** The longest console id taken. */
+export const MAX_CONSOLE_ID = 200;
+
+/**
+ * A console message's signed fields from stdin's text, its shape checked (it is not
+ * verified: the reader does that); throws a one-line MessageError.
+ * @param {string} raw @returns {{ id: string, to: string, text: string, sentAt: string, sig: string }}
+ */
+export function parseConsole(raw) {
+  let m;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    throw new MessageError("not filed: --console reads one JSON object on stdin, and this is not JSON");
+  }
+  if (!m || typeof m !== "object" || Array.isArray(m))
+    throw new MessageError("not filed: --console reads one JSON object { id, to, text, sentAt, sig }");
+  const { id, to, text, sentAt, sig } = m;
+  if (typeof id !== "string" || !id || id.length > MAX_CONSOLE_ID)
+    throw new MessageError(`not filed: id must be a string of 1 to ${MAX_CONSOLE_ID} characters`);
+  if (to !== "backlog") throw new MessageError('not filed: to must be "backlog"');
+  if (typeof text !== "string" || !text.trim()) throw new MessageError("not filed: a message needs its text");
+  if (text.length > MAX_TEXT)
+    throw new MessageError(
+      `not filed: a message is at most ${MAX_TEXT} characters (this one has ${text.length})`,
+    );
+  if (typeof sentAt !== "string" || !ISO_8601.test(sentAt) || Number.isNaN(Date.parse(sentAt)))
+    throw new MessageError("not filed: sentAt must be an ISO 8601 time");
+  if (typeof sig !== "string" || !/^[0-9a-f]{64}$/.test(sig))
+    throw new MessageError("not filed: sig must be 64 lowercase hex characters");
+  return { id, to, text, sentAt, sig };
+}
+
+/**
+ * Files a console message (stdin's RAW) in DIR, this project's own mailbox; returns
+ * the one line saying so. A console id already there files nothing. Throws a
+ * MessageError for a bad shape.
+ * @param {string} dir @param {string} raw
+ * @param {{ project: string, machine: string, now?: number }} self
+ */
+export function fileConsole(dir, raw, { project, machine, now }) {
+  const signed = parseConsole(raw);
+  const m = createMessage(dir, {
+    from: { project, machine, session: "console" },
+    to: project,
+    text: signed.text,
+    via: "console",
+    console: signed,
+    now,
+  });
+  return m
+    ? `filed console message ${signed.id} as ${m.id}`
+    : `console message ${signed.id} is already in the mailbox: nothing filed`;
+}
+
+/**
+ * The listing's lines: a console message that verifies under KEY from the user, one
+ * that doesn't marked an unverified claim.
+ * @param {any[]} list @param {number} [now] @param {Buffer | null} [key]
+ */
+export function formatMessages(list, now = Date.now(), key = null) {
   if (!list.length) return "no messages";
   return list
-    .map((m) => `${m.id}  ${m.from.project}@${m.from.machine}  ${age(m.sentAt, now)} ago  ${m.text}`)
+    .map((m) => {
+      const who = speakerOf(m, key);
+      const from =
+        who === "user"
+          ? "from the user (console)"
+          : `${m.from.project}@${m.from.machine}${who === "claim" ? " (unverified console claim)" : ""}`;
+      return `${m.id}  ${from}  ${age(m.sentAt, now)} ago  ${m.text}`;
+    })
     .join("\n");
 }
 
@@ -243,7 +317,7 @@ async function messages(argv, main) {
     for (;;) {
       const waiting = listMessages(dir).filter((m) => !m.deliveredAt);
       if (waiting.length) {
-        console.log(formatMessages(waiting));
+        console.log(formatMessages(waiting, Date.now(), readConsoleKey()));
         markDelivered(
           dir,
           waiting.map((m) => m.id),
@@ -254,11 +328,20 @@ async function messages(argv, main) {
     }
   }
   const list = listMessages(dir);
-  console.log(opts.json ? JSON.stringify(list, null, 2) : formatMessages(list));
+  console.log(opts.json ? JSON.stringify(list, null, 2) : formatMessages(list, Date.now(), readConsoleKey()));
 }
 
 function message(argv, main) {
-  const { opts, rest } = parse(argv, ["session", "main"]);
+  const { opts, rest } = parse(argv, ["session", "main"], ["console"]);
+  if (opts.console) {
+    if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
+    // The shape first, so a bad one exits 1 before the config is read.
+    const raw = readFileSync(0, "utf8");
+    parseConsole(raw);
+    const { config } = loadConfig();
+    console.log(fileConsole(ownMailbox(main), raw, { project: storeNameOf(config), machine: machineName() }));
+    return;
+  }
   if (rest.length !== 2) fail(`usage: ${toolCmd.prd} message <project> "<text>" (quote the text)`);
   const [project, text] = rest;
   const session = String(opts.session || process.env.RISA_SESSION || "") || null;

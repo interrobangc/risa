@@ -80,11 +80,16 @@ describe("pnpm prd rotate --self", () => {
     async () => {
       const old = await selfSession("backlog", { remote: "Archer", wait: 20_000 });
       expect(old.code).toBe("0");
-      const captain = /^Rotating backlog: pid \d+ \(the calling session\), as ([A-Za-z]+)\.$/m.exec(
-        old.out,
-      )?.[1];
+      const captain = / --captain ([A-Za-z]+)$/m.exec(old.out)?.[1];
       expect(ADMIRALS).toContain(captain);
       expect(captain).not.toBe("Archer");
+      // The lines name the new captain's session as the phone shows it (RISA-1131).
+      const as = `as "${shown("backlog", "backlog", captain)}" on Remote Control`;
+      expect(as).toMatch(new RegExp(`${captain} · backlog \\(.+\\)" on`));
+      expect(old.out).toContain(
+        `Rotating backlog: pid ${old.pid} (the calling session): the fresh session opens ${as}.`,
+      );
+      expect(old.out).toContain(`Once that runs, the fresh session opens ${as}.`);
       // The tab is titled with the captain.
       expect(old.out).toContain(`to open ${captain} (its command):`);
       const line = printedLine(old.out);
@@ -237,7 +242,12 @@ describe("pnpm prd rotate --self", () => {
   it("behaves as plain rotate for an orchestrator, and takes no brief", async () => {
     const old = await selfSession("prd-w", { cwd: wt, claude: [] });
     expect(old.code).toBe("0");
-    expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
+    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
+    expect(as).toMatch(/· prd-w \(.+\)" on/);
+    expect(old.out).toContain(
+      `Rotating prd-w: pid ${old.pid} (from its record): the fresh session opens ${as}.`,
+    );
+    expect(old.out).toContain(`Once that runs, the fresh session opens ${as}.`);
     expect(printedLine(old.out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${old.pid}`);
     await finish(old);
 
@@ -246,6 +256,31 @@ describe("pnpm prd rotate --self", () => {
     expect(briefed.code).toBe("1");
     expect(briefed.out).toContain("an orchestrator hands over through _Status_");
     await finish(briefed);
+  });
+
+  it("goes ahead with the old wording when the fresh session's name can't be worked out (RISA-1131)", async () => {
+    // The namer broken in the throwaway repo; the session starts with no Remote Control name, so its
+    // own start never asks it.
+    const namer = scripts("session-names.mjs");
+    const kept = readFileSync(namer, "utf8");
+    writeFileSync(namer, "process.exit(1);\n");
+    try {
+      const s = start(
+        "bash",
+        [scripts("session.sh"), "prd-w", "--", "x"],
+        { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "prd-w" },
+        wt,
+      );
+      await until(() => existsSync(join(state, "ready")));
+      const old = { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
+      expect(old.code).toBe("0");
+      expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
+      expect(old.out).not.toContain("Remote Control");
+      expect(printedLine(old.out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${old.pid}`);
+      await finish(old);
+    } finally {
+      writeFileSync(namer, kept);
+    }
   });
 
   describe("says whether the hand-off took once its tab is open (RISA-1082)", () => {
@@ -332,8 +367,11 @@ describe("pnpm prd rotate --self", () => {
       const old = await selfSession("backlog", { extra: { ...tabEnv, ...log.env, FAKE_TAB: "rotating" } });
       expect(old.code).toBe("0");
       expect(log.outcomes()).toEqual([["opened", null]]);
+      // The tab is titled with the new captain; the line names its session as the phone shows it (RISA-1131).
+      const captain = /^Opened ([A-Za-z]+) in /m.exec(old.out)?.[1];
+      expect(ADMIRALS).toContain(captain);
       expect(old.out).toContain(
-        `The hand-off started (marked rotating): this session (pid ${old.pid}) is about to be ended; a fresh backlog opens in that tab.`,
+        `The hand-off started (marked rotating): this session (pid ${old.pid}) is about to be ended; a fresh session opens in that tab as "${shown("backlog", "backlog", captain)}" on Remote Control.`,
       );
       expect(old.out).not.toContain("did not start");
       expect(record("backlog")).toMatchObject({ pid: old.pid, rotating: true });
@@ -397,7 +435,9 @@ describe("pnpm prd rotate --self", () => {
       const old = await startInbox();
       expect(old.code).toBe("0");
       expect(JSON.parse(stateFile("record-at-start")).model).toBe("sonnet");
-      expect(old.out).toContain(`Rotating inbox: pid ${old.pid} (the calling session).`);
+      expect(old.out).toContain(
+        `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
+      );
       const line = printedLine(old.out);
       expect(line).toBe(`cd ${main} && ${scripts("rotate-into.sh")} inbox ${old.pid}`);
       const r = spawnSync("bash", ["-c", line], {

@@ -16,17 +16,18 @@ Your final message:
 
 Each turn costs its whole context:
 
-- **Batch** independent reads, greps, commands and edits in one turn.
-- **Read a file whole** when under about 400 lines; a longer one: grep, then read that range.
+- **Batch** independent calls in one turn.
+- **Read a file whole** under about 400 lines; else grep, then read that range.
 - **Search once** with one pattern for every name.
 
 ## Loop rules
 
-- Your prompt ends with your slice's section, wave intro and cited PRD parts; open the plan for gaps. Read docs its `Reads` names (`{{prd}} doc planner "The plan's shape"`).
-- **Long exploration goes to a helper.** Past about 10 reads in unfamiliar code, give the rest to one Explore helper (`model: "haiku"` for a plain search, `"sonnet"` for judgement); take back only its conclusion. Long check output: a haiku helper with the log's path.
-- **Past 175k context** a hook asks you to judge (the watch: `{{prd}} doc machinery "The context watch"`): continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
+- Your prompt ends with your slice's section and what it cites; open the plan for gaps. Read its `Reads` docs.
+- **Long exploration goes to a helper.** Past about 10 reads in unfamiliar code, hand it to one Explore helper (`model: "haiku"` for a plain search, `"sonnet"` for judgement); keep only its conclusion. Long logs: a haiku helper.
+- **Past 175k context** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
 - **Format** changed files before each check (your prompt's command); commit.
-- **Background** `{{prd}} check` and all past 2 min (`run_in_background`); wait with `{{prd}} wait check` (160 s; again on 75). Never end your turn before the hand-off.
-- **Hand off** after `{{prd}} stack down`, then wait: the orchestrator may send back a CI failure.
-- **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye` (it only reports); send your orchestrator what it lists.
-- **A fix request is only:** your prompt's steps, one `--no-ff` merge of `prd/<topic>`, a new commit, `{{prd}} check --quick "slice fix"`, `stack down`, a new hand-off line.
+- **Background** all past 2 min (the check too) as `{{prd}} job run --label <what> -- <cmd>` (`run_in_background`); re-attach: `{{prd}} job list --mine`, `{{prd}} job wait <id>`. Never end your turn before the hand-off.
+- **Hand off** after `{{prd}} stack down`, then wait: a CI failure may come back.
+- **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye`; send your orchestrator what it lists.
+- **A fix request is only:** your prompt's steps, one `--no-ff` merge of `prd/<topic>`, a new commit, `{{prd}} check --quick "slice fix"`, a new hand-off line.
+- **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, write a brief and run `{{prd}} rotate --self --brief <file>` instead of handing off unfinished.

@@ -15,7 +15,8 @@
     "preferences": "docs/preferences.md",
     "tooling": ["bin", "release"],
     "tierData": "risa-tiers.json",
-    "checkPlanRules": "risa-check-plan.json"
+    "checkPlanRules": "risa-check-plan.json",
+    "quarantine": "ci/quarantine.txt"
   },
   "roles": {
     "planner": {
@@ -65,5 +66,5 @@
     "tooling": ["core:unit", "tooling:unit"],
     "browserHarness": "tooling:browser"
   },
-  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git" }
+  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git", "planning": true }
 }

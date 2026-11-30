@@ -1,0 +1,156 @@
+// The drain on headless sessions (drain.mjs limitActions and swapActions, resume.mjs
+// resumeDecision), pure: a headless slice or side agent has no managed record, yet the usage
+// kill ends it and the swap holds a slice; the resume only clears a slice's mark. Every
+// session and reading here is made up.
+import { describe, expect, it } from "vitest";
+import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain.mjs";
+import { resumeDecision } from "./resume.mjs";
+
+const MIN = 60_000;
+const NOW = Date.parse("2026-11-28T12:00:00Z");
+const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+const limited = { state: /** @type {const} */ ("limited"), why: "5-hour window at 99%" };
+
+const live = (name, pid, extra = {}) => ({ name, pid, live: true, managed: false, ...extra });
+
+describe("limitActions on headless sessions", () => {
+  const sessions = [
+    live("slice-t-1", 101, { kind: "slice" }),
+    live("side-main-x", 102, { kind: "side" }),
+    live("hotfix-x", 103),
+    live("backlog", 104, { kind: "backlog", managed: true }),
+  ];
+
+  it("ends a slice and a side agent, and still reports the hand-opened and backlog ones", () => {
+    const acts = limitActions({ sessions, landing: new Set(), stalls: {}, drain: limited, now: NOW });
+    expect(acts.filter((a) => a.type === "end")).toEqual([
+      { type: "end", session: "slice-t-1", pid: 101 },
+      { type: "end", session: "side-main-x", pid: 102 },
+    ]);
+    const report = acts.find((a) => a.type === "report");
+    expect(report?.sessions).toEqual(["backlog", "hotfix-x"]);
+    expect(report?.text).toContain("one opened by hand");
+    expect(report?.text).not.toContain("slice-t-1");
+    expect(report?.text).not.toContain("side-main-x");
+  });
+
+  it("kills each one END_WAIT_MS past its limited mark, waits before", () => {
+    const mark = (pid, at) => ({ pid, at: iso(at), error: LIMITED_ERROR });
+    const acts = limitActions({
+      sessions,
+      landing: new Set(),
+      stalls: { "slice-t-1": mark(101, NOW - END_WAIT_MS), "side-main-x": mark(102, NOW - 1000) },
+      reported: ["hotfix-x", "backlog"],
+      drain: limited,
+      now: NOW,
+    });
+    expect(acts).toEqual([
+      { type: "kill", session: "slice-t-1", pid: 101 },
+      { type: "wait", session: "side-main-x", why: "sent TERM; waiting for it to end" },
+    ]);
+  });
+
+  it("takes a name's prefix as its kind when the record names none", () => {
+    const acts = limitActions({
+      sessions: [live("slice-t-2", 105)],
+      landing: new Set(),
+      stalls: {},
+      drain: limited,
+      now: NOW,
+    });
+    expect(acts).toEqual([{ type: "end", session: "slice-t-2", pid: 105 }]);
+  });
+});
+
+describe("swapActions on headless sessions", () => {
+  const swap = { account: "work", from: "personal", at: iso(NOW - 20 * MIN) };
+  const graceMs = 15 * MIN;
+  const sessions = [live("slice-t-1", 101, { kind: "slice" }), live("side-main-x", 102, { kind: "side" })];
+  const readings = [
+    { session: "slice-t-1", pid: 101, account: "personal" },
+    { session: "side-main-x", pid: 102, account: "personal" },
+  ];
+
+  it("holds and, past the grace, ends a slice on the old account; names a side agent", () => {
+    const step = swapActions({
+      sessions,
+      readings,
+      current: "work",
+      expected: { "prd-t": "work", "slice-t-1": "personal" },
+      swap,
+      now: NOW,
+      graceMs,
+    });
+    expect(step.holding).toBe(true);
+    expect(step.held).toEqual(["slice-t-1"]);
+    expect(step.actions.filter((a) => a.type !== "report")).toEqual([
+      { type: "end", session: "slice-t-1", pid: 101 },
+    ]);
+    const report = step.actions.find((a) => a.type === "report");
+    expect(report?.sessions).toEqual(["side-main-x"]);
+  });
+
+  it("holds a slice without ending it inside the grace, and kills it past its swap mark", () => {
+    const inside = swapActions({
+      sessions,
+      readings,
+      current: "work",
+      expected: { "prd-t": "work" },
+      swap: { ...swap, at: iso(NOW - 5 * MIN) },
+      now: NOW,
+      graceMs,
+    });
+    expect(inside.held).toEqual(["slice-t-1"]);
+    expect(inside.actions).toEqual([]);
+    const marked = swapActions({
+      sessions,
+      readings,
+      current: "work",
+      expected: { "prd-t": "work" },
+      stalls: { "slice-t-1": { pid: 101, at: iso(NOW - END_WAIT_MS), error: SWAP_ERROR } },
+      reported: ["side-main-x"],
+      swap,
+      now: NOW,
+      graceMs,
+    });
+    expect(marked.actions).toEqual([{ type: "kill", session: "slice-t-1", pid: 101 }]);
+  });
+
+  it("leaves a slice alone whose reading matches its prd's expected account", () => {
+    const step = swapActions({
+      sessions: [sessions[0]],
+      readings,
+      current: "work",
+      expected: { "prd-t": "personal" },
+      swap,
+      now: NOW,
+      graceMs,
+    });
+    expect(step).toMatchObject({ holding: false, held: [], actions: [], old: {} });
+  });
+});
+
+describe("resumeDecision on headless sessions", () => {
+  it("clears a passed mark on a slice and files no report for it", () => {
+    const d = resumeDecision({
+      marks: [
+        {
+          session: "slice-t-1",
+          stalled: { at: iso(NOW - 120 * MIN), error: "limited", resetsAt: iso(NOW - MIN), pid: 101 },
+        },
+        { session: "side-main-x", stalled: { at: iso(NOW - 120 * MIN), error: SWAP_ERROR, pid: 102 } },
+      ],
+      sessions: [
+        { name: "slice-t-1", live: false, managed: false, pid: 101 },
+        { name: "side-main-x", live: false, managed: false, pid: 102 },
+      ],
+      worktrees: [{ name: "t", branch: "prd/t" }],
+      drain: { state: "normal", why: "under the drain line" },
+      now: NOW,
+    });
+    expect(d.clear).toEqual(["side-main-x", "slice-t-1"]);
+    expect(d.claim).toEqual([]);
+    expect(d.report).toBeNull();
+    expect(d.acts).toEqual([]);
+  });
+});

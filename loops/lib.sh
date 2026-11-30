@@ -9,6 +9,20 @@
 unset CDPATH
 loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
+# A shell left in a folder that's gone (RISA-1200: a worktree `rm` removed): git
+# finds no repo there and Node can't start in it (process.cwd() throws), so the
+# command runs from the nearest folder up that's still there, and RISA_GONE_CWD
+# names the gone one (bin/risa may have moved first; one that exists is stale and
+# goes). bye reads it; prd.sh refuses the commands that would act on that folder.
+if [[ -n ${RISA_GONE_CWD:-} && -d $RISA_GONE_CWD ]]; then unset RISA_GONE_CWD; fi
+if [[ ! -d $PWD ]]; then
+  export RISA_GONE_CWD=$PWD
+  _at=$PWD
+  while [[ -n $_at && ! -d $_at ]]; do _at=${_at%/*}; done
+  cd "${_at:-/}" || exit 1
+  unset _at
+fi
+
 # machine_file → the machine config (machine.mjs, its loader, says what it holds):
 # RISA_MACHINE_CONFIG (empty: none), else ~/.risa/machine.json. Read here only to
 # see whether it is there, so a machine without one never starts Node for it.
@@ -470,12 +484,25 @@ main_install() {
   return 1
 }
 
-# propose_tier BASE TIP [DECLARED] → three lines from check-plan.mjs: the tier this
-# diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
-# ok | below | refused for the declared tier.
+# propose_tier BASE TIP [DECLARED] [BRANCH] → three lines from check-plan.mjs: the tier
+# this diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
+# ok | below | refused for the declared tier. The branch (BRANCH, else TIP when it names
+# one) gets the wave cap (check-plan.mjs --branch); a prd/ branch whose registry row is
+# standing, or whose rows can't be read, proposes as today (--standing).
 propose_tier() {
+  local branch=${4:-} rows wave=()
+  [[ -n $branch ]] || ! git -C "$main" show-ref --verify --quiet "refs/heads/$2" || branch=$2
+  if [[ -n $branch ]]; then
+    wave=(--branch "$branch")
+    if [[ $branch == "$prd_prefix"* ]] && { ! rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) ||
+      node -e 'let rows; try { rows = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(0); }
+        process.exit(rows.find((r) => r.topic === process.argv[1])?.flags?.includes("standing") ? 0 : 1)' \
+        "${branch#"$prd_prefix"}" <<<"$rows"; }; then
+      wave+=(--standing)
+    fi
+  fi
   node "$loops_lib_dir/check-plan.mjs" --propose --repo "$main" --base "$1" --head "$2" \
-    ${3:+--declared "$3"}
+    ${3:+--declared "$3"} "${wave[@]}"
 }
 
 # ci_verdict BRANCH TIER BASE → one line for reports: the CI verdict at TIER or
@@ -761,20 +788,27 @@ with_backlog_lock() {
   rm -rf "$lock"
   return "$status"
 }
-# _lock_older PATH SECONDS → true when PATH exists and is older than SECONDS.
+# _lock_older PATH SECONDS [PROBE_AT] → true when PATH exists and is older than
+# SECONDS, on the filesystem's own clock: against a probe touched beside
+# PROBE_AT (default PATH) now, so a file clock behind `date` can't make a live
+# guard look a crashed taker's and let two takers in (RISA-1210). No probe (an
+# unwritable dir): `date`.
 _lock_older() {
-  local t
+  local t now probe="${3:-$1}.clock.$$"
   t=$(file_mtime "$1") || return 1
-  (($(date +%s) - t > $2))
+  if touch "$probe" 2>/dev/null && now=$(file_mtime "$probe"); then :; else now=$(date +%s); fi
+  rm -f "$probe"
+  ((now - t > $2))
 }
 # _take_stale_lock LOCK → true when this caller now holds LOCK: under the guard
 # it re-checks LOCK (another waiter may have taken it fresh since) and replaces
-# it only while still stale. A guard older than 10 s is a crashed taker's and
-# is removed; a guard held by another taker means waiting.
+# it only while still stale. A guard held by another taker means waiting; one
+# whose owner file is older than 10 s is a crashed taker's and is removed
+# (_clear_stale_guard). The same rules as backlog/lock.mjs.
 _take_stale_lock() {
-  local lock=$1 guard=$1.takeover taken=1
-  if ! mkdir "$guard" 2>/dev/null; then
-    if _lock_older "$guard" 10; then rmdir "$guard" 2>/dev/null || true; fi
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
     return 1
   fi
   if _lock_older "$lock" 30; then
@@ -782,12 +816,50 @@ _take_stale_lock() {
     rm -rf "$lock"
     if mkdir "$lock" 2>/dev/null; then taken=0; fi
   fi
-  rmdir "$guard" 2>/dev/null || true
+  _drop_guard "$guard" "$owner"
   return "$taken"
+}
+# _take_guard GUARD → prints the owner file's name when this caller now holds
+# GUARD. The guard is made whole, never empty: a fresh directory holding one
+# owner file unique to this taker, renamed into place (rename(2), through node:
+# mv has no portable form that won't move it into a standing guard), which lands
+# only where no guard is or an empty one is left.
+_take_guard() {
+  local owner="owner.$$.$RANDOM$RANDOM" tmp
+  tmp="$1.new.$owner"
+  mkdir "$tmp" || return 1
+  if : > "$tmp/$owner" && node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$1" 2>/dev/null; then
+    echo "$owner"
+    return 0
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+# _drop_guard GUARD OWNER → drops GUARD's OWNER file, then GUARD if that left it
+# empty (a new taker's guard renamed onto the empty one meanwhile stays).
+_drop_guard() {
+  rm "$1/$2" 2>/dev/null || return 0
+  rmdir "$1" 2>/dev/null || true
+}
+# _clear_stale_guard GUARD → removes GUARD when its owner file is older than
+# 10 s, by that owner file's name: a guard made since holds another, so a slower
+# waiter never removes a fresh one (RISA-1211). An empty guard is left: the next
+# taker's rename replaces it.
+_clear_stale_guard() {
+  local f
+  for f in "$1"/owner.*; do
+    [[ -e $f ]] && _lock_older "$f" 10 "$1" || continue
+    _backlog_lock_guard_stale
+    _drop_guard "$1" "${f##*/}"
+  done
 }
 # _backlog_lock_seen_stale → a seam: runs when a waiter has judged the lock
 # stale, before its takeover (a test redefines it to line two waiters up).
 _backlog_lock_seen_stale() { :; }
+# _backlog_lock_guard_stale → a seam: runs when a waiter has judged a guard a
+# crashed taker's, just before it removes it (a test redefines it to let another
+# waiter replace the guard there).
+_backlog_lock_guard_stale() { :; }
 # _backlog_lock_taking → a seam: runs when a taker has judged the lock still
 # stale under the guard, just before it replaces it (a test redefines it to let a
 # second taker in there, which only a takeover without the guard does).
