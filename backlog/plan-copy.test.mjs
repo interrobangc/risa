@@ -187,6 +187,38 @@ describe("backlog plans", () => {
   });
 });
 
+// The config's store is a path with no repo, and this machine never fetched it.
+describe("backlog plans pull on an unreachable store", () => {
+  /** @type {string} */ let gone;
+  beforeEach(() => {
+    gone = join(root, "gone.git");
+    const config = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    writeFileSync(
+      join(dir, "risa.json"),
+      JSON.stringify({ ...config, inbox: { repo: gone, planning: true } }, null, 2),
+    );
+  });
+
+  it("exits non-zero naming the store, with no nothing-to-pull line", () => {
+    const r = backlog(["plans", "pull", "t"]);
+    expect(r.status).not.toBe(0);
+    expect(r.err).toContain(`couldn't read the store (${gone})`);
+    expect(`${r.out}\n${r.err}`).not.toContain("nothing to pull");
+  });
+
+  it("refuses --new, writing no base or excludes", () => {
+    const r = backlog(["plans", "pull", "t", "--new"]);
+    expect(r.status).not.toBe(0);
+    expect(r.err).toContain(gone);
+    expect(r.out).not.toContain("new store topic");
+    expect(
+      existsSync(join(git(wt, "rev-parse", "--path-format=absolute", "--git-dir"), "risa-plans/t.base")),
+    ).toBe(false);
+    const exclude = join(git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info/exclude");
+    expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain("t-plan.md");
+  });
+});
+
 // The store holds no t here: t is new, or a repo topic.
 describe("backlog plans pull --new", () => {
   const basePath = (at = wt) =>

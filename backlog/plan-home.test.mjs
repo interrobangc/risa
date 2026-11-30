@@ -86,6 +86,27 @@ describe("planHome", () => {
     expect(planHome(planned(), "u", { env })).toBe("repo");
   });
 
+  it("throws naming the store when it can't be reached and was never fetched", () => {
+    const gone = join(root, "gone.git");
+    const config = configWith({ repo: gone, planning: true });
+    expect(() => planHome(config, "t", { env })).toThrow(gone);
+    expect(() => planHome(config, "t", { env })).toThrow(
+      /couldn't read the store.*does not appear to be a git repository/,
+    );
+    expect(() => storeTopics(config, { env })).toThrow(gone);
+    // No fetch: no network, and nothing fetched to read.
+    expect(planHome(config, "t", { env, fetch: false })).toBe("repo");
+  });
+
+  it("reads the last fetched tip when the remote is gone", () => {
+    store().write("sample/t-plan.md", () => "# Plan\n", "plan", { log: quiet });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+    rmSync(remote, { recursive: true, force: true });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+    expect(planHome(planned(), "u", { env })).toBe("repo");
+    expect(storeTopics(planned(), { env })).toEqual(["t"]);
+  });
+
   it("is the store when it holds only the PRD", () => {
     store().write("sample/t-prd.md", () => "# PRD\n", "prd", { log: quiet });
     expect(planHome(planned(), "t", { env })).toBe("store");

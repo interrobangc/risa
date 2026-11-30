@@ -5,7 +5,8 @@
 // (config.mjs's planningStore), read and written through the store module
 // (inbox-store.mjs), which alone runs git there. Modelled on the backlog's home
 // (backlog-home.mjs), and as best effort: a store read fetches first, else reads the
-// last fetched copy.
+// last fetched copy; a store it can't fetch and has no fetched copy of is an error (a
+// StoreError naming the store), never an empty store.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,7 +42,8 @@ export function planPath(config, topic, kind) {
 
 /**
  * Where the topic's planning lives: "store" with `inbox.planning` and the store
- * holding the topic's plan or PRD, else "repo".
+ * holding the topic's plan or PRD, else "repo". Throws a StoreError when the store
+ * can't be fetched and has no fetched copy.
  * @param {Record<string, any>} config a valid config
  * @param {string} topic
  * @param {ReadOpts} [opts]
@@ -52,7 +54,7 @@ export function planHome(config, topic, { env = process.env, fetch = true } = {}
   if (!planning) return "repo";
   const store = storeFor(planning.repo, { env });
   const has = (/** @type {PlanKind} */ kind, /** @type {boolean} */ f) =>
-    store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch: f }) !== null;
+    store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch: f, strict: true }) !== null;
   return has("plan", fetch) || has("prd", false) ? "store" : "repo";
 }
 
@@ -131,7 +133,7 @@ export function writePlans(config, topic, edit, message, { env = process.env, ..
 
 /**
  * The topics with a plan in the store (`<folder>/<topic>-plan.md`), sorted; none
- * without `inbox.planning`.
+ * without `inbox.planning`. Throws as planHome does on a store it can't read.
  * @param {Record<string, any>} config a valid config
  * @param {ReadOpts} [opts]
  * @returns {string[]}
@@ -140,7 +142,7 @@ export function storeTopics(config, { env = process.env, fetch = true } = {}) {
   const planning = planningStore(config);
   if (!planning) return [];
   return storeFor(planning.repo, { env })
-    .notes(planning.folder, { fetch })
+    .notes(planning.folder, { fetch, strict: true })
     .map(({ name }) => name)
     .filter((name) => name.endsWith("-plan.md"))
     .map((name) => name.slice(0, -"-plan.md".length));

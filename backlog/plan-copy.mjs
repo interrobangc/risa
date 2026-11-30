@@ -13,6 +13,8 @@
 // worktree's HEAD all lack gets an all-"-" base and the excludes. A recorded base makes the
 // worktree a store copy whatever the plan's home says, so `save` writes from it (the first
 // save creates the store's files) and `status` reads it before the store holds anything.
+// A store the plan's home can't read throws (a StoreError naming it): no "nothing to pull",
+// and no new store topic started for one the store may already hold.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
