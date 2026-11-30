@@ -28,6 +28,10 @@ ${prd_cmd} <command>
                               blocks until there is one and exits with it (75 at the timeout), run in the background
     watch [topic] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>]
                               record what was done (.loops/.watch/<topic>/; left: its recheck time)
+    tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dead
+                              dispatcher) and its step (nudge, answer, to-user, restart) with the line to run
+    tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
+    tend --watch              exit printing the keys of items new since it started (every \$RISA_TEND_POLL s, 30)
     ready [topic]             the ready-to-land report: link, what it addresses, blockers
 
   Start and stop work
@@ -302,7 +306,7 @@ cmd=${1:-help}; (($#)) && shift
 known_cmds=" status ls status-watch ready watch metrics land serve browser rm stack gc reclaim tidy finish cost ci
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
-  answer skeptic notice notices usage ship help "
+  answer skeptic notice notices usage ship help tend "
 known_cmds+=" message messages fleet "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
@@ -323,7 +327,7 @@ fi
 # From a shell whose folder is gone (lib.sh's RISA_GONE_CWD: a worktree `rm` removed,
 # RISA-1200), only the commands that never act on the current worktree run; any
 # other would act on the folder lib.sh moved to instead, so it refuses in one line.
-gone_ok=" bye land rm status ls doc help end start plan hotfix ask asks answer notice notices message messages usage fleet open "
+gone_ok=" bye land rm status ls doc help end start plan hotfix ask asks answer tend notice notices message messages usage fleet open "
 if [[ -n ${RISA_GONE_CWD:-} && $gone_ok != *" $cmd "* ]]; then
   die "$cmd: this shell's folder $RISA_GONE_CWD is gone (its worktree was removed): run it from the main checkout (cd $main)"
 fi
@@ -696,6 +700,7 @@ case $cmd in
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
     ;;
+  tend) RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} exec node "$bin/tend.mjs" "$@" ;;
   ask | asks | answer)
     # The asking session and topic default to the worktree's: plan-<t> → plan-<t>, else prd-<topic>.
     export RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks}
