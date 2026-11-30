@@ -13,7 +13,7 @@
 | Slice | Wave | State                                                                          | Merge into `prd/fleet-placement-2` |
 | ----- | ---- | ------------------------------------------------------------------------------ | ---------------------------------- |
 | 1     | 1    | started (worktree `.loops/fleet-placement-2-1`, opus agent spawned 2026-11-29) |                                    |
-| 2     | 1    | started (worktree `.loops/fleet-placement-2-2`, opus agent spawned 2026-11-29) |                                    |
+| 2     | 1    | handed off (ce126ed5, quick check green; merges after slice 1)                 |                                    |
 | 3     | 2    | planned                                                                        |                                    |
 | 4     | 3    | planned                                                                        |                                    |
 
