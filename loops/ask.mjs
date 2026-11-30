@@ -35,6 +35,12 @@
 //                                     each optional. --json lists oldest first, each ask with
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
+//   asks --tidy [--json]              the tidy (asks.mjs tidyAsks), as the dispatcher's tick runs
+//                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago
+//                                     expire (dismissed, `expired: true`), and answered or
+//                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
+//                                     the archive (read-only, still found by id). Prints one line
+//                                     (--json: { expired, archived } as id lists); exit 0
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
 //                                     kind backlog) is live, else `none`: whether to file or ask
@@ -48,9 +54,13 @@
 //                                     { questions, reports }, each question's `push` a boolean and
 //                                     `pushLine` the line to send (null when not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
+//   asks --to-user <id>               the tender hands a question held for it to the user: drops
+//                                     its `for` under the lock (asks.mjs handToUser), so the next
+//                                     relay or fallback takes it at once
 //   asks --watch                      wait (polling every RISA_ASK_POLL seconds) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
-//                                     it started, or whose relay turned overdue; never on a timer
+//                                     it started (one held for the tender counts once it no longer
+//                                     is), or whose relay turned overdue; never on a timer
 //   answer <id> <option number or text…>   (refused on a defaulted ask)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
@@ -72,17 +82,25 @@
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
-// the dispatcher's tick pushes (asks.mjs fallbackPushes). Either kind also shows a desktop notification
+// the dispatcher's tick pushes (asks.mjs fallbackPushes). While a tender is live (asks.mjs
+// tenderLive) a question filed with --session dispatch-stuck (the dispatcher's stall
+// session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
+// is live, and prints "The tender takes it: send no PushNotification." in place of the push
+// line: it is held for the tender RISA_TENDER_MIN (30) minutes (asks.mjs heldForTender),
+// neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
+// Either kind also shows a desktop notification
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
-// holding epoch seconds that `ask` files at and `asks` lists from, so a
-// countdown or an age reads from a fixed now; `--wait` keeps the real clock.
+// holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
+// lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
+// the real clock.
 import { readFileSync } from "node:fs";
 import {
+  ARCHIVE_DAYS,
   AskError,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
@@ -90,6 +108,10 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   RELAY_MIN,
+  REPORT_DAYS,
+  TENDER_ASKER,
+  TENDER_LINE,
+  TENDER_MIN,
   answerAsk,
   clock,
   createAsk,
@@ -100,6 +122,8 @@ import {
   formatRelay,
   getAsk,
   goBetweenLive,
+  handToUser,
+  heldForTender,
   isDue,
   listAsks,
   awaitsAnswer,
@@ -112,6 +136,8 @@ import {
   settleAsk,
   shorten,
   span,
+  tenderLive,
+  tidyAsks,
   validateAsk,
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
@@ -230,8 +256,17 @@ const minutesOf = (/** @type {string} */ key, /** @type {number} */ fallback) =>
   const n = Number(v);
   return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
 };
+/** A days knob from the environment (fractions allowed), else FALLBACK; anything but a number at least 0 is refused. */
+const daysOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
+  const v = process.env[key];
+  if (v == null || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : fail(`${key} must be a number of days at least 0, not "${v}"`);
+};
 /** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits. */
 const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
+/** RISA_TENDER_MIN: the minutes a stall question is held for a live tender. */
+const tenderMinutes = () => minutesOf("RISA_TENDER_MIN", TENDER_MIN);
 
 async function ask(argv) {
   const { opts, rest } = parse(
@@ -294,12 +329,18 @@ async function ask(argv) {
   // A live go-between takes every question first, a headless asker's too (the dispatcher
   // pushes it once the relay is overdue: asks.mjs fallbackPushes); with none, a headless
   // asker's goes to the dispatcher.
-  const relayed = kind === "question" && !opts.decided && goBetweenLive({ sessions: gatherSessions(dir) });
+  // A live tender takes the dispatcher's stall questions first (asks.mjs heldForTender),
+  // filed for the go-between, live or not, for when it hands one over or its window ends.
+  const open = kind === "question" && !opts.decided;
+  const sessions = open ? gatherSessions(dir) : [];
+  const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
+  const relayed = open && (tender || goBetweenLive({ sessions }));
   const record = createAsk(dir, {
     ...input,
     session,
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
+    ...(tender ? { for: "tender" } : {}),
     now: nowOf(),
   });
   console.log(record.id);
@@ -312,6 +353,7 @@ async function ask(argv) {
   if (kind === "question") {
     if (record.push === "dispatcher")
       console.log("Headless session: the dispatcher pushes this question; nothing to send.");
+    else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
     else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
     console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
@@ -361,6 +403,7 @@ async function wait(dir, id, timeout) {
   const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
   const end = Date.now() + limit * 1000;
   const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
+  const tenderMin = tenderMinutes();
   /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
   let headless = null;
   for (;;) {
@@ -385,10 +428,10 @@ async function wait(dir, id, timeout) {
       return;
     }
     if (a.doneAt) fail(`${id} was dismissed without an answer`);
-    if (relayOverdue(a, Date.now(), relayMin) && !(headless ??= askerHeadless(dir, a.session))) {
+    if (relayOverdue(a, Date.now(), relayMin, tenderMin) && !(headless ??= askerHeadless(dir, a.session))) {
       let mine = null;
       try {
-        mine = markAskerPush(dir, id, { relayMin });
+        mine = markAskerPush(dir, id, { relayMin, tenderMin });
       } catch (e) {
         if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
       }
@@ -473,14 +516,14 @@ async function openRows(main) {
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed"],
-    ["json", "short", "relay", "pushed", "go-between", "watch"],
+    ["done", "relayed", "to-user"],
+    ["json", "short", "relay", "pushed", "go-between", "watch", "tidy"],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
   if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
   if (opts.done != null) {
-    const a = dismissAsk(dir, opts.done);
+    const a = dismissAsk(dir, opts.done, { now: nowOf() });
     console.log(`${a.id} dismissed`);
     return;
   }
@@ -489,11 +532,35 @@ async function asks(argv) {
     console.log(`${a.id} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
     return;
   }
+  if (opts["to-user"] != null) {
+    const { handed, ask: a } = handToUser(dir, opts["to-user"]);
+    console.log(
+      handed
+        ? `${a.id} handed to the user: the next relay or fallback takes it`
+        : `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender" : "it awaits no answer"}`,
+    );
+    return;
+  }
   if (opts["go-between"]) {
     console.log(goBetweenLive({ sessions: gatherSessions(dir) }) ? "live" : "none");
     return;
   }
   if (opts.watch) return watch(dir);
+  if (opts.tidy) {
+    const { expired, archived } = tidyAsks(dir, {
+      now: nowOf(),
+      reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
+      archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
+    });
+    const ids = (/** @type {any[]} */ l) => l.map((a) => a.id);
+    if (opts.json) console.log(JSON.stringify({ expired: ids(expired), archived: ids(archived) }, null, 2));
+    else if (!expired.length && !archived.length) console.log("Nothing to tidy.");
+    else
+      console.log(
+        `Tidied: ${expired.length} reports expired (${ids(expired).join(", ")}), ${archived.length} asks archived (${ids(archived).join(", ")}).`,
+      );
+    return;
+  }
   if (opts.relay) {
     const now = nowOf();
     const facts = await gatherFacts(dir);
@@ -503,6 +570,7 @@ async function asks(argv) {
       : null;
     const plan = relayPlan(listAsks(dir), { ...facts, promptAt }, now, {
       idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
+      tenderMin: tenderMinutes(),
       label: (a) => askerLabel(dir, a.session),
     });
     console.log(opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now));
@@ -536,15 +604,23 @@ async function asks(argv) {
 async function watch(dir) {
   const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
   const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
-  const open = () => listAsks(dir).filter((a) => awaitsAnswer(a) && !a.relayedAt);
-  const start = open();
+  const tenderMin = tenderMinutes();
+  // A question held for the tender isn't the go-between's yet: it counts as new once it isn't.
+  const open = (/** @type {number} */ now) => {
+    const asks = listAsks(dir);
+    // The records only when one is for the tender: most polls read no process.
+    const facts = { sessions: asks.some((a) => a.for === "tender") ? gatherSessions(dir) : [] };
+    return asks.filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldForTender(a, facts, now, tenderMin));
+  };
+  const t0 = Date.now();
+  const start = open(t0);
   const seen = new Set(start.map((a) => a.id));
-  const overdue = new Set(start.filter((a) => relayOverdue(a, Date.now(), relayMin)).map((a) => a.id));
+  const overdue = new Set(start.filter((a) => relayOverdue(a, t0, relayMin, tenderMin)).map((a) => a.id));
   for (;;) {
     await new Promise((r) => setTimeout(r, poll));
     const now = Date.now();
-    const woke = open().filter(
-      (a) => !seen.has(a.id) || (!overdue.has(a.id) && relayOverdue(a, now, relayMin)),
+    const woke = open(now).filter(
+      (a) => !seen.has(a.id) || (!overdue.has(a.id) && relayOverdue(a, now, relayMin, tenderMin)),
     );
     if (woke.length) {
       console.log(woke.map((a) => a.id).join(" "));
@@ -571,7 +647,7 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
 function answer(argv) {
   const [id, ...words] = argv;
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text>`);
-  const a = answerAsk(dirOf(), id, words.join(" "));
+  const a = answerAsk(dirOf(), id, words.join(" "), { now: nowOf() });
   console.log(`${a.id} answered: ${a.answer}`);
 }
 

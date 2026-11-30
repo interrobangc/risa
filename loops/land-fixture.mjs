@@ -147,6 +147,10 @@ export function useLandRepo() {
         recursive: true,
         filter: (src) => !src.endsWith(".test.mjs"),
       });
+    // The plan's home, which the plan check and the cross gate read through.
+    mkdirSync(join(repo, "backlog"), { recursive: true });
+    for (const file of ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"])
+      cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
     // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
     const items = [
       {

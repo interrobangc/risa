@@ -7,6 +7,7 @@
 #                                      plan-<topic>, hotfix-<name>), else a recorded
 #                                      backlog or recovery session (main checkout)
 #                                      or the inbox session (its own directory)
+#                                      or the tender (main checkout)
 #   open-session.sh --command <line> --title <title> [--print] [--background]
 #                                      any command line in a new tab (rotation's)
 #
@@ -20,7 +21,8 @@
 # main backlog session's tab and Remote Control take a new captain's). A
 # hotfix continues in its worktree; backlog and recovery sessions always start
 # fresh in the main checkout, whose saved conversations may be anyone's, and
-# the inbox session fresh in its recorded directory (prd.sh inbox --dir). These
+# the inbox session fresh in its recorded directory (prd.sh inbox --dir), and
+# the tender fresh in the main checkout on RISA_TENDER_MODEL (sonnet). These
 # kinds are refused while their record is live.
 #
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or

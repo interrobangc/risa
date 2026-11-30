@@ -54,6 +54,26 @@
 // dispatcher) and that the go-between didn't relay in time, or whose go-between has gone,
 // is handed back to the dispatcher (fallbackPushes picks them; handToDispatcher sets
 // `push: "dispatcher"`, so toPush sends it). Every write takes the lock.
+//
+// The tender (queue-tender): a question from the dispatcher's stall session
+// (TENDER_ASKER) filed while a tender is live (tenderLive: a live record `tender`, kind
+// tender) carries `for: "tender"` and `push: "go-between"`. It is held for the tender
+// (heldForTender) while the tender is live and it is under TENDER_MIN minutes old: relayPlan
+// and fallbackPushes leave it out. Past that it reaches the user as a `push: "go-between"`
+// question filed at the end of its window (relayOverdue counts from there); with no
+// go-between live, fallbackPushes hands it to the dispatcher at once. handToUser drops `for`
+// (the tender's `asks --to-user`), so the next relay or fallback takes it at once.
+//
+// The tidy (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
+// read): a report filed more than REPORT_DAYS ago expires (isExpired; dismissed with `doneAt`
+// and `expired: true`), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
+// more than ARCHIVE_DAYS old moves to `<dir>/archive/<id>.json` (isArchivable; one rename, so
+// a reader sees it in one folder or the other). Nothing is deleted. Both write under the ask's
+// lock with a short wait, re-reading it inside; a busy or changed ask is left for the next
+// tidy. An archived ask is read-only: getAsk alone falls back to the archive (marking what it
+// returns `archived: true`, not on disk), every write reads the folder only and refuses an id
+// found only in the archive, and the id count reads the folder, then the archive, so no id is
+// reused. relayPlan marks a report over STALE_MS old `stale` (re-check it before passing it on).
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -74,6 +94,8 @@ const ID_FILE = /^a(\d+)\.json$/;
 
 /** How long a defaulting question waits for an answer, in minutes (RISA_ASK_DEFAULT_MIN). */
 export const DEFAULT_WAIT_MIN = 30;
+/** Whom a question can be addressed to (`for`): held for them first (heldForTender). */
+export const FOR = ["tender"];
 /** The questions that never default: they take --waits. */
 export const NEVER_DEFAULT =
   "money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency (AGENTS.md: the user's approval), and compliance";
@@ -85,14 +107,25 @@ export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-ke
 export const BLOCKS = ["now", "soon", "no"];
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */
 const LOCK_STALE_MS = 60_000;
+/** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
+export const REPORT_DAYS = 3;
+/** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
+export const ARCHIVE_DAYS = 1;
+/** The archive folder's name, inside the asks folder. */
+export const ARCHIVE = "archive";
+/** How old a report is before the relay marks it stale. */
+export const STALE_MS = 86_400_000;
+/** How long the tidy waits for an ask's lock before leaving it for the next tidy. */
+const TIDY_LOCK_WAIT_MS = 500;
+const DAY_MS = 86_400_000;
 
 export class AskError extends Error {}
 
 const nowIso = (now) => new Date(now ?? Date.now()).toISOString();
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 
-/** @param {string} dir @returns {number[]} the numbers of the ids in dir */
-const idNumbers = (dir) => {
+/** @param {string} dir @returns {number[]} the numbers of the ids in dir (the folder only) */
+const folderIds = (dir) => {
   let names;
   try {
     names = readdirSync(dir);
@@ -105,6 +138,9 @@ const idNumbers = (dir) => {
     return m ? [Number(m[1])] : [];
   });
 };
+
+/** @param {string} dir @returns {number[]} the ids in dir, then its archive (folder first: a move is seen in one) */
+const idNumbers = (dir) => [...folderIds(dir), ...folderIds(join(dir, ARCHIVE))];
 
 // An option given by its text or its 1-based number.
 const pickOption = (options, value) =>
@@ -125,8 +161,12 @@ export function validateAsk({
   waitMin = DEFAULT_WAIT_MIN,
   chose = null,
   blocks = null,
+  for: forWhom = null,
 }) {
   if (kind !== "question" && kind !== "report") throw new AskError(`unknown kind ${kind}`);
+  if (forWhom != null && kind !== "question") throw new AskError("only a question is addressed to someone");
+  if (forWhom != null && !FOR.includes(forWhom))
+    throw new AskError(`a question is for one of ${FOR.join(", ")}, not ${forWhom}`);
   if (blocks != null && kind === "report") throw new AskError("a report blocks nothing: it has no blocks");
   if (blocks != null && !BLOCKS.includes(blocks))
     throw new AskError(`blocks is one of ${BLOCKS.join(", ")}, not ${blocks}`);
@@ -164,11 +204,12 @@ export function validateAsk({
  * push: "dispatcher" for a headless session's question (the dispatcher pushes it), "go-between"
  * for one a live go-between relays.
  * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
+ * for: "tender" for a stall question held for a live tender (heldForTender).
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
- *   blocks?: "now" | "soon" | "no" | null, now?: number }} ask
+ *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | null, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -185,10 +226,22 @@ export function createAsk(
     chose = null,
     push = null,
     blocks = null,
+    for: forWhom = null,
     now,
   },
 ) {
-  const valid = validateAsk({ kind, topic, text, options, recommended, defaults, waitMin, chose, blocks });
+  const valid = validateAsk({
+    kind,
+    topic,
+    text,
+    options,
+    recommended,
+    defaults,
+    waitMin,
+    chose,
+    blocks,
+    for: forWhom,
+  });
   const rec = valid.recommended;
   if (valid.chose != null && skeptic?.verdict !== "decide")
     throw new AskError("only a skeptic's decide files a decided question");
@@ -206,6 +259,7 @@ export function createAsk(
     askedAt: nowIso(at),
     ...(skeptic ? { skeptic } : {}),
     ...(push ? { push } : {}),
+    ...(forWhom ? { for: forWhom } : {}),
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
   };
   const settled =
@@ -230,15 +284,27 @@ export function createAsk(
   }
 }
 
-/** @param {string} dir @param {string} id @returns {object | null} the ask, or null when there's none */
-export function getAsk(dir, id) {
+/** The ask in one folder, or null when it has none. */
+const readIn = (folder, id) => {
   if (!/^a\d+$/.test(id)) return null;
   try {
-    return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+    return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8"));
   } catch (e) {
     if (e.code === "ENOENT") return null;
     throw e;
   }
+};
+
+/**
+ * The ask from the folder, else from its archive (returned with `archived: true`); null when
+ * there's none.
+ * @param {string} dir @param {string} id @returns {any}
+ */
+export function getAsk(dir, id) {
+  const ask = readIn(dir, id);
+  if (ask) return ask;
+  const old = readIn(join(dir, ARCHIVE), id);
+  return old ? { ...old, archived: true } : null;
 }
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
@@ -340,9 +406,12 @@ export function rankAsks(asks, facts = {}) {
     .map(({ raised: _raised, ...a }) => a);
 }
 
-/** @param {string} dir @param {{ all?: boolean }} [opts] the asks (listed ones unless all), oldest first */
+/**
+ * The asks (listed ones unless all; all adds the archive's), oldest first.
+ * @param {string} dir @param {{ all?: boolean }} [opts]
+ */
 export function listAsks(dir, { all = false } = {}) {
-  return idNumbers(dir)
+  return [...new Set(all ? idNumbers(dir) : folderIds(dir))]
     .sort((a, b) => a - b)
     .map((n) => getAsk(dir, `a${n}`))
     .filter((a) => a && (all || isListed(a)));
@@ -355,10 +424,13 @@ const save = (dir, ask) => {
   return ask;
 };
 
+/** The writers' read: the folder only; an id found only in the archive is refused. */
 const mustGet = (dir, id) => {
-  const ask = getAsk(dir, id);
-  if (!ask) throw new AskError(`no ask ${id}`);
-  return ask;
+  const ask = readIn(dir, id);
+  if (ask) return ask;
+  if (readIn(join(dir, ARCHIVE), id))
+    throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+  throw new AskError(`no ask ${id}`);
 };
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -550,6 +622,100 @@ export function settleDue(dir, { now } = {}) {
   return settled;
 }
 
+/** Whether the tidy expires a report: one not dismissed, filed more than days ago. Pure. */
+export const isExpired = (ask, now = Date.now(), days = REPORT_DAYS) =>
+  ask.kind === "report" && !ask.doneAt && now - Date.parse(ask.askedAt) > days * DAY_MS;
+
+/**
+ * Whether the tidy archives an ask: not listed (isListed), and its latest of `answeredAt`
+ * and `doneAt` more than days ago. Pure.
+ */
+export const isArchivable = (ask, now = Date.now(), days = ARCHIVE_DAYS) => {
+  if (isListed(ask)) return false;
+  const last = Math.max(
+    ...[ask.answeredAt, ask.doneAt].map((t) => Date.parse(t ?? "")).filter((t) => !Number.isNaN(t)),
+  );
+  return Number.isFinite(last) && now - last > days * DAY_MS;
+};
+
+/**
+ * Under each ask's lock (a short wait), re-read it from the folder and, when `due` still
+ * holds, apply `write`; a busy or gone one is left for the next tidy. Returns what each write returned.
+ */
+const tidyEach = (dir, due, write, lockWaitMs) => {
+  const done = [];
+  for (const n of folderIds(dir).sort((x, y) => x - y)) {
+    const a = readIn(dir, `a${n}`);
+    if (!a || !due(a)) continue;
+    try {
+      const r = withAskLock(
+        dir,
+        a.id,
+        () => {
+          const fresh = readIn(dir, a.id);
+          return fresh && due(fresh) ? write(fresh) : null;
+        },
+        { waitMs: lockWaitMs },
+      );
+      if (r) done.push(r);
+    } catch (e) {
+      if (!(e instanceof AskError)) throw e;
+    }
+  }
+  return done;
+};
+
+/**
+ * Expire each report filed more than days ago (isExpired): dismissed with `doneAt` and
+ * `expired: true`, under its lock. Returns the expired asks.
+ * @param {string} dir @param {{ now?: number, days?: number, lockWaitMs?: number }} [opts]
+ */
+export function expireReports(dir, { now, days = REPORT_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
+  const at = now ?? Date.now();
+  return tidyEach(
+    dir,
+    (a) => isExpired(a, at, days),
+    (a) => save(dir, { ...a, doneAt: nowIso(at), expired: true }),
+    lockWaitMs,
+  );
+}
+
+/**
+ * Move each archivable ask (isArchivable) to `<dir>/archive/<id>.json`, one rename under its
+ * lock. Returns the archived asks (as they were).
+ * @param {string} dir @param {{ now?: number, days?: number, lockWaitMs?: number }} [opts]
+ */
+export function archiveAsks(dir, { now, days = ARCHIVE_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
+  const at = now ?? Date.now();
+  const archive = join(dir, ARCHIVE);
+  return tidyEach(
+    dir,
+    (a) => isArchivable(a, at, days),
+    (a) => {
+      mkdirSync(archive, { recursive: true });
+      renameSync(join(dir, `${a.id}.json`), join(archive, `${a.id}.json`));
+      return a;
+    },
+    lockWaitMs,
+  );
+}
+
+/**
+ * The tidy: expire the old reports, then archive what is no longer listed. Returns
+ * { expired, archived } (the asks). An expired report is archived archiveDays after it expired.
+ * @param {string} dir
+ * @param {{ now?: number, reportDays?: number, archiveDays?: number, lockWaitMs?: number }} [opts]
+ */
+export function tidyAsks(
+  dir,
+  { now, reportDays = REPORT_DAYS, archiveDays = ARCHIVE_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {},
+) {
+  const at = now ?? Date.now();
+  const expired = expireReports(dir, { now: at, days: reportDays, lockWaitMs });
+  const archived = archiveAsks(dir, { now: at, days: archiveDays, lockWaitMs });
+  return { expired, archived };
+}
+
 /** The asks the dispatcher pushes now: open questions with `push: "dispatcher"` and no `pushedAt`, oldest first. */
 export const toPush = (/** @type {any[]} */ asks) =>
   asks
@@ -577,41 +743,76 @@ export const RELAY_LINE = "The backlog session relays it to the user: send no Pu
 export const goBetweenLive = (/** @type {AskFacts} */ facts = {}) =>
   (facts.sessions ?? []).some((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
 
+/** How long a stall question is held for a live tender, in minutes (RISA_TENDER_MIN). */
+export const TENDER_MIN = 30;
+/** The session whose questions a live tender takes first: the dispatcher's stall session. */
+export const TENDER_ASKER = "dispatch-stuck";
+/** The line a filing prints in place of the push line when the tender takes the question. */
+export const TENDER_LINE = "The tender takes it: send no PushNotification.";
+
+/** Whether a tender is live: a live record named `tender`, kind `tender`. Pure. */
+export const tenderLive = (/** @type {AskFacts} */ facts = {}) =>
+  (facts.sessions ?? []).some((s) => s.name === "tender" && s.kind === "tender" && s.live);
+
+/**
+ * Whether a question is held for the tender: it has `for: "tender"`, a tender is live
+ * (tenderLive) and it is under tenderMin minutes old. Pure.
+ * @param {any} ask @param {AskFacts} [facts] @param {number} [now] @param {number} [tenderMin]
+ */
+export const heldForTender = (ask, facts = {}, now = Date.now(), tenderMin = TENDER_MIN) =>
+  ask.for === "tender" && tenderLive(facts) && now - Date.parse(ask.askedAt) < tenderMin * 60_000;
+
+/** When a question reaches the go-between: when it was filed, or a `for: "tender"` one's window's end. */
+const relayFrom = (ask, tenderMin = TENDER_MIN) =>
+  Date.parse(ask.askedAt) + (ask.for === "tender" ? tenderMin * 60_000 : 0);
+
 /**
  * Whether a question's relay is overdue: it awaits an answer, a go-between took it
  * (`push: "go-between"`), nobody relayed or pushed it, and relayMin minutes have passed
- * since it was filed. Pure.
+ * since it was filed (a `for: "tender"` one: since its tender window's end, tenderMin
+ * minutes after). Pure.
  */
-export const relayOverdue = (ask, now = Date.now(), relayMin = RELAY_MIN) =>
+export const relayOverdue = (ask, now = Date.now(), relayMin = RELAY_MIN, tenderMin = TENDER_MIN) =>
   awaitsAnswer(ask) &&
   ask.push === "go-between" &&
   !ask.relayedAt &&
   !ask.pushedAt &&
-  now - Date.parse(ask.askedAt) >= relayMin * 60_000;
+  now - relayFrom(ask, tenderMin) >= relayMin * 60_000;
 
 /**
- * The go-between's list: the awaiting questions not yet relayed, ranked (rankAsks), each
+ * The go-between's list: the awaiting questions not yet relayed and not held for the tender
+ * (heldForTender, tenderMin minutes), ranked (rankAsks), each
  * with `push` (true only when its urgency is now, a go-between took it with no push yet,
  * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
  * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
  * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
- * @param {{ idleMin?: number, label?: (ask: any) => string }} [opts]
+ * @param {{ idleMin?: number, tenderMin?: number, label?: (ask: any) => string }} [opts]
  * @returns {{ questions: any[], reports: any[] }}
  */
-export function relayPlan(asks, facts = {}, now = Date.now(), { idleMin = IDLE_MIN, label = () => "" } = {}) {
+export function relayPlan(
+  asks,
+  facts = {},
+  now = Date.now(),
+  { idleMin = IDLE_MIN, tenderMin = TENDER_MIN, label = () => "" } = {},
+) {
   const prompt = Date.parse(facts.promptAt ?? "");
   const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
   const ranked = rankAsks(asks, facts);
   const questions = ranked
-    .filter((a) => awaitsAnswer(a) && !a.relayedAt)
+    .filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldForTender(a, facts, now, tenderMin))
     .map((a) => {
       const push = a.urgency === "now" && a.push === "go-between" && !a.pushedAt && !active;
       return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
     });
-  const reports = ranked.filter((a) => a.kind === "report" && isListed(a));
+  const reports = ranked
+    .filter((a) => a.kind === "report" && isListed(a))
+    .map((a) => (isStale(a, now) ? { ...a, stale: true } : a));
   return { questions, reports };
 }
+
+/** Whether a report is over a day old (STALE_MS): the go-between re-checks it before passing it on. */
+const isStale = (ask, now) => now - Date.parse(ask.askedAt) > STALE_MS;
 
 /** `asks --relay`'s text: each question in full with its urgency, reasons and push; then the reports' digest. */
 export function formatRelay({ questions, reports }, now = Date.now()) {
@@ -633,7 +834,10 @@ export function formatRelay({ questions, reports }, now = Date.now()) {
     parts.push(
       [
         `REPORTS (${reports.length}; a digest, never pushed)`,
-        ...reports.map((r) => `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago: ${shorten(r.text, 160)}`),
+        ...reports.map(
+          (r) =>
+            `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago${r.stale || isStale(r, now) ? ", stale: re-check before passing on" : ""}: ${shorten(r.text, 160)}`,
+        ),
       ].join("\n"),
     );
   return parts.join("\n\n");
@@ -664,16 +868,21 @@ export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
  * The asker's own push after an overdue relay: under the lock, while the relay is still
  * overdue, sets `push: "asker"` and `pushedAt`. Returns { pushed, ask } (pushed false
  * when it was relayed, pushed or answered meanwhile).
- * @param {string} dir @param {string} id @param {{ now?: number, relayMin?: number, lockWaitMs?: number }} [opts]
+ * @param {string} dir @param {string} id
+ * @param {{ now?: number, relayMin?: number, tenderMin?: number, lockWaitMs?: number }} [opts]
  */
-export function markAskerPush(dir, id, { now, relayMin = RELAY_MIN, lockWaitMs } = {}) {
+export function markAskerPush(
+  dir,
+  id,
+  { now, relayMin = RELAY_MIN, tenderMin = TENDER_MIN, lockWaitMs } = {},
+) {
   const at = now ?? Date.now();
   return withAskLock(
     dir,
     id,
     () => {
       const a = mustGet(dir, id);
-      if (!relayOverdue(a, at, relayMin)) return { pushed: false, ask: a };
+      if (!relayOverdue(a, at, relayMin, tenderMin)) return { pushed: false, ask: a };
       return { pushed: true, ask: save(dir, { ...a, push: "asker", pushedAt: nowIso(at) }) };
     },
     { waitMs: lockWaitMs },
@@ -686,16 +895,23 @@ export function markAskerPush(dir, id, { now, relayMin = RELAY_MIN, lockWaitMs }
  * (relayOverdue, relayMin minutes) or whose go-between has gone (goBetweenLive false), and
  * whose asker can't push it: the dispatcher's own (DISPATCHER_SESSIONS), a headless
  * session's, or an ended one's (its record not live, or no record). A live tab asker
- * pushes its own (`ask --wait`'s exit 76). Pure; oldest first, as the asks come.
+ * pushes its own (`ask --wait`'s exit 76). A question held for the tender (heldForTender) is
+ * left out. Pure; oldest first, as the asks come.
  * @param {any[]} asks @param {AskFacts} [facts] @param {number} [now]
- * @param {{ relayMin?: number }} [opts]
+ * @param {{ relayMin?: number, tenderMin?: number }} [opts]
  */
-export function fallbackPushes(asks, facts = {}, now = Date.now(), { relayMin = RELAY_MIN } = {}) {
+export function fallbackPushes(
+  asks,
+  facts = {},
+  now = Date.now(),
+  { relayMin = RELAY_MIN, tenderMin = TENDER_MIN } = {},
+) {
   const live = goBetweenLive(facts);
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   return asks.filter((a) => {
     if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
-    if (live && !relayOverdue(a, now, relayMin)) return false;
+    if (heldForTender(a, facts, now, tenderMin)) return false;
+    if (live && !relayOverdue(a, now, relayMin, tenderMin)) return false;
     if (DISPATCHER_SESSIONS.includes(a.session)) return true;
     const s = a.session ? sessions.get(a.session) : undefined;
     return !s?.live || s.headless === true;
@@ -717,6 +933,26 @@ export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
       if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt)
         return { handed: false, ask: a };
       return { handed: true, ask: save(dir, { ...a, push: "dispatcher" }) };
+    },
+    { waitMs: lockWaitMs },
+  );
+}
+
+/**
+ * Hand a question held for the tender to the user (`asks --to-user`): under its lock, drops
+ * `for` while it still awaits an answer, so the next relay or fallback takes it at once.
+ * Returns { handed, ask } (handed false when it has no `for` or is answered or dismissed).
+ * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]
+ */
+export function handToUser(dir, id, { lockWaitMs } = {}) {
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (!awaitsAnswer(a) || a.for == null) return { handed: false, ask: a };
+      const { for: _gone, ...rest } = a;
+      return { handed: true, ask: save(dir, rest) };
     },
     { waitMs: lockWaitMs },
   );

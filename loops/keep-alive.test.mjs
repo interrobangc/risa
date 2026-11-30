@@ -73,6 +73,7 @@ describe("keepAliveDecision", () => {
     expect(ds.map((d) => [d.kind, d.action])).toEqual([
       ["backlog", "none"],
       ["inbox", "none"],
+      ["tender", "none"],
     ]);
     for (const d of ds) {
       expect(d.why).toBe(workOffWhy(off));
@@ -84,6 +85,7 @@ describe("keepAliveDecision", () => {
     expect(on.map((d) => [d.kind, d.action])).toEqual([
       ["backlog", "open"],
       ["inbox", "open"],
+      ["tender", "open"],
     ]);
     expect(workOffWhy({ on: true, why: "x" })).toBeNull();
     expect(workOffWhy(undefined)).toBeNull();
@@ -148,6 +150,7 @@ describe("the inbox session", () => {
     expect(ds.map((d) => [d.kind, d.action])).toEqual([
       ["backlog", "none"],
       ["inbox", "open"],
+      ["tender", "open"],
     ]);
     expect(inbox({ processes: ["claude --model opus --remote-control inbox You are"] })).toMatchObject({
       action: "none",

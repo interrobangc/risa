@@ -1105,6 +1105,41 @@ describe("plan and backlog", () => {
     expect(text).toContain("what waits on the user");
   });
 
+  it("backlog leaves the lane moves to a live tender, and keeps them itself with none", () => {
+    const withDispatcher = () => {
+      const lock = join(loops, ".dispatch.lock");
+      mkdirSync(loops, { recursive: true });
+      writeFileSync(lock, `${process.pid}\n`);
+      try {
+        return ok("backlog", "--guide");
+      } finally {
+        rmSync(lock);
+      }
+    };
+    for (const text of [ok("backlog", "--guide"), withDispatcher()]) {
+      const lines = text.split("\n");
+      const at = lines.findIndex((l) => l.startsWith("- **The tender**"));
+      const rule = lines[at] ?? "";
+      expect(rule).toContain(
+        "while `pnpm prd tend`'s first line says `tender: live`, leave the lane moves to it",
+      );
+      expect(rule).toContain(
+        "no nudges, close-out proposals, dispatcher restarts or priority moves of your own",
+      );
+      expect(rule).toContain("Read its reports in the catch-up");
+      expect(rule).toContain("relay the stall questions it hands over like any other");
+      expect(rule).toContain("With `tender: none`, keep the queues moving yourself");
+      // Beside the run line, just after it.
+      expect(lines[at - 1]).toMatch(/^- (\*\*The dispatcher is running|No dispatcher is running)/);
+      // The catch-up: a live tender takes a stall first; with none, the lane actions as today.
+      expect(text).toContain(
+        'A "looks stuck" ask is a lane check, never stale noise: while a tender is live (below), it handles it first; with none, read that PRD\'s last commit',
+      );
+      expect(text).toContain("propose closing it out (`pnpm prd rm <topic>`, sent to its session)");
+      expect(text).toContain("check the dispatcher's dry run for topics passed over with no free slot");
+    }
+  });
+
   it("backlog asks one multi-select question first and loads the guide only after the picks", () => {
     const text = ok("backlog");
     expect(text).toContain("**First, and nothing else:** run `pnpm prd asks --short`");
@@ -1143,6 +1178,11 @@ describe("the go-between", () => {
       expect(text).toContain("or an earlier answer already settles is a one-tap confirm naming that source");
       expect(text).toContain("**Never answer for the user:**");
       expect(text).toContain("a digest for your next pause, never pushed");
+      // A stale report is re-checked against the live state; one moved past is dismissed, not passed on.
+      const relay = text.split("\n").find((l) => l.startsWith("- **The go-between**")) ?? "";
+      expect(relay).toContain(
+        "Check a report `--relay` marks stale against `pnpm prd status` and the registry (`pnpm backlog prd list`) before you pass it on: one the state has moved past, dismiss with `pnpm prd asks --done <id>` and don't pass on.",
+      );
       // Beside the messages watch, the main backlog session only.
       expect(text.indexOf("- **Messages from peers:**")).toBeLessThan(text.indexOf("- **The go-between**"));
       expect(text).toContain(
@@ -1155,6 +1195,11 @@ describe("the go-between", () => {
     expect(brief.indexOf("whether the user is free")).toBeLessThan(
       brief.indexOf("carry out the brief's _From the user_ lines"),
     );
+    // The stale re-check is the go-between's alone: the guide carries no go-between rule.
+    const guide = ok("backlog", "--guide");
+    expect(guide).not.toContain("- **The go-between**");
+    expect(guide).not.toContain("marks stale");
+    expect(guide).not.toContain("asks --done");
     // Without one, it leads the opening poll.
     expect(ok("backlog")).toContain(
       "With questions open, that AskUserQuestion's first question asks whether the user is free",

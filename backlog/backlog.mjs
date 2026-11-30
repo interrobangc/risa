@@ -109,6 +109,16 @@
 //   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
+// A topic's plan in the inbox store (with `inbox.planning`; backlog/plan-copy.mjs): the
+// pulled copy is the files under <dir>/<paths.plans>, excluded from git, their store
+// blobs recorded in the worktree's git dir as the base. A repo topic reads as today.
+//   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
+//                                            refuses over a copy that differs from its base
+//   backlog plans save <topic> [-m M|--message M] [--dir D]   the changed files, one store commit; refuses
+//                                            when the store's copy changed since the pull
+//   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
+//   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
+//
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
 //   backlog prd list [--json]           each topic with its worked-out state (not the archived ones)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
@@ -153,6 +163,8 @@ const ARCHIVE_REL = config.paths.archive;
 const PLANNING = planningStore(config);
 /** The backlog's home (backlog-home.mjs), loaded only with the setting. */
 const home = PLANNING ? await import("./backlog-home.mjs") : null;
+/** The plan's home (plan-home.mjs), loaded only with the setting. */
+const planHome = PLANNING ? await import("./plan-home.mjs") : null;
 /** The backlog's and archive's names in what the commands print: the store's files with the setting. */
 const BACKLOG_NAME = PLANNING ? `${PLANNING.repo} ${PLANNING.backlog}` : REL;
 const ARCHIVE_NAME = PLANNING ? `${PLANNING.repo} ${PLANNING.archive}` : ARCHIVE_REL;
@@ -166,6 +178,8 @@ const mover =
   process.argv[2] === "inbox" && process.argv[3] === "to-repo" ? await import("./inbox-move.mjs") : null;
 // Loaded only for the backlog's move.
 const backlogMover = process.argv[2] === "to-store" ? await import("./backlog-move.mjs") : null;
+// Loaded only for the plans commands.
+const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
 
@@ -347,6 +361,44 @@ function amendFacts(head, readHead, headRaw, commits) {
   };
 }
 
+// How long the index refresh after a landed commit waits out another git
+// process's index.lock, like git's own lock retries (RISA-1206).
+const INDEX_LOCK_WAIT_MS = 2_000;
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Point the real index's entries for these files at the committed blobs, and
+ * only those: the dev keeper's own unstaged edits stay unstaged. The commit has
+ * already landed, so this never fails the command: a held index.lock is waited
+ * out a short while, and past that (or on any other failure) one line names the
+ * stale entries and the command that repairs them.
+ * @param {[string, string][]} blobs [rel, blob] pairs
+ */
+function refreshIndex(blobs) {
+  const args = [
+    "update-index",
+    "--add",
+    ...blobs.flatMap(([rel, blob]) => ["--cacheinfo", `100644,${blob},${rel}`]),
+  ];
+  const deadline = Date.now() + INDEX_LOCK_WAIT_MS;
+  for (let pause = 25; ; pause = Math.min(pause * 2, 200)) {
+    try {
+      gitRaw(mainCheckout, args);
+      return;
+    } catch (e) {
+      const locked = /index\.lock/.test(String(/** @type {any} */ (e).stderr ?? e));
+      if (locked && Date.now() < deadline) nap(Math.min(pause, Math.max(0, deadline - Date.now())));
+      else break;
+    }
+  }
+  const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
+  console.error(
+    `backlog: committed, but the index could not be updated (index.lock held?), so it still has the old ${blobs
+      .map(([rel]) => rel)
+      .join(", ")}; to repair: git -C ${[mainCheckout, ...args].map(quote).join(" ")}`,
+  );
+}
+
 /**
  * Commit `contents` ({ path: text }) onto the main checkout's branch, and
  * nothing else: built in a temporary index from HEAD, so neither the dev
@@ -392,8 +444,7 @@ function commitContents(contents, w, readHead, commits) {
       commit,
       head,
     );
-    for (const [rel, blob] of blobs)
-      git(mainCheckout, "update-index", "--add", "--cacheinfo", `100644,${blob},${rel}`);
+    refreshIndex(blobs);
     return true;
   } finally {
     rmSync(tmpIndex, { force: true });
@@ -1408,6 +1459,8 @@ function registryFacts(items) {
   const waiting = new Map();
   for (const i of items)
     if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
+  // With the setting, a topic whose plan is only in the store is planned too.
+  if (PLANNING) for (const t of planHome.storeTopics(config, { fetch: !storeFetched })) plans.add(t);
   return { plans, worktrees, waiting };
 }
 
@@ -1654,6 +1707,31 @@ function ingestToStore() {
   console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
 }
 
+/** `plans pull|save|status|show`: the pulled copy (plan-copy.mjs). */
+function plans(pos, opts) {
+  const c = /** @type {NonNullable<typeof planCopy>} */ (planCopy);
+  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
+  const m = pos.indexOf("-m");
+  const message = m >= 0 ? pos.splice(m, 2)[1] : opts.message;
+  const [sub, topic, kind] = pos;
+  reg.checkTopic(topic);
+  const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
+  const r =
+    sub === "pull"
+      ? c.pull(config, topic, dir)
+      : sub === "save"
+        ? c.save(config, topic, dir, message)
+        : sub === "status"
+          ? c.status(config, topic, dir)
+          : sub === "show"
+            ? c.show(config, mainCheckout, topic, kind, { ref: opts.ref })
+            : null;
+  if (!r) throw new fmt.BacklogError(`unknown plans command "${sub ?? ""}" (pull, save, status, show)`);
+  if ("text" in r && r.text !== null) process.stdout.write(r.text);
+  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
+  if (r.code) process.exitCode = r.code;
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, opts } = parseArgs(rest);
@@ -1897,6 +1975,8 @@ function main() {
       return toStore(pos);
     case "prd":
       return prd(pos, opts);
+    case "plans":
+      return plans(pos, opts);
     case "archive": {
       const wanted = pos.length ? ids(pos) : [];
       const moved = write(

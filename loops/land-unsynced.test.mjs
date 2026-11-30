@@ -234,7 +234,7 @@ exit 0
       toDev({ "web/dev.ts": "d" });
       expect(refused()).toMatch(
         new RegExp(
-          `all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${repo} && .+ start throwaway-x && .+ rm throwaway-x\``,
+          `all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${repo} && [^&\`]+ rm throwaway-x\``,
         ),
       );
     });
