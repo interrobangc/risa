@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- CI: `ci/prior-verdict.mjs` finds a passing `ci/` verdict for a commit or a same-tree parent and records it, so a main-push or PR run can skip its suite.
+
 ## v0.5.4
 
 ### Changes a project may need to act on
