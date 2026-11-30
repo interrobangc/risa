@@ -8,6 +8,11 @@
 // `save` writes it (one store commit, through the plan's home), refusing a file whose
 // store copy is no longer its base, and records the new bases. A blob is git's id of the
 // text (sha1 of `blob <length>\0<text>`), so no git runs in the store here.
+//
+// `pull --new` (`fresh`) starts a new store topic: one the store, the trunk and the
+// worktree's HEAD all lack gets an all-"-" base and the excludes. A recorded base makes the
+// worktree a store copy whatever the plan's home says, so `save` writes from it (the first
+// save creates the store's files) and `status` reads it before the store holds anything.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,6 +24,7 @@ import { storeFor } from "./inbox-store.mjs";
 
 /** @typedef {import("./plan-home.mjs").PlanKind} PlanKind */
 /** @typedef {{ env?: Record<string, string | undefined>, log?: (line: string) => void }} Opts */
+/** @typedef {Opts & { fresh?: boolean }} PullOpts */
 /** What a command prints, and its exit code. @typedef {{ code: number, lines: string[] }} Result */
 
 /** git's blob id of TEXT. @param {string} text */
@@ -77,6 +83,44 @@ function unsaved(config, dir, topic) {
   });
 }
 
+/** Whether REF in DIR holds the topic's PRD or plan under paths.plans. */
+const holds = (config, dir, ref, topic) =>
+  ["prd", "plan"].some((kind) => {
+    try {
+      git(dir, ["cat-file", "-e", `${ref}:${config.paths.plans}/${fileName(topic, kind)}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+/** Whether the trunk (origin/<trunk>, else <trunk>, in the main checkout) or DIR's HEAD holds the topic's PRD or plan. */
+function inRepo(config, dir, topic) {
+  const main = dirname(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"])));
+  const trunk = config.branches.trunk;
+  const ref = [`origin/${trunk}`, trunk].find((r) => {
+    try {
+      git(main, ["rev-parse", "--verify", "--quiet", `${r}^{commit}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return (ref !== undefined && holds(config, main, ref, topic)) || holds(config, dir, "HEAD", topic);
+}
+
+/** Refuses when a local copy of the topic differs from its base (TEXTS: what the pull writes). */
+function refuseUnsaved(config, dir, topic, /** @type {Record<string, string | null>} */ texts) {
+  // A copy the same as the store's is no edit, pulled or not.
+  const local = unsaved(config, dir, topic).filter(
+    (kind) => readLocal(localPath(config, dir, topic, kind)) !== texts[kind],
+  );
+  if (local.length)
+    throw new BacklogError(
+      `${topic}'s ${local.map((k) => fileName(topic, k)).join(", ")} ${local.length === 1 ? "differs" : "differ"} from the pull: save it (plans save ${topic}) or remove it first`,
+    );
+}
+
 /** The topic's three store texts, read once (fetching). */
 function storeTexts(config, topic, env) {
   const planning = /** @type {{ repo: string }} */ (planningStore(config));
@@ -90,25 +134,26 @@ function storeTexts(config, topic, env) {
 
 /**
  * The store's copies of a store topic's files into DIR's paths.plans, excluded from git,
- * with their bases recorded. Refuses over a local copy that differs from its base.
+ * with their bases recorded. Refuses over a local copy that differs from its base. With
+ * FRESH and `inbox.planning`, a topic in neither the store nor the repo (the trunk, the
+ * worktree's HEAD) becomes a new store topic: an all-"-" base and the excludes.
  * @param {Record<string, any>} config a valid config
  * @param {string} topic
  * @param {string} dir the worktree
- * @param {Opts} [opts]
+ * @param {PullOpts} [opts]
  * @returns {Result}
  */
-export function pull(config, topic, dir, { env = process.env } = {}) {
-  if (planHome(config, topic, { env }) === "repo")
-    return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
+export function pull(config, topic, dir, { env = process.env, fresh = false } = {}) {
+  if (planHome(config, topic, { env }) === "repo") {
+    if (!fresh || !planningStore(config) || inRepo(config, dir, topic))
+      return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
+    refuseUnsaved(config, dir, topic, { prd: null, plan: null, history: null });
+    exclude(config, dir, topic);
+    writeBase(dir, topic, {});
+    return { code: 0, lines: [`new store topic: ${topic}`] };
+  }
   const texts = storeTexts(config, topic, env);
-  // A copy the same as the store's is no edit, pulled or not.
-  const local = unsaved(config, dir, topic).filter(
-    (kind) => readLocal(localPath(config, dir, topic, kind)) !== texts[kind],
-  );
-  if (local.length)
-    throw new BacklogError(
-      `${topic}'s ${local.map((k) => fileName(topic, k)).join(", ")} ${local.length === 1 ? "differs" : "differ"} from the pull: save it (plans save ${topic}) or remove it first`,
-    );
+  refuseUnsaved(config, dir, topic, texts);
   /** @type {Record<string, string>} */
   const base = {};
   const pulled = [];
@@ -141,9 +186,9 @@ export function pull(config, topic, dir, { env = process.env } = {}) {
  * @returns {Result}
  */
 export function save(config, topic, dir, message, { env = process.env, log } = {}) {
-  if (planHome(config, topic, { env }) === "repo")
-    throw new BacklogError(`${topic}'s plan is in the repo: commit it there`);
   const base = readBase(dir, topic);
+  if (!base && planHome(config, topic, { env }) === "repo")
+    throw new BacklogError(`${topic}'s plan is in the repo: commit it there`);
   if (!base) throw new BacklogError(`this worktree hasn't pulled ${topic}: plans pull ${topic} first`);
   const changed = unsaved(config, dir, topic);
   if (!changed.length) return { code: 0, lines: [`nothing to save: ${topic}'s plan is saved`] };
@@ -175,7 +220,7 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
 }
 
 /**
- * `saved`, `unsaved: <kinds>` (exit 1) or `in the repo`.
+ * `saved`, `unsaved: <kinds>` (exit 1) or `in the repo` (no recorded base, a repo topic).
  * @param {Record<string, any>} config a valid config
  * @param {string} topic
  * @param {string} dir the worktree
@@ -183,7 +228,8 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
  * @returns {Result}
  */
 export function status(config, topic, dir, { env = process.env, fetch = true } = {}) {
-  if (planHome(config, topic, { env, fetch }) === "repo") return { code: 0, lines: ["in the repo"] };
+  if (!readBase(dir, topic) && planHome(config, topic, { env, fetch }) === "repo")
+    return { code: 0, lines: ["in the repo"] };
   const changed = unsaved(config, dir, topic);
   return changed.length
     ? { code: 1, lines: [`unsaved: ${changed.join(", ")}`] }
