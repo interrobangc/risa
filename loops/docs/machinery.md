@@ -10,7 +10,7 @@ What runs `{{prd}}` (`loops/`).
 
 - **`{{prd}} dispatch`** ticks each 60 s: one pick (start, plan, reopen, by row, capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h.
 - **The keep-alive** stands the inbox and first work repo's backlog session; others open on demand, close at 30 idle min.
-- **The tender** (kept unless `RISA_TENDER=off`) acts on `{{prd}} tend`.
+- **The tender** (unless `RISA_TENDER=off`) acts on `{{prd}} tend`.
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land/start.
 - **The stuck watch** asks once per stalled managed run-through orchestrator: **quiet** (no heartbeat 30 min, none running), an unhandled watch action, or **notified** (a notice, no turn in 10 min).
 - **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims first or the digest offers it; lane claims renew, land, drop; the inbox keeper, the machine's. `{{prd}} fleet`.
