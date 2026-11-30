@@ -9,8 +9,13 @@
 // renamed into place, so two processes making it at once both end on one clone. It reads and writes the remote's BRANCH
 // through its remote-tracking ref: a read shows the file at that ref; a write builds
 // a commit on the ref's tip from a temporary index, changing only its file, and
-// pushes it without force. A refused push is fetched and rebuilt on the new tip,
-// TRIES times in all; then it fails and nothing was written. A remote with no
+// pushes it without force. A refused push waits a backoff (BACKOFF_MS doubling, plus
+// up to as much again at random, capped at BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS
+// sets the first wait, 0 none) and is fetched and rebuilt on the new tip, TRIES times
+// in all; then it fails, naming git's last push error, and nothing was written. A
+// write holds a lock folder in the clone (`write.lock`, backlog/lock.mjs's withLock)
+// across its fetch, edit and push, so this machine's writers queue instead of racing
+// each other (RISA-1295). A remote with no
 // branch (emptied, or replaced by an empty repo) clears the ref: nothing to read,
 // and the next write starts the branch.
 //
@@ -32,9 +37,16 @@ import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 // dynamic import here would deadlock on this file's top-level await.
 import { archiveText, backlogText } from "./backlog-home.mjs";
 import { MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
+import { withLock } from "./lock.mjs";
 
-/** Pushes tried before a write gives up. */
-export const TRIES = 5;
+/** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
+export const TRIES = 7;
+/** The first wait after a refused push; each next one doubles. */
+export const BACKOFF_MS = 200;
+/** No wait is longer. TRIES' waits stay under the lock's 30 s stale age. */
+export const BACKOFF_CAP_MS = 5_000;
+/** The write lock's folder in the clone. */
+export const WRITE_LOCK = "write.lock";
 /** The store's one branch. */
 export const BRANCH = "main";
 const REMOTE = "origin";
@@ -49,6 +61,24 @@ export class StoreError extends Error {
     this.name = "StoreError";
   }
 }
+
+/**
+ * The wait after the TRIES-th refused push (1 first): BASE doubled TRIES - 1 times,
+ * plus up to as much again at random, capped at BACKOFF_CAP_MS.
+ * @param {number} tries
+ * @param {{ base?: number, random?: () => number }} [opts]
+ */
+export const backoffMs = (tries, { base = BACKOFF_MS, random = Math.random } = {}) => {
+  const step = Math.min(BACKOFF_CAP_MS, base * 2 ** (tries - 1));
+  return Math.min(BACKOFF_CAP_MS, Math.round(step + random() * step));
+};
+
+const sleepSync = (/** @type {number} */ ms) => {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/** Clone folders whose write lock this process holds: a write inside a write doesn't wait on itself. */
+const writing = new Set();
 
 /**
  * The folder the clones are in: RISA_INBOX_STORE, else ~/.risa/inbox-store.
@@ -136,6 +166,7 @@ export function storeFor(repo, { env = process.env } = {}) {
    */
   let fetchError = "";
   const fetch = () => {
+    fetchError = "";
     try {
       run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
       return true;
@@ -173,20 +204,52 @@ export function storeFor(repo, { env = process.env } = {}) {
    * every file that changed; a refused push is fetched and EDIT run again on the new
    * tip, TRIES times in all, as `write` does. Returns the commit, or null when nothing
    * changed. A MESSAGE function is called after each EDIT, so it can name what that
-   * run of the edit did.
+   * run of the edit did. A refused push waits `backoffMs` first (SLEEP and RANDOM
+   * are seams for a test); the whole loop runs under the clone's write lock.
    * @param {string[]} files
    * @param {(texts: Record<string, string | null>) => Record<string, string | null>} edit
    * @param {string | (() => string)} message the commit message
-   * @param {{ log?: (line: string) => void }} [opts]
+   * @param {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} [opts]
    * @returns {string | null}
    */
-  const writeFiles = (files, edit, message, { log = (line) => console.error(line) } = {}) => {
+  const writeFiles = (files, edit, message, opts = {}) => {
     for (const file of files) checkFile(file);
     ensure();
+    if (writing.has(dir)) return writeLocked(files, edit, message, opts);
+    return withLock(
+      join(dir, WRITE_LOCK),
+      () => {
+        writing.add(dir);
+        try {
+          return writeLocked(files, edit, message, opts);
+        } finally {
+          writing.delete(dir);
+        }
+      },
+      { Error: StoreError },
+    );
+  };
+  /** writeFiles' fetch-edit-push loop, under the write lock. */
+  const writeLocked = (
+    /** @type {string[]} */ files,
+    /** @type {(texts: Record<string, string | null>) => Record<string, string | null>} */ edit,
+    /** @type {string | (() => string)} */ message,
+    {
+      log = (line) => console.error(line),
+      sleep = sleepSync,
+      random = Math.random,
+    } = /** @type {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} */ ({}),
+  ) => {
+    const firstWait = Number(env.RISA_INBOX_STORE_BACKOFF_MS);
+    const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
     const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
+    let pushError = "";
     try {
       for (let tries = 1; tries <= TRIES; tries++) {
-        if (!fetch()) throw new StoreError(`couldn't fetch the inbox store (${repo}); nothing was written`);
+        if (!fetch())
+          throw new StoreError(
+            `couldn't fetch the inbox store (${repo}): ${fetchError || "the fetch failed"}; nothing was written`,
+          );
         const base = tip();
         /** @type {Record<string, string | null>} */
         const texts = Object.fromEntries(files.map((file) => [file, show(base, file)]));
@@ -208,17 +271,23 @@ export function storeFor(repo, { env = process.env } = {}) {
         const commit = run(["commit-tree", tree, ...(base ? ["-p", base] : []), "-F", "-"], {
           input: text.endsWith("\n") ? text : `${text}\n`,
         }).trim();
-        if (tryRun(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]) !== null) {
+        try {
+          run(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]);
           tryRun(["update-ref", TRACKING, commit]);
           return commit;
+        } catch (e) {
+          pushError = refusal(e);
         }
-        if (tries < TRIES) log(`the inbox store moved; building the edit on its new tip`);
+        if (tries < TRIES) {
+          log(`the inbox store moved; building the edit on its new tip`);
+          sleep(backoffMs(tries, { base: backoff, random }));
+        }
       }
     } finally {
       rmSync(tmpIndex, { force: true });
     }
     throw new StoreError(
-      `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails); nothing was written`,
+      `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails): ${pushError || "no error from git"}; nothing was written`,
     );
   };
 
@@ -328,12 +397,13 @@ export function storeFor(repo, { env = process.env } = {}) {
     /**
      * Applies EDIT to the tip's copy of FILE (null: no file yet) and pushes the result
      * as one commit changing only that file. Returns the commit, or null when the edit
-     * changed nothing. Throws a StoreError when the store can't be fetched or after
-     * TRIES refused pushes; nothing was written then. A throw from EDIT stops it.
+     * changed nothing. Throws a StoreError, naming git's error, when the store can't
+     * be fetched or after TRIES refused pushes; nothing was written then. A throw from
+     * EDIT stops it.
      * @param {string} file
      * @param {(text: string | null) => string | null} edit
      * @param {string} message the commit message
-     * @param {{ log?: (line: string) => void }} [opts]
+     * @param {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} [opts]
      * @returns {string | null}
      */
     write(file, edit, message, opts = {}) {
@@ -351,6 +421,19 @@ const gitError = (/** @type {unknown} */ e) => {
     .map((l) => l.trim())
     .filter(Boolean);
   return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "";
+};
+
+/**
+ * Why a push was refused: git's `!` line (the ref and its reason: fetch first, a
+ * hook declined), else its error line.
+ */
+const refusal = (/** @type {unknown} */ e) => {
+  const err = /** @type {{ stderr?: unknown }} */ (e);
+  const bang = String(err?.stderr ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.startsWith("! "));
+  return bang ? bang.replace(/\s+/g, " ") : gitError(e);
 };
 
 const NAME = /^[\w][\w.-]*$/;
