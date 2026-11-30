@@ -22,6 +22,8 @@ const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
 const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.
 const PAUSE_VAR = "RISA_LEASE_TEST_PAUSE";
+// The variable a landing's check takes its lease with, ahead of slice checks (RISA-1285).
+const PRIORITY_VAR = "RISA_LEASE_PRIORITY";
 
 // Waiters poll fast here (lease.sh takes a fractional poll), so a "still
 // waiting" check needs only a few polls, not seconds.
@@ -42,7 +44,7 @@ beforeAll(() => {
   };
   for (const k of Object.keys(env)) {
     if (
-      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES)$/.test(k) ||
+      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES|LEASE_PRIORITY)$/.test(k) ||
       /_WAIT$/.test(k)
     )
       delete env[k];
@@ -494,6 +496,53 @@ describe("releasing", SLOW, () => {
       }
     }, 3000);
     expect(err).not.toMatch(/Terminated/);
+  });
+});
+
+describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () => {
+  it("gives a freed slot to a landing's check waiting behind a slice check, then the slice check its turn", async () => {
+    const extra = { [ROOT_VAR]: join(root, "priority", "leases") };
+    const landing = { ...extra, [PRIORITY_VAR]: "1" };
+    const held = [await hold("check", "one", extra), await hold("check", "two", extra)];
+    const slice = start(["hold", "check", "--label", "slice check"], extra);
+    await until(() => slice.err.includes("All 2 check leases are taken; waiting (up to"));
+    const land = start(["hold", "check", "--label", "landing check"], landing);
+    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    await until(() => slice.err.includes("Yielding to a landing's check: "));
+    expect(slice.err).toMatch(
+      /Yielding to a landing's check: \S+: landing check \(a landing's check, waiting/,
+    );
+
+    // The first freed slot goes to the landing, though the slice check waited longer.
+    const one = held.find((h) => h.n === 1);
+    one.child.stdin.end();
+    await until(() => holdLine(land), 8000);
+    expect(holdLine(land)[1]).toBe("1");
+    await sleep(POLLS);
+    expect(holdLine(slice)).toBeNull();
+
+    // With no landing waiting, the slice check takes the next one as before.
+    const two = held.find((h) => h.n === 2);
+    two.child.stdin.end();
+    await until(() => holdLine(slice), 8000);
+    expect(holdLine(slice)[1]).toBe("2");
+    for (const h of [land, slice]) h.child.stdin.end();
+    await Promise.all([...held, land, slice].map((h) => h.exit));
+  });
+
+  it("is marked by land's typecheck and by prd.sh check on a prd/ or hotfix/ branch, not passed to the command", () => {
+    expect(readFileSync(new URL("./land.sh", import.meta.url), "utf8")).toMatch(
+      new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/lease\\.sh" run check`),
+    );
+    const prd = readFileSync(PRD_SH, "utf8");
+    expect(prd).toMatch(/"\$prd_prefix"\* \| "\$hotfix_prefix"\*\) priority=1 ;;/);
+    expect(prd).toMatch(new RegExp(`${PRIORITY_VAR}=\\$priority "\\$bin/lease\\.sh" run check`));
+    const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${PRIORITY_VAR}-unset}]"`], {
+      [ROOT_VAR]: join(root, "priority-run", "leases"),
+      [PRIORITY_VAR]: "1",
+    });
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("[unset]\n");
   });
 });
 
