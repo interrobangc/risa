@@ -17,10 +17,13 @@
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a
 // script's wait knob), whose fixed clock the Vitest limits don't reach.
 //
-// testWorkers is the Vitest worker count for the load (RISA-1096): Vitest's own
-// (the cores less one) at a load of 15 or under, divided by the check budget's
-// scale above it (at a load of 38 on 16 cores, 6), so a busy machine's run adds
-// less to its own load: its workers each run git by the dozen.
+// testWorkers is the Vitest worker count (RISA-1096, RISA-1275): the cores less
+// one shared among the check lease's slots (RISA_CHECK_SLOTS, else 2, as
+// lease_slots in lease.sh reads it), at least 2, so two checks starting on a
+// quiet machine don't each take every core; then divided by the check budget's
+// scale above a load of 15 (at a load of 38 on 16 cores and 2 slots, 3), so a
+// busy machine's run adds less to its own load: its workers each run git by the
+// dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { loadScale } from "./check-budget.mjs";
@@ -86,14 +89,26 @@ export function scaledWait(ms, { load = testLoad() } = {}) {
 }
 
 /**
- * The Vitest worker count for the load: null (Vitest's own, the cores less one)
- * at a load of 15 or under or unread; above it that count divided by the
- * check budget's scale (at most 3), at least 2.
- * @param {{ load?: number | null, cores?: number }} [facts]
+ * The check lease's slots, as lease_slots in lease.sh reads them: RISA_CHECK_SLOTS
+ * when set and not empty, else 2. One that isn't a whole number of 1 or more is 2.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function checkSlots(env = process.env) {
+  const n = Number(env.RISA_CHECK_SLOTS);
+  return env.RISA_CHECK_SLOTS && Number.isInteger(n) && n >= 1 ? n : 2;
+}
+
+/**
+ * The Vitest worker count: the cores less one divided by the check slots
+ * (rounded down), at least 2; above a load of 15 that divided again by the check
+ * budget's scale (at most 3), at least 2. Null (Vitest's own count, the cores
+ * less one) only at 1 slot and a load of 15 or under or unread.
+ * @param {{ load?: number | null, cores?: number, slots?: number }} [facts]
  * @returns {number | null}
  */
-export function testWorkers({ load = null, cores = availableParallelism() } = {}) {
+export function testWorkers({ load = null, cores = availableParallelism(), slots = checkSlots() } = {}) {
   const scale = loadScale(load);
-  if (scale <= 1) return null;
-  return Math.max(2, Math.round(Math.max(1, cores - 1) / scale));
+  if (slots <= 1 && scale <= 1) return null;
+  const share = Math.max(2, Math.floor(Math.max(1, cores - 1) / Math.max(1, slots)));
+  return Math.max(2, Math.round(share / scale));
 }
