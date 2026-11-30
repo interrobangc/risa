@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1 green (unit, run 46365163040); PR #191; Codex out of credits (review exit 4), landing wave 1 with --no-review. Docs fold at the last landing (plan). Next session: wave 2 (slices 4, 5, 7; check `risa backlog prd list` for dispatch.mjs before 5).
+**Now:** wave 1 landed in main as fdb406e3 (PR #191, unit run 46365163040, --no-review: Codex out of credits); report filed. Next session: wave 2 (slices 4, 5, 7, all blocked only by merged slices); before slice 5 check `risa backlog prd list` that no running topic lists `loops/dispatch.mjs`. Slice 2 left notes on RISA-1202 for slice 5 (dispatch.mjs swapOf/limited tick).
 
 | Slice | Wave | State  | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ------ | -------------------------------- |
