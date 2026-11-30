@@ -324,7 +324,9 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   // change, a new tooling-like test and a deletion against `base`.
   const PLAN =
     "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
-    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 5: a named script\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n";
   let aff, base;
   const git = (...a) => spawnSync("git", ["-C", aff, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -335,6 +337,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
         "work/plans/t-plan.md": PLAN,
         "src/x.mjs": "export const x = 1;\n",
         "src/gone.mjs": "export const gone = 1;\n",
+        "loops/land.test.mjs": "// drives land.sh\n",
       },
     });
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
@@ -352,6 +355,15 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     rmSync(join(aff, "src/gone.mjs"));
     git("add", "-A");
     git("commit", "-qm", "the slice");
+    // Slice 5 changes a script a test names (RISA-1284), slice 6 one none names.
+    for (const [n, script] of [
+      [5, "loops/land.sh"],
+      [6, "loops/lease.sh"],
+    ]) {
+      git("checkout", "-q", "-B", `part/t/${n}`, base);
+      writeFileSync(join(aff, script), `${readFileSync(join(aff, script), "utf8")}# changed\n`);
+      git("commit", "-qam", `slice ${n}`);
+    }
     mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
     chmodSync(join(aff, "node_modules/.bin/vitest"), 0o755);
@@ -400,6 +412,21 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     } finally {
       writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
     }
+  });
+
+  it("adds the tests naming a changed script, and narrows the tooling step to them (RISA-1284)", () => {
+    const r = on("part/t/5", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("affected: loops/land.sh loops/land.test.mjs\n");
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
+  });
+
+  it("runs the whole tooling tests for a changed script no test names", () => {
+    const r = on("part/t/6", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("affected: loops/lease.sh\n");
+    expect(r.out).toContain("No test names loops/lease.sh");
+    expect(r.ran).toEqual([TOOLS]);
   });
 
   it("--steps prints static,unit for it", () => {
