@@ -66,7 +66,8 @@
 //
 // The tidy (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
 // read): a report filed more than REPORT_DAYS ago expires (isExpired; dismissed with `doneAt`
-// and `expired: true`), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
+// and `expired: true`), and so does one whose topic is done (its registry row flagged `done`, or
+// archived: doneTopicsOf; never UPSTREAM_TOPIC, which has no row and retires by age only), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
 // more than ARCHIVE_DAYS old moves to `<dir>/archive/<id>.json` (isArchivable; one rename, so
 // a reader sees it in one folder or the other). Nothing is deleted. Both write under the ask's
 // lock with a short wait, re-reading it inside; a busy or changed ask is left for the next
@@ -622,9 +623,32 @@ export function settleDue(dir, { now } = {}) {
   return settled;
 }
 
-/** Whether the tidy expires a report: one not dismissed, filed more than days ago. Pure. */
-export const isExpired = (ask, now = Date.now(), days = REPORT_DAYS) =>
-  ask.kind === "report" && !ask.doneAt && now - Date.parse(ask.askedAt) > days * DAY_MS;
+/**
+ * Whether the tidy expires a report: one not dismissed, filed more than days ago or on a topic
+ * in doneTopics (never UPSTREAM_TOPIC's). Pure.
+ */
+export const isExpired = (ask, now = Date.now(), days = REPORT_DAYS, doneTopics = new Set()) =>
+  ask.kind === "report" &&
+  !ask.doneAt &&
+  (now - Date.parse(ask.askedAt) > days * DAY_MS ||
+    (ask.topic !== UPSTREAM_TOPIC && doneTopics.has(ask.topic)));
+
+/** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
+export const UPSTREAM_TOPIC = "upstream";
+
+/**
+ * The done topics the tidy retires reports on: ROWS flagged `done` (or a `prd list` row in
+ * state `done`) and every ARCHIVED row (`prd list` leaves them out); never UPSTREAM_TOPIC. Pure.
+ * @param {{ topic: string, flags?: string[], state?: string }[]} rows
+ * @param {{ topic: string }[]} [archived]
+ * @returns {Set<string>}
+ */
+export function doneTopicsOf(rows, archived = []) {
+  const done = rows.filter((r) => r.state === "done" || r.flags?.includes("done"));
+  const topics = new Set([...done, ...archived].map((r) => r.topic));
+  topics.delete(UPSTREAM_TOPIC);
+  return topics;
+}
 
 /**
  * Whether the tidy archives an ask: not listed (isListed), and its latest of `answeredAt`
@@ -666,15 +690,19 @@ const tidyEach = (dir, due, write, lockWaitMs) => {
 };
 
 /**
- * Expire each report filed more than days ago (isExpired): dismissed with `doneAt` and
- * `expired: true`, under its lock. Returns the expired asks.
- * @param {string} dir @param {{ now?: number, days?: number, lockWaitMs?: number }} [opts]
+ * Expire each report filed more than days ago, or on a topic in doneTopics (isExpired):
+ * dismissed with `doneAt` and `expired: true`, under its lock. Returns the expired asks.
+ * @param {string} dir
+ * @param {{ now?: number, days?: number, doneTopics?: Set<string>, lockWaitMs?: number }} [opts]
  */
-export function expireReports(dir, { now, days = REPORT_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
+export function expireReports(
+  dir,
+  { now, days = REPORT_DAYS, doneTopics = new Set(), lockWaitMs = TIDY_LOCK_WAIT_MS } = {},
+) {
   const at = now ?? Date.now();
   return tidyEach(
     dir,
-    (a) => isExpired(a, at, days),
+    (a) => isExpired(a, at, days, doneTopics),
     (a) => save(dir, { ...a, doneAt: nowIso(at), expired: true }),
     lockWaitMs,
   );
@@ -701,17 +729,25 @@ export function archiveAsks(dir, { now, days = ARCHIVE_DAYS, lockWaitMs = TIDY_L
 }
 
 /**
- * The tidy: expire the old reports, then archive what is no longer listed. Returns
- * { expired, archived } (the asks). An expired report is archived archiveDays after it expired.
+ * The tidy: expire the old reports and those on a done topic (doneTopics, doneTopicsOf), then
+ * archive what is no longer listed. Returns { expired, archived } (the asks). An expired report
+ * is archived archiveDays after it expired.
  * @param {string} dir
- * @param {{ now?: number, reportDays?: number, archiveDays?: number, lockWaitMs?: number }} [opts]
+ * @param {{ now?: number, reportDays?: number, archiveDays?: number, doneTopics?: Set<string>,
+ *   lockWaitMs?: number }} [opts]
  */
 export function tidyAsks(
   dir,
-  { now, reportDays = REPORT_DAYS, archiveDays = ARCHIVE_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {},
+  {
+    now,
+    reportDays = REPORT_DAYS,
+    archiveDays = ARCHIVE_DAYS,
+    doneTopics = new Set(),
+    lockWaitMs = TIDY_LOCK_WAIT_MS,
+  } = {},
 ) {
   const at = now ?? Date.now();
-  const expired = expireReports(dir, { now: at, days: reportDays, lockWaitMs });
+  const expired = expireReports(dir, { now: at, days: reportDays, doneTopics, lockWaitMs });
   const archived = archiveAsks(dir, { now: at, days: archiveDays, lockWaitMs });
   return { expired, archived };
 }
