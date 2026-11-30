@@ -15,13 +15,13 @@
 | 1     | 1    | landed  | 06d3fa71 (fe765387)                |
 | 2     | 1    | landed  | bbf4f90c (ce126ed5)                |
 | 3     | 2    | landed  | 0752d95a (d43a46b2)                |
-| 4     | 3    | started |                                    |
+| 4     | 3    | merged  | d7d9d9a9 (cc13821d)                |
 
 **Wave 1:** landed in main as e5ba0945 through PR #184 (2026-11-29; unit CI green, run 46353853095; Codex out of credits, landed `--no-review`; report filed; machinery doc updated). Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
 
 **Wave 2:** synced 2026-11-29 (no merge needed); slice 3 merged as 0752d95a; unit CI green (run 46356239498, d21ee6b9); sync needed no merge; landed in main as ed37605d through PR #186 (2026-11-30; Codex out of credits, `--no-review`; report filed; machinery doc updated).
 
-**Wave 3:** synced 2026-11-30 (no merge needed); slice 4 started 2026-11-30 (worktree `.loops/fleet-placement-2-4`, agent on opus). RISA-1220 (triaged, this topic) left for the user to review; not folded into slice 4. Slice 4 gates placement on slice 3's `laneCare` (`!laneCare`).
+**Wave 3:** synced 2026-11-30 (no merge needed); slice 4 started 2026-11-30 (agent on opus), handed off (quick check green on cc13821d), merged as d7d9d9a9; unit CI run requested. RISA-1220 (triaged, this topic) left for the user to review; not folded into slice 4. Slice 4 gates placement on slice 3's `laneCare` (`!laneCare`).
 
 **Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
