@@ -29,10 +29,7 @@ const PRD_TEXT = "# PRD: throwaway-x\n";
 describe("prd.sh sync keeps git's conflict noise to itself", () => {
   /** @type {string} */ let store;
   const wt = () => join(repo, ".loops", "throwaway-x");
-  const inWt = (...a) => execFileSync("git", ["-C", wt(), ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const storeAt = () => storeFor(store, { env: { RISA_INBOX_STORE: join(root, "clones-other") } });
-  const storeCommits = () =>
-    Number(execFileSync("git", ["-C", store, "rev-list", "--count", BRANCH]).toString());
   const syncIt = (/** @type {string[]} */ ...args) =>
     spawnSync("bash", [join(wt(), "loops/prd.sh"), "sync", ...args], {
       cwd: wt(),
