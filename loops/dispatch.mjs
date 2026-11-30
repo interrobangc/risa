@@ -1250,7 +1250,8 @@ const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) 
 
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
-  const listed = backlog(p.main, ["prd", "list", "--json"]);
+  // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
+  const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
   // A timeout too: never read as an empty registry, which could start or close work.
   if (!listed.ok)
     throw new Error(
