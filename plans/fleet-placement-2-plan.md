@@ -17,7 +17,7 @@
 | 3     | 2    | planned |                                    |
 | 4     | 3    | planned |                                    |
 
-**Wave 1:** both slices merged; CI gate running. Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
+**Wave 1:** both slices merged; unit CI green (run 46353853095 on d291d4a7); sync not needed; slice worktrees removed; PR #184 open, Codex review running. Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
 
 **Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
