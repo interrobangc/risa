@@ -13,7 +13,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** CI unit green on 10112d59 (run 46355693362); sync needed no merge; PR #185 open, Codex review out. Slice 1 worktree removed.
+**Wave 1:** CI unit green on 10112d59 (run 46355693362); sync needed no merge; PR #185 open; Codex out of credits (review exit 4), so landing with `--no-review`. Docs at landing: wave 1 adds only the module, which no command calls yet; the inbox doc and changelog line (PRD _Notes_) go in at wave 2's landing. Slice 1 worktree removed.
 
 **Notes:** the plan's fixture paths were written as `<plans>/…` placeholders so `risa anchors` passes (2026-11-29). Backlog: RISA-1214 is this PRD's only item; nothing new to propose. Slice models: opus (both slices have real logic).
 
