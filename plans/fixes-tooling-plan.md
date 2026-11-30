@@ -17,9 +17,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                    | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------------ | ------------------------------ |
-| 93    | 32   | RISA-1222 | opus  | agent spawned 2026-11-30 | —                              |
+| Slice | Wave | Item      | Model | State                               | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------------------------- | ------------------------------ |
+| 93    | 32   | RISA-1222 | opus  | handed off, check green on 959636cd | e456e3cc                       |
 
 Wave 32 (2026-11-30): slice 93 only.
 
