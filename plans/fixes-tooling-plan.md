@@ -16,11 +16,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | -------------------------------------- | ------------------------------ |
-| 84    | 25   | RISA-1204 | opus  | merged; CI unit on synced tip 0f5b8bf1 | 9e39248b                       |
+| Slice | Wave | Item      | Model | State             | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------- | ------------------------------ |
+| 85    | 26   | RISA-1208 | opus  | merged 2026-11-29 | 015de16e                       |
 
-Wave 25 reopened the lane on RISA-1204 (land-gate/land-batch flakes). RISA-1203 stays parked at inbox until a tag with the land schema is installed. Synced main at 0f5b8bf1 (land-batch.test.mjs auto-merged with main's batch changes); the CI run is the gate.
+Wave 26 opened 2026-11-29 on RISA-1208 (session permission rules). RISA-1203 stays parked at inbox until a tag with the land schema is installed.
+
+**Wave 25 landed** 2026-11-29 in main as 770c12a through PR #164: slice 84, opus (RISA-1204; merge 9e39248b). land-batch's outcome waits pass the window's stamp (the spawned wait raced the outcome write), pinned by an in-process test; land-gate's three-landing dev-brake test split into three. CI unit green on the synced tip ca01df1c (run 46323910127). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (tests only). Report a269; to-test/2026-11-29-1843-fixes-tooling.md; slice worktree removed. When land.sh starts calling `land-batch.mjs wait`, it must pass join's stamp.
 
 **Wave 24 landed** 2026-11-29 in main as 372d570b through PR #148: slice 83, opus (RISA-1195; merge af9018d3). `risa slice` takes its own `--restart` and `--continue` (one case line in `loops/prd.sh`, a fleet-placement hot file, on the backlog session's word). CI unit green on the synced tip f1ae99f4 (run 46309593140). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold. Report filed; to-test/2026-11-29-1610-fixes-tooling.md; slice worktree removed.
 
@@ -908,3 +910,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Both files pass under load: run them together with the dispatch tests in parallel (`vitest run loops/land-gate.test.mjs loops/land-batch.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
 - Where the batch outcome depended on the clock or shared state, a unit test pins it.
+
+## Slice 85: Risa sessions allow Risa's own lifecycle commands
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit · Blocked by: none · Check: loops/sessions.test.mjs loops/heartbeat.test.mjs
+
+**Build (RISA-1208):** `loops/context-settings.json`, the settings every orchestrator, planner and backlog session opens with (`loops/host.mjs` ~670), carries hooks and a status line but no `permissions.allow`. In auto mode the safety classifier then judges each command by its look and refuses `risa rm <topic>` in an unattended orchestrator (fleet-placement, 2026-11-29), so a finished PRD holds a lane until the user approves; backlog sessions' pushes of the trunk are likely refused the same way. Add a `permissions.allow` list of Risa's own lifecycle commands, as Bash rules on the `risa` command only (`risa rm`, `risa land`, `risa end`, `risa rotate`, `risa backlog`, and whatever `risa backlog` runs to push the trunk if that is a separate command the session types): no bare `git push`, no wildcards beyond a `risa <subcommand>` prefix. `loops/inbox-settings.json` mirrors this file plus its own keys (`sessions.test.mjs` pins that): keep it so. Check whether slice sessions open with a settings file of their own (`loops/headless-slice.test.mjs` reads a base) and give them the same list only if they run any of these commands. Document the list and why under its own `###` heading inside `## Recorded sessions` in `loops/docs/machinery.md` (a hot file of queue-tender: add only that region; no `##` heading changes).
+
+**Acceptance criteria:**
+
+- Unit test beside the settings test in `loops/heartbeat.test.mjs`: `context-settings.json` allows `Bash(risa rm:*)`, `Bash(risa land:*)`, `Bash(risa rotate:*)` and `Bash(risa end:*)`, and every allow rule starts `Bash(risa ` (nothing outside Risa's own command).
+- `loops/sessions.test.mjs`'s inbox-settings equality still passes.
