@@ -783,7 +783,7 @@ describe("the tick", () => {
       join(loops, ".context", "inbox.json"),
       JSON.stringify({
         pid: child.pid,
-        size: 200_000,
+        size: 240_000,
         firstOverAt: iso(T0 - 3600),
         nudgeAt: iso(T0 - 1800),
         nudgeDeliveredAt: iso(T0 - 900),

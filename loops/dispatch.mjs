@@ -1474,8 +1474,9 @@ function contextStep(
     briefs,
     paused: g.facts.paused,
     limit,
-    // The inbox session's one limit is the soft one: its follow-up starts there.
-    inboxLimit: limitsFor("inbox", { env }).soft,
+    // The inbox session has no hard limit of its own (RISA-1270): its follow-up starts at
+    // the orchestrator's, as a backlog session's does.
+    inboxLimit: limitsFor("inbox", { env }).hard ?? limit,
     waitMs,
     now,
     gates,
