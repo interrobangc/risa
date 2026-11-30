@@ -5,13 +5,16 @@
 // and ages it only once both are waiting, and its seams put both waiters at the
 // replace step at once unless the guard keeps one out, so a takeover without the
 // guard fails it every run (RISA-1173). With `date` 15 s ahead of the file
-// clock, a live guard looked a crashed taker's and both took it (RISA-1210).
+// clock, a live guard looked a crashed taker's and both took it (RISA-1210). Of
+// two waiters on a crashed guard, the slower one's removal removed the fresh
+// guard the faster had made since, and both took the lock (RISA-1211).
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -63,7 +66,11 @@ async function until(files, ms) {
 // there "b" goes second, so it replaces the lock "a" has just made. Under the
 // lock it logs its stay.
 // With `skew`, its `date +%s` runs that many seconds ahead of the file clock.
-const waiter = (id, all, { meet = scaledWait(1000) / 1000, skew = 0 } = {}) =>
+// With `race`, the two waiters meet at a crashed guard instead: both judge it
+// stale, "a" removes it first and takes a fresh guard, and only then "b" goes on
+// to remove the stale one, while "a" waits under its guard and logs whether its
+// guard still stands.
+const waiter = (id, all, { meet = scaledWait(1000) / 1000, skew = 0, race = false } = {}) =>
   new Promise((resolve) => {
     const every = (kind) => all.map((w) => `[[ -e $B/${kind}-${w} ]]`).join(" && ");
     const script = `source loops/lib.sh
@@ -76,6 +83,21 @@ _backlog_lock_taking() {
   local tries=$(( ${Math.ceil(meet * 20)} ))
   until ${every("taking")}; do ((tries-- > 0)) || return 0; sleep 0.05; done
   if [[ $ID == b ]]; then sleep 0.2; fi
+}
+${
+  race
+    ? `_backlog_lock_guard_stale() {
+  touch "$B/guard-stale-$ID"
+  until ${every("guard-stale")}; do sleep 0.05; done
+  if [[ $ID == b ]]; then until [[ -e $B/taking-a ]]; do sleep 0.05; done; fi
+}
+_backlog_lock_taking() {
+  touch "$B/taking-$ID"
+  [[ $ID == a ]] || return 0
+  sleep 0.6
+  if [[ -d $guard ]]; then echo "guard stands" >> "$B/log"; else echo "guard gone" >> "$B/log"; fi
+}`
+    : ""
 }
 hold() { echo "in $ID" >> "$B/log"; sleep 0.5; echo "out $ID" >> "$B/log"; }
 touch "$B/waiting-$ID"
@@ -122,6 +144,28 @@ describe("with_backlog_lock over a stale lock", () => {
     expect([first, ...rest]).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it("two waiters on a crashed guard: the slower one's removal leaves the fresh guard, one at a time (RISA-1211)", async () => {
+    const guard = `${lock}.takeover`;
+    mkdirSync(guard);
+    const owner = join(guard, "owner.crashed");
+    writeFileSync(owner, "");
+    const old = Date.now() / 1000 - 60;
+    utimesSync(owner, old, old);
+    utimesSync(guard, old, old);
+    stale();
+    expect(
+      await Promise.all([waiter("a", ["a", "b"], { race: true }), waiter("b", ["a", "b"], { race: true })]),
+    ).toEqual([
+      { status: 0, err: "" },
+      { status: 0, err: "" },
+    ]);
+    // "a" took the lock over; "b" only after "a" let it go.
+    expect(log()).toEqual(["guard stands", "in a", "out a", "in b", "out b"]);
+    expect(existsSync(lock)).toBe(false);
+    expect(existsSync(guard)).toBe(false);
+    expect(readdirSync(join(repo, ".git")).filter((n) => n.includes(".takeover"))).toEqual([]);
   });
 
   it("two waiters whose date runs 15 s ahead of the file clock: still one at a time (RISA-1210)", async () => {
