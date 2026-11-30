@@ -34,6 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { prefsText } from "../backlog/prefs-home.mjs";
 import { configIn, loadConfig, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 
@@ -407,15 +408,21 @@ const readDoc = (root, file) => {
 
 /**
  * The rules a skeptic judges by, as the docs have them today. A doc that lost
- * its rule is refused: a brief without the never list must not go out.
+ * its rule is refused: a brief without the never list must not go out. The
+ * preferences doc is read by its home (backlog/prefs-home.mjs: the planning store's
+ * copy, fetching first, else the checkout's `paths.preferences`); a store it can't
+ * read throws its StoreError.
  * @param {string} root the checkout whose docs to read
  * @param {Record<string, any>} [config] its project config (by default, the one in ROOT
  *   in either form: configIn; none there, or both, is the loader's ConfigError)
+ * @param {import("../backlog/prefs-home.mjs").ReadOpts} [opts] how the doc's home is
+ *   read (`fetch: false`: the store's last fetched copy, no network)
  */
-export function readRules(root, config = loadConfig({ path: configIn(root) ?? root }).config) {
+export function readRules(root, config = loadConfig({ path: configIn(root) ?? root }).config, opts = {}) {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath) throw new SkepticError("the brief needs the preferences doc, and the config names none");
-  const preferences = readDoc(root, prefsPath);
+  const preferences = prefsText(config, root, opts);
+  if (preferences === null) throw new SkepticError(`the brief needs ${prefsPath}, and it's missing`);
   const fixes = readDoc(root, join(config.paths.plans, "fixes-rules.md"));
   const silence = preferences.split("\n").find((l) => l.includes("**Default on silence:**")) ?? "";
   const never = /Never \(`--waits`\):\s*(.+?)\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/.exec(silence)?.[1];
