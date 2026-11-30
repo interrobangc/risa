@@ -45,6 +45,11 @@
 # not landed, --replan or --no-registry) refuses, naming what to run, and
 # changes nothing.
 #
+# With inbox.planning (private-planning-3), the plan comes from the plan's home
+# (`backlog plans show <topic> plan --ref <branch>`: the store's copy for a store topic),
+# and a worktree whose pulled copy has unsaved edits (`plans status`) is refused before
+# anything is removed, --force too: `plans save <topic>` first.
+#
 # A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo
 # field: cross.mjs, RISA-820) takes its sides with it: for each side with a marker
 # (one never started has none and is skipped), it refuses before anything in
@@ -84,9 +89,25 @@ elif git -C "$main" rev-parse --verify --quiet "refs/heads/$prd_prefix$name" >/d
 else
   echo "no worktree at $dir" >&2; exit 1
 fi
-# The topic's plan: the worktree's, or with it gone the branch's own copy.
+# With inbox.planning (the plan's home, backlog/plan-home.mjs), the worktree's topic and
+# its pulled copy's state (`plans status`: saved, unsaved: <kinds>, or in the repo).
+planning="" plan_topic="" plan_status=""
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
+case $branch in
+  "$prd_prefix"*) plan_topic=${branch#"$prd_prefix"} ;;
+  "$plan_prefix"*) plan_topic=${branch#"$plan_prefix"} ;;
+  "$slice_prefix"*) plan_topic=${branch#"$slice_prefix"} plan_topic=${plan_topic%/*} ;;
+esac
+if [[ -n $planning && -z $gone && -n $plan_topic ]]; then
+  plan_status=$(cd "$main" && backlog_run plans status "$plan_topic" --dir "$dir" 2>/dev/null) || true
+fi
+# The topic's plan: the worktree's, or with it gone the branch's own copy. With
+# inbox.planning, `plans show` at the branch: the store's copy for a store topic (a
+# worktree's saved pull is the same), the branch's for a repo topic.
 plan_of() {
-  if [[ -n $gone ]]; then git -C "$main" show "$branch:plans/$1-plan.md" 2>/dev/null; else cat "$dir/plans/$1-plan.md" 2>/dev/null; fi
+  if [[ -n $planning && (-n $gone || $plan_status == saved) ]]; then
+    (cd "$main" && backlog_run plans show "$1" plan --ref "$branch" 2>/dev/null)
+  elif [[ -n $gone ]]; then git -C "$main" show "$branch:plans/$1-plan.md" 2>/dev/null; else cat "$dir/plans/$1-plan.md" 2>/dev/null; fi
 }
 if [[ -n $replan ]]; then
   [[ $branch == "$prd_prefix"* ]] || die "rm --replan: $name is on ${branch:-no branch}, not a $prd_prefix branch"
@@ -97,6 +118,9 @@ fi
 if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
   echo "$dir has uncommitted changes (commit them, or pass --force)" >&2; exit 1
 fi
+# A store topic's pulled copy with edits not saved to the store: no flag drops them, --force neither.
+[[ $plan_status != unsaved:* ]] ||
+  die "rm: $name has unsaved plan edits: $(tool_command backlog) plans save $plan_topic first"
 if [[ -z $force && $branch == "$prd_prefix"* ]]; then
   for d in "$loops"/*/; do
     [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$slice_prefix${branch#"$prd_prefix"}/"* ]] && {

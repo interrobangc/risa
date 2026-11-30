@@ -21,6 +21,10 @@
 # A hotfix must say which (ask the user "PR or local?"); a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
 #
+# A store topic (inbox.planning, its plan in the inbox store: backlog/plan-home.mjs):
+# the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
+# branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
+# plan/ branch with it saved and nothing committed has nothing to land and exits 0.
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
@@ -216,6 +220,21 @@ journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
 
+# A store topic's planning (inbox.planning; backlog/plan-home.mjs, asked through
+# `plans show|status`): with the setting off, or for a repo topic, the repo's files.
+planning=""
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
+# plan_text KIND REF → the topic's KIND file (prd, plan) at REF: with the setting on,
+# `plans show` (the store's copy for a store topic, the repo's at REF for the rest);
+# else the repo's at REF. Fails when there is none.
+plan_text() {
+  if [[ -n $planning ]]; then
+    (cd "$main" && backlog_run plans show "$topic" "$1" --ref "$2" 2>/dev/null)
+  else
+    git -C "$main" show "$2:plans/$topic-$1.md" 2>/dev/null
+  fi
+}
+
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] ||
@@ -223,6 +242,21 @@ if [[ -z $resume ]]; then
   git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch $branch"
   [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || die "the main checkout isn't on $trunk"
   [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || die "the main checkout is in the middle of a merge"
+  # A store topic's pulled copy (plans status in its worktree): unsaved edits refuse,
+  # so mark_topic_done never judges a stale store plan; a plan branch whose plan is
+  # saved and that has nothing committed has nothing left to land.
+  if [[ -n $planning && ($branch == "$plan_prefix"* || $branch == "$prd_prefix"*) && -d $dir ]]; then
+    saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+    case $saved in
+      unsaved:*) die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
+      saved)
+        if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
+          echo "nothing on $branch to land: $topic's plan is in the store"
+          exit 0
+        fi
+        ;;
+    esac
+  fi
   (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || die "nothing to land: $branch has no commits that $drift_ref lacks"
   # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
   # for the report; anything else refuses, naming both ways.
@@ -509,9 +543,9 @@ render_to_test() {
   [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
   [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
   unchecked+=("browser checks: land can't see which ran; the landing report says")
-  # The topic's plain title: its PRD's (or plan's) first heading, on the branch.
-  title=$(git -C "$main" show "$branch:plans/$topic-prd.md" 2>/dev/null ||
-    git -C "$main" show "$branch:plans/$topic-plan.md" 2>/dev/null || true)
+  # The topic's plain title: its PRD's (or plan's) first heading, on the branch (a
+  # store topic's: the store's).
+  title=$(plan_text prd "$branch" || plan_text plan "$branch" || true)
   title=$(head -1 <<< "$title")
   title=${title#\# }; title=${title#PRD: }; title=${title#Plan: }
   items=$(backlog_run list --all --prd "$topic" --json 2>/dev/null | node -e '
@@ -657,7 +691,7 @@ mark_landed() {
 mark_topic_done() {
   [[ $branch == "$prd_prefix"* ]] || return 0
   local plan left rows flags items
-  plan=$(git -C "$main" show "${tip:-$branch}:plans/$topic-plan.md" 2>/dev/null) || return 0
+  plan=$(plan_text plan "${tip:-$branch}") || return 0
   left=$(node "$(dirname "$0")/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
   [[ -z $left ]] || return 0
   rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || return 0
