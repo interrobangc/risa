@@ -71,6 +71,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
 | RISA-1219 | bug | triaged | fixes-tooling |  | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
 | RISA-1220 | bug | triaged | fleet-placement-2 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
+| RISA-1221 | bug | triaged | fixes-tooling |  | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
 
 ## Items
 
@@ -222,3 +223,12 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 - commit:
 
 - 2026-11-29 (prd/fleet-placement-2): Found by slice 3's agent (wave 2). Fix: limit resumePrep to lane sessions when away. Proposed for fleet-placement-2 (slice 4 or a fix); user reviews.
+
+### RISA-1221 · bug · stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load
+
+- status: triaged
+- prd: fixes-tooling
+- owner:
+- commit:
+
+- 2026-11-30 (prd/web-console): 2026-11-30, web-console post-sync quick check: failed at 7.6s in the full run; the file alone passes 24/24. Flake under load, like RISA-1219.
