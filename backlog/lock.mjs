@@ -7,10 +7,26 @@
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other
 //     waits again (RISA-367, RISA-989);
-//   - a guard older than 10 s is a crashed taker's and is removed;
+//   - the guard is made whole, never empty: a fresh directory holding one owner
+//     file unique to its taker, renamed into place (a rename lands only where no
+//     guard is, or where an empty one is left);
+//   - a guard whose owner file is older than 10 s is a crashed taker's and is
+//     removed: that owner file first, then the guard only if it is empty. A
+//     fresh guard made meanwhile holds another owner file, so a slower waiter's
+//     removal never takes it (RISA-1211);
 //   - ages are on the filesystem's clock (a probe's mtime), not the system's;
 //   - a waiter gives up after 20 s.
-import { mkdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -26,7 +42,7 @@ const lockedError = (Err, lockDir) => new Err(`backlog is locked (${lockDir}); t
  * system clock when it can't be written (RISA-1210).
  */
 function fsNow(path) {
-  const probe = `${path}.clock.${process.pid}`;
+  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
   try {
     writeFileSync(probe, "");
     return statSync(probe).mtimeMs;
@@ -40,38 +56,90 @@ function fsNow(path) {
 /**
  * True when `path` exists and is older than `ms`, on the filesystem's own clock:
  * a file clock behind the system's can't make a live guard look a crashed
- * taker's and let two takers in (RISA-1210).
+ * taker's and let two takers in (RISA-1210). The clock probe goes beside
+ * `probeAt` (default `path`), so a guard's owner file is judged without a probe
+ * landing in the guard.
  */
-function older(path, ms) {
+function older(path, ms, probeAt = path) {
   let mtime;
   try {
     mtime = statSync(path).mtimeMs;
   } catch {
     return false; // gone: released meanwhile
   }
-  return fsNow(path) - mtime > ms;
+  return fsNow(probeAt) - mtime > ms;
+}
+
+/** The guard's owner file name, unique to one taker. */
+const OWNER = "owner.";
+
+/**
+ * Takes `guard`: the owner file name when this caller now holds it, null when
+ * another taker's guard stands. Made whole in a directory of its own and renamed
+ * into place, so a guard is never seen empty while held.
+ */
+function takeGuard(guard) {
+  const owner = `${OWNER}${process.pid}.${randomBytes(6).toString("hex")}`;
+  const tmp = `${guard}.new.${owner}`;
+  mkdirSync(tmp);
+  try {
+    writeFileSync(`${tmp}/${owner}`, "");
+    renameSync(tmp, guard);
+    return owner;
+  } catch (e) {
+    rmSync(tmp, { recursive: true, force: true });
+    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(e.code)) return null;
+    throw e;
+  }
+}
+
+/** Drops `guard`'s `owner` file, then the guard if that left it empty. */
+function dropGuard(guard, owner) {
+  try {
+    unlinkSync(`${guard}/${owner}`);
+  } catch {
+    return; // not ours (any more): leave whatever stands
+  }
+  try {
+    rmdirSync(guard);
+  } catch {
+    // gone, or a new taker's guard was renamed onto the empty one meanwhile
+  }
+}
+
+/**
+ * Removes `guard` when its owner file is older than GUARD_STALE_MS (a crashed
+ * taker's), by that owner file's name: a guard made since holds another, so it
+ * is never the one removed (RISA-1211). An empty guard is left: the next
+ * taker's rename replaces it.
+ */
+function clearStaleGuard(guard, onGuardStale) {
+  let names;
+  try {
+    names = readdirSync(guard);
+  } catch {
+    return; // gone: released meanwhile
+  }
+  for (const name of names.filter((n) => n.startsWith(OWNER))) {
+    if (!older(`${guard}/${name}`, GUARD_STALE_MS, guard)) continue;
+    onGuardStale?.();
+    dropGuard(guard, name);
+  }
 }
 
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
-function takeStale(lockDir) {
+function takeStale(lockDir, opts) {
   const guard = `${lockDir}.takeover`;
-  try {
-    mkdirSync(guard);
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
-    if (older(guard, GUARD_STALE_MS)) {
-      try {
-        rmdirSync(guard);
-      } catch {
-        // another waiter removed it first
-      }
-    }
+  const owner = takeGuard(guard);
+  if (!owner) {
+    clearStaleGuard(guard, opts.onGuardStale);
     return false;
   }
   let taken = false;
   try {
     // Re-checked under the guard: another waiter may have taken it fresh since.
     if (older(lockDir, STALE_MS)) {
+      opts.onTaking?.();
       rmSync(lockDir, { recursive: true, force: true });
       try {
         mkdirSync(lockDir);
@@ -81,24 +149,22 @@ function takeStale(lockDir) {
       }
     }
   } finally {
-    try {
-      rmdirSync(guard);
-    } catch {
-      // already gone
-    }
+    dropGuard(guard, owner);
   }
   return taken;
 }
 
 /**
  * Run `fn` under `lockDir`, dropping it after, however `fn` ends.
- * `opts.Error` is the class a waiter's timeout throws; `opts.onStale` is a seam
- * that runs when a waiter has judged the lock stale, before its takeover (a test
- * lines two waiters up with it).
+ * `opts.Error` is the class a waiter's timeout throws. Seams a test lines
+ * waiters up with: `opts.onStale` runs when a waiter has judged the lock stale,
+ * before its takeover; `opts.onGuardStale` when it has judged a guard a crashed
+ * taker's, before it removes it; `opts.onTaking` under the guard, just before
+ * the stale lock is replaced.
  * @template T
  * @param {string} lockDir
  * @param {() => T} fn
- * @param {{ Error?: new (msg: string) => Error, onStale?: () => void }} [opts]
+ * @param {{ Error?: new (msg: string) => Error, onStale?: () => void, onGuardStale?: () => void, onTaking?: () => void }} [opts]
  * @returns {T}
  */
 export function withLock(lockDir, fn, opts = {}) {
@@ -112,7 +178,7 @@ export function withLock(lockDir, fn, opts = {}) {
     }
     if (older(lockDir, STALE_MS)) {
       opts.onStale?.();
-      if (takeStale(lockDir)) break;
+      if (takeStale(lockDir, opts)) break;
     }
     if (Date.now() > deadline) throw lockedError(opts.Error ?? Error, lockDir);
     sleep(150);
