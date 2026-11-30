@@ -43,8 +43,9 @@ import { formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
-import { ageOf, groupLive, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
+import { ageOf, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
 import { oldJobs } from "./job-tick.mjs";
+import { workAlive } from "./job-agent.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -200,7 +201,7 @@ export function collectOldJobs(main, env, now) {
   });
   return oldJobs(records, now, days * 86400_000, {
     alive: runnerAlive,
-    groupAlive: (r) => groupLive(r.pid),
+    groupAlive: workAlive(env, main),
   }).map((j) => ({
     id: j.id,
     state: j.state,

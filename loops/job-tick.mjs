@@ -6,7 +6,7 @@
 //       one line an action: re-arms a `waiting` job whose runner is gone (it ran
 //       nothing, so always), and a `lost` one started with `--rearm`, once, only when
 //       its command's process group is dead (a crashed runner can leave the command
-//       running); never an `agent` job while DRAIN is `draining` or `limited`. Reports
+//       running; for an `agent` job, its side session); never an `agent` job while DRAIN is `draining` or `limited`. Reports
 //       any other `lost` job once (`risa ask --topic jobs --report`), kept as
 //       `reported`. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, and spawns the runner as `start` does. --dry-run prints the
@@ -23,7 +23,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   JobRefusal,
-  groupLive,
   jobState,
   jobsDir,
   logPath,
@@ -35,6 +34,7 @@ import {
   spawnRunner,
   writeRecord,
 } from "./job.mjs";
+import { workAlive } from "./job-agent.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TICK_USAGE = "usage: risa job tick [--drain <state>] [--dry-run]";
@@ -101,7 +101,9 @@ export function tickActions(records, { alive, groupAlive, drain }) {
     }
     if (r.reported) continue;
     const why = groupLive
-      ? `lost: its runner is gone but its command (group ${r.pid}) still runs`
+      ? r.kind === "agent"
+        ? `lost: its runner is gone but its side session ${r.session} still runs`
+        : `lost: its runner is gone but its command (group ${r.pid}) still runs`
       : r.rearmed
         ? "lost again after its re-arm"
         : "lost: its runner is gone (not --rearm)";
@@ -174,7 +176,7 @@ export function tick(args, env, cwd, out) {
   const actions = tickActions(records, {
     now: Date.now(),
     alive: runnerAlive,
-    groupAlive: (r) => groupLive(r.pid),
+    groupAlive: workAlive(env, cwd),
     drain,
   });
   for (const a of actions) {

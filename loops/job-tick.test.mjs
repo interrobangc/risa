@@ -8,12 +8,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readRecord, readRecords } from "./job.mjs";
 import { due, parseAt, tickActions } from "./job-tick.mjs";
+import { processOf } from "./sessions.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let dir;
 /** @type {string} */ let asks;
+/** @type {string} */ let sessions;
 /** @type {Record<string, string | undefined>} */ let env;
 
 const cli = (/** @type {string[]} */ args) => {
@@ -44,8 +46,9 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "risa-jobs-tick-"));
   dir = join(root, "jobs");
   asks = join(root, "asks");
+  sessions = join(root, "sessions");
   const stubs = join(root, "bin");
-  for (const d of [dir, asks, stubs]) mkdirSync(d);
+  for (const d of [dir, asks, sessions, stubs]) mkdirSync(d);
   for (const name of ["osascript", "notify-send"]) {
     writeFileSync(join(stubs, name), "#!/bin/sh\nexit 0\n");
     chmodSync(join(stubs, name), 0o755);
@@ -55,6 +58,7 @@ beforeEach(() => {
     PATH: `${stubs}:${process.env.PATH}`,
     RISA_JOBS_DIR: dir,
     RISA_ASKS_DIR: asks,
+    RISA_SESSIONS_DIR: sessions,
     RISA_JOB_POLL_MS: "50",
     RISA_JOB_KILL_GRACE: "2",
   };
@@ -193,5 +197,63 @@ describe("risa job --at and tick", () => {
     expect(filed[0]).toContain(`risa job show ${id}`);
     expect(filed[0]).toContain("watch");
     expect(cli(["tick"]).out).toBe("");
+  });
+
+  describe("a lost agent job (RISA-1223)", () => {
+    /** Writes a lost `agent --rearm` job (runner and launcher gone) and its side session's record. */
+    const lostAgent = (/** @type {boolean} */ sessionLive) => {
+      const id = "agent-lost";
+      writeFileSync(
+        join(dir, `${id}.json`),
+        JSON.stringify({
+          id,
+          kind: "agent",
+          label: "side",
+          owner: "test",
+          state: "running",
+          started: new Date(Date.now() - 60_000).toISOString(),
+          runnerPid: 999999,
+          runnerCmd: null,
+          pid: 999998,
+          rearm: true,
+          session: `side-${id}`,
+        }),
+      );
+      writeFileSync(join(dir, `${id}.log`), "");
+      const self = processOf(process.pid);
+      expect(self).not.toBeNull();
+      writeFileSync(
+        join(sessions, `side-${id}.json`),
+        JSON.stringify({
+          name: `side-${id}`,
+          pid: process.pid,
+          started: new Date(self?.startedMs ?? 0).toISOString(),
+          ...(sessionLive ? {} : { ended: new Date().toISOString() }),
+        }),
+      );
+      return id;
+    };
+
+    it("re-arms nothing while its side session lives, and reports it once", () => {
+      const id = lostAgent(true);
+      // The dry run first: a real re-arm would start a side session.
+      expect(cli(["tick", "--dry-run"]).out).toMatch(new RegExp(`^job tick: would report ${id}: `));
+      const t = cli(["tick"]);
+      expect(t.status, t.err).toBe(0);
+      expect(t.out).toMatch(
+        new RegExp(`^job tick: reported ${id}: .*side session side-${id} still runs\\n$`),
+      );
+      expect(readRecord(dir, id)).toMatchObject({ reported: true });
+      expect(readRecord(dir, id).rearmed).toBeUndefined();
+      expect(reports()).toHaveLength(1);
+      expect(cli(["tick"]).out).toBe("");
+    });
+
+    it("re-arms it once its side session is dead", () => {
+      const id = lostAgent(false);
+      const dry = cli(["tick", "--dry-run"]);
+      expect(dry.status, dry.err).toBe(0);
+      expect(dry.out).toMatch(new RegExp(`^job tick: would re-arm ${id}: `));
+    });
   });
 });
