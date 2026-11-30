@@ -115,13 +115,17 @@ export function start(cmd, args, extra = {}, cwd = main) {
   );
   return { child, done };
 }
+/** until()'s poll: often, so a test goes on as soon as what it waits for shows. */
+const POLL_MS = 20;
+/** A script's wait knob in whole seconds (the scripts count in seconds), scaled for the load. */
+export const waitSecs = (/** @type {number} */ s) => String(Math.ceil(scaledWait(s * 1000) / 1000));
 // A wait on a started script, scaled for the load (test-limits.mjs): a busy
 // machine starts session.sh slower, not wrongly.
 export const until = async (what, ms = 10_000) => {
   const end = Date.now() + scaledWait(ms);
   while (!what()) {
     if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, POLL_MS));
   }
 };
 /** A recorded session prd-w, waiting in the worktree. */
@@ -205,9 +209,12 @@ export function useRotateRepo() {
       RISA_CLAUDE_BIN: stub,
       RISA_ITERM_APP: join(root, "no-iterm"),
       RISA_SESSIONS_DIR: "",
-      RISA_ROTATE_WAIT: "",
-      // rotate --self's wait for its tab (RISA-1082): short, so no test sits out the 30 s default.
-      RISA_ROTATE_START_WAIT: "5",
+      // rotate-into's TERM-to-KILL wait: a stub ends on TERM within a moment, so a few seconds
+      // (scaled for the load) cover it; no test sits out the 20 s default when one doesn't.
+      RISA_ROTATE_WAIT: waitSecs(3),
+      // rotate --self's wait for its tab (RISA-1082): the stand-in tab marks the record within
+      // half a second, so a few seconds (scaled) cover it, never the 30 s default.
+      RISA_ROTATE_START_WAIT: waitSecs(3),
       BACKLOG_BY: "",
       STUB_STATE: state,
       PRD_SH: scripts("prd.sh"),
