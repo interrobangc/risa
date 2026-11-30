@@ -12,7 +12,7 @@
 | 2     | 1    | merged             | 8d65b58e                     |
 | 3     | 2    | —                  | —                            |
 
-**Landing mode:** run everything through (dispatcher start, 2026-11-29). **Wave 1** started 2026-11-29: slices 1 and 2, each on opus. Wave 1 CI run requested. Wave 2 (slice 3) starts in the next session, after wave 1 lands. Backlog at start: only RISA-1215 for this topic; nothing new proposed.
+**Landing mode:** run everything through (dispatcher start, 2026-11-29). **Wave 1** started 2026-11-29: slices 1 and 2, each on opus. Wave 1 CI green (unit, run 46353573973); sync skipped (no shared files); slice worktrees removed; CHANGELOG written; PR #182 open, Codex review out. Wave 2 (slice 3) starts in the next session, after wave 1 lands. Backlog at start: only RISA-1215 for this topic; nothing new proposed.
 
 ## Architectural decisions
 
