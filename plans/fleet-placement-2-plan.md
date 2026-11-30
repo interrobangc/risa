@@ -12,12 +12,14 @@
 
 | Slice | Wave | State   | Merge into `prd/fleet-placement-2` |
 | ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | merged  | 06d3fa71 (fe765387)                |
-| 2     | 1    | merged  | bbf4f90c (ce126ed5)                |
-| 3     | 2    | planned |                                    |
+| 1     | 1    | landed  | 06d3fa71 (fe765387)                |
+| 2     | 1    | landed  | bbf4f90c (ce126ed5)                |
+| 3     | 2    | landed  | 0752d95a (d43a46b2)                |
 | 4     | 3    | planned |                                    |
 
-**Wave 1:** both slices merged; unit CI green (run 46353853095 on d291d4a7); sync not needed; slice worktrees removed; PR #184 open; Codex out of credits (review exit 4), so landing with `--no-review`. Machinery doc: away rotation and `fleet queue` folded in. Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
+**Wave 1:** landed in main as e5ba0945 through PR #184 (2026-11-29; unit CI green, run 46353853095; Codex out of credits, landed `--no-review`; report filed; machinery doc updated). Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
+
+**Wave 2:** synced 2026-11-29 (no merge needed); slice 3 merged as 0752d95a; unit CI green (run 46356239498, d21ee6b9); sync needed no merge; PR #186; Codex out of credits, landing `--no-review`; machinery doc updated. Slice 3 returns `laneCare` from the tick for slice 4 (gate placement on `!laneCare`). RISA-1220 (proposed, triaged): the resume step can stall a claimed lane behind an unclaimed limited session away from home.
 
 **Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 

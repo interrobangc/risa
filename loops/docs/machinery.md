@@ -12,14 +12,14 @@ What runs `{{prd}}` (`loops/`).
 - **The keep-alive** stands the inbox and first work repo's backlog session; others open on demand, close at 30 idle min.
 - **The tender** (unless `RISA_TENDER=off`) acts on `{{prd}} tend`.
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land/start.
-- **The stuck watch** asks once per stalled managed run-through orchestrator: **quiet** (no heartbeat 30 min), an unhandled watch action, or **notified** (a notice, no turn in 10 min).
-- **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims or offers; claims renew, land, drop; inbox keeper: the machine's. Away, claimed lanes rotate. `{{prd}} fleet`; `fleet queue`: offers, runnable here?
+- **The stuck watch** asks once per stalled run-through orchestrator: **quiet** (no heartbeat 30 min), an unhandled watch action, or **notified** (notice, no turn 10 min).
+- **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims or offers; claims renew, land, drop; inbox keeper: the machine's. Away: claimed lanes rotate, reopen, resume; no start. `{{prd}} fleet`; `fleet queue`: offers, runnable here?
 - **A start's account:** most headroom, as `account`; a dry one moves.
-- **The stop mark:** `--stop`, `--restart` record `stopped` in `.dispatch.json`; ends log to `.dispatch.log`; an unmarked gone pid crashed.
+- **The stop mark:** `--stop`, `--restart` mark `stopped` in `.dispatch.json`; ends in `.dispatch.log`; a gone pid unmarked crashed.
 
 ## The load gate
 
-Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait up to `RISA_LOAD_WAIT` (600 s); `{{prd}} start` only warns, the dispatcher starts nothing. Unread isn't busy; `RISA_LOAD_GATE=off`.
+Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait up to `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns, the dispatcher starts nothing. Unread isn't busy; `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 

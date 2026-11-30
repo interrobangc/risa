@@ -77,10 +77,13 @@
 // `doctor --fix` drops filed lines left there the same way. `ci-file` writes its items
 // to the store and a changed quarantine list alone as a trunk commit. `commit` has
 // nothing to commit. Derived statuses still come from the main checkout's local refs.
-//   backlog to-store                    move the trunk's backlog and archive to the inbox store
+//   backlog to-store                    move the trunk's backlog, archive and plans to the inbox store
 //                                            (gh must say private; the store holds neither yet):
 //                                            one store commit, then one commit on origin/dev sets
-//                                            inbox.planning and removes both (backlog/backlog-move.mjs)
+//                                            inbox.planning and removes both (backlog/backlog-move.mjs);
+//                                            then the plans of every topic not running or being
+//                                            planned (backlog/plans-move.mjs), one store and one trunk
+//                                            commit. With inbox.planning already set, the plans only.
 //
 // The switch-over guard: with an `inbox` group and the setting off, a write first checks
 // the store (best effort: unreachable, the last fetched copy, else it goes ahead); when the
@@ -179,6 +182,9 @@ const mover =
   process.argv[2] === "inbox" && process.argv[3] === "to-repo" ? await import("./inbox-move.mjs") : null;
 // Loaded only for the backlog's move.
 const backlogMover = process.argv[2] === "to-store" ? await import("./backlog-move.mjs") : null;
+// Loaded only for the plans' move, which to-store runs too.
+const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.mjs") : null;
+const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet-claims.mjs") : null;
 // Loaded only for the plans commands.
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
 // Loaded only for ci-file: every other command works without ci/.
@@ -1054,17 +1060,43 @@ function inboxToRepo(args) {
   pickup("the inbox move");
 }
 
-/** `to-store`: the trunk's backlog and archive into the inbox store (backlog/backlog-move.mjs). */
+/**
+ * `to-store`: the trunk's backlog and archive into the inbox store (backlog/backlog-move.mjs),
+ * then its plans (backlog/plans-move.mjs); with inbox.planning already set, the plans only.
+ */
 function toStore(args) {
   if (args.length) throw new fmt.BacklogError("usage: to-store");
   const configRel = relative(mainCheckout, CONFIG_FILE);
   if (configRel.startsWith("..") || isAbsolute(configRel))
     throw new fmt.BacklogError(`the config ${CONFIG_FILE} isn't in ${mainCheckout}: move it from there`);
-  const lines = /** @type {NonNullable<typeof backlogMover>} */ (backlogMover).moveBacklog({
+  const backlogMove = /** @type {NonNullable<typeof backlogMover>} */ (backlogMover);
+  const plansMove = /** @type {NonNullable<typeof plansMover>} */ (plansMover);
+  /** @param {{ repo: string, folder: string } | null} to */
+  const plansOf = (to) => ({
+    main: mainCheckout,
+    gitDir,
+    store: to,
+    plansRel: config.paths.plans,
+    configRel,
+    remote: REMOTE,
+    trunk: TRUNK,
+    busy: busyNow(),
+    name: NAME,
+    by: who(),
+  });
+  if (PLANNING) {
+    for (const line of plansMove.movePlans(plansOf(PLANNING))) console.log(line);
+    return pickup("the plans move");
+  }
+  const to = STORE ? backlogMove.movedTo(STORE) : null;
+  const plans = plansOf(to);
+  // The refusals the plans move can see up front stop the backlog's move too.
+  plansMove.checkPlans(plans);
+  const lines = backlogMove.moveBacklog({
     main: mainCheckout,
     gitDir,
     store: STORE,
-    planning: PLANNING !== null,
+    planning: false,
     name: NAME,
     remote: REMOTE,
     trunk: TRUNK,
@@ -1076,7 +1108,56 @@ function toStore(args) {
     withLock,
   });
   for (const line of lines) console.log(line);
+  let failed = null;
+  try {
+    for (const line of plansMove.movePlans(plans)) console.log(line);
+  } catch (e) {
+    if (!(e instanceof fmt.BacklogError)) throw e;
+    failed = e;
+  }
   pickup("the backlog move");
+  if (failed)
+    throw new fmt.BacklogError(
+      `the backlog moved, the plans didn't: ${failed.message}; a rerun of to-store moves the plans`,
+    );
+}
+
+/**
+ * The topics running or being planned (plans-move.mjs's busyTopics): the main
+ * checkout's worktrees' branches, this project's fleet claims in the store (after one
+ * fetch of it; a failed fetch reads the last fetched copy) and the PRD rows.
+ * @returns {Map<string, string>}
+ */
+function busyNow() {
+  const worktreeBranches = [
+    ...git(mainCheckout, "worktree", "list", "--porcelain").matchAll(/^branch (.+)$/gm),
+  ].map((m) => m[1]);
+  /** @type {import("../loops/fleet-claims.mjs").Claims | null} */
+  let claims = null;
+  if (STORE) {
+    const s = projectStore();
+    try {
+      s.read(/** @type {NonNullable<typeof fleetClaims>} */ (fleetClaims).CLAIMS_FILE);
+    } catch (e) {
+      if (!(store && e instanceof store.StoreError)) throw e;
+      // unreachable: the last fetched copy, below
+    }
+    try {
+      claims = /** @type {NonNullable<typeof fleetClaims>} */ (fleetClaims).claimsNow({ store: s });
+    } catch (e) {
+      throw new fmt.BacklogError(
+        `couldn't read the store's fleet claims (${e instanceof Error ? e.message : e}); nothing was written`,
+      );
+    }
+  }
+  const registry = reg.parseRegistry(read({ lenient: true }).preamble);
+  return /** @type {NonNullable<typeof plansMover>} */ (plansMover).busyTopics({
+    worktreeBranches,
+    prefixes: PREFIX,
+    claims,
+    project: NAME,
+    rows: registry.format === "new" ? registry.rows : [],
+  });
 }
 
 /** A filed line's refusal: `then` says what to do instead. */
