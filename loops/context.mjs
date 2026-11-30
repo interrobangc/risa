@@ -58,7 +58,7 @@
 //
 //   context                    the calling session's size and its limits
 //   context --keep "<why>"     leave it alone for RISA_CONTEXT_KEEP_MIN (30)
-//   context --all [--json]     every live session
+//   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null)
 //
 // A project sets any of the three per role in risa.json (roles.<role>.context.{soft,urgent,hard}:
 // orchestrator, planner, backlog, inbox). Env is the last word, for every kind: RISA_CONTEXT_LIMIT
@@ -88,6 +88,8 @@ import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessio
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox, readConsoleKey, speakerOf } from "./messages.mjs";
+import { machineFlavor } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
 
 const require = createRequire(import.meta.url);
 const MIN_MS = 60_000;
@@ -786,10 +788,15 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
 
 /**
  * Every live session with its size and limits (`hard` null for a backlog session, the soft
- * limit for the inbox session). `limit` unset: each session's kind's own.
- * @param {string} sessions @param {{ limit?: number, hardLimit?: number, now?: number }} [opts]
+ * limit for the inbox session) and its label under FLAVOR (`Captain Sisko`; null without
+ * a persona, as every session under none). `limit` unset: each session's kind's own.
+ * @param {string} sessions
+ * @param {{ limit?: number, hardLimit?: number, now?: number, flavor?: string }} [opts]
  */
-export function liveSizes(sessions, { limit: fixed, hardLimit, now = Date.now() } = {}) {
+export function liveSizes(
+  sessions,
+  { limit: fixed, hardLimit, now = Date.now(), flavor = machineFlavor() } = {},
+) {
   const dir = contextDirOf(sessions);
   // Each process's start by its own ps call's clock: a `now` taken before every call
   // would date the later ones earlier by however long the calls took under load.
@@ -813,6 +820,7 @@ export function liveSizes(sessions, { limit: fixed, hardLimit, now = Date.now() 
         readAt: size?.readAt ?? null,
         keep,
         note: sizeNote(size, { limit, hard, now }),
+        label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
       };
     });
 }
