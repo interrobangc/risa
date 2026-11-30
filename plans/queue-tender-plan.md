@@ -10,14 +10,14 @@
 
 **Wave 1** (slices 1, 4) merged 2026-11-29 (slice agents on opus); wave gate CI unit run 46326686874 red: loops/sessions.test.mjs (2 tests, session.sh kinds) fixed by slice 4 (35687b64), merged cf4f0893; gate green (unit run 46328057450 on b1da3daa). Worktrees removed; sync: no merge needed. Both handed off (checks passed) and merged; gate green (unit run 46329780982 on bf06342c); worktrees removed; sync: no merge needed. PR #170: Codex out of credits; landing with --no-review (Codex didn't review it). Docs at landing: nothing to fold (rules in the tender prompt and module headers; machinery.md line is slice 6's). PR #168: Codex out of credits, landed in main as 7797abcf with --no-review (Codex didn't review it), report filed. Docs at landing: nothing to fold (tend/tender rules live in module headers; machinery.md line is slice 6's).
 
-| Slice | Wave | State   | Merge into `prd/queue-tender` |
-| ----- | ---- | ------- | ----------------------------- |
-| 1     | 1    | merged  | 0315cd24                      |
-| 2     | 2    | merged  | 42f169f6                      |
-| 3     | 2    | merged  | d6db06ae                      |
-| 4     | 1    | merged  | c067f322                      |
-| 5     | 3    | merged  | 51d94bcf                      |
-| 6     | 3    | merged  | 1af21073                      |
+| Slice | Wave | State  | Merge into `prd/queue-tender` |
+| ----- | ---- | ------ | ----------------------------- |
+| 1     | 1    | merged | 0315cd24                      |
+| 2     | 2    | merged | 42f169f6                      |
+| 3     | 2    | merged | d6db06ae                      |
+| 4     | 1    | merged | c067f322                      |
+| 5     | 3    | merged | 51d94bcf                      |
+| 6     | 3    | merged | 1af21073                      |
 
 **Wave 2** (slices 2, 3) merged 2026-11-29 (opus agents) as 42f169f6, d6db06ae; gate green (unit run 46329780982 on bf06342c); worktrees removed. PR #170: Codex out of credits, landed in main as 83b384f with --no-review (Codex didn't review it), on an unsynced tip (main's 4 commits shared no file); report filed. Docs at landing: nothing to fold (rules in the tender prompt and module headers; machinery.md line is slice 6's).
 
