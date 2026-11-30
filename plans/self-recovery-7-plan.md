@@ -8,17 +8,17 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1: slices 1, 2, 3 worktrees made, opus agents spawned 2026-11-30 (brief from `risa prompt slice`). Anchor warning on slice 4 (`agent` in `loops/job.mjs`) is a name slice 4 adds: not stale.
+**Now:** wave 1 merged; CI gate next. Merged slices keep worktrees until the wave is green.
 
-| Slice | Wave | State                 | Merge into `prd/self-recovery-7` |
-| ----- | ---- | --------------------- | -------------------------------- |
-| 1     | 1    | started               | —                                |
-| 2     | 1    | handed off (97db5306) | —                                |
-| 3     | 1    | handed off (2ec63767) | —                                |
-| 4     | 2    | —                     | —                                |
-| 5     | 2    | —                     | —                                |
-| 6     | 3    | —                     | —                                |
-| 7     | 2    | —                     | —                                |
+| Slice | Wave | State  | Merge into `prd/self-recovery-7` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 795241cc                         |
+| 2     | 1    | merged | f001bdb0                         |
+| 3     | 1    | merged | f332c993                         |
+| 4     | 2    | —      | —                                |
+| 5     | 2    | —      | —                                |
+| 6     | 3    | —      | —                                |
+| 7     | 2    | —      | —                                |
 
 ## Architectural decisions
 
