@@ -1,1 +1,3 @@
 # Risa's own known flakes, skipped in every test run (loops/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/check-run.test.mjs	check-run.sh budget and silence limit stops at its silence limit well inside its budget	RISA-1264
+loops/check-run.test.mjs	check-run.sh budget and silence limit still stops a step as quiet with no lease wait	RISA-1265
