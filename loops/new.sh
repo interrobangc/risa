@@ -115,8 +115,11 @@ case $kind in
       # A store topic's plan (inbox.planning; the plan's home): `plans show` prints the
       # store's text, which then wins and names the store; for a repo topic it prints
       # what the git show above read. Best effort: a store that can't be reached, or a
-      # show that fails, leaves the repo read, as before.
-      store_text=$(cd "$main" && backlog_run plans show "$topic" plan --ref "$plan_at" 2>/dev/null) || store_text=""
+      # show that fails, leaves the repo read, as before. Without the setting, no show.
+      store_text=""
+      if [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
+        store_text=$(cd "$main" && backlog_run plans show "$topic" plan --ref "$plan_at" 2>/dev/null) || store_text=""
+      fi
       if [[ -n $store_text && $store_text != "$plan_text" ]]; then
         plan_ref="inbox store: $topic-plan.md" plan_text=$store_text plan_from_store=1
       fi

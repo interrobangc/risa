@@ -14,10 +14,11 @@ for flag in "${@:4}"; do
 done
 # The slice's fields (Stack, Reads, Tests, Model) from its plan: this worktree's
 # copy, else the plan's home's (`plans show`: a store topic's from the store, a repo
-# topic's at prd/<topic>), else prd/<topic>'s. Missing fields get the defaults and a
-# warning; an unknown Model refuses the prompt.
+# topic's at prd/<topic>; inbox.planning only), else prd/<topic>'s. Missing fields get
+# the defaults and a warning; an unknown Model refuses the prompt.
 plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
-  (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null) ||
+  { [[ $(config_get inbox.planning 2>/dev/null || true) == true ]] &&
+    (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
 fields_cli=$(dirname "$0")/slice-fields.mjs
 node "$fields_cli" "$n" --get model <<<"$plan_text" >/dev/null 2>&1 || {
