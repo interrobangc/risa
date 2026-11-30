@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** all four merged; CI gate next.
+**Wave 1:** all four merged; CI unit green (run 46350251009, 66dfcb57); sync skipped (no shared files); slice worktrees removed; PR #180 open, Codex review waiting. Then land; then wave 2 (slices 2, 3) in a fresh session.
 
 **Models:** slices 1, 4, 5, 6 on opus (real logic); agents spawned 2026-11-29 in worktrees `.loops/private-planning-3-<n>`.
 
