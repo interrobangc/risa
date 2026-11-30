@@ -11,9 +11,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                               | Merge into `prd/fixes-perf` |
-| ----- | ---- | --------- | ----- | ----------------------------------- | --------------------------- |
-| 12    | 4    | RISA-1224 | opus  | merged; gate: pnpm test (tier none) | 6794252                     |
+| Slice | Wave | Item      | Model | State                                                          | Merge into `prd/fixes-perf` |
+| ----- | ---- | --------- | ----- | -------------------------------------------------------------- | --------------------------- |
+| 12    | 4    | RISA-1224 | opus  | merged; synced; `pnpm test` 4099/4099 green; PR + Codex review | 6794252                     |
 
 **2026-11-30, wave 4:** RISA-1224 (check-plan's exponential `depth()`) triaged to fixes-perf from Caretook's inbox; slice 12 written. No running topic holds `loops/check-plan.mjs`.
 
