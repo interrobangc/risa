@@ -10,14 +10,16 @@
 
 **Wave 1** (slices 1, 4) starting 2026-11-29; slice agents on opus.
 
-| Slice | Wave | State                                       | Merge into `prd/queue-tender` |
-| ----- | ---- | ------------------------------------------- | ----------------------------- |
-| 1     | 1    | working (opus agent, .loops/queue-tender-1) |                               |
-| 2     | 2    | planned                                     |                               |
-| 3     | 2    | planned                                     |                               |
-| 4     | 1    | working (opus agent, .loops/queue-tender-4) |                               |
-| 5     | 3    | planned                                     |                               |
-| 6     | 3    | planned                                     |                               |
+| Slice | Wave | State                                                     | Merge into `prd/queue-tender` |
+| ----- | ---- | --------------------------------------------------------- | ----------------------------- |
+| 1     | 1    | working (opus agent, .loops/queue-tender-1)               |                               |
+| 2     | 2    | planned                                                   |                               |
+| 3     | 2    | planned                                                   |                               |
+| 4     | 1    | handed off (c73d1272), waits for 1 to merge in plan order |                               |
+| 5     | 3    | planned                                                   |                               |
+| 6     | 3    | planned                                                   |                               |
+
+**Open issues:** slice 4: `context.mjs` has no `tender` kind, so the tender takes the `plan` limits (same soft/urgent as backlog, plus a 225k hard one); `context.mjs` was held for `fleet-placement`, now done: consider a follow-up.
 
 **Backlog:** claim RISA-1036 as slice 1 starts; `done` after the last slice lands.
 
