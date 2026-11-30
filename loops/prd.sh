@@ -28,6 +28,7 @@ ${prd_cmd} <command>
                               blocks until there is one and exits with it (75 at the timeout), run in the background
     watch [topic] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>]
                               record what was done (.loops/.watch/<topic>/; left: its recheck time)
+    watch [topic] --handoff <n>   print slice n's hand-off (its at, head and text) and raise it; exit 1 with none
     tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dead
                               dispatcher) and its step (nudge, answer, to-user, restart) with the line to run
     tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
@@ -66,6 +67,8 @@ ${prd_cmd} <command>
                               inbox store's homes.json; take moves one here: another machine's dispatcher
                               then leaves it alone within about five minutes (a project with inbox only)
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
+    slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
+                              with the --continue prompt (a dead one after a limit too); nothing else
     hotfix <name> [--open] [--model <m>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from dev, for a fix
                               outside any PRD (reused if it exists); --open starts its session here
                               (on opus; --model <m> for another model)
@@ -150,6 +153,23 @@ ${prd_cmd} <command>
     project-check             the project's own data through the core's readers (the config's paths, tier
                               data, check plan rules, CI lists, role docs, never list, gates, boundary);
                               one line per problem, exit 1 on any; the tooling tests and the check run it first
+
+  Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
+    job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
+                              its own and print its id; --then: a follow-up the runner runs once it ends;
+                              --at (HH:MM, an ISO time, +<n>m): waiting until then; --rearm: the tick starts
+                              it again, once, after its runner was lost
+    job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
+    job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
+    job list [--mine] [--all] [--json]   running jobs and those ended in the last day (--all: every one)
+    job show <id>             its record's fields and its log's last 30 lines
+    job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
+                              session too
+    job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"   side work as a headless side session
+                              (side-<id>, default opus) under a runner; prints the id: its final message reaches
+                              the log (job wait <id>). Only where the machine config's headless lists side
+    job tick [--drain <state>] [--dry-run]   re-arm a waiting job whose runner is gone and a lost --rearm
+                              one, report a lost one; a line an action (the dispatcher runs it each tick)
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
@@ -315,7 +335,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
-known_cmds+=" message messages fleet "
+known_cmds+=" message messages fleet job "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -739,6 +759,7 @@ case $cmd in
     fi
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
+  job) exec node "$bin/job.mjs" "$@" ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;

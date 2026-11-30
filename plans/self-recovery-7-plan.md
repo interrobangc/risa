@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
 
-**Now:** wave 1 landed in main as fdb406e3 (PR #191, --no-review: Codex out of credits). Wave 2 (slices 4, 5, 7, agents on opus) merged 2026-11-30; next: its CI run, then sync, PR, review, land. Open: the lost agent job re-arm issue (backlog, from slice 4's hand-off).
+**Now:** wave 1 landed as fdb406e3 (PR #191); wave 2 (slices 4, 5, 7) landed 2026-11-30 through PR #193. Wave 3 started 2026-11-30: slice 6 (opus) handed off 22eec5d8, merged 43660c5a; RISA-1223 fixed by an opus agent as 2b82cb1f (job-tick.mjs, tidy-cli.mjs, job-agent.mjs workAlive); recovery.md Jobs line folded in. Wave 3 CI green (unit run 46370608691 on b60a0da4); slice 6 worktree removed; PR #194 open, Codex review awaited. `risa sync` at the boundary: no merge needed. At the last landing: the recovery.md _Jobs_ line (_How to run this plan_).
 
 | Slice | Wave | State  | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ------ | -------------------------------- |
@@ -17,7 +17,7 @@
 | 3     | 1    | merged | f332c993                         |
 | 4     | 2    | merged | 40ec58cb                         |
 | 5     | 2    | merged | 2ec06879                         |
-| 6     | 3    | —      | —                                |
+| 6     | 3    | merged | 43660c5a                         |
 | 7     | 2    | merged | a8986740                         |
 
 ## Architectural decisions

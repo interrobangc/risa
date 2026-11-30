@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { oldJobs } from "./job-tick.mjs";
+import { processOf } from "./sessions.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
@@ -176,5 +177,29 @@ describe("tidy-cli.mjs and old jobs", () => {
       for (const f of files(id)) expect(existsSync(join(jobs, f)), f).toBe(false);
     for (const id of ["new-failed", "live-running"])
       for (const f of files(id)) expect(existsSync(join(jobs, f)), f).toBe(true);
+  });
+
+  it("never lists a lost agent job whose side session lives (RISA-1223)", () => {
+    const sessions = join(root, "sessions");
+    mkdirSync(sessions, { recursive: true });
+    const self = processOf(process.pid);
+    expect(self).not.toBeNull();
+    const side = (/** @type {string} */ id, /** @type {boolean} */ live) => {
+      job(id, { kind: "agent", state: "running", runnerPid: 999999, pid: 999998, session: `side-${id}` }, 10);
+      writeFileSync(
+        join(sessions, `side-${id}.json`),
+        JSON.stringify({
+          name: `side-${id}`,
+          pid: process.pid,
+          started: new Date(self?.startedMs ?? 0).toISOString(),
+          ...(live ? {} : { ended: new Date().toISOString() }),
+        }),
+      );
+    };
+    side("agent-live", true);
+    side("agent-dead", false);
+    const listed = safeJobs();
+    expect(listed).toContain("agent-dead: lost, ended 10d ago");
+    expect(listed.some((l) => l.startsWith("agent-live"))).toBe(false);
   });
 });
