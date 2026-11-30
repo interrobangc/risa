@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-**Now:** wave 1: slice 1 starting (agent on opus). RISA-429 claimed.
+**Now:** wave 1: slice 1 merged (459e84fb); wave CI run next. RISA-429 claimed. Main was 2 B over the docs budget (`loops/docs/machinery.md`, from queue-tender); trimmed on this branch (docs(machinery) commit).
 
-| Slice | Wave | State          | Merge into `prd/asks-relay-2` |
-| ----- | ---- | -------------- | ----------------------------- |
-| 1     | 1    | working (opus) | —                             |
-| 2     | 2    | —              | —                             |
-| 3     | 2    | —              | —                             |
-| 4     | 2    | —              | —                             |
+| Slice | Wave | State  | Merge into `prd/asks-relay-2` |
+| ----- | ---- | ------ | ----------------------------- |
+| 1     | 1    | merged | 459e84fb                      |
+| 2     | 2    | —      | —                             |
+| 3     | 2    | —      | —                             |
+| 4     | 2    | —      | —                             |
 
 **Backlog:** claim RISA-429 as slice 1 starts; `done` after the last slice lands.
 
