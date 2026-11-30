@@ -14,12 +14,12 @@
 | ----- | ---- | ------- | ---------------------------------- |
 | 1     | 1    | landed  | 06d3fa71 (fe765387)                |
 | 2     | 1    | landed  | bbf4f90c (ce126ed5)                |
-| 3     | 2    | planned |                                    |
+| 3     | 2    | working |                                    |
 | 4     | 3    | planned |                                    |
 
 **Wave 1:** landed in main as e5ba0945 through PR #184 (2026-11-29; unit CI green, run 46353853095; Codex out of credits, landed `--no-review`; report filed; machinery doc updated). Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
 
-**Next (fresh session):** wave 2: `risa sync`, then start slice 3 (blocked by 1 and 2, both landed).
+**Wave 2:** synced 2026-11-29 (no merge needed); slice 3 started (worktree `fleet-placement-2-3`, agent on opus).
 
 **Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
