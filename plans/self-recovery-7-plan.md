@@ -6,11 +6,15 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (dispatcher start, 2026-11-30). Slice agents on opus.
+
+**Now:** wave 1 (slices 1, 2, 3) starting. Anchor warning on slice 4 (`agent` in `loops/job.mjs`) is a name slice 4 adds: not stale.
+
 | Slice | Wave | State | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ----- | -------------------------------- |
-| 1     | 1    | ready | —                                |
-| 2     | 1    | ready | —                                |
-| 3     | 1    | ready | —                                |
+| 1     | 1    | started | —                                |
+| 2     | 1    | started | —                                |
+| 3     | 1    | started | —                                |
 | 4     | 2    | —     | —                                |
 | 5     | 2    | —     | —                                |
 | 6     | 3    | —     | —                                |
