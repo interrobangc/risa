@@ -6,11 +6,11 @@
 
 **From the user:** (2026-11-29) "Can we move this to a separate git repo and project in risa?" (2026-11-29) "i don't need browser tests. Do NOT write heavy browser tests."
 
-| Slice | Wave | State          | Merge into `prd/web-console` |
-| ----- | ---- | -------------- | ---------------------------- |
-| 1     | 1    | started (opus) | —                            |
-| 2     | 1    | started (opus) | —                            |
-| 3     | 2    | —              | —                            |
+| Slice | Wave | State                                      | Merge into `prd/web-console` |
+| ----- | ---- | ------------------------------------------ | ---------------------------- |
+| 1     | 1    | started (opus)                             | —                            |
+| 2     | 1    | handed off 9ef3ff25 (opus); merges after 1 | —                            |
+| 3     | 2    | —                                          | —                            |
 
 **Landing mode:** run everything through (dispatcher start, 2026-11-29). **Wave 1** started 2026-11-29: slices 1 and 2, each on opus. Backlog at start: only RISA-1215 for this topic; nothing new proposed.
 
