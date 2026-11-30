@@ -19,7 +19,7 @@
 | 5     | 3    | planned |                               |
 | 6     | 3    | planned |                               |
 
-**Wave 2** (slices 2, 3) started 2026-11-29 on opus agents; hot files checked (private-planning-2 and fixes-bug share none); sync: no merge needed.
+**Wave 2** (slices 2, 3) started 2026-11-29, worktrees queue-tender-2 and -3, opus agents spawned (briefs from `risa prompt slice`); hot files checked (private-planning-2 and fixes-bug share none); sync: no merge needed.
 
 **Open issues:** slice 4: `context.mjs` has no `tender` kind, so the tender takes the `plan` limits (same soft/urgent as backlog, plus a 225k hard one); `context.mjs` was held for `fleet-placement`, now done: consider a follow-up.
 
