@@ -8,7 +8,7 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Wave 1** (2026-11-29): slices 1 (opus) and 2 (sonnet) handed off and merged; wave CI run next. Slice 2 ran only the Markdown checks; `risa doc planner` rendering is unverified until a release.
+**Wave 1** (2026-11-29): merged; CI unit green on 8baa6010 (run 46342783990); sync needed no merge; slice worktrees removed; PR #178 open, Codex review out.
 
 | Slice | Wave | State  | Merge into `prd/planner-context` |
 | ----- | ---- | ------ | -------------------------------- |
