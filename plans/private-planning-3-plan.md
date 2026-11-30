@@ -8,18 +8,20 @@
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** all four merged; CI unit green (run 46350251009, 66dfcb57); sync skipped (no shared files); slice worktrees removed; PR #180 open, Codex review waiting. Then land; then wave 2 (slices 2, 3) in a fresh session.
+**Wave 1:** landed in main as 2a1b9d0b through PR #180 (CI unit green, run 46350251009; Codex out of credits, `--no-review`); report a295; docs folded (inbox doc, changelog); slice worktrees removed.
 
-**Models:** slices 1, 4, 5, 6 on opus (real logic); agents spawned 2026-11-29 in worktrees `.loops/private-planning-3-<n>`.
+**Next (fresh session):** wave 2: `risa backlog ingest`/`list`, `risa sync`, then cut slices 2 and 3 (blocked by 1, merged) on opus. Slice 1's notes for them: `pull --new` creates no `plans/` folder; plain `pull` of a recorded base with an empty store prints `nothing to pull` (only `save`/`status` read the base). At wave 2's landing fold the handbooks naming `plans save` (PRD _Notes_); after the last landing, `risa backlog done RISA-1207` and `risa rm private-planning-3`.
 
-| Slice | Wave | State   | Merge into `prd/private-planning-3` |
-| ----- | ---- | ------- | ----------------------------------- |
-| 1     | 1    | merged  | 4383f4fd                            |
-| 4     | 1    | merged  | 11a94025                            |
-| 5     | 1    | merged  | f5b339f9                            |
-| 6     | 1    | merged  | 0ff55a77                            |
-| 2     | 2    | waiting |                                     |
-| 3     | 2    | waiting |                                     |
+**Models:** slices 1, 4, 5, 6 on opus (real logic); wave 1 done.
+
+| Slice | Wave | State  | Merge into `prd/private-planning-3` |
+| ----- | ---- | ------ | ----------------------------------- |
+| 1     | 1    | merged | 4383f4fd                            |
+| 4     | 1    | merged | 11a94025                            |
+| 5     | 1    | merged | f5b339f9                            |
+| 6     | 1    | merged | 0ff55a77                            |
+| 2     | 2    | ready  |                                     |
+| 3     | 2    | ready  |                                     |
 
 ## Architectural decisions
 
