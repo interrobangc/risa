@@ -13,6 +13,8 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 5. **The skeptic pass** (below), then land and report.
 6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
 
+**Exploring (step 1) through helpers.** Brief one or two read-only helper agents on Sonnet (the Explore type where the host has one), one narrow question each: where a thing lives, what calls it, what a test covers. Each answers in a survey of at most about 40 lines citing `path` and function names, saved with `{{prd}} research append plan-<topic>` (skipped with no store), so a planner taking over or a replan reads it again. Read only the files it cites. Decisions, asks, the skeptic pass and the writing stay yours; never run the whole planner as a subagent: it holds the slot, waits on asks and rotates.
+
 **Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills:** they interview and wait; this handbook replaces them.
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
@@ -48,7 +50,7 @@ Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief
 
 ## Landing a plan branch
 
-After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Then the report, then `{{prd}} rm`.
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Send its output to `${TMPDIR:-/tmp}/land-plan-<topic>.log` (outside the worktree, so `rm` finds nothing uncommitted) and show only its `Landed …` line, or the whole log on a refusal. Then the report, then `{{prd}} rm`.
 
 ## The plan's shape
 
