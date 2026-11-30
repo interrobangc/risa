@@ -118,6 +118,8 @@
 //   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
 //                                            refuses over a copy that differs from its base; --new:
 //                                            a topic in neither the store nor the repo gets an empty base
+//                                            (a fixes-* one an unsaved plan skeleton);
+//                                            --keep: a copy that differs stays, an unsaved edit over the store's
 //   backlog plans save <topic> [-m M|--message M] [--dir D]   the changed files, one store commit; refuses
 //                                            when the store's copy changed since the pull
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
@@ -251,6 +253,7 @@ function parseArgs(argv) {
         "fix",
         "first",
         "last",
+        "keep",
         "new",
         "push",
       ].includes(key);
@@ -1801,7 +1804,7 @@ function plans(pos, opts) {
   const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
   const r =
     sub === "pull"
-      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new) })
+      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) })
       : sub === "save"
         ? c.save(config, topic, dir, message)
         : sub === "status"

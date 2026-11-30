@@ -50,6 +50,18 @@ describe("the project-data check", () => {
     expect(problems(repo({ "work/inbox.md": null }))).toEqual(["work/inbox.md: missing (paths.inbox)"]);
   });
 
+  it("skips the backlog and archive paths while the planning store holds them, else names them", () => {
+    const gone = { "work/backlog.md": null, "work/archive.md": null };
+    const inbox = { repo: "git@example.test:sample/inbox.git" };
+    const config = (/** @type {Record<string, unknown>} */ group) =>
+      JSON.stringify({ ...SAMPLE, inbox: group });
+    expect(problems(repo({ ...gone, "risa.json": config({ ...inbox, planning: true }) }))).toEqual([]);
+    expect(problems(repo({ ...gone, "risa.json": config(inbox) }))).toEqual([
+      "work/backlog.md: missing (paths.backlog)",
+      "work/archive.md: missing (paths.archive)",
+    ]);
+  });
+
   it("names a tier data problem", () => {
     const { refPrefix: _, ...broken } = TIERS;
     expect(problems(repo({ "tools/tiers.json": JSON.stringify(broken) }))).toEqual([

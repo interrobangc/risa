@@ -20,7 +20,9 @@
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (7: an ended job older than this is safe; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
 // finish.mjs (landedTopics, landedWithCode), the live claudes from `ps` and
-// each process's cwd (sessions.mjs liveIn), the dispatcher from its lock.
+// each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
+// `inbox.planning`, the branches whose tree still carries plans/ files
+// (collectPlanningLeaks).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -41,7 +43,7 @@ import {
 } from "./sessions.mjs";
 import { formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
-import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
+import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
 import { ageOf, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
 import { oldJobs } from "./job-tick.mjs";
@@ -56,6 +58,8 @@ const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {})
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) =>
   run("git", ["--no-optional-locks", "-C", cwd, ...args]);
 const lines = (/** @type {string} */ s) => s.split("\n").filter(Boolean);
+const tipOf = (/** @type {string} */ main, /** @type {string} */ ref) =>
+  git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
 const ageSecs = (/** @type {string} */ p, /** @type {number} */ now) => {
   try {
     return Math.max(0, Math.round((now - statSync(p).mtimeMs) / 1000));
@@ -210,28 +214,66 @@ export function collectOldJobs(main, env, now) {
   }));
 }
 
-/** The facts tidy() sorts, for the main checkout MAIN. */
-export function collectTidyFacts({
-  main = "",
+/**
+ * The branches whose tip's tree still carries planning files under plans/ (RISA-1236):
+ * each local branch and each origin/ remote-tracking branch, never TRUNK, a branch in
+ * KEPT, origin/HEAD or a ci/ ref. The plans/ files tracked on TRUNK's tip (or
+ * origin/TRUNK's, without a local one) are kept by design and don't count. Under
+ * `inbox.planning` the planning files live in the store: a branch made before the move
+ * still has them, and pushing it leaks them.
+ * @param {string} main @param {string} trunk @param {string[]} [kept]
+ * @returns {{ ref: string, remote: boolean, files: string[] }[]}
+ */
+export function collectPlanningLeaks(main, trunk, kept = []) {
+  const plansOf = (/** @type {string} */ ref) =>
+    lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", "plans/"]).out);
+  const trunkRef = git(main, ["rev-parse", "--verify", "--quiet", trunk]).ok ? trunk : `origin/${trunk}`;
+  const byDesign = new Set(plansOf(trunkRef));
+  const skip = (/** @type {string} */ name) =>
+    name === trunk || kept.includes(name) || name === "HEAD" || name.startsWith("ci/");
+  const refs = [
+    ...lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out)
+      .filter((b) => !skip(b))
+      .map((ref) => ({ ref, remote: false })),
+    ...lines(git(main, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin"]).out)
+      .map((r) => r.slice("refs/remotes/".length))
+      .filter((r) => !skip(r.slice("origin/".length)))
+      .map((ref) => ({ ref, remote: true })),
+  ];
+  return refs.flatMap(({ ref, remote }) => {
+    const files = plansOf(ref).filter((f) => !byDesign.has(f));
+    return files.length ? [{ ref, remote, files }] : [];
+  });
+}
+
+/**
+ * The worktrees' facts, the step of collectTidyFacts that reads lsof's result R
+ * (spawnSync's): each worktree's branch state, what keeps it busy (a process
+ * working in it, unknown when the inspection failed; its dev server; a lease)
+ * and, for a merged slice, what holds it (its topic's OUTSTANDING runs, its
+ * wave). BASE is collectFacts' for MAIN. Also the processes' cwds (null when
+ * the inspection failed).
+ * @param {{
+ *   main: string,
+ *   base: ReturnType<typeof collectFacts>,
+ *   env?: NodeJS.ProcessEnv,
+ *   lsof: Parameters<typeof processCwds>[0],
+ *   outstanding?: () => ReturnType<typeof outstandingRuns>,
+ * }} facts
+ */
+export function worktreeFacts({
+  main,
+  base,
   env = process.env,
-  now = Date.now(),
-  lsof = spawnSync("lsof", ["-nP", "-d", "cwd", "-Fn"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    env,
-  }),
+  lsof,
   outstanding = () =>
     outstandingRuns({
       git: (args) => git(main, args),
       gh: (args) => hostGh(args, { cwd: main, timeout: 15_000 }),
     }),
-  table = undefined,
-  cwdOf = undefined,
-  claude = undefined,
-} = {}) {
+}) {
   const trunk = env.TRUNK || "dev";
   const loops = join(main, ".loops");
-  const base = collectFacts({ main, env, now });
 
   // Tips that landed: a merged (non-first) parent of a merge commit on dev.
   const landedTips = new Set(
@@ -239,7 +281,6 @@ export function collectTidyFacts({
       l.split(" ").slice(1),
     ),
   );
-  const tipOf = (/** @type {string} */ ref) => git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
   const inTrunk = (/** @type {string} */ ref) => git(main, ["merge-base", "--is-ancestor", ref, trunk]).ok;
 
   // An inspection that failed keeps every worktree as busy: unknown, not idle.
@@ -248,7 +289,7 @@ export function collectTidyFacts({
   const leases = (base.locks ?? []).filter((l) => l.kind === "lease" && l.alive);
   const worktrees = base.worktrees.map((w) => {
     const dir = join(loops, w.name);
-    const t = w.branch ? tipOf(w.branch) : "";
+    const t = w.branch ? tipOf(main, w.branch) : "";
     const proc = cwds?.find((c) => c.cwd === dir || c.cwd.startsWith(`${dir}/`));
     const lease = leases.find((l) => l.holder === w.name || l.holder?.startsWith(`${w.name}: `));
     const busy = unknown
@@ -271,7 +312,6 @@ export function collectTidyFacts({
       stack: w.stack,
     };
   });
-  const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   // A merged slice stays until its wave lands and no run of its topic is out.
   const merged = worktrees.filter((w) => w.merged && branchKinds().sliceOf(w.branch));
@@ -289,6 +329,32 @@ export function collectTidyFacts({
             : "its wave hasn't landed";
     if (held) Object.assign(w, { held });
   }
+  return { worktrees, cwds };
+}
+
+/**
+ * The facts tidy() sorts, for the main checkout MAIN. BASE: collectFacts' for
+ * MAIN, when the caller already has it.
+ */
+export function collectTidyFacts({
+  main = "",
+  env = process.env,
+  now = Date.now(),
+  lsof = spawnSync("lsof", ["-nP", "-d", "cwd", "-Fn"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env,
+  }),
+  outstanding = undefined,
+  base = collectFacts({ main, env, now }),
+  table = undefined,
+  cwdOf = undefined,
+  claude = undefined,
+} = {}) {
+  const trunk = env.TRUNK || "dev";
+  const loops = join(main, ".loops");
+  const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, outstanding });
+  const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const sessions = readRecords(sessionsDir).map(({ name, record }) => {
@@ -320,7 +386,7 @@ export function collectTidyFacts({
   const branches = lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out).map(
     (name) => {
       let parent = parentOf(name, trunk);
-      if (!tipOf(parent)) parent = trunk;
+      if (!tipOf(main, parent)) parent = trunk;
       return {
         name,
         worktree: checkedOut.has(name),
@@ -417,6 +483,10 @@ export function collectTidyFacts({
       };
     });
 
+  // Branches still carrying planning files, only when they belong in the store.
+  const planning = !!planningStore(loadConfig().config);
+  const planningLeaks = planning ? collectPlanningLeaks(main, landTrunk, kinds.kept) : [];
+
   // Live claudes in each topic's prd/ and slice worktrees.
   /** @type {{ topic: string, pid: number, worktree: string }[]} */
   const claudes = [];
@@ -485,6 +555,8 @@ export function collectTidyFacts({
     landed,
     dispatcherRunning: !!base.dispatcher?.running,
     claudes,
+    planning,
+    planningLeaks,
   };
 }
 

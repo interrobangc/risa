@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   bumpChangelog,
   bumpPackage,
+  changelogGap,
   ciVerdict,
   compareVersions,
   highestTag,
@@ -296,6 +297,43 @@ describe("the helpers", () => {
   });
 });
 
+describe("changelogGap (RISA-1228)", () => {
+  const empty = "# Changelog\n\n## Unreleased\n\n## v0.2.0\n\n- An older one.\n";
+  const filled =
+    "# Changelog\n\n## Unreleased\n\n### Other changes\n\n- A fix.\n\n## v0.2.0\n\n- An older one.\n";
+
+  it("refuses an empty Unreleased with a fix since the tag, naming it", () => {
+    const why = changelogGap(empty, ["docs: a note", "fix(ship): a sample fix (RISA-1)"], "v0.2.0");
+    expect(why).toMatch(/## Unreleased is empty, but 1 feat\/fix commit came since v0\.2\.0/);
+    expect(why).toMatch(/"fix\(ship\): a sample fix \(RISA-1\)"/);
+    expect(why).toMatch(/fill ## Unreleased first/);
+    expect(why).not.toMatch(/docs: a note/);
+  });
+
+  it("passes the same with a list line", () => {
+    expect(changelogGap(filled, ["fix(ship): a sample fix"])).toBeNull();
+  });
+
+  it("passes an empty section over docs and chore subjects only", () => {
+    expect(changelogGap(empty, ["docs(x): a doc", "chore(backlog): a move", "test: a test"])).toBeNull();
+  });
+
+  it("counts feat!, names the first few and counts the rest", () => {
+    const why = changelogGap(empty, ["feat!: a break", "feat(a): one", "fix: two", "fix(b)!: three"]);
+    expect(why).toMatch(/4 feat\/fix commits/);
+    expect(why).toMatch(/"feat!: a break", "feat\(a\): one", "fix: two", and 1 more/);
+  });
+
+  it("doesn't count a release commit or a merge", () => {
+    const subjects = ["chore(release): v0.2.0", "Merge branch 'fix/a'", "Merge pull request #3 from fix/b"];
+    expect(changelogGap(empty, subjects)).toBeNull();
+  });
+
+  it("reads only Unreleased, not the release below it", () => {
+    expect(changelogGap("# Changelog\n\n## Unreleased\n", ["fix: a"])).toMatch(/is empty/);
+  });
+});
+
 describe("check", () => {
   it("passes a green tip above the highest tag and prints it", () => {
     const tip = git("rev-parse", "HEAD");
@@ -331,6 +369,17 @@ describe("check", () => {
     // Another workflow's run is not CI's.
     runs[tip] = [{ workflow: "Pages" }];
     expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run on/) });
+  });
+
+  it("refuses an empty ## Unreleased over a fix since the tag, before any CI (RISA-1228)", () => {
+    commit({ "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## v0.2.0\n" }, "fix(tool): a sample fix");
+    git("push", "-q", "origin", "main");
+    const r = hook("check", "0.2.1");
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(
+      /2 feat\/fix commits came since v0\.2\.0: "fix\(tool\): a sample fix", "feat: a change"/,
+    );
+    expect(r.err).not.toMatch(/CI/);
   });
 
   it("passes a green commit followed only by a backlog commit", () => {
@@ -411,6 +460,19 @@ describe("ship: a release branch (RISA-1165)", () => {
   const branchOn = () => bare("for-each-ref", "--format=%(objectname)", "refs/heads/release/v0.2.1");
   const tagOn = () => bare("for-each-ref", "--format=%(*objectname)", "refs/tags/v0.2.1");
   const worktrees = () => git("worktree", "list", "--porcelain").match(/^worktree /gm)?.length;
+
+  it("refuses an empty ## Unreleased over a feat since the tag, committing and tagging nothing (RISA-1228)", async () => {
+    commit({ "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## v0.2.0\n" }, "docs: no notes");
+    git("push", "-q", "origin", "main");
+    green(git("rev-parse", "HEAD"));
+    const ci = fakeCi();
+    await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
+      /1 feat\/fix commit came since v0\.2\.0: "feat: a change"/,
+    );
+    expect(branchOn()).toBe("");
+    expect(tagOn()).toBe("");
+    expect(ci.requests).toEqual([]);
+  });
 
   it("tags the branch's bump commit CI ran on and merges it into main, leaving the main checkout alone", async () => {
     const before = git("rev-parse", "HEAD");
