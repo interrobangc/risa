@@ -160,7 +160,14 @@ describe("check-run.sh budget and silence limit", () => {
   // A step, a line of output, then a grandchild that ignores TERM and hangs.
   const hang = (pidFile) =>
     `echo unit > ${inState("step")}; echo "last words"; sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' & wait`;
-  const lastRun = () => parseLog(readFileSync(logFile, "utf8")).runs.at(-1);
+  const lastRun = (log = logFile) => parseLog(readFileSync(log, "utf8")).runs.at(-1);
+  // A log of its own, with no passing runs, for a test that reads its silence limit
+  // back: the shared log's runs carry the real machine's load (load5 reads the OS,
+  // not RISA_LOAD_FILE), and against their median below the pinned load of 1 the
+  // limit scales up: 1 s printed as 2 s, 2 s as 4 s, on a quiet CI runner (RISA-1264,
+  // RISA-1265). With no samples the reference load is 15, so the limit is
+  // RISA_CHECK_SILENCE's, unscaled.
+  const ownLog = (name) => join(root, `${name}-log`);
 
   it("hands the budget the steps it will run, RISA_CHECK_STEPS (RISA-1073)", () => {
     const log = join(root, "steps-log");
@@ -200,7 +207,9 @@ describe("check-run.sh budget and silence limit", () => {
 
   it("stops at its silence limit well inside its budget", () => {
     const pidFile = join(root, "grandchild-quiet");
+    const log = ownLog("quiet");
     const r = run("slice", "goes quiet", hang(pidFile), {
+      RISA_CHECK_LOG: log,
       RISA_CHECK_SILENCE: "1",
       RISA_CHECK_KILL_GRACE: "1",
     });
@@ -208,13 +217,13 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
     expect(r.stderr).toContain("  | last words");
     expect(alive(readFileSync(pidFile, "utf8").trim())).toBe(false);
-    expect(lastRun()).toMatchObject({
+    expect(lastRun(log)).toMatchObject({
       reason: "goes quiet",
       exit: 124,
       failedStep: "unit",
       breach: "silence",
     });
-    expect(lastRun().seconds).toBeLessThan(10);
+    expect(lastRun(log).seconds).toBeLessThan(10);
   });
 
   it("passes a slow check that keeps printing inside its budget", () => {
@@ -301,10 +310,11 @@ describe("check-run.sh budget and silence limit", () => {
   it("still stops a step as quiet with no lease wait", () => {
     const dir = join(root, "leases-none");
     const cmd = `${heldBy(dir, "sleep 6")}; echo started; sleep 6; echo too late`;
-    const r = run("slice", "quiet, no lease", cmd, leaseEnv("leases-none"));
+    const log = ownLog("leases-none");
+    const r = run("slice", "quiet, no lease", cmd, { ...leaseEnv("leases-none"), RISA_CHECK_LOG: log });
     expect(r.status).toBe(124);
     expect(r.stderr).toMatch(/printed nothing for 2s/);
-    expect(lastRun()).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
+    expect(lastRun(log)).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
   });
 });
 
