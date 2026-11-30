@@ -1,6 +1,6 @@
 // Headless sessions (RISA-438): headless.mjs's pure parts, and session.sh
 // --headless against a stub claude that answers `--bg`, `agents --json`, `stop`
-// and `attach` as the spike saw Claude Code 2.1.332 do (plans/self-recovery-4-spike.md),
+// and `attach` as the spike saw Claude Code 2.1.332 do (`risa research show self-recovery-4-spike`),
 // logging every call with the config folder it ran under. The row's pid is a
 // real sleeping process of the test's, so `ps -o lstart=` has a start to read.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
