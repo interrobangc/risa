@@ -95,8 +95,9 @@
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
-// holding epoch seconds that `ask` files at and `asks` lists (and tidies) from, so a
-// countdown or an age reads from a fixed now; `--wait` keeps the real clock.
+// holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
+// lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
+// the real clock.
 import { readFileSync } from "node:fs";
 import {
   ARCHIVE_DAYS,
@@ -522,7 +523,7 @@ async function asks(argv) {
   const dir = dirOf();
   if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
   if (opts.done != null) {
-    const a = dismissAsk(dir, opts.done);
+    const a = dismissAsk(dir, opts.done, { now: nowOf() });
     console.log(`${a.id} dismissed`);
     return;
   }
@@ -646,7 +647,7 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
 function answer(argv) {
   const [id, ...words] = argv;
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text>`);
-  const a = answerAsk(dirOf(), id, words.join(" "));
+  const a = answerAsk(dirOf(), id, words.join(" "), { now: nowOf() });
   console.log(`${a.id} answered: ${a.answer}`);
 }
 
