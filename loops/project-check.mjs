@@ -122,9 +122,13 @@ export function projectProblems({ config, root, path = configIn(root) ?? root })
   const fromRoot = (/** @type {string} */ text) => text.replaceAll(`${root}/`, "");
   const exists = (/** @type {string} */ p) => existsSync(join(root, p));
 
-  // Every path the config names; the trunk inbox only while no store holds the inbox.
+  // Every path the config names but those a store holds: the trunk inbox while a store
+  // holds the inbox (inbox.repo), the backlog and archive while it holds them (inbox.planning).
+  const inStore = (/** @type {string} */ key) =>
+    (key === "inbox" && !!config.inbox?.repo) ||
+    ((key === "backlog" || key === "archive") && config.inbox?.planning === true);
   for (const [key, value] of Object.entries(paths))
-    if (key !== "inbox" || !config.inbox?.repo)
+    if (!inStore(key))
       for (const p of [value].flat()) if (!exists(p)) problems.push(`${p}: missing (paths.${key})`);
   for (const p of config.boundary?.appPaths ?? [])
     if (!exists(p)) problems.push(`${p}: missing (boundary.appPaths)`);
