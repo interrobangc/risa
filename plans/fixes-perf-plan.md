@@ -11,11 +11,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State                                                          | Merge into `prd/fixes-perf` |
-| ----- | ---- | --------- | ----- | -------------------------------------------------------------- | --------------------------- |
-| 12    | 4    | RISA-1224 | opus  | merged; synced; `pnpm test` 4099/4099 green; PR + Codex review | 6794252                     |
+| Slice | Wave | Item | Model | State | Merge into `prd/fixes-perf` |
+| ----- | ---- | ---- | ----- | ----- | --------------------------- |
 
-**2026-11-30, wave 4:** RISA-1224 (check-plan's exponential `depth()`) triaged to fixes-perf from Caretook's inbox; slice 12 written. No running topic holds `loops/check-plan.mjs`.
+No slice in flight (idle hand-over: wave 4 landed; nothing waiting for fixes-perf).
+
+**Wave 4 landed** 2026-11-30 in main (3fd99be) through PR #195, tier unit (run 46389647668 green; land refused tier none for code under `loops/`, though `risa tier` said none before the sync), Codex out of credits (--no-review): slice 12 (RISA-1224, opus, 6794252; from Caretook's inbox). `pnpm test` 4099/4099 on the synced tip. Report filed; to-test/2026-11-30-0428-fixes-perf.md; slice worktree removed. No doc fold: the memo rule lives in its code comment.
 
 **2026-11-29, wave 4 boundary:** RISA-1180 (CI unit shards) names `scripts/ci/shards.mjs` and `component-durations.json`, which exist only in Caretook (`~/git/caretook/caretook.com`); Risa's CI has no unit shards. Noted on the item; Adm Satie (backlog) agreed: RISA-1180 dropped and sent back to Caretook as B-863. Nothing waits for fixes-perf; idle, rotating to close.
 
