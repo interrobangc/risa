@@ -16,10 +16,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State              | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------------------ | ------------------------------ |
+| 89    | 29   | RISA-1212 | opus  | started 2026-11-29 | —                              |
 
-No slice in flight (2026-11-29, after wave 28). Waiting: RISA-1212 (triaged, slice 88's find: `loops/dispatch.mjs` ~731 takeover guard may have the same stale-guard race) for wave 29, but `loops/dispatch.mjs` is a hot file of the running asks-relay-2: wait until it lands or work only in a region of its own. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+Wave 29: slice 89 only `takeLock` in `loops/dispatch.mjs` (~731 to ~800), a region of its own: asks-relay-2's hunks there are at ~147 to ~259 and ~3296 on. RISA-1203 still parked at inbox until a tag with the land schema is installed.
 
 **Wave 28 landed** 2026-11-29 in main as 2f15e40b through PR #175: slice 88, opus (RISA-1211; merge d69b347a). Both backlog locks make a guard non-empty (an `owner.<pid>.<random>` file, renamed into place from `<lock>.takeover.new.<owner>`) and remove a stale guard only by deleting that owner file, then `rmdir`: a fresh guard has a different owner file and survives; an empty guard is a leftover the next taker replaces. CI unit green on 590a4bf0 (run 46339877471). Codex out of credits: landed `--no-review` on an unsynced tip (main's 12 commits shared no file). No docs fold (recovery.md's lock line stays true). Report filed; to-test/2026-11-29-2127-fixes-tooling.md; slice worktree removed.
 
@@ -947,3 +948,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test in `backlog/lock.test.mjs`: with a crashed (old) guard and a hook that lets a second waiter act between the first waiter's removal of the stale guard and its takeover, the fresh guard survives and exactly one waiter holds the lock.
 - Unit test in `loops/backlog-lock.test.mjs`: the same for `with_backlog_lock` (two shell waiters on an old guard: exactly one runs its command at a time).
+
+## Slice 89: the dispatcher's lock takeover never removes a fresh guard another taker just made
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1212):** `loops/dispatch.mjs` `takeLock` (~731 to ~800) takes over a dead holder's lock under a guard directory `<lock>.takeover`, and removes a guard older than `TAKEOVER_STALE_MS` as a crashed taker's (`rmdirSync(guard)` ~770). Two takers can both judge the crashed guard old; the faster removes it and makes a fresh guard, then the slower one's `rmdirSync` removes that fresh guard, and both go on to take the lock. Fix it the way slice 88 (RISA-1211) fixed the backlog locks in `backlog/lock.mjs`: the guard holds an owner file (`owner.<pid>.<random>`, renamed into place), a stale guard is removed only by deleting the owner file it was judged by and then `rmdir`, so a fresh guard (another owner file) survives, and an empty guard is a leftover the next taker replaces. Reuse `backlog/lock.mjs`'s helpers if they can be shared without a new import cycle; otherwise mirror them. `loops/dispatch.mjs` is a hot file of asks-relay-2: edit only inside `takeLock` and its constants (lines ~731 to ~800), nothing else in the file.
+
+**Acceptance criteria:**
+
+- Unit test in `loops/dispatch-lock.test.mjs`: with a crashed (old) guard and a hook that lets a second taker act between the first taker's judging the guard stale and its removal, the fresh guard survives and exactly one taker holds the lock.
+- The existing takeover tests in `loops/dispatch-lock.test.mjs` pass unchanged.
