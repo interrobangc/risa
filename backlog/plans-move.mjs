@@ -17,6 +17,12 @@
 //      without force, removes the moved topics' files. A refused push is fetched and
 //      rebuilt, TRIES times, the store write again over only what this move wrote.
 //
+// The preferences doc (`paths.preferences`, prefs-home.mjs) goes with them when origin's
+// trunk tracks it and no topic is busy (pre-move branches still track it): to the store's
+// `<folder>/preferences.md` in the same store commit, out of the trunk in the same trunk
+// commit, equal and different store copies as for a topic's kinds. A busy topic leaves
+// it on the trunk, named with how to finish; the refusals of step 1 cover it too.
+//
 // Nothing is written over: a store copy is written only where the store holds none.
 // It touches no working tree, index or HEAD: the pickup (dev-sync) is the caller's.
 import { execFileSync } from "node:child_process";
@@ -27,6 +33,7 @@ import { checkPrivate, TRIES } from "./backlog-move.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { PLAN_KINDS } from "./plan-home.mjs";
+import { PREFS_FILE } from "./prefs-home.mjs";
 
 const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
@@ -40,6 +47,7 @@ const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
  *   gitDir: string,            its git dir, for the temporary index
  *   store: { repo: string, folder: string } | null,   the planning store, null: no inbox group
  *   plansRel: string,          paths.plans, relative to the main checkout
+ *   prefsRel?: string | null,  paths.preferences, relative to the main checkout; none: no doc moves
  *   configRel?: string,        the config file, for the no-group refusal (risa.json)
  *   remote: string, trunk: string,
  *   busy: Map<string, string>, the busy topics: topic → reason (busyTopics)
@@ -154,7 +162,14 @@ function mover(o) {
   };
   const trunkPath = (/** @type {string} */ topic, /** @type {PlanKind} */ kind) =>
     `${dir}/${topic}-${kind}.md`;
-  return { log, git, tryGit, fetch, plansAt, trunkPath, tracking, dir };
+  const prefsRel = o.prefsRel ? o.prefsRel.replace(/^\.?\/+/, "") : null;
+  /**
+   * The preferences doc's text on TIP when the move takes it (origin's trunk tracks
+   * it), else null.
+   * @param {string} tip
+   */
+  const prefsAt = (tip) => (prefsRel ? show(tip, prefsRel) : null);
+  return { log, git, tryGit, fetch, plansAt, prefsAt, prefsRel, trunkPath, tracking, dir };
 }
 
 /**
@@ -174,6 +189,8 @@ export function checkPlans(o) {
   const files = [...topics]
     .filter(([topic]) => !o.busy.has(topic))
     .flatMap(([topic, kinds]) => [...kinds.keys()].map((kind) => m.trunkPath(topic, kind)));
+  const takesPrefs = !!m.prefsRel && !o.busy.size && m.prefsAt(tip) !== null;
+  if (takesPrefs) files.push(/** @type {string} */ (m.prefsRel));
   if (!files.length) return { tip };
   let status = "";
   try {
@@ -191,7 +208,7 @@ export function checkPlans(o) {
     const ahead = m.tryGit(["rev-list", local, "--not", m.tracking, "--", ...files]);
     if (ahead)
       throw new fmt.BacklogError(
-        `${o.trunk} has commits not on ${o.remote}/${o.trunk} touching the plans the move would take (${ahead
+        `${o.trunk} has commits not on ${o.remote}/${o.trunk} touching the ${takesPrefs ? "plans or preferences doc" : "plans"} the move would take (${ahead
           .split("\n")
           .map((s) => s.slice(0, 7))
           .join(", ")}): push them first; nothing was written`,
@@ -221,6 +238,7 @@ export function movePlans(o) {
   const where = `${o.remote}/${o.trunk}`;
   const storePath = (/** @type {string} */ topic, /** @type {PlanKind} */ kind) =>
     `${store.folder}/${topic}-${kind}.md`;
+  const prefsStore = `${store.folder}/${PREFS_FILE}`;
   const clone = storeFor(store.repo, { env: o.env ?? process.env });
 
   const tmpIndex = join(o.gitDir, `${o.name}-plans-move-index-${process.pid}`);
@@ -231,18 +249,33 @@ export function movePlans(o) {
   let storeSha = null;
   /** @type {string[]} */
   let moved = [];
+  /** What the last try's trunk commit would have moved, for the refusal. */
+  let what = "";
   try {
     for (let tries = 1; tries <= TRIES; tries++) {
       const tip = m.fetch();
-      const { topics, others } = m.plansAt(tip);
+      const { topics, others: all } = m.plansAt(tip);
+      const prefsRel = /** @type {string} */ (m.prefsRel);
+      // The doc in the plans folder is the doc, not a leftover.
+      const others = all.filter((name) => `${m.dir}/${name}` !== prefsRel);
       const busy = [...topics.keys()].filter((t) => o.busy.has(t));
       const candidates = [...topics.keys()].filter((t) => !o.busy.has(t));
-      const files = candidates.flatMap((t) => PLAN_KINDS.map((k) => storePath(t, k)));
+      /** The trunk's doc, null when it tracks none. */
+      const prefs = m.prefsAt(tip);
+      /** The doc goes when the trunk tracks it and no topic is busy. */
+      const prefsGoes = prefs !== null && !o.busy.size;
+      const files = [
+        ...candidates.flatMap((t) => PLAN_KINDS.map((k) => storePath(t, k))),
+        ...(prefsGoes ? [prefsStore] : []),
+      ];
 
       /** @type {string[]} */
       let movedNow = [];
       /** @type {{ topic: string, differ: PlanKind[], storeRead: boolean }[]} */
       let diverged = [];
+      /** The doc's lot: moving (written or already there), skipped (the store's differs), or not taken. */
+      /** @type {"moving" | "skipped" | null} */
+      let prefsLot = null;
       /** @type {Record<string, string>} */
       let writing = {};
       if (files.length) {
@@ -253,9 +286,17 @@ export function movePlans(o) {
             (texts) => {
               movedNow = [];
               diverged = [];
+              prefsLot = null;
               writing = {};
               /** @type {Record<string, string>} */
               const out = {};
+              /** Writes TEXT at F where the store holds none, or this move's older copy. */
+              const put = (/** @type {string} */ f, /** @type {string} */ text) => {
+                if (texts[f] === null || (texts[f] === wrote[f] && texts[f] !== text)) {
+                  out[f] = text;
+                  writing[f] = text;
+                }
+              };
               for (const topic of candidates) {
                 const kinds = /** @type {Map<PlanKind, string>} */ (topics.get(topic));
                 const differ = PLAN_KINDS.filter((k) => {
@@ -270,18 +311,27 @@ export function movePlans(o) {
                 }
                 movedNow.push(topic);
                 for (const k of PLAN_KINDS) {
-                  const f = storePath(topic, k);
                   const text = kinds.get(k);
-                  if (text === undefined) continue;
-                  if (texts[f] === null || (texts[f] === wrote[f] && texts[f] !== text)) {
-                    out[f] = text;
-                    writing[f] = text;
-                  }
+                  if (text !== undefined) put(storePath(topic, k), text);
+                }
+              }
+              if (prefsGoes) {
+                const there = texts[prefsStore];
+                if (there !== null && there !== prefs && there !== wrote[prefsStore]) prefsLot = "skipped";
+                else {
+                  prefsLot = "moving";
+                  put(prefsStore, /** @type {string} */ (prefs));
                 }
               }
               return out;
             },
-            () => `plans: move ${o.name}'s plans of ${words(movedNow)} from ${o.trunk}\n\nBy: ${o.by}\n`,
+            () => {
+              const what = [
+                ...(movedNow.length ? [`plans of ${words(movedNow)}`] : []),
+                ...(prefsLot === "moving" ? ["preferences doc"] : []),
+              ];
+              return `plans: move ${o.name}'s ${what.join(" and its ")} from ${o.trunk}\n\nBy: ${o.by}\n`;
+            },
             { log: m.log },
           );
         } catch (e) {
@@ -295,10 +345,15 @@ export function movePlans(o) {
         }
       }
       moved = movedNow;
+      const prefsMoves = /** @type {"moving" | "skipped" | null} */ (prefsLot) === "moving";
 
       const busyLines = busy.map(
         (t) => `left ${t}'s plans on ${o.trunk}: ${o.busy.get(t)}; a rerun moves them once it lands`,
       );
+      if (prefs !== null && !prefsGoes)
+        busyLines.push(
+          `left the preferences doc ${prefsRel} on ${o.trunk}: ${words([...o.busy.keys()].sort())} ${o.busy.size > 1 ? "are" : "is"} busy (their branches still track it); a rerun moves it once nothing is busy`,
+        );
       const divergedLines = diverged.map(({ topic, differ, storeRead }) => {
         const pairs = words(differ.map((k) => storePath(topic, k)));
         const trunkFiles = words(differ.map((k) => m.trunkPath(topic, k)));
@@ -306,12 +361,16 @@ export function movePlans(o) {
           ? `skipped ${topic}: the store's ${pairs} ${differ.length > 1 ? "differ" : "differs"} from ${where}'s, both kept; the store's copy is read (it holds ${topic}'s plan or PRD): remove ${m.dir}/${topic}-*.md from ${o.trunk} to finish`
           : `skipped ${topic}: the store's ${pairs} ${differ.length > 1 ? "differ" : "differs"} from ${where}'s ${trunkFiles}, both kept; ${where}'s copy is read (the store holds no plan or PRD of ${topic}): remove ${pairs} from the store (${store.repo}) and rerun to finish`;
       });
+      if (/** @type {"moving" | "skipped" | null} */ (prefsLot) === "skipped")
+        divergedLines.push(
+          `skipped the preferences doc: the store's ${prefsStore} differs from ${where}'s ${prefsRel}, both kept; the store's copy is read: remove ${prefsRel} from ${o.trunk} to finish, or remove ${prefsStore} from the store (${store.repo}) and rerun to move ${where}'s`,
+        );
       const leftLines = others.length
         ? [`left in ${m.dir}/: ${words(others)} (no topic's prd, plan or history)`]
         : [];
-      if (!moved.length)
+      if (!moved.length && !prefsMoves)
         return [
-          candidates.length || busy.length
+          candidates.length || busy.length || prefs !== null
             ? `nothing moved from ${where}'s ${m.dir}/`
             : `nothing to move: ${where}'s ${m.dir}/ holds no topic's plans`,
           ...busyLines,
@@ -322,27 +381,48 @@ export function movePlans(o) {
       const env = { GIT_INDEX_FILE: tmpIndex };
       rmSync(tmpIndex, { force: true });
       m.git(["read-tree", tip], { env });
-      const removed = moved.flatMap((t) =>
-        [.../** @type {Map<PlanKind, string>} */ (topics.get(t)).keys()].map((k) => m.trunkPath(t, k)),
-      );
+      const removed = [
+        ...moved.flatMap((t) =>
+          [.../** @type {Map<PlanKind, string>} */ (topics.get(t)).keys()].map((k) => m.trunkPath(t, k)),
+        ),
+        ...(prefsMoves ? [prefsRel] : []),
+      ];
       for (const rel of removed) m.git(["update-index", "--force-remove", rel], { env });
       const tree = m.git(["write-tree"], { env }).trim();
+      what = [
+        ...(moved.length ? [`the plans of ${words(moved)}`] : []),
+        ...(prefsMoves ? ["the preferences doc"] : []),
+      ].join(" and ");
       const commit = m
         .git(["commit-tree", tree, "-p", tip, "-F", "-"], {
           input: amend.writeMessage({
             tool: "to-store",
             ids: [],
-            text: `plans: move the plans of ${words(moved)} to the planning store`,
+            text: `plans: move ${what} to the planning store`,
             lines: [`Store: ${store.repo}`, `By: ${o.by}`],
           }),
         })
         .trim();
       if (m.tryGit(["push", "--quiet", o.remote, `${commit}:refs/heads/${o.trunk}`]) !== null) {
         m.tryGit(["update-ref", m.tracking, commit]);
+        const topicWrote = moved.some((t) => PLAN_KINDS.some((k) => storePath(t, k) in wrote));
+        const plansLine = !moved.length
+          ? []
+          : [
+              topicWrote && storeSha
+                ? `moved the plans of ${words(moved)} to ${store.repo} ${store.folder}/ as ${storeSha.slice(0, 7)}`
+                : `${store.repo} ${store.folder}/ already holds ${where}'s plans of ${words(moved)}`,
+            ];
+        const prefsLine = !prefsMoves
+          ? []
+          : [
+              prefsStore in wrote && storeSha
+                ? `moved the preferences doc ${prefsRel} to ${store.repo} ${prefsStore} as ${storeSha.slice(0, 7)}`
+                : `${store.repo} ${prefsStore} already holds ${where}'s preferences doc ${prefsRel}`,
+            ];
         return [
-          storeSha
-            ? `moved the plans of ${words(moved)} to ${store.repo} ${store.folder}/ as ${storeSha.slice(0, 7)}`
-            : `${store.repo} ${store.folder}/ already holds ${where}'s plans of ${words(moved)}`,
+          ...plansLine,
+          ...prefsLine,
           `${words(removed)} ${removed.length > 1 ? "are" : "is"} gone, on ${where} as ${commit.slice(0, 7)}`,
           ...busyLines,
           ...divergedLines,
@@ -355,6 +435,6 @@ export function movePlans(o) {
     rmSync(tmpIndex, { force: true });
   }
   throw new fmt.BacklogError(
-    `${where} refused ${TRIES} pushes (it kept moving, or the push fails): the plans of ${words(moved)} stay on ${o.trunk} and their store copies stay; a rerun finishes them`,
+    `${where} refused ${TRIES} pushes (it kept moving, or the push fails): ${what} stay on ${o.trunk} and their store copies stay; a rerun finishes them`,
   );
 }
