@@ -17,10 +17,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item | Model | State | Merge into `prd/fixes-tooling` |
-| ----- | ---- | ---- | ----- | ----- | ------------------------------ |
+| Slice | Wave | Item      | Model | State    | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | -------- | ------------------------------ |
+| 91    | 31   | RISA-1219 | opus  | starting | —                              |
+| 92    | 31   | RISA-1221 | opus  | starting | —                              |
 
-No slice in flight: the lane is idle.
+**Wave 31** (2026-11-30): slices 91 and 92, two full-suite load flakes; hot files `loops/land-unsynced.test.mjs`, `loops/stack.test.mjs`, `loops/test-limits.mjs`.
 
 **Wave 30 landed** 2026-11-29 in main through PR #179: slice 90, opus (RISA-1213; merge dce0f088). The dispatcher's `guardOld` reads a takeover guard's age on the filesystem's clock: a local `fsNow` (probe file beside the guard, mirroring `backlog/lock.mjs`, no new import); the `TAKEOVER_WAIT_MS` deadline stays on `Date.now()`. CI unit green on 4c398d10 (run 46348487553). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold (no doc names the guard). Report filed; to-test/2026-11-29-2249-fixes-tooling.md; slice worktree removed. Idle after it: no fixes-tooling item triaged; RISA-1203 still parked at inbox until a tag with the land schema is installed. Lane closed (`risa rm fixes-tooling`), standing: the dispatcher reopens it for the next triaged item.
 
@@ -972,3 +974,25 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test in `loops/dispatch-lock.test.mjs`: a guard owner file whose mtime is old by the process clock but fresh by the filesystem's (or the reverse, set with `utimesSync` relative to a probe's mtime) is judged by the filesystem's clock.
 - The existing tests in `loops/dispatch-lock.test.mjs` pass unchanged.
+
+## Slice 91: land-unsynced's 'all dev's lands unsynced' test holds up under full-suite load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/land-unsynced.test.mjs
+
+**Build (RISA-1219):** `loops/land-unsynced.test.mjs` 'a failure that is all dev's lands unsynced' (~286) timed out at 23.2 s (limit 20 s) in a full run; the file alone passes 45/45. Find the cause before changing anything: a spawn chain too slow for a fixed timeout, a wait that doesn't scale with load (`loops/test-limits.mjs`, the load-scaled limits slices 17, 31 and 32 use), or shared state between files run in parallel. Fix the cause (scale the timeout or inner wait with the existing helper, isolate the state); don't retry the test. Leave `loops/land.sh` and `loops/review.sh` alone (hot files of staging-ship); say in the hand-off what the cause was.
+
+**Acceptance criteria:**
+
+- The file passes under load: run it with the dispatch tests in parallel (`vitest run loops/land-unsynced.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- The other tests in `loops/land-unsynced.test.mjs` pass unchanged.
+
+## Slice 92: stack.test's 'refuse with the hook's line and the reset' test holds up under full-suite load
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/stack.test.mjs
+
+**Build (RISA-1221):** `loops/stack.test.mjs` 'refuse with the hook's line and the reset, starting no server; current or with no hook, both run' (~669, RISA-1179) failed at 7.6 s in a full run; the file alone passes 24/24. Find the cause before changing anything (read the failure's assertion, not only its timing): a wait or poll that doesn't scale with load, a port, temp dir or env shared with files run in parallel, or a hook script racing its reader. Fix the cause (scale the wait with `loops/test-limits.mjs`, isolate the state); don't retry the test. Say in the hand-off what the cause was.
+
+**Acceptance criteria:**
+
+- The file passes under load: run it with the dispatch tests in parallel (`vitest run loops/stack.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
+- The other tests in `loops/stack.test.mjs` pass unchanged.
