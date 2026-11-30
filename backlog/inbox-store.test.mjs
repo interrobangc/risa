@@ -20,9 +20,12 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import {
+  BACKOFF_CAP_MS,
   BRANCH,
   StoreError,
   TRIES,
+  WRITE_LOCK,
+  backoffMs,
   cloneName,
   findStoreRepo,
   storeFor,
@@ -44,6 +47,8 @@ const HEAD = "# Inbox\n";
 /** @type {string} */ let remote;
 const saved = { ...process.env };
 const quiet = () => {};
+/** No wait between refused pushes. */
+const fast = { log: quiet, sleep: () => {} };
 
 /** A store with its clone in its own folder (a machine of its own). */
 const store = (name = "a") => storeFor(remote, { env: { RISA_INBOX_STORE: join(root, `clones-${name}`) } });
@@ -156,13 +161,25 @@ describe("read and write", () => {
     expect(logged).toEqual(["the inbox store moved; building the edit on its new tip"]);
   });
 
-  it("gives up after five refused pushes, with nothing written", () => {
-    const a = store();
-    a.write(FILE, add("base"), "base");
+  /** A pre-receive hook refusing the next N pushes (all: every one), saying so on stderr. */
+  const refuse = (/** @type {number | "all"} */ n) => {
     const hook = join(remote, "hooks", "pre-receive");
-    writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+    const count = join(root, "refused");
+    writeFileSync(count, "");
+    writeFileSync(
+      hook,
+      n === "all"
+        ? "#!/bin/sh\necho 'the store is closed' >&2\nexit 1\n"
+        : `#!/bin/sh\nif [ $(wc -c < '${count}') -lt ${n} ]; then printf x >> '${count}'; exit 1; fi\n`,
+    );
     chmodSync(hook, 0o755);
     onRemote("config", "core.hooksPath", join(remote, "hooks"));
+  };
+
+  it("gives up after TRIES refused pushes, naming git's last push error, with nothing written", () => {
+    const a = store();
+    a.write(FILE, add("base"), "base");
+    refuse("all");
     let edits = 0;
     const tried = () =>
       a.write(
@@ -172,21 +189,105 @@ describe("read and write", () => {
           return add("refused")(t);
         },
         "m",
-        { log: quiet },
+        fast,
       );
     expect(tried).toThrow(StoreError);
-    expect(tried).toThrow(/refused 5 pushes.*nothing was written/);
+    expect(tried).toThrow(
+      new RegExp(
+        `refused ${TRIES} pushes.*: ! \\[remote rejected\\] .*pre-receive hook declined.*; nothing was written`,
+      ),
+    );
     expect(edits).toBe(2 * TRIES);
     expect(commits()).toBe(1);
     expect(a.read(FILE)).toBe(`${HEAD}- base\n`);
+    expect(existsSync(join(a.dir, WRITE_LOCK))).toBe(false);
   });
 
-  it("reads the last copy with the remote gone, and refuses a write then", () => {
+  it("waits a growing, jittered backoff between refused pushes, then lands (RISA-1295)", () => {
+    const a = store();
+    a.write(FILE, add("base"), "base");
+    refuse(2);
+    const waits = [];
+    const randoms = [0.25, 0.75];
+    let edits = 0;
+    const sha = a.write(
+      FILE,
+      (t) => {
+        edits++;
+        return add("late")(t);
+      },
+      "m",
+      { log: quiet, sleep: (ms) => waits.push(ms), random: () => randoms.shift() ?? 0 },
+    );
+    expect(sha).toBe(onRemote("rev-parse", BRANCH));
+    expect(edits).toBe(3);
+    expect(waits).toEqual([250, 700]);
+    expect(a.read(FILE)).toBe(`${HEAD}- base\n- late\n`);
+  });
+
+  it("doubles the backoff to a cap, the jitter adding up to as much again", () => {
+    const none = { random: () => 0 };
+    const most = { random: () => 0.999 };
+    expect([1, 2, 3, 4, 5].map((n) => backoffMs(n, none))).toEqual([200, 400, 800, 1600, 3200]);
+    expect(backoffMs(3, most)).toBe(1599);
+    expect(backoffMs(TRIES - 1, most)).toBe(BACKOFF_CAP_MS);
+    expect(backoffMs(20, none)).toBe(BACKOFF_CAP_MS);
+    expect(backoffMs(4, { base: 0, random: () => 0.5 })).toBe(0);
+  });
+
+  it("queues two writers on one machine under its write lock: both land, neither refused", async () => {
+    const clones = join(root, "clones-one");
+    store("seed").write(FILE, add("base"), "base");
+    const url = new URL("./inbox-store.mjs", import.meta.url).href;
+    // Each edit holds its fetched tip a while: without the lock, one push would be refused.
+    const script = `const m = await import(${JSON.stringify(url)});
+      m.storeFor(process.argv[1]).write(${JSON.stringify(FILE)}, (t) => {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+        return t + "- " + process.argv[2] + "\\n";
+      }, process.argv[2]);`;
+    const outs = await Promise.all(
+      ["one", "two"].map((who) =>
+        promisify(execFile)("node", ["--input-type=module", "-e", script, remote, who], {
+          env: { ...process.env, RISA_INBOX_STORE: clones },
+        }),
+      ),
+    );
+    for (const { stderr } of outs) expect(stderr).toBe("");
+    expect(commits()).toBe(3);
+    const text = store("check").read(FILE) ?? "";
+    expect(text.startsWith(`${HEAD}- base\n`)).toBe(true);
+    expect(text).toContain("- one\n");
+    expect(text).toContain("- two\n");
+    expect(existsSync(join(clones, cloneName(remote), WRITE_LOCK))).toBe(false);
+  });
+
+  it("lets a write inside a write on one clone run without waiting on its own lock", () => {
+    const a = store();
+    a.write(FILE, add("base"), "base");
+    let inner = false;
+    const sha = a.write(
+      FILE,
+      (t) => {
+        if (!inner) a.write("other.md", add("inner"), "inner", fast);
+        inner = true;
+        return add("outer")(t);
+      },
+      "outer",
+      fast,
+    );
+    expect(sha).toBe(onRemote("rev-parse", BRANCH));
+    expect(a.read("other.md")).toBe(`${HEAD}- inner\n`);
+    expect(a.read(FILE)).toBe(`${HEAD}- base\n- outer\n`);
+  });
+
+  it("reads the last copy with the remote gone, and refuses a write then, naming git's error", () => {
     const a = store();
     a.write(FILE, add("kept"), "m");
     renameSync(remote, `${remote}-gone`);
     expect(a.read(FILE)).toBe(`${HEAD}- kept\n`);
-    expect(() => a.write(FILE, add("lost"), "m")).toThrow(/couldn't fetch.*nothing was written/);
+    const lost = () => a.write(FILE, add("lost"), "m");
+    expect(lost).toThrow(StoreError);
+    expect(lost).toThrow(/couldn't fetch the inbox store \(.*\): (fatal|error): .*; nothing was written/);
   });
 
   it("forgets the old tip when the remote is found empty: no stale read, and a write starts the branch", () => {
