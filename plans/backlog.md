@@ -24,7 +24,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | `risa-next-3` | done | — | `backlog/backlog.mjs`, `backlog/projects`, `backlog/priorities`, `loops/prompts/backlog.sh`, `loops/sample-project/prompt-golden.txt`, `loops/prompt-render.mjs`, `loops/bye.mjs`, `loops/dev-brought.mjs`, `.prettierignore`, `README.md` | Superseded 2026-11-28 on the user's word: RISA-794 rescoped to central-backlog; this plan is that planner's design input. Kept held; nothing waits here. |
 | `fixes-bug-urgent` | standing | — | — | Urgent fixes in Risa's repo (wrong behaviour, tooling included) that go before other work: a broken release, a dead dispatcher, lost data. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
 | `fixes-test` | standing | — | — | Test fixes: flakes, the test harness, timeouts under load, ranked apart from other fixes. Risa-only triage rule (docs/backlog.md), the user 2026-11-28. |
-| `fixes-tooling` | standing | — | — | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
+| `fixes-tooling` | standing | — | `loops/land-unsynced.test.mjs`, `loops/stack.test.mjs`, `loops/test-limits.mjs` | Retiring in Risa's repo (the user 2026-11-28): no new items; tooling fixes go to fixes-bug by urgency, test fixes to fixes-test. Closes once its running wave (RISA-1026) lands. Caretook keeps its own fixes-tooling. |
 | `fixes-perf` | standing | — | — | Standing fixes topic for speed and load (plans/fixes-rules.md); added 2026-11-28 on the user's word so its items get a lane. |
 | `central-backlog` | done | `self-recovery-3` | `loops/fleet`, `loops/dispatch.mjs`, `backlog/inbox-store.mjs`, `loops/prd.sh`, `loops/prompts/backlog.sh`, `loops/docs/backlog.md`, `loops/docs/machinery.md`, `loops/docs/inbox.md` | Replanned 2026-11-29 to the fleet-prioritization shape (plans/central-backlog-prd.md, skeptic s50 go): each home dispatcher writes a digest to the store, risa fleet shows every project, ranks and the user's preference ledger live in the store and are written only from the front door, dispatchers apply ranks as an overlay on the pick. Six slices, steps 1 to 3; steps 4 and 5 are central-backlog-2 and -3. Still on hold from the old design's send-backs: the backlog session lifts it (flags-=hold). |
 | `central-backlog-2` | done | `central-backlog` | `loops/on-demand`, `loops/keep-alive`, `loops/dispatch.mjs`, `loops/dispatch-keep-alive.test.mjs`, `loops/dispatch-wake`, `loops/fleet-budget`, `loops/fleet.mjs`, `loops/fleet-overlay.test.mjs`, `loops/bye.mjs`, `loops/prompts/orchestrator.sh`, `loops/sample-project/prompt-golden.txt`, `loops/docs/machinery.md`, `loops/docs/backlog.md` | Step 4 of the fleet build order: asks through the store, answered from the front door; project backlog sessions on demand. Cut from central-backlog's replan (2026-11-29). |
@@ -69,9 +69,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1214 | feature | live | private-planning-4 | prd/private-planning-4 | Private planning, part 4: risa backlog to-store moves a project's existing PRDs, plans and histories into the store (a project already on inbox.planning too), skipping a topic that is running or being planned (a prd/ or plan/ branch) and naming it, so no topic is both in the store and the repo; a rerun moves the skipped ones. After part 3. |
 | RISA-1215 | feature | ready | web-console | prd/web-console | Risa web interface, installed as a PWA with web push: answer asks, see the fleet's live state, and chat with the backlog session, from the phone instead of the Claude iPhone app |
 | RISA-1217 | feature | triaged | fleet-placement-3 |  | Fleet placement, part 3: move a running lane to another machine at rotation (its prd/ and slice branches pushed to origin, the claim moved, the worktree made from origin's branch) and placed planners (a planner on another machine, its plan branch landed through origin). After fleet-placement-2. |
-| RISA-1219 | bug | triaged | fixes-tooling |  | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
+| RISA-1219 | bug | in-progress | fixes-tooling | prd/fixes-tooling | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
 | RISA-1220 | bug | triaged | fleet-placement-2 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
-| RISA-1221 | bug | triaged | fixes-tooling |  | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
+| RISA-1221 | bug | in-progress | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
 
 ## Items
 
@@ -208,9 +208,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1219 · bug · land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load
 
-- status: triaged
+- status: in-progress
 - prd: fixes-tooling
-- owner:
+- owner: prd/fixes-tooling
 - commit:
 
 - 2026-11-29 (prd/web-console): 2026-11-29, web-console post-sync quick check: timed out at 23.2s (limit 20s) in the full run; the file alone passes 45/45 in 200s. Flake under load.
@@ -226,9 +226,9 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1221 · bug · stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load
 
-- status: triaged
+- status: in-progress
 - prd: fixes-tooling
-- owner:
+- owner: prd/fixes-tooling
 - commit:
 
 - 2026-11-30 (prd/web-console): 2026-11-30, web-console post-sync quick check: failed at 7.6s in the full run; the file alone passes 24/24. Flake under load, like RISA-1219.
