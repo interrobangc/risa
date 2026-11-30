@@ -26,9 +26,10 @@
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
 // absolute or `~/…`); the first is the main one. account.mjs keeps which is current.
 // `headless` (optional, top level; RISA-438): the session kinds the dispatcher starts as
-// Claude Code background sessions instead of in a tab, a list of `plan`, `prd` and
-// `slice` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
-// starts the slice as its own headless session); headlessKinds reads it, and with it
+// Claude Code background sessions instead of in a tab, a list of `plan`, `prd`,
+// `slice` and `side` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
+// starts the slice as its own headless session; `side`, RISA-1202: `risa job agent`
+// runs side work as a headless side agent); headlessKinds reads it, and with it
 // absent every session opens in a tab (and every slice as a subagent) as before.
 // `lanes` (optional, top level; fleet-placement): the machine-wide cap on running
 // orchestrator lanes, a whole number from 1 to MAX_LANES, across every repo listed
@@ -133,8 +134,8 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 const absPath = (v) => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
-/** The kinds `headless` may list: planners, orchestrators and slices (headless.mjs HEADLESS_KINDS). */
-const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice"]);
+/** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.mjs HEADLESS_KINDS). */
+const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side"]);
 
 /** The highest machine-wide lane cap `lanes` may set. */
 export const MAX_LANES = 12;
@@ -264,7 +265,7 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
- *   headless?: ("plan" | "prd" | "slice")[], lanes?: number, tags?: string[] }} Machine
+ *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[] }} Machine
  */
 
 /**
@@ -314,7 +315,7 @@ export const accountsOf = (machine) => machine?.accounts ?? [];
 /**
  * The kinds the dispatcher starts headless on this machine (`headless`); none without it.
  * @param {Machine | null | undefined} machine
- * @returns {("plan" | "prd" | "slice")[]}
+ * @returns {("plan" | "prd" | "slice" | "side")[]}
  */
 export const headlessKinds = (machine) => machine?.headless ?? [];
 

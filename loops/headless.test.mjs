@@ -196,7 +196,7 @@ describe("settingsFor", () => {
   });
 
   it("runs only planners, orchestrators and slices", () => {
-    expect(() => settingsFor("backlog", base, env)).toThrow(/plan, prd and slice/);
+    expect(() => settingsFor("backlog", base, env)).toThrow(/plan, prd, slice and side/);
   });
 });
 
@@ -345,7 +345,7 @@ describe("session.sh --headless", () => {
   it("refuses a kind that isn't plan, prd or slice", () => {
     const r = session(["backlog", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan, prd and slice/);
+    expect(r.stderr).toMatch(/only plan, prd, slice and side/);
     expect(calls()).toEqual([]);
   });
 });
