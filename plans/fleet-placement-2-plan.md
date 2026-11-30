@@ -10,12 +10,12 @@
 
 **Models:** slices on opus (none marked sonnet).
 
-| Slice | Wave | State   | Merge into `prd/fleet-placement-2` |
-| ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | planned |                                    |
-| 2     | 1    | planned |                                    |
-| 3     | 2    | planned |                                    |
-| 4     | 3    | planned |                                    |
+| Slice | Wave | State                                                                          | Merge into `prd/fleet-placement-2` |
+| ----- | ---- | ------------------------------------------------------------------------------ | ---------------------------------- |
+| 1     | 1    | started (worktree `.loops/fleet-placement-2-1`, opus agent spawned 2026-11-29) |                                    |
+| 2     | 1    | started (worktree `.loops/fleet-placement-2-2`, opus agent spawned 2026-11-29) |                                    |
+| 3     | 2    | planned                                                                        |                                    |
+| 4     | 3    | planned                                                                        |                                    |
 
 **Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
