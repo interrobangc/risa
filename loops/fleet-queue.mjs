@@ -1,0 +1,295 @@
+// The queue (fleet-placement-2): one list of the starts the projects' home dispatchers
+// offered (each digest's `offer`, fleet-digest.mjs; homeStep in fleet-claims.mjs makes
+// it), across projects and weighted by their shares, so a free machine takes the most
+// needed start first; and whether this machine could run each one.
+//
+// fleetQueue (pure) builds it from the store's records: every fresh digest's offer (the
+// fleet view's freshness rule: a digest at most DIGEST_STALE_MS old, fleet.mjs's stale
+// mark), less a topic with a running claim (any machine's); each entry
+//
+//   { project, topic, at, needs, share, running }
+//
+// `share`: the project's rank row `lanes` (fleet-records.mjs), else 1; `running`: the
+// digest's `lanes.running` topics and the project's running claims, counted once each (a
+// lane placed on another machine is a claim the home's digest doesn't list). Ordered by
+// `running / share` ascending (a share of 0 sorts last), then the offer's `at`, then the
+// project's name.
+//
+// runnableHere (pure) is this machine's verdict on one entry, `{ ok, why }`, the first
+// refusal of: this machine is the project's home (its own dispatcher starts it there);
+// this machine's own record lists the project unready (its reasons) or not at all; the
+// plan isn't on origin's trunk in this machine's fetched copy; the project's dispatcher
+// here can't act (dispatcherHere: no live pid in `.loops/.dispatch.lock`, or paused,
+// draining or limited in `.loops/.dispatch.json`); a `needs` tag the machine lacks; the
+// load gate is busy; the machine's lane cap is full. firstRunnable (pure) is the first
+// entry it passes.
+//
+// queueNow reads the store's last fetched copy (no network: digestsNow, ranksNow,
+// claimsNow, machinesNow). verdictsHere gathers this machine's side of each verdict (the
+// machine config, the homes file's last fetched copy, the load gate, the lanes, each
+// project's checkout here) for `risa fleet queue` (fleet.mjs), which formatQueue renders.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { span } from "./asks.mjs";
+import { ConfigError, branchKinds, configIn, loadConfig } from "./config.mjs";
+import { digestsNow } from "./fleet-budget.mjs";
+import { claimOf, claimsNow } from "./fleet-claims.mjs";
+import { machinesNow, runningLanes } from "./fleet-machine.mjs";
+import { ranksNow } from "./fleet-overlay.mjs";
+import { HOMES_FILE, homesOf } from "./home.mjs";
+import { readLoadGate } from "./load-gate.mjs";
+import { laneCapOf, tagsOf } from "./machine.mjs";
+import { storeNameOf } from "./peers.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** A digest older than this is stale: left out of the queue, marked in the fleet view. */
+export const DIGEST_STALE_MS = 45 * 60_000;
+
+/**
+ * @typedef {{ project: string, topic: string, at: string, needs: string[], share: number,
+ *   running: number }} Entry
+ * @typedef {{ ok: boolean, why: string | null }} Verdict
+ * @typedef {{ machine: string,
+ *   records: Record<string, import("./fleet-machine.mjs").MachineRecord>,
+ *   home: string | null, gate: { busy?: boolean } | null,
+ *   laneRoom: { cap: number | null, running: number } | null, tags: string[],
+ *   published: boolean, dispatcher: Verdict }} Here
+ */
+
+/**
+ * The ordered offers. Pure.
+ * @param {{ digests: Record<string, import("./fleet-digest.mjs").Digest>,
+ *   ranks?: import("./fleet-records.mjs").Ranks | null,
+ *   claims?: import("./fleet-claims.mjs").Claims | null, now: number }} input
+ * @returns {Entry[]}
+ */
+export function fleetQueue({ digests, ranks, claims, now }) {
+  /** @type {Entry[]} */
+  const out = [];
+  for (const [project, d] of Object.entries(digests)) {
+    const offer = d.offer;
+    if (!offer?.topic) continue;
+    const at = Date.parse(d.at ?? "");
+    if (!Number.isFinite(at) || now - at > DIGEST_STALE_MS) continue;
+    if (claims && claimOf(claims, { project, topic: offer.topic })?.state === "running") continue;
+    const row = ranks?.ranks.find((r) => r.project === project && r.topic === null);
+    const running = new Set([
+      ...(d.lanes?.running ?? []),
+      ...(claims?.claims ?? [])
+        .filter((c) => c.project === project && c.state === "running")
+        .map((c) => c.topic),
+    ]).size;
+    out.push({
+      project,
+      topic: offer.topic,
+      at: offer.at,
+      needs: [...(offer.needs ?? [])],
+      share: typeof row?.lanes === "number" ? row.lanes : 1,
+      running,
+    });
+  }
+  const ratio = (/** @type {Entry} */ e) => (e.share > 0 ? e.running / e.share : Infinity);
+  return out.sort(
+    (a, b) =>
+      ratio(a) - ratio(b) || String(a.at).localeCompare(String(b.at)) || a.project.localeCompare(b.project),
+  );
+}
+
+/**
+ * Whether this machine could run ENTRY: the first refusal's reason, else ok. Pure.
+ * @param {Entry} entry @param {Here} here
+ * @returns {Verdict}
+ */
+export function runnableHere(entry, { machine, records, home, gate, laneRoom, tags, published, dispatcher }) {
+  const no = (/** @type {string} */ why) => ({ ok: false, why });
+  if (home === machine) return no(`this machine is ${entry.project}'s home: its own dispatcher starts it`);
+  const own = records[machine];
+  if (!own) return no(`this machine has no record in the store`);
+  const p = (own.projects ?? []).find((r) => r.project === entry.project);
+  if (!p) return no(`this machine's record doesn't list ${entry.project}`);
+  if (!p.ready)
+    return no(`${entry.project} isn't ready here: ${(p.why ?? []).join("; ") || "no reason given"}`);
+  if (!published) return no(`its plan isn't on origin's trunk in this machine's fetched copy`);
+  if (!dispatcher.ok) return no(`${entry.project}'s dispatcher here can't act: ${dispatcher.why}`);
+  const missing = entry.needs.filter((n) => !tags.includes(n));
+  if (missing.length) return no(`this machine lacks ${missing.join(", ")}`);
+  if (gate?.busy) return no(`the machine is busy`);
+  if (laneRoom && laneRoom.cap !== null && laneRoom.running >= laneRoom.cap)
+    return no(`the machine's lane cap is full (${laneRoom.running} of ${laneRoom.cap})`);
+  return { ok: true, why: null };
+}
+
+/**
+ * The first entry of QUEUE runnableHere passes, with every entry's verdict before it.
+ * HEREOF: an entry's facts. Pure.
+ * @param {Entry[]} queue @param {(e: Entry) => Here} hereOf
+ * @returns {{ entry: Entry | null, verdicts: { entry: Entry, verdict: Verdict }[] }}
+ */
+export function firstRunnable(queue, hereOf) {
+  /** @type {{ entry: Entry, verdict: Verdict }[]} */
+  const verdicts = [];
+  for (const entry of queue) {
+    const verdict = runnableHere(entry, hereOf(entry));
+    verdicts.push({ entry, verdict });
+    if (verdict.ok) return { entry, verdicts };
+  }
+  return { entry: null, verdicts };
+}
+
+/** Whether PID is a live process (EPERM: alive, someone else's). */
+const pidAlive = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+  }
+};
+
+/**
+ * Whether the dispatcher of the repo whose main checkout is MAIN can act: a live pid in
+ * its `.loops/.dispatch.lock`, and its `.loops/.dispatch.json` neither paused nor draining
+ * or limited (the drain's state).
+ * @param {string} main @param {{ alive?: (pid: number) => boolean }} [probes]
+ * @returns {Verdict}
+ */
+export function dispatcherHere(main, { alive = pidAlive } = {}) {
+  const loops = join(main, ".loops");
+  /** @type {number | null} */
+  let pid = null;
+  try {
+    const n = Number(readFileSync(join(loops, ".dispatch.lock"), "utf8").trim());
+    if (Number.isInteger(n) && n > 0) pid = n;
+  } catch {
+    // no lock: no dispatcher
+  }
+  if (pid === null) return { ok: false, why: "no dispatcher runs (no .dispatch.lock)" };
+  if (!alive(pid)) return { ok: false, why: `no dispatcher runs (pid ${pid} is gone)` };
+  /** @type {Record<string, any>} */
+  let state = {};
+  try {
+    state = JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8")) ?? {};
+  } catch {
+    // no state file: never paused
+  }
+  if (state.paused) return { ok: false, why: "it is paused" };
+  const drain = state.drain?.state;
+  if (drain === "draining" || drain === "limited") return { ok: false, why: `it is ${drain}` };
+  return { ok: true, why: null };
+}
+
+/**
+ * Whether TOPIC's plan is on origin's trunk in the last fetched copy of the repo whose
+ * main checkout is MAIN (as dispatch.mjs publishedPlan, with MAIN's own config). Never throws.
+ * @param {string} main @param {string} topic @param {Record<string, string | undefined>} env
+ */
+export function publishedIn(main, topic, env = process.env) {
+  try {
+    const config = loadConfig({ path: configIn(main) ?? join(main, "risa.json"), env }).config;
+    const trunk = `origin/${branchKinds(config).trunk}`;
+    const opts = /** @type {const} */ ({
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    });
+    if (config.inbox?.planning === true)
+      execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        { ...opts, cwd: main, env },
+      );
+    else execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @typedef {{ names: (o?: { fetch?: boolean }) => string[],
+ *   read: (file: string, o?: { fetch?: boolean }) => string | null }} ReadStore
+ */
+
+/**
+ * The queue and the machine records from the store's last fetched copy (no network).
+ * Throws the records' own errors (a claims or ranks file that can't be read).
+ * @param {{ store: ReadStore, env?: Record<string, string | undefined>, now: number }} opts
+ */
+export function queueNow({ store, env = process.env, now }) {
+  const digests = digestsNow({ store });
+  const ranks = ranksNow({ store, env });
+  const claims = claimsNow({ store });
+  const records = machinesNow({ store, now });
+  return { queue: fleetQueue({ digests, ranks, claims, now }), records };
+}
+
+/**
+ * This machine's verdict on each entry of QUEUE: the machine config's lanes and tags, the
+ * load gate, the homes file's last fetched copy, and each project's checkout here (its
+ * dispatcher, its plan on origin's trunk). A project with no checkout here: no plan, no
+ * dispatcher.
+ * @param {Entry[]} queue
+ * @param {{ store: ReadStore, records: Here["records"], machine: string,
+ *   config: import("./machine.mjs").Machine | null, env: Record<string, string | undefined>,
+ *   now: number }} opts
+ * @returns {{ entry: Entry, verdict: Verdict }[]}
+ */
+export function verdictsHere(queue, { store, records, machine, config, env, now }) {
+  /** @type {Record<string, { machine: string }>} */
+  let homes = {};
+  try {
+    homes = homesOf(store.read(HOMES_FILE, { fetch: false }));
+  } catch {
+    homes = {};
+  }
+  /** @type {Record<string, string>} */
+  const mains = {};
+  for (const repo of config?.repos ?? []) {
+    try {
+      const name = storeNameOf(
+        loadConfig({ path: configIn(repo.path) ?? join(repo.path, "risa.json"), env }).config,
+      );
+      mains[name] ??= repo.path;
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+    }
+  }
+  const gate = readLoadGate(env);
+  const laneRoom = { cap: laneCapOf(config), running: runningLanes(config, { now }) };
+  const tags = tagsOf(config);
+  return queue.map((entry) => {
+    const main = mains[entry.project];
+    const verdict = runnableHere(entry, {
+      machine,
+      records,
+      home: homes[entry.project]?.machine ?? null,
+      gate,
+      laneRoom,
+      tags,
+      published: main ? publishedIn(main, entry.topic, env) : false,
+      dispatcher: main ? dispatcherHere(main) : { ok: false, why: "no checkout of it here" },
+    });
+    return { entry, verdict };
+  });
+}
+
+/**
+ * The queue view: one line per entry in order with its verdict here; an empty queue one
+ * line. Pure.
+ * @param {{ entry: Entry, verdict: Verdict }[]} rows @param {{ now: number }} opts
+ */
+export function formatQueue(rows, { now }) {
+  if (!rows.length) return "no offers in the queue";
+  return rows
+    .map(({ entry: e, verdict: v }, i) => {
+      const t = Date.parse(e.at ?? "");
+      const age = Number.isFinite(t) ? `offered ${span(now - t)} ago` : "offered at no time";
+      const needs = e.needs.length ? `needs ${e.needs.join(", ")}` : "needs nothing";
+      const here = v.ok ? "can run here" : `not here: ${v.why}`;
+      return `${i + 1}. ${e.project}/${e.topic}  ${age}, ${needs}, share ${e.share}, running ${e.running}: ${here}`;
+    })
+    .join("\n");
+}

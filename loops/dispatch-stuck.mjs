@@ -353,7 +353,7 @@ export function stuckDecision({
       actions.push({ type: "answered", session: s.name, answer, askId: e.askId });
     }
     if ((answer === "rotate" || answer === "close") && !(e.triedAt && now - e.triedAt < limitMs)) {
-      const gated = rotationGate(s.kind, gates);
+      const gated = rotationGate(s.kind, gates, topic);
       actions.push(
         gated
           ? { type: "gated", session: s.name, why: gated }

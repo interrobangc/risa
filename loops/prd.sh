@@ -225,6 +225,8 @@ ${prd_cmd} <command>
                               the projects it can't run and why; one not written for 60 minutes marked stale
     fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
                               a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
+    fleet queue [--json]   the offered starts across projects, least running for their share first, each
+                              with whether this machine could run it and why not (the store's last fetched copy)
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
