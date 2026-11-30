@@ -38,6 +38,7 @@ import { ConfigError, branchKinds, loadConfig } from "./config.mjs";
 import { configFor } from "./machine.mjs";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.mjs";
 import { lastLanding } from "./landed.mjs";
+import { planText as planOf } from "../backlog/plan-home.mjs";
 
 /** git in REPO: its trimmed output, or null when it fails. @param {string} repo @param {string[]} args */
 const git = (repo, args) => {
@@ -199,7 +200,8 @@ export function run(argv, { env = process.env, cwd = process.cwd() } = {}) {
   let line = null;
   const topic = kinds.nameOf(opts.branch, "prd");
   if (config.tool?.self === true && topic) {
-    const planText = git(main, ["show", `${opts.branch}:${config.paths.plans}/${topic}-plan.md`]) ?? "";
+    // The branch's plan, or the store's copy for a store topic (the plan's home).
+    const planText = planOf(config, main, topic, "plan", { ref: opts.branch, env }) ?? "";
     line = homeGate({ homeMain: main, topic, planText, homeConfig: config, env });
   }
   line ??= sideGate({ sideMain: main, branch: opts.branch, sideConfig: config, env });
