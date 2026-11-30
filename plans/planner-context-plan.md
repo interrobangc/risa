@@ -8,12 +8,12 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked, ask only real questions).
 
-**Wave 1** (2026-11-29): started slices 1 (opus) and 2 (sonnet) at once.
+**Wave 1** (2026-11-29): slices 1 (opus) and 2 (sonnet) handed off and merged; wave CI run next. Slice 2 ran only the Markdown checks; `risa doc planner` rendering is unverified until a release.
 
-| Slice | Wave | State   | Merge into `prd/planner-context` |
-| ----- | ---- | ------- | -------------------------------- |
-| 1     | 1    | started | —                                |
-| 2     | 1    | started | —                                |
+| Slice | Wave | State  | Merge into `prd/planner-context` |
+| ----- | ---- | ------ | -------------------------------- |
+| 1     | 1    | merged | 04d78aed                         |
+| 2     | 1    | merged | b167173c                         |
 
 ## Architectural decisions
 
