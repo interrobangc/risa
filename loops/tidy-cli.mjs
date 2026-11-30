@@ -7,7 +7,8 @@
 //   --facts  the raw facts as JSON
 //   --yes    remove the safe ones (rm.sh, the testDb hook's drop-db, git fetch
 //            --prune, the stackLeftovers hook's remove, deleting tickets, logs and ended records,
-//            backlog archive for finished items; a dead lease only through
+//            an old ended job's record, log and result file (`<id>.json`, `.log`,
+//            `.result.json` in the jobs dir), backlog archive for finished items; a dead lease only through
 //            lease.sh's takeover, which keeps one retaken since), then
 //            file the ask list with `ask --report` (none when it's empty)
 //
@@ -16,7 +17,8 @@
 // directories and listening ports), `ps` and the backlog's
 // `list --json` and the registry's; it writes nothing. The main checkout is
 // the repo this file is in. Env: TRUNK (dev), RISA_SESSIONS_DIR,
-// RISA_ASKS_DIR, RISA_LEASE_ROOT. The landed topics come from landed.mjs and
+// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
+// (7: an ended job older than this is safe; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
 // finish.mjs (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -41,6 +43,8 @@ import { formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
+import { ageOf, groupLive, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
+import { oldJobs } from "./job-tick.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -168,6 +172,41 @@ export function collectQuarantineDone(/** @type {string} */ main) {
   } catch {
     return [];
   }
+}
+
+/** Days an ended job's files are kept (RISA_JOB_KEEP_DAYS). */
+export const JOB_KEEP_DAYS = 7;
+
+/**
+ * The ended jobs past the keep (RISA_JOB_KEEP_DAYS, else 7 days) in the jobs dir, each
+ * with its files; none when the folder can't be found.
+ * @param {string} main @param {Record<string, string | undefined>} env @param {number} now
+ */
+export function collectOldJobs(main, env, now) {
+  let dir;
+  try {
+    dir = jobsDir(env, main);
+  } catch {
+    return [];
+  }
+  const raw = env.RISA_JOB_KEEP_DAYS;
+  const days = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : JOB_KEEP_DAYS;
+  const records = readJobs(dir).map((r) => {
+    try {
+      return { ...r, written: statSync(join(dir, `${r.id}.json`)).mtimeMs };
+    } catch {
+      return r;
+    }
+  });
+  return oldJobs(records, now, days * 86400_000, {
+    alive: runnerAlive,
+    groupAlive: (r) => groupLive(r.pid),
+  }).map((j) => ({
+    id: j.id,
+    state: j.state,
+    age: ageOf(j.ageMs),
+    paths: [join(dir, `${j.id}.result.json`), join(dir, `${j.id}.log`), join(dir, `${j.id}.json`)],
+  }));
 }
 
 /** The facts tidy() sorts, for the main checkout MAIN. */
@@ -437,6 +476,7 @@ export function collectTidyFacts({
     volumes,
     ...(volumesSkipped ? { volumesSkipped } : {}),
     hangLogs,
+    jobs: collectOldJobs(main, env, now),
     // --all: a plain list leaves out live and dropped items, which are what gets archived.
     items: allItems && allItems.filter((/** @type {{ archived?: boolean }} */ i) => !i.archived),
     prdWorktrees,
@@ -582,6 +622,13 @@ function act(/** @type {ReturnType<typeof tidy>["safe"]} */ safe, /** @type {str
         else step(label, () => r === "removed");
         break;
       }
+      case "job":
+        // The log and result first: a failure leaves the record, its handle.
+        step(label, () => {
+          for (const p of f.paths ?? []) rmSync(p, { force: true });
+          return true;
+        });
+        break;
       case "record":
       case "hang-log":
       case "slot":
