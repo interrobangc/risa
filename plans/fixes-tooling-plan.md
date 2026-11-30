@@ -6,6 +6,7 @@
 
 **From the user:**
 
+- 2026-11-29 (relayed by the backlog session, during wave 30; the user had broken Claude settings.json earlier and nothing was starting): "tell prd-fixes-tooling to handoff when safe to pick up the latest claude permissions"
 - 2026-11-29 (in this session, on slice 81 making the fixes minimum a hard gate): "i do not like the fixes gate of 3"
 - 2026-11-29 (in this session, asked what a fixes lane needs before it starts; the user picked the option): "No minimum (Recommended)"
 - 2026-11-29 (relayed by the backlog session; asked whether to close out the idle fixes-tooling lane): "close it"
@@ -16,11 +17,13 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State             | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ----------------- | ------------------------------ |
-| 89    | 29   | RISA-1212 | opus  | merged 2026-11-29 | 5cc6cc94                       |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
+| 90    | 30   | RISA-1213 | opus  | merged | dce0f088                       |
 
-Wave 29: slice 89 only `takeLock` in `loops/dispatch.mjs` (~731 to ~800), a region of its own: asks-relay-2's hunks there are at ~147 to ~259 and ~3296 on. RISA-1203 still parked at inbox until a tag with the land schema is installed. Slice 89 found RISA-1213 (triaged: takeLock judges guard age by `Date.now()`, not the filesystem clock) for a later wave. Gate: CI unit.
+Wave 30 (2026-11-29): slice 90 (RISA-1213, `guardOld` on the filesystem clock). asks-relay-2 is done, so `loops/dispatch.mjs` is free; sync at the wave start needed no merge. Rotated mid-wave right after spawning slice 90, on the user's word above; the fresh session respawned slice 90 with `--continue` (opus; the worktree held uncommitted work in `loops/dispatch.mjs`) and restarted the watch. Handed off f78020d9 (local `fsNow` mirrored in `takeLock`'s region, probe beside the guard; check passed), merged dce0f088. Wave gate: `risa ci run unit`. RISA-1203 still parked at inbox until a tag with the land schema is installed.
+
+**Wave 29 landed** 2026-11-29 in main as be7b350f through PR #177: slice 89, opus (RISA-1212; merge 5cc6cc94). The dispatcher's `takeLock` guard now holds an `owner.<pid>.<random>` file (renamed into place) and a stale guard is removed only by deleting that owner file, then `rmdir`, mirroring slice 88 inside the region (no new import). CI unit green on ba93ed8e (run 46342274175). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (no doc names the guard). Report filed; to-test/2026-11-29-2151-fixes-tooling.md; slice worktree removed.
 
 **Wave 28 landed** 2026-11-29 in main as 2f15e40b through PR #175: slice 88, opus (RISA-1211; merge d69b347a). Both backlog locks make a guard non-empty (an `owner.<pid>.<random>` file, renamed into place from `<lock>.takeover.new.<owner>`) and remove a stale guard only by deleting that owner file, then `rmdir`: a fresh guard has a different owner file and survives; an empty guard is a leftover the next taker replaces. CI unit green on 590a4bf0 (run 46339877471). Codex out of credits: landed `--no-review` on an unsynced tip (main's 12 commits shared no file). No docs fold (recovery.md's lock line stays true). Report filed; to-test/2026-11-29-2127-fixes-tooling.md; slice worktree removed.
 
@@ -959,3 +962,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Unit test in `loops/dispatch-lock.test.mjs`: with a crashed (old) guard and a hook that lets a second taker act between the first taker's judging the guard stale and its removal, the fresh guard survives and exactly one taker holds the lock.
 - The existing takeover tests in `loops/dispatch-lock.test.mjs` pass unchanged.
+
+## Slice 90: the dispatcher's takeover guard ages on the filesystem's clock
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/dispatch-lock.test.mjs
+
+**Build (RISA-1213):** `loops/dispatch.mjs` `guardOld` (~761) judges a takeover guard's owner file stale by `Date.now() - mtimeMs`, so a filesystem whose clock is skewed from the process's misjudges a guard stale or fresh. The backlog locks read age on the filesystem's own clock since RISA-1210 (`backlog/lock.mjs` `fsNow`: write a probe file, read its mtime). Do the same for `guardOld`: reuse `backlog/lock.mjs`'s helper if it can be imported without an import cycle or a new fixture copy-list entry; otherwise mirror it inside `takeLock`'s region. Leave the `TAKEOVER_WAIT_MS` deadline on `Date.now()` (it measures the process's own waiting, not a file's age). Edit only `takeLock`, `guardOld` and their constants (~731 to ~865).
+
+**Acceptance criteria:**
+
+- Unit test in `loops/dispatch-lock.test.mjs`: a guard owner file whose mtime is old by the process clock but fresh by the filesystem's (or the reverse, set with `utimesSync` relative to a probe's mtime) is judged by the filesystem's clock.
+- The existing tests in `loops/dispatch-lock.test.mjs` pass unchanged.

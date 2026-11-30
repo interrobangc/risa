@@ -757,13 +757,40 @@ const guardNames = (/** @type {string} */ guard) => {
   }
 };
 
-/** True when `path` exists and is older than TAKEOVER_STALE_MS. */
-const guardOld = (/** @type {string} */ path) => {
+/**
+ * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
+ * process clock when it can't be written (mirrors backlog/lock.mjs's, RISA-1213).
+ */
+const fsNow = (/** @type {string} */ path) => {
+  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
   try {
-    return Date.now() - statSync(path).mtimeMs > TAKEOVER_STALE_MS;
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  } catch {
+    return Date.now();
+  } finally {
+    try {
+      unlinkSync(probe);
+    } catch {
+      /* never written */
+    }
+  }
+};
+
+/**
+ * True when `path` exists and is older than TAKEOVER_STALE_MS on the filesystem's
+ * own clock, so a skewed file clock can't misjudge a guard (RISA-1213). The clock
+ * probe goes beside `probeAt` (default `path`): an owner file is judged with no
+ * probe landing in its guard.
+ */
+const guardOld = (/** @type {string} */ path, /** @type {string} */ probeAt = path) => {
+  let mtime;
+  try {
+    mtime = statSync(path).mtimeMs;
   } catch {
     return false; // gone: released meanwhile
   }
+  return fsNow(probeAt) - mtime > TAKEOVER_STALE_MS;
 };
 
 /**
@@ -847,7 +874,7 @@ export function takeLock(
     if (!owner) {
       // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
       for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
-        if (!guardOld(join(guard, name))) continue;
+        if (!guardOld(join(guard, name), guard)) continue;
         onGuardStale?.();
         dropGuard(guard, name);
       }
