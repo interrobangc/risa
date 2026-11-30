@@ -224,7 +224,11 @@
 // run (the load gate busy, or machine.json's `lanes` full) is the digest's `offer` while its
 // plan is on origin's trunk (`offer` in .dispatch.json keeps its `at`). Each tick, home or
 // not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
-// RISA_FLEET_PLACEMENT=off: none of it.
+// Away from the home (the homes file names another machine), this machine's running claims
+// are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
+// alone (fleet-queue.mjs awayFacts) takes its reopen, or its ask after the last reopen, past
+// the home gate, as does the resume of a lane's session; anything else stays held (the
+// tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -956,7 +960,8 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
  *   Partial<Pick<typeof import("./ready.mjs"), "readyAll">> &
  *   Partial<Pick<typeof import("./fleet-claims.mjs"), "applyClaims" | "claimsNow" | "claimIn" | "renewIn" |
- *     "landIn" | "dropIn" | "homeStep" | "laneStep">>} FleetDigest
+ *     "landIn" | "dropIn" | "homeStep" | "laneStep">> &
+ *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -1004,6 +1009,7 @@ async function loadFleet() {
   const machine = await import("./fleet-machine.mjs").catch(() => null);
   const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
   const claims = await import("./fleet-claims.mjs").catch(() => null);
+  const queue = await import("./fleet-queue.mjs").catch(() => null);
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),
@@ -1032,6 +1038,7 @@ async function loadFleet() {
           laneStep: claims.laneStep,
         }
       : {}),
+    ...(queue ? { awayFacts: queue.awayFacts } : {}),
   };
 }
 
@@ -3437,7 +3444,7 @@ export function tick(
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     for (const l of lines) say(l);
-    return { lines, action: "none", acted: false, mail };
+    return { lines, action: "none", acted: false, mail, laneCare: false };
   }
   const { facts, records } = g;
   const now = facts.now;
@@ -3810,6 +3817,14 @@ export function tick(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim read`);
     }
+  // Away from the home, placement on: the topics this machine holds a running claim for here.
+  /** @type {string[]} */
+  const lanes =
+    placing && away && claimsTarget && claimsRead
+      ? claimsRead.claims
+          .filter((c) => c.state === "running" && c.machine === homeMe && c.project === claimsTarget.project)
+          .map((c) => c.topic)
+      : [];
   if (claimsTarget && claimsRead && fleet?.applyClaims && holds === true) {
     const r = fleet.applyClaims(pickFacts, claimsRead, { project: claimsTarget.project, machine: homeMe });
     pickFacts = r.facts;
@@ -3832,8 +3847,30 @@ export function tick(
         ...choice.reasons,
       ],
     };
+  // Away from the home with claimed lanes (fleet-placement-2): the pick over those lanes alone
+  // (awayFacts); its reopen or reopen ask of a claimed topic passes the home gate, as does the
+  // resume of a claimed lane's session. laneCare: the tick takes one (placement waits on it).
+  let laneCare = false;
+  const laneSession = (/** @type {string | undefined} */ s) => lanes.some((t) => s === `prd-${t}`);
+  if (homeBlocked && lanes.length) {
+    if (choice.action === "resume" && laneSession(choice.session)) laneCare = true;
+    else if (fleet?.awayFacts) {
+      const lane = pick(fleet.awayFacts(pickFacts, { lanes }));
+      if ((lane.action === "reopen" || lane.action === "ask") && lane.topic && lanes.includes(lane.topic)) {
+        laneCare = true;
+        const held = choice.action !== "none" && choice.topic && choice.topic !== lane.topic;
+        choice = {
+          ...lane,
+          reasons: [
+            ...lane.reasons,
+            ...(held ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
+          ],
+        };
+      }
+    }
+  }
   // Another machine's home: the pick's start, plan, reopen, ask or resume waits.
-  if (homeBlocked && choice.action !== "none")
+  if (homeBlocked && !laneCare && choice.action !== "none")
     choice = {
       action: "none",
       why: homeBlocked,
@@ -4034,12 +4071,7 @@ export function tick(
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
   /** @type {import("./dispatch-context.mjs").RotationGates} */
   const gates = { project: homeBlocked, inbox: homeInbox };
-  if (placing && away && claimsTarget && claimsRead) {
-    const project = claimsTarget.project;
-    gates.lanes = claimsRead.claims
-      .filter((c) => c.state === "running" && c.machine === homeMe && c.project === project)
-      .map((c) => c.topic);
-  }
+  if (placing && away && claimsTarget && claimsRead) gates.lanes = lanes;
   // The context follow-up: apart from the pick, and never in the way of its action.
   // Not while limited: a rotation or its question's helper opens a claude.
   try {
@@ -4150,7 +4182,7 @@ export function tick(
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false, mail };
+    return { lines, action: choice.action, acted: false, mail, laneCare };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -4255,10 +4287,21 @@ export function tick(
   if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
-  // The resume's acts: ending a live stalled session, or this tick's one resume.
-  if (resume?.decision.acts.length && !homeBlocked)
+  // The resume's acts: ending a live stalled session, or this tick's one resume. Another
+  // machine's home: only a claimed lane's resume (laneCare), its open alone.
+  const resumeHere = !resume
+    ? null
+    : !homeBlocked
+      ? resume.decision
+      : laneCare && choice.action === "resume"
+        ? {
+            ...resume.decision,
+            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
+          }
+        : null;
+  if (resumeHere?.acts.length)
     try {
-      if (resumeActs(p, resume.decision, { now, out, env, headless: headlessNames(g) })) keptActed = true;
+      if (resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) })) keptActed = true;
     } catch (e) {
       out(`resume: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -4407,11 +4450,17 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true, mail };
+        return { lines, action: "tidy", acted: true, mail, laneCare };
       }
   }
   for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || watched || keptActed, mail };
+  return {
+    lines,
+    action: choice.action,
+    acted: choice.action !== "none" || watched || keptActed,
+    mail,
+    laneCare,
+  };
 }
 
 // ---- the command line ------------------------------------------------------------
