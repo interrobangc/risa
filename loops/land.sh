@@ -412,11 +412,12 @@ run_gate() {
 }
 # typecheck_merge DEV → the temporary merge's typecheck, in a check lease taken
 # from the main checkout (so the worktree's own leases can be told apart). TERM
-# and INT reach it: a background job ignores INT, so both go on as TERM.
+# and INT reach it: a background job ignores INT, so both go on as TERM. A
+# landing's check: it takes a freed slot ahead of slice checks (RISA_LEASE_PRIORITY).
 typecheck_merge() {
   local here pid rc=0
   here=$(cd "$(dirname "$0")" && pwd)
-  (cd "$main" && exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
     "$here/unsynced.sh" typecheck "$dir" "$(git -C "$main" rev-parse "$branch")" "$1") &
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
