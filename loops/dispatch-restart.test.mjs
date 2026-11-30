@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { lockHolder } from "./dispatch.mjs";
+import { lockHolder, supersededOf } from "./dispatch.mjs";
 import { dispatcherPart } from "./status-extra.mjs";
 import "./config-fixture.mjs";
 
@@ -490,5 +490,52 @@ describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
     expect(alive(pid)).toBe(false);
     expect(alive(child)).toBe(false);
     expect(ours()).toEqual([]);
+  });
+});
+
+describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
+  // The process table: a claude under session.sh prd-a (pid 11), one under prd-b (21), a non-claude (31).
+  const table = new Map([
+    [10, { ppid: 1, args: "bash /x/loops/session.sh prd-a prd /x/.loops/a" }],
+    [11, { ppid: 10, args: "/usr/local/bin/claude --model opus" }],
+    [20, { ppid: 1, args: "bash /x/loops/session.sh prd-b prd /x/.loops/b" }],
+    [21, { ppid: 20, args: "claude" }],
+    [31, { ppid: 10, args: "node /x/loops/heartbeat.mjs" }],
+  ]);
+  const facts = (over = {}) => ({
+    record: null,
+    live: false,
+    table,
+    claude: "claude",
+    heartbeats: [],
+    ...over,
+  });
+
+  it("takes a live record's pid and every claude under session.sh <name>, once each", () => {
+    expect(supersededOf("prd-a", facts())).toEqual({ end: [{ pid: 11, headless: false }], busy: [] });
+    expect(supersededOf("prd-a", facts({ record: { pid: 11 }, live: true }))).toEqual({
+      end: [{ pid: 11, headless: false }],
+      busy: [],
+    });
+    expect(supersededOf("prd-c", facts({ record: { pid: 77, headless: true }, live: true }))).toEqual({
+      end: [{ pid: 77, headless: true }],
+      busy: [],
+    });
+    // A dead record's pid is no session to end.
+    expect(supersededOf("prd-c", facts({ record: { pid: 77 }, live: false }))).toEqual({ end: [], busy: [] });
+  });
+
+  it("one running a call is busy, not ended; another session's heartbeat is no reading", () => {
+    const heartbeats = [
+      { session: "prd-a", pid: 11, running: { t: { tool: "Bash" } } },
+      { session: "prd-b", pid: 21, running: { t: { tool: "Edit" } } },
+    ];
+    expect(supersededOf("prd-a", facts({ heartbeats }))).toEqual({
+      end: [],
+      busy: [{ pid: 11, tool: "Bash" }],
+    });
+    expect(
+      supersededOf("prd-a", facts({ heartbeats: [{ session: "prd-a", pid: 11, running: {} }] })),
+    ).toEqual({ end: [{ pid: 11, headless: false }], busy: [] });
   });
 });

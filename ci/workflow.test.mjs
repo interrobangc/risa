@@ -1,8 +1,9 @@
 // The GitHub Actions workflow (.github/workflows/ci.yml) against what `risa ci`
 // expects of it: the name runs are filtered by, the ref `ci run` pushes (it dispatches
-// with no inputs), the trunk's push and PR triggers, every action pinned to a SHA, and
-// its concurrency (a main push never cancelled), the verdict it uploads pass or fail
-// (write-verdict.mjs), read back as `ci run --wait`
+// with no inputs), the trunk's push and PR triggers (none from a prd/ or hotfix/ PR),
+// every action pinned to a SHA, and its concurrency (a main push never cancelled), its
+// jobs (static, four test shards, verdict), the verdict it uploads pass or fail
+// (write-verdict.mjs, joining the shards' reports), read back as `ci run --wait`
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
 import { spawnSync } from "node:child_process";
@@ -20,6 +21,7 @@ import { MAX_TESTS, buildVerdict } from "./write-verdict.mjs";
 const root = new URL("../", import.meta.url);
 const workflow = readFileSync(new URL(".github/workflows/ci.yml", root), "utf8");
 const tiers = JSON.parse(readFileSync(new URL("risa-tiers.json", root), "utf8"));
+const scripts = JSON.parse(readFileSync(new URL("package.json", root), "utf8")).scripts;
 
 /** The lines of a top-level key's block (its own line excluded). */
 const block = (/** @type {string} */ text, /** @type {string} */ key, indent = "") => {
@@ -61,10 +63,6 @@ describe("the CI workflow", () => {
     expect(block(on, "workflow_dispatch", "  ") ?? "").not.toMatch(/inputs:/);
   });
 
-  it("runs pnpm check", () => {
-    expect(workflow).toMatch(/^\s+- run: pnpm check$/m);
-  });
-
   it("pins every action to a full commit SHA, its version in a comment", () => {
     const uses = [...workflow.matchAll(/uses: (\S+)(.*)$/gm)];
     expect(uses.length).toBeGreaterThan(0);
@@ -77,16 +75,16 @@ describe("the CI workflow", () => {
 
 /**
  * A `${{ }}`-templated value as Actions would render it for one event: the subset of the
- * expression language the concurrency block uses (contexts, string literals, `==`, `!=`,
- * `&&`, `||`, `format`), translated to JS. Anything else throws, so a rewrite of the
+ * expression language the concurrency block and the jobs' `if`s use (contexts, string
+ * literals, `==`, `!=`, `!`, `&&`, `||`, `format`, `startsWith`, `always`), translated to JS. Anything else throws, so a rewrite of the
  * block outside that subset fails here, not silently.
  */
 const render = (/** @type {string} */ value, /** @type {Record<string, string>} */ ctx) =>
   value.replace(/\$\{\{(.*?)\}\}/g, (_, expr) => {
-    const token = /'([^']*)'|([A-Za-z_][\w.]*)|(==|!=|&&|\|\||[(),\s])|(.)/g;
+    const token = /'([^']*)'|([A-Za-z_][\w.]*)|(==|!=|&&|\|\||[!(),\s])|(.)/g;
     const js = String(expr).replace(token, (_m, str, id, op, bad) => {
       if (str !== undefined) return JSON.stringify(str);
-      if (id === "format" || id === "true" || id === "false") return id;
+      if (["format", "startsWith", "always", "true", "false"].includes(id)) return id;
       if (id !== undefined) {
         if (!(id in ctx)) throw new Error(`no context ${id}`);
         return JSON.stringify(ctx[id]);
@@ -97,7 +95,12 @@ const render = (/** @type {string} */ value, /** @type {Record<string, string>} 
     });
     const format = (/** @type {string} */ f, /** @type {unknown[]} */ ...a) =>
       f.replace(/\{(\d+)\}/g, (_m, i) => String(a[Number(i)]));
-    return String(new Function("format", `return (${js});`)(format));
+    const startsWith = (/** @type {string} */ a, /** @type {string} */ b) =>
+      a.toLowerCase().startsWith(b.toLowerCase());
+    const always = () => true;
+    return String(
+      new Function("format", "startsWith", "always", `return (${js});`)(format, startsWith, always),
+    );
   });
 
 describe("the CI workflow's concurrency", () => {
@@ -133,9 +136,11 @@ describe("the CI workflow's concurrency", () => {
   });
 });
 
-/** The workflow's steps, each its lines (`- ` first). */
-const steps = () => {
-  const lines = workflow.split("\n");
+/** A job's block (its own line excluded), or "". */
+const job = (/** @type {string} */ name) => block(block(workflow, "jobs") ?? "", name, "  ") ?? "";
+/** A job's steps, each its lines (`- ` first). */
+const steps = (/** @type {string} */ name) => {
+  const lines = job(name).split("\n");
   /** @type {string[][]} */ const out = [];
   for (const l of lines.slice(lines.indexOf("    steps:") + 1)) {
     if (/^ {6}- /.test(l)) out.push([l]);
@@ -144,14 +149,87 @@ const steps = () => {
   }
   return out.map((s) => s.join("\n"));
 };
-const stepOf = (/** @type {RegExp} */ re) => steps().find((s) => re.test(s)) ?? "";
-/** A step's `key: value` line (in its own line or its with/env block). */
+const stepOf = (/** @type {string} */ name, /** @type {RegExp} */ re) =>
+  steps(name).find((s) => re.test(s)) ?? "";
+/** A step's or job's `key: value` line (in its own line or its with/env block). */
 const field = (/** @type {string} */ step, /** @type {string} */ key) =>
   new RegExp(`^\\s+(?:- )?${key}: (.+)$`, "m").exec(step)?.[1]?.trim();
+/** A job's own `key: value` line. */
+const jobField = (/** @type {string} */ name, /** @type {string} */ key) =>
+  new RegExp(`^ {4}${key}: (.+)$`, "m").exec(job(name))?.[1]?.trim();
+/** A `run:` step's command. */
+const runOf = (/** @type {string} */ step) => field(step, "run") ?? "";
+
+describe("the CI workflow's jobs", () => {
+  it("are static, test and verdict", () => {
+    for (const name of ["static", "test", "verdict"]) expect(job(name)).not.toBe("");
+  });
+
+  it("runs pnpm check's scripts but its tests in the static job", () => {
+    const parts = String(scripts.check).split(" && ");
+    expect(parts).toContain("pnpm test");
+    const without = parts.filter((p) => p !== "pnpm test").join(" && ");
+    expect(steps("static").map(runOf)).toContain(without);
+    expect(steps("static").some((s) => /vitest|pnpm test/.test(s))).toBe(false);
+  });
+
+  it("runs pnpm test's projects in a matrix of four shards, never stopping the others", () => {
+    expect(job("test")).toMatch(/^ {8}shard: \[1, 2, 3, 4\]$/m);
+    expect(job("test")).toMatch(/^ {6}fail-fast: false$/m);
+    const step = stepOf("test", /--shard=/);
+    expect(runOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/4$/);
+    for (const project of String(scripts.test).match(/--project \S+/g) ?? [])
+      expect(runOf(step)).toContain(project);
+    expect(field(step, "RISA_CI_REPORT")).toContain("${{ matrix.shard }}");
+  });
+
+  it("reruns each shard's failed test files once, to a report of its own", () => {
+    const all = steps("test");
+    const tests = all.findIndex((s) => /--shard=/.test(s));
+    const rerun = all.findIndex((s) => /pnpm exec vitest run \$files/.test(s));
+    expect(rerun).toBeGreaterThan(tests);
+    const step = all[rerun] ?? "";
+    const first = all[tests] ?? "";
+    expect(field(step, "if")).toMatch(/^failure\(\) && /);
+    expect(field(step, "if")).toContain(`steps.${field(first, "id")}.outcome == 'failure'`);
+    expect(field(step, "continue-on-error")).toBe("true");
+    expect(field(step, "FIRST_REPORT")).toBe(field(first, "RISA_CI_REPORT"));
+    expect(field(step, "RISA_CI_REPORT")).not.toBe(field(first, "RISA_CI_REPORT"));
+    expect(field(step, "RISA_CI_REPORT")).toContain("${{ matrix.shard }}");
+  });
+
+  it("uploads both of a shard's reports as its own artifact, pass or fail", () => {
+    const all = steps("test");
+    const upload = all.findIndex((s) => /uses: actions\/upload-artifact@/.test(s));
+    expect(upload).toBe(all.length - 1);
+    const step = all[upload] ?? "";
+    expect(field(step, "if")).toBe("always()");
+    expect(field(step, "name")).toContain("${{ matrix.shard }}");
+    const dir = field(step, "path") ?? "";
+    for (const s of all.filter((x) => /RISA_CI_REPORT/.test(x)))
+      expect(field(s, "RISA_CI_REPORT")?.startsWith(dir)).toBe(true);
+  });
+
+  it("skips every job on a pull request from a prd/ or hotfix/ branch, and only there", () => {
+    const runs = (/** @type {string} */ name, /** @type {Record<string, string>} */ ctx) =>
+      render(`\${{ ${jobField(name, "if")} }}`, ctx) === "true";
+    const pr = (/** @type {string} */ head) => ({
+      "github.event_name": "pull_request",
+      "github.head_ref": head,
+    });
+    for (const name of ["static", "test", "verdict"]) {
+      expect(runs(name, pr("prd/fixes-perf"))).toBe(false);
+      expect(runs(name, pr("hotfix/x"))).toBe(false);
+      expect(runs(name, pr("slice/fixes-perf/3"))).toBe(true);
+      expect(runs(name, pr("feature/prd-x"))).toBe(true);
+      expect(runs(name, { "github.event_name": "push", "github.head_ref": "" })).toBe(true);
+    }
+  });
+});
 
 describe("the CI workflow's checkout", () => {
-  it("fetches the full history and its tags, so docs:headings finds the last v* tag", () => {
-    const checkout = stepOf(/uses: actions\/checkout@/);
+  it("fetches the full history and its tags where docs:headings runs, so it finds the last v* tag", () => {
+    const checkout = stepOf("static", /uses: actions\/checkout@/);
     expect(checkout).not.toBe("");
     // A shallow checkout has no v* tag reachable from HEAD: the headings check passes vacuously.
     expect(field(checkout, "fetch-depth")).toBe("0");
@@ -160,18 +238,23 @@ describe("the CI workflow's checkout", () => {
 });
 
 describe("the CI workflow's verdict", () => {
-  const writer = stepOf(/run: node ci\/write-verdict\.mjs/);
-  const upload = stepOf(/uses: actions\/upload-artifact@/);
+  const writer = stepOf("verdict", /run: node ci\/write-verdict\.mjs/);
+  const upload = stepOf("verdict", /uses: actions\/upload-artifact@/);
+  const download = stepOf("verdict", /uses: actions\/download-artifact@/);
 
-  it("is written and uploaded on success and failure alike", () => {
+  it("needs the static job and every shard, and runs whatever they did", () => {
+    expect(jobField("verdict", "needs")).toBe("[static, test]");
+    expect(jobField("verdict", "if")).toMatch(/^always\(\) && /);
+  });
+
+  it("is written and uploaded on success and failure alike, after the shards' reports are fetched", () => {
     expect(writer).not.toBe("");
     expect(upload).not.toBe("");
     expect(field(writer, "if")).toBe("always()");
     expect(field(upload, "if")).toBe("always()");
-    const all = steps();
-    const check = all.findIndex((s) => /^\s+- run: pnpm check$/m.test(s));
-    expect(check).toBeGreaterThanOrEqual(0);
-    expect(all.indexOf(writer)).toBeGreaterThan(check);
+    const all = steps("verdict");
+    expect(all.indexOf(download)).toBeGreaterThanOrEqual(0);
+    expect(all.indexOf(writer)).toBeGreaterThan(all.indexOf(download));
     expect(all.indexOf(upload)).toBeGreaterThan(all.indexOf(writer));
   });
 
@@ -181,25 +264,37 @@ describe("the CI workflow's verdict", () => {
     expect(basename(field(upload, "path") ?? "")).toBe(VERDICT_FILE);
   });
 
-  it("reruns the failed test files once after a failed check, its report handed to the writer", () => {
-    const all = steps();
-    const check = all.findIndex((s) => /^\s+- run: pnpm check$/m.test(s));
-    const rerun = all.findIndex((s) => /pnpm exec vitest run /.test(s));
-    expect(rerun).toBeGreaterThan(check);
-    expect(all.indexOf(writer)).toBeGreaterThan(rerun);
-    const step = all[rerun] ?? "";
-    const id = field(all[check] ?? "", "id");
-    expect(field(step, "if")).toMatch(/^failure\(\) && /);
-    expect(field(step, "if")).toContain(`steps.${id}.outcome == 'failure'`);
-    expect(field(step, "continue-on-error")).toBe("true");
-    expect(field(step, "RISA_CI_REPORT")).not.toBe(field(all[check] ?? "", "RISA_CI_REPORT"));
-    expect(field(writer, "VERDICT_RERUN")).toBe(field(step, "RISA_CI_REPORT"));
+  it("hands the writer every shard's report and rerun, as the shards uploaded them", () => {
+    const shards = steps("test");
+    const first = shards.find((s) => /--shard=/.test(s)) ?? "";
+    const rerun = shards.find((s) => /pnpm exec vitest run \$files/.test(s)) ?? "";
+    const shardUpload = shards.find((s) => /uses: actions\/upload-artifact@/.test(s)) ?? "";
+    expect(field(download, "pattern")).toBe(
+      (field(shardUpload, "name") ?? "").replace("${{ matrix.shard }}", "*"),
+    );
+    expect(field(download, "merge-multiple")).toBe("true");
+    // A shard's report at <upload path>/<rel>/<file> lands at <download path>/<rel>/<file>.
+    const landed = (/** @type {string} */ report) =>
+      dirname(report).replace(field(shardUpload, "path") ?? "", `${field(download, "path")}/`);
+    expect(field(writer, "VERDICT_REPORT")).toBe(landed(field(first, "RISA_CI_REPORT") ?? ""));
+    expect(field(writer, "VERDICT_RERUN")).toBe(landed(field(rerun, "RISA_CI_REPORT") ?? ""));
+    expect(field(writer, "VERDICT_REPORT")).not.toBe(field(writer, "VERDICT_RERUN"));
+    expect(field(writer, "VERDICT_SHARDS")).toBe("4");
   });
 
-  it("hands the writer the check step's outcome and vitest's report", () => {
-    const check = stepOf(/^\s+- run: pnpm check$/m);
-    expect(field(writer, "CHECK_OUTCOME")).toBe(`\${{ steps.${field(check, "id")}.outcome }}`);
-    expect(field(writer, "VERDICT_REPORT")).toBe(field(check, "RISA_CI_REPORT"));
+  it("hands the writer a failure when the static job or any shard failed, and the static job's outcome", () => {
+    const outcome = (/** @type {string} */ stat, /** @type {string} */ test) =>
+      render(field(writer, "CHECK_OUTCOME") ?? "", {
+        "needs.static.result": stat,
+        "needs.test.result": test,
+      });
+    expect(outcome("success", "success")).toBe("success");
+    expect(outcome("failure", "success")).toBe("failure");
+    expect(outcome("success", "failure")).toBe("failure");
+    expect(outcome("failure", "cancelled")).toBe("failure");
+    expect(outcome("success", "cancelled")).toBe("cancelled");
+    expect(outcome("skipped", "success")).toBe("cancelled");
+    expect(field(writer, "STATIC_OUTCOME")).toBe("${{ needs.static.result }}");
   });
 });
 
@@ -576,5 +671,117 @@ describe("a verdict's quarantine", () => {
     const v = JSON.parse(readFileSync(out, "utf8"));
     expect(v.quarantineList).toEqual([]);
     expect(v.quarantined).toEqual([]);
+  });
+});
+
+describe("a verdict from the shards' reports", () => {
+  const SHA = "f".repeat(40);
+  const A = "ci/a.test.mjs";
+  const B = "ci/b.test.mjs";
+  /** A vitest report of one file per entry, each `[file, { name: status }]`. */
+  const report = (/** @type {[string, Record<string, string>][]} */ files) => ({
+    testResults: files.map(([name, tests]) => ({
+      name,
+      status: Object.values(tests).includes("failed") ? "failed" : "passed",
+      assertionResults: Object.entries(tests).map(([fullName, s]) => ({ fullName, status: s })),
+    })),
+  });
+  /** @type {string[]} */ const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** The writer run as the verdict job runs it: each shard's reports in reports/ and reruns/. */
+  const write = (
+    /** @type {{ reports: any[], reruns?: any[], env: Record<string, string>, list?: boolean }} */ o,
+  ) => {
+    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    dirs.push(dir);
+    /** @type {Record<string, string[]>} */ const paths = { reports: [], reruns: [] };
+    for (const [kind, list] of /** @type {const} */ ([
+      ["reports", o.reports],
+      ["reruns", o.reruns ?? []],
+    ])) {
+      mkdirSync(join(dir, kind), { recursive: true });
+      list.forEach((r, i) => {
+        const file = join(dir, kind, `vitest-${i + 1}.json`);
+        writeFileSync(file, JSON.stringify(r));
+        paths[kind]?.push(file);
+      });
+    }
+    const out = join(dir, "verdict", VERDICT_FILE);
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./write-verdict.mjs", import.meta.url))], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VERDICT_OUT: out,
+        VERDICT_COMMIT: SHA,
+        VERDICT_RUN_ID: "11",
+        VERDICT_REF: "main",
+        VERDICT_SHARDS: String(o.reports.length),
+        VERDICT_REPORT: o.list ? (paths.reports ?? []).join(",") : join(dir, "reports"),
+        VERDICT_RERUN: o.list ? (paths.reruns ?? []).join("\n") : join(dir, "reruns"),
+        ...o.env,
+      },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return JSON.parse(readFileSync(out, "utf8"));
+  };
+  const failing = report([[A, { "a one": "failed", "a two": "passed" }]]);
+  const clean = report([[B, { "b one": "passed" }]]);
+
+  it("joins a failing shard and a clean one into one verdict naming the failure, from a folder or a list", () => {
+    for (const list of [false, true]) {
+      const v = write({ reports: [failing, clean], env: { CHECK_OUTCOME: "failure" }, list });
+      expect(v.kind).toBe("file");
+      expect(v.failed.files).toEqual([A]);
+      expect(v.failed.tests.map((/** @type {{ name: string }} */ t) => t.name)).toEqual(["a one"]);
+      expect(v.failed.unnamedJobs).toEqual([]);
+      expect(verdictLines(v).join("\n")).toMatch(/a\.test\.mjs: a one/);
+    }
+  });
+
+  it("is a flake when every shard's failure passes on its rerun", () => {
+    const failingB = report([[B, { "b one": "failed" }]]);
+    const v = write({
+      reports: [failing, failingB],
+      reruns: [report([[A, { "a one": "passed" }]]), report([[B, { "b one": "passed" }]])],
+      env: { CHECK_OUTCOME: "failure", STATIC_OUTCOME: "success" },
+    });
+    expect(v.kind).toBe("flake");
+    expect(v.flaky.map((/** @type {{ file: string }} */ t) => t.file)).toEqual([A, B]);
+    expect(v.afterRerun).toEqual({ files: [], tests: [] });
+  });
+
+  it("is file when one shard's rerun is missing", () => {
+    const failingB = report([[B, { "b one": "failed" }]]);
+    const v = write({
+      reports: [failing, failingB],
+      reruns: [report([[A, { "a one": "passed" }]])],
+      env: { CHECK_OUTCOME: "failure", STATIC_OUTCOME: "success" },
+    });
+    expect(v.kind).toBe("file");
+  });
+
+  it("is a failure when the static job failed and the shards are clean", () => {
+    const v = write({
+      reports: [clean, report([[A, { "a two": "passed" }]])],
+      env: { CHECK_OUTCOME: "failure", STATIC_OUTCOME: "failure" },
+    });
+    expect(v.kind).toBe("file");
+    expect(v.failed.tests).toEqual([]);
+    expect(v.failed.unnamedJobs.length).toBeGreaterThan(0);
+  });
+
+  it("is never a flake when the static job failed or a shard left no report", () => {
+    const flaky = { report: [failing, clean], rerun: [report([[A, { "a one": "passed" }]])] };
+    const base = { commit: SHA, runId: "11", tier: "unit", jobs: ["check"], outcome: "failure" };
+    expect(buildVerdict({ ...base, ...flaky, shards: 2, staticOutcome: "success" }).kind).toBe("flake");
+    const broken = buildVerdict({ ...base, ...flaky, shards: 2, staticOutcome: "failure" });
+    expect(broken.kind).toBe("file");
+    expect(broken.failed.unnamedJobs).toEqual(["check"]);
+    expect(buildVerdict({ ...base, ...flaky, shards: 3 }).kind).toBe("file");
   });
 });

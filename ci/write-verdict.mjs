@@ -1,23 +1,30 @@
 // write-verdict.mjs: the verdict file of one run of Risa's own CI
 // (.github/workflows/ci.yml), the file `risa ci run --wait` reads from the run's
-// VERDICT_ARTIFACT (ci-runs.mjs's readVerdict). The workflow runs it after
-// `pnpm check`, pass or fail, and uploads what it writes. Its inputs, from the
-// workflow's env:
+// VERDICT_ARTIFACT (ci-runs.mjs's readVerdict). The workflow's verdict job runs it
+// after the static job and the test shards, pass or fail, and uploads what it writes.
+// Its inputs, from the workflow's env:
 //   VERDICT_OUT      the file to write
 //   VERDICT_COMMIT   the commit the run tested
 //   VERDICT_RUN_ID   the run's id
 //   VERDICT_REF      the ref's short name (`ci/<tier>/<name>` names the tier; any
 //                    other ref, a push to the trunk, ran the tier data's trunkTier)
-//   CHECK_OUTCOME    the check step's outcome (success, failure, skipped, cancelled)
-//   VERDICT_REPORT   vitest's JSON report (vitest.config.mjs writes it under RISA_CI_REPORT)
-//   VERDICT_RERUN    the report of the workflow's one rerun of the failed test files
-//                    (absent when the check passed or named no failed test): every
-//                    failed test passing there makes the run a flake
+//   CHECK_OUTCOME    the check's outcome (success, failure, skipped, cancelled):
+//                    failure when the static job or any shard failed
+//   STATIC_OUTCOME   the static job's outcome (format, lint, docs): its failure names
+//                    no test, so the run is never a flake
+//   VERDICT_SHARDS   the number of test shards: fewer reports than that on a failed
+//                    run (a shard that died before its report) is never a flake
+//   VERDICT_REPORT   vitest's JSON reports (vitest.config.mjs writes each under
+//                    RISA_CI_REPORT), one per shard: a file, a folder of them, or a
+//                    list of either (comma- or newline-separated); they are joined
+//   VERDICT_RERUN    the reports of each shard's one rerun of its failed test files,
+//                    read the same way (none when the check passed or named no failed
+//                    test): every failed test passing there makes the run a flake
 // And from the checkout (the run's cwd): the quarantine, the file risa.json's
 // paths.quarantine names (loops/test-quarantine.mjs skips its tests). Its parse is the
 // verdict's quarantineList, each listed test's status in the report its quarantined
 // (`skipped` for one the setup skipped); no key or no file leaves both empty.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { backlogIds, loadConfig } from "../loops/config.mjs";
 import { isMain } from "../loops/is-main.mjs";
@@ -99,13 +106,28 @@ const isFlake = (found, passed) =>
   found.tests.every((t) => passed.has(`${t.file}\0${t.name}`));
 
 /**
+ * Several vitest JSON reports (one per shard) as one: their test files in turn.
+ * One report is itself; none is null.
+ * @param {any} reports a report, or a list of them
+ */
+export function joinReports(reports) {
+  if (!Array.isArray(reports)) return reports ?? null;
+  const list = reports.filter(Boolean);
+  if (!list.length) return null;
+  return { testResults: list.flatMap((r) => r.testResults ?? []) };
+}
+
+/**
  * A run's verdict: green when the check passed, `file` when it failed (with the
  * failing tests the report names), infra when it never ran. Given the rerun's
  * report, a failure whose every failed test passed there is a `flake`, those
  * tests in `flaky`; `afterRerun` names what still failed (null with no rerun).
  * Given the quarantine's text, `quarantineList` is its parse and `quarantined` each
  * listed test's status in the report; with none, both are empty.
- * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1] }} run
+ * `report` and `rerun` may each be a list (one per shard), joined first. A failed
+ * static job (`staticOutcome`) or fewer reports than `shards` on a failed run leaves
+ * a failure the tests don't name: never a flake, the job in unnamedJobs.
+ * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1] }} run
  */
 export function buildVerdict({
   commit,
@@ -113,8 +135,10 @@ export function buildVerdict({
   tier,
   jobs,
   outcome,
-  report,
-  rerun,
+  staticOutcome,
+  shards = 0,
+  report: reports,
+  rerun: reruns,
   root = "",
   narrowed,
   forcedFlake,
@@ -122,10 +146,14 @@ export function buildVerdict({
   ids,
 }) {
   const job = jobs[0] ?? "check";
+  const report = joinReports(reports);
+  const rerun = joinReports(reruns);
+  const count = Array.isArray(reports) ? reports.filter(Boolean).length : report ? 1 : 0;
   const base = outcome === "success" ? "green" : outcome === "failure" ? "file" : "infra";
   const found = base === "file" ? failuresOf(report, job, root) : { files: [], tests: [] };
+  const unnamed = base === "file" && (!found.tests.length || staticOutcome === "failure" || count < shards);
   const after = base === "file" && rerun ? failuresOf(rerun, job, root) : null;
-  const flake = !!after && !after.files.length && isFlake(found, passedOf(rerun, root));
+  const flake = !unnamed && !!after && !after.files.length && isFlake(found, passedOf(rerun, root));
   const kind = flake ? "flake" : base;
   const quarantineList = quarantine == null ? [] : parseQuarantine(quarantine, ids);
   return {
@@ -144,7 +172,7 @@ export function buildVerdict({
       files: found.files,
       tests: found.tests.slice(0, MAX_TESTS),
       truncated: found.tests.length > MAX_TESTS,
-      unnamedJobs: base === "file" && !found.tests.length ? [job] : [],
+      unnamedJobs: unnamed ? [job] : [],
     },
     afterRerun: after,
     flaky: flake ? found.tests.map((t) => ({ ...t, brake: false })) : [],
@@ -166,6 +194,29 @@ const readJson = (/** @type {string | undefined} */ file) => {
     return null;
   }
 };
+
+/**
+ * The reports an input names: a file, a folder (its .json files, by name), or a
+ * comma- or newline-separated list of either; a missing or unreadable one is skipped.
+ * @param {string | undefined} spec
+ */
+export function readReports(spec) {
+  /** @type {any[]} */ const out = [];
+  for (const entry of (spec ?? "").split(/[,\n]/).map((e) => e.trim())) {
+    if (!entry || !existsSync(entry)) continue;
+    const files = statSync(entry).isDirectory()
+      ? readdirSync(entry)
+          .filter((f) => f.endsWith(".json"))
+          .sort()
+          .map((f) => join(entry, f))
+      : [entry];
+    for (const f of files) {
+      const r = readJson(f);
+      if (r) out.push(r);
+    }
+  }
+  return out;
+}
 
 /**
  * The checkout's quarantine (risa.json's paths.quarantine) and its backlog ids; no
@@ -194,8 +245,10 @@ async function main() {
     tier,
     jobs: tiers.jobsFor(tier).jobs,
     outcome: env.CHECK_OUTCOME ?? "",
-    report: readJson(env.VERDICT_REPORT),
-    rerun: readJson(env.VERDICT_RERUN),
+    staticOutcome: env.STATIC_OUTCOME,
+    shards: Number(env.VERDICT_SHARDS) || 0,
+    report: readReports(env.VERDICT_REPORT),
+    rerun: readReports(env.VERDICT_RERUN),
     root: process.cwd(),
     narrowed: narrowed ? { target: narrowed.target, files: narrowed.files ?? [] } : null,
     forcedFlake: readJson(tiers.FORCED_FLAKE_FILE)?.check ?? null,
