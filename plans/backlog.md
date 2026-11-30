@@ -76,7 +76,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1208 | bug | live | fixes-tooling | prd/fixes-tooling | Risa sessions get no permission rules, so auto mode refuses their own lifecycle commands |
 | RISA-1209 | bug | live | fixes-tooling | prd/fixes-tooling | risa check's silence limit counts time queued for a browser lease |
 | RISA-1210 | bug | live | fixes-tooling | prd/fixes-tooling | backlog-lock.test.mjs 'two waiters on a stale lock' still flakes in CI after RISA-1173 |
-| RISA-1211 | bug | ready | fixes-tooling | prd/fixes-tooling | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
+| RISA-1211 | bug | live | fixes-tooling | prd/fixes-tooling | Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made |
 | RISA-1212 | bug | triaged | fixes-tooling |  | dispatch.mjs's takeover guard may have the stale-guard rmdir race RISA-1211 fixed in the backlog locks |
 
 ## Items
@@ -327,7 +327,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1211 · bug · Two waiters on a crashed taker's stale lock guard: the slower one's rmdir can remove the guard the faster one just made
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
 - commit: d69b347a
