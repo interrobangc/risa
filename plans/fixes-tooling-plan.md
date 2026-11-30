@@ -17,11 +17,11 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State   | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------- | ------------------------------ |
-| 94    | 33   | RISA-1232 | opus  | started | —                              |
+| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
+| 94    | 33   | RISA-1232 | opus  | merged | d674ada4                       |
 
-Wave 33 (2026-11-30): slice 94, project-check skips paths.backlog/archive under `inbox.planning`. Hot: loops/project-check.
+Wave 33 (2026-11-30): slice 94, project-check skips paths.backlog/archive under `inbox.planning`. Hot: loops/project-check. Merged d674ada4; CI unit next, then sync (fixes-perf and fixes-bug landed in main).
 
 **Wave 32 landed** 2026-11-30 in main as bf017f59 through PR #192: slice 93, opus (RISA-1222; merge e456e3cc): lease.sh's `lease_kill_tree` lists children, signals the parent, then recurses, as browser.sh's `kill_tree` does. CI unit green on dad377f1 (run 46366690494). Codex out of credits: landed `--no-review` on an unsynced tip (main's 22 commits shared no file). No docs fold. Report filed; to-test/2026-11-30-0139-fixes-tooling.md; slice worktree removed.
 
