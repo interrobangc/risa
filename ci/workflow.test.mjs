@@ -2,7 +2,8 @@
 // expects of it: the name runs are filtered by, the ref `ci run` pushes (it dispatches
 // with no inputs), the trunk's push and PR triggers (none from a prd/ or hotfix/ PR),
 // every action pinned to a SHA, and its concurrency (a main push never cancelled), its
-// jobs (static, four test shards, verdict), the verdict it uploads pass or fail
+// jobs (prior, which carries a ci/ verdict for the same tree and skips the rest; static,
+// four test shards, verdict), the verdict it uploads pass or fail
 // (write-verdict.mjs, joining the shards' reports), read back as `ci run --wait`
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
@@ -76,7 +77,7 @@ describe("the CI workflow", () => {
 /**
  * A `${{ }}`-templated value as Actions would render it for one event: the subset of the
  * expression language the concurrency block and the jobs' `if`s use (contexts, string
- * literals, `==`, `!=`, `!`, `&&`, `||`, `format`, `startsWith`, `always`), translated to JS. Anything else throws, so a rewrite of the
+ * literals, `==`, `!=`, `!`, `&&`, `||`, `format`, `startsWith`, `always`, `cancelled`), translated to JS. Anything else throws, so a rewrite of the
  * block outside that subset fails here, not silently.
  */
 const render = (/** @type {string} */ value, /** @type {Record<string, string>} */ ctx) =>
@@ -84,7 +85,7 @@ const render = (/** @type {string} */ value, /** @type {Record<string, string>} 
     const token = /'([^']*)'|([A-Za-z_][\w.]*)|(==|!=|&&|\|\||[!(),\s])|(.)/g;
     const js = String(expr).replace(token, (_m, str, id, op, bad) => {
       if (str !== undefined) return JSON.stringify(str);
-      if (["format", "startsWith", "always", "true", "false"].includes(id)) return id;
+      if (["format", "startsWith", "always", "cancelled", "true", "false"].includes(id)) return id;
       if (id !== undefined) {
         if (!(id in ctx)) throw new Error(`no context ${id}`);
         return JSON.stringify(ctx[id]);
@@ -98,8 +99,14 @@ const render = (/** @type {string} */ value, /** @type {Record<string, string>} 
     const startsWith = (/** @type {string} */ a, /** @type {string} */ b) =>
       a.toLowerCase().startsWith(b.toLowerCase());
     const always = () => true;
+    const cancelled = () => false;
     return String(
-      new Function("format", "startsWith", "always", `return (${js});`)(format, startsWith, always),
+      new Function("format", "startsWith", "always", "cancelled", `return (${js});`)(
+        format,
+        startsWith,
+        always,
+        cancelled,
+      ),
     );
   });
 
@@ -161,8 +168,9 @@ const jobField = (/** @type {string} */ name, /** @type {string} */ key) =>
 const runOf = (/** @type {string} */ step) => field(step, "run") ?? "";
 
 describe("the CI workflow's jobs", () => {
-  it("are static, test and verdict", () => {
-    for (const name of ["static", "test", "verdict"]) expect(job(name)).not.toBe("");
+  it("are prior, static, test and verdict", () => {
+    const names = [...(block(workflow, "jobs") ?? "").matchAll(/^ {2}([\w-]+):/gm)].map((m) => m[1]);
+    expect(names).toEqual(["prior", "static", "test", "verdict"]);
   });
 
   it("runs pnpm check's scripts but its tests in the static job", () => {
@@ -211,18 +219,100 @@ describe("the CI workflow's jobs", () => {
   });
 
   it("skips every job on a pull request from a prd/ or hotfix/ branch, and only there", () => {
-    const runs = (/** @type {string} */ name, /** @type {Record<string, string>} */ ctx) =>
-      render(`\${{ ${jobField(name, "if")} }}`, ctx) === "true";
+    // `prior` is skipped there too, so its `found` is empty.
     const pr = (/** @type {string} */ head) => ({
       "github.event_name": "pull_request",
       "github.head_ref": head,
+      "github.ref": "refs/pull/7/merge",
+      "needs.prior.outputs.found": "",
     });
-    for (const name of ["static", "test", "verdict"]) {
+    for (const name of ["prior", "static", "test", "verdict"]) {
       expect(runs(name, pr("prd/fixes-perf"))).toBe(false);
       expect(runs(name, pr("hotfix/x"))).toBe(false);
       expect(runs(name, pr("slice/fixes-perf/3"))).toBe(true);
       expect(runs(name, pr("feature/prd-x"))).toBe(true);
-      expect(runs(name, { "github.event_name": "push", "github.head_ref": "" })).toBe(true);
+    }
+    for (const name of ["static", "test", "verdict"])
+      expect(runs(name, { ...push("refs/heads/main"), "needs.prior.outputs.found": "" })).toBe(true);
+  });
+});
+
+/** A job's `if`, rendered for one event: does it run? */
+const runs = (/** @type {string} */ name, /** @type {Record<string, string>} */ ctx) =>
+  render(`\${{ ${(jobField(name, "if") ?? "").replace(/^"(.*)"$/, "$1")} }}`, ctx) === "true";
+const push = (/** @type {string} */ ref) => ({
+  "github.event_name": "push",
+  "github.head_ref": "",
+  "github.ref": ref,
+});
+
+describe("the CI workflow's prior job", () => {
+  const lookup = stepOf("prior", /run: node ci\/prior-verdict\.mjs/);
+  const upload = stepOf("prior", /uses: actions\/upload-artifact@/);
+  const writer = stepOf("verdict", /run: node ci\/write-verdict\.mjs/);
+  const verdictUpload = stepOf("verdict", /uses: actions\/upload-artifact@/);
+  const pr = (/** @type {string} */ head) => ({
+    "github.event_name": "pull_request",
+    "github.head_ref": head,
+    "github.ref": "refs/pull/7/merge",
+  });
+  const dispatch = {
+    "github.event_name": "workflow_dispatch",
+    "github.head_ref": "",
+    "github.ref": "refs/heads/x",
+  };
+  const others = ["static", "test", "verdict"];
+
+  it("runs only on a push to main and on a pull request", () => {
+    expect(runs("prior", push("refs/heads/main"))).toBe(true);
+    expect(runs("prior", pr("slice/x/1"))).toBe(true);
+    expect(runs("prior", push(`refs/heads/${tiers.refPrefix}unit/slice/x`))).toBe(false);
+    expect(runs("prior", dispatch)).toBe(false);
+  });
+
+  it("reads the Actions API, checks out the commit and its parents, and exposes found", () => {
+    expect(job("prior")).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}actions: read$/m);
+    expect(field(stepOf("prior", /uses: actions\/checkout@/), "fetch-depth")).toBe("2");
+    expect(steps("prior").some((s) => /pnpm install/.test(s))).toBe(false);
+    expect(job("prior")).toMatch(/^ {4}outputs:\n {6}found: \$\{\{ steps\.prior\.outputs\.found \}\}$/m);
+    expect(field(lookup, "id")).toBe("prior");
+    expect(field(lookup, "GH_TOKEN")).toBe("${{ github.token }}");
+    expect(field(lookup, "PRIOR_SHA")).toBe("${{ github.sha }}");
+    expect(field(lookup, "VERDICT_COMMIT")).toBe(field(writer, "VERDICT_COMMIT"));
+    expect(field(lookup, "VERDICT_RUN_ID")).toBe(field(writer, "VERDICT_RUN_ID"));
+  });
+
+  it("uploads the verdict it carries only on found, as the verdict job does", () => {
+    expect(steps("prior").indexOf(upload)).toBeGreaterThan(steps("prior").indexOf(lookup));
+    expect(field(upload, "if")).toBe("steps.prior.outputs.found == 'true'");
+    expect(field(upload, "uses")).toBe(field(verdictUpload, "uses"));
+    expect(field(upload, "name")).toBe(VERDICT_ARTIFACT);
+    expect(field(upload, "path")).toBe(field(lookup, "VERDICT_OUT"));
+    expect(basename(field(upload, "path") ?? "")).toBe(VERDICT_FILE);
+    for (const key of ["if-no-files-found", "retention-days", "overwrite"])
+      expect(field(upload, key)).toBe(field(verdictUpload, key));
+  });
+
+  it("is needed by every other job, which skip on found and run otherwise", () => {
+    expect(jobField("static", "needs")).toBe("prior");
+    expect(jobField("test", "needs")).toBe("prior");
+    for (const event of [push("refs/heads/main"), pr("slice/x/1"), pr("feature/y")])
+      for (const name of others) {
+        expect(runs(name, { ...event, "needs.prior.outputs.found": "true" })).toBe(false);
+        expect(runs(name, { ...event, "needs.prior.outputs.found": "false" })).toBe(true);
+      }
+  });
+
+  it("leaves found empty on a ci/ push or a dispatch, where every other job runs", () => {
+    for (const event of [push(`refs/heads/${tiers.refPrefix}unit/slice/x`), dispatch])
+      for (const name of others) expect(runs(name, { ...event, "needs.prior.outputs.found": "" })).toBe(true);
+  });
+
+  it("keeps every job skipped on a prd/ or hotfix/ pull request", () => {
+    for (const head of ["prd/x", "hotfix/y"]) {
+      expect(runs("prior", pr(head))).toBe(false);
+      for (const name of others)
+        expect(runs(name, { ...pr(head), "needs.prior.outputs.found": "" })).toBe(false);
     }
   });
 });
@@ -242,8 +332,8 @@ describe("the CI workflow's verdict", () => {
   const upload = stepOf("verdict", /uses: actions\/upload-artifact@/);
   const download = stepOf("verdict", /uses: actions\/download-artifact@/);
 
-  it("needs the static job and every shard, and runs whatever they did", () => {
-    expect(jobField("verdict", "needs")).toBe("[static, test]");
+  it("needs prior, the static job and every shard, and runs whatever they did", () => {
+    expect(jobField("verdict", "needs")).toBe("[prior, static, test]");
     expect(jobField("verdict", "if")).toMatch(/^always\(\) && /);
   });
 
