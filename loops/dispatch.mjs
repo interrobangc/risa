@@ -3630,6 +3630,8 @@ export function tick(
   let homeClaims = null;
   /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
   let keepsInbox = false;
+  /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
+  let away = false;
   if (home)
     try {
       const h = home.homeTick({
@@ -3665,6 +3667,7 @@ export function tick(
         homeMe = h.me ?? homeMe;
         homeClaims = h.homes ?? null;
         keepsInbox = h.keepsInbox === true;
+        away = Boolean(h.away?.[h.name]);
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
       }
     } catch (e) {
@@ -4028,7 +4031,15 @@ export function tick(
   }
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
+  // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
+  /** @type {import("./dispatch-context.mjs").RotationGates} */
   const gates = { project: homeBlocked, inbox: homeInbox };
+  if (placing && away && claimsTarget && claimsRead) {
+    const project = claimsTarget.project;
+    gates.lanes = claimsRead.claims
+      .filter((c) => c.state === "running" && c.machine === homeMe && c.project === project)
+      .map((c) => c.topic);
+  }
   // The context follow-up: apart from the pick, and never in the way of its action.
   // Not while limited: a rotation or its question's helper opens a claude.
   try {

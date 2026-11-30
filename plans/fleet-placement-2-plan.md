@@ -6,16 +6,20 @@
 
 **From the user:** none yet.
 
+**Landing mode:** run everything through (started run-through, 2026-11-29): start every ready slice, land each green wave, ask only real questions.
+
 **Models:** slices on opus (none marked sonnet).
 
 | Slice | Wave | State   | Merge into `prd/fleet-placement-2` |
 | ----- | ---- | ------- | ---------------------------------- |
-| 1     | 1    | planned |                                    |
-| 2     | 1    | planned |                                    |
+| 1     | 1    | merged  | 06d3fa71 (fe765387)                |
+| 2     | 1    | merged  | bbf4f90c (ce126ed5)                |
 | 3     | 2    | planned |                                    |
 | 4     | 3    | planned |                                    |
 
-**Backlog:** RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
+**Wave 1:** both slices merged; unit CI green (run 46353853095 on d291d4a7); sync not needed; slice worktrees removed; PR #184 open; Codex out of credits (review exit 4), so landing with `--no-review`. Machinery doc: away rotation and `fleet queue` folded in. Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
+
+**Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
 ## Architectural decisions
 
