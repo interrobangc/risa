@@ -34,6 +34,14 @@
 // worktrees (prd/, plan/ and slice/ branches) and their sessions, each kept row waiting on
 // AWAY_MARK (an `after` no row is), so the pick over them reopens, asks or does nothing,
 // never starts or plans (dispatch.mjs takes its reopen or ask past the home gate).
+//
+// placeTick (pure, its effects injected) is one placement on a machine away from the
+// project's home: the first entry runnableHere passes (HERE: each entry's facts, hereOf
+// gathers them); another project's: nothing (that repo's dispatcher places it); this
+// project's: `claim` (refused: one line naming the holder, nothing more), then `onTrunk`
+// (the main checkout clean and on the trunk branch), `fastForward` (the trunk only, to
+// origin's), `ready` (readiness without a fetch) and `start`; a failure after the claim
+// calls `drop` and names the step. `{ placed: topic | null, lines }`.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -176,6 +184,76 @@ export function firstRunnable(queue, hereOf) {
   return { entry: null, verdicts };
 }
 
+/**
+ * One step's outcome, as the effects give it: ok, or why not.
+ * @typedef {{ ok: boolean, why?: string | null }} Step
+ */
+
+/** STEP run, a throw its failure. @param {() => Step} step @returns {Step} */
+const tryStep = (step) => {
+  try {
+    return step();
+  } catch (e) {
+    return { ok: false, why: e instanceof Error ? e.message : String(e) };
+  }
+};
+
+/**
+ * One away tick's placement: the first entry of QUEUE HERE passes, claimed, checked and
+ * started when it is PROJECT's; a failure after the claim drops it. Pure but for the
+ * effects.
+ * @param {{ project: string, queue: Entry[], here: (e: Entry) => Here,
+ *   claim: (e: Entry, o: { at: string }) => { ok: boolean, holder: string | null },
+ *   onTrunk: (e: Entry) => Step, fastForward: (e: Entry) => Step, ready: (e: Entry) => Step,
+ *   start: (e: Entry) => Step, drop: (e: Entry) => void, now: number }} opts
+ * @returns {{ placed: string | null, entry: Entry | null, lines: string[] }}
+ */
+export function placeTick({ project, queue, here, claim, onTrunk, fastForward, ready, start, drop, now }) {
+  const { entry } = firstRunnable(queue, here);
+  if (!entry || entry.project !== project) return { placed: null, entry: null, lines: [] };
+  const name = `${entry.project}/${entry.topic}`;
+  /** @type {{ ok: boolean, holder: string | null }} */
+  let got;
+  try {
+    got = claim(entry, { at: new Date(now).toISOString() });
+  } catch (e) {
+    return {
+      placed: null,
+      entry,
+      lines: [`fleet: claiming ${name} failed (${e instanceof Error ? e.message : String(e)}); not placed`],
+    };
+  }
+  if (!got.ok)
+    return {
+      placed: null,
+      entry,
+      lines: [`fleet: ${name} is claimed by ${got.holder ?? "another machine"}; not placed`],
+    };
+  /** @type {[string, (e: Entry) => Step][]} */
+  const steps = [
+    ["the trunk check", onTrunk],
+    ["the fast-forward", fastForward],
+    ["the readiness", ready],
+    ["the start", start],
+  ];
+  for (const [label, step] of steps) {
+    const r = tryStep(() => step(entry));
+    if (r.ok) continue;
+    let dropped = "its claim dropped";
+    try {
+      drop(entry);
+    } catch (e) {
+      dropped = `dropping its claim failed (${e instanceof Error ? e.message : String(e)})`;
+    }
+    return {
+      placed: null,
+      entry,
+      lines: [`fleet: placing ${name} stopped at ${label}${r.why ? ` (${r.why})` : ""}; ${dropped}`],
+    };
+  }
+  return { placed: entry.topic, entry, lines: [`fleet: placed ${name} here (claimed from the queue)`] };
+}
+
 /** Whether PID is a live process (EPERM: alive, someone else's). */
 const pidAlive = (/** @type {number} */ pid) => {
   try {
@@ -264,17 +342,19 @@ export function queueNow({ store, env = process.env, now }) {
 }
 
 /**
- * This machine's verdict on each entry of QUEUE: the machine config's lanes and tags, the
- * load gate, the homes file's last fetched copy, and each project's checkout here (its
- * dispatcher, its plan on origin's trunk). A project with no checkout here: no plan, no
- * dispatcher.
- * @param {Entry[]} queue
+ * This machine's facts for runnableHere on each entry, as a function of the entry: the
+ * machine config's lanes and tags, the load gate (GATE, else read), the homes file's last
+ * fetched copy, and each project's checkout here (its dispatcher, its plan on origin's
+ * trunk). A project with no checkout here: no plan, no dispatcher. SELF: the calling
+ * dispatcher's own project, whose dispatcher is the caller (its brakes its own to check) and
+ * whose plan PUBLISHED says.
  * @param {{ store: ReadStore, records: Here["records"], machine: string,
  *   config: import("./machine.mjs").Machine | null, env: Record<string, string | undefined>,
- *   now: number }} opts
- * @returns {{ entry: Entry, verdict: Verdict }[]}
+ *   now: number, gate?: { busy?: boolean } | null,
+ *   self?: { project: string, published: (topic: string) => boolean } }} opts
+ * @returns {(e: Entry) => Here}
  */
-export function verdictsHere(queue, { store, records, machine, config, env, now }) {
+export function hereOf({ store, records, machine, config, env, now, gate, self }) {
   /** @type {Record<string, { machine: string }>} */
   let homes = {};
   try {
@@ -294,23 +374,37 @@ export function verdictsHere(queue, { store, records, machine, config, env, now 
       if (!(e instanceof ConfigError)) throw e;
     }
   }
-  const gate = readLoadGate(env);
+  const load = gate === undefined ? readLoadGate(env) : gate;
   const laneRoom = { cap: laneCapOf(config), running: runningLanes(config, { now }) };
   const tags = tagsOf(config);
-  return queue.map((entry) => {
+  return (entry) => {
     const main = mains[entry.project];
-    const verdict = runnableHere(entry, {
+    const own = self?.project === entry.project;
+    return {
       machine,
       records,
       home: homes[entry.project]?.machine ?? null,
-      gate,
+      gate: load,
       laneRoom,
       tags,
-      published: main ? publishedIn(main, entry.topic, env) : false,
-      dispatcher: main ? dispatcherHere(main) : { ok: false, why: "no checkout of it here" },
-    });
-    return { entry, verdict };
-  });
+      published: own ? self.published(entry.topic) : main ? publishedIn(main, entry.topic, env) : false,
+      dispatcher: own
+        ? { ok: true, why: null }
+        : main
+          ? dispatcherHere(main)
+          : { ok: false, why: "no checkout of it here" },
+    };
+  };
+}
+
+/**
+ * This machine's verdict on each entry of QUEUE (hereOf's facts).
+ * @param {Entry[]} queue @param {Parameters<typeof hereOf>[0]} opts
+ * @returns {{ entry: Entry, verdict: Verdict }[]}
+ */
+export function verdictsHere(queue, opts) {
+  const here = hereOf(opts);
+  return queue.map((entry) => ({ entry, verdict: runnableHere(entry, here(entry)) }));
 }
 
 /**

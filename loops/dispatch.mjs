@@ -229,6 +229,15 @@
 // alone (fleet-queue.mjs awayFacts) takes its reopen, or its ask after the last reopen, past
 // the home gate, as does the resume of a lane's session; anything else stays held (the
 // tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
+//
+// The placement (fleet-queue.mjs placeTick, fleet-placement-2): away from the home, not
+// paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
+// resume, the first offer in the store's queue this machine can run (runnableHere), when it
+// is this project's, is claimed (claimIn, on the start's account), the main checkout checked
+// clean on the trunk, the trunk fast-forwarded to origin's, its readiness read (no fetch), and
+// it becomes this tick's start past the home gate (the worktree, the record, the session); a
+// failure after the claim, the start case's included, drops it (dropIn). A dry run prints
+// `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -958,10 +967,10 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
  *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
  *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
- *   Partial<Pick<typeof import("./ready.mjs"), "readyAll">> &
+ *   Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
  *   Partial<Pick<typeof import("./fleet-claims.mjs"), "applyClaims" | "claimsNow" | "claimIn" | "renewIn" |
  *     "landIn" | "dropIn" | "homeStep" | "laneStep">> &
- *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts">>} FleetDigest
+ *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>} FleetDigest
  */
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -1020,6 +1029,7 @@ async function loadFleet() {
     ...(machine && ready
       ? {
           readyAll: ready.readyAll,
+          readinessOf: ready.readinessOf,
           machineStep: machine.machineStep,
           machineRecordOf: machine.machineRecordOf,
           runningLanes: machine.runningLanes,
@@ -1038,7 +1048,14 @@ async function loadFleet() {
           laneStep: claims.laneStep,
         }
       : {}),
-    ...(queue ? { awayFacts: queue.awayFacts } : {}),
+    ...(queue
+      ? {
+          awayFacts: queue.awayFacts,
+          placeTick: queue.placeTick,
+          queueNow: queue.queueNow,
+          hereOf: queue.hereOf,
+        }
+      : {}),
   };
 }
 
@@ -3372,6 +3389,100 @@ export function branchMerged(main, topic, { config, done }) {
 }
 
 /**
+ * The tick's placement (fleet-queue.mjs placeTick) on a machine away from the project's home:
+ * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
+ * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
+ * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
+ * fast-forwarded to origin's (`git merge --ff-only`), readinessOf without a fetch, START
+ * making the topic the tick's start, and dropIn on a failure after the claim. Its lines go
+ * to OUT; the topic placed, else null. A dry run claims, fast-forwards and drops nothing: it
+ * prints `fleet: would place …` and starts nothing.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: Required<FleetDigest>, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
+ *   machine: string, gate: { busy?: boolean } | null, env: NodeJS.ProcessEnv, now: number,
+ *   dryRun: boolean, account: (topic: string) => string | null,
+ *   start: (topic: string, why: string) => void, out: (l: string) => void }} opts
+ * @returns {string | null}
+ */
+export function placeStep(p, { fleet, target, machine, gate, env, now, dryRun, account, start, out }) {
+  const { project, store } = target;
+  const m = loadMachineConfig({ env });
+  const { queue, records } = fleet.queueNow({ store, env, now });
+  const here = fleet.hereOf({
+    store,
+    records,
+    machine,
+    config: m,
+    env,
+    now,
+    gate,
+    self: { project, published: (topic) => publishedPlan(p.main, topic, env) !== null },
+  });
+  const trunk = branchKinds(loadConfig({ env }).config).trunk;
+  const git = (/** @type {string[]} */ args) => run("git", ["-C", p.main, ...args], { timeout: 30_000 });
+  const lastLine = (/** @type {{ out: string, err: string, code: number | null }} */ r) =>
+    (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
+  const ok = { ok: true, why: null };
+  if (dryRun) {
+    const r = fleet.placeTick({
+      project,
+      queue,
+      here,
+      claim: () => ({ ok: true, holder: machine }),
+      onTrunk: () => ok,
+      fastForward: () => ok,
+      ready: () => ok,
+      start: () => ok,
+      drop: () => {},
+      now,
+    });
+    if (r.placed)
+      out(
+        `fleet: would place ${project}/${r.placed} here (claim it, fast-forward ${trunk} to origin's, check its readiness, start it)`,
+      );
+    return null;
+  }
+  const r = fleet.placeTick({
+    project,
+    queue,
+    here,
+    claim: (e, { at }) => {
+      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
+      return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
+    },
+    onTrunk: () => {
+      const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
+      if (!dirty.ok) return { ok: false, why: `git status ${lastLine(dirty)}` };
+      if (dirty.out.trim()) return { ok: false, why: "the main checkout has uncommitted changes" };
+      const on = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      const branch = on.ok ? on.out.trim() : "";
+      if (branch !== trunk)
+        return {
+          ok: false,
+          why: `the main checkout isn't on ${trunk} (${branch ? `on ${branch}` : "no branch"})`,
+        };
+      return ok;
+    },
+    fastForward: () => {
+      const ff = git(["merge", "--ff-only", "--quiet", `origin/${trunk}`]);
+      return ff.ok ? ok : { ok: false, why: lastLine(ff) };
+    },
+    ready: () => {
+      const r = fleet.readinessOf({ main: p.main, env, fetch: false, machine: m });
+      return r.ready ? ok : { ok: false, why: r.why.join("; ") };
+    },
+    start: (e) => {
+      start(e.topic, `placed here from the fleet queue (offered by ${project}'s home)`);
+      return ok;
+    },
+    drop: (e) => void fleet.dropIn(store, { project, topic: e.topic, by: machine }),
+    now,
+  });
+  for (const l of r.lines) out(l);
+  return r.placed;
+}
+
+/**
  * The tick's lane step (fleet-claims.mjs laneStep): this machine's claims on the project's
  * topics, a lane live while its worktree is here (or CLAIMED, this tick's start); at HOME, a
  * landed claim goes once its row reads done. No store write on a dry run. Its lines.
@@ -3959,6 +4070,49 @@ export function tick(
         });
     }
   }
+  // The placement (fleet-queue.mjs placeTick): away from the home, no brake on and no claimed
+  // lane cared for, the queue's first offer this machine can run, when it is this project's.
+  /** The topic placed here this tick: its claim this machine's, its start this tick's. */
+  let placed = /** @type {string | null} */ (null);
+  const placer = claimsTarget;
+  if (
+    placing &&
+    away &&
+    !laneCare &&
+    placer &&
+    claimsRead &&
+    fleet?.placeTick &&
+    fleet.queueNow &&
+    fleet.hereOf &&
+    fleet.claimIn &&
+    fleet.dropIn &&
+    fleet.readinessOf &&
+    !facts.paused &&
+    (facts.drain?.state ?? "normal") === "normal"
+  )
+    try {
+      placed = placeStep(p, {
+        fleet: /** @type {Required<FleetDigest>} */ (fleet),
+        target: placer,
+        machine: homeMe,
+        gate: g.gate,
+        env,
+        now,
+        dryRun,
+        account: (topic) => accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env),
+        start: (topic, why) => {
+          choice = {
+            action: "start",
+            topic,
+            why,
+            reasons: choice.reasons.filter((r) => r.topic !== topic),
+          };
+        },
+        out: (l) => homeLines.push(l),
+      });
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; nothing placed`);
+    }
   // A dry run names a hold's date and reason beside it (the list rows carry them; a bare hold prints as it was).
   if (dryRun) {
     const since = new Map(
@@ -4031,7 +4185,7 @@ export function tick(
           machine: homeMe,
           home: holds === true,
           rows: facts.rows,
-          claimed: started?.start ? (choice.topic ?? null) : null,
+          claimed: placed ?? (started?.start ? (choice.topic ?? null) : null),
           env,
           now,
           dryRun,
@@ -4318,6 +4472,16 @@ export function tick(
       // Undoes this tick's worktree (rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so rm.sh could mark the topic done or clear a standing row's hot files).
+      // A placed start that never ran gives its claim back (placeStep's claim).
+      const unplace = () => {
+        if (placed !== topic || !claimsTarget || !fleet?.dropIn) return "";
+        try {
+          fleet.dropIn(claimsTarget.store, { project: claimsTarget.project, topic, by: homeMe });
+          return `; its claim on ${claimsTarget.project}/${topic} dropped`;
+        } catch (e) {
+          return `; dropping its claim failed (${e instanceof Error ? e.message : String(e)})`;
+        }
+      };
       const undo = (/** @type {boolean} */ force) => {
         const gone = run("bash", [join(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
           cwd: p.main,
@@ -4333,7 +4497,7 @@ export function tick(
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
-        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}`);
+        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : unplace()}`);
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
@@ -4379,7 +4543,7 @@ export function tick(
       else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
-        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}`);
+        out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
       }
       break;
     }
