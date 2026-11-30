@@ -15,10 +15,10 @@
 | 1     | 1    | merged | 795241cc                         |
 | 2     | 1    | merged | f001bdb0                         |
 | 3     | 1    | merged | f332c993                         |
-| 4     | 2    | started | —                               |
-| 5     | 2    | started | —                               |
+| 4     | 2    | agent working | —                         |
+| 5     | 2    | agent working | —                         |
 | 6     | 3    | —      | —                                |
-| 7     | 2    | started | —                               |
+| 7     | 2    | agent working | —                         |
 
 ## Architectural decisions
 
