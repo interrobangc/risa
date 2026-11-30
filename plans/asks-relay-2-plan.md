@@ -8,14 +8,14 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave unasked).
 
-**Now:** wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; CI unit green, run 46337553718; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Next session: `risa sync`, then start wave 2 (slices 2, 3, 4 at once, each on opus). Docs at landing: none folded for wave 1 (the store's rules live in `loops/asks.mjs`'s header; no asks area doc); fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry. Main had been 2 B over the docs budget (`loops/docs/machinery.md`); trimmed and landed here.
+**Now:** wave 2 starting (session 2): synced (up to date with main), slices 2, 3, 4 started at once, each on opus. Wave 1 landed in main via PR #173 (`--no-review`: Codex out of credits; to-test/2026-11-29-2102-asks-relay-2.md; report filed). Docs at landing: fold the `--tidy` help/expiry into the docs with wave 2. Slice 1 note for 2 and 3: writers throw `AskError` on an archived id, so `ask --wait` and the dispatcher must read with `getAsk` first; `tidyAsks` takes `lockWaitMs`; an expired report archives one archive window after expiry.
 
 | Slice | Wave | State  | Merge into `prd/asks-relay-2` |
 | ----- | ---- | ------ | ----------------------------- |
 | 1     | 1    | merged | 459e84fb                      |
-| 2     | 2    | —      | —                             |
-| 3     | 2    | —      | —                             |
-| 4     | 2    | —      | —                             |
+| 2     | 2    | started | —                            |
+| 3     | 2    | started | —                            |
+| 4     | 2    | started | —                            |
 
 **Backlog:** claim RISA-429 as slice 1 starts; `done` after the last slice lands.
 
@@ -77,7 +77,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 1 · Check: loops/asks-ti
 
 **Acceptance criteria:**
 
-- Tick test (`loops/asks-tidy-tick.test.mjs`): a tick with a report filed 4 days before the fixture clock dismisses it with `expired: true` and prints the line; a tick with an answered ask 2 days old moves it to `archive/`; a dry-run tick changes no file; a tick with nothing to tidy prints no `asks:` line; an archived question that was the dispatcher's own ask (`state.asked`) is still read by id, so the tick doesn't ask again.
+- Tick test (a new `loops/asks-tidy-tick.test.mjs`): a tick with a report filed 4 days before the fixture clock dismisses it with `expired: true` and prints the line; a tick with an answered ask 2 days old moves it to `archive/`; a dry-run tick changes no file; a tick with nothing to tidy prints no `asks:` line; an archived question that was the dispatcher's own ask (`state.asked`) is still read by id, so the tick doesn't ask again.
 
 **Blocked by:** 1. **Blocks:** nothing.
 
