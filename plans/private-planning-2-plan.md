@@ -8,15 +8,17 @@
 
 | Slice | Wave | State       | Merge into `prd/private-planning-2` |
 | ----- | ---- | ----------- | ----------------------------------- |
-| 1     | 1    | merged      | 357b761a                            |
-| 2     | 2    | not started |                                     |
-| 3     | 2    | not started |                                     |
+| 1     | 1    | landed      | 357b761a                            |
+| 2     | 2    | merged      | 7ea6506d                            |
+| 3     | 2    | merged      | 37e3e564                            |
 | 4     | 3    | not started |                                     |
 | 5     | 3    | not started |                                     |
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1:** slice 1 merged at 357b761a; CI unit green (run 46325005616); PR #165; Codex out of credits, so landing with `--no-review` (2026-11-29). Next: wave 2 (slices 2 and 3) in a fresh session after rotate.
+**Wave 1:** landed in main through PR #165 (2026-11-29; unit green, run 46325005616; `--no-review`, Codex out of credits). Slice 1 worktree removed. Report filed.
+
+**Wave 2 (session 2, 2026-11-29):** slices 2 (7ea6506d) and 3 (37e3e564, fix 83a2a3fa) merged; agents on opus. Gate green: unit run 46327584122 on 656c58f1 (the first run, 46326504038, failed: fixtures copying only loops/ missed backlog/plan-home.mjs; check-plan now imports it lazily). Sync: no merge needed. Slice worktrees removed. PR #167 open; Codex review waited on, then land at tier unit. After landing: rotate; wave 3 (slices 4 and 5) in the fresh session. Lesson for 4-5: a `loops/` module loaded by other fixtures imports `backlog/` lazily. No docs at landing until part 3.
 
 **Backlog:** RISA-1199 stays open for part 3 (`private-planning-3`, its follow-on item RISA-1207); this topic leaves it `in-progress`.
 
