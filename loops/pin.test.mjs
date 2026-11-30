@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { startLines } from "./dispatch.mjs";
 import { pinWarning, pinWarningAt, runningRelease } from "./pin.mjs";
@@ -18,12 +19,15 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/** The fixture config with risaVersion PIN (undefined: none), as RISA_CONFIG. */
-const configWith = (/** @type {string | undefined} */ pin) => {
-  const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+/** The fixture config with risaVersion PIN (undefined: none) and EXTRA's keys, as RISA_CONFIG. */
+const configWith = (
+  /** @type {string | undefined} */ pin,
+  /** @type {Record<string, unknown>} */ extra = {},
+) => {
+  const raw = { ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), ...extra };
   if (pin === undefined) delete raw.risaVersion;
   else raw.risaVersion = pin;
-  const file = join(root, `risa-${pin ?? "none"}.json`);
+  const file = join(root, `risa-${pin ?? "none"}${Object.keys(extra).length ? "-extra" : ""}.json`);
   writeFileSync(file, `${JSON.stringify(raw)}\n`);
   return file;
 };
@@ -76,6 +80,17 @@ describe("pinWarningAt", () => {
     expect(at(join(root, "checkout"), "0.1.8")).toBeNull();
     // A config that doesn't load has no pin.
     expect(pinWarningAt(release, { HOME: home, RISA_CONFIG: join(root, "missing.json") })).toBeNull();
+    const broken = join(root, "broken.json");
+    writeFileSync(broken, "{ not json");
+    expect(pinWarningAt(release, { HOME: home, RISA_CONFIG: broken })).toBeNull();
+  });
+
+  it("warns on a mismatched pin in a config with a key only a newer release knows (RISA-1225)", () => {
+    const release = join(home, ".risa", "releases", "v0.2.0");
+    mkdirSync(release, { recursive: true });
+    const file = configWith("0.1.8", { newerOnlyKey: { planning: "store" } });
+    expect(() => loadConfig({ path: file })).toThrow(/newerOnlyKey/);
+    expect(pinWarningAt(release, { HOME: home, RISA_CONFIG: file })).toBe(WARNING);
   });
 });
 
