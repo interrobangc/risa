@@ -123,7 +123,7 @@ use_node || true
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
@@ -539,6 +539,7 @@ render_to_test() {
   mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp)
   [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
+  [[ -z $head_pushed ]] || unchecked+=("$head_pushed")
   [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
   [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
@@ -857,8 +858,21 @@ raw=$(pr_state "$number") || die "gh couldn't read PR #$number"
 v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 head=$(field headSha) state=$(field state) url=$(field url)
-[[ $head == "$tip" ]] ||
-  die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
+# A stale PR head: under --no-review there's no Codex verdict to protect, so land
+# pushes the tip (never forced) and reads the PR again; else it refuses.
+if [[ $head != "$tip" ]]; then
+  [[ -n $noreview ]] ||
+    die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
+  git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+    die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
+  head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
+  echo "$head_pushed"
+  raw=$(pr_state "$number") || die "gh couldn't read PR #$number after the push"
+  v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+  head=$(field headSha) state=$(field state) url=$(field url)
+  [[ $head == "$tip" ]] ||
+    die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
+fi
 line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
 if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
   echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
