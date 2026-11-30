@@ -15,7 +15,7 @@
 | 1     | 1    | merged                | 459e84fb                      |
 | 2     | 2    | started               | —                             |
 | 3     | 2    | handed off (0c3c1b0a) | —                             |
-| 4     | 2    | started               | —                             |
+| 4     | 2    | handed off (db396f22) | —                             |
 
 **Backlog:** claim RISA-429 as slice 1 starts; `done` after the last slice lands.
 
