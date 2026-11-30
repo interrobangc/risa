@@ -3308,18 +3308,27 @@ function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
 
 /**
  * TOPIC's plan file on origin's trunk (the last fetched copy), or null: not there, or no
- * git to read it. What the offer needs before the fleet sees it.
+ * git to read it. With `inbox.planning`, the plan's home answers (`plans show … --ref
+ * origin/<trunk>`): the store's copy for a store topic. What the offer needs before the
+ * fleet sees it.
  * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} env
  */
 export function publishedPlan(main, topic, env = process.env) {
   try {
     const config = loadConfig({ env }).config;
-    const ref = `origin/${branchKinds(config).trunk}:${config.paths.plans}/${topic}-plan.md`;
-    return execFileSync("git", ["-C", main, "show", ref], {
+    const trunk = `origin/${branchKinds(config).trunk}`;
+    const opts = /** @type {const} */ ({
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
     });
+    if (config.inbox?.planning === true)
+      return execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        { ...opts, cwd: main, env },
+      );
+    return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
   } catch {
     return null;
   }
