@@ -100,6 +100,9 @@
 //                                            --note: each item gets the note, in the same commit
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
+//   backlog reopen B-n --why <text>     a finished item (archived too: moved back) to triaged, commit
+//                                            and owner cleared, topic kept, a "Reopened" note; an open
+//                                            (inbox, triaged, in-progress) one is refused
 //   backlog claim B-n… [--as OWNER] [--force]   owner defaults to your branch
 //   backlog release B-n…
 //   backlog done B-n… [--commit SHA]    work merged into its PRD branch (default: your HEAD)
@@ -1988,6 +1991,16 @@ function main() {
         for (const id of list) fmt.addNote(target(b, c, id, opts.archived), { text, ...ctx() });
       });
       return console.log(`noted ${list.join(", ")}`);
+    }
+    case "reopen": {
+      const usage = `usage: reopen ${fmt.IDS.prefix}n --why <text>`;
+      if (pos.length !== 1 || !opts.why?.trim()) throw new fmt.BacklogError(usage);
+      const [id] = ids(pos);
+      write("reopen", about([id], "reopen"), (b, c) => {
+        if (b.archived?.includes(id)) fmt.unarchive(b, c.archive(), id);
+        fmt.reopen(b, id, { why: opts.why, ...ctx() });
+      });
+      return console.log(`reopened ${id}`);
     }
     case "claim": {
       const owner = opts.as ?? myBranch();
