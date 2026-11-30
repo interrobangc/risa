@@ -1,5 +1,5 @@
-// The dispatcher's keep-alive: one session of each kept kind (`backlog`, `inbox`)
-// stays open, outside the PRD slots. Pure: the facts in, one decision per kind
+// The dispatcher's keep-alive: one session of each kept kind (`backlog`, `inbox`,
+// and `tender` unless RISA_TENDER is `off`: keptKinds) stays open, outside the PRD slots. Pure: the facts in, one decision per kind
 // out; dispatch.mjs gathers and acts.
 //
 // A kind with a reason in `unready` isn't opened: the inbox session's bare
@@ -52,6 +52,11 @@ export const PERSONA_TAG = "[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)+ · ";
 
 /** The kinds kept alive; each one's session is named after it. */
 export const KEPT_KINDS = ["backlog", "inbox"];
+/** The tender (queue-tender): kept beside them unless RISA_TENDER is `off`. */
+export const TENDER_KIND = "tender";
+/** The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`. */
+export const keptKinds = (/** @type {Record<string, string | undefined>} */ env = process.env) =>
+  env.RISA_TENDER === "off" ? [...KEPT_KINDS] : [...KEPT_KINDS, TENDER_KIND];
 /** The answers the keep-alive question offers. */
 export const KEEP_OPTIONS = ["open again", "stop keeping it alive"];
 /** This many quick deaths in a row get the question instead of another open. */
@@ -128,7 +133,7 @@ export function clearKeepStops(/** @type {KeepState | undefined} */ keep) {
  * @returns {KeepDecision[]}
  */
 export function keepAliveDecision({
-  kinds = KEPT_KINDS,
+  kinds = keptKinds(),
   sessions = [],
   processes = null,
   keep = {},
