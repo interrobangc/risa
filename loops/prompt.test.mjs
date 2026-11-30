@@ -1105,6 +1105,41 @@ describe("plan and backlog", () => {
     expect(text).toContain("what waits on the user");
   });
 
+  it("backlog leaves the lane moves to a live tender, and keeps them itself with none", () => {
+    const withDispatcher = () => {
+      const lock = join(loops, ".dispatch.lock");
+      mkdirSync(loops, { recursive: true });
+      writeFileSync(lock, `${process.pid}\n`);
+      try {
+        return ok("backlog", "--guide");
+      } finally {
+        rmSync(lock);
+      }
+    };
+    for (const text of [ok("backlog", "--guide"), withDispatcher()]) {
+      const lines = text.split("\n");
+      const at = lines.findIndex((l) => l.startsWith("- **The tender**"));
+      const rule = lines[at] ?? "";
+      expect(rule).toContain(
+        "while `pnpm prd tend`'s first line says `tender: live`, leave the lane moves to it",
+      );
+      expect(rule).toContain(
+        "no nudges, close-out proposals, dispatcher restarts or priority moves of your own",
+      );
+      expect(rule).toContain("Read its reports in the catch-up");
+      expect(rule).toContain("relay the stall questions it hands over like any other");
+      expect(rule).toContain("With `tender: none`, keep the queues moving yourself");
+      // Beside the run line, just after it.
+      expect(lines[at - 1]).toMatch(/^- (\*\*The dispatcher is running|No dispatcher is running)/);
+      // The catch-up: a live tender takes a stall first; with none, the lane actions as today.
+      expect(text).toContain(
+        'A "looks stuck" ask is a lane check, never stale noise: while a tender is live (below), it handles it first; with none, read that PRD\'s last commit',
+      );
+      expect(text).toContain("propose closing it out (`pnpm prd rm <topic>`, sent to its session)");
+      expect(text).toContain("check the dispatcher's dry run for topics passed over with no free slot");
+    }
+  });
+
   it("backlog asks one multi-select question first and loads the guide only after the picks", () => {
     const text = ok("backlog");
     expect(text).toContain("**First, and nothing else:** run `pnpm prd asks --short`");
