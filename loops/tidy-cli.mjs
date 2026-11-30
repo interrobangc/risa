@@ -58,6 +58,8 @@ const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {})
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) =>
   run("git", ["--no-optional-locks", "-C", cwd, ...args]);
 const lines = (/** @type {string} */ s) => s.split("\n").filter(Boolean);
+const tipOf = (/** @type {string} */ main, /** @type {string} */ ref) =>
+  git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
 const ageSecs = (/** @type {string} */ p, /** @type {number} */ now) => {
   try {
     return Math.max(0, Math.round((now - statSync(p).mtimeMs) / 1000));
@@ -244,28 +246,34 @@ export function collectPlanningLeaks(main, trunk, kept = []) {
   });
 }
 
-/** The facts tidy() sorts, for the main checkout MAIN. */
-export function collectTidyFacts({
-  main = "",
+/**
+ * The worktrees' facts, the step of collectTidyFacts that reads lsof's result R
+ * (spawnSync's): each worktree's branch state, what keeps it busy (a process
+ * working in it, unknown when the inspection failed; its dev server; a lease)
+ * and, for a merged slice, what holds it (its topic's OUTSTANDING runs, its
+ * wave). BASE is collectFacts' for MAIN. Also the processes' cwds (null when
+ * the inspection failed).
+ * @param {{
+ *   main: string,
+ *   base: ReturnType<typeof collectFacts>,
+ *   env?: NodeJS.ProcessEnv,
+ *   lsof: Parameters<typeof processCwds>[0],
+ *   outstanding?: () => ReturnType<typeof outstandingRuns>,
+ * }} facts
+ */
+export function worktreeFacts({
+  main,
+  base,
   env = process.env,
-  now = Date.now(),
-  lsof = spawnSync("lsof", ["-nP", "-d", "cwd", "-Fn"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    env,
-  }),
+  lsof,
   outstanding = () =>
     outstandingRuns({
       git: (args) => git(main, args),
       gh: (args) => hostGh(args, { cwd: main, timeout: 15_000 }),
     }),
-  table = undefined,
-  cwdOf = undefined,
-  claude = undefined,
-} = {}) {
+}) {
   const trunk = env.TRUNK || "dev";
   const loops = join(main, ".loops");
-  const base = collectFacts({ main, env, now });
 
   // Tips that landed: a merged (non-first) parent of a merge commit on dev.
   const landedTips = new Set(
@@ -273,7 +281,6 @@ export function collectTidyFacts({
       l.split(" ").slice(1),
     ),
   );
-  const tipOf = (/** @type {string} */ ref) => git(main, ["rev-parse", "--verify", "--quiet", ref]).out;
   const inTrunk = (/** @type {string} */ ref) => git(main, ["merge-base", "--is-ancestor", ref, trunk]).ok;
 
   // An inspection that failed keeps every worktree as busy: unknown, not idle.
@@ -282,7 +289,7 @@ export function collectTidyFacts({
   const leases = (base.locks ?? []).filter((l) => l.kind === "lease" && l.alive);
   const worktrees = base.worktrees.map((w) => {
     const dir = join(loops, w.name);
-    const t = w.branch ? tipOf(w.branch) : "";
+    const t = w.branch ? tipOf(main, w.branch) : "";
     const proc = cwds?.find((c) => c.cwd === dir || c.cwd.startsWith(`${dir}/`));
     const lease = leases.find((l) => l.holder === w.name || l.holder?.startsWith(`${w.name}: `));
     const busy = unknown
@@ -305,7 +312,6 @@ export function collectTidyFacts({
       stack: w.stack,
     };
   });
-  const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   // A merged slice stays until its wave lands and no run of its topic is out.
   const merged = worktrees.filter((w) => w.merged && branchKinds().sliceOf(w.branch));
@@ -323,6 +329,32 @@ export function collectTidyFacts({
             : "its wave hasn't landed";
     if (held) Object.assign(w, { held });
   }
+  return { worktrees, cwds };
+}
+
+/**
+ * The facts tidy() sorts, for the main checkout MAIN. BASE: collectFacts' for
+ * MAIN, when the caller already has it.
+ */
+export function collectTidyFacts({
+  main = "",
+  env = process.env,
+  now = Date.now(),
+  lsof = spawnSync("lsof", ["-nP", "-d", "cwd", "-Fn"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env,
+  }),
+  outstanding = undefined,
+  base = collectFacts({ main, env, now }),
+  table = undefined,
+  cwdOf = undefined,
+  claude = undefined,
+} = {}) {
+  const trunk = env.TRUNK || "dev";
+  const loops = join(main, ".loops");
+  const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, outstanding });
+  const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const sessions = readRecords(sessionsDir).map(({ name, record }) => {
@@ -354,7 +386,7 @@ export function collectTidyFacts({
   const branches = lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out).map(
     (name) => {
       let parent = parentOf(name, trunk);
-      if (!tipOf(parent)) parent = trunk;
+      if (!tipOf(main, parent)) parent = trunk;
       return {
         name,
         worktree: checkedOut.has(name),
