@@ -10,7 +10,7 @@
 // scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
 // (loops/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-global-setup.mjs).
@@ -25,7 +25,12 @@ const setupFiles = [
 const env = { RISA_LOAD_GATE: "off" };
 // In CI (.github/workflows/ci.yml), a JSON report as well: ci/write-verdict.mjs names its failed tests.
 const report = process.env.RISA_CI_REPORT;
-const reporting = report ? { reporters: ["default", "json"], outputFile: { json: report } } : {};
+// Beside Vitest's own reporters (`minimal` under an agent, which prints only failed files), a line of
+// progress at most once a minute as files end, so a long passing run isn't stopped as silence (RISA-1278).
+const progress = fileURLToPath(new URL("./loops/test-progress.mjs", import.meta.url));
+const reporting = report
+  ? { reporters: ["default", "json", progress], outputFile: { json: report } }
+  : { reporters: [...configDefaults.reporters, progress] };
 const load = testLoad();
 const { testTimeout, hookTimeout } = testLimits({ load });
 const workers = testWorkers({ load });

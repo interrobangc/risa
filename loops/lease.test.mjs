@@ -708,8 +708,15 @@ describe("takeLease (Node)", SLOW, () => {
   it("rejects when lease.sh gives up, and takes nothing with RISA_LEASES=off", async () => {
     const extra = { ...env, RISA_NODEK_SLOTS: "1" };
     const held = await takeLease("nodek", { env: extra });
-    await expect(takeLease("nodek", { wait: 1, env: extra })).rejects.toThrow(/exited with 75/);
+    // The give-up ends cleanly: it rejects in a few seconds, and its lease.sh is gone (RISA-1278).
+    const t0 = Date.now();
+    const gaveUp = await takeLease("nodek", { wait: 1, env: extra }).catch((e) => e);
+    expect(gaveUp.message).toMatch(/exited with 75/);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(() => process.kill(gaveUp.pid, 0)).toThrow();
+    expect(readdirSync(join(env[ROOT_VAR], "nodek", ".waiting"))).toEqual([]);
     await held.release();
+    expect(existsSync(dir("nodek", 1))).toBe(false);
     const off = await takeLease("nodek", { env: { ...extra, RISA_LEASES: "off" } });
     expect(off).toMatchObject({ n: 0, path: null });
     await off.release();
