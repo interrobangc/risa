@@ -13,7 +13,7 @@
 | Slice | Wave | State | Merge into `prd/self-recovery-7` |
 | ----- | ---- | ----- | -------------------------------- |
 | 1     | 1    | started | —                                |
-| 2     | 1    | started | —                                |
+| 2     | 1    | handed off (97db5306) | —                                |
 | 3     | 1    | started | —                                |
 | 4     | 2    | —     | —                                |
 | 5     | 2    | —     | —                                |
