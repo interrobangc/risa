@@ -13,6 +13,10 @@
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
 //
 // `--at` reads `HH:MM` (today, else tomorrow once past), an ISO time, or `+<n>m`.
+//
+// The cleanup: `oldJobs` picks the ended jobs (`done`, `failed`, `stopped`, `lost`)
+// whose end is past the keep, which `risa tidy` lists as safe and `--yes` deletes
+// (record, log and result file).
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,12 +24,14 @@ import { fileURLToPath } from "node:url";
 import {
   JobRefusal,
   groupLive,
+  jobState,
   jobsDir,
   logPath,
   mainCheckout,
   readRecord,
   readRecords,
   runnerAlive,
+  STATES,
   spawnRunner,
   writeRecord,
 } from "./job.mjs";
@@ -34,6 +40,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const TICK_USAGE = "usage: risa job tick [--drain <state>] [--dry-run]";
 /** The drain states under which no `agent` job is re-armed. */
 const HELD = ["draining", "limited"];
+/** The states a job has ended in. */
+export const ENDED = ["done", "failed", "stopped", "lost"];
 
 // ---- pure ----------------------------------------------------------------------
 
@@ -100,6 +108,33 @@ export function tickActions(records, { alive, groupAlive, drain }) {
     actions.push({ type: "report", id: r.id, why });
   }
   return actions;
+}
+
+/**
+ * The ended jobs (`done`, `failed`, `stopped`, `lost`) whose end is more than KEEPMS
+ * before NOW, oldest first: never a `running` or `waiting` one (its runner lives), nor
+ * a `lost` one whose command's group is live (its record is `stop`'s only handle). A
+ * job's end is its `ended`; a lost one's is its record's last write (`written`, ms,
+ * which the caller reads from the file), else its `ended` or `started`.
+ * @param {any[]} records the records as written
+ * @param {number} now @param {number} keepMs
+ * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean }} o
+ * @returns {{ id: string, state: string, endedMs: number, ageMs: number }[]}
+ */
+export function oldJobs(records, now, keepMs, { alive, groupAlive }) {
+  /** @type {{ id: string, state: string, endedMs: number, ageMs: number }[]} */
+  const old = [];
+  for (const r of records) {
+    if (!r?.id || !STATES.includes(r.state)) continue;
+    const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
+    if (!ENDED.includes(state)) continue;
+    if (state === "lost" && groupAlive(r)) continue;
+    const endedMs =
+      state === "lost" && typeof r.written === "number" ? r.written : Date.parse(r.ended ?? r.started ?? "");
+    if (!Number.isFinite(endedMs) || now - endedMs <= keepMs) continue;
+    old.push({ id: r.id, state, endedMs, ageMs: now - endedMs });
+  }
+  return old.sort((a, b) => a.endedMs - b.endedMs);
 }
 
 // ---- the CLI --------------------------------------------------------------------
