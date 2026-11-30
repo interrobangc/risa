@@ -19,7 +19,9 @@
 
 **Wave 1:** landed in main as e5ba0945 through PR #184 (2026-11-29; unit CI green, run 46353853095; Codex out of credits, landed `--no-review`; report filed; machinery doc updated). Notes for later slices: `RISA_FLEET_PLACEMENT=off` isn't read by `queueNow` or the verb (the dispatcher wiring in slices 3 and 4 owns it); `firstRunnable(queue, hereOf)` exists for `placeTick`; `away` and `gates.lanes` are computed where `gates` is built in `dispatch.mjs`.
 
-**Wave 2:** synced 2026-11-29 (no merge needed); slice 3 merged as 0752d95a; unit CI green (run 46356239498, d21ee6b9); sync needed no merge; PR #186; Codex out of credits, landing `--no-review`; machinery doc updated. Slice 3 returns `laneCare` from the tick for slice 4 (gate placement on `!laneCare`). RISA-1220 (proposed, triaged): the resume step can stall a claimed lane behind an unclaimed limited session away from home.
+**Wave 2:** synced 2026-11-29 (no merge needed); slice 3 merged as 0752d95a; unit CI green (run 46356239498, d21ee6b9); sync needed no merge; landed in main as ed37605d through PR #186 (2026-11-30; Codex out of credits, `--no-review`; report filed; machinery doc updated).
+
+**Next (fresh session):** wave 3: `risa sync`, then start slice 4 (blocked by 3, landed). Slice 4 gates placement on the tick's `laneCare` (slice 3) and can load `placeTick` beside `awayFacts` in `loadFleet`. Consider folding RISA-1220 (limit `resumePrep` to lane sessions when away) into slice 4 if the user agrees. Slice 3 returns `laneCare` from the tick for slice 4 (gate placement on `!laneCare`). RISA-1220 (proposed, triaged): the resume step can stall a claimed lane behind an unclaimed limited session away from home.
 
 **Backlog:** RISA-1194's claim still names `prd/fleet-placement` (done); re-claiming with `--force` was refused by the permission guard, so it's left as is. RISA-1194 stays `in-progress` after this topic: `fleet-placement-3` carries moving a lane at rotation and placed planners.
 
