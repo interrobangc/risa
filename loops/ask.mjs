@@ -35,6 +35,12 @@
 //                                     each optional. --json lists oldest first, each ask with
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
+//   asks --tidy [--json]              the tidy (asks.mjs tidyAsks), as the dispatcher's tick runs
+//                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago
+//                                     expire (dismissed, `expired: true`), and answered or
+//                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
+//                                     the archive (read-only, still found by id). Prints one line
+//                                     (--json: { expired, archived } as id lists); exit 0
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
 //                                     kind backlog) is live, else `none`: whether to file or ask
@@ -89,10 +95,11 @@
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
-// holding epoch seconds that `ask` files at and `asks` lists from, so a
+// holding epoch seconds that `ask` files at and `asks` lists (and tidies) from, so a
 // countdown or an age reads from a fixed now; `--wait` keeps the real clock.
 import { readFileSync } from "node:fs";
 import {
+  ARCHIVE_DAYS,
   AskError,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
@@ -100,6 +107,7 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   RELAY_MIN,
+  REPORT_DAYS,
   TENDER_ASKER,
   TENDER_LINE,
   TENDER_MIN,
@@ -128,6 +136,7 @@ import {
   shorten,
   span,
   tenderLive,
+  tidyAsks,
   validateAsk,
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
@@ -245,6 +254,13 @@ const minutesOf = (/** @type {string} */ key, /** @type {number} */ fallback) =>
   const v = process.env[key];
   const n = Number(v);
   return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+/** A days knob from the environment (fractions allowed), else FALLBACK; anything but a number at least 0 is refused. */
+const daysOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
+  const v = process.env[key];
+  if (v == null || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : fail(`${key} must be a number of days at least 0, not "${v}"`);
 };
 /** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits. */
 const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
@@ -500,7 +516,7 @@ async function asks(argv) {
   const { opts, rest } = parse(
     argv,
     ["done", "relayed", "to-user"],
-    ["json", "short", "relay", "pushed", "go-between", "watch"],
+    ["json", "short", "relay", "pushed", "go-between", "watch", "tidy"],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
@@ -529,6 +545,21 @@ async function asks(argv) {
     return;
   }
   if (opts.watch) return watch(dir);
+  if (opts.tidy) {
+    const { expired, archived } = tidyAsks(dir, {
+      now: nowOf(),
+      reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
+      archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
+    });
+    const ids = (/** @type {any[]} */ l) => l.map((a) => a.id);
+    if (opts.json) console.log(JSON.stringify({ expired: ids(expired), archived: ids(archived) }, null, 2));
+    else if (!expired.length && !archived.length) console.log("Nothing to tidy.");
+    else
+      console.log(
+        `Tidied: ${expired.length} reports expired (${ids(expired).join(", ")}), ${archived.length} asks archived (${ids(archived).join(", ")}).`,
+      );
+    return;
+  }
   if (opts.relay) {
     const now = nowOf();
     const facts = await gatherFacts(dir);

@@ -1178,6 +1178,11 @@ describe("the go-between", () => {
       expect(text).toContain("or an earlier answer already settles is a one-tap confirm naming that source");
       expect(text).toContain("**Never answer for the user:**");
       expect(text).toContain("a digest for your next pause, never pushed");
+      // A stale report is re-checked against the live state; one moved past is dismissed, not passed on.
+      const relay = text.split("\n").find((l) => l.startsWith("- **The go-between**")) ?? "";
+      expect(relay).toContain(
+        "Check a report `--relay` marks stale against `pnpm prd status` and the registry (`pnpm backlog prd list`) before you pass it on: one the state has moved past, dismiss with `pnpm prd asks --done <id>` and don't pass on.",
+      );
       // Beside the messages watch, the main backlog session only.
       expect(text.indexOf("- **Messages from peers:**")).toBeLessThan(text.indexOf("- **The go-between**"));
       expect(text).toContain(
@@ -1190,6 +1195,11 @@ describe("the go-between", () => {
     expect(brief.indexOf("whether the user is free")).toBeLessThan(
       brief.indexOf("carry out the brief's _From the user_ lines"),
     );
+    // The stale re-check is the go-between's alone: the guide carries no go-between rule.
+    const guide = ok("backlog", "--guide");
+    expect(guide).not.toContain("- **The go-between**");
+    expect(guide).not.toContain("marks stale");
+    expect(guide).not.toContain("asks --done");
     // Without one, it leads the opening poll.
     expect(ok("backlog")).toContain(
       "With questions open, that AskUserQuestion's first question asks whether the user is free",
