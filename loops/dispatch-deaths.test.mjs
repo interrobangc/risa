@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "./asks.mjs";
 import { HELPER_SESSION, REOPEN_RESET_MS } from "./dispatch.mjs";
+import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
 import {
   git,
   main,
@@ -43,7 +44,7 @@ describe("deaths and the reopen ask", () => {
     setRows([{ topic: "a", state: "running" }]);
   };
 
-  it("the third death files one ask and pushes it, with no fourth reopen; each answer is acted on", () => {
+  it("the third death files one ask and pushes it, with no fourth reopen", () => {
     dying();
     ok();
     ok();
@@ -56,7 +57,7 @@ describe("deaths and the reopen ask", () => {
     expect(out).toContain("filed ask a1");
     const ask = askFile("a1");
     expect(ask).toMatchObject({ kind: "question", topic: "a", session: "dispatch" });
-    expect(ask.options).toEqual(["reopen again", "hold the topic"]);
+    expect(ask.options).toEqual(REOPEN_OPTIONS);
     const helper = openCalls()[2];
     expect(helper.slice(2)).toEqual(["--title", HELPER_SESSION, "--background"]);
     expect(helper[1]).toContain(`${env.RISA_CLAUDE_BIN} --model haiku --remote-control dispatch-push`);
@@ -66,6 +67,24 @@ describe("deaths and the reopen ask", () => {
     expect(ok()).toContain("a: its orchestrator died after 2 reopens; waits on ask a1");
     expect(openCalls()).toHaveLength(3);
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
+  });
+
+  // From where the test above leaves it (two reopens, ask a1 open), written directly:
+  // its ticks again would double this one's time under load (RISA-1262).
+  it("each answer to the ask is acted on: reopen again, then hold the topic", () => {
+    dying();
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ reopens: { "prd-a": 2 }, asked: { "prd-a": { id: "a1", topic: "a" } } }),
+    );
+    createAsk(asks, {
+      kind: "question",
+      topic: "a",
+      session: "dispatch",
+      text: "prd-a died again after 2 reopens",
+      options: REOPEN_OPTIONS,
+      now: T0 * 1000,
+    });
 
     // "reopen again": the count resets, and it reopens on that tick.
     answer("a1", "1");
@@ -82,7 +101,8 @@ describe("deaths and the reopen ask", () => {
     expect(held).toContain('ask a2 answered "hold the topic": a flagged hold');
     expect(calls("backlog")).toEqual(["prd set a flags+=hold"]);
     expect(held).toContain("a: on hold; its orchestrator isn't live (not reopened)");
-    expect(openCalls()).toHaveLength(6);
+    // Two reopens and the helper's tab for a2.
+    expect(openCalls()).toHaveLength(3);
     expect(ok()).not.toContain("filed ask");
   });
 

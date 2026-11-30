@@ -195,7 +195,12 @@ export function useDispatchRepo() {
     mkdirSync(bin);
     writeFileSync(join(bin, "claude-stub"), "#!/usr/bin/env bash\nexit 0\n");
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
-    for (const f of ["claude-stub", "osascript"]) chmodSync(join(bin, f), 0o755);
+    // Each run once here: macOS checks a new executable on its first run, a second or
+    // more under load, which the test whose tick first runs it would pay (RISA-1262).
+    for (const f of ["claude-stub", "osascript"]) {
+      chmodSync(join(bin, f), 0o755);
+      execFileSync(join(bin, f));
+    }
     mkdirSync(join(root, "iTerm.app"));
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     for (const [k, v] of [
