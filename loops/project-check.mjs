@@ -10,7 +10,10 @@
 //   the quarantine and brake lists parse, the quarantine with the project's ids
 //   every role entry's file exists, and every .md beside the preferences doc but
 //     itself is a role's file (additions or replacement)
-//   the skeptic brief's rules read (skeptics.mjs's readRules: the never list found)
+//   the skeptic brief's rules read (skeptics.mjs's readRules: the never list found);
+//     with inbox.planning and no repo copy of the preferences doc, the planning
+//     store's last fetched copy (no fetch) is checked instead, and none there (or a
+//     store that can't be read: CI's case) skips the doc's checks
 //   each measure of the gates' data runs through the time gate (time-gate.mjs)
 //   the prompt golden the config names (paths.promptGolden) matches the prompts
 //     rendered on the project's config (prompt-render.mjs)
@@ -31,6 +34,8 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
+import { StoreError } from "../backlog/inbox-store.mjs";
+import { prefsText } from "../backlog/prefs-home.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.mjs";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
@@ -109,13 +114,20 @@ const listLines = (text) =>
 /**
  * What is wrong with the project's own data: one line per problem, none when it all loads.
  * @param {{ config: Record<string, any>, root: string, path?: string,
- *   render?: (path: string) => string }} project a loaded config (its path, for the
- *   prompt golden's render: the root's config, in either form (configIn), when left
- *   out; both forms there throw its ConfigError); RENDER renders the prompts on a
- *   config's path (renderPrompts, else one the caller has cached)
+ *   render?: (path: string) => string, env?: Record<string, string | undefined> }} project
+ *   a loaded config (its path, for the prompt golden's render: the root's config, in
+ *   either form (configIn), when left out; both forms there throw its ConfigError);
+ *   RENDER renders the prompts on a config's path (renderPrompts, else one the caller
+ *   has cached); ENV finds the planning store's clones (RISA_INBOX_STORE)
  * @returns {string[]}
  */
-export function projectProblems({ config, root, path = configIn(root) ?? root, render = renderPrompts }) {
+export function projectProblems({
+  config,
+  root,
+  path = configIn(root) ?? root,
+  render = renderPrompts,
+  env = process.env,
+}) {
   /** @type {string[]} */
   const problems = [];
   const paths = config.paths ?? {};
@@ -124,11 +136,28 @@ export function projectProblems({ config, root, path = configIn(root) ?? root, r
   const fromRoot = (/** @type {string} */ text) => text.replaceAll(`${root}/`, "");
   const exists = (/** @type {string} */ p) => existsSync(join(root, p));
 
+  // The preferences doc: with inbox.planning and no repo copy, the planning store's
+  // last fetched copy, read with no fetch (prefs-home.mjs). One there counts as present
+  // and gets the brief's check; none there, or a store that can't be read, skips the
+  // doc's checks (CI has no fetched copy).
+  const planning = config.inbox?.planning === true;
+  const prefsInRepo = !!paths.preferences && exists(paths.preferences);
+  let prefsInStore = false;
+  if (planning && !prefsInRepo && paths.preferences) {
+    try {
+      prefsInStore = prefsText(config, root, { fetch: false, env }) !== null;
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+    }
+  }
+
   // Every path the config names but those a store holds: the trunk inbox while a store
-  // holds the inbox (inbox.repo), the backlog and archive while it holds them (inbox.planning).
+  // holds the inbox (inbox.repo), the backlog and archive while it holds them
+  // (inbox.planning), and the preferences doc while it may (inbox.planning, no repo copy).
   const inStore = (/** @type {string} */ key) =>
     (key === "inbox" && !!config.inbox?.repo) ||
-    ((key === "backlog" || key === "archive") && config.inbox?.planning === true);
+    ((key === "backlog" || key === "archive") && planning) ||
+    (key === "preferences" && planning && !prefsInRepo);
   for (const [key, value] of Object.entries(paths))
     if (!inStore(key))
       for (const p of [value].flat()) if (!exists(p)) problems.push(`${p}: missing (paths.${key})`);
@@ -213,7 +242,7 @@ export function projectProblems({ config, root, path = configIn(root) ?? root, r
       problems.push(`${file}: ${fromRoot(e.message)} (roles.${role})`);
     }
   }
-  if (paths.preferences && exists(paths.preferences)) {
+  if (prefsInRepo) {
     const folder = dirname(paths.preferences);
     const docs = readdirSync(join(root, folder)).filter((f) => f.endsWith(".md"));
     for (const f of docs) {
@@ -223,12 +252,18 @@ export function projectProblems({ config, root, path = configIn(root) ?? root, r
     }
   }
 
-  // The skeptic brief's rules: the never list, the fixes rules, the planner's sections.
-  try {
-    readRules(root, config);
-  } catch (e) {
-    if (!(e instanceof SkepticError)) throw e;
-    problems.push(`${paths.preferences ?? "paths.preferences"}: the skeptic brief: ${fromRoot(e.message)}`);
+  // The skeptic brief's rules: the never list, the fixes rules, the planner's sections,
+  // on the doc's home as last fetched (a StoreError skips them: never thrown out).
+  if (!planning || prefsInRepo || prefsInStore) {
+    try {
+      readRules(root, config, { fetch: false, env });
+    } catch (e) {
+      if (e instanceof SkepticError)
+        problems.push(
+          `${paths.preferences ?? "paths.preferences"}: the skeptic brief: ${fromRoot(e.message)}`,
+        );
+      else if (!(e instanceof StoreError)) throw e;
+    }
   }
 
   // The prompt golden: every prompt rendered on the project's config, byte for byte.
