@@ -909,3 +909,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - Both files pass under load: run them together with the dispatch tests in parallel (`vitest run loops/land-gate.test.mjs loops/land-batch.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
 - Where the batch outcome depended on the clock or shared state, a unit test pins it.
+
+## Slice 85: Risa sessions allow Risa's own lifecycle commands
+
+Stack: no · Reads: plans/fixes-rules.md, loops/docs/machinery.md · Tests: unit · Blocked by: none · Check: loops/sessions.test.mjs loops/heartbeat.test.mjs
+
+**Build (RISA-1208):** `loops/context-settings.json`, the settings every orchestrator, planner and backlog session opens with (`loops/host.mjs` ~670), carries hooks and a status line but no `permissions.allow`. In auto mode the safety classifier then judges each command by its look and refuses `risa rm <topic>` in an unattended orchestrator (fleet-placement, 2026-11-29), so a finished PRD holds a lane until the user approves; backlog sessions' pushes of the trunk are likely refused the same way. Add a `permissions.allow` list of Risa's own lifecycle commands, as Bash rules on the `risa` command only (`risa rm`, `risa land`, `risa end`, `risa rotate`, `risa backlog`, and whatever `risa backlog` runs to push the trunk if that is a separate command the session types): no bare `git push`, no wildcards beyond a `risa <subcommand>` prefix. `loops/inbox-settings.json` mirrors this file plus its own keys (`sessions.test.mjs` pins that): keep it so. Check whether slice sessions open with a settings file of their own (`loops/headless-slice.test.mjs` reads a base) and give them the same list only if they run any of these commands. Document the list and why under its own `###` heading inside `## Recorded sessions` in `loops/docs/machinery.md` (a hot file of queue-tender: add only that region; no `##` heading changes).
+
+**Acceptance criteria:**
+
+- Unit test beside the settings test in `loops/heartbeat.test.mjs`: `context-settings.json` allows `Bash(risa rm:*)`, `Bash(risa land:*)`, `Bash(risa rotate:*)` and `Bash(risa end:*)`, and every allow rule starts `Bash(risa ` (nothing outside Risa's own command).
+- `loops/sessions.test.mjs`'s inbox-settings equality still passes.
