@@ -735,16 +735,21 @@ case $cmd in
       if [[ -z $plans_moved ]]; then
         git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk"
       else
-        git -C "$dir" merge --no-ff --no-commit -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk" || true
+        # git's output stays in a variable: its CONFLICT lines for the moved plan files
+        # are resolved below, so only a failure prints it.
+        merge_out=$(git -C "$dir" merge --no-ff --no-commit -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk" 2>&1) || true
         if ! git -C "$dir" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+          printf '%s\n' "$merge_out"
           node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
           die "the merge of $trunk into $branch didn't start"
         fi
         # shellcheck disable=SC2086
         git -C "$dir" rm -q --cached --ignore-unmatch -- $plans_moved
         node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
-        [[ -z $(git -C "$dir" diff --name-only --diff-filter=U) ]] ||
+        if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
+          printf '%s\n' "$merge_out"
           die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"
+        fi
         git -C "$dir" commit -q --no-edit
       fi
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
