@@ -728,25 +728,96 @@ export function lockHolder(/** @type {string} */ lock) {
   }
 }
 
-/** How long a takeover guard may stand before it counts as a crashed taker's and is removed. */
+/** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
 export const TAKEOVER_STALE_MS = 10_000;
 /** How long a taker waits for another's takeover guard before it gives up. */
 const TAKEOVER_WAIT_MS = 2_000;
+/** A takeover guard's owner file name starts so: `owner.<pid>.<random>`, unique to one taker. */
+const GUARD_OWNER = "owner.";
 
 const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** `guard`'s entries, or null when it is gone. */
+const guardNames = (/** @type {string} */ guard) => {
+  try {
+    return readdirSync(guard);
+  } catch {
+    return null;
+  }
+};
+
+/** True when `path` exists and is older than TAKEOVER_STALE_MS. */
+const guardOld = (/** @type {string} */ path) => {
+  try {
+    return Date.now() - statSync(path).mtimeMs > TAKEOVER_STALE_MS;
+  } catch {
+    return false; // gone: released meanwhile
+  }
+};
+
+/**
+ * Takes `guard` for PID: its owner file name when this taker now holds it, null when
+ * another's stands. Made whole in a directory of its own (one owner file) and renamed
+ * into place, so a held guard is never empty; the rename lands only where no guard
+ * is or an empty leftover is. A fresh empty guard is an older taker's (made bare by
+ * mkdir) and is waited on.
+ */
+function takeGuard(/** @type {string} */ guard, /** @type {number} */ pid) {
+  const names = guardNames(guard);
+  if (names && names.length === 0 && !guardOld(guard)) return null;
+  const owner = `${GUARD_OWNER}${pid}.${Math.random().toString(16).slice(2, 14)}`;
+  const tmp = `${guard}.new.${owner}`;
+  mkdirSync(tmp);
+  try {
+    writeFileSync(join(tmp, owner), "");
+    renameSync(tmp, guard);
+    return owner;
+  } catch (e) {
+    try {
+      unlinkSync(join(tmp, owner));
+    } catch {
+      /* never written */
+    }
+    rmdirSync(tmp);
+    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? ""))
+      return null;
+    throw e;
+  }
+}
+
+/** Drops `guard`'s OWNER file, then the guard if that left it empty. */
+function dropGuard(/** @type {string} */ guard, /** @type {string} */ owner) {
+  try {
+    unlinkSync(join(guard, owner));
+  } catch {
+    return; // not ours (any more): leave whatever stands
+  }
+  try {
+    rmdirSync(guard);
+  } catch {
+    /* gone, or a new taker's guard was renamed onto the empty one meanwhile */
+  }
+}
 
 /**
  * Takes the lock: { ok: true } or { ok: false, pid } (another runs; 0 when a
  * racing taker's takeover outlasts the wait). A dead holder's lock is taken over
- * under a guard directory (`<lock>.takeover`, made atomically): only the guard's
- * holder re-reads the lock, removes a still-dead holder's and writes its own, so
- * of two takers racing over one stale lock exactly one holds it (B-454). A guard
- * older than TAKEOVER_STALE_MS is a crashed taker's and is removed.
- * `between` (tests only) runs after the stale holder is read, before the takeover.
+ * under a guard directory (`<lock>.takeover`, holding one owner file and renamed
+ * into place): only the guard's holder re-reads the lock, removes a still-dead
+ * holder's and writes its own, so of two takers racing over one stale lock exactly
+ * one holds it (B-454). A guard whose owner file is older than TAKEOVER_STALE_MS is
+ * a crashed taker's and is removed by that owner file's name, then rmdir: a fresh
+ * guard made meanwhile holds another owner file and survives (RISA-1212).
+ * `between` (tests only) runs after the stale holder is read, before the takeover;
+ * `onGuardStale` (tests only) after a guard is judged a crashed taker's, before its removal.
  */
 export function takeLock(
   /** @type {string} */ lock,
-  /** @type {{ pid?: number, between?: () => void }} */ { pid = process.pid, between } = {},
+  /** @type {{ pid?: number, between?: () => void, onGuardStale?: () => void }} */ {
+    pid = process.pid,
+    between,
+    onGuardStale,
+  } = {},
 ) {
   mkdirSync(dirname(lock), { recursive: true });
   const guard = `${lock}.takeover`;
@@ -761,15 +832,13 @@ export function takeLock(
     const holder = lockHolder(lock);
     if (holder && holder !== pid) return { ok: false, pid: holder };
     between?.();
-    try {
-      mkdirSync(guard);
-    } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    const owner = takeGuard(guard, pid);
+    if (!owner) {
       // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
-      try {
-        if (Date.now() - statSync(guard).mtimeMs > TAKEOVER_STALE_MS) rmdirSync(guard);
-      } catch {
-        /* its taker just finished */
+      for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
+        if (!guardOld(join(guard, name))) continue;
+        onGuardStale?.();
+        dropGuard(guard, name);
       }
       if (Date.now() > deadline) return { ok: false, pid: lockHolder(lock) ?? 0 };
       pause(20);
@@ -790,11 +859,7 @@ export function takeLock(
       if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
       return { ok: false, pid: lockHolder(lock) ?? 0 };
     } finally {
-      try {
-        rmdirSync(guard);
-      } catch {
-        /* gone */
-      }
+      dropGuard(guard, owner);
     }
   }
 }
