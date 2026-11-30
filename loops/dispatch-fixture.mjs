@@ -246,6 +246,9 @@ export function useDispatchRepo() {
       "bye.mjs",
     ])
       copyFileSync(join(HERE, f), scripts(f));
+    // The job modules (the job tick, RISA-1202), whichever there are.
+    for (const f of readdirSync(HERE))
+      if (/^job(-[a-z]+)?\.mjs$/.test(f)) copyFileSync(join(HERE, f), scripts(f));
     writeFileSync(scripts("new.sh"), NEW_SH);
     writeFileSync(scripts("open-session.sh"), OPEN_SH);
     writeFileSync(scripts("rm.sh"), RM_SH);
@@ -291,6 +294,8 @@ export function useDispatchRepo() {
       RISA_USAGE_STOP: "",
       RISA_USAGE_STALE_MIN: "",
       RISA_LANDING_DIR: "",
+      // The job tick: the repo's own .loops/.jobs unless a test names a folder.
+      RISA_JOBS_DIR: "",
       // Off unless a test turns it on; never the machine's own inbox folder or Claude Code files.
       RISA_PICKUP_EVERY: "off",
       RISA_INBOX_DIR: inboxDir,
