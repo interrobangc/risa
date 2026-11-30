@@ -64,6 +64,8 @@ describe("busyTopics", () => {
 });
 
 const PLANS = "plans";
+/** The fixture's paths.preferences. */
+const PREFS = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")).paths.preferences;
 const FILES = {
   "a-prd.md": "# a PRD\n",
   "a-plan.md": "# a plan\n",
@@ -143,6 +145,7 @@ const input = (busy = new Map([["c", "a worktree on prd/c"]])) => ({
   gitDir: join(dir, ".git"),
   store: { repo: store, folder: "sample" },
   plansRel: PLANS,
+  prefsRel: PREFS,
   configRel: "risa.json",
   remote: "origin",
   trunk: "dev",
@@ -286,6 +289,142 @@ describe("movePlans", () => {
       refuses(
         /^dev has commits not on origin\/dev touching the plans the move would take \(\w{7}\): push them first; nothing was written$/,
       );
+    });
+  });
+
+  describe("the preferences doc", () => {
+    const DOC = "# preferences\n\n- never say never\n";
+    beforeEach(() => {
+      mkdirSync(join(dir, PREFS, ".."), { recursive: true });
+      writeFileSync(join(dir, PREFS), DOC);
+      git(dir, "add", PREFS);
+      git(dir, "commit", "-q", "-m", "prefs");
+      git(dir, "push", "-q", "origin", "dev");
+    });
+    const onTrunk = () => git(origin, "ls-tree", "--name-only", "dev", "--", PREFS) === PREFS;
+
+    it("moves with the topics: one store commit holds both, one trunk commit removes both", () => {
+      const before = originTip();
+      const lines = movePlans(input(new Map()));
+      expect(storeCommits()).toBe(1);
+      expect(storeFiles()).toContain("sample/preferences.md");
+      expect(storeFiles()).toContain("sample/a-plan.md");
+      expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
+      expect(git(origin, "rev-parse", "dev^")).toBe(before);
+      expect(onTrunk()).toBe(false);
+      expect(trunkFiles()).toEqual([`${PLANS}/fixes-rules.md`]);
+      expect(git(store, "log", "-1", "--format=%s", "main")).toBe(
+        "plans: move sample's plans of a, b, c and fixes-bug-later and its preferences doc from dev",
+      );
+      expect(git(origin, "show", "-s", "--format=%b", "dev")).toContain(`Store: ${store}`);
+      expect(lines).toEqual([
+        `moved the plans of a, b, c and fixes-bug-later to ${store} sample/ as ${storeTip().slice(0, 7)}`,
+        `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
+        `plans/a-history.md, plans/a-plan.md, plans/a-prd.md, plans/b-plan.md, plans/c-plan.md, plans/fixes-bug-later-plan.md and ${PREFS} are gone, on origin/dev as ${originTip().slice(0, 7)}`,
+        "left in plans/: fixes-rules.md (no topic's prd, plan or history)",
+      ]);
+      expect(git(dir, "status", "--porcelain")).toBe("");
+
+      const tip = originTip();
+      expect(movePlans(input(new Map()))).toEqual([
+        "nothing to move: origin/dev's plans/ holds no topic's plans",
+        "left in plans/: fixes-rules.md (no topic's prd, plan or history)",
+      ]);
+      expect(storeCommits()).toBe(1);
+      expect(originTip()).toBe(tip);
+    });
+
+    it("back on a trunk with no topic's plans, with the store's copy equal: a trunk commit of its own", () => {
+      movePlans(input(new Map()));
+      git(dir, "pull", "-q", "--ff-only", "origin", "dev");
+      mkdirSync(join(dir, PREFS, ".."), { recursive: true });
+      writeFileSync(join(dir, PREFS), DOC);
+      git(dir, "add", PREFS);
+      git(dir, "commit", "-q", "-m", "prefs again");
+      git(dir, "push", "-q", "origin", "dev");
+      const lines = movePlans(input(new Map()));
+      expect(lines[0]).toBe(
+        `${store} sample/preferences.md already holds origin/dev's preferences doc ${PREFS}`,
+      );
+      expect(lines[1]).toBe(`${PREFS} is gone, on origin/dev as ${originTip().slice(0, 7)}`);
+      expect(storeCommits()).toBe(1);
+      expect(onTrunk()).toBe(false);
+      expect(git(origin, "log", "-1", "--format=%s", "dev")).toBe(
+        "chore(backlog): plans: move the preferences doc to the planning store",
+      );
+    });
+
+    it("an equal store copy: removed from the trunk with no store change for it", () => {
+      seed({ "sample/preferences.md": DOC });
+      const lines = movePlans(input(new Map()));
+      expect(
+        git(store, "diff-tree", "--no-commit-id", "--name-only", "-r", "main").split("\n"),
+      ).not.toContain("sample/preferences.md");
+      expect(storeCommits()).toBe(2);
+      expect(onTrunk()).toBe(false);
+      expect(lines).toContain(
+        `${store} sample/preferences.md already holds origin/dev's preferences doc ${PREFS}`,
+      );
+      expect(lines.some((l) => l.includes(`${PREFS} are gone`))).toBe(true);
+    });
+
+    it("a different store copy: skipped, both kept, named with how to finish", () => {
+      seed({ "sample/preferences.md": "# preferences, the store's\n" });
+      const lines = movePlans(input(new Map()));
+      expect(showRaw(store, "main", "sample/preferences.md")).toBe("# preferences, the store's\n");
+      expect(onTrunk()).toBe(true);
+      expect(trunkFiles()).toEqual([`${PLANS}/fixes-rules.md`]);
+      expect(lines).toContain(
+        `skipped the preferences doc: the store's sample/preferences.md differs from origin/dev's ${PREFS}, both kept; the store's copy is read: remove ${PREFS} from dev to finish, or remove sample/preferences.md from the store (${store}) and rerun to move origin/dev's`,
+      );
+      expect(lines.some((l) => l.includes(`${PREFS} are gone`) || l.includes(`${PREFS} is gone`))).toBe(
+        false,
+      );
+    });
+
+    it("stays on the trunk while a topic is busy, then moves on the rerun", () => {
+      const lines = movePlans(input());
+      expect(onTrunk()).toBe(true);
+      expect(storeFiles()).not.toContain("sample/preferences.md");
+      expect(git(store, "log", "--format=%s", "main")).not.toContain("preferences");
+      expect(lines).toContain(
+        `left the preferences doc ${PREFS} on dev: c is busy (their branches still track it); a rerun moves it once nothing is busy`,
+      );
+      expect(lines.some((l) => l.startsWith("moved the preferences doc"))).toBe(false);
+
+      const again = movePlans(input(new Map()));
+      expect(onTrunk()).toBe(false);
+      expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
+      expect(again).toContain(
+        `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
+      );
+    });
+
+    describe("refuses the whole move, writing nothing", () => {
+      const refuses = (/** @type {RegExp} */ err) => {
+        const tip = originTip();
+        expect(() => checkPlans(input(new Map()))).toThrow(err);
+        expect(() => movePlans(input(new Map()))).toThrow(err);
+        expect(storeCommits()).toBe(0);
+        expect(originTip()).toBe(tip);
+      };
+
+      it("an uncommitted change to it in the main checkout", () => {
+        writeFileSync(join(dir, PREFS), `${DOC}- a new rule\n`);
+        refuses(
+          new RegExp(
+            `^${PREFS.replace(/[./]/g, "\\$&")} has uncommitted changes in .*: commit and push them, or drop them, first; nothing was written$`,
+          ),
+        );
+      });
+
+      it("a local trunk commit not on origin touching it", () => {
+        writeFileSync(join(dir, PREFS), `${DOC}- a new rule\n`);
+        git(dir, "commit", "-q", "-am", "a rule");
+        refuses(
+          /^dev has commits not on origin\/dev touching the plans or preferences doc the move would take \(\w{7}\): push them first; nothing was written$/,
+        );
+      });
     });
   });
 });

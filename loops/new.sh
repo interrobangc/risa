@@ -14,7 +14,8 @@
 # every plan worktree run `backlog plans pull <topic>` in the new worktree (a plan
 # worktree's, and a fixes-* prd worktree's, with --new: a topic in neither the store nor
 # the repo gets an empty store copy, a fixes topic's seeded with its plan skeleton and
-# saved); a failed pull warns and the cut goes on. Without the setting, no pull.
+# saved); a failed pull warns and the cut goes on. A plan worktree also runs `backlog
+# prefs pull` (the store's preferences, when it holds them). Without the setting, no pull.
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
 # `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
@@ -261,6 +262,17 @@ if ((plan_from_store)); then
   else
     [[ -z $pulled ]] || printf '%s\n' "$pulled"
     echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
+  fi
+fi
+# A plan worktree, with inbox.planning on: the store's preferences too (`prefs pull`,
+# excluded from git), so a rule the planner writes there is kept with `prefs save`.
+# The repo home pulls nothing; a failed pull warns, as the plan's does.
+if [[ $kind == plan ]] && ((plan_from_store)); then
+  if pulled=$(backlog_run prefs pull --dir "$dir"); then
+    printf '%s\n' "$pulled"
+  else
+    [[ -z $pulled ]] || printf '%s\n' "$pulled"
+    echo "Warning: prefs pull failed: $dir has no copy of the store's preferences (risa backlog prefs pull there)" >&2
   fi
 fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
