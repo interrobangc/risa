@@ -20,7 +20,9 @@
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (7: an ended job older than this is safe; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
 // finish.mjs (landedTopics, landedWithCode), the live claudes from `ps` and
-// each process's cwd (sessions.mjs liveIn), the dispatcher from its lock.
+// each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
+// `inbox.planning`, the branches whose tree still carries plans/ files
+// (collectPlanningLeaks).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -41,7 +43,7 @@ import {
 } from "./sessions.mjs";
 import { formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
-import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
+import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
 import { ageOf, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
 import { oldJobs } from "./job-tick.mjs";
@@ -208,6 +210,38 @@ export function collectOldJobs(main, env, now) {
     age: ageOf(j.ageMs),
     paths: [join(dir, `${j.id}.result.json`), join(dir, `${j.id}.log`), join(dir, `${j.id}.json`)],
   }));
+}
+
+/**
+ * The branches whose tip's tree still carries planning files under plans/ (RISA-1236):
+ * each local branch and each origin/ remote-tracking branch, never TRUNK, a branch in
+ * KEPT, origin/HEAD or a ci/ ref. The plans/ files tracked on TRUNK's tip (or
+ * origin/TRUNK's, without a local one) are kept by design and don't count. Under
+ * `inbox.planning` the planning files live in the store: a branch made before the move
+ * still has them, and pushing it leaks them.
+ * @param {string} main @param {string} trunk @param {string[]} [kept]
+ * @returns {{ ref: string, remote: boolean, files: string[] }[]}
+ */
+export function collectPlanningLeaks(main, trunk, kept = []) {
+  const plansOf = (/** @type {string} */ ref) =>
+    lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", "plans/"]).out);
+  const trunkRef = git(main, ["rev-parse", "--verify", "--quiet", trunk]).ok ? trunk : `origin/${trunk}`;
+  const byDesign = new Set(plansOf(trunkRef));
+  const skip = (/** @type {string} */ name) =>
+    name === trunk || kept.includes(name) || name === "HEAD" || name.startsWith("ci/");
+  const refs = [
+    ...lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out)
+      .filter((b) => !skip(b))
+      .map((ref) => ({ ref, remote: false })),
+    ...lines(git(main, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin"]).out)
+      .map((r) => r.slice("refs/remotes/".length))
+      .filter((r) => !skip(r.slice("origin/".length)))
+      .map((ref) => ({ ref, remote: true })),
+  ];
+  return refs.flatMap(({ ref, remote }) => {
+    const files = plansOf(ref).filter((f) => !byDesign.has(f));
+    return files.length ? [{ ref, remote, files }] : [];
+  });
 }
 
 /** The facts tidy() sorts, for the main checkout MAIN. */
@@ -417,6 +451,10 @@ export function collectTidyFacts({
       };
     });
 
+  // Branches still carrying planning files, only when they belong in the store.
+  const planning = !!planningStore(loadConfig().config);
+  const planningLeaks = planning ? collectPlanningLeaks(main, landTrunk, kinds.kept) : [];
+
   // Live claudes in each topic's prd/ and slice worktrees.
   /** @type {{ topic: string, pid: number, worktree: string }[]} */
   const claudes = [];
@@ -485,6 +523,8 @@ export function collectTidyFacts({
     landed,
     dispatcherRunning: !!base.dispatcher?.running,
     claudes,
+    planning,
+    planningLeaks,
   };
 }
 

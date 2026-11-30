@@ -33,7 +33,10 @@
 //           landing) with a worktree or a row not done while no dispatcher
 //           runs: `finish <topic>` is the fix; never a standing topic;
 //         - a topic with more than one live claude across its worktrees (the
-//           pids and where each works).
+//           pids and where each works);
+//         - under inbox.planning, a local or origin/ branch whose tree still
+//           carries planning files under plans/ (pushing it leaks them): its
+//           delete command, never run by tidy.
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
 //         something running, a plan worktree with a live session, a ticket
 //         just taken, finished items of a topic with a prd/ worktree.
@@ -110,6 +113,9 @@ export const protectedBranches = () => branchKinds().kept;
  *   landed topics: in landedTopics, or landedWithCode (code: true); rowDone null when it has no row
  * @property {boolean} [dispatcherRunning]   the dispatcher's lock names a live pid
  * @property {{ topic: string, pid: number, worktree: string }[]} [claudes]   live claudes in a topic's worktrees
+ * @property {boolean} [planning]   the config sets inbox.planning: planning files live in the store
+ * @property {{ ref: string, remote: boolean, files: string[] }[]} [planningLeaks]
+ *   branches whose tree carries plans/ files the trunk doesn't track (origin/<b> when remote)
  *
  * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[] }} Finding
  */
@@ -325,6 +331,19 @@ export function tidy(facts) {
         why: `${cs.length} live claudes across its worktrees (${cs.map((c) => `pid ${c.pid} in ${c.worktree}`).join(", ")}): one is enough, end the others`,
       });
 
+  // Never safe: deleting a branch, a remote one above all, is the user's call.
+  if (facts.planning)
+    for (const l of facts.planningLeaks ?? []) {
+      const n = l.files.length;
+      const name = l.remote ? l.ref.replace(/^origin\//, "") : l.ref;
+      ask.push({
+        kind: "planning-leak",
+        target: l.ref,
+        why: `its tree carries ${n} planning file${n === 1 ? "" : "s"} (${l.files.slice(0, 3).join(", ")}${n > 3 ? ", …" : ""}): pushing it leaks them`,
+        how: l.remote ? `git push origin --delete ${name}` : `git branch -D ${name}`,
+      });
+    }
+
   return { safe, ask, kept };
 }
 
@@ -336,7 +355,7 @@ export function formatTidy(/** @type {ReturnType<typeof tidy>} */ { safe, ask, k
   out.push(...safe.map(row));
   out.push("");
   out.push(ask.length ? "To ask about (reported, never removed by tidy):" : "To ask about: nothing.");
-  out.push(...ask.map(row));
+  out.push(...ask.map((f) => (f.how ? `${row(f)}: ${f.how}` : row(f))));
   if (kept.length) out.push("", "Kept:", ...kept.map(row));
   return out.join("\n");
 }
@@ -345,6 +364,6 @@ export function formatTidy(/** @type {ReturnType<typeof tidy>} */ { safe, ask, k
 export function reportText(/** @type {Finding[]} */ ask) {
   return [
     `${toolCmd.prd} tidy: ${ask.length} thing${ask.length === 1 ? "" : "s"} to decide (nothing here was removed):`,
-    ...ask.map((f) => `- ${f.kind} ${f.target}: ${f.why}`),
+    ...ask.map((f) => `- ${f.kind} ${f.target}: ${f.why}${f.how ? ` (${f.how})` : ""}`),
   ].join("\n");
 }
