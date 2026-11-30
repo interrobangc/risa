@@ -496,7 +496,7 @@ describe("session.sh", () => {
     expect(r.stderr).toMatch(/--kind prd\|plan\|slice\|backlog\|hotfix\|recovery/);
     const bad = run("session.sh", ["other", "--kind", "nope", "--", "x"]);
     expect(bad.status).toBe(1);
-    expect(bad.stderr).toMatch(/--kind prd\|plan\|slice\|backlog\|hotfix\|recovery\|inbox \(nope\)/);
+    expect(bad.stderr).toMatch(/--kind prd\|plan\|slice\|backlog\|hotfix\|recovery\|inbox\|tender \(nope\)/);
   });
 
   it.each([
@@ -883,7 +883,7 @@ describe("the inbox session", () => {
     const r = run("session.sh", ["nobody", "--", "x"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain(
-      "session.sh: --kind prd|plan|slice|backlog|hotfix|recovery|inbox (none from the name nobody)",
+      "session.sh: --kind prd|plan|slice|backlog|hotfix|recovery|inbox|tender (none from the name nobody)",
     );
   });
 
