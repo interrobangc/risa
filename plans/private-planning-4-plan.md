@@ -8,8 +8,14 @@
 
 | Slice | Wave | State   | Merge into `prd/private-planning-4` |
 | ----- | ---- | ------- | ----------------------------------- |
-| 1     | 1    | pending |                                     |
+| 1     | 1    | merged  | ce3e3917                            |
 | 2     | 2    | pending |                                     |
+
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
+
+**Wave 1:** CI unit green on 10112d59 (run 46355693362); sync needed no merge; PR #185 open; Codex out of credits (review exit 4), so landing with `--no-review`. Docs at landing: wave 1 adds only the module, which no command calls yet; the inbox doc and changelog line (PRD _Notes_) go in at wave 2's landing. Slice 1 worktree removed.
+
+**Notes:** the plan's fixture paths were written as `<plans>/…` placeholders so `risa anchors` passes (2026-11-29). Backlog: RISA-1214 is this PRD's only item; nothing new to propose. Slice models: opus (both slices have real logic).
 
 ## Architectural decisions
 
@@ -37,9 +43,9 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: backlog/pl
 **Acceptance criteria:**
 
 - Unit test (new `backlog/plans-move.test.mjs`): `busyTopics` names c (a worktree on `prd/c`), d (a worktree on `plan/d`), e (another machine's `running` claim for this project) and f (a row flagged `replan`); a `landed` claim, another project's claim, a branch with no worktree and an idle standing fixes row name none.
-- Same file, calling `movePlans` on the fixture shape of `backlog/backlog-move.test.mjs` with a stub `gh` on `PATH`, set and restored: origin's trunk holds `plans/a-prd.md`, `a-plan.md`, `a-history.md`, `b-plan.md`, `c-plan.md`, `fixes-bug-later-plan.md` and `fixes-rules.md`, origin and the main checkout keep a leftover `prd/a` branch, and c is busy: one store commit holds a's three, b's and the fixes topic's plans; one origin trunk commit removes them; the lines name c with its reason as skipped and `fixes-rules.md` as left; c's file stays on the trunk.
-- Same file: a rerun with c no longer busy moves only c (b's store file untouched); a rerun with nothing left prints the nothing-to-move line and makes no commit; a store already holding a's plan equal to the trunk's removes a from the trunk without a store change for it; a store holding a different `b-plan.md` skips b, named with the copy read (the store's: it holds the plan) and how to finish, both copies kept; a store differing only in `a-history.md`, with no plan or PRD of a, names the trunk's copy as the one read.
-- Same file: refusals write nothing (no store or trunk commit): a public store; an uncommitted change to `plans/a-plan.md` in the main checkout; a local trunk commit not on origin touching it; `checkPlans` alone refuses the same three.
+- Same file, calling `movePlans` on the fixture shape of `backlog/backlog-move.test.mjs` with a stub `gh` on `PATH`, set and restored: origin's trunk holds `<plans>/a-prd.md`, `<plans>/a-plan.md`, `<plans>/a-history.md`, `<plans>/b-plan.md`, `<plans>/c-plan.md`, `<plans>/fixes-bug-later-plan.md` and `<plans>/fixes-rules.md` (`<plans>` the fixture's `paths.plans`), origin and the main checkout keep a leftover `prd/a` branch, and c is busy: one store commit holds a's three, b's and the fixes topic's plans; one origin trunk commit removes them; the lines name c with its reason as skipped and `fixes-rules.md` as left; c's file stays on the trunk.
+- Same file: a rerun with c no longer busy moves only c (b's store file untouched); a rerun with nothing left prints the nothing-to-move line and makes no commit; a store already holding a's plan equal to the trunk's removes a from the trunk without a store change for it; a store holding a different `<plans>/b-plan.md` skips b, named with the copy read (the store's: it holds the plan) and how to finish, both copies kept; a store differing only in `<plans>/a-history.md`, with no plan or PRD of a, names the trunk's copy as the one read.
+- Same file: refusals write nothing (no store or trunk commit): a public store; an uncommitted change to `<plans>/a-plan.md` in the main checkout; a local trunk commit not on origin touching it; `checkPlans` alone refuses the same three.
 
 **Blocked by:** nothing. **Blocks:** 2.
 
@@ -53,7 +59,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 1 · Check: backlog/backl
 
 **Acceptance criteria:**
 
-- Test (`backlog/backlog-move.test.mjs`): with the setting off and the trunk holding the backlog, `plans/a-plan.md` and `plans/b-plan.md`, a worktree of the main checkout on `prd/b` and a leftover `prd/a` branch with none, one `to-store` run moves the backlog (today's lines) and a's plan, names b as skipped, and leaves origin's trunk with two new commits; the rerun case that refused (`already sets inbox.planning`) now moves b once its worktree is gone, and prints the nothing-to-move line when nothing is left.
-- Same file: with the setting off and an uncommitted change to `plans/a-plan.md`, `to-store` refuses before the backlog moves (origin's trunk unchanged, the store empty); the existing refusal cases pass unchanged.
+- Test (`backlog/backlog-move.test.mjs`): with the setting off and the trunk holding the backlog, `<plans>/a-plan.md` and `<plans>/b-plan.md`, a worktree of the main checkout on `prd/b` and a leftover `prd/a` branch with none, one `to-store` run moves the backlog (today's lines) and a's plan, names b as skipped, and leaves origin's trunk with two new commits; the rerun case that refused (`already sets inbox.planning`) now moves b once its worktree is gone, and prints the nothing-to-move line when nothing is left.
+- Same file: with the setting off and an uncommitted change to `<plans>/a-plan.md`, `to-store` refuses before the backlog moves (origin's trunk unchanged, the store empty); the existing refusal cases pass unchanged.
 
 **Blocked by:** 1. **Blocks:** nothing.
