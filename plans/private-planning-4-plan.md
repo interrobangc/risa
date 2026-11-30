@@ -9,11 +9,13 @@
 | Slice | Wave | State   | Merge into `prd/private-planning-4` |
 | ----- | ---- | ------- | ----------------------------------- |
 | 1     | 1    | landed  | ce3e3917                            |
-| 2     | 2    | pending |                                     |
+| 2     | 2    | started |                                     |
 
 **Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
 
-**Wave 1 landed** in main as 1044df7e via PR #185 (no Codex review: out of credits); report filed. **Next:** a fresh session starts slice 2 (wave 2), on opus, then folds the PRD _Notes_ docs in at its landing and runs `risa rm private-planning-4`.
+**Wave 2 (2026-11-30):** backlog ingest found nothing new; sync needed no merge; slice 2 worktree `private-planning-4-2` made and its agent spawned on opus. **Next:** merge slice 2, CI unit, PR, review, land; fold the PRD _Notes_ docs in at the landing; then `risa rm private-planning-4`.
+
+**Wave 1 landed** in main as 1044df7e via PR #185 (no Codex review: out of credits); report filed.
 
 **Wave 1:** CI unit green on 10112d59 (run 46355693362); sync needed no merge; PR #185 open; Codex out of credits (review exit 4), so landing with `--no-review`. Docs at landing: wave 1 adds only the module, which no command calls yet; the inbox doc and changelog line (PRD _Notes_) go in at wave 2's landing. Slice 1 worktree removed.
 
