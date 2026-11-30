@@ -16,9 +16,9 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State              | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------------------ | ------------------------------ |
-| 85    | 26   | RISA-1208 | opus  | started 2026-11-29 | —                              |
+| Slice | Wave | Item      | Model | State             | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------- | ------------------------------ |
+| 85    | 26   | RISA-1208 | opus  | merged 2026-11-29 | 015de16e                       |
 
 Wave 26 opened 2026-11-29 on RISA-1208 (session permission rules). RISA-1203 stays parked at inbox until a tag with the land schema is installed.
 
