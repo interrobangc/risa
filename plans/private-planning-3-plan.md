@@ -6,8 +6,18 @@
 
 **From the user:** none yet.
 
-| Slice | Wave | State | Merge into `prd/private-planning-3` |
-| ----- | ---- | ----- | ----------------------------------- |
+**Landing mode:** run everything through (started run-through): start every ready slice, land each green wave, ask only real questions.
+
+**Models:** slices 1, 4, 5, 6 on opus (real logic).
+
+| Slice | Wave | State   | Merge into `prd/private-planning-3` |
+| ----- | ---- | ------- | ----------------------------------- |
+| 1     | 1    | started |                                     |
+| 4     | 1    | started |                                     |
+| 5     | 1    | started |                                     |
+| 6     | 1    | started |                                     |
+| 2     | 2    | waiting |                                     |
+| 3     | 2    | waiting |                                     |
 
 ## Architectural decisions
 
@@ -33,8 +43,8 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none · Check: backlog/pl
 
 **Acceptance criteria:**
 
-- CLI test (`backlog/plan-copy.test.mjs`, temp bare store): `plans pull t --new` in a worktree of a project whose trunk has no plan for t prints `new store topic: t` and writes no file; `status t` reads `saved`; after writing `plans/t-prd.md` and `plans/t-plan.md` there, `status t` reads `unsaved: prd, plan` (exit 1) and `save t` makes one store commit holding both, after which `plans show t plan` prints the store's text.
-- Same file: `pull t --new` for a topic whose trunk holds `plans/t-plan.md` prints `nothing to pull` and records no base; a resumed plan branch whose HEAD commits `plans/t-plan.md` (nothing on the trunk) stays a repo topic (`nothing to pull`); with the setting off it does today's pull; plain `pull` (no `--new`) of a topic in neither place still prints `nothing to pull`.
+- CLI test (`backlog/plan-copy.test.mjs`, temp bare store): `plans pull t --new` in a worktree of a project whose trunk has no plan for t prints `new store topic: t` and writes no file; `status t` reads `saved`; after the test creates `plans/t-prd.md` and `plans/t-plan.md` there, `status t` reads `unsaved: prd, plan` (exit 1) and `save t` makes one store commit holding both, after which `plans show t plan` prints the store's text.
+- Same file: `pull t --new` for a topic whose trunk holds `plans/t-plan.md` (new in the fixture) prints `nothing to pull` and records no base; a resumed plan branch whose HEAD commits `plans/t-plan.md` (new in the fixture) (nothing on the trunk) stays a repo topic (`nothing to pull`); with the setting off it does today's pull; plain `pull` (no `--new`) of a topic in neither place still prints `nothing to pull`.
 
 **Blocked by:** nothing. **Blocks:** 2, 3.
 
@@ -48,7 +58,7 @@ Stack: no · Reads: none · Tests: unit · Blocked by: 1 · Check: loops/new.tes
 
 **Acceptance criteria:**
 
-- Test (`loops/new.test.mjs`, a temp bare store and `RISA_CONFIG`): with the setting on and the store holding t's plan, `new.sh prd t` leaves the store's `plans/t-plan.md` in the new worktree, excluded from git (`git status --porcelain` empty); `new.sh plan u` for a topic in neither place records a store copy (`plans status u` there reads `saved`).
+- Test (`loops/new.test.mjs`, a temp bare store and `RISA_CONFIG`): with the setting on and the store holding t's plan, `new.sh prd t` leaves the store's `plans/t-plan.md` (new in the fixture) in the new worktree, excluded from git (`git status --porcelain` empty); `new.sh plan u` for a topic in neither place records a store copy (`plans status u` there reads `saved`).
 - Same file: with the setting off, `new.sh prd t` and `new.sh plan u` run no pull (the existing cases pass unchanged); a pull that fails (store unreachable) warns and the worktree is still made.
 
 **Blocked by:** 1. **Blocks:** nothing.
