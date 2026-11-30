@@ -13,6 +13,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Ask reports retire with their topic:** the tidy expires a report once its topic is done or archived, not only by age (RISA-1294).
 - **Inbox store writes hold up under fleet traffic:** a write backs off with jitter between tries, queues behind a per-machine lock, and names git's error when it fails (RISA-1295).
 - **Test runs keep their temp files in one folder:** `risa-tests.noindex`, which Spotlight skips, so a run no longer sets off the scanners (RISA-1300, part 1).
+- **Tests leave nothing behind:** they make temp dirs and run child scripts through `loops/test-temp.mjs`, which removes the dirs and ends the process groups even when a test fails or is killed (RISA-1274).
+- Test flakes under load fixed: the re-arm job test, a stale backlog lock's guard, and long unit runs that tripped the silence stop now print progress (RISA-1277, RISA-1278, RISA-1286).
 
 ## v0.5.5
 
