@@ -72,7 +72,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 | RISA-1219 | bug | live | fixes-tooling | prd/fixes-tooling | land-unsynced.test.mjs 'a failure that is all dev's lands unsynced' times out at 20s under full-suite load |
 | RISA-1220 | bug | triaged | fleet-placement-3 |  | Away from home, the resume step can stall a claimed lane behind an unclaimed limited session: it opens one session a tick, the home gate holds the unclaimed one, and the claimed lane marked resuming isn't reopened |
 | RISA-1221 | bug | live | fixes-tooling | prd/fixes-tooling | stack.test.mjs 'refuse with the hook's line and the reset…' (RISA-1179) fails under full-suite load |
-| RISA-1222 | bug | ready | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
+| RISA-1222 | bug | live | fixes-tooling | prd/fixes-tooling | lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load |
 | RISA-1223 | bug | triaged | self-recovery-7 |  | job tick: a lost agent job reads its group dead (the pid is session.sh's launcher), so a re-arm can open a second side session while the first lives |
 
 ## Items
@@ -241,7 +241,7 @@ The PRD registry: **row order is the priority**. Edit it only with `risa backlog
 
 ### RISA-1222 · bug · lease.sh's lease_kill_tree signals children before their parent, so a shell in the tree can print 'Terminated: 15' under load
 
-- status: ready
+- status: live
 - prd: fixes-tooling
 - owner: prd/fixes-tooling
 - commit: e456e3cc
