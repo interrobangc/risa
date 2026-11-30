@@ -17,20 +17,15 @@
 
 **Landing mode:** run everything through (started run-through; land each green wave without asking, ask only real questions).
 
-| Slice | Wave | Item      | Model | State  | Merge into `prd/fixes-tooling` |
-| ----- | ---- | --------- | ----- | ------ | ------------------------------ |
-| 91    | 31   | RISA-1219 | opus  | merged | 5f229739                       |
-| 92    | 31   | RISA-1221 | opus  | merged | a528523d                       |
+| Slice | Wave | Item      | Model | State                               | Merge into `prd/fixes-tooling` |
+| ----- | ---- | --------- | ----- | ----------------------------------- | ------------------------------ |
+| 93    | 32   | RISA-1222 | opus  | handed off, check green on 959636cd | e456e3cc                       |
 
-**Wave 31** (2026-11-30): slices 91 and 92, two full-suite load flakes; hot files `loops/land-unsynced.test.mjs`, `loops/stack.test.mjs`, `loops/test-limits.mjs`, `loops/browser.sh` (slice 92: `kill_tree` signals a parent before its children, so no shell prints "Terminated: 15"). CI unit on af97fdb9 (run 46362622994) failed: `loops/test-limits.test.mjs` pins land-unsynced to `scaledWait(BASE.testTimeout)`; sent back to slice 91; its fix (37827fe4, the pin takes a single-digit multiple) merged as 5f229739. CI unit green on eaa4fcb3 (run 46364652919); sync skipped (no shared file); slice worktrees removed; PR and Codex review next.
+Wave 32 (2026-11-30): slice 93 only.
 
-**Wave 30 landed** 2026-11-29 in main through PR #179: slice 90, opus (RISA-1213; merge dce0f088). The dispatcher's `guardOld` reads a takeover guard's age on the filesystem's clock: a local `fsNow` (probe file beside the guard, mirroring `backlog/lock.mjs`, no new import); the `TAKEOVER_WAIT_MS` deadline stays on `Date.now()`. CI unit green on 4c398d10 (run 46348487553). Codex out of credits: landed `--no-review` on an unsynced tip (main's 4 commits shared no file). No docs fold (no doc names the guard). Report filed; to-test/2026-11-29-2249-fixes-tooling.md; slice worktree removed. Idle after it: no fixes-tooling item triaged; RISA-1203 still parked at inbox until a tag with the land schema is installed. Lane closed (`risa rm fixes-tooling`), standing: the dispatcher reopens it for the next triaged item.
+**Wave 31 landed** 2026-11-30 in main as 2a68596f through PR #190: slice 91, opus (RISA-1219; merges c1de4f1e, fix 5f229739): land-unsynced.test.mjs's limit is `scaledWait(2 * BASE.testTimeout)` (the limit is read once at collection, before the run's load builds), and test-limits.test.mjs's pin takes a single-digit multiple; slice 92, opus (RISA-1221; merge a528523d): browser.sh's `kill_tree` signals a parent before its children, so no shell reaps and prints "Terminated: 15". CI unit green on eaa4fcb3 (run 46364652919) after one fix round. Codex out of credits: landed `--no-review` on an unsynced tip (main's 20 commits shared no file). No docs fold (no doc names either). Report a311 filed; to-test/2026-11-30-0122-fixes-tooling.md; slice worktrees removed. Follow-up filed: RISA-1222.
 
-**Wave 29 landed** 2026-11-29 in main as be7b350f through PR #177: slice 89, opus (RISA-1212; merge 5cc6cc94). The dispatcher's `takeLock` guard now holds an `owner.<pid>.<random>` file (renamed into place) and a stale guard is removed only by deleting that owner file, then `rmdir`, mirroring slice 88 inside the region (no new import). CI unit green on ba93ed8e (run 46342274175). Codex out of credits: landed `--no-review` on an unsynced tip (main's 1 commit shared no file). No docs fold (no doc names the guard). Report filed; to-test/2026-11-29-2151-fixes-tooling.md; slice worktree removed.
-
-**Wave 28 landed** 2026-11-29 in main as 2f15e40b through PR #175: slice 88, opus (RISA-1211; merge d69b347a). Both backlog locks make a guard non-empty (an `owner.<pid>.<random>` file, renamed into place from `<lock>.takeover.new.<owner>`) and remove a stale guard only by deleting that owner file, then `rmdir`: a fresh guard has a different owner file and survives; an empty guard is a leftover the next taker replaces. CI unit green on 590a4bf0 (run 46339877471). Codex out of credits: landed `--no-review` on an unsynced tip (main's 12 commits shared no file). No docs fold (recovery.md's lock line stays true). Report filed; to-test/2026-11-29-2127-fixes-tooling.md; slice worktree removed.
-
-Waves 1 to 27: in git history (wave 27, PR #174: a lease wait resets the check's silence clock, backlog locks age on the filesystem's clock; waves 25 and 26: land-batch waits pass the window's stamp, sessions allow Risa's lifecycle commands; waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
+Waves 1 to 30: in git history (waves 28 to 30, PRs #175 to #179: backlog and dispatcher lock guards hold an owner file and age on the filesystem's clock; wave 27, PR #174: a lease wait resets the check's silence clock, backlog locks age on the filesystem's clock; waves 25 and 26: land-batch waits pass the window's stamp, sessions allow Risa's lifecycle commands; waves 22 to 24: idle standing lanes free slots and fixes start on 1 item, hung busy slices read `no-progress`, `risa slice --restart/--continue`) (`git log -p -- plans/fixes-tooling-plan.md`); waves 19 to 21: main CI runs each commit, target printWidth, fleet tests synced; waves 16 to 18: per-role context limits, orchestrators on opus, trunk named in ci messages, loaded-run test fixes, `none (…)` Check fields; waves 11 to 15: test-file splits by describe group, check budgets, `CLAUDE_CONFIG_DIR` cleared in tests, limits at load 30-40, entry points on `isMain`, ship's notify through `risa message`.
 
 **The user's decisions:** the drain never ends backlog or inbox sessions on usage (wave 3). Keep it so.
 
@@ -996,3 +991,14 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · C
 
 - The file passes under load: run it with the dispatch tests in parallel (`vitest run loops/stack.test.mjs loops/dispatch-*.test.mjs`) three times in a row, all green; the hand-off quotes the runs.
 - The other tests in `loops/stack.test.mjs` pass unchanged.
+
+## Slice 93: lease.sh's `lease_kill_tree` signals a parent before its children
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/lease.test.mjs
+
+**Build (RISA-1222):** `lease_kill_tree` in `loops/lease.sh` (~593) recurses into the children before it signals the parent, so a shell in the tree can reap a killed child and print "Terminated: 15" on stderr under load. Slice 92 fixed the same order in `loops/browser.sh`'s `kill_tree` (read it, and `stop_tree`, for the pattern): list the children first, signal the parent, then recurse into the listed children. Keep its callers (`loops/lease.sh` ~650, `loops/unsynced.sh` ~180) unchanged.
+
+**Acceptance criteria:**
+
+- Unit test (`loops/lease.test.mjs`): a tree of a shell parent running a child `sleep`; `lease_kill_tree` on the parent ends every process in it and leaves nothing like "Terminated" on the parent's stderr.
+- The other tests in `loops/lease.test.mjs` pass unchanged.
