@@ -159,7 +159,7 @@ describe("tiersFrom", () => {
 
   it("gives the tooling tier the data names, null when it names none", () => {
     expect(t.TOOLING_TIER).toBeNull();
-    expect(tiersFrom({ ...SAMPLE, toolingTier: "unit" }).TOOLING_TIER).toBe("unit");
+    expect(tiersFrom({ ...SAMPLE, toolingTier: "tests" }).TOOLING_TIER).toBe("tests");
   });
 
   it("gives the wave tier the data names, null when it names none", () => {
