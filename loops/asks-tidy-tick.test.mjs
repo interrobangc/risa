@@ -1,12 +1,26 @@
 // The dispatcher's tidy (asks-relay-2): each tick, after the due defaults, a report filed
 // RISA_ASK_REPORT_DAYS (3) ago expires and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive (asks.mjs tidyAsks); a dry run writes
-// nothing, and an archived answer to the dispatcher's own ask is still acted on. The
-// throwaway repo is dispatch-fixture.mjs's; nothing real is started. All of it is fictional.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+// nothing, and an archived answer to the dispatcher's own ask is still acted on. Report
+// retirement (self-healing, RISA-1294): a report on a done topic (a row flagged done, or an
+// archived row) expires at once, through tidyAsks, the tick (its rows and the archive file) and
+// `asks --tidy` (a fictional registry); an `upstream` one retires by age only, and a question
+// is untouched. The throwaway repo is dispatch-fixture.mjs's; nothing real is started. All of it
+// is fictional.
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { createAsk, dismissAsk } from "./asks.mjs";
+import { afterEach, describe, expect, it } from "vitest";
+import { createAsk, dismissAsk, doneTopicsOf, getAsk, tidyAsks } from "./asks.mjs";
 import {
   T0,
   answer,
@@ -14,7 +28,10 @@ import {
   asks,
   deadRecord,
   dstate,
+  env,
+  main,
   ok,
+  scripts,
   setClock,
   setRows,
   useDispatchRepo,
@@ -31,14 +48,37 @@ const archived = (/** @type {string} */ id) =>
   JSON.parse(readFileSync(join(asks, "archive", `${id}.json`), "utf8"));
 const files = (/** @type {string} */ dir) =>
   existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
-const report = (/** @type {number} */ daysAgo) =>
-  createAsk(asks, {
+const report = (/** @type {number} */ daysAgo, topic = "x", dir = asks) =>
+  createAsk(dir, {
     kind: "report",
-    topic: "x",
-    text: "Slice 2 landed on prd/x.",
-    session: "prd-x",
+    topic,
+    text: `Slice 2 landed on prd/${topic}.`,
+    session: `prd-${topic}`,
     now: (T0 - daysAgo * DAY_S) * 1000,
   });
+/** A question on TOPIC, filed an hour before T0, in DIR. */
+const question = (/** @type {string} */ topic, dir = asks) =>
+  createAsk(dir, {
+    kind: "question",
+    topic,
+    text: "Split slice 2 in two?",
+    options: ["split", "keep"],
+    session: `prd-${topic}`,
+    now: (T0 - 3600) * 1000,
+  });
+const HOUR_S = 3600;
+/** A registry file's text: a PRD table with ROWS (topic, flags). */
+const registry = (/** @type {[string, string][]} */ rows, title = "# Backlog") =>
+  [
+    title,
+    "",
+    "## PRDs",
+    "",
+    "| PRD | Flags | After | Hot files | Doc and notes |",
+    "| --- | ----- | ----- | --------- | ------------- |",
+    ...rows.map(([t, f]) => `| \`${t}\` | ${f} | — | — | — |`),
+    "",
+  ].join("\n");
 
 describe("the tick tidies the asks", () => {
   it("a report filed 4 days ago expires, with the line", () => {
@@ -99,5 +139,106 @@ describe("the tick tidies the asks", () => {
     expect(out).not.toContain("filed ask");
     expect(archived("a1")).toMatchObject({ answer: "hold the topic" });
     expect(dstate().asked).toEqual({});
+  });
+});
+
+describe("reports retire with their topic", () => {
+  it("doneTopicsOf: rows flagged or listed done and every archived row, never upstream", () => {
+    const set = doneTopicsOf(
+      [
+        { topic: "d", flags: ["done"] },
+        { topic: "l", state: "done", flags: [] },
+        { topic: "r", state: "running", flags: [] },
+        { topic: "upstream", flags: ["done"] },
+      ],
+      [{ topic: "old" }, { topic: "upstream" }],
+    );
+    expect([...set].sort()).toEqual(["d", "l", "old"]);
+  });
+
+  it("tidyAsks: an hour-old report on a done topic expires, a running topic's stays, upstream waits for its age, a question is untouched", () => {
+    const dir = mkdtempSync(join(tmpdir(), "asks-retire-"));
+    try {
+      const at = (/** @type {number} */ s) => s * 1000;
+      const done = createAsk(dir, { kind: "report", topic: "d", text: "Landed.", now: at(T0 - HOUR_S) });
+      const running = createAsk(dir, { kind: "report", topic: "r", text: "Landed.", now: at(T0 - HOUR_S) });
+      const up = createAsk(dir, {
+        kind: "report",
+        topic: "upstream",
+        text: "A fault.",
+        now: at(T0 - HOUR_S),
+      });
+      const q = question("d", dir);
+      const doneTopics = doneTopicsOf([
+        { topic: "d", flags: ["done"] },
+        { topic: "upstream", flags: ["done"] },
+      ]);
+      // upstream is never in the set, even passed in by hand: it retires by age only.
+      const { expired } = tidyAsks(dir, { now: at(T0), doneTopics: new Set([...doneTopics, "upstream"]) });
+      expect(expired.map((a) => a.id)).toEqual([done.id]);
+      expect(getAsk(dir, done.id)).toMatchObject({ expired: true, doneAt: new Date(at(T0)).toISOString() });
+      expect(getAsk(dir, running.id).doneAt).toBeNull();
+      expect(getAsk(dir, up.id).doneAt).toBeNull();
+      expect(getAsk(dir, q.id)).toMatchObject({ doneAt: null });
+      expect(getAsk(dir, q.id).expired).toBeUndefined();
+      // Past its age, the upstream report expires as any report does.
+      const later = tidyAsks(dir, { now: at(T0 + 4 * DAY_S), doneTopics });
+      expect(later.expired.map((a) => a.id)).toEqual([running.id, up.id]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  describe("through the tick and asks --tidy", () => {
+    const plans = () => join(main, "plans");
+    afterEach(() => rmSync(plans(), { recursive: true, force: true }));
+    const archive = (/** @type {[string, string][]} */ rows) => {
+      mkdirSync(plans(), { recursive: true });
+      writeFileSync(join(plans(), "backlog-archive.md"), registry(rows, "# Backlog archive"));
+    };
+
+    it("the tick passes the done rows and the archived ones: those reports expire, the rest stay", () => {
+      setRows([
+        { topic: "d", state: "done", flags: ["done"] },
+        { topic: "h", state: "hold", flags: ["hold"] },
+      ]);
+      archive([["old", "done"]]);
+      report(1 / 24, "d");
+      report(1 / 24, "h");
+      report(1 / 24, "old");
+      report(1 / 24, "upstream");
+      question("d");
+      expect(tick()).toContain("asks: 2 reports expired, 0 archived");
+      expect(askFile("a1")).toMatchObject({ expired: true, doneAt: new Date(T0 * 1000).toISOString() });
+      expect(askFile("a2").doneAt).toBeNull();
+      expect(askFile("a3")).toMatchObject({ expired: true });
+      expect(askFile("a4").doneAt).toBeNull();
+      expect(askFile("a5").doneAt).toBeNull();
+    });
+
+    it("asks --tidy reads the registry's done rows and its archive, as the tick does", () => {
+      mkdirSync(plans(), { recursive: true });
+      writeFileSync(
+        join(plans(), "backlog.md"),
+        registry([
+          ["d", "done"],
+          ["r", "—"],
+        ]),
+      );
+      archive([["old", "done"]]);
+      report(1 / 24, "d");
+      report(1 / 24, "r");
+      report(1 / 24, "old");
+      report(1 / 24, "upstream");
+      question("d");
+      const out = execFileSync("node", [scripts("ask.mjs"), "asks", "--tidy", "--json"], {
+        env: { ...env, ...KNOBS, RISA_ASKS_DIR: asks },
+        encoding: "utf8",
+      });
+      expect(JSON.parse(out)).toEqual({ expired: ["a1", "a3"], archived: [] });
+      expect(askFile("a2").doneAt).toBeNull();
+      expect(askFile("a4").doneAt).toBeNull();
+      expect(askFile("a5").doneAt).toBeNull();
+    });
   });
 });
