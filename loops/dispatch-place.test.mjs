@@ -10,13 +10,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -49,6 +47,7 @@ import { machineFileFor } from "./fleet-machine.mjs";
 import { awayFacts, hereOf, placeTick, queueNow } from "./fleet-queue.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";
 import { readinessOf } from "./ready.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 // ---- placeTick -----------------------------------------------------------------
 
@@ -202,7 +201,7 @@ describe("the placement in the tick away from home", () => {
   const HOME = "mac-b";
   const PROJECT = "fixture";
   const TOPIC = "gamma";
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-place-")));
+  const root = realpathSync(tempDir("dispatch-place-"));
   const remote = join(root, "store.git");
   const origin = join(root, "origin.git");
   const config = { ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), inbox: { repo: remote } };
@@ -297,7 +296,7 @@ describe("the placement in the tick away from home", () => {
       }),
     );
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
   beforeEach(() => {
     saved = { ...process.env };
     Object.assign(process.env, fixtureEnv, IDENTITY);

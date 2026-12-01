@@ -4,17 +4,7 @@
 // and input. A temp machine config, usage folder and clone folders per machine; never
 // ~/.risa, never a real Claude. All projects, machines and items are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -34,6 +24,7 @@ import {
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import { markStalled } from "./usage.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
@@ -207,8 +198,8 @@ describe("briefPrompt", () => {
 // ---- the command -------------------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-brief-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-brief-"));
+afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 
 const remote = join(root, "store.git");

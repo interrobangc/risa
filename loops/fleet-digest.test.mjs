@@ -3,8 +3,7 @@
 // stand-in home and a stand-in digest module, in this process (as dispatch-watcher.test.mjs
 // runs one). All projects, machines, items and charters are fictional.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -26,6 +25,7 @@ import {
   statusFileFor,
 } from "./fleet-digest.mjs";
 import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
@@ -300,13 +300,13 @@ describe("digestStep against a temp bare store", () => {
   /** @type {ReturnType<typeof storeFor>} */ let reader;
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-digest-")));
+    root = realpathSync(tempDir("fleet-digest-"));
     remote = join(root, "store.git");
     execFileSync("git", ["init", "-q", "--bare", remote]);
     store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
     reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   /** One step at NOW+MS with the digest INPUT builds; how often build ran. */
   const step = (/** @type {any} */ state, /** @type {number} */ ms, over = {}, opts = {}) => {
@@ -389,8 +389,8 @@ describe("digestStep against a temp bare store", () => {
 
 describe("charterOf", () => {
   /** @type {string} */ let dir;
-  beforeEach(() => (dir = realpathSync(mkdtempSync(join(tmpdir(), "fleet-charter-")))));
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  beforeEach(() => (dir = realpathSync(tempDir("fleet-charter-"))));
+  afterEach(() => removeTemp(dir));
 
   it("reads charter.md beside the backlog file, else null", () => {
     const config = { paths: { backlog: "work/backlog.md" } };

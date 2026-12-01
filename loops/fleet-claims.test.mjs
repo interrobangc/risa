@@ -4,8 +4,7 @@
 // fixtures in that store. Temp machine configs, HOMEs and clone folders; never ~/.risa.
 // All projects, machines, accounts and topics are fictional.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -26,6 +25,7 @@ import {
 } from "./fleet-claims.mjs";
 import { machineFileFor, machineText } from "./fleet-machine.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -184,8 +184,8 @@ describe("applyClaims", () => {
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
 const CLAIMS = fileURLToPath(new URL("./fleet-claims.mjs", import.meta.url));
 const STORE = fileURLToPath(new URL("../backlog/inbox-store.mjs", import.meta.url));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-claims-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-claims-"));
+afterAll(() => removeTemp(root));
 const remote = join(root, "store.git");
 const raceRemote = join(root, "race.git");
 for (const r of [remote, raceRemote]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", r]);

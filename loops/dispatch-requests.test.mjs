@@ -7,14 +7,11 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createRequest, requestLine } from "./session-requests.mjs";
@@ -35,13 +32,14 @@ import {
   deadRecord,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 useDispatchRepo();
 
 // RISA-1125: a dispatcher from release v0.2.4 in a project pinned to v0.2.5 (a pin its
 // own pickup moved, or a release whose code hashes the same) launches v0.2.5's scripts.
 describe("the launch's scripts", () => {
-  const at = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-launch-")));
+  const at = realpathSync(tempDir("dispatch-launch-"));
   const home = join(at, "home");
   const release = (/** @type {string} */ v) => {
     const dir = join(home, ".risa", "releases", v);
@@ -94,7 +92,7 @@ describe("the launch's scripts", () => {
     expect(launch("0.2.5", checkout).start).toContain(join(checkout, "loops", "session.sh"));
   });
 
-  afterAll(() => rmSync(at, { recursive: true, force: true }));
+  afterAll(() => removeTemp(at));
 });
 
 describe("the session-request tick", () => {

@@ -2,8 +2,7 @@
 // the fixture project's rules for today's answers; a project's own rules are its data,
 // tested beside it (scripts/project/) and by the project-data check.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -20,6 +19,7 @@ import {
 } from "./check-plan.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -172,7 +172,7 @@ describe("the tier data's toolingTier", () => {
   const fixtureWith = (/** @type {object} */ extra) => {
     const from = join(HERE, "fixture-project");
     const project = loadConfig({ path: join(from, CONFIG_NAME) });
-    const dir = mkdtempSync(join(tmpdir(), "check-plan-tooling-"));
+    const dir = tempDir("check-plan-tooling-");
     try {
       const { tierData, checkPlanRules } = project.config.paths;
       copyFileSync(join(from, checkPlanRules), join(dir, checkPlanRules));
@@ -180,7 +180,7 @@ describe("the tier data's toolingTier", () => {
       writeFileSync(join(dir, tierData), JSON.stringify({ ...tiers, ...extra }));
       return checkPlanFor({ ...project, root: dir });
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   };
 
@@ -209,7 +209,7 @@ describe("the tier data's toolingTier", () => {
 
 describe("reading the tier data", () => {
   it("waits until it is asked for: a broken tier file fails no import, and the CLI says so in one line", () => {
-    const root = mkdtempSync(join(tmpdir(), "check-plan-tiers-"));
+    const root = tempDir("check-plan-tiers-");
     try {
       const config = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
       for (const rel of [config.paths.checkPlanRules, config.paths.tierData]) {
@@ -231,7 +231,7 @@ describe("reading the tier data", () => {
       expect(r.stderr).toMatch(/^check-plan: .*tiers\.json: can't read the tier data/);
       expect(r.stderr.trim().split("\n")).toHaveLength(1);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
     }
   });
 });
@@ -404,7 +404,7 @@ describe("the rules file", () => {
   });
 
   it("a project with no browser harness never needs it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "check-plan-rules-"));
+    const dir = tempDir("check-plan-rules-");
     try {
       const { browserHarness: _, ...rest } = RULES;
       writeFileSync(join(dir, "rules.json"), JSON.stringify(rest));
@@ -419,7 +419,7 @@ describe("the rules file", () => {
       expect(bare.needsBrowserHarness(["loops/browser.sh", "tools/harness/a"])).toBe(false);
       expect(bare.proposeTier(["loops/lib.sh"]).tier).toBe("none");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 });
@@ -452,7 +452,7 @@ describe("check-plan.mjs CLI, on the sample project", () => {
   });
 
   it("--propose reads --base and --head from git, and without them any package.json asks for the suite", () => {
-    const repo = mkdtempSync(join(tmpdir(), "check-plan-"));
+    const repo = tempDir("check-plan-");
     const git = (...args) =>
       execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
         encoding: "utf8",
@@ -484,7 +484,7 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       const bare = spawnSync("node", [CLI, "--propose"], { input: file, encoding: "utf8", env });
       expect(bare.stdout.split("\n")[0]).toBe("e2e");
     } finally {
-      rmSync(repo, { recursive: true, force: true });
+      removeTemp(repo);
     }
   });
 
@@ -529,7 +529,7 @@ describe("check-plan.mjs CLI, on the sample project", () => {
   );
 
   it("--propose --base on a repo with changes computes the diff itself, stdin left open", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "check-plan-"));
+    const repo = tempDir("check-plan-");
     const git = (...args) =>
       execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
         encoding: "utf8",
@@ -560,7 +560,7 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       ]);
       expect(declared.stdout.split("\n")[2]).toBe("below");
     } finally {
-      rmSync(repo, { recursive: true, force: true });
+      removeTemp(repo);
     }
   });
 
@@ -633,7 +633,7 @@ describe("waveProposal", () => {
 
 describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
   it("caps a prd/ branch's wave before its last, and runs the last at the whole PRD's tier", () => {
-    const root = mkdtempSync(join(tmpdir(), "check-plan-wave-"));
+    const root = tempDir("check-plan-wave-");
     const repo = join(root, "repo");
     const conf = join(root, "conf");
     try {
@@ -722,7 +722,7 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       const noPlan = commit({ [PLAN]: null });
       expect(propose(noPlan, "prd/wave")).toEqual(own);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
     }
   });
 });
@@ -804,7 +804,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
   });
 
   it("the CLI reads the repo's tracked test files", () => {
-    const repo = mkdtempSync(join(tmpdir(), "check-plan-scripts-"));
+    const repo = tempDir("check-plan-scripts-");
     try {
       mkdirSync(join(repo, "loops"));
       writeFileSync(join(repo, "loops/land.sh"), "echo land\n");
@@ -818,14 +818,14 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       expect(run("loops/gone.sh\nsrc/a.mjs\n")).toBe("full\n\nloops/gone.sh\n");
       expect(run("src/a.mjs\n")).toBe("narrow\n\n\n");
     } finally {
-      rmSync(repo, { recursive: true, force: true });
+      removeTemp(repo);
     }
   });
 });
 
 describe("proposedTiers and tierRank", () => {
   it("read the config and tier data once, however often they are asked", () => {
-    const dir = mkdtempSync(join(tmpdir(), "check-plan-tiers-"));
+    const dir = tempDir("check-plan-tiers-");
     try {
       const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
       const config = join(dir, CONFIG_NAME);
@@ -848,14 +848,14 @@ describe("proposedTiers and tierRank", () => {
       expect(first[1]).toBeGreaterThan(0);
       expect(second).toEqual(first);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 });
 
 describe("checkPlanFor's repo", () => {
   it("tells a tooling folder from a file in the repo it is given, not the config's root", () => {
-    const dir = mkdtempSync(join(tmpdir(), "check-plan-repo-"));
+    const dir = tempDir("check-plan-repo-");
     try {
       mkdirSync(join(dir, "extra-tools"));
       const project = {
@@ -867,7 +867,7 @@ describe("checkPlanFor's repo", () => {
       expect(checkPlanFor(project, { repo: dir }).planCheck([file], "full").tooling).toBe(false);
       expect(checkPlanFor(project).planCheck([file], "full").tooling).toBe(true);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 });
@@ -962,7 +962,7 @@ describe("planBudget", () => {
     expect(planBudget(fields(" · Model: sonnet")).errors).toEqual([]);
     expect(planBudget(fields("")).errors).toEqual([]);
 
-    const dir = mkdtempSync(join(tmpdir(), "check-plan-model-"));
+    const dir = tempDir("check-plan-model-");
     try {
       const file = join(dir, "sample-plan.md");
       writeFileSync(file, fields(" · Model: haiku"));
@@ -972,7 +972,7 @@ describe("planBudget", () => {
       writeFileSync(file, fields(" · Model: sonnet"));
       expect(spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" }).status).toBe(0);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
@@ -986,7 +986,7 @@ describe("planBudget", () => {
   });
 
   it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
-    const dir = mkdtempSync(join(tmpdir(), "check-plan-budget-"));
+    const dir = tempDir("check-plan-budget-");
     try {
       const file = join(dir, "sample-plan.md");
       writeFileSync(file, overPlan);
@@ -1007,7 +1007,7 @@ describe("planBudget", () => {
         error: "--plan goes alone",
       });
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 });
@@ -1076,7 +1076,7 @@ describe("planRules and --plan before the skeptic", () => {
   });
 
   it("--plan reads the running topics as prd list does: a line each and exit 1; a clean plan exits 0", () => {
-    const root = mkdtempSync(join(tmpdir(), "check-plan-rules-"));
+    const root = tempDir("check-plan-rules-");
     const main = join(root, "main");
     const git = (/** @type {string[]} */ ...args) =>
       execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
@@ -1116,7 +1116,7 @@ describe("planRules and --plan before the skeptic", () => {
         stdout: "plan ok; waves from the slices' Blocked by chains\n",
       });
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
     }
   });
 });

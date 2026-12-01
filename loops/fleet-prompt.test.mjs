@@ -5,8 +5,7 @@
 // no digest or no store the render is byte-equal to one whose block's command prints
 // nothing. Never ~/.risa, never the network. All projects, machines and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -23,9 +22,10 @@ import {
 } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-prompt-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-prompt-"));
+afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const cmd = sample.tool.prd;
 
