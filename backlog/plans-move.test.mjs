@@ -425,12 +425,25 @@ describe("movePlans", () => {
       /** Branch NAME off dev, its config pinning PIN (none: unpinned) and its doc DOC. */
       const branchAt = (
         /** @type {string} */ name,
-        /** @type {{ pin?: string, doc?: string }} */ { pin, doc = DOC },
+        /** @type {{ pin?: string, doc?: string, self?: boolean, version?: string }} */ {
+          pin,
+          doc = DOC,
+          self = false,
+          version,
+        },
       ) => {
         git(dir, "checkout", "-q", "-b", name, "dev");
         const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
         if (pin) cfg.risaVersion = pin;
+        if (self) cfg.tool = { ...cfg.tool, self: true };
         writeFileSync(join(dir, "risa.json"), `${JSON.stringify(cfg, null, 2)}\n`);
+        if (version) {
+          writeFileSync(
+            join(dir, "package.json"),
+            `${JSON.stringify({ name: "sample", version }, null, 2)}\n`,
+          );
+          git(dir, "add", "package.json");
+        }
         writeFileSync(join(dir, PREFS), doc);
         git(dir, "commit", "-q", "--allow-empty", "-am", `on ${name}`);
         git(dir, "checkout", "-q", "dev");
@@ -473,6 +486,32 @@ describe("movePlans", () => {
         expect(storeFiles()).not.toContain("sample/preferences.md");
         expect(lines).toContain(
           `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins 0.5.3, before 0.5.4, so its sessions read the trunk's copy); a rerun moves it once no busy branch holds it`,
+        );
+      });
+
+      it("Risa's own repo (tool.self, no pin) on 0.5.4 by its package.json: the doc moves (RISA-1408)", () => {
+        branchAt("prd/c", { self: true, version: "0.5.4" });
+        const lines = movePlans(busyInput(worktreeC));
+        expect(onTrunk()).toBe(false);
+        expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
+        expect(lines.some((l) => l.startsWith("left the preferences doc"))).toBe(false);
+      });
+
+      it("Risa's own repo below 0.5.4 by its package.json holds it back, named (RISA-1408)", () => {
+        branchAt("prd/c", { self: true, version: "0.5.3" });
+        const lines = movePlans(busyInput(worktreeC));
+        expect(onTrunk()).toBe(true);
+        expect(lines).toContain(
+          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: runs 0.5.3 by its package.json, before 0.5.4, so its sessions read the trunk's copy); a rerun moves it once no busy branch holds it`,
+        );
+      });
+
+      it("a busy branch with neither a pin nor tool.self holds it back, named", () => {
+        branchAt("prd/c", { version: "0.5.4" });
+        const lines = movePlans(busyInput(worktreeC));
+        expect(onTrunk()).toBe(true);
+        expect(lines).toContain(
+          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins no risaVersion in risa.json); a rerun moves it once no busy branch holds it`,
         );
       });
 
