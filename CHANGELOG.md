@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.5.7
+
 ### Changes a project may need to act on
 
 - **The preferences doc moves to the store while topics run:** `backlog to-store` now moves `paths.preferences` into the inbox store even while topics are busy, when each busy topic's branch can take the move; before, it waited until no topic was busy. To move it, run `backlog to-store` once the project pins this release (RISA-1312).
