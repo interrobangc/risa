@@ -260,8 +260,10 @@ ${prd_cmd} <command>
     message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
                               or through the inbox store for its home machine; prints where it went; a project
                               nothing knows (nor this one) is refused with the reason
-    message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) in this
-                              project's own mailbox; it reads as the user's only when it verifies (console.key)
+    message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
+                              session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
+                              live here, else queued for the machine running it; it reads as the user's only when
+                              it verifies (console.key)
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0

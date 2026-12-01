@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Console messages to any session:** `risa message --console` takes a `to` naming any recorded session (`prd-<topic>`, `plan-<topic>`, `slice-<topic>-<n>`, `backlog`…), filed in that session's own mailbox (`.loops/.messages-to/<session>/`) and delivered by its hook at its next tool call. A session on another machine gets it through the inbox queue: every machine with the project's inbox now runs the message watcher, away mode on a machine that isn't the home, taking only its own live sessions' messages; the home drops one no machine takes within 24 hours. A subagent slice can't be addressed (refused, naming its orchestrator). A project does nothing (RISA-1301).
+
 ## v0.6.6
 
 ### Changes a project may need to act on
