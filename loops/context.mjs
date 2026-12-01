@@ -96,8 +96,11 @@ import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
-import { age } from "./asks.mjs";
+import { age, tenderLive } from "./asks.mjs";
 import {
+  REPORT_MIN,
+  isReport,
+  leftToTender,
   listMessages,
   markDelivered,
   markDone,
@@ -624,6 +627,12 @@ export function sizeNote(
 // reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
 // instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
 // delivered once it is in the hook's output. A mailbox that can't be read gives none.
+// The coordinator's hook leaves out a report the tender holds (messages.mjs leftToTender:
+// a tender live too, its `tender` record on this sessions folder, and the report under
+// RISA_REPORT_MIN or REPORT_MIN minutes old; agent-roles-tender): neither printed, stamped
+// delivered nor counted in the "more waiting" note. Past its window, or with no tender
+// live, it is delivered as any message. A tender record that can't be read holds nothing
+// back. The backlog session's hook is unchanged.
 // A console message that verifies (messages.mjs's verifyConsole) is the user's word,
 // under its own header; one that doesn't is a peer's, marked an unverified claim.
 //
@@ -717,6 +726,28 @@ function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */
   return mod.coordinatorLiveIn(sessions, now);
 }
 
+/** The report window in minutes: RISA_REPORT_MIN, else REPORT_MIN (message.mjs reportMinOf). */
+function reportMinOf(/** @type {NodeJS.ProcessEnv} */ env) {
+  const v = env.RISA_REPORT_MIN;
+  const n = v == null || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
+}
+
+/**
+ * Whether a tender is live in SESSIONS: asks.mjs tenderLive over its `tender` record
+ * alone (message.mjs tenderLiveIn); unreadable: none, so nothing is held back.
+ */
+function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
+  try {
+    const record = readRecord(sessions, "tender");
+    if (!record) return false;
+    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
+    return tenderLive({ sessions: [{ name: "tender", kind: record.kind, live: isLive(record, proc, now) }] });
+  } catch {
+    return false;
+  }
+}
+
 /** The mailbox reader's undelivered messages (its first few, and how many more), or null. */
 function waitingMessages(
   /** @type {any} */ session,
@@ -731,10 +762,17 @@ function waitingMessages(
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const dir = ownMailbox(dirname(dirname(sessions)), env);
-    const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
+    let waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
     if (!waiting.length) return null;
     // One reader: the coordinator while it is live, else the backlog session.
     if (coordinatorLiveAt(sessions, now) !== coordinator) return null;
+    // The coordinator leaves the reports the tender holds (the tender read only with one waiting).
+    if (coordinator && waiting.some((m) => !m.doneAt && isReport(m.text)) && tenderLiveAt(sessions, now)) {
+      const min = reportMinOf(env);
+      const live = { coordinator: true, tender: true };
+      waiting = waiting.filter((m) => !leftToTender(m, live, now, min));
+      if (!waiting.length) return null;
+    }
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
