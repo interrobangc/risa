@@ -262,7 +262,6 @@ describe("hookDecision", () => {
       expect(first.message).toContain("Only on their word to hand off");
       expect(first.message).toContain("pnpm prd rotate --self --brief <that file>");
       expect(first.message).not.toContain("without asking");
-      expect(first.message).not.toContain("--mid-wave");
       expect(first.message).not.toContain("hard limit");
     });
 
@@ -322,7 +321,7 @@ describe("hookDecision", () => {
       expect(first.message).toContain("past the soft limit of 160k");
       expect(first.message).toContain("Head for landing");
       expect(first.message).toContain("_Hand-over_");
-      expect(first.message).not.toContain("rotate");
+      expect(first.message).not.toContain("rotate`");
       expect(first.message).not.toContain("wave");
       expect(planner(first.record, 194_999, { now: NOW + 60 * MIN }).message).toBeNull();
       expect(planner(first.record, 195_000).message).toContain("195k");
@@ -333,17 +332,27 @@ describe("hookDecision", () => {
       const first = planner(null, 260_000);
       expect(first.message).toContain("past the hard limit of 250k");
       expect(first.message).toContain("hand over now");
-      expect(first.message).toContain(`\`${toolCmd.prd} plan t --open\``);
-      expect(first.message).toContain(`\`${toolCmd.prd} end\``);
-      expect(first.message).not.toContain("rotate");
+      expect(first.message).toContain(`\`${toolCmd.prd} rotate --self --brief-path\``);
+      expect(first.message).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
       expect(planner(first.record, 261_000, { now: NOW + MIN }).message).toBeNull();
       expect(planner(first.record, 261_000, { now: NOW + 11 * MIN }).message).toContain("hand over now");
     });
 
-    it("has an unattended planner report its hand-over and wait, not end", () => {
-      const m = planner(null, 260_000, { plan: { topic: "t", auto: true } }).message;
-      expect(m).toContain(`\`${toolCmd.prd} ask --topic t --report`);
-      expect(m).toContain("without ending the session");
+    it("has each planner reminder, attended or not, hand over by rotate --self --brief, never plan --open or end", () => {
+      for (const auto of [false, true]) {
+        const plan = { plan: { topic: "t", auto } };
+        for (const m of [
+          planner(null, 170_000, plan).message,
+          planner(null, 210_000, { ...plan, urgent: 200_000 }).message,
+          planner(null, 260_000, plan).message,
+        ]) {
+          expect(m).toContain(`\`${toolCmd.prd} rotate --self --brief-path\``);
+          expect(m).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
+          expect(m).not.toContain("--open");
+          expect(m).not.toContain(`\`${toolCmd.prd} end`);
+          expect(m).not.toContain("--report");
+        }
+      }
     });
   });
 
@@ -356,7 +365,11 @@ describe("hookDecision", () => {
     };
     const words = {
       orchestrator: ["Start no new slice", "once the slices in flight are merged", "`pnpm prd rotate`"],
-      planner: ["Hand over at your next commit", "_Hand-over_", `\`${toolCmd.prd} plan t --open\``],
+      planner: [
+        "Hand over at your next commit",
+        "_Hand-over_",
+        `\`${toolCmd.prd} rotate --self --brief <that file>\``,
+      ],
       backlog: [
         "AskUserQuestion on every step",
         "hand off without asking at the next pause",
@@ -774,7 +787,7 @@ describe("the hook as a command", () => {
     writeFileSync(transcript, assistant(1, 260_000));
     const hard = contextOf(hook({ transcript_path: transcript }, asPlanner).stdout).additionalContext;
     expect(hard).toContain("past the hard limit of 250k");
-    expect(hard).toContain("--report");
+    expect(hard).toContain("rotate --self --brief <that file>");
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
       join(root, "s1", "subagents", "agent-a3.jsonl"),
@@ -892,7 +905,7 @@ describe("the account swap's hand-off line", () => {
     const byHand = told(hook({ transcript_path: transcript }, env({ RISA_SESSION_NAME: "plan-t" })));
     expect(byHand).toContain("moved from main to work");
     expect(byHand).toContain("Carry on here: nothing ends it");
-    expect(byHand).toContain(`\`${toolCmd.prd} plan t --open\``);
+    expect(byHand).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
     expect(byHand).not.toContain("Hand off now");
     planner("plan-u", true);
     const managed = told(hook({ transcript_path: transcript }, env({ RISA_SESSION_NAME: "plan-u" })));
