@@ -5,16 +5,7 @@
 // touches the real main checkout, origin or asks queue, and the only processes
 // it signals are ones it started.
 import { execFileSync, spawn } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk, getAsk } from "./asks.mjs";
@@ -23,13 +14,13 @@ import { createNotice } from "./notices.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 /** Facts for a clean prd session, with overrides. */
@@ -205,24 +196,7 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of [
-    "prd.sh",
-    "lib.sh",
-    "config.mjs",
-    "bye.mjs",
-    "sessions.mjs",
-    "host.mjs",
-    "is-main.mjs",
-    "captain.mjs",
-    "flavor.mjs",
-    "machine.mjs",
-    "asks.mjs",
-    "coordinator-live.mjs",
-    "notices.mjs",
-    "end-session.sh",
-    "landed.mjs",
-  ])
-    copyFileSync(join(HERE, f), scripts(f));
+  copyLoops(main, { roots: ["loops/bye.mjs"], extra: ["prd.sh", "lib.sh", "end-session.sh"] });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });

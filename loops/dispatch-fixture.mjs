@@ -10,11 +10,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -24,6 +23,7 @@ import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "./config-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 export const HERE = new URL(".", import.meta.url).pathname;
@@ -211,54 +211,7 @@ export function useDispatchRepo() {
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
-    for (const f of [
-      "dispatch.mjs",
-      "dispatch-pick.mjs",
-      "dispatch-context.mjs",
-      "dispatch-stuck.mjs",
-      "context.mjs",
-      "slice-handoff.mjs",
-      "heartbeat.mjs",
-      "keep-alive.mjs",
-      "session-requests.mjs",
-      "notices.mjs",
-      "messages.mjs",
-      "is-main.mjs",
-      "asks.mjs",
-      "coordinator-live.mjs",
-      "ask.mjs",
-      "skeptics.mjs",
-      "doc.mjs",
-      "sessions.mjs",
-      "captain.mjs",
-      "flavor.mjs",
-      "session-names.mjs",
-      "load-gate.mjs",
-      "run-group.mjs",
-      "rotate.mjs",
-      "open-session.mjs",
-      "host.mjs",
-      "planner-model.mjs",
-      "pin.mjs",
-      "config.mjs",
-      "machine.mjs",
-      "drain.mjs",
-      "usage.mjs",
-      "land-journal.mjs",
-      "finish.mjs",
-      "land-idle.mjs",
-      "run-log.mjs",
-      "metrics.mjs",
-      "check-times.mjs",
-      "landed.mjs",
-      "resume.mjs",
-      "account.mjs",
-      "bye.mjs",
-    ])
-      copyFileSync(join(HERE, f), scripts(f));
-    // The job modules (the job tick, RISA-1202), whichever there are.
-    for (const f of readdirSync(HERE))
-      if (/^job(-[a-z]+)?\.mjs$/.test(f)) copyFileSync(join(HERE, f), scripts(f));
+    copyLoops(main);
     writeFileSync(scripts("new.sh"), NEW_SH);
     writeFileSync(scripts("open-session.sh"), OPEN_SH);
     writeFileSync(scripts("rm.sh"), RM_SH);
