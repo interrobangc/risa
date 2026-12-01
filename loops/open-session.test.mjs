@@ -860,6 +860,19 @@ describe("pnpm prd open", () => {
       expect(tabCommand()).toBe(
         `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
       );
+      // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
+      rmSync(log, { force: true });
+      const none = spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, RISA_ITERM_APP: join(root, "no-such-app") },
+      });
+      expect(none.status, none.stderr).toBe(0);
+      expect(none.stdout).toMatch(/^No terminal tab here/m);
+      expect(none.stdout).toContain(
+        `  cd ${join(loops, "hotfix-trim")} && ${join(main, "loops/session.sh")} hotfix-trim`,
+      );
+      expect(calls()).toBe("");
     } finally {
       rmSync(join(bin, "claude"), { force: true });
     }
