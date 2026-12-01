@@ -186,11 +186,17 @@ export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
  * once it is read, before any run (blame prints its header there). It says what
  * it runs on the trunk and how long it may wait before the wait, and when the run
  * ends (RISA-1365); a verdict the trunk already has for its tip that covers the
- * planned run (devVerdictCovers) is read instead of starting one.
- * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, trunk?: string, onTrunk?: (devSha: string) => void }} request
+ * planned run (devVerdictCovers) is read instead of starting one, or, with none
+ * there, one behind the tip past only commits that keep a verdict (trunkVerdict,
+ * RISA-1438). `onRun` hears the failures just before a run is requested, so they
+ * can be named before the wait.
+ * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, trunk?: string, onTrunk?: (devSha: string) => void, onRun?: (failures: ReturnType<typeof verdictFailures>) => void }} request
  * @param {Io} io
  */
-export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = trunkBranch(), onTrunk }, io) {
+export async function splitAgainstDev(
+  { branch, verdict, run, waitMin, trunk = trunkBranch(), onTrunk, onRun },
+  io,
+) {
   if (!io.git(["fetch", "--quiet", "origin", trunk]).ok) return `could not fetch ${trunk}`;
   const devSha = io.git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${trunk}^{commit}`]).out;
   if (!devSha) return `no origin/${trunk}`;
@@ -204,22 +210,25 @@ export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = t
   const at = `${trunk} ${devSha.slice(0, 8)}`;
   /** @type {any} */ let dev = null;
   /** @type {any} */ let ran = null;
+  let readAt = devSha;
   if (!plan && absent.length) io.log(`  no run on ${at}: no failing test file is there`);
   if (plan) {
     const onVerdict = (/** @type {any} */ v) => {
       dev = v;
       ran = v;
     };
-    const own = findTrunkVerdict(
-      { sha: devSha, trunk, accept: (v) => devVerdictCovers(v, devSha, plan) },
-      io,
-    );
+    const own = trunkVerdict(io, { devSha, trunk, plan });
     if (own?.verdict) {
       onVerdict(own.verdict);
+      readAt = own.sha;
+      const what = `${own.verdict.kind} ${own.verdict.ranTier ?? own.verdict.tier} verdict`;
       io.log(
-        `  ${at} already has a ${own.verdict.kind} ${own.verdict.ranTier ?? own.verdict.tier} verdict: no run`,
+        own.sha === devSha
+          ? `  ${at} already has a ${what}: no run`
+          : `  ${at} has none; reading ${trunk} ${own.sha.slice(0, 8)}'s ${what} (only docs, tooling or CI lists since): no run`,
       );
     } else {
+      onRun?.(failures);
       const what = plan.whole
         ? `the whole ${plan.tier} tier`
         : `${plan.files.length} failing test ${plan.files.length === 1 ? "file" : "files"} (${plan.tier})`;
@@ -246,7 +255,7 @@ export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = t
         `  ${trunk}'s run ended after ${Math.floor(took / 60)}m${String(took % 60).padStart(2, "0")}s: ${dev ? dev.kind : "no verdict"}`,
       );
     }
-    if (!devResultUsable(dev, devSha, plan)) dev = null;
+    if (!devResultUsable(dev, readAt, plan)) dev = null;
   }
 
   const split = splitFailures(failures, dev, absent);
@@ -260,15 +269,34 @@ export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = t
 const BLAME_WALK = 20;
 
 /**
+ * The trunk's verdict that covers a planned run (devVerdictCovers): its tip's own,
+ * else the newest behind it past only commits that keep a verdict (verdictBehind,
+ * RISA-1438), with the commit it is for. Null when GitHub can't be read; a null
+ * verdict when none covers the run.
+ * @param {Io} io
+ * @param {{ devSha: string, trunk: string, plan: { tier?: string, files: string[], whole: boolean } }} at
+ * @returns {{ sha: string, verdict: any, run: Run | null } | null}
+ */
+function trunkVerdict(io, { devSha, trunk, plan }) {
+  const find = (/** @type {string} */ sha) =>
+    findTrunkVerdict({ sha, trunk, accept: (v) => devVerdictCovers(v, sha, plan) }, io);
+  const own = find(devSha);
+  if (!own || own.verdict) return own && { sha: devSha, ...own };
+  return verdictBehind(io, devSha, find);
+}
+
+/**
  * The newest verdict behind a tip that has none (RISA-1378): back along the first
  * parent, past only commits whose own files keep a verdict (keepsVerdict: docs,
  * tooling or CI's lists), as the gate's walk does without its syncs. Null when
- * GitHub can't be read; a null verdict when none is found.
+ * GitHub can't be read; a null verdict when none is found. `find` reads a
+ * commit's verdict (default: findVerdict's, a branch's run).
  * @param {Io} io
  * @param {string} tip
+ * @param {(sha: string) => { verdict: any, run: Run | null } | null} [find]
  * @returns {{ sha: string, verdict: any, run: Run | null } | null}
  */
-function verdictBehind(io, tip) {
+function verdictBehind(io, tip, find = (sha) => findVerdict({ sha }, io)) {
   const none = { sha: tip, verdict: null, run: null };
   const log = io.git(["rev-list", "--first-parent", `--max-count=${BLAME_WALK}`, tip]);
   if (!log.ok || !log.out) return none;
@@ -278,12 +306,20 @@ function verdictBehind(io, tip) {
     const diff = io.git(["diff", "--name-only", "--no-renames", `${after}^1`, after]);
     if (!diff.ok || !keepsVerdict(diff.out ? diff.out.split("\n") : [])) return none;
     const sha = /** @type {string} */ (commits[i]);
-    const found = findVerdict({ sha }, io);
+    const found = find(sha);
     if (found === null) return null;
     if (found.verdict) return { sha, ...found };
   }
   return none;
 }
+
+/** The slices blameSlices names, as a failure line's note. */
+const slicesNote = (/** @type {{ slices: number[], why: string | null }} */ { slices: near, why }) =>
+  why
+    ? ` (${near.length > 1 ? "slices" : "slice"} ${near.join(", ")}: ${why})`
+    : near.length
+      ? ` (slices ${near.join(", ")})`
+      : "";
 
 /**
  * `ci blame`: split the latest file or brake verdict against the trunk's tip, or,
@@ -311,16 +347,41 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
   if (verdict.kind !== "file" && verdict.kind !== "brake")
     return unknown(realLog, `blame reads a file or brake verdict; this one is ${verdict.kind}`);
   const trunk = trunkBranch();
-  const onTrunk = (/** @type {string} */ devSha) =>
+  /** The branch's merges since the trunk, read once (with patches when any read needs them). */
+  /** @type {{ patches: boolean, merges: ReturnType<typeof branchMerges> } | null} */ let read = null;
+  const mergesSince = (/** @type {string} */ devSha, /** @type {boolean} */ patches) => {
+    if (!read || (patches && !read.patches))
+      read = { patches, merges: branchMerges(io, devSha, sha, patches) };
+    return read.merges;
+  };
+  let trunkSha = "";
+  const onTrunk = (/** @type {string} */ devSha) => {
+    trunkSha = devSha;
     io.log(`blame: ${branch} at ${sha.slice(0, 8)} against ${trunk} ${devSha.slice(0, 8)}`);
-  const result = await splitAgainstDev({ branch, verdict, run, waitMin, trunk, onTrunk }, io);
+  };
+  // Before a trunk run's wait, name each failure and the slices it points at (RISA-1438).
+  const onRun = (/** @type {ReturnType<typeof verdictFailures>} */ failures) => {
+    const pending = splitFailures(failures, null, []).unknown;
+    const merges = mergesSince(
+      trunkSha,
+      pending.some((f) => missingModule(f)),
+    );
+    for (const f of pending)
+      logFailure(
+        io,
+        `  not yet compared with ${trunk}: ${failureLabel(f)}${slicesNote(blameSlices(merges, f))}`,
+        f,
+      );
+  };
+  const result = await splitAgainstDev(
+    { branch, verdict, run, waitMin, trunk, onTrunk, ...(json ? {} : { onRun }) },
+    io,
+  );
   if (typeof result === "string") return unknown(realLog, result);
   const { devSha, failures, split, ids, code } = result;
   const merges = split.branch.length
-    ? branchMerges(
-        io,
+    ? mergesSince(
         devSha,
-        sha,
         split.branch.some((f) => missingModule(f)),
       )
     : [];
@@ -348,15 +409,12 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
         `  ${trunk}'s${f.brake ? " (brake)" : ""}: ${failureLabel(f)}${ids.get(f.key) ? ` (${ids.get(f.key)})` : ""}`,
         f,
       );
-    for (const f of split.branch) {
-      const { slices: near, why } = slices(f);
-      const named = why
-        ? ` (${near.length > 1 ? "slices" : "slice"} ${near.join(", ")}: ${why})`
-        : near.length
-          ? ` (slices ${near.join(", ")})`
-          : "";
-      logFailure(io, `  the branch's: ${failureLabel(f)}${f.absent ? ` (not on ${trunk})` : ""}${named}`, f);
-    }
+    for (const f of split.branch)
+      logFailure(
+        io,
+        `  the branch's: ${failureLabel(f)}${f.absent ? ` (not on ${trunk})` : ""}${slicesNote(slices(f))}`,
+        f,
+      );
     for (const f of split.unknown) logFailure(io, `  unknown: ${failureLabel(f)}`, f);
     if (failures.partial) io.log("  the verdict's list is partial: see the run");
   }
