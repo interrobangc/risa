@@ -18,7 +18,9 @@
 //                     release base (checking its CI again), in a temporary worktree
 //                     (removed on every exit), sets package.json's version (that one
 //                     value), turns CHANGELOG.md's `## Unreleased` into `## v<version>`
-//                     under a new empty one, commits `chore(release): v<version>` and
+//                     under a new empty one, stamps the version into each
+//                     FIRST_<NAME>_RELEASE constant of loops/db-cutover.mjs still
+//                     "unreleased" (stampFirstReleases), commits `chore(release): v<version>` and
 //                     pushes the branch. CI runs on that commit (requireReleaseCi: on
 //                     ci/<top tier>/release-v<version>, unless it passed already); red
 //                     tags nothing. Then the annotated tag on that same commit is made and
@@ -361,6 +363,17 @@ export function bumpPackage(/** @type {string} */ text, /** @type {string} */ ve
   return next;
 }
 
+/** The module whose `FIRST_<NAME>_RELEASE` constants the release commit stamps. */
+export const STAMPED = "loops/db-cutover.mjs";
+
+/**
+ * TEXT with every line `export const FIRST_<NAME>_RELEASE = "unreleased";` holding VERSION
+ * in place of `unreleased`, no other byte changed; text with none comes back as it is.
+ */
+export function stampFirstReleases(/** @type {string} */ text, /** @type {string} */ version) {
+  return text.replace(/^(export const FIRST_[A-Z0-9_]+_RELEASE = ")unreleased(";)$/gm, `$1${version}$2`);
+}
+
 /** CHANGELOG.md's text with `## Unreleased` become `## v<version>` under a new empty one. */
 export function bumpChangelog(/** @type {string} */ text, /** @type {string} */ version) {
   const re = /^## Unreleased[ \t]*$/m;
@@ -552,7 +565,17 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
       const log = join(dir, "CHANGELOG.md");
       writeFileSync(pkg, bumpPackage(readFileSync(pkg, "utf8"), version));
       writeFileSync(log, bumpChangelog(readFileSync(log, "utf8"), version));
-      must(["add", "package.json", "CHANGELOG.md"], "staging the release", dir);
+      const staged = ["package.json", "CHANGELOG.md"];
+      const cut = join(dir, STAMPED);
+      if (existsSync(cut)) {
+        const was = readFileSync(cut, "utf8");
+        const now = stampFirstReleases(was, version);
+        if (now !== was) {
+          writeFileSync(cut, now);
+          staged.push(STAMPED);
+        }
+      }
+      must(["add", ...staged], "staging the release", dir);
       must(["commit", "-q", "-m", subjectOf(version)], "committing the release", dir);
       must(["push", "-q", "origin", `HEAD:refs/heads/${branch}`], `pushing ${branch}`, dir);
     }
