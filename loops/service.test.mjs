@@ -3,7 +3,15 @@
 // systemd folders, a stub Node 24 and stub tools, and a temp git repo as the main
 // checkout: nothing here touches the real ~/Library, ~/.risa, launchd or systemd.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { serviceHost } from "./host.mjs";
@@ -91,7 +99,8 @@ const systemdEnv = () => ({ ...env, RISA_HOST_AUTOSTART: "systemd" });
 describe("unitFor", () => {
   it("gives a plist that keeps the wrapper alive with PORT and the watchdog's PATH", () => {
     const path = servicePath(env);
-    expect(path.startsWith(`${join(root, "node24")}:${join(root, "tools")}:`)).toBe(true);
+    expect(path.startsWith(`${join(root, "node24")}:`)).toBe(true);
+    expect(path.split(":")).toContain(join(root, "tools"));
     const text = unitFor(svc({ needs: ["docker info", "a & b"] }), { root: "/opt/risa", path });
     expect(text).toMatch(/<key>KeepAlive<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
@@ -131,6 +140,28 @@ describe("unitFor", () => {
       `ExecStart="/bin/bash" "/opt/risa/loops/service-run.sh" "${main}" "web" "--need" "test -f $$HOME/x" "--" "pnpm dev"`,
     ])
       expect(lines).toContain(line);
+  });
+});
+
+describe("servicePath", () => {
+  it("carries the folder of the risa link on PATH once, after Node's, when no other tool is there", () => {
+    stub(join(root, "release", "bin"), "risa", "exit 0");
+    const local = join(root, "local-bin");
+    mkdirSync(local);
+    symlinkSync(join(root, "release", "bin", "risa"), join(local, "risa"));
+    const e = { ...env, PATH: `${local}:${env.PATH}` };
+    const path = servicePath(e);
+    const dirs = path.split(":");
+    expect(dirs.filter((d) => d === local)).toEqual([local]);
+    expect(dirs.slice(0, 2)).toEqual([join(root, "node24"), local]);
+    const { file } = restart(svc(), { env: e });
+    expect(/<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(readFileSync(file, "utf8"))?.[1]).toBe(path);
+  });
+
+  it("names a folder risa shares with the tools once", () => {
+    stub(join(root, "tools"), "risa", "exit 0");
+    const dirs = servicePath(env).split(":");
+    expect(dirs.filter((d) => d === join(root, "tools"))).toHaveLength(1);
   });
 });
 
