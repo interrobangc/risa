@@ -37,6 +37,18 @@ role_file() {
   config_get "roles.$1.replacement" 2>/dev/null || config_get "roles.$1.additions" 2>/dev/null ||
     echo "the $1 role's additions file"
 }
+# fix_topics_rule → the fix topics a triage line names after "A small fix is
+# `prd=fixes-<cat>` (never `quick-fixes`): " (the backlog guide's and the orchestrator
+# brief's). A project whose backlog additions have a "## Fix topics" section (read as
+# doc.mjs reads them) has its own, which replace the generic list, so the line points
+# there instead of naming the generic ones (RISA-1324).
+fix_topics_rule() {
+  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
+    echo "this project's own fix topics replace the generic list: file into the one _Fix topics_ in $(role_doc backlog) names ($plans_dir/fixes-rules.md)."
+  else
+    echo "\`fixes-bug\` (wrong behaviour or data), \`fixes-perf\` (speed and load), \`fixes-ui\` (look, layout, wording, flow), \`fixes-tooling\` (scripts, checks, tests, flakes) or \`fixes-nit\` (a small tidy users won't notice); one that fits two takes the first that applies in that order, a tie-break for triage only ($plans_dir/fixes-rules.md)."
+  fi
+}
 # in_main NAME → the tool's command NAME, run on the main checkout from anywhere
 # (the inbox agent works outside the repository): a pnpm script through -C, any
 # other command after a cd.
