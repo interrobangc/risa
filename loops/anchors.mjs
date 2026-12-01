@@ -25,7 +25,8 @@
 //     likely adds it). Gitignored paths, placeholders (`<topic>`, `*`), words
 //     with spaces and bare dotfile names (`.claude.json`: a home or machine
 //     file as often as the repo's) are not anchors, nor is a word after a
-//     comma beside a path ("`package.json` version, `pid`"). Line-number
+//     comma beside a path ("`package.json` version, `pid`"), nor one after a
+//     clause's conjunction ("`a.json`, and `UPDATED` contains", RISA-1387). Line-number
 //     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
 //     name the function instead.
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
@@ -65,6 +66,8 @@ const NEW_AFTER = /^\s*(?:\(new\b|,\s*new\s*(?:[;,.:)]|$))/i;
 const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
 /** The gap between a path and the first symbol beside it: short, no sentence end, closing bracket or comma. */
 const SYMBOL_GAP = /^[^.;!?),]{0,24}$/;
+/** A first symbol's gap starting with a conjunction ("`path` and `fn`") is a clause, not a list. */
+const CONJUNCTION_GAP = /^\s*(?:and|or|but|while|where|which|then)\b/i;
 /** Words that look like identifiers but name no symbol. */
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
 
@@ -118,7 +121,9 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
       prevNew = false;
       // The first symbol sits close after its path (`path`'s `fn`, `path` (`fn`);
       // more follow as a list (`fn`, `fn2` and `fn3`); anything else ends it.
-      const beside = listed ? LIST_GAP.test(gap) : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, ""));
+      const beside = listed
+        ? LIST_GAP.test(gap)
+        : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) && !CONJUNCTION_GAP.test(gap);
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
         continue;
