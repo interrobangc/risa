@@ -13,15 +13,19 @@ import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty); create and edit log their call to
-// $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body.
+// $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body. The
+// first $CREATE_FAILS creates fail with $CREATE_ERR; with $CREATE_LEAVES a failed
+// create still leaves PR #9 open.
 const GH = `#!/usr/bin/env bash
 keep() { echo "$1 $2" >> "$GH_LOG"; while (($#)); do case $1 in --title) printf '%s' "$2" > "$GH_LOG.title" ;; --body) printf '%s' "$2" > "$GH_LOG.body" ;; esac; shift; done; }
 case "$1 $2" in
   "repo view") echo o/r ;;
-  "pr list") echo "$PR_NUMBER" ;;
-  "pr create") keep "$@"; echo https://example.test/pr/8 ;;
+  "pr list") if [[ -n \${CREATE_LEAVES:-} ]] && grep -qs '^pr create' "$GH_LOG"; then echo 9; else echo "$PR_NUMBER"; fi ;;
+  "pr create") keep "$@"
+    if (($(grep -c '^pr create' "$GH_LOG") <= \${CREATE_FAILS:-0})); then echo "\${CREATE_ERR:-GraphQL: Something went wrong}" >&2; exit 1; fi
+    echo https://example.test/pr/8 ;;
   "pr edit") keep "$@" ;;
-  "pr view") echo https://example.test/pr/7 ;;
+  "pr view") echo "https://example.test/pr/$3" ;;
   "run list") echo "[]" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -43,6 +47,7 @@ const pr = (env, ...args) =>
       RISA_PR_THROWAWAY: "1",
       GH_LOG: ghLog(),
       PR_NUMBER: "",
+      RISA_PR_RETRY_SLEEP: "0",
       ...env,
     },
   });
@@ -71,6 +76,45 @@ describe("pr.sh", () => {
     expect(r.stdout).toContain("updated PR #7: https://example.test/pr/7");
     expect(read()).toBe("pr edit\n");
     expect(read(".title")).toBe("fix(throwaway-x): a subject");
+  });
+
+  it("tries a create again after a transient GitHub error, and opens the PR", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({ CREATE_FAILS: "2" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("GraphQL: Something went wrong");
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(read()).toBe("pr create\npr create\npr create\n");
+  });
+
+  it("stops after one try on an error that isn't transient", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr(
+      {
+        CREATE_FAILS: "3",
+        CREATE_ERR: "pull request create failed: GraphQL: No commits between dev and prd/throwaway-x",
+      },
+      "throwaway-x",
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("couldn't open a PR from prd/throwaway-x");
+    expect(read()).toBe("pr create\n");
+  });
+
+  it("gives up after three transient errors", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({ CREATE_FAILS: "3", CREATE_ERR: "HTTP 502: Bad Gateway" }, "throwaway-x");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("couldn't open a PR");
+    expect(read()).toBe("pr create\npr create\npr create\n");
+  });
+
+  it("reuses a PR a failed create opened anyway, never opening a second", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({ CREATE_FAILS: "1", CREATE_LEAVES: "1" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/9");
+    expect(read()).toBe("pr create\n");
   });
 
   it("refuses a plan/ branch: it lands locally", () => {
