@@ -4,16 +4,7 @@
 // stands in for the private store, the clones' folder is the test's own
 // (RISA_INBOX_STORE), and the configs are temp files (RISA_CONFIG), so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,6 +14,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { SECTION } from "../backlog/registry.mjs";
 import { isTopic } from "./cost.mjs";
 import { plannerModelFor } from "./planner-model.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -76,7 +68,7 @@ const trunkBacklog = (text) => {
 beforeEach(() => {
   saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   Object.assign(process.env, IDENTITY);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "planning-readers-")));
+  root = realpathSync(tempDir("planning-readers-"));
   remote = join(root, "store.git");
   main = join(root, "main");
   mkdirSync(main);

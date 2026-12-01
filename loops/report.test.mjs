@@ -3,22 +3,14 @@
 // temp machine config (no inbox store), each test's own run log, mailbox and asks
 // folder. Nothing reads ~/.risa or the real .loops.
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listAsks } from "./asks.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { listMessages, mailboxDir } from "./messages.mjs";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
 const fixture = () => JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -145,7 +137,7 @@ describe("the CLI", () => {
     readRunLog(/** @type {string} */ (env.RISA_RUN_LOG)).filter((e) => e.kind === "report");
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "report-test-")));
+    root = realpathSync(tempDir("report-test-"));
     sample = project("sample");
     toolsmith = project("toolsmith", { self: true });
     lonely = project("lonely", { backlog: false });

@@ -4,16 +4,7 @@
 // RISA_INBOX_STORE and RISA_MESSAGES_DIR are each test's; nothing reads ~/.risa or the
 // real .loops.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -22,6 +13,7 @@ import { HOMES_FILE } from "./home.mjs";
 import { routeFor } from "./message.mjs";
 import { listMessages, mailboxDir, parseQueue, storeFileFor } from "./messages.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message.mjs");
@@ -181,7 +173,7 @@ describe("the CLI", () => {
     });
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "message-test-")));
+    root = realpathSync(tempDir("message-test-"));
     remote = join(root, "store.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
     sender = project("sender", { repo: remote });

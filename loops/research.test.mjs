@@ -2,12 +2,12 @@
 // the clones (RISA_INBOX_STORE), the machine config and the project are the test's own,
 // never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { ResearchRefusal, appended, dayOf, research } from "./research.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./research.mjs", import.meta.url).pathname;
 const RISA = new URL("../bin/risa", import.meta.url).pathname;
@@ -38,7 +38,7 @@ const cli = (args, { cwd = project, input, extra = {} } = {}) => {
 };
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "research-")));
+  root = realpathSync(tempDir("research-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
   elsewhere = join(root, "elsewhere");

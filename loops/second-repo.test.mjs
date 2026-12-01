@@ -17,19 +17,18 @@ import {
   chmodSync,
   copyFileSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config.mjs";
 import { initFiles } from "./setup.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
 const RISA = join(LOOPS, "..", "bin", "risa");
@@ -135,7 +134,7 @@ function sliceAndCheck() {
 }
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "second-repo-")));
+  root = realpathSync(tempDir("second-repo-"));
   repo = join(root, "ledger");
   origin = join(root, "origin.git");
   mkdirSync(join(root, "bin"));

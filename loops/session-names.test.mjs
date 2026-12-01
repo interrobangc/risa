@@ -15,7 +15,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -25,6 +24,7 @@ import { hasRemoteControl, remoteNamesOf } from "./keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.mjs";
 import { displayName, personaOf, readDisplayName, sessionLabel } from "./session-names.mjs";
 import { recordVerdict } from "./skeptics.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
@@ -55,7 +55,7 @@ const wrap = (name, claudeArgs, extra = {}) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "session-names-test-")));
+  root = realpathSync(tempDir("session-names-test-"));
   main = join(root, "repo");
   sessions = join(root, "sessions");
   state = join(root, "state");

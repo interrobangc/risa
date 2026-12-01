@@ -3,8 +3,7 @@
 // CLI's lines, and the backlog prompt's peer rule rendered from them. Temp repos, a
 // temp machine config and a temp bare repo as the store; never ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,9 +11,10 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { peersOf } from "./peers.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const PEERS = fileURLToPath(new URL("./peers.mjs", import.meta.url));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "peers-")));
+const root = realpathSync(tempDir("peers-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
