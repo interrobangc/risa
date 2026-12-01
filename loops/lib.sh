@@ -182,6 +182,22 @@ find_repo() {
     && [[ -z ${RISA_CONFIG:-} || ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
     export RISA_CONFIG=$listed_config RISA_CONFIG_FOUND=$listed_config
   fi
+  # A found config another checkout's (RISA-1356): a session started in the PRD
+  # worktree carries its found pair into a slice worktree, a slice agent's shell
+  # its orchestrator's. When the current directory's checkout has a config of its
+  # own, that one is found instead (config.mjs ownConfigElsewhere, the same rule),
+  # before any command, check or hook runs; a pin (no mark) stays.
+  if [[ -z ${1:-} && -n ${RISA_CONFIG:-} && ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
+    local top owner
+    top=$(pwd -P)
+    while [[ -n $top && ! -e $top/.git ]]; do top=${top%/*}; done
+    owner=${RISA_CONFIG%/*}
+    [[ ${owner##*/} != .risa ]] || owner=${owner%/*}
+    owner=$(cd "$owner" 2> /dev/null && pwd -P) || owner=""
+    if [[ -n $top && $owner != "$top" ]] && config_in "$top" && [[ -n $config_in_file ]]; then
+      export RISA_CONFIG=$config_in_file RISA_CONFIG_FOUND=$config_in_file
+    fi
+  fi
   [[ -n $main ]]
 }
 find_repo || true
