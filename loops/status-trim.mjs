@@ -9,8 +9,11 @@
 //           but the latest (the newest date in its lead, then the highest wave
 //           it names, then the last in the file);
 //         - for a fixes-<cat> plan, the paragraphs led by "Wave <n>" of a
-//           landed wave, and the slice table's rows of landed waves (a row
-//           whose merge SHA is in dev, or with no SHA and not in flight).
+//           landed wave, and the slice table's rows of landed waves whose
+//           slice is done: its merge SHA is in dev, or with no SHA its State
+//           says merged or no commits. A stopped, asking or in-flight row
+//           stays in the table, and the report counts only the moved rows
+//           (RISA-1373).
 //       A list right after a moved paragraph that ends in ":" moves with it.
 //       A fixes plan's slice table keeps its header and separator even when
 //       every row moves out, and a _Status_ that lost its table (a hand-written
@@ -50,8 +53,8 @@ const SLICE_HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const WAVE_HEADING = /^##\s+Wave\s+(\d+)\b/i;
 /** A fixes plan's slice table columns, when neither the plan nor its history has a table. */
 export const SLICE_COLUMNS = ["Slice", "Item", "State", "Merge"];
-/** A State still in flight: such a row stays even in a landed wave. */
-const IN_FLIGHT = /^(not started|started|ready|blocked|waiting|in progress|running|held|queued)\b/i;
+/** A State of a done slice with no merge SHA: only such a row leaves with its landed wave (RISA-1373). */
+const DONE = /^merged\b|\bno commits\b/i;
 
 /** Where the _Status_ body sits in the text, or null. */
 function statusAt(/** @type {string} */ text) {
@@ -225,7 +228,7 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     }
     landedWaves = [...landed].sort((a, b) => a - b);
     const goes = (/** @type {(typeof rows)[number]} */ r) =>
-      r.slice !== null && landed.has(r.wave) && (r.sha ? r.landed : !IN_FLIGHT.test(r.state));
+      r.slice !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
     movedRows = rows.filter(goes).map((r) => r.line);
     if (movedRows.length)
       blocks[tableIdx] = [...header, ...rows.filter((r) => !goes(r)).map((r) => r.line)].join("\n");
