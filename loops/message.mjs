@@ -22,8 +22,9 @@
 // mailbox its backlog session's hook and `messages --wait` read, never an inbox
 // session's);
 // a store send appends to `<project>.messages.json` through the store module. --wait
-// polls every second (RISA_MESSAGES_POLL_MS overrides).
-import { readFileSync } from "node:fs";
+// watches the mailbox folder and reads it on each change and every 15 s; where the
+// watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
+import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
@@ -49,8 +50,10 @@ import {
 import { peersOf, storeNameOf } from "./peers.mjs";
 import { readRecords } from "./sessions.mjs";
 
-/** The store's poll for --wait, in ms. */
+/** --wait's poll, in ms, when the mailbox folder can't be watched. */
 export const POLL_MS = 1000;
+/** --wait's fallback read, in ms, while the mailbox folder is watched. */
+export const WATCH_POLL_MS = 15_000;
 
 /**
  * @typedef {{ name: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
@@ -301,7 +304,60 @@ function parse(argv, valued, flags = []) {
   return { opts, rest };
 }
 
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Blocks until DIR holds an undelivered message, then prints them and marks them
+ * delivered. Reads on each change in the folder (one watch, closed on return) and
+ * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
+ * RISA_MESSAGES_POLL_MS sets the interval either way.
+ * @param {string} dir @param {NodeJS.ProcessEnv} env
+ */
+async function waitForMessages(dir, env) {
+  const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
+  /** @type {(() => void) | null} */
+  let wake = null;
+  /** @type {import("node:fs").FSWatcher | null} */
+  let watcher = null;
+  const unwatch = () => {
+    watcher?.close();
+    watcher = null;
+  };
+  try {
+    mkdirSync(dir, { recursive: true });
+    // A change during a read wakes the wait after it: the event comes on a later turn.
+    watcher = watch(dir, () => wake?.());
+    watcher.on("error", () => {
+      unwatch();
+      wake?.();
+    });
+  } catch {
+    unwatch();
+  }
+  try {
+    for (;;) {
+      const waiting = listMessages(dir).filter((m) => !m.deliveredAt);
+      if (waiting.length) {
+        console.log(formatMessages(waiting, Date.now(), readConsoleKey()));
+        markDelivered(
+          dir,
+          waiting.map((m) => m.id),
+        );
+        return;
+      }
+      const poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          wake = null;
+          resolve(undefined);
+        };
+        const timer = setTimeout(done, poll);
+        wake = done;
+      });
+    }
+  } finally {
+    unwatch();
+  }
+}
 
 async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
@@ -313,19 +369,8 @@ async function messages(argv, main) {
     return;
   }
   if (opts.wait) {
-    const poll = Number(process.env.RISA_MESSAGES_POLL_MS) || POLL_MS;
-    for (;;) {
-      const waiting = listMessages(dir).filter((m) => !m.deliveredAt);
-      if (waiting.length) {
-        console.log(formatMessages(waiting, Date.now(), readConsoleKey()));
-        markDelivered(
-          dir,
-          waiting.map((m) => m.id),
-        );
-        return;
-      }
-      await sleep(poll);
-    }
+    await waitForMessages(dir, process.env);
+    return;
   }
   const list = listMessages(dir);
   console.log(opts.json ? JSON.stringify(list, null, 2) : formatMessages(list, Date.now(), readConsoleKey()));
