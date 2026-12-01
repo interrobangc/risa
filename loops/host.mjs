@@ -704,10 +704,13 @@ export const claudeAccount = (env = process.env) => accountKey(env[CLAUDE_DIR], 
 export const claudeProjects = (env = process.env) =>
   env.RISA_CLAUDE_PROJECTS || join(claudeHome(env), "projects");
 
-/** The global state file (.claude.json: trusted folders) of a claude with ENV. */
+/**
+ * The global state file (.claude.json: trusted folders, the login) of a claude with ENV:
+ * the config folder's, else the default account's in ENV's HOME (the process's when unset).
+ */
 export const claudeState = (env = process.env) =>
   env.RISA_CLAUDE_CONFIG ||
-  (env[CLAUDE_DIR] ? join(env[CLAUDE_DIR], ".claude.json") : join(homedir(), ".claude.json"));
+  (env[CLAUDE_DIR] ? join(env[CLAUDE_DIR], ".claude.json") : join(env.HOME || homedir(), ".claude.json"));
 
 /** Claude Code's projects folder name for a working directory. */
 export const projectFolder = (/** @type {string} */ dir) => dir.replace(/[^A-Za-z0-9]/g, "-");
