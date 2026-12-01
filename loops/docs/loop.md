@@ -19,6 +19,7 @@ Each turn costs its whole context:
 - **Batch** independent calls in one turn.
 - **Read a file whole** under about 400 lines; else grep, then read that range.
 - **Search once** with one pattern for every name.
+- **One purpose per Bash command:** edits with the Edit tool; a check, a test and a commit each their own call (still batched in one turn). Never read env files. A refused command: split it, never loosen a permission.
 
 ## Loop rules
 
