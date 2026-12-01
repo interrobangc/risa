@@ -167,8 +167,6 @@ import {
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLiveIn } from "./coordinator-live.mjs";
-import { machineName } from "./home.mjs";
-import { MAX_TEXT, createMessage, ownMailbox } from "./messages.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
@@ -766,13 +764,16 @@ async function toCoordinator(dir, id) {
     return;
   }
   const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
-  // Loaded here alone: peers.mjs reads the inbox store's module, which filing an ask never needs.
+  // Loaded here alone: peers.mjs and home.mjs read the inbox store's module (backlog/), which
+  // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("./peers.mjs");
+  const { machineName } = await import("./home.mjs");
+  const { MAX_TEXT, createMessage, ownMailbox } = await import("./messages.mjs");
   const project = storeNameOf(loadConfig().config);
   createMessage(ownMailbox(main), {
     from: { project, machine: machineName(), session: "tender" },
     to: project,
-    text: handOverText(a, until),
+    text: handOverText(a, until, MAX_TEXT),
     now,
   });
   console.log(`${a.id} handed to the coordinator: it reaches the user by itself at ${clock(until)}`);
@@ -781,19 +782,19 @@ async function toCoordinator(dir, id) {
 /**
  * The hand-over message: opens "The tender: ", names the ask, its session and question,
  * its options, both ways out and when it reaches the user by itself (UNTIL); the question
- * is cut so the whole fits MAX_TEXT.
- * @param {any} a @param {string} until
+ * is cut so the whole fits MAX (messages.mjs MAX_TEXT).
+ * @param {any} a @param {string} until @param {number} max
  */
-function handOverText(a, until) {
+function handOverText(a, until, max) {
   const text = (/** @type {string} */ question) =>
     `The tender: I hand you ${a.id} (${a.topic}${a.session ? `, from ${a.session}` : ""}): ${question}` +
     (a.options.length ? ` Options: ${a.options.map((o, i) => `${i + 1}. ${o}`).join("; ")}.` : "") +
     ` Answer it with ${toolCmd.prd} answer ${a.id} "<option>", or pass it to the user with ${toolCmd.prd} asks --to-user ${a.id}.` +
     ` Left alone, it reaches the user by itself at ${clock(until)}.`;
-  const room = MAX_TEXT - text("").length;
+  const room = max - text("").length;
   const full = text(shorten(a.text, Math.max(40, room)));
   // Options too long to leave the question room: the tail is cut, the opening kept.
-  return full.length <= MAX_TEXT ? full : full.slice(0, MAX_TEXT - 1) + "…";
+  return full.length <= max ? full : full.slice(0, max - 1) + "…";
 }
 
 /** An asker's push label (as pushLabel, but for a session named by the ask): "" without one. */
