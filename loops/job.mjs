@@ -3,8 +3,8 @@
 // (`RISA_JOBS_DIR` moves them): `<id>.json` (written atomically: a temp file, then a
 // rename) and `<id>.log`. The command runs under a runner of its own (`job.mjs
 // supervise <id>`, spawned detached), so a session's end, rotation or crash doesn't
-// cut it off; the next session under the same owner finds it with `list --mine` and
-// re-attaches with `wait`.
+// cut it off; the next session under the same owner, in the same checkout, finds it with
+// `list --mine` and re-attaches with `wait`.
 //
 //   risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>
 //                                          writes the record, starts the runner, prints the id;
@@ -17,8 +17,10 @@
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
 //                                          job, 75 on the timeout
-//   risa job list [--mine] [--all] [--json] id, state, age, label: running jobs and those
-//                                          ended in the last day (--all: every one)
+//   risa job list [--mine] [--all] [--json] id, state, age, checkout, label: running jobs
+//                                          and those ended in the last day (--all: every
+//                                          one); --mine: the caller's owner's, started in
+//                                          the caller's checkout
 //   risa job show <id>                     the record's fields (the follow-up and its exit
 //                                          too) and the log's last 30 lines
 //   risa job stop <id>                     TERM the job's process group, KILL after
@@ -36,7 +38,10 @@
 //                                          gone and a lost --rearm one, reports a lost one; one
 //                                          line an action (the dispatcher runs it each tick)
 //
-// The owner is RISA_SESSION_NAME, else the worktree's name, else `main`. States:
+// The owner is RISA_SESSION_NAME, else the worktree's name, else `main`. Slice agents
+// share their orchestrator's session name, so `--mine` also needs the record's
+// `checkout` (its checkout's top, a realpath; an older record's `cwd`) to be the
+// caller's (RISA-1327). States:
 // waiting (its runner sleeps until `at`, then sets running), running, done (exit 0),
 // failed, stopped, lost (a waiting or running record whose runner's pid is gone or
 // reused: alive means live with `runnerCmd` in its command line, as lease.sh guards a
@@ -204,6 +209,27 @@ function checkoutTop(cwd) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+/** The checkout CWD is in (its top, a realpath), or null. @param {string} cwd */
+export function checkoutOf(cwd) {
+  const top = checkoutTop(cwd);
+  return top ? realpathSync(top) : null;
+}
+
+/**
+ * Whether a record was started in CHECKOUT: its `checkout`, else (a record from before
+ * it was kept) its `cwd`, is that checkout's top.
+ * @param {{ checkout?: string | null, cwd?: string }} record @param {string | null} checkout
+ */
+export function inCheckout(record, checkout) {
+  if (!checkout) return false;
+  if (record.checkout) return record.checkout === checkout;
+  try {
+    return Boolean(record.cwd) && realpathSync(/** @type {string} */ (record.cwd)) === checkout;
+  } catch {
+    return false;
+  }
+}
+
 /** The records' folder: RISA_JOBS_DIR, else `<main>/.loops/.jobs`. @param {Record<string, string | undefined>} env @param {string} cwd */
 export function jobsDir(env, cwd) {
   if (env.RISA_JOBS_DIR) return resolve(cwd, env.RISA_JOBS_DIR);
@@ -316,9 +342,8 @@ export function start(args, env, cwd) {
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
   const id = newId(owner, new Date());
-  writeRecord(
-    dir,
-    newRecord({
+  writeRecord(dir, {
+    ...newRecord({
       id,
       label: label || cmd.join(" ").slice(0, 60),
       cmd,
@@ -329,7 +354,8 @@ export function start(args, env, cwd) {
       at,
       rearm,
     }),
-  );
+    checkout: checkoutOf(cwd),
+  });
   spawnRunner(dir, id, env, cwd);
   return id;
 }
@@ -561,7 +587,9 @@ export function wait(args, env, cwd, out, err) {
 }
 
 /**
- * `list`: one line a job (id, state, age, label), or the records as JSON.
+ * `list`: one line a job (id, state, age, checkout, label), or the records as JSON;
+ * `--mine` keeps the caller's owner's jobs started in the caller's checkout. The
+ * checkout reads as its folder's name, `main` for the main checkout.
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
  */
 export function list(args, env, cwd, out) {
@@ -569,15 +597,23 @@ export function list(args, env, cwd, out) {
   for (const a of flags)
     if (!["--mine", "--all", "--json"].includes(a)) throw new JobRefusal(`unknown option ${a}; ${USAGE}`);
   const dir = jobsDir(env, cwd);
-  const owner = flags.has("--mine") ? callerOwner(env, cwd) : null;
+  const mine = flags.has("--mine");
+  const owner = mine ? callerOwner(env, cwd) : null;
+  const checkout = mine ? checkoutOf(cwd) : null;
   const now = Date.now();
   const jobs = readRecords(dir)
     .map(withState)
-    .filter((j) => (!owner || j.owner === owner) && listed(j, now, flags.has("--all")));
+    .filter(
+      (j) => (!mine || (j.owner === owner && inCheckout(j, checkout))) && listed(j, now, flags.has("--all")),
+    );
   if (flags.has("--json")) return out(`${JSON.stringify(jobs, null, 2)}\n`);
+  const main = mainCheckout(cwd);
+  const mainReal = main ? realpathSync(main) : null;
   for (const j of jobs) {
     const state = j.state === "waiting" ? `waiting until ${j.at}` : j.state;
-    out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${j.label}\n`);
+    const where = j.checkout ?? j.cwd ?? "";
+    const name = where && where === mainReal ? "main" : basename(where) || "?";
+    out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${name}  ${j.label}\n`);
   }
 }
 

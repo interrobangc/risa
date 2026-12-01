@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import {
   JobRefusal,
   callerOwner,
+  checkoutOf,
   finishJob,
   groupLive,
   jobsDir,
@@ -203,9 +204,8 @@ export function startAgent(args, env, cwd) {
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
   const id = newId(owner, new Date());
-  writeRecord(
-    dir,
-    newAgentRecord({
+  writeRecord(dir, {
+    ...newAgentRecord({
       id,
       label: label || prompt.replace(/\s+/g, " ").slice(0, 60),
       prompt,
@@ -216,7 +216,8 @@ export function startAgent(args, env, cwd) {
       now: new Date(),
       then,
     }),
-  );
+    checkout: checkoutOf(cwd),
+  });
   spawnRunner(dir, id, env, cwd);
   return id;
 }

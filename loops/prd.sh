@@ -168,7 +168,7 @@ ${prd_cmd} <command>
                               it again, once, after its runner was lost
     job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
-    job list [--mine] [--all] [--json]   running jobs and those ended in the last day (--all: every one)
+    job list [--mine] [--all] [--json]   running jobs and those ended in the last day (--all: every one); --mine: yours, in this checkout
     job show <id>             its record's fields and its log's last 30 lines
     job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
                               session too
