@@ -35,7 +35,12 @@
 // (a machine that isn't the project's home) only a live session's entries are copied and
 // none is dropped.
 //
-//   node message-pickup.mjs watch --main <main>
+// Every machine with the project's inbox runs the watcher (the dispatcher starts it): the
+// home's as above, any other's with `--away` (awayTake): it picks up only entries for this
+// machine's live sessions, never a backlog-addressed one, drops none (stale ones are the
+// home's) and never drains the outbox.
+//
+//   node message-pickup.mjs watch --main <main> [--away]
 //
 // Its lock is `.loops/.messages-watch.lock` (its pid, taken exclusively: a live
 // holder makes it exit 0), its log `.loops/.messages-watch.log`. It exits when the
@@ -381,6 +386,16 @@ export function entryStep(entries, { live, now, home = true }) {
   });
 }
 
+/**
+ * The away watcher's take of ENTRIES (a machine that isn't the project's home): only those
+ * for a session live here (LIVE); a backlog-addressed entry and a stale one are not its own.
+ * @param {any[]} entries @param {{ live: Set<string>, now: number }} facts
+ */
+export function awayTake(entries, { live, now }) {
+  const steps = entryStep(entries, { live, now, home: false });
+  return entries.filter((_, i) => steps[i] === "copy");
+}
+
 // ---- the watcher on the hub (pure) ----------------------------------------------
 
 /** @typedef {{ lastPickup?: number, lastHead?: number, failures?: number, retryAt?: number }} HubWatchState */
@@ -518,11 +533,12 @@ const releaseWatchLock = (/** @type {string} */ lock) => {
  * dead pid (TERM exits the process). CONNECT (default: hub-db.mjs connect) opens the hub
  * the watcher listens on, given the URL hubEnv resolves; HUB (default: hubCall with that
  * URL) is the hub call its pickup and drain make. Both are injectable so a test runs them
- * on one in-process database.
+ * on one in-process database. AWAY (a machine that isn't the project's home): its pickups
+ * take only this machine's live sessions' entries (awayTake) and it never drains the outbox.
  * @param {{ main: string, env?: Record<string, string | undefined>,
- *   connect?: (url: string) => Promise<any>, hub?: (op: string, args?: any) => any }} opts
+ *   connect?: (url: string) => Promise<any>, hub?: (op: string, args?: any) => any, away?: boolean }} opts
  */
-export async function watch({ main, env = process.env, connect = connectHub, hub }) {
+export async function watch({ main, env = process.env, connect = connectHub, hub, away = false }) {
   if (env.RISA_MESSAGES_WATCH === "off") return;
   const loops = join(main, ".loops");
   mkdirSync(loops, { recursive: true });
@@ -553,7 +569,10 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
   const every = watchSec(env);
   const procEnv = /** @type {NodeJS.ProcessEnv} */ (env);
   const call = hub ?? defaultHub(procEnv);
-  log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
+  const home = !away;
+  log(
+    `watching ${project}'s messages in ${where.repo} every ${every}s${away ? ", away: this machine's sessions only" : ""}, pid ${process.pid}`,
+  );
 
   // The listening connection, on the hub.
   /** @type {{ db: any, stop: (() => any) | null } | null} */
@@ -662,15 +681,16 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
         }
         if (step.pickup) {
           try {
-            await pickup({ main, store, project, out: log, env, hub: call });
+            await pickup({ main, store, project, out: log, env, hub: call, home });
           } catch (e) {
             log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);
           }
-          try {
-            await drain({ hub: call, log, env: procEnv });
-          } catch (e) {
-            log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
-          }
+          if (home)
+            try {
+              await drain({ hub: call, log, env: procEnv });
+            } catch (e) {
+              log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
+            }
         }
         if (step.connect && !listener) {
           await open();
@@ -692,7 +712,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
         let ok = true;
         let failed = "";
         try {
-          pickup({ main, store, project, out: log, env });
+          pickup({ main, store, project, out: log, env, home });
         } catch (e) {
           ok = false;
           failed = e instanceof Error ? e.message : String(e);
@@ -709,12 +729,14 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
 
 if (isMain(import.meta.url)) {
   const [verb, ...rest] = process.argv.slice(2);
-  const at = rest.indexOf("--main");
-  const main = at >= 0 ? rest[at + 1] : undefined;
-  if (verb !== "watch" || !main || rest.length !== 2) {
-    console.error("usage: message-pickup.mjs watch --main <main>");
+  const away = rest.includes("--away");
+  const args = rest.filter((a) => a !== "--away");
+  const at = args.indexOf("--main");
+  const main = at >= 0 ? args[at + 1] : undefined;
+  if (verb !== "watch" || !main || args.length !== 2) {
+    console.error("usage: message-pickup.mjs watch --main <main> [--away]");
     process.exit(2);
   }
-  await watch({ main });
+  await watch({ main, away });
   process.exit(0);
 }
