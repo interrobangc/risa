@@ -12,7 +12,7 @@ A project's config and hooks.
 
 **A role** (`roles.<role>`): `additions` follow its generic doc; a `## <Heading>` naming one of the doc's ends that one. `context.{soft,urgent,hard}`: long-lived sessions' limits; `RISA_CONTEXT_*` wins. `session.keep`: which of `connectors`, `plugins`, `skills` its managed sessions keep.
 
-**Risky rules:** a branch whose dev brought only files of check-plan rules with `"unsynced": "lint"` lands unsynced, linted.
+**Risky rules:** if dev brought only files of rules with `"unsynced": "lint"`, a branch lands unsynced after `commands.lint`.
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails when its stack trails the migrations; `serve`, browser checks, `recover`'s restarts refuse, naming `commands.datastoreReset`.
 

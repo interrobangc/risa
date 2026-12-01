@@ -2,12 +2,14 @@
 # Landing on an unsynced tip (land.sh): what dev brought, the temporary merge the
 # typecheck runs on, and clearing a merge a kill left behind.
 #
-#   unsynced.sh typecheck DIR TIP DEV   merge DEV into DIR without committing, run
-#                                       the config's typegen and typecheck, and put
-#                                       DIR back at TIP on every exit it can catch.
-#                                       land.sh runs it inside a check lease.
-# Exits: 0 passed, 3 the merge conflicts, 4 the typecheck failed, 5 the worktree
-# holds a check or browser lease, 6 the worktree isn't clean at TIP.
+#   unsynced.sh typecheck DIR TIP DEV [lint]
+#       merge DEV into DIR without committing, run the config's typegen and
+#       typecheck (and with `lint`, its lint: commands.lint), and put DIR back at
+#       TIP on every exit it can catch. land.sh runs it inside a check lease, with
+#       `lint` when dev-brought's verdict asks for it.
+# Exits: 0 passed, 3 the merge conflicts, 4 the typecheck or lint failed (an unset
+# commands.lint fails it), 5 the worktree holds a check or browser lease, 6 the
+# worktree isn't clean at TIP.
 #
 # Source it for unsynced_verdict, unsynced_dev_brake, unsynced_commits and
 # unsynced_clear. The marker
@@ -46,8 +48,9 @@ unsynced_clear() {
   rm -f "$marker"
 }
 
-# unsynced_verdict DEV TIP → `go<TAB>dev sha<TAB>base`, or `no<TAB>reason`. It goes
-# ahead only on `answered && drift && !refusal`; empty or unreadable output from
+# unsynced_verdict DEV TIP → `go<TAB>dev sha<TAB>base<TAB>lint`, or `no<TAB>reason`;
+# the last field is `lint` when the verdict asks for the merge to be linted, else
+# empty. It goes ahead only on `answered && drift && !refusal`; empty or unreadable output from
 # dev-brought.mjs is a refusal. The tool's path is resolved because its main guard
 # compares it with import.meta.url, which has symlinks resolved.
 unsynced_verdict() {
@@ -60,7 +63,7 @@ unsynced_verdict() {
     if (!v || !v.answered) console.log("no\t" + (v?.refusal ?? "git could not say what dev brought"));
     else if (v.refusal) console.log("no\t" + v.refusal);
     else if (!v.drift) console.log("no\tdev brought nothing to land over");
-    else console.log("go\t" + v.dev + "\t" + v.base);
+    else console.log("go\t" + v.dev + "\t" + v.base + "\t" + (v.lint ? "lint" : ""));
   ' <<< "$out"
 }
 
@@ -162,6 +165,7 @@ unsynced_commits() {
 unsynced_typecheck() {
   # Not local: the EXIT trap runs after this function has returned.
   dir=$1 tip=$2 dev=$3 child=""
+  local lint=${4:-}
   local gd log wt kind
   wt=$(basename "$dir")
   gd=$(git -C "$dir" rev-parse --absolute-git-dir)
@@ -198,7 +202,7 @@ unsynced_typecheck() {
   trap 'restore; exit 130' INT
   : > "$log"
   git -C "$dir" merge --no-commit --no-ff -q "$dev" >> "$log" 2>&1 || return 3
-  if ! step typegen || ! step typecheck; then
+  if ! step typegen || ! step typecheck || { [[ $lint == lint ]] && ! step lint; }; then
     tail -30 "$log" >&2
     return 4
   fi
@@ -209,7 +213,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -uo pipefail
   # shellcheck source=lease.sh
   source "$(dirname "$0")/lease.sh"
-  [[ ${1:-} == typecheck && $# == 4 ]] || die "usage: unsynced.sh typecheck DIR TIP DEV"
+  [[ ${1:-} == typecheck && ($# == 4 || ($# == 5 && $5 == lint)) ]] || die "usage: unsynced.sh typecheck DIR TIP DEV [lint]"
   shift
   unsynced_typecheck "$@"
   exit $?
