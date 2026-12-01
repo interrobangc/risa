@@ -53,7 +53,8 @@
 # With inbox.planning (private-planning-3), the plan comes from the plan's home
 # (`backlog plans show <topic> plan --ref <branch>`: the store's copy for a store topic),
 # and a worktree whose pulled copy has unsaved edits (`plans status`) is refused before
-# anything is removed, --force too: `plans save <topic>` first.
+# anything is removed, --force too: `plans save <topic>` first. A copy only reformatted
+# (the same through Prettier as its pull or the store's copy: plan-copy.mjs, RISA-1348) is saved.
 #
 # A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo
 # field: cross.mjs, RISA-820) takes its sides with it: for each side with a marker

@@ -25,9 +25,15 @@
 // the store's in place (an unsaved edit, which `save` then writes) and writes the store's
 // copy only where the worktree has none. It is how a worktree holding newer copies than
 // the store's (a branch that tracked them before they moved; prd.sh's sync) saves them.
+//
+// The fallback for a copy reformatted outside the check (a hand-run Prettier, an older
+// release's check), so with no formatted blob recorded: one that differs from its base or
+// the store's copy only in formatting (the same through the worktree's Prettier) is no edit
+// (RISA-1348): `status` says saved, `save` has nothing to write, `rm` goes on.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config.mjs";
 import { BacklogError } from "./format.mjs";
@@ -97,12 +103,97 @@ export function exclude(config, dir, topic) {
   appendFileSync(path, `${text && !text.endsWith("\n") ? "\n" : ""}${lines.join("\n")}\n`);
 }
 
-/** The kinds whose local copy differs from its base (a missing copy is no change). */
-function unsaved(config, dir, topic) {
+/**
+ * Prettier's CLI (the worktree's install, else Risa's own), or null when neither has it.
+ * @param {string} dir the worktree
+ */
+function prettierBin(dir) {
+  for (const from of [join(dir, "package.json"), import.meta.url]) {
+    try {
+      return createRequire(from).resolve("prettier/bin/prettier.cjs");
+    } catch {
+      /* not there: try the next */
+    }
+  }
+  return null;
+}
+
+/** TEXT as Prettier writes it at PATH (its config and ignores), or null when it can't run. */
+function formatted(/** @type {string} */ dir, /** @type {string} */ path, /** @type {string} */ text) {
+  const bin = prettierBin(dir);
+  if (!bin) return null;
+  try {
+    return execFileSync(process.execPath, [bin, "--stdin-filepath", path], {
+      cwd: dir,
+      input: text,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the local copy at PATH (TEXT) differs from its base, or from the store's copy,
+ * only in formatting: the same once both are through Prettier, as a slice's format step
+ * leaves a copy it rewrote (RISA-1348). The base's text is its blob in the store's clone;
+ * the store's copy is read as STORE gives it (TEXTS when the caller has them). Anything
+ * unreadable, or no Prettier, is no match: the copy stays an edit.
+ */
+function formatOnly(config, dir, topic, kind, path, text, base, { env, fetch, texts }) {
+  const planning = planningStore(config);
+  if (!planning) return false;
+  /** @type {string[]} */
+  const others = [];
+  try {
+    const store = storeFor(/** @type {{ repo: string }} */ (planning).repo, { env });
+    const id = base[kind];
+    if (id && id !== "-") {
+      try {
+        others.push(
+          execFileSync("git", ["-C", store.dir, "cat-file", "blob", id], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            maxBuffer: 64 * 1024 * 1024,
+          }),
+        );
+      } catch {
+        /* not in the clone: the store's copy alone */
+      }
+    }
+    const tip =
+      texts && kind in texts
+        ? texts[kind]
+        : store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch });
+    if (tip != null) others.push(tip);
+  } catch {
+    return false;
+  }
+  if (!others.length) return false;
+  const mine = formatted(dir, path, text);
+  return mine !== null && others.some((other) => formatted(dir, path, other) === mine);
+}
+
+/**
+ * The kinds whose local copy differs from its base (a missing copy is no change), less
+ * those that differ from the base or the store's copy only in formatting (formatOnly).
+ * @param {{ env?: Record<string, string | undefined>, fetch?: boolean, texts?: Record<string, string | null> }} [opts]
+ */
+function unsaved(config, dir, topic, { env = process.env, fetch = true, texts } = {}) {
   const base = readBase(dir, topic) ?? {};
   return PLAN_KINDS.filter((kind) => {
-    const text = readLocal(localPath(config, dir, topic, kind));
-    return text !== null && blob(text) !== (base[kind] ?? "-") && blob(text) !== base[`${kind}+`];
+    const path = localPath(config, dir, topic, kind);
+    const text = readLocal(path);
+    if (text === null) return false;
+    const id = blob(text);
+    // The check's own reformat records its blob (RISA-1343); Prettier's comparison is the fallback.
+    return (
+      id !== (base[kind] ?? "-") &&
+      id !== base[`${kind}+`] &&
+      !formatOnly(config, dir, topic, kind, path, text, base, { env, fetch, texts })
+    );
   });
 }
 
@@ -156,9 +247,9 @@ function inRepo(config, dir, topic) {
 }
 
 /** Refuses when a local copy of the topic differs from its base (TEXTS: what the pull writes). */
-function refuseUnsaved(config, dir, topic, /** @type {Record<string, string | null>} */ texts) {
+function refuseUnsaved(config, dir, topic, /** @type {Record<string, string | null>} */ texts, env) {
   // A copy the same as the store's is no edit, pulled or not.
-  const local = unsaved(config, dir, topic).filter(
+  const local = unsaved(config, dir, topic, { env, texts }).filter(
     (kind) => readLocal(localPath(config, dir, topic, kind)) !== texts[kind],
   );
   if (local.length)
@@ -226,7 +317,7 @@ export function pull(config, topic, dir, { env = process.env, fresh = false, kee
   if (planHome(config, topic, { env }) === "repo") {
     if (!fresh || !planningStore(config) || inRepo(config, dir, topic))
       return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
-    refuseUnsaved(config, dir, topic, { prd: null, plan: null, history: null });
+    refuseUnsaved(config, dir, topic, { prd: null, plan: null, history: null }, env);
     exclude(config, dir, topic);
     writeBase(dir, topic, {});
     if (!topic.startsWith("fixes-")) return { code: 0, lines: [`new store topic: ${topic}`] };
@@ -239,7 +330,7 @@ export function pull(config, topic, dir, { env = process.env, fresh = false, kee
     };
   }
   const texts = storeTexts(config, topic, env);
-  if (!keep) refuseUnsaved(config, dir, topic, texts);
+  if (!keep) refuseUnsaved(config, dir, topic, texts, env);
   /** @type {Record<string, string>} */
   const base = {};
   const pulled = [];
@@ -290,7 +381,7 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
   if (!base && planHome(config, topic, { env }) === "repo")
     throw new BacklogError(`${topic}'s plan is in the repo: commit it there`);
   if (!base) throw new BacklogError(`this worktree hasn't pulled ${topic}: plans pull ${topic} first`);
-  const changed = unsaved(config, dir, topic);
+  const changed = unsaved(config, dir, topic, { env });
   if (!changed.length) return { code: 0, lines: [`nothing to save: ${topic}'s plan is saved`] };
   /** @type {Partial<Record<PlanKind, string>>} */
   const texts = {};
@@ -333,7 +424,7 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
 export function status(config, topic, dir, { env = process.env, fetch = true } = {}) {
   if (!readBase(dir, topic) && planHome(config, topic, { env, fetch }) === "repo")
     return { code: 0, lines: ["in the repo"] };
-  const changed = unsaved(config, dir, topic);
+  const changed = unsaved(config, dir, topic, { env, fetch });
   return changed.length
     ? { code: 1, lines: [`unsaved: ${changed.join(", ")}`] }
     : { code: 0, lines: ["saved"] };
