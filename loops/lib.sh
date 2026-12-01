@@ -598,8 +598,12 @@ pid_started() {
 }
 
 # served_by DIR PID KIND → whether PID started during one of DIR's serve calls
-# of KIND (served_file; a second's slack each side): a server serve started or
-# kept for that kind, not one started some other way.
+# of KIND (served_file): a server serve started or kept for that kind, not one
+# started some other way. pid_started is within a second of the true start
+# (now and the elapsed time are both whole seconds), so a process started
+# during a call reads at or after its whole-second start: no slack before it, or
+# a server started up to two seconds before the call would pass as its own (CI
+# saw that, RISA-1337); two seconds after its end, for ps and date read apart.
 served_by() {
   local f t k s e
   f=$(served_file "$1")
@@ -607,13 +611,24 @@ served_by() {
   [[ -n $f && -f $f && -n $t ]] || return 1
   while read -r k s e; do
     [[ $k == "$3" && $s =~ ^[0-9]+$ && $e =~ ^[0-9]+$ ]] || continue
-    ((t >= s - 1 && t <= e + 1)) && return 0
+    ((t >= s && t <= e + 2)) && return 0
   done < "$f"
   return 1
 }
 
-# server_pids PORT → pids listening on PORT.
-server_pids() { lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true; }
+# server_pids PORT → pids listening on PORT: lsof's, else (no lsof, as on some
+# Linux machines) ss's.
+server_pids() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+  elif command -v ss >/dev/null 2>&1; then
+    ss -Hltnp "sport = :$1" 2>/dev/null | grep -Eo 'pid=[0-9]+' | cut -d= -f2 | sort -u || true
+  fi
+}
+
+# port_open PORT → whether something accepts connections on PORT at 127.0.0.1,
+# whoever it is (for a listener server_pids can't name).
+port_open() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 # checked_file DIR → where `check` records the commit it passed on
 # (in the worktree's git dir, so it never shows up as a change).

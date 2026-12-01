@@ -333,13 +333,18 @@ server_fix() {
 # the server serve started or kept for this kind (served_by, lib.sh): never
 # test against an unknown server (RISA-1337: a dev server that outlived a swap
 # to a check build took its checks). Nothing listening: the hook's word stands.
+# A listener whose pid no probe finds is refused too.
 check_holder() {
-  local port kind p
+  local port kind p pids
   [[ $here != main ]] || return 0
   port=$(web_port "$top")
   [[ -n $port ]] || return 0
   kind=$([[ -n $use_dev ]] && echo dev || echo built)
-  for p in $(server_pids "$port"); do
+  pids=$(server_pids "$port")
+  # A listener no probe can name is unknown too: refused, never checked against.
+  [[ -n $pids ]] || ! port_open "$port" ||
+    die "Port $port is held by a process this machine can't name (no lsof or ss), not known as the $kind server ${prd_cmd} serve started; no check ran: $(server_fix)"
+  for p in $pids; do
     served_by "$top" "$p" "$kind" && continue
     die "Port $port is held by $(holder_line "$port"), not the $kind server ${prd_cmd} serve started; no check ran: $(server_fix)"
   done
