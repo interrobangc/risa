@@ -107,7 +107,7 @@ export const drainLineFor = (/** @type {Plan | null | undefined} */ plan) =>
  * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
  * default), from its `.claude.json` (host.mjs claudeState, with CLAUDE_CONFIG_DIR set to
  * the account, unset for the default one: a folder that is `~/.claude` is the default
- * account, so it reads `~/.claude.json`): the rate-limit tier, else the organization type.
+ * account, so it reads `.claude.json` in ENV's HOME): the rate-limit tier, else the organization type.
  * Null when the file or both fields are missing.
  * @param {string | null | undefined} account @param {Record<string, string | undefined>} [env]
  * @returns {Plan | null}
@@ -117,7 +117,7 @@ export function planOf(account, env = process.env) {
   const dir = account?.startsWith("~/") ? join(env.HOME || homedir(), account.slice(2)) : account;
   if (dir) built.CLAUDE_CONFIG_DIR = dir;
   else delete built.CLAUDE_CONFIG_DIR;
-  // The default account (claudeAccount's rule): its state file is ~/.claude.json.
+  // The default account (claudeAccount's rule): its state file is .claude.json in ENV's HOME.
   if (claudeAccount(built) === null) delete built.CLAUDE_CONFIG_DIR;
   let o;
   try {

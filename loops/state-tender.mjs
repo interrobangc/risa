@@ -1,0 +1,403 @@
+// The state tender (state-tender): one process per machine that scans what runs on it and
+// publishes the facts to the hub's machine_facts (loops/state-facts.mjs), so a reader sees
+// every machine's sessions and accounts as they are, not as git last carried them.
+//
+// - tenderStep(state, { now, facts, connected, schema }) (pure): the next state and one
+//   action: `publish` when FACTS differ from the last published (compared without their
+//   order) or PUBLISH_SEC has passed since; `connect` when not connected and the backoff has
+//   passed (it doubles from SCAN_SEC to BACKOFF_MAX_SEC and resets on a publish); else
+//   `wait`. With SCHEMA below FACTS_SCHEMA it never publishes. LINE is the hub state's
+//   change (publishing, hub down, hub old), once per change, null otherwise.
+// - tenderFacts({ machine, env, now, cache }): the facts: the `tender` fact (this release,
+//   this pid, when it started, SCAN_SEC), the sessions (state-scan.mjs scanSessions) and the
+//   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller).
+// - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
+//   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
+//   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
+//   holder's lock is taken over, a live one's is not (message-pickup.mjs takeWatchLock).
+// - run({ env, connect, now, collect, sleep, once, rounds }): no hub URL (as hubEnv resolves
+//   it for hubCall) is one log line and 0; a held lock is 0; else the loop: collect, step,
+//   act, sleep SCAN_SEC. One hub connection; any hub error closes it and counts as down; a
+//   collect error is logged and the last facts kept. SIGTERM and SIGINT remove the lock,
+//   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
+//
+//   node loops/state-tender.mjs run
+import {
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+  appendFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { configIn, loadConfig } from "./config.mjs";
+import { connect as connectHub, schemaOf } from "./hub-db.mjs";
+import { machineName } from "./home.mjs";
+import { isMain } from "./is-main.mjs";
+import { hubEnv } from "./live-backend.mjs";
+import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "./machine.mjs";
+import { scanAccounts } from "./state-accounts.mjs";
+import { FACTS_SCHEMA, publishFacts } from "./state-facts.mjs";
+import { scanSessions } from "./state-scan.mjs";
+
+/** Seconds between scans. */
+export const SCAN_SEC = 5;
+/** Seconds after which unchanged facts are published again. */
+export const PUBLISH_SEC = 20;
+/** Seconds a published fact lives on the hub. */
+export const TTL_SEC = 60;
+/** The longest wait between connect attempts. */
+export const BACKOFF_MAX_SEC = 60;
+/** The lock and the log, in `~/.risa`. */
+export const LOCK_FILE = "state-tender.lock";
+export const LOG_FILE = "state-tender.log";
+
+/** This release's version, from its package.json; null when unreadable. */
+export function releaseOf() {
+  try {
+    return (
+      JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version ??
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+const STARTED_AT = new Date().toISOString();
+
+// ---- the step -------------------------------------------------------------------
+
+/**
+ * @typedef {{ last?: string | null, publishedAt?: number, retryAt?: number, backoffSec?: number,
+ *   tried?: boolean, hub?: "up" | "down" | "old" | null }} TenderState
+ * @typedef {{ kind: string, key: string, fact: any }} Fact
+ */
+
+/** FACTS as one text, the same whatever their order. Pure. @param {Fact[]} facts */
+export const factsKey = (facts) => JSON.stringify(facts.map((f) => JSON.stringify(f)).sort());
+
+const LINES = {
+  up: "publishing this machine's facts to the hub",
+  down: `the hub is down: publishing nothing, trying again within ${BACKOFF_MAX_SEC} s`,
+  old: `the hub has no facts table (schema below ${FACTS_SCHEMA}): publishing nothing until risa db migrate`,
+};
+
+/**
+ * The tender's next state and action. Pure.
+ * @param {TenderState} state
+ * @param {{ now: number, facts: Fact[] | null, connected: boolean, schema?: number | null }} input
+ * @returns {{ state: TenderState, action: "publish" | "connect" | "wait", line: string | null }}
+ */
+export function tenderStep(state, { now, facts, connected, schema = null }) {
+  const s = { backoffSec: SCAN_SEC, hub: null, last: null, ...state };
+  /** @param {"up" | "down" | "old"} hub */
+  const said = (hub) => (s.hub === hub ? null : LINES[hub]);
+  if (!connected) {
+    // Nothing is known to be on the hub: publish at once when connected again.
+    const line = s.tried ? said("down") : null;
+    const hub = s.tried ? "down" : s.hub;
+    if (s.retryAt === undefined || now >= s.retryAt) {
+      const wait = s.backoffSec ?? SCAN_SEC;
+      return {
+        state: {
+          ...s,
+          hub,
+          last: null,
+          tried: true,
+          retryAt: now + wait * 1000,
+          backoffSec: Math.min(wait * 2, BACKOFF_MAX_SEC),
+        },
+        action: "connect",
+        line,
+      };
+    }
+    return { state: { ...s, hub, last: null }, action: "wait", line };
+  }
+  if (schema !== null && schema < FACTS_SCHEMA)
+    return { state: { ...s, hub: "old", last: null }, action: "wait", line: said("old") };
+  if (!facts) return { state: s, action: "wait", line: null };
+  const key = factsKey(facts);
+  const due = key !== s.last || s.publishedAt === undefined || now - s.publishedAt >= PUBLISH_SEC * 1000;
+  if (!due) return { state: s, action: "wait", line: null };
+  return {
+    state: { ...s, hub: "up", last: key, publishedAt: now, backoffSec: SCAN_SEC, retryAt: now },
+    action: "publish",
+    line: said("up"),
+  };
+}
+
+// ---- the facts ------------------------------------------------------------------
+
+/**
+ * The project name to main checkout map for the machine config's repos: each repo's
+ * project config's name, else its folder's name.
+ * @param {import("./machine.mjs").Machine | null} machine
+ * @param {Record<string, string | undefined>} env
+ */
+function reposOf(machine, env) {
+  /** @type {Map<string, string>} */
+  const repos = new Map();
+  for (const r of machine?.repos ?? []) {
+    let name;
+    try {
+      const path = configIn(r.path);
+      name = path ? loadConfig({ path, env }).config.name : null;
+    } catch {
+      name = null;
+    }
+    repos.set(name || basename(r.path), r.path);
+  }
+  return repos;
+}
+
+/**
+ * This machine's facts: the tender's, then one per session, then one per account.
+ * @param {{ machine?: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
+ *   now?: number, cache?: Map<string, any>, pid?: number, startedAt?: string,
+ *   sessions?: (opts: any) => any[], accounts?: (opts: any) => any[] }} [opts]
+ *   sessions, accounts: the scans (scanSessions, scanAccounts), for tests
+ * @returns {Fact[]}
+ */
+export function tenderFacts({
+  env = process.env,
+  machine = loadMachineConfig({ env }),
+  now = Date.now(),
+  cache = new Map(),
+  pid = process.pid,
+  startedAt = STARTED_AT,
+  sessions = scanSessions,
+  accounts = scanAccounts,
+} = {}) {
+  const found = sessions({ machine, repos: reposOf(machine, env), now, home: env.HOME || homedir() });
+  const held = accounts({ machine, sessions: found, now, cache, env });
+  return [
+    { kind: "tender", key: "tender", fact: { release: releaseOf(), pid, startedAt, scanSec: SCAN_SEC } },
+    ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
+    ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
+  ];
+}
+
+// ---- the lock -------------------------------------------------------------------
+
+/** Whether PID is a live process. @param {unknown} pid */
+const alive = (pid) => {
+  if (!Number.isInteger(pid) || /** @type {number} */ (pid) <= 0) return false;
+  try {
+    process.kill(/** @type {number} */ (pid), 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+  }
+};
+
+/**
+ * The lock's holder when its pid is alive: { pid, release, startedAt }; else null
+ * (no file, not JSON, a dead pid).
+ * @param {string} file
+ * @returns {{ pid: number, release: string | null, startedAt: string | null } | null}
+ */
+export function lockHolder(file) {
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8"));
+    const pid = Number(j?.pid);
+    return alive(pid) ? { pid, release: j.release ?? null, startedAt: j.startedAt ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Take FILE for PID: true, or false when another live pid holds it. Under a guard folder
+ * (made atomically, one taker at a time), the holder is read and, when dead or absent, the
+ * lock is written whole to a temp file and renamed over it.
+ * @param {string} file
+ * @param {{ release?: string | null, pid?: number, now?: number }} [opts]
+ */
+export function takeLock(file, { release = releaseOf(), pid = process.pid, now = Date.now() } = {}) {
+  const guard = `${file}.takeover`;
+  for (let tries = 0; tries < 50; tries++) {
+    try {
+      mkdirSync(guard);
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(guard).mtimeMs > 10_000) rmdirSync(guard);
+      } catch {
+        /* its taker just finished */
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      continue;
+    }
+    try {
+      const holder = lockHolder(file);
+      if (holder && holder.pid !== pid) return false;
+      const tmp = `${file}.${pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify({ pid, release, startedAt: new Date(now).toISOString() })}\n`);
+      renameSync(tmp, file);
+      return true;
+    } finally {
+      try {
+        rmdirSync(guard);
+      } catch {
+        /* gone */
+      }
+    }
+  }
+  return false;
+}
+
+/** Remove FILE when PID holds it. @param {string} file @param {number} [pid] */
+export function releaseLock(file, pid = process.pid) {
+  try {
+    if (Number(JSON.parse(readFileSync(file, "utf8"))?.pid) === pid) unlinkSync(file);
+  } catch {
+    /* gone */
+  }
+}
+
+// ---- the loop -------------------------------------------------------------------
+
+const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The tender: returns its exit code (0) once ROUNDS are done (ONCE: one); for ever otherwise.
+ * @param {{ env?: Record<string, string | undefined>, connect?: (url: string) => Promise<any>,
+ *   now?: () => number, collect?: () => Fact[] | Promise<Fact[]>, sleep?: (ms: number) => Promise<any>,
+ *   once?: boolean, rounds?: number }} [opts]
+ */
+export async function run({
+  env = process.env,
+  connect = connectHub,
+  now = Date.now,
+  collect,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  once = false,
+  rounds = once ? 1 : Infinity,
+} = {}) {
+  const dir = join(env.HOME || homedir(), MACHINE_DIR);
+  const logFile = join(dir, LOG_FILE);
+  const log = (/** @type {string} */ line) => {
+    try {
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(logFile, `${new Date(now()).toISOString()} ${line}\n`);
+    } catch {
+      /* the log is best effort */
+    }
+  };
+  const url = String(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? "");
+  if (!url) {
+    log("no hub URL on this machine: the state tender has nothing to publish to");
+    return 0;
+  }
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, LOCK_FILE);
+  if (!takeLock(lock, { now: now() })) {
+    log(`another state tender (pid ${lockHolder(lock)?.pid ?? "?"}) holds ${lock}: leaving it`);
+    return 0;
+  }
+  const cache = new Map();
+  const gather =
+    collect ?? (() => tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache }));
+  const machine = machineName(env);
+
+  /** @type {any} */
+  let db = null;
+  /** @type {number | null} */
+  let schema = null;
+  let why = "";
+  const close = async () => {
+    const d = db;
+    db = null;
+    schema = null;
+    try {
+      await d?.end();
+    } catch {
+      /* already gone */
+    }
+  };
+  const stop = (/** @type {string} */ sig) => {
+    log(`stopped (${sig}), pid ${process.pid}`);
+    releaseLock(lock);
+    Promise.race([close(), new Promise((r) => setTimeout(r, 2000))]).finally(() => process.exit(0));
+  };
+  const onTerm = () => stop("TERM");
+  const onInt = () => stop("INT");
+  process.on("SIGTERM", onTerm);
+  process.on("SIGINT", onInt);
+  log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${machine}`);
+
+  /** @type {Fact[] | null} */
+  let facts = null;
+  /** @type {TenderState} */
+  let state = {};
+  try {
+    for (let round = 0; round < rounds; round++) {
+      try {
+        facts = await gather();
+      } catch (e) {
+        log(`the scan failed, keeping the last facts: ${message(e)}`);
+      }
+      if (db && (schema === null || schema < FACTS_SCHEMA)) {
+        try {
+          schema = await schemaOf(db);
+        } catch (e) {
+          why = message(e);
+          await close();
+        }
+      }
+      let step = tenderStep(state, { now: now(), facts, connected: !!db, schema });
+      state = step.state;
+      if (step.line) log(state.hub === "down" && why ? `${step.line}: ${why}` : step.line);
+      if (step.action === "connect") {
+        try {
+          db = await connect(url);
+          schema = await schemaOf(db);
+          why = "";
+          // Connected: publish in this round, not the next.
+          step = tenderStep(state, { now: now(), facts, connected: true, schema });
+          state = step.state;
+          if (step.line) log(step.line);
+        } catch (e) {
+          why = message(e);
+          await close();
+        }
+      }
+      if (step.action === "publish" && db && facts) {
+        try {
+          await publishFacts(db, { machine, facts, ttlSec: TTL_SEC });
+        } catch (e) {
+          why = message(e);
+          await close();
+        }
+      }
+      if (round + 1 < rounds) await sleep(SCAN_SEC * 1000);
+    }
+  } finally {
+    process.off("SIGTERM", onTerm);
+    process.off("SIGINT", onInt);
+    await close();
+    releaseLock(lock);
+  }
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  const [cmd] = process.argv.slice(2);
+  if (cmd !== "run") {
+    process.stderr.write("usage: node loops/state-tender.mjs run\n");
+    process.exit(2);
+  }
+  run().then(
+    (code) => process.exit(code),
+    (e) => {
+      process.stderr.write(`state-tender: ${message(e)}\n`);
+      process.exit(1);
+    },
+  );
+}

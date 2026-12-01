@@ -632,6 +632,27 @@ describe("the drain line follows the account's plan", () => {
     expect(planOf("~/.claude", env)).toEqual(max20);
   });
 
+  it("the default account's .claude.json is the given HOME's, never the machine's (RISA-1388)", () => {
+    const home = join(tmp, "given-home");
+    mkdirSync(home, { recursive: true });
+    const env = { HOME: home };
+    // Nothing there: null, whatever the machine's own ~/.claude.json holds.
+    expect(planOf("~/.claude", env)).toBeNull();
+    expect(planOf(null, env)).toBeNull();
+    writeFileSync(
+      join(home, ".claude.json"),
+      JSON.stringify({ oauthAccount: { organizationType: "claude_fictional" } }),
+    );
+    const fictional = { key: "claude_fictional", label: "claude_fictional" };
+    expect(planOf("~/.claude", env)).toEqual(fictional);
+    expect(planOf(null, env)).toEqual(fictional);
+    // An account folder outside the default still reads its own.
+    expect(planOf(account("pro", { organizationType: "claude_pro" }), env)).toEqual({
+      key: "claude_pro",
+      label: "Pro",
+    });
+  });
+
   it("drainSettings: the plan's line, RISA_USAGE_DRAIN over every plan, never above the stop line", () => {
     const max5 = { key: "default_claude_max_5x", label: "Max 5x" };
     const max20 = { key: "default_claude_max_20x", label: "Max 20x" };

@@ -106,6 +106,8 @@ ${prd_cmd} <command>
                               once; a contract file waits for every project's pin); --dry-run lists what's pending
     db status                 the hub's URL (no password), reachable or not, its schema, the lowest this release
                               needs and the pending files; with no hub (machine.json hub.url, RISA_HUB_URL): exit 1
+    db state [--json]         the fleet's machines from the hub's facts: each tender's release and age, its sessions
+                              and accounts, logins shared across machines, and the problems; no facts table: exit 1
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background

@@ -21,6 +21,8 @@
 // - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
 //   rows of IDS not yet stamped, deletes the rows taken over 7 days before NOW; returns
 //   { stamped, deleted }.
+// - facts.publish, facts.list: the machines' facts (loops/state-facts.mjs publishFacts,
+//   listFacts).
 //
 // Claims come back ordered by project and topic; `at` and `renewedAt` as ISO strings
 // (timestamptz, so a time without milliseconds comes back with them).
@@ -32,6 +34,7 @@ import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, schemaOf } from "./hub-db.mjs";
+import { listFacts, publishFacts } from "./state-facts.mjs";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;
@@ -212,6 +215,8 @@ export const OPS = {
   "messages.sync": syncMessages,
   "messages.untaken": untakenMessages,
   "messages.taken": takenMessages,
+  "facts.publish": publishFacts,
+  "facts.list": listFacts,
 };
 
 /** An error as the child prints it. */
