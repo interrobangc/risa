@@ -30,6 +30,7 @@ import {
   runsPrdCommand,
 } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import "./config-fixture.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
@@ -548,8 +549,7 @@ describe("the tick", () => {
     writeFileSync(scripts("open-session.sh"), OPEN_SH);
     writeFileSync(scripts("rotate.sh"), ROTATE_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
-    for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-      copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+    copyBacklog(main, { cli: false });
     writeFileSync(join(root, "load"), "1 1 1");
     env = {
       ...process.env,

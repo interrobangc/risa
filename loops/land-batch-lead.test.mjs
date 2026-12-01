@@ -4,7 +4,7 @@
 // with the main checkout's trunk at that moment). Origin's ref updates are logged by a
 // post-receive hook.
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -116,9 +116,7 @@ beforeEach(() => {
   const hook = join(root, "origin.git", "hooks", "post-receive");
   writeFileSync(hook, `#!/usr/bin/env bash\ncat >> ${JSON.stringify(join(root, "push.log"))}\n`);
   chmodSync(hook, 0o755);
-  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\nbacklog/lock.mjs\n");
-  // The queue's lock (land-batch.mjs's one import outside loops/).
-  copyFileSync(new URL("../backlog/lock.mjs", import.meta.url), join(repo, "backlog", "lock.mjs"));
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
   base = git("rev-parse", "dev");
 });
 

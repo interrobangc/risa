@@ -12,7 +12,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./git-init.mjs";
@@ -29,6 +28,7 @@ import { toolCmd } from "./config.mjs";
 import { handOffLine } from "./account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "./flavor.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
@@ -551,7 +551,7 @@ describe("limitsFor", () => {
   });
 
   it("falls back to the defaults when the config doesn't load or holds no numbers", () => {
-    const dir = mkdtempSync(join(tmpdir(), "context-limits-"));
+    const dir = tempDir("context-limits-");
     const broken = join(dir, "risa.json");
     writeFileSync(broken, "{ not json");
     expect(limitsFor("prd", { env: { RISA_CONFIG: broken } })).toEqual(limitsFor("prd", none));
@@ -567,7 +567,7 @@ describe("limitsFor", () => {
 let root, sessions, context, transcript;
 const roots = [];
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "context-test-")));
+  root = realpathSync(tempDir("context-test-"));
   roots.push(root);
   sessions = join(root, ".sessions");
   context = join(root, ".context");

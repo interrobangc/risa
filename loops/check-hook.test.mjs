@@ -6,21 +6,12 @@
 // (project-check.mjs), which passes on the repo's sample data. A stub vitest
 // stands in for the tests.
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 let root, repo, calls, state;
 
@@ -63,7 +54,7 @@ process.exit(failed.length || process.env.STUB_UNHANDLED ? 1 : 0);
 `;
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "check-hook-")));
+  root = realpathSync(tempDir("check-hook-"));
   repo = join(root, "repo");
   calls = join(root, "calls");
   state = join(root, "state");

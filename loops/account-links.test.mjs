@@ -5,7 +5,6 @@ import { spawnSync } from "node:child_process";
 import {
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -14,16 +13,16 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyLinks, linkPlan, readEntries } from "./account-links.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
 let tmp = "";
 beforeAll(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), "account-links-")));
+  tmp = realpathSync(tempDir("account-links-"));
 });
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 

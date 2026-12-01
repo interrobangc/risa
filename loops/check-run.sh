@@ -20,7 +20,10 @@
 # browser lease) isn't silence: the take rewrites $RISA_CHECK_STATE/lease-wait
 # at each poll, and a change there counts as output (RISA-1209).
 # RISA_CLOCK_FILE (tests): epoch seconds to read instead of the clock;
-# RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for.
+# RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for;
+# RISA_CHECK_POLL (tests): the seconds between two readings of the command's
+# output and the clock, and between two looks at the tees after it (25 of them),
+# 0.2.
 # RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (prd.sh sets it
 # from check-hook.sh --steps); the budget learns only from runs of those steps.
 # Unset or empty: from runs of any steps.
@@ -60,6 +63,8 @@ if [[ $mode == full ]]; then hard=2400; else hard=1200; fi
 [[ ${RISA_CHECK_LIMIT:-} =~ ^[0-9]+$ ]] && ((RISA_CHECK_LIMIT > 0)) && hard=$RISA_CHECK_LIMIT
 sleep_gap=${RISA_CHECK_SLEEP_GAP:-30}
 [[ $sleep_gap =~ ^[0-9]+$ ]] || sleep_gap=30
+poll=${RISA_CHECK_POLL:-0.2}
+[[ $poll =~ ^[0-9]*\.?[0-9]+$ ]] || poll=0.2
 
 # now → epoch seconds: the clock, or RISA_CLOCK_FILE's (tests).
 now() {
@@ -119,12 +124,12 @@ t0=$(now)
 "$@" > "$state/o" 2> "$state/e" &
 child=$!
 # The tees end when the last writer closes; one the command left behind holding
-# its output mustn't hold the check, so they get 5 s, then go.
+# its output mustn't hold the check, so they get 25 polls (5 s), then go.
 tees_done() {
   local i
   for ((i = 0; i < 25; i++)); do
     kill -0 "$tee_o" 2>/dev/null || kill -0 "$tee_e" 2>/dev/null || break
-    sleep 0.2
+    sleep "$poll"
   done
   kill "$tee_o" "$tee_e" 2>/dev/null
   wait "$tee_o" "$tee_e" 2>/dev/null
@@ -145,7 +150,7 @@ while kill -0 "$child" 2>/dev/null; do
   if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; fi
   if ((t - t0 - slept >= budget)); then breach=budget; break; fi
   if ((t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
-  sleep 0.2
+  sleep "$poll"
 done
 [[ -z $breach ]] || stop_tree "$child"
 wait "$child" 2>/dev/null

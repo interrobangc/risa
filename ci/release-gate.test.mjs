@@ -1,9 +1,9 @@
 // The main gate through `main`, on temp repositories: origin is a local bare repository
 // and gh is a fixture that records status writes, so no test can reach GitHub.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -144,7 +144,7 @@ const flaky = (/** @type {boolean} */ brake) => [
 
 // The fixture: origin a bare repository in a new temp directory, repo beside it.
 function setUp() {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "risa-release-gate-")));
+  root = realpathSync(tempDir("risa-release-gate-"));
   const origin = join(root, "origin.git");
   repo = join(root, "repo");
   gitInit(["-q", "--bare", "-b", "main", origin], { env: gitEnv() });
@@ -176,7 +176,7 @@ function setUp() {
   clock = 0;
 }
 beforeEach(setUp);
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("the fixture", () => {
   it("stops at a failed git init, before any later git command", () => {
@@ -186,7 +186,7 @@ describe("the fixture", () => {
       expect(error?.message).toMatch(/^git init -q --bare -b main .* failed \(exit 129\)/);
       expect(calls).toEqual([`init -q --bare -b main ${join(root, "origin.git")}`]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
       root = prior;
     }
   });

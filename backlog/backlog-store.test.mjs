@@ -4,9 +4,9 @@
 // repos stand in for the private store and the project's origin; the clones, the
 // machine config and the project are the test's own, never ~/.risa or this checkout's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { newInboxEntries, parse, render } from "./format.mjs";
@@ -71,7 +71,7 @@ const trunkCommits = () => Number(git(dir, "rev-list", "--count", "dev"));
 const ids = (text) => [...text.matchAll(/^### (B-\d+) /gm)].map((m) => m[1]);
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-store-")));
+  root = realpathSync(tempDir("backlog-store-"));
   storeRemote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", storeRemote]);
   env = {
@@ -111,7 +111,7 @@ beforeEach(() => {
     { log: () => {} },
   );
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("the backlog command with inbox.planning", () => {
   it("writes an item, its status and a PRD row to the store, and makes no trunk commit", () => {

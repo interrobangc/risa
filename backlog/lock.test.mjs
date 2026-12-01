@@ -10,7 +10,6 @@ import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -18,22 +17,22 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const LOCK_MJS = new URL("./lock.mjs", import.meta.url).href;
 let root, lock;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-lock-mjs-")));
+  root = realpathSync(tempDir("backlog-lock-mjs-"));
   lock = join(root, "risa-backlog.lock");
   // A crashed writer's lock: a minute old.
   mkdirSync(lock);
   const old = Date.now() / 1000 - 60;
   utimesSync(lock, old, old);
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 // A waiter: once it judges the lock stale it waits until every waiter in `all`
 // has too, so their takeovers race; under the lock it logs its stay. With `skew`,

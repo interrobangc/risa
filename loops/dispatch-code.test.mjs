@@ -2,16 +2,7 @@
 // (B-809): the loop's pure parts, and dispatch.mjs on dispatch-fixture.mjs's
 // throwaway repo.
 import { execFileSync, spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { codeHash, mainCheckout, lockHolder, runLoop, staleCode } from "./dispatch.mjs";
@@ -28,6 +19,7 @@ import {
   until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 useDispatchRepo();
 
@@ -101,7 +93,7 @@ describe("the code check between ticks (B-809)", () => {
   });
 
   it("hashes the non-test .mjs files of loops and backlog", () => {
-    const r = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-code-")));
+    const r = realpathSync(tempDir("dispatch-code-"));
     try {
       expect(codeHash(r)).toBeNull();
       for (const d of ["loops", "backlog"]) mkdirSync(join(r, d), { recursive: true });

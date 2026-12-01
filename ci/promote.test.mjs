@@ -1,9 +1,9 @@
 // `pnpm prd ci promote` through `main`, on temp repositories: origin is a local bare
 // repository and gh is a fixture that merges into it, so no test can reach GitHub.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -188,7 +188,7 @@ const expectNothingMerged = (/** @type {string} */ stagingBefore) => {
 
 // The fixture: origin a bare repository in a new temp directory, repo its clone.
 function setUp() {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "risa-promote-test-")));
+  root = realpathSync(tempDir("risa-promote-test-"));
   const origin = join(root, "origin.git");
   repo = join(root, "repo");
   prs = [];
@@ -239,7 +239,7 @@ function setUp() {
 beforeEach(setUp);
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("the fixture", () => {
@@ -250,7 +250,7 @@ describe("the fixture", () => {
       expect(error?.message).toMatch(/^git init -q --bare -b dev .* failed \(exit 129\)/);
       expect(calls).toEqual([`init -q --bare -b dev ${join(root, "origin.git")}`]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
       root = prior;
     }
   });

@@ -47,10 +47,23 @@ afterAll(() => removeTemp(root));
 
 // A path in the check's state directory, for a stub command to write to.
 const inState = (name) => `"$RISA_CHECK_STATE/${name}"`;
+// A fake clock's file, at a fixed epoch second; tick: shell that sets it;
+// ticking: shell that moves it on a second every 0.05 s, for good (the stub's own
+// time passing, never the real clock's).
+const fakeClock = (name) => {
+  const clock = join(root, name);
+  writeFileSync(clock, "2000000000\n");
+  return clock;
+};
+const tick = (clock, t) => `echo ${t} > "${clock}.new"; mv "${clock}.new" "${clock}"`;
+const ticking = (clock) => `while :; do t=$(cat "${clock}"); ${tick(clock, "$((t + 1))")}; sleep 0.05; done`;
 
 // clock: the fake clock's file (none: the real clock). Each run is a process group of
 // its own, killed when it returns (hold: once the test calls r.stopGroup()), so a hung
-// check never outlives the test (RISA-1274).
+// check never outlives the test (RISA-1274). The load gate stays off (the Vitest
+// config's default for spawned scripts; its own tests below set it back): it waits on
+// nothing here, and each reading of it costs a node start. RISA_CHECK_POLL: the
+// check's readings 0.02 s apart, not 0.2.
 const run = (mode, why, cmd, { clock = "", hold = false, ...extra } = {}) =>
   runGroup("bash", [join(HERE, "check-run.sh"), mode, why, "--", "sh", "-c", cmd], {
     hold,
@@ -62,8 +75,9 @@ const run = (mode, why, cmd, { clock = "", hold = false, ...extra } = {}) =>
       RISA_LOAD_FILE: loadFile,
       RISA_LOAD_BUSY: "4",
       RISA_LOAD_POLL: "0.2",
-      RISA_LOAD_GATE: "",
+      RISA_LOAD_GATE: "off",
       RISA_LEASES: "",
+      RISA_CHECK_POLL: "0.02",
       RISA_CHECK_LIMIT: "",
       RISA_CHECK_SILENCE: "",
       RISA_CHECK_BUDGET_LOAD: "1",
@@ -150,9 +164,10 @@ describe("check-run.sh failure fields", () => {
 
 describe("check-run.sh budget and silence limit", () => {
   const alive = (pid) => spawnSync("kill", ["-0", pid]).status === 0;
-  // A step, a line of output, then a grandchild that ignores TERM and hangs.
-  const hang = (pidFile) =>
-    `echo unit > ${inState("step")}; echo "last words"; sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' & wait`;
+  // A step, a line of output, then a grandchild that ignores TERM and hangs,
+  // quietly, while the fake clock goes on (its pid written first).
+  const hang = (pidFile, clock) =>
+    `echo unit > ${inState("step")}; echo "last words"; sh -c 'trap "" TERM; echo $$ > "${pidFile}"; ${ticking(clock)}' & wait`;
   const lastRun = (log = logFile) => parseLog(readFileSync(log, "utf8")).runs.at(-1);
   // A log of its own, with no passing runs, for a test that reads its silence limit
   // back: the shared log's runs carry the real machine's load (load5 reads the OS,
@@ -180,10 +195,12 @@ describe("check-run.sh budget and silence limit", () => {
 
   it("stops past its budget, exits non-zero, leaves no child, prints the last lines and logs why", () => {
     const pidFile = join(root, "grandchild");
-    const r = run("quick", "hangs", hang(pidFile), {
+    const clock = fakeClock("clock-hangs");
+    const r = run("quick", "hangs", hang(pidFile, clock), {
+      clock,
       hold: true,
       RISA_CHECK_LIMIT: "1",
-      RISA_CHECK_KILL_GRACE: "1",
+      RISA_CHECK_KILL_GRACE: "0",
     });
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
@@ -203,11 +220,13 @@ describe("check-run.sh budget and silence limit", () => {
   it("stops at its silence limit well inside its budget", () => {
     const pidFile = join(root, "grandchild-quiet");
     const log = ownLog("quiet");
-    const r = run("slice", "goes quiet", hang(pidFile), {
+    const clock = fakeClock("clock-quiet");
+    const r = run("slice", "goes quiet", hang(pidFile, clock), {
+      clock,
       hold: true,
       RISA_CHECK_LOG: log,
       RISA_CHECK_SILENCE: "1",
-      RISA_CHECK_KILL_GRACE: "1",
+      RISA_CHECK_KILL_GRACE: "0",
     });
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
@@ -224,13 +243,17 @@ describe("check-run.sh budget and silence limit", () => {
   });
 
   it("passes a slow check that keeps printing inside its budget", () => {
+    // Ten fake seconds, a line each: well past the silence limit in all, never
+    // quiet for longer than it.
+    const clock = fakeClock("clock-talking");
     const r = run(
       "slice",
       "slow but talking",
-      "for i in 1 2 3 4 5 6 7 8 9 10; do echo tick $i; sleep 0.3; done",
+      `for i in 1 2 3 4 5 6 7 8 9 10; do echo tick $i; ${tick(clock, "$((2000000000 + i))")}; sleep 0.05; done`,
       {
+        clock,
         RISA_CHECK_LIMIT: "20",
-        RISA_CHECK_SILENCE: "1",
+        RISA_CHECK_SILENCE: "3",
       },
     );
     expect(r.status).toBe(0);
@@ -249,10 +272,9 @@ describe("check-run.sh budget and silence limit", () => {
 
   it("doesn't count a machine sleep against either limit", () => {
     // The fake clock jumps an hour while the command is quiet: a sleep. Then it
-    // keeps going past a second, quietly, and passes.
-    const clock = join(root, "clock");
-    writeFileSync(clock, "2000000000\n");
-    const cmd = `sleep 0.6; echo 2000003600 > "${clock}.new"; mv "${clock}.new" "${clock}"; sleep 0.6; echo awake`;
+    // stays quiet a moment (many polls), and passes.
+    const clock = fakeClock("clock");
+    const cmd = `${tick(clock, 2000003600)}; sleep 0.2; echo awake`;
     const r = run("slice", "slept", cmd, {
       clock,
       RISA_CHECK_LIMIT: "5",
@@ -265,39 +287,48 @@ describe("check-run.sh budget and silence limit", () => {
   });
 
   it("still stops past its budget after a sleep, counting only the time awake", () => {
-    const clock = join(root, "clock-2");
-    writeFileSync(clock, "2000000000\n");
-    // An hour's sleep, then the clock goes on: 3 s awake against a 2 s budget.
-    const tick = (t) => `echo ${t} > "${clock}.new"; mv "${clock}.new" "${clock}"; sleep 0.5`;
-    const cmd = `echo working; sleep 0.5; ${tick(2000003600)}; ${tick(2000003601)}; ${tick(2000003603)}; sleep 30`;
+    const clock = fakeClock("clock-2");
+    // An hour's sleep, then the clock goes on: 3 s awake against a 2 s budget,
+    // and on, quietly, till it's stopped.
+    const at = (t) => `${tick(clock, t)}; sleep 0.1`;
+    const cmd = `echo working; ${at(2000003600)}; ${at(2000003601)}; ${at(2000003603)}; ${ticking(clock)}`;
     const r = run("slice", "slept then hung", cmd, {
       clock,
       RISA_CHECK_LIMIT: "2",
       RISA_CHECK_SILENCE: "100",
-      RISA_CHECK_KILL_GRACE: "1",
+      RISA_CHECK_KILL_GRACE: "0",
     });
     expect(r.status).toBe(124);
     expect(lastRun()).toMatchObject({ reason: "slept then hung", breach: "budget" });
+    expect(lastRun().seconds).toBeLessThan(10);
   });
 
   // Time queued for a browser lease isn't silence (RISA-1209): one slot, held by
   // a background sleep; the take waits quietly until the holder is gone, takes
-  // the lease over and runs its command.
+  // the lease over and runs its command. The fake clock moves a second at each
+  // new beat of the take's wait (one a second), and the holder goes at the third:
+  // a queue past the silence limit.
   const leaseEnv = (name) => ({
+    clock: fakeClock(`clock-${name}`),
     RISA_BROWSER_LEASES: join(root, name),
     RISA_BROWSER_SLOTS: "1",
-    RISA_BROWSER_POLL: "1",
+    RISA_BROWSER_POLL: "0.5",
     RISA_CHECK_LIMIT: "30",
-    RISA_CHECK_SILENCE: "2",
-    RISA_CHECK_KILL_GRACE: "1",
+    RISA_CHECK_SILENCE: "1",
+    RISA_CHECK_KILL_GRACE: "0",
   });
   const heldBy = (dir, holder) =>
     `${holder} >/dev/null 2>&1 & mkdir -p "${dir}/1"; printf 'pid=%s\\n' $! > "${dir}/1/name"`;
+  const onBeats = (clock) =>
+    `holder=$!; (n=0 last=""; while [ $n -lt 3 ]; do b=$(cat ${inState("lease-wait")} 2>/dev/null); ` +
+    `if [ -n "$b" ] && [ "$b" != "$last" ]; then last=$b n=$((n + 1)); ${tick(clock, "$((2000000000 + n))")}; fi; ` +
+    `sleep 0.05; done; kill $holder) &`;
 
   it("doesn't count time queued for a held browser lease as silence", () => {
     const dir = join(root, "leases-wait");
-    const cmd = `${heldBy(dir, "sleep 6")}; bash "${join(HERE, "lease.sh")}" run browser --wait 30 -- echo got the lease`;
-    const r = run("slice", "queued for a lease", cmd, leaseEnv("leases-wait"));
+    const env = leaseEnv("leases-wait");
+    const cmd = `${heldBy(dir, "sleep 30")}; ${onBeats(env.clock)} bash "${join(HERE, "lease.sh")}" run browser --wait 30 -- echo got the lease`;
+    const r = run("slice", "queued for a lease", cmd, env);
     expect(r.stderr).not.toMatch(/stopped/);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("got the lease");
@@ -306,11 +337,12 @@ describe("check-run.sh budget and silence limit", () => {
 
   it("still stops a step as quiet with no lease wait", () => {
     const dir = join(root, "leases-none");
-    const cmd = `${heldBy(dir, "sleep 6")}; echo started; sleep 6; echo too late`;
+    const env = leaseEnv("leases-none");
+    const cmd = `${heldBy(dir, "sleep 30")}; echo started; ${ticking(env.clock)}`;
     const log = ownLog("leases-none");
-    const r = run("slice", "quiet, no lease", cmd, { ...leaseEnv("leases-none"), RISA_CHECK_LOG: log });
+    const r = run("slice", "quiet, no lease", cmd, { ...env, RISA_CHECK_LOG: log });
     expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/printed nothing for 2s/);
+    expect(r.stderr).toMatch(/printed nothing for 1s/);
     expect(lastRun(log)).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
   });
 });
@@ -342,29 +374,47 @@ describe("check-run.sh load reading", () => {
 });
 
 describe("check-run.sh and the load gate", () => {
-  // The same run, in the background, so a test can change the load meanwhile.
-  const runAsync = (why, extra = {}) =>
-    new Promise((resolve) => {
-      const child = spawn("bash", [join(HERE, "check-run.sh"), "quick", why, "--", "sh", "-c", "echo ran"], {
-        cwd: HERE,
-        env: {
-          ...process.env,
-          RISA_CHECK_LOG: logFile,
-          RISA_LOAD_FILE: loadFile,
-          RISA_LOAD_BUSY: "4",
-          RISA_LOAD_POLL: "0.2",
-          RISA_LOAD_GATE: "",
-          RISA_LEASES: "",
-          ...extra,
-        },
-      });
-      let out = "";
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (out += d));
-      child.on("close", (status) => resolve({ status, out }));
+  // The same run, in the background, so a test can change the load meanwhile:
+  // done, its end; said(re), once its output matches re (at the latest, its end).
+  const start = (why, extra = {}) => {
+    const child = spawn("bash", [join(HERE, "check-run.sh"), "quick", why, "--", "sh", "-c", "echo ran"], {
+      cwd: HERE,
+      env: {
+        ...process.env,
+        RISA_CHECK_LOG: logFile,
+        RISA_LOAD_FILE: loadFile,
+        RISA_LOAD_BUSY: "4",
+        RISA_LOAD_POLL: "0.05",
+        RISA_LOAD_GATE: "",
+        RISA_LEASES: "",
+        RISA_CHECK_POLL: "0.02",
+        ...extra,
+      },
     });
+    let out = "";
+    const waiting = new Set();
+    const heard = (d) => {
+      out += d;
+      for (const w of waiting) if (w.re.test(out)) (waiting.delete(w), w.resolve());
+    };
+    child.stdout.on("data", heard);
+    child.stderr.on("data", heard);
+    const done = new Promise((resolve) =>
+      child.on("close", (status) => {
+        for (const w of waiting) w.resolve();
+        resolve({ status, out });
+      }),
+    );
+    const said = (re) => new Promise((resolve) => (re.test(out) ? resolve() : waiting.add({ re, resolve })));
+    return { done, said };
+  };
+  const runAsync = (why, extra = {}) => start(why, extra).done;
   const last = () => parseLog(readFileSync(logFile, "utf8")).runs.at(-1);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The gate counts whole seconds from a reading before its busy line: once the
+  // clock's second has turned after that line, its wait is at least 1 s.
+  const nextSecond = () => sleep(1000 - (Date.now() % 1000) + 20);
+  const BUSY = /machine is busy/;
   // Replace the load file by rename, never truncate it in place: the gate
   // polls it, and a half-written (empty) file reads as no load (RISA-1018).
   const setLoad = (text) => {
@@ -376,8 +426,9 @@ describe("check-run.sh and the load gate", () => {
 
   it("waits while busy, starts when the load drops, and logs the wait", async () => {
     busy();
-    const done = runAsync("waits");
-    await sleep(1500);
+    const { done, said } = start("waits");
+    await said(BUSY);
+    await nextSecond();
     quiet();
     const r = await done;
     expect(r.status).toBe(0);
@@ -414,10 +465,12 @@ describe("check-run.sh and the load gate", () => {
 
   it("keeps waiting through an unread load once busy, then starts when it drops (RISA-1022)", async () => {
     busy();
-    const done = runAsync("waits through unread");
-    await sleep(1000);
+    const { done, said } = start("waits through unread");
+    await said(BUSY);
+    // Unread for several of the gate's polls (0.05 s and a load read each).
     setLoad("not a load\n");
-    await sleep(1000);
+    await sleep(500);
+    await nextSecond();
     quiet();
     const r = await done;
     expect(r.status).toBe(0);
@@ -466,15 +519,11 @@ describe("check-run.sh and the time gate", () => {
   // A check that reports its step times and slowest files, then takes 400 s on
   // the fake clock (one jump, under the sleep gap); `end` runs last (a load change).
   const timed = (mode, { end = "", exit = 0, extra = {} } = {}) => {
-    const clock = join(root, `clock-gate-${mode}`);
-    writeFileSync(clock, "2000000000\n");
+    const clock = fakeClock(`clock-gate-${mode}`);
     const cmd = [
       `printf "5 typegen\\n80 static\\n150 unit\\n165 tooling\\n" > ${inState("times")}`,
       `printf "120 scripts/loops/fictional-slow.test.mjs\\n9 lib/fictional.test.ts\\n" > ${inState("slowest")}`,
-      "sleep 0.5",
-      `echo 2000000400 > "${clock}.new"`,
-      `mv "${clock}.new" "${clock}"`,
-      "sleep 0.5",
+      tick(clock, 2000000400),
       end,
       `exit ${exit}`,
     ]
@@ -611,8 +660,9 @@ describe("the slice's own check (check-hook.sh)", () => {
           RISA_MACHINE_CONFIG: "",
           RISA_CHECK_LOG: join(root, "own-log"),
           RISA_LOAD_FILE: loadFile,
-          RISA_LOAD_GATE: "",
+          RISA_LOAD_GATE: "off",
           RISA_LEASES: "",
+          RISA_CHECK_POLL: "0.02",
           RISA_CHECK_LIMIT: "",
           RISA_CHECK_SILENCE: "",
           RISA_CHECK_BUDGET_LOAD: "1",

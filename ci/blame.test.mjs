@@ -1,9 +1,9 @@
 // `pnpm prd ci blame`, `ci file`, the infra rerun, the commit status and `ci status`,
 // against a fake git, gh, backlog and board. Nothing here reaches a real one.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { describe, expect, it } from "vitest";
 
@@ -1015,7 +1015,7 @@ describe("a trunk brake notice cleared by its fix", () => {
   describe("the sweep, on a throwaway repo", () => {
     /** A repo with base → fix → tip on main, and a side commit off base. */
     function repo() {
-      const dir = mkdtempSync(join(tmpdir(), "risa-sweep-"));
+      const dir = tempDir("risa-sweep-");
       const git = (/** @type {string[]} */ ...args) =>
         execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
       git("init", "--quiet", "--initial-branch=main");
@@ -1089,7 +1089,7 @@ describe("a trunk brake notice cleared by its fix", () => {
         expect(clearFixedNotices(narrowed.io, other3, "main")).toEqual([]);
         expect(narrowed.board).toHaveLength(notices.length);
       } finally {
-        rmSync(r.dir, { recursive: true, force: true });
+        removeTemp(r.dir);
       }
     });
 
@@ -1113,7 +1113,7 @@ describe("a trunk brake notice cleared by its fix", () => {
           "warning: could not read the backlog, so no main brake notice is cleared",
         ]);
       } finally {
-        rmSync(r.dir, { recursive: true, force: true });
+        removeTemp(r.dir);
       }
     });
   });

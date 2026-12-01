@@ -2,12 +2,12 @@
 // copied in; the record is written by hand, as `pnpm prd check` would write it, so
 // no check runs here.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { sharedNames } from "./config.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let repo;
@@ -25,7 +25,7 @@ const record = (line) =>
   writeFileSync(join(git("rev-parse", "--absolute-git-dir"), sharedNames().checked), `${line}\n`);
 
 beforeEach(() => {
-  repo = realpathSync(mkdtempSync(join(tmpdir(), "check-gate-")));
+  repo = realpathSync(tempDir("check-gate-"));
   git("init", "-q", "-b", "dev");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");

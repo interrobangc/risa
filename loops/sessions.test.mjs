@@ -38,6 +38,7 @@ import {
 } from "./sessions.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
@@ -366,8 +367,7 @@ beforeAll(() => {
     copyFileSync(join(HERE, f), scripts(f));
   cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-    copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+  copyBacklog(main, { cli: false });
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/w-plan.md"), "# Plan: W\n\n## Status\n\nNot started.\n");

@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "./config-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 export const HERE = new URL(".", import.meta.url).pathname;
@@ -263,8 +264,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("prd.sh"), PRD_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
-    for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-      copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+    copyBacklog(main, { cli: false });
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "chore: init");

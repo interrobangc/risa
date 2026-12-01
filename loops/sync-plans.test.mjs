@@ -2,13 +2,14 @@
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 
 useLandRepo();
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
@@ -70,9 +71,7 @@ describe("prd.sh sync and plans moved to the store", () => {
       JSON.stringify({ ...config, inbox: { repo: store, planning: true } }, null, 2),
     );
     // The plan modules the sync runs (the fixture's backlog.mjs stays a stub).
-    const here = new URL("../backlog/", import.meta.url).pathname;
-    for (const file of ["plan-copy.mjs", "plan-sync.mjs", "format.mjs"])
-      cpSync(join(here, file), join(repo, "backlog", file));
+    copyBacklog(repo, { cli: false });
     commit({ [PLAN]: OLD, [PRD]: PRD_TEXT }, "plans and modules");
   });
 

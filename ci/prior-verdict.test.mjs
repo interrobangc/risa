@@ -3,10 +3,10 @@
 // that the entry falls back to the suite (found=false, exit 0) on anything else. git is
 // real; gh is a fake serving `run list` and `run download` from verdict.fixtures.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -31,9 +31,9 @@ const gitEnv = () => {
   };
 };
 
-const ROOT = mkdtempSync(join(tmpdir(), "prior-verdict-"));
+const ROOT = tempDir("prior-verdict-");
 const REPO = join(ROOT, "repo");
-afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+afterAll(() => removeTemp(ROOT));
 
 const run = (/** @type {string[]} */ args) => {
   const r = spawnSync("git", args, { cwd: REPO, encoding: "utf8", env: gitEnv() });
