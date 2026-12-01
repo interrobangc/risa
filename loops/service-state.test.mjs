@@ -29,6 +29,8 @@ const record = (main, extra = {}) => ({
   port: 5175,
   serve: [],
   atLogin: false,
+  env: {},
+  origins: [],
   main,
   ...extra,
 });
@@ -57,6 +59,7 @@ describe("stateOf", () => {
       current: true,
       healthy: null,
       waitingOn: null,
+      backoffUntil: null,
     });
     commit("third");
     const later = stateOf(svc, { host });
@@ -94,6 +97,37 @@ describe("stateOf", () => {
     expect(healthy("exec sleep 5", 300)).toBe(false);
     expect(Date.now() - t).toBeLessThan(4000);
   });
+
+  it("runs the health command with the record's env", () => {
+    const { main } = mainCheckout();
+    writeState(main, "web", {});
+    const host = fakeHost({ "com.sample.service-web": 1 });
+    const health = 'test "$ORIGIN" = https://web.example.test && test "$RISA_SERVICE" = web';
+    const env = { ORIGIN: "https://web.example.test" };
+    expect(stateOf(record(main, { health, env }), { host }).healthy).toBe(true);
+    expect(stateOf(record(main, { health }), { host }).healthy).toBe(false);
+  });
+
+  it("reports backoffUntil while it is in the future, and down once it has passed", () => {
+    const { main } = mainCheckout();
+    const now = Date.parse("2026-12-01T11:00:00.000Z");
+    const svc = record(main, { health: "exit 0" });
+    writeState(main, "web", { starts: [now - 60_000], backoffUntil: now + 120_000 });
+    const backing = stateOf(svc, { host: fakeHost(), now });
+    expect(backing.backoffUntil).toBe(now + 120_000);
+    expect(backing.up).toBe(false);
+    expect(isFailing(backing)).toBe(true);
+    expect(serviceLine(svc, backing, now)).toMatch(/^web {2}:5175 {2}backing off until \d\d:\d\d$/);
+    // The wrapper's pid lives on while it sleeps: still backing off, not up.
+    const sleeping = stateOf(svc, { host: fakeHost({ [svc.label]: 7 }), now });
+    expect(sleeping.up).toBe(false);
+    expect(sleeping.healthy).toBe(null);
+    expect(sleeping.backoffUntil).toBe(now + 120_000);
+    writeState(main, "web", { starts: [now - 60_000], backoffUntil: now - 1000 });
+    const past = stateOf(svc, { host: fakeHost(), now });
+    expect(past.backoffUntil).toBe(null);
+    expect(serviceLine(svc, past, now)).toBe("web  :5175  down");
+  });
 });
 
 describe("serviceLine", () => {
@@ -107,6 +141,7 @@ describe("serviceLine", () => {
     current: true,
     healthy: true,
     waitingOn: null,
+    backoffUntil: null,
   };
 
   it("gives the up, down, waiting, unhealthy and behind forms", () => {
@@ -118,6 +153,23 @@ describe("serviceLine", () => {
     expect(serviceLine(svc, { ...up, healthy: false }, now)).toBe("web  :5175  up 3h12m  unhealthy  current");
     expect(serviceLine(svc, { ...up, current: false, healthy: null }, now)).toBe(
       "web  :5175  up 3h12m  behind 0123456",
+    );
+  });
+
+  it("prints backing off until the local HH:MM in place of down", () => {
+    const until = new Date(2026, 11, 1, 9, 5).getTime();
+    expect(serviceLine(svc, { ...up, up: false, pid: null, backoffUntil: until }, now)).toBe(
+      "web  :5175  backing off until 09:05",
+    );
+  });
+
+  it("appends the first origin only", () => {
+    const origins = ["https://web.example.test", "http://web.sample.test"];
+    expect(serviceLine({ ...svc, origins }, up, now)).toBe(
+      "web  :5175  up 3h12m  healthy  current  https://web.example.test",
+    );
+    expect(serviceLine({ ...svc, origins }, { ...up, up: false, pid: null }, now)).toBe(
+      "web  :5175  down  https://web.example.test",
     );
   });
 
@@ -134,6 +186,7 @@ describe("isFailing", () => {
     expect(isFailing({ ...base, up: false, pid: null, healthy: null })).toBe(true);
     expect(isFailing({ ...base, up: false, waitingOn: "docker ps", healthy: null })).toBe(true);
     expect(isFailing({ ...base, healthy: false })).toBe(true);
+    expect(isFailing({ ...base, up: false, backoffUntil: Date.now() + 1000, healthy: null })).toBe(true);
   });
   it("does not hold for up with healthy true or null", () => {
     expect(isFailing({ ...base, healthy: true })).toBe(false);
