@@ -1257,7 +1257,18 @@ describe("the go-between", () => {
       expect(text).toContain(
         "Relay each question verbatim in AskUserQuestion: its text, its options in their order, the recommendation marked; a blocked-now one at once, the rest batched into your next poll.",
       );
-      expect(text).toContain("`pnpm prd answer <id> <option>`, then `pnpm prd asks --relayed <id>`");
+      // Marked relayed as soon as it's shown, in any form, before the pick (RISA-1354).
+      expect(text).toContain(
+        "**Mark each question relayed as soon as you show it, in any form** (AskUserQuestion, a line of text, a digest), before the user picks: `pnpm prd asks --relayed <id>` (`--pushed` too when you pushed it); one you hold back rather than show at once is still pushed as `--relay` marks it, and marked relayed then. Record the user's pick with `pnpm prd answer <id> <option>`.",
+      );
+      expect(text).not.toContain("`pnpm prd answer <id> <option>`, then `pnpm prd asks --relayed <id>`");
+      // The push rule and the console-mode line read as before.
+      expect(text).toContain(
+        "**Push only a question `--relay` marks push:** send the PushNotification with the push line it prints for it, then `pnpm prd asks --relayed <id> --pushed`; no other push.",
+      );
+      expect(text).toContain(
+        "**Console mode:** while the user writes from the console (a message printed `from the user (console)`, until they type in this tab again), relay each open question as one line naming its id, in normal text, and mark it relayed (`pnpm prd asks --relayed <id>`); send no PushNotification for it.",
+      );
       expect(text).toContain("**Push only a question `--relay` marks push:**");
       expect(text).toContain("`pnpm prd asks --relayed <id> --pushed`; no other push");
       expect(text).toContain("or an earlier answer already settles is a one-tap confirm naming that source");
