@@ -10,7 +10,7 @@
 //           it names, then the last in the file);
 //         - for a fixes-<cat> plan, the paragraphs led by "Wave <n>" of a
 //           landed wave, and the slice table's rows of landed waves whose
-//           slice is done: its merge SHA is in dev, or with no SHA its State
+//           slice is done: its merge SHA is in the trunk, or with no SHA its State
 //           says merged or no commits. A stopped, asking or in-flight row
 //           stays in the table, and the report counts only the moved rows
 //           (RISA-1373).
@@ -27,7 +27,10 @@
 //       install has neither, so they're written unformatted and it says so.
 //       A rerun with nothing to move changes nothing.
 //       A wave has landed when its rows with a merge SHA all are in --base
-//       (default: dev or origin/dev) and it has one, or a later wave has.
+//       (default: the configured trunk, branches.trunk, or its origin/ form;
+//       RISA-1419) and it has one, or a later wave has. A PR landing merges
+//       prd/<topic> into the trunk, so the rows' SHAs (merges into prd/<topic>)
+//       are in it once the PR is merged.
 //       Waves come from the plan's "## Wave <n>" headings over its "### Slice
 //       <n>" ones (or a Wave column). --dry-run prints what would move.
 //   node status-trim.mjs <topic> --next [--repo <dir>]
@@ -37,7 +40,7 @@
 // Pure parts (trimStatus, nextSlice, statusBytes) take text; the CLI reads and
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
-import { toolCmd } from "./config.mjs";
+import { branchKinds, toolCmd } from "./config.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -359,7 +362,13 @@ const kb = (/** @type {number} */ n) => `${(n / 1024).toFixed(1)} KB`;
 /** Runs the CLI; resolves to the exit code. */
 export async function main(
   /** @type {string[]} */ argv,
-  { out = console.log, err = console.error, prettier: findPrettier = loadPrettier } = {},
+  {
+    out = console.log,
+    err = console.error,
+    prettier: findPrettier = loadPrettier,
+    /** The project's config (default: this repo's), for its trunk. @type {Record<string, any> | undefined} */
+    config = undefined,
+  } = {},
 ) {
   const args = [...argv];
   const opt = (/** @type {string} */ name) => {
@@ -403,7 +412,8 @@ export async function main(
     err(`status-trim: plans/${topic}-plan.md has no ## Status section`);
     return 1;
   }
-  const refs = base ? [base] : ["dev", "origin/dev"];
+  const trunk = base ? "" : branchKinds(config).trunk;
+  const refs = base ? [base] : [trunk, `origin/${trunk}`];
   const r = trimStatus(planText, { topic, historyText, isLanded: landedIn(repo, refs), date });
   const before = statusBytes(planText);
   if (!r.paragraphs && !r.rows && !r.restored) {

@@ -1,21 +1,22 @@
 # Services
 
-Long-lived processes (a console server, a dev app) that Risa runs under the host's service manager. A project declares them; each machine opts in.
+Long-lived processes under launchd or systemd: a project declares, each machine opts in.
 
 ## Declaring and opting in
 
-- **The project** (`risa.json`): `services.<name>.command` (required), `health` (a command; healthy means it exits 0 within 5 s with `PORT` set) and `needs` (precheck commands).
-- **The machine** (`~/.risa/services.json`, `RISA_SERVICES_CONFIG` overrides; never `machine.json`): `{ "repos": [ { "path": "<main checkout>", "services": { "<name>": { "port": 5175, "serve": ["https:443 -> http://127.0.0.1:5175"], "atLogin": false } } } ] }`. A machine with no entry runs nothing. `port` is 1024 to 65535 and unshared; an unknown key skips only its entry and is reported.
+- **The project** (`risa.json`): `services.<name>.command` (required), `health` (exit 0 within 5 s), `needs` (prechecks), `preflight` and `env` (`NAME=template`: `{port}`, `{origin}`, `{main}`, `{name}`; a bad line drops the service). Only `serviceEnv` builds it.
+- **The machine** (`~/.risa/services.json` or `RISA_SERVICES_CONFIG`, never `machine.json`): `repos[].path` (the main checkout) and `services.<name>`: `port` (1024–65535, unshared), `serve` lines (`https:443 -> http://127.0.0.1:<port>`), `atLogin`, `origins` (URLs) and `restartOnLand` (default off). An unknown key skips its entry: set new keys once the pinned release reads them.
 
 ## Running
 
-- The label is `com.<project>.service-<name>`. launchd keeps it alive (`KeepAlive`, 10 s throttle; the plist sits in `~/Library/LaunchAgents` only with `atLogin`, else `~/.risa/services/`); systemd runs `Restart=always` from the user unit folder, enabled only with `atLogin`. The PATH is the watchdog's plus risa's folder.
-- `loops/service-run.sh` runs the `needs` on **every** start (a crash, a self-exit, a login): the first failure writes `waitingOn` and exits, so the host's throttle makes a wait loop. Otherwise it writes `startedAt` and `sha` to `<main>/.loops/.services/<name>.json` and execs the command in the main checkout with `PORT` and `RISA_SERVICE`. The log is `<name>.log` there, one 5 MB `.log.1` kept. No pidfile: the host owns the process.
+- Label `com.<project>.service-<name>`. launchd keeps it alive (`KeepAlive`, 10 s throttle; plist in `~/Library/LaunchAgents` with `atLogin`, else `~/.risa/services/`); systemd `Restart=always`, enabled with `atLogin`. PATH: the watchdog's plus risa's dir.
+- `loops/service-run.sh` runs the `needs` on **every** start: a failure writes `waitingOn` and exits. First `service-backoff.mjs` keeps `starts`: 5 in 5 min writes `backoffUntil` and sleeps 30 s, doubling to 10 min. Then it writes `startedAt` and `sha` to `<main>/.loops/.services/<name>.json` and execs the command. Log: `<name>.log` there (one 5 MB `.log.1`). No pidfile.
+- **After a landing** (`service-landed.mjs`): main on the trunk at the landed tip, a `restartOnLand` service gets a request (else a notice says why). After 60 s the latest one skips a service up on HEAD, runs `needs` and `preflight` (no `PORT`, `RISA_PREFLIGHT=1`, 5 min, `<name>.preflight.log`), restarts, checks health 30 s, posts a notice.
 
 ## The command
 
-`risa service restart|stop|status [<name>] [--json] [--user]`. `restart` starts or restarts a named service on the current code, refusing on a failing precheck. **Agents restart; only the user stops:** `stop` refuses under Claude Code without `--user`, and agents never pass it. `status` prints file problems, then per service its port, up, down or `waiting on <command>`, uptime, health and current or `behind <sha>`; it exits 1 when one is down, waiting or unhealthy. `risa status` (full, not `--short`) prints the same lines.
+`risa service restart|stop|status [<name>] [--json] [--user]`. `restart` (re)starts on the current code, clears `starts`, refuses on a failing precheck. **Only the user stops:** `stop` needs `--user` under Claude Code; agents never pass it. `status`: file problems, then per service port, up, down, `backing off until HH:MM` or `waiting on <command>`, uptime, health, current or `behind <sha>`, the first origin; exit 1 if any isn't up and healthy. So does `risa status` (not `--short`).
 
 ## Tailscale and secrets
 
-Risa never runs `tailscale serve` to set anything and never reads `.env` or other secrets. Status reads `tailscale serve status --json` (`RISA_TAILSCALE` names the binary; 5 s bound) only when a service lists serve lines, and warns under the service on a missing line, another target on its port or funnel on; unreadable is `serve: unknown`, never a failure. Restart after a landing, backoff and per-worktree ports wait for services-2 (RISA-1298).
+Risa never sets `tailscale serve` or reads `.env` or secrets. Status reads `tailscale serve status --json` (`RISA_TAILSCALE`) only when a service lists serve lines; and warns on a missing line, another target on its port or funnel (unreadable: `serve: unknown`).

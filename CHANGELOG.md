@@ -6,7 +6,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **Services, part 2:** `risa.json` takes `services.<name>.env` (`NAME=template` lines: `{port}`, `{origin}`, `{main}`, `{name}`) and `preflight`; a machine's `services.json` entry takes `origins` and `restartOnLand` (default off; set them once the pinned release reads them). The unit, health and preflight share one env; a crash loop backs off (`backing off until HH:MM`); `risa service restart` clears it; status shows the first origin; with `restartOnLand`, a landing restarts the service on the new code once its preflight passes, debounced 60 s, with a notice on a skip or failure (RISA-1298).
 - **Every project keeps its own backlog session:** the dispatcher's keep-alive now stands each work repo's backlog session on its home machine and reopens it when it dies, not only the machine config's first work repo's. The on-demand front door (open on a message, close after 30 idle minutes, RISA-1169) is gone, with `RISA_BACKLOG_ON_DEMAND` and `RISA_BACKLOG_IDLE_MIN`; a message to a closed one waits in its mailbox until the reopen, and while the dispatcher is paused or draining a dead one waits for it to resume, as the first repo's always did. A project does nothing; each one homed on a machine now holds one open backlog session there.
+
+## v0.6.4
+
+### Changes a project may need to act on
+
 - **The state tender:** one process per machine scans what runs on it every 5 s and publishes it to the hub's `machine_facts` (kinds `tender`, `session` for every Claude process, `account` with its login fingerprint, usage and headroom), on a change and every 20 s, each fact expiring 60 s later. Each project's watchdog starts it for a main checkout the machine config names and replaces one from an older release; no config key, `RISA_STATE_TENDER=off` turns it off. It publishes once the hub has the facts table (`risa db migrate`); a project does nothing (RISA-1331).
 - **`risa db state [--json]`:** the fleet's machines and their tender's age, sessions, accounts joined across machines by login fingerprint, and problems (`two-logins`, `shared-login`, `logged-out`), from the hub's facts (RISA-1331).
 - **New section in `hub.md`:** _The state tender_, before _Releases and machines_ (RISA-1331).

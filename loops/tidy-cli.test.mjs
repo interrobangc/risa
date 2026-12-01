@@ -118,7 +118,7 @@ beforeAll(() => {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   env.RISA_CONFIG = stubHookConfig(main);
   mkdirSync(join(main, "ci"), { recursive: true });
-  for (const f of ["outstanding.mjs", "tier-data.mjs"])
+  for (const f of ["outstanding.mjs", "tier-data.mjs", "ci-lists.mjs"])
     copyFileSync(join(HERE, "../ci", f), join(main, "ci", f));
   fixtureTierData(main);
   writeFileSync(join(main, "backlog/backlog.mjs"), FAKE_BACKLOG);

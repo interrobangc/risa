@@ -96,7 +96,14 @@
 # A landing that changes pnpm-lock.yaml or a package.json runs the install in the
 # main checkout only when it is on dev, at the landed tip and clean of those
 # files; otherwise, or when the install fails, it says why and posts a notice
-# for the dev keeper (lib.sh, main_install).
+# for the dev keeper (lib.sh, main_install). Under the same test, it asks for
+# the restart of this machine's services that opt in (restartOnLand,
+# service-landed.mjs); otherwise, when one does, a notice says why.
+#
+# The quarantine (paths.quarantine): the lines naming the items the landing closes
+# (the topic's done items, read before the merge) leave the trunk with it, in the
+# local merge's own commit, or on the PR path a trunk commit of the list after
+# dev-sync, pushed (drop_quarantine; RISA-1416). Lines naming other items stay.
 #
 # The landing journal (land-journal.mjs): from just before its first step that
 # changes anything (the PR path's push, the local merge), a landing records each
@@ -127,7 +134,7 @@ use_node || true
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
@@ -672,6 +679,24 @@ install_main() {
     echo "warning: couldn't post the install notice (ignored)" >&2
   return 0
 }
+# restart_services → after a landing, the restart of this machine's services that
+# opt in (restartOnLand; service-landed.mjs request): asked for when the main
+# checkout is on the trunk and holds the landed commit (main_install's test), else
+# a notice naming why, posted only when some service opts in. Never fails the
+# landing; a resume asks again, and the later request replaces the first.
+restart_services() {
+  local sha off=""
+  sha=$(landed_sha) || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
+  if [[ $(git -C "$main" branch --show-current 2>/dev/null) != "$trunk" ]]; then
+    off="isn't on $trunk"
+  elif ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+    off="isn't at the landed tip ${sha:0:7}"
+  fi
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/service-landed.mjs" request \
+    --main "$main" --sha "$sha" ${off:+--skip "the main checkout $off"} 2>&1 ||
+    echo "warning: couldn't ask for the services' restart (ignored)" >&2
+  return 0
+}
 # skeptic_report → before the merge: the topic's Codex declines join the verdicts,
 # printed for the run-through report (a Markdown-only landing has no to-test file).
 skeptic_report() {
@@ -689,6 +714,48 @@ skeptic_report() {
 mark_landed() {
   node "$(dirname "$0")/land-skeptic.mjs" landed --dir "$skeptic_dir" --topic "$topic" 2>/dev/null ||
     echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
+}
+# closing_items → the ids (comma-separated) of the items this landing closes: the
+# topic's items marked done (ready), read before the merge makes them landed.
+closing_items() {
+  [[ -n $(config_get paths.quarantine 2>/dev/null || true) ]] || return 0
+  backlog_run list --all --prd "$topic" --json 2>/dev/null | node -e '
+    let items = []; try { items = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch {}
+    console.log(items.filter((i) => i.status === "ready").map((i) => i.id).join(","));
+  ' 2>/dev/null || true
+}
+# drop_quarantine amend|commit → the quarantine lines naming the items this landing
+# closes ($closing) leave the main checkout's trunk (RISA-1416; land-quarantine.mjs,
+# the list read as tidy reads it): `amend` folds them into the local merge commit
+# just made, `commit` (the PR path, after dev-sync) is a trunk commit of the list
+# alone, pushed (never forced; a refused push leaves it for the next push of the
+# trunk). A list with hand edits in the main checkout stays as it is. Never fails
+# the landing.
+drop_quarantine() {
+  local list removed
+  list=$(config_get paths.quarantine 2>/dev/null || true)
+  [[ -n $list && -n $closing && -e $main/$list ]] || return 0
+  if ! git -C "$main" diff --quiet HEAD -- "$list" 2>/dev/null; then
+    echo "warning: $list has uncommitted edits in $main: its lines for $closing stay (remove them by hand)" >&2
+    return 0
+  fi
+  removed=$(node "$(dirname "$0")/land-quarantine.mjs" "$main/$list" "$closing") || {
+    echo "warning: couldn't read $list for the lines of $closing (ignored)" >&2
+    return 0
+  }
+  [[ -n $removed ]] || return 0
+  if [[ $1 == amend ]]; then
+    git -C "$main" add -- "$list" && git -C "$main" commit -q --amend --no-edit --no-verify ||
+      { echo "warning: couldn't add the quarantine's change to the merge commit; $list is left changed in $main" >&2; return 0; }
+  else
+    git -C "$main" add -- "$list" &&
+      git -C "$main" commit -q --no-verify -m "chore(${topic//\//-}): drop the quarantine lines of ${closing//,/, } (landed)" -- "$list" ||
+      { echo "warning: couldn't commit the quarantine's change; $list is left changed in $main" >&2; return 0; }
+    git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk" 2>/dev/null ||
+      echo "warning: couldn't push $trunk's quarantine commit to origin: it goes with the next push" >&2
+  fi
+  echo "dropped from $list, its items landed:"
+  sed 's/^/  /' <<< "$removed"
 }
 # mark_topic_done → after a prd/ landing, the topic's done flag when this was its
 # last landing (B-431): its plan (the landed tip's) has no slice left, its row
@@ -726,10 +793,11 @@ next_steps() {
 # and everything a resume needs to finish without this shell.
 journal_start() {
   render_to_test "${url:-}"
+  closing=$(closing_items)
   journal_step "$1" "branch=$branch" "path=$path" "tip=$(git -C "$main" rev-parse "$branch")" "msg=$msg" \
     "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
-    "gateRun=$gate_run" "pid=$$" "${@:2}"
+    "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
 }
 # finish_from STEP → the steps after the merge, from STEP on, each recorded
 # first; then the journal goes. Exits: 0, or 5 when the flakes weren't all filed.
@@ -753,6 +821,8 @@ finish_from() {
         retry=$(flake_retry)
         (dev_sync "$branch") ||
           die "PR #$number is merged on GitHub, but dev-sync stopped: fix what it says, then \`${prd_cmd} land --resume $branch\` (it syncs dev${retry:+, then files the flakes: \`$retry\`})"
+        # The closed items' quarantine lines: GitHub made the merge commit, so a trunk commit of its own.
+        (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
         ;;
       flakes) file_flakes || filed=$? ;;
     esac
@@ -762,6 +832,8 @@ finish_from() {
   # A landing that changes dependencies brings the main checkout's install up to
   # date when that's safe, else posts a notice (install_main; B-432).
   install_main
+  # Services that opt in restart on the landed code (restart_services; RISA-1298).
+  restart_services
   journal_drop
   next_steps
   exit "$filed"
@@ -780,7 +852,7 @@ resume_landing() {
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
-      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;;
+      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;; closing) closing=$v ;;
     esac
   done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
   if [[ -z $step ]]; then
@@ -849,6 +921,7 @@ if [[ $path == local ]]; then
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" ||
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
   landed=true
+  drop_quarantine amend
   echo
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
   [[ -z $tierline ]] || echo "Landed at $tierline"

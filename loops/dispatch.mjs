@@ -268,7 +268,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -295,7 +295,16 @@ import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
-import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
+import {
+  DISPATCH_SESSION,
+  KEEP_SESSION,
+  REOPEN_OPTIONS,
+  designFindings,
+  designNotes,
+  formatPick,
+  pick,
+} from "./dispatch-pick.mjs";
+import { listRecords, planHash } from "./skeptics.mjs";
 import {
   STUCK_SESSION,
   busyUnder,
@@ -355,7 +364,7 @@ import {
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
-import { listMessages, ownMailbox } from "./messages.mjs";
+import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -756,7 +765,8 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   code?: { hash: string | null, pid: number, at: string, root?: string, follows?: boolean,
  *     every?: number },
  *   stopped?: { pid: number, stoppedAt: string, why: string } | null,
- *   stopRequest?: { pid: number, by: string } | null }} DispatchState */
+ *   stopRequest?: { pid: number, by: string } | null,
+ *   designSent?: Record<string, string> }} DispatchState */
 
 /** @returns {DispatchState} */
 export function readState(/** @type {string} */ file) {
@@ -1462,8 +1472,73 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
+      design: designFacts(p, rows, env),
     },
   };
+}
+
+/**
+ * Each planned `design` row's plan hash (the text `plans show` prints, as the design brief
+ * and `skeptic record` hash it) and whether its latest design record is findings for that
+ * plan: the pick's facts for its design gate (RISA-1412).
+ * @param {ReturnType<typeof pathsOf>} p @param {{ topic: string, state: string, flags?: string[] }[]} rows
+ * @param {NodeJS.ProcessEnv} env
+ */
+function designFacts(p, rows, env) {
+  /** @type {Record<string, import("./dispatch-pick.mjs").DesignFact>} */
+  const out = {};
+  const dir = env.RISA_SKEPTIC_DIR || join(p.loops, ".skeptic");
+  for (const r of rows) {
+    if (r.state !== "planned" || !r.flags?.includes("design")) continue;
+    let text = null;
+    try {
+      text = execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", r.topic, "plan"],
+        {
+          cwd: p.main,
+          env,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 30_000,
+        },
+      );
+    } catch {
+      /* no plan text: no go can match */
+    }
+    const hash = text?.trim() ? planHash(text) : null;
+    out[r.topic] = { hash, findings: designFindings(listRecords(dir, { topic: r.topic }), hash) };
+  }
+  return out;
+}
+
+/**
+ * The design topics waiting only on their review (the pick's reasons): one message to this
+ * project's backlog session (its own mailbox) per topic and plan hash, findings its own, the
+ * key kept in the state so a tick never repeats it (RISA-1412). Returns the lines it printed.
+ * @param {ReturnType<typeof pathsOf>} p @param {import("./dispatch-pick.mjs").Pick} choice
+ * @param {{ design?: Record<string, import("./dispatch-pick.mjs").DesignFact> }} facts
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
+ */
+export function designStep(p, choice, facts, { dryRun, env, now }) {
+  const sent = readState(p.state).designSent ?? {};
+  const notes = designNotes(choice.reasons, facts.design, sent);
+  if (!notes.length) return [];
+  if (dryRun) return notes.map((n) => `design: would tell the backlog session: ${n.text}`);
+  // The project's store name (peers.mjs storeNameOf) and this machine's (home.mjs machineName),
+  // without loading either module: home.mjs loads only for a project with `inbox`.
+  const config = loadConfig({ env }).config;
+  const store = inboxStore(config);
+  const project = store ? store.file.replace(/\.md$/, "") : config.name;
+  const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
+  const from = { project, machine, session: DISPATCH_SESSION };
+  const lines = [];
+  for (const n of notes) {
+    createMessage(ownMailbox(p.main, env), { from, to: project, text: n.text, now });
+    updateState(p.state, (s) => void ((s.designSent ??= {})[n.topic] = n.key));
+    lines.push(`design: told the backlog session: ${n.text}`);
+  }
+  return lines;
 }
 
 // ---- the context follow-up -------------------------------------------------------
@@ -4002,6 +4077,12 @@ export function tick(
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(pickFacts);
+  // A design topic waiting only on its review: its backlog session hears, once per plan.
+  try {
+    for (const l of designStep(p, choice, pickFacts, { dryRun, env, now: facts.now })) out(l);
+  } catch (e) {
+    out(`design: ${e instanceof Error ? e.message : String(e)}`);
+  }
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
