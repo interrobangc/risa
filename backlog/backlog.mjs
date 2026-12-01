@@ -105,7 +105,8 @@
 //                                            (inbox, triaged, in-progress) one is refused
 //   backlog claim B-n… [--as OWNER] [--force]   owner defaults to your branch
 //   backlog release B-n…
-//   backlog done B-n… [--commit SHA]    work merged into its PRD branch (default: your HEAD)
+//   backlog done B-n… [--commit SHA] [--archived]   work merged into its PRD branch (default:
+//                                            your HEAD); --archived as for set and note
 //   backlog refresh [--no-fetch]        write the derived statuses (landed, staging, live)
 //   backlog commit [message]            commit hand edits of the files (backlog.md normalised)
 //   backlog doctor [--fix]              check the backlog; exit 1 on findings; --fix the safe ones
@@ -1824,7 +1825,9 @@ const ids = (pos) => {
  * @param {import("./format.mjs").Backlog} b @param {WriteContext} ctx @param {string} id @param {boolean} archived
  */
 const target = (b, ctx, id, archived) =>
-  archived && b.archived?.includes(fmt.normId(id)) ? fmt.find(ctx.archive(), id) : fmt.find(b, id);
+  archived && b.archived?.includes(fmt.normId(id))
+    ? fmt.find(ctx.archive(), id)
+    : fmt.find(b, id, { archivedFlag: true });
 
 const about = (list, what) => ({ ids: list, text: `${amend.idList(list)}: ${what}` });
 
@@ -2159,9 +2162,9 @@ function main() {
     case "done": {
       const sha = git(here, "rev-parse", "--short", `${opts.commit ?? "HEAD"}^{commit}`);
       const list = ids(pos);
-      write("done", about(list, `ready at ${sha}`), (b) => {
+      write("done", about(list, `ready at ${sha}`), (b, c) => {
         for (const id of list) {
-          const it = fmt.find(b, id);
+          const it = target(b, c, id, opts.archived);
           it.commit = sha;
           it.status = "ready";
         }

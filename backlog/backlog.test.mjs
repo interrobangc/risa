@@ -333,6 +333,51 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(cliFails(m2, "set", "B-4", "status=nope", "--archived")).toMatch(/status must be one of/);
     expect(doctor().out).toBe("backlog ok\n");
   });
+
+  it("done --archived sets an archived item's commit and status in place (RISA-1359)", () => {
+    const sha = git(p2, "rev-parse", "--short", "HEAD");
+    const backlogBefore = committed("plans/backlog.md");
+    expect(cliFails(p2, "done", "B-4")).toMatch(
+      /B-4 is archived \(plans\/backlog-archive\.md\); pass --archived/,
+    );
+    expect(cli(p2, "done", "B-4", "--archived")).toBe(`B-4 ready at ${sha}`);
+    const archive = committed("plans/backlog-archive.md");
+    expect(archive).toMatch(
+      new RegExp(
+        `### B-4 · bug · Hygiene fix\\n\\n- status: ready\\n- prd: fixes-nit\\n- owner:\\n- commit: ${sha}`,
+      ),
+    );
+    expect(committed("plans/backlog.md")).toBe(backlogBefore); // still archived
+    expect(cli(m2, "show", "B-4")).toMatch(/\(archived/);
+  });
+
+  it("done <open id> <archived id> --archived changes both in one commit", () => {
+    writeFileSync(join(p2, "work3.txt"), "w\n"); // not merged yet: the open item stays ready
+    git(p2, "add", "work3.txt");
+    git(p2, "commit", "-q", "-m", "work 3");
+    const sha = git(p2, "rev-parse", "--short", "HEAD");
+    expect(cli(p2, "done", "B-2", "B-5", "--archived")).toBe(`B-2, B-5 ready at ${sha}`);
+    const files = git(m2, "show", "--name-only", "--format=", "HEAD").split("\n");
+    expect(files).toContain("plans/backlog.md");
+    expect(files).toContain("plans/backlog-archive.md");
+    expect(git(m2, "log", "-1", "--format=%B")).toMatch(/Backlog-Ids: .*B-2.*B-5/);
+    expect(committed("plans/backlog.md")).toMatch(
+      new RegExp(`### B-2 [^\\n]*\\n\\n- status: ready\\n[\\s\\S]*?- commit: ${sha}`),
+    );
+    expect(committed("plans/backlog-archive.md")).toMatch(
+      new RegExp(`### B-5 [^\\n]*\\n\\n- status: ready\\n[\\s\\S]*?- commit: ${sha}`),
+    );
+    expect(committed("plans/backlog.md")).not.toMatch(/### B-5 /);
+  });
+
+  it("a command without --archived refuses an archived item, naming reopen, not the flag", () => {
+    for (const cmd of ["claim", "release"]) {
+      const err = cliFails(p2, cmd, "B-1");
+      expect(err).toMatch(/B-1 is archived \(plans\/backlog-archive\.md\)/);
+      expect(err).toMatch(/backlog reopen B-1 --why/);
+      expect(err).not.toMatch(/--archived/);
+    }
+  });
 });
 
 // Multi-id writes and amending, in a repo of their own.
