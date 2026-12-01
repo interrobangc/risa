@@ -1126,12 +1126,12 @@ describe("planRules and --plan before the skeptic", () => {
       { slice: 1, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" },
       {
         slice: 2,
-        text: "names web/hot/h.js, under beta's hot files (web/hot/)): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        text: "names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
       },
       // A hot entry is a path prefix: web/x covers web/xy.js.
       {
         slice: 4,
-        text: "names web/xy.js, under beta's hot files (web/x)): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
       },
     ]);
     expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
@@ -1158,7 +1158,7 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(budgetPlan(plain), { running: docsHot })).toEqual([
       {
         slice: 1,
-        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs)): wait for a later wave, or, when this topic starts only after usage-aware-drain, give its row after=usage-aware-drain and check again",
+        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave, or, when this topic starts only after usage-aware-drain, give its row after=usage-aware-drain and check again",
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
@@ -1227,7 +1227,7 @@ describe("planRules and --plan before the skeptic", () => {
       expect(r.status).toBe(1);
       expect(r.stderr.trim().split("\n")).toEqual([
         "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
-        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/)): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
         "slice 3: Build changes 5 files (budget: about 4): split it",
       ]);
       expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
