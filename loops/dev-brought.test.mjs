@@ -144,6 +144,33 @@ describe("devBrought", () => {
     expect(devBrought(repo, "dev", "branch")).toMatchObject({ drift: false, risky: [], refusal: null });
   });
 
+  it("doesn't call CI's lists shared once the branch took dev's, though code still is (RISA-1448)", () => {
+    on("dev");
+    commit("ci/q.txt", "ci/brakes.txt");
+    on("branch");
+    // A sync with no merge needed: take dev's CI lists as a commit of their own.
+    git("checkout", "dev", "--", "ci/q.txt", "ci/brakes.txt");
+    git("commit", "-qm", "take dev's CI lists");
+    commit("mine.ts");
+    on("dev");
+    commit("ci/q.txt", "theirs.ts");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      answered: true,
+      devFiles: ["ci/brakes.txt", "ci/q.txt", "theirs.ts"],
+      drift: true,
+      shared: [],
+      risky: [],
+      refusal: null,
+    });
+    on("branch");
+    commit("shared.ts");
+    on("dev");
+    commit("shared.ts");
+    const v = devBrought(repo, "dev", "branch");
+    expect(v.shared).toEqual(["shared.ts"]);
+    expect(v.refusal).toBe("dev changed shared.ts, which the branch touches");
+  });
+
   it("treats dev renaming a file the branch edits as shared", () => {
     write("big.ts", Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n"));
     git("add", "-A");
