@@ -148,6 +148,7 @@
 //   backlog prd set <topic> flags+=hold | flags-=hold   adds or removes flags, keeping the others
 //   backlog prd set <topic> flags+=hold why="<reason>"   a hold with its reason and today's date
 //                                            (list prints it under the row); clearing the hold clears it
+//   backlog prd set <topic> review="<hash> <skeptic id> <date>" | review=—   a design review's go (skeptic record sets it)
 //   backlog prd move <topic> --first|--last|--before T|--after T
 //   backlog prd archive                 move done rows (but one with a prd/ worktree) to the archive's
 //                                            PRD table; the rows left drop them from After
@@ -1713,6 +1714,7 @@ function prd(pos, opts) {
       console.log(`  waiting: ${out.waiting}`);
       console.log(`  hot files: ${r.hot.join(", ") || "—"}`);
       console.log(`  notes: ${r.notes || "—"}`);
+      if (r.review) console.log(`  design review: go ${reg.reviewText(r)}`);
       return;
     }
     case "archive": {

@@ -20,10 +20,16 @@
 // the item archive's preamble (config.paths.archive): `prd show` and a name
 // already taken still find them, `prd list` leaves them out.
 //
+// A design review's go (`skeptic record --kind design`, RISA-1412) rides at the
+// end of the row's notes cell: `notes [review 0123456789ab s12 2026-12-01]`, the
+// sha256 of the plan text it judged (first 12 hex), the skeptic's id and the day.
+// The registry is in the backlog store, so every machine's dispatcher reads it.
+//
 // The table before the registry (PRD, Doc, Depends on, Hot files: prose) is
 // "old": it is recognised and refused, never read as rows (it was converted
 // once, by hand-run tooling since removed).
 
+import { createHash } from "node:crypto";
 import { commandName, loadConfigOrExit, toolCmd } from "../loops/config.mjs";
 import { BacklogError } from "./format.mjs";
 
@@ -48,8 +54,9 @@ const NONE = "—";
 
 /**
  * @typedef {{ date: string, why: string }} Held a hold's reason and the day it was given
- * @typedef {{ topic: string, flags: string[], held?: Held, after: string[], hot: string[], notes: string }} Row
- *   held: only on a row whose hold was set with a reason
+ * @typedef {{ hash: string, id: string, date: string }} Review a design review's go: the plan hash, the skeptic id, the day
+ * @typedef {{ topic: string, flags: string[], held?: Held, after: string[], hot: string[], notes: string, review?: Review }} Row
+ *   held: only on a row whose hold was set with a reason; review: only on a row with a design review's go
  * @typedef {{ topic: string, doc: string, depends: string, hot: string }} OldRow
  * @typedef {{ format: "none" } | { format: "old", rows: OldRow[] } | { format: "new", rows: Row[] }} Registry
  */
@@ -106,9 +113,58 @@ const flagsCell = (r) =>
     ? r.flags.map((f) => (f === "hold" && r.held ? `hold (${heldText(r)})` : f)).join(", ")
     : NONE;
 
+// ---- a design review's go ------------------------------------------------------
+
+const REVIEW = /(?:^|\s+)\[review ([0-9a-f]{12}) (s\d+) (\d{4}-\d{2}-\d{2})\]$/;
+
+/** The hash a design review's go is bound to: sha256 of the plan text, first 12 hex. @param {string} text */
+export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
+/** "0123456789ab s12 2026-12-01" for a review, else "". @param {{ review?: Review }} r */
+export const reviewText = (r) => (r.review ? `${r.review.hash} ${r.review.id} ${r.review.date}` : "");
+
+/** A notes cell → its notes and, at its end, a design review's go. @param {string} cell @returns {{ notes: string, review?: Review }} */
+export function parseNotes(cell) {
+  const text = cell === NONE ? "" : cell;
+  const m = REVIEW.exec(text);
+  if (!m) return { notes: text };
+  const notes = text.slice(0, m.index).trim();
+  return { notes: notes === NONE ? "" : notes, review: { hash: m[1], id: m[2], date: m[3] } };
+}
+
+/** @param {Row} r */
+const notesCell = (r) =>
+  [escape(r.notes), r.review ? `[review ${reviewText(r)}]` : ""].filter(Boolean).join(" ") || NONE;
+
+/**
+ * The `prd set` pair that records a design verdict on its row: a go sets the
+ * review (the plan text's hash, the skeptic's id, the day); findings or conflict clear it.
+ * @param {{ verdict: string, id: string }} record @param {string | null} planText @param {string} today
+ */
+export function reviewPair(record, planText, today) {
+  if (record.verdict !== "go") return "review=—";
+  if (planText == null) throw new BacklogError("a design go needs the plan text it judged");
+  return `review=${planHash(planText)} ${record.id} ${today}`;
+}
+
+/**
+ * Has the row a design review's go for this plan text? Ok only for a go whose
+ * hash matches the text's.
+ * @param {{ review?: Review } | undefined} row @param {string | null} planText
+ * @returns {{ ok: boolean, why: string }}
+ */
+export function designReview(row, planText) {
+  const r = row?.review;
+  if (!r) return { ok: false, why: "no design review go" };
+  if (planText == null) return { ok: false, why: `${r.id}'s go has no plan text to match` };
+  if (planHash(planText) !== r.hash)
+    return { ok: false, why: `${r.id}'s go (${r.date}) was for another plan text: the plan changed since` };
+  return { ok: true, why: `${r.id} gave the plan a go on ${r.date}` };
+}
+
 /** @param {Row} r */
 const rowLine = (r) =>
-  `| \`${r.topic}\` | ${escape(flagsCell(r))} | ${codeList(r.after)} | ${codeList(r.hot)} | ${escape(r.notes) || NONE} |`;
+  `| \`${r.topic}\` | ${escape(flagsCell(r))} | ${codeList(r.after)} | ${codeList(r.hot)} | ${notesCell(r)} |`;
 
 /** The table's lines for `rows`, in order. @param {Row[]} rows */
 export const renderTable = (rows) => [
@@ -151,7 +207,7 @@ export function parseRegistry(preamble) {
         ...parseFlags(flags),
         after: parseList(after),
         hot: parseList(hot),
-        notes: notes === NONE ? "" : notes,
+        ...parseNotes(notes),
       })),
     };
   if (header[0] === "PRD" && header[1] === "Doc")
@@ -309,7 +365,8 @@ const localDate = (d = new Date()) =>
 
 /**
  * Apply "key=value" pairs (flags, after, hot: comma-separated, — or empty
- * clears; notes: text; why: a hold's reason, — clears it) to a copy of `row`.
+ * clears; notes: text; why: a hold's reason, — clears it; review: a design
+ * review's go, "<hash> <skeptic id> <date>", — clears it) to a copy of `row`.
  * `flags+=a,b` adds flags and `flags-=a,b` removes them, keeping the others
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
  * the row held once the pairs are applied. A hold that stays keeps its reason;
@@ -345,7 +402,15 @@ export function setRow(row, pairs, opts = {}) {
       if (after.includes(r.topic)) throw new BacklogError(`${r.topic} can't come after itself`);
       r.after = after;
     } else if (key === "hot") r.hot = [...new Set(parseList(value))];
-    else throw new BacklogError(`can't set "${key}" (use flags, after, hot, notes or why)`);
+    else if (key === "review") {
+      const v = value.trim();
+      if (!v || v === NONE) delete r.review;
+      else {
+        const m = /^([0-9a-f]{12}) (s\d+) (\d{4}-\d{2}-\d{2})$/.exec(v);
+        if (!m) throw new BacklogError(`"${p}": a review is "<12 hex of the plan hash> <skeptic id> <date>"`);
+        r.review = { hash: m[1], id: m[2], date: m[3] };
+      }
+    } else throw new BacklogError(`can't set "${key}" (use flags, after, hot, notes, why or review)`);
   }
   if (!r.flags.includes("hold")) {
     if (why) throw new BacklogError(`why= is a hold's reason: ${r.topic} isn't held (add flags+=hold)`);
