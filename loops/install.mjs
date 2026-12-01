@@ -4,6 +4,12 @@
 // tag's commit is read first (a source without the tag is refused before cloning), and
 // a fresh clone at any other commit (`--branch` takes a same-named branch over the tag)
 // is removed and refused (RISA-1162).
+// Then the release's runtime dependencies (installDeps): `pnpm install --prod
+// --frozen-lockfile` in the folder when its package.json lists any and it has no
+// node_modules yet, on a fresh clone and a reused folder alike (the first release
+// with a dependency is cloned by an older release's install, which runs no pnpm, so
+// its own `risa install <same version>` fetches them). A missing pnpm or a failed run
+// is a warning naming the command and the folder; the install still succeeds.
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
 // machine config). It prints the folder and the line that links it, and never
 // touches ~/.local/bin: relinking moves every running session, so that is the user's
@@ -14,7 +20,7 @@
 //     install=<folder> (or reused=<folder>), then link=ln -sf <folder>/bin/risa ~/.local/bin/risa
 //     exit 2 with one line on a refusal
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,8 +95,61 @@ const refuse = (line) => {
   process.exit(2);
 };
 
-/** The install verb: ARGS are `<version> [--from <url>]`; TOOL is the running tool's folder. */
-function install(/** @type {string[]} */ args, /** @type {string} */ tool) {
+/** The command that installs a release's runtime dependencies, run in its folder. */
+export const DEPS_COMMAND = ["pnpm", "install", "--prod", "--frozen-lockfile"];
+
+/**
+ * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, error?: Error & { code?: string } }} DepsRunner
+ */
+
+/** @type {DepsRunner} pnpm's output goes to stderr: stdout carries install's own lines. */
+const runDeps = (cmd, args, { cwd }) => spawnSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
+
+/**
+ * Install the runtime dependencies of the release in DIR: DEPS_COMMAND in DIR when its
+ * package.json has a non-empty `dependencies` and DIR has no node_modules. A missing
+ * pnpm or a failed run logs one warning naming the command and the folder, and never
+ * throws. RUN and LOG are injected for tests.
+ * @param {string} dir
+ * @param {{ run?: DepsRunner, log?: (line: string) => void }} [opts]
+ * @returns {"none" | "present" | "installed" | "failed"}
+ */
+export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) } = {}) {
+  let deps;
+  try {
+    deps = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies ?? {};
+  } catch {
+    return "none";
+  }
+  if (typeof deps !== "object" || !Object.keys(deps).length) return "none";
+  if (existsSync(join(dir, "node_modules"))) return "present";
+  const [cmd, ...args] = DEPS_COMMAND;
+  let r;
+  try {
+    r = run(cmd, args, { cwd: dir });
+  } catch (e) {
+    r = { status: null, error: /** @type {Error} */ (e) };
+  }
+  if (r.status === 0 && !r.error) return "installed";
+  const why =
+    r.error?.code === "ENOENT"
+      ? "pnpm isn't installed"
+      : r.error
+        ? r.error.message
+        : `pnpm exited ${r.status ?? "on a signal"}`;
+  log(
+    `risa install: warning: the release's runtime dependencies aren't installed (${why}): run \`${DEPS_COMMAND.join(" ")}\` in ${dir}`,
+  );
+  return "failed";
+}
+
+/**
+ * The install verb: ARGS are `<version> [--from <url>]`; TOOL is the running tool's
+ * folder. HOME and RUN (installDeps' runner) are injected for tests.
+ * @param {string[]} args @param {string} tool
+ * @param {{ home?: string, run?: DepsRunner }} [opts]
+ */
+export function install(args, tool, { home = process.env.HOME || homedir(), run } = {}) {
   const i = args.indexOf("--from");
   if (i >= 0 && !args[i + 1]) refuse("risa install: --from needs a url");
   const from = i >= 0 ? args[i + 1] : null;
@@ -101,7 +160,7 @@ function install(/** @type {string[]} */ args, /** @type {string} */ tool) {
     version: rest[0],
     from,
     origin: origin?.ok ? origin.out : null,
-    home: process.env.HOME || homedir(),
+    home,
   });
   if ("refusal" in plan) refuse(plan.refusal);
   const { tag, folder, source } = plan;
@@ -152,6 +211,7 @@ function install(/** @type {string[]} */ args, /** @type {string} */ tool) {
       );
     }
   }
+  installDeps(folder, { run });
   const check = spawnSync(process.execPath, [join(folder, "loops", "machine.mjs"), "check"], {
     stdio: "inherit",
   });
