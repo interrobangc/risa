@@ -13,6 +13,13 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
  */
 export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");
 
+/**
+ * The tailscale binary every test runs in place of the machine's (service-serve.mjs, as
+ * RISA_TAILSCALE): a path that never exists, so a services status reads no real serve
+ * config. A test that needs one sets its own stub.
+ */
+export const NO_TAILSCALE = join(dirname(FIXTURE_CONFIG), "no-tailscale", "tailscale");
+
 /** A session's state variables, by name: none reaches a test. */
 export const SESSION_VARS = [
   "RISA_SESSION",
@@ -44,7 +51,7 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * link (link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
  * services file (service-config.mjs's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
- * path in its child's env (RISA-1364); none of a session's state variables. Everything
+ * path in its child's env (RISA-1364); no tailscale (NO_TAILSCALE); none of a session's state variables. Everything
  * else passes through.
  */
 export function hermeticEnv(env) {
@@ -59,5 +66,6 @@ export function hermeticEnv(env) {
   out.RISA_CLAUDE_CONFIG = NO_CLAUDE_STATE;
   out.RISA_BIN_LINK = "";
   out.RISA_SERVICES_CONFIG = "";
+  out.RISA_TAILSCALE = NO_TAILSCALE;
   return out;
 }
