@@ -64,7 +64,7 @@
 // one question per stall that never defaults ("rotate it now", the mid-wave
 // rotation, or "leave it"; an idle standing topic's offers "close it out", a plain
 // rotate whose standing close removes it, RISA-1124). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
-// notification with no turn after it); RISA_STUCK_WATCH=off stops it.
+// notification, or a reopen, with no turn after it); RISA_STUCK_WATCH=off stops it.
 //
 // Every RISA_PICKUP_EVERY seconds (300; `off` never), on a tick that isn't
 // paused, it runs the pickup (`dev-sync`), so lines pushed to
@@ -293,6 +293,7 @@ import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from
 import {
   STUCK_SESSION,
   busyUnder,
+  reopenedAtOf,
   stuckClock,
   stuckDecision,
   stuckSettings,
@@ -335,7 +336,7 @@ import {
   idleOf,
   landedWithCode,
 } from "./finish.mjs";
-import { doneFlags, itemsLeftOf, landedTopics } from "./landed.mjs";
+import { doneFlags, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
 import {
@@ -1334,13 +1335,21 @@ const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) 
   s && Number(s) > 0 ? Number(s) : d;
 
 /**
- * The landed topics (rule 8's guard) less any with an item not landed (RISA-1248): merged is
+ * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * An unreadable item list keeps the topic landed, as before.
+ * Finish's rule (landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
+ * (landedTopics), so its in-progress items are rm's close-out sweep's, not left.
+ * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
  * @param {string} main @param {Record<string, { sha: string }>} landed
+ * @param {(topic: string) => { id: string, status: string }[] | null} [items]
  */
-function withItemsLanded(main, landed) {
-  return Object.fromEntries(Object.entries(landed).filter(([t]) => !itemsLeftOf(main, t)?.length));
+export function withItemsLanded(main, landed, items = (t) => itemsOf(main, t)) {
+  return Object.fromEntries(
+    Object.entries(landed).filter(([t]) => {
+      const list = items(t);
+      return !list || !workItemsLeft(itemsLeft(list), inProgressOf(list), []).length;
+    }),
+  );
 }
 
 /**
@@ -1358,6 +1367,18 @@ function doneTopicsFor(main, rows, env) {
     /* no archive to read */
   }
   return doneTopicsOf(rows, archived);
+}
+
+/**
+ * `no row: <id> waits on <topic>` for each triaged item whose topic has no row in ROWS
+ * (the tick's `prd list`): the dry run's warning that nothing picks it up (RISA-1291).
+ * @param {{ id: string, status: string, prd?: string }[]} items @param {{ topic: string }[]} rows
+ */
+export function noRowLines(items, rows) {
+  const topics = new Set(rows.map((r) => r.topic));
+  return items
+    .filter((i) => i.status === "triaged" && i.prd && !topics.has(i.prd))
+    .map((i) => `no row: ${i.id} waits on ${i.prd}`);
 }
 
 /** Everything the pick needs, and the records for the bookkeeping. */
@@ -1741,6 +1762,8 @@ function stuckStep(
     live: r.live,
     rotating: r.record.rotating === true,
     notifiedAt: /** @type {number | null} */ (null),
+    // Reopened on its conversation, and when (RISA-1303).
+    reopenedAt: reopenedAtOf(r.record),
   }));
   const watched = sessions.filter((s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic);
   const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
@@ -4289,6 +4312,16 @@ export function tick(
     };
   }
   const head = formatPick(choice);
+  // A dry run names each triaged item whose topic has no row: nothing picks it up (RISA-1291).
+  if (dryRun) {
+    const listed = backlog(p.main, ["list", "--json"]);
+    if (listed.ok)
+      try {
+        head.push(...noRowLines(JSON.parse(listed.out), facts.rows));
+      } catch {
+        /* an unreadable list names none */
+      }
+  }
   if (g.gate.busy)
     head.splice(
       1,

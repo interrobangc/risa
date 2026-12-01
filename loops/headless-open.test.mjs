@@ -106,7 +106,7 @@ describe("chooseCommand for a headless record", () => {
       mode: "continue",
       auto: false,
       managed: false,
-      command: `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --continue --remote-control plan-T`,
+      command: `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --continue --remote-control plan-T '${carryOnPrompt("plan", "T", { usageLimit: false })}'`,
     });
     expect(choose({ record: tab, conversation: false, headless: undefined }).mode).toBe("fresh");
   });

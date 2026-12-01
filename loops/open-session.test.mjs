@@ -35,6 +35,9 @@ const ADMIRALS = namesOf("backlog");
 
 const SESSION_SH = "/o/loops/session.sh";
 const W = `cd /w/.loops/t && ${SESSION_SH} prd-t`;
+/** A continued session's first message after a reopen (RISA-1303), as the command quotes it. */
+const reopenLine = (kind, topic) =>
+  `'${carryOnPrompt(kind, topic, { usageLimit: false }).replace(/'/g, "'\\''")}'`;
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -400,7 +403,7 @@ describe("choosing the command", () => {
       mode: "continue",
       auto: true,
       managed: false,
-      command: `${W} --auto -- --model opus --continue --remote-control prd-t`,
+      command: `${W} --auto -- --model opus --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
     });
   });
 
@@ -417,14 +420,18 @@ describe("choosing the command", () => {
     expect(choose(false, null)).toBe(
       `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
-    expect(choose(true, {})).toBe(`${W} -- --model opus --continue --remote-control prd-t`);
+    expect(choose(true, {})).toBe(
+      `${W} -- --model opus --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
+    );
     expect(choose(true, { rotating: true })).toBe(
       `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(choose(false, { model: "fable" })).toBe(
       `${W} -- --model fable --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
-    expect(choose(true, { model: "fable" })).toBe(`${W} -- --model fable --continue --remote-control prd-t`);
+    expect(choose(true, { model: "fable" })).toBe(
+      `${W} -- --model fable --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
+    );
     expect(choose(true, { model: "fable", rotating: true })).toBe(
       `${W} -- --model fable --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
@@ -509,7 +516,7 @@ describe("choosing the command", () => {
       });
     expect(choose("prd/t", true, { managed: true })).toMatchObject({
       managed: true,
-      command: `${W} --managed -- --model opus --continue --remote-control prd-t`,
+      command: `${W} --managed -- --model opus --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
     });
     expect(choose("prd/t", false, { managed: true, auto: true }).command).toBe(
       `${W} --auto --managed -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
@@ -706,7 +713,9 @@ describe("pnpm prd open", () => {
         "--continue --remote-control plan-v 'This session stopped on a usage limit",
       );
       ok(["plan-v"]);
-      expect(tabCommand()).toMatch(/--continue --remote-control plan-v$/);
+      expect(tabCommand()).toMatch(
+        /--continue --remote-control plan-v 'This session was reopened after it stopped/,
+      );
     } finally {
       rmSync(join(projects, projectFolder(join(loops, "plan-v"))), { recursive: true, force: true });
     }
@@ -742,7 +751,11 @@ describe("pnpm prd open", () => {
     const out = ok(["asks"]);
     expect(out).toMatch(/continuing its saved conversation/);
     expect(tabCommand()).toBe(
-      tabLine("asks", "prd-asks", "--model opus --continue --remote-control prd-asks"),
+      tabLine(
+        "asks",
+        "prd-asks",
+        `--model opus --continue --remote-control prd-asks ${reopenLine("prd", "asks")}`,
+      ),
     );
   });
 

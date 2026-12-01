@@ -43,10 +43,11 @@
 // The session names stay prd-<topic> and plan-<topic>, so Remote Control still
 // reaches them.
 //
-// --carry-on (the dispatcher's resume after a usage limit, resume.mjs): a continued
-// prd or plan session gets the carry-on prompt (carryOnPrompt) as its first message,
-// since a bare --continue would sit idle at its prompt; a fresh one has its resume
-// prompt already.
+// A continued prd or plan session always gets a first message (carryOnPrompt), since
+// a bare --continue sits idle at its prompt, or at a stale notification from before
+// it stopped (RISA-1303): with --carry-on (the dispatcher's resume after a usage
+// limit, resume.mjs) the carry-on prompt, else the reopen line (reconcile with git
+// and carry on). A fresh one has its resume prompt already; a hotfix gets none.
 //
 // A headless record (session.sh --headless, RISA-438; plan and prd only) is
 // chosen for apart (headless.mjs is the one file that runs claude's background
@@ -156,11 +157,16 @@ export function inboxUntrusted(
 }
 
 /**
- * The first message of a session continued after a usage limit (--carry-on). Pure.
+ * The first message of a continued prd or plan session: after a usage limit
+ * (--carry-on, the default), else after any other reopen (a restart, a crash, a
+ * closed tab), which also names whatever it was waiting on as stale. Pure.
  * @param {"prd" | "plan" | "hotfix"} kind @param {string} topic
+ * @param {{ usageLimit?: boolean }} [why]
  */
-export function carryOnPrompt(kind, topic) {
-  const head = "This session stopped on a usage limit, and the limit has now reset.";
+export function carryOnPrompt(kind, topic, { usageLimit = true } = {}) {
+  const head = usageLimit
+    ? "This session stopped on a usage limit, and the limit has now reset."
+    : "This session was reopened after it stopped (a restart, a crash or a closed tab). Any background command, job or notification from before is stale: do not wait on it.";
   if (kind === "plan")
     return `${head} Check what you had written against git (git status, git log), then carry on with the plan for ${topic} where you left off.`;
   return `${head} If \`${toolCmd.prd} land\` was cut off, run \`${toolCmd.prd} land --resume <branch>\` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of ${branchKinds().branch("prd", topic)}, merges already in), respawn any slice agents that stopped (\`${toolCmd.prd} prompt slice ${topic} <n> --continue\`), and carry on in your recorded landing mode.`;
@@ -261,7 +267,7 @@ export function chooseCommand({
       mode: "continue",
       auto,
       managed,
-      command: `${wrap}${modelArg}${resume} --remote-control ${session}${carryOn && kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic))}` : ""}`,
+      command: `${wrap}${modelArg}${resume} --remote-control ${session}${kind !== "hotfix" ? ` ${sh(carryOnPrompt(kind, topic, { usageLimit: carryOn }))}` : ""}`,
     };
   return { session, kind, topic, mode: "fresh", auto, managed, command: fresh };
 }

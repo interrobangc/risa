@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
-import { busyTopics, checkPlans, movePlans } from "./plans-move.mjs";
+import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -59,6 +59,35 @@ describe("busyTopics", () => {
       d: "a worktree on plan/d",
       e: "running on other-mac",
       f: "flagged replan",
+    });
+  });
+});
+
+describe("busyBranches", () => {
+  it("names each busy topic's branches: a worktree's, another machine's claim's on the remote, a replan row's if any", () => {
+    const branches = busyBranches({
+      worktreeBranches: ["refs/heads/dev", "refs/heads/prd/c", "plan/d"],
+      prefixes: { prd: "prd/", plan: "plan/" },
+      claims: {
+        v: 1,
+        claims: [
+          claim("sample", "c", "this-mac", "running"),
+          claim("sample", "e", "other-mac", "running"),
+          claim("sample", "g", "other-mac", "landed"),
+        ],
+      },
+      project: "sample",
+      rows: [row("f", ["replan"]), row("i")],
+      machine: "this-mac",
+    });
+    expect(Object.fromEntries(branches)).toEqual({
+      c: [{ branch: "prd/c", remote: false, why: "a worktree on prd/c", optional: false }],
+      d: [{ branch: "plan/d", remote: false, why: "a worktree on plan/d", optional: false }],
+      e: [{ branch: "prd/e", remote: true, why: "running on other-mac", optional: false }],
+      f: [
+        { branch: "prd/f", remote: false, why: "flagged replan", optional: true },
+        { branch: "plan/f", remote: false, why: "flagged replan", optional: true },
+      ],
     });
   });
 });
@@ -388,7 +417,7 @@ describe("movePlans", () => {
       expect(storeFiles()).not.toContain("sample/preferences.md");
       expect(git(store, "log", "--format=%s", "main")).not.toContain("preferences");
       expect(lines).toContain(
-        `left the preferences doc ${PREFS} on dev: c is busy (their branches still track it); a rerun moves it once nothing is busy`,
+        `left the preferences doc ${PREFS} on dev, held back by c (a worktree on prd/c; its branch still tracks it); a rerun moves it once no busy branch holds it`,
       );
       expect(lines.some((l) => l.startsWith("moved the preferences doc"))).toBe(false);
 
@@ -398,6 +427,92 @@ describe("movePlans", () => {
       expect(again).toContain(
         `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
       );
+    });
+
+    describe("while topics are busy, by their branches (RISA-1312)", () => {
+      /** Branch NAME off dev, its config pinning PIN (none: unpinned) and its doc DOC. */
+      const branchAt = (
+        /** @type {string} */ name,
+        /** @type {{ pin?: string, doc?: string }} */ { pin, doc = DOC },
+      ) => {
+        git(dir, "checkout", "-q", "-b", name, "dev");
+        const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+        if (pin) cfg.risaVersion = pin;
+        writeFileSync(join(dir, "risa.json"), `${JSON.stringify(cfg, null, 2)}\n`);
+        writeFileSync(join(dir, PREFS), doc);
+        git(dir, "commit", "-q", "--allow-empty", "-am", `on ${name}`);
+        git(dir, "checkout", "-q", "dev");
+      };
+      /** The move's input for busyTopics/busyBranches over these facts. */
+      const busyInput = (/** @type {Parameters<typeof busyTopics>[0]} */ facts) => ({
+        ...input(busyTopics(facts)),
+        busyBranches: busyBranches({ ...facts, machine: "this-mac" }),
+      });
+      const facts = (/** @type {Partial<Parameters<typeof busyTopics>[0]>} */ x) => ({
+        worktreeBranches: [],
+        prefixes: { prd: "prd/", plan: "plan/" },
+        claims: null,
+        project: "sample",
+        rows: [],
+        ...x,
+      });
+      const worktreeC = facts({ worktreeBranches: ["refs/heads/prd/c"] });
+
+      it("a busy branch on 0.5.4 with the trunk's doc: the doc moves, its plans stay", () => {
+        branchAt("prd/c", { pin: "0.5.4" });
+        const lines = movePlans(busyInput(worktreeC));
+        expect(onTrunk()).toBe(false);
+        expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
+        expect(trunkFiles()).toEqual([`${PLANS}/c-plan.md`, `${PLANS}/fixes-rules.md`]);
+        expect(lines).toContain(
+          `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
+        );
+        expect(lines).toContain(
+          "left c's plans on dev: a worktree on prd/c; a rerun moves them once it lands",
+        );
+        expect(lines.some((l) => l.startsWith("left the preferences doc"))).toBe(false);
+      });
+
+      it("a busy branch on an older pin holds it back, named", () => {
+        branchAt("prd/c", { pin: "0.5.3" });
+        expect(() => checkPlans(busyInput(worktreeC))).not.toThrow();
+        const lines = movePlans(busyInput(worktreeC));
+        expect(onTrunk()).toBe(true);
+        expect(storeFiles()).not.toContain("sample/preferences.md");
+        expect(lines).toContain(
+          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins 0.5.3, before 0.5.4, so its sessions read the trunk's copy); a rerun moves it once no busy branch holds it`,
+        );
+      });
+
+      it("a busy branch with a changed copy of the doc holds it back, named", () => {
+        branchAt("prd/c", { pin: "0.5.4", doc: `${DOC}- a branch's rule\n` });
+        const lines = movePlans(busyInput(worktreeC));
+        expect(onTrunk()).toBe(true);
+        expect(lines).toContain(
+          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: its copy of the doc differs from origin/dev's, so its next sync would conflict with or undo the removal); a rerun moves it once no busy branch holds it`,
+        );
+      });
+
+      it("a replan row with no branch doesn't hold it back", () => {
+        const lines = movePlans(busyInput(facts({ rows: [row("b", ["replan"])] })));
+        expect(onTrunk()).toBe(false);
+        expect(lines).toContain("left b's plans on dev: flagged replan; a rerun moves them once it lands");
+      });
+
+      it("another machine's running claim holds it back until its branch is pushed", () => {
+        branchAt("prd/c", { pin: "0.5.4" });
+        const claimed = facts({ claims: { v: 1, claims: [claim("sample", "c", "other-mac", "running")] } });
+        const lines = movePlans(busyInput(claimed));
+        expect(onTrunk()).toBe(true);
+        expect(lines).toContain(
+          `left the preferences doc ${PREFS} on dev, held back by c (running on other-mac: prd/c isn't on origin to read); a rerun moves it once no busy branch holds it`,
+        );
+
+        git(dir, "push", "-q", "origin", "prd/c");
+        movePlans(busyInput(claimed));
+        expect(onTrunk()).toBe(false);
+        expect(trunkFiles()).toContain(`${PLANS}/c-plan.md`);
+      });
     });
 
     describe("refuses the whole move, writing nothing", () => {
