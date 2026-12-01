@@ -20,8 +20,8 @@
 //   node check-plan.mjs --plan <plan-file>
 //   → a draft plan's mechanical rules, run before its skeptic: a line on stderr per
 //     slice over its budget (planBudget, below; `anchors` runs it too), with no
-//     `Blocked by` field, or naming a file under a running topic's hot files
-//     (planRules), and per fields error (an unknown Model, from slice-fields.mjs);
+//     `Blocked by` field, or naming a file under a running topic's hot files (not
+//     one its row is After) (planRules), and per fields error (an unknown Model, from slice-fields.mjs);
 //     then how its waves were read; exits 1 on any line, else 0
 // The three modes (the project's check hook runs them, through check-hook.sh):
 //   slice  a slice's hand-off: typecheck, lint, format, every unit test, and only
@@ -617,7 +617,8 @@ function openSlices(planText, merged) {
  * The rules beside the budget a draft plan is checked by before its skeptic: an
  * open slice with no `Blocked by` field, and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: `backlog prd list --json` rows, read by
- * runningTopics). Pure.
+ * runningTopics: not the plan's own topic, nor one its row is After, which is done
+ * before the plan starts). Pure.
  * @param {string} planText
  * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
  * @returns {{ slice: number, text: string }[]}
@@ -641,8 +642,21 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
 }
 
 /**
- * The running topics but `own` and their hot files, as `backlog prd list --json`
- * works them out (its reader, run in `cwd`'s checkout), or why they can't be read.
+ * The rows whose hot files a plan for `own` can clash with: running, with hot
+ * files, other than `own` and the topics `own`'s row lists in `after` (it starts
+ * only once they are done; no own row: none skipped). Pure.
+ * @param {{ topic: string, state: string, hot: string[], after?: string[] }[]} rows `backlog prd list --json`
+ * @param {string} own the plan's own topic
+ */
+export function hotTopics(rows, own) {
+  const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
+  return rows.filter((x) => x.state === "running" && x.topic !== own && !after.has(x.topic) && x.hot.length);
+}
+
+/**
+ * The running topics a plan for `own` can clash with and their hot files (hotTopics),
+ * as `backlog prd list --json` works them out (its reader, run in `cwd`'s checkout),
+ * or why they can't be read.
  * @param {string} cwd @param {string} own the plan's own topic
  * @returns {{ ok: true, running: { topic: string, hot: string[] }[] } | { ok: false, error: string }}
  */
@@ -658,11 +672,10 @@ export function runningTopics(cwd, own) {
       error: (r.stderr || r.error?.message || "").trim().split("\n")[0] || `exit ${r.status}`,
     };
   try {
-    const rows = /** @type {{ topic: string, state: string, hot: string[] }[]} */ (JSON.parse(r.stdout));
-    return {
-      ok: true,
-      running: rows.filter((x) => x.state === "running" && x.topic !== own && x.hot.length),
-    };
+    const rows = /** @type {{ topic: string, state: string, hot: string[], after?: string[] }[]} */ (
+      JSON.parse(r.stdout)
+    );
+    return { ok: true, running: hotTopics(rows, own) };
   } catch {
     return { ok: false, error: "prd list --json printed no JSON" };
   }
