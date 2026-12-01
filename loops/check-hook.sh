@@ -58,8 +58,9 @@
 # No changed file: no test runs, and it says so. A failure goes into `failed` as
 # the command's text. No affectedTests: the hook, as above. vitest related follows
 # imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
-# shell script; RISA-1284) adds the test files that name it (check-plan.mjs
-# --script-tests, one pass over the tests' text); one that no test names makes the
+# shell script; RISA-1284) adds the test files that run it (check-plan.mjs
+# --script-tests, one pass over the tests' text; RISA-1440: named for it, or spawning,
+# sourcing or copying it, a mere mention left to CI); one that no test runs makes the
 # tooling step run the whole tooling tests, not just the changed test files.
 #
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats

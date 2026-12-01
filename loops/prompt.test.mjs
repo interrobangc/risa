@@ -803,6 +803,24 @@ describe("plan and backlog", () => {
     expect(ok("backlog")).toContain("You are the new backlog/inbox planning agent.");
   });
 
+  it("plan: each handbook section the prompt names is a heading of planner.md (RISA-1435)", () => {
+    const headings = new Set(
+      readFileSync(join(HERE, "docs/planner.md"), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("## "))
+        .map((l) => l.slice(3).trim()),
+    );
+    // Not the handbook's: the plan's own sections, AGENTS.md's index, and bye_line's
+    // shared _Bye_ (a bold item in a handbook, never a heading).
+    const notHandbook = new Set(["Status", "Decisions", "Hand-over", "Area index", "Bye"]);
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      const cited = [...plan.matchAll(/(?<![\w`])_([A-Z][^_`\n]*)_(?![\w`])/g)].map((m) => m[1]);
+      expect(cited).toContain("The plan's shape");
+      const missing = [...new Set(cited)].filter((s) => !notHandbook.has(s) && !headings.has(s));
+      expect(missing).toEqual([]);
+    }
+  });
+
   it("plan: past the hard context limit the planner rotates itself with a brief (RISA-1405)", () => {
     for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
       expect(plan).toMatch(
