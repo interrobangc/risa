@@ -57,7 +57,8 @@ ${prd_cmd} <command>
     queue <topic>             put the topic first in the PRD registry and return: the dispatcher takes it next
                               (or, with none running, says to start one or ${prd_cmd} start <topic>)
     plan <topic> [--open] [${backlog_id_prefix}n …]   a docs-only worktree for writing a PRD and plan; --open starts its
-                              planning session here (it decides, writes both, lands them; few questions)
+                              planning session here (from a tool call, with no terminal: in a background tab)
+                              (it decides, writes both, lands them; few questions)
     plan                      no topic: a backlog and inbox planning session in the main checkout, here
                               (on opus, a \`design\` row's planner on Fable; --model <m> runs that one session on model m)
                               (it reads the backlog and helps you decide what's next; its Remote Control
@@ -556,6 +557,17 @@ case $cmd in
     [[ -d $dir ]] || "$bin/new.sh" plan "$topic"
     cmd_line="cd $dir && $bin/session.sh plan-$topic -- --model $(printf %q "$model") --remote-control plan-$topic \"\$($bin/prompt.sh plan $topic ${items[*]:-})\""
     if ((open)); then
+      if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
+        # No terminal (a tool call, RISA-1421): as hotfix --open (RISA-1418), claude
+        # here would run one turn inline and exit, so open a background tab instead.
+        # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
+        line="cd $(printf %q "$dir") && $(printf %q "$(cd "$bin" && pwd)/session.sh") plan-$topic --kind plan --topic $(printf %q "$topic") --"
+        line+=" --model $(printf %q "$model") --remote-control plan-$topic"
+        line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") plan $(printf %q "$topic")"
+        for a in ${items[@]+"${items[@]}"}; do line+=" $(printf %q "$a")"; done
+        line+=")\""
+        exec "$bin/open-session.sh" --command "$line" --title "plan-$topic" --background
+      fi
       cd "$dir" && exec "$bin/session.sh" "plan-$topic" --kind plan --topic "$topic" -- \
         ${model_args[@]+"${model_args[@]}"} --remote-control "plan-$topic" "$("$bin/prompt.sh" plan "$topic" ${items[@]+"${items[@]}"})"
     fi

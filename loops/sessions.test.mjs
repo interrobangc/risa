@@ -716,7 +716,7 @@ describe("sessions start through the wrapper", () => {
     expect(printed.stdout).toContain(
       `cd ${join(loops, "plan-v")} && ${scripts("session.sh")} plan-v -- --model opus --remote-control plan-v`,
     );
-    expect(run("prd.sh", ["plan", "v", "--open", "--model", "opus"]).status).toBe(0);
+    expect(run("prd.sh", ["plan", "v", "--open", "--model", "opus"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
     expect(record("plan-v")).toMatchObject({ pid: stubPid(), kind: "plan", topic: "v", exit: 0 });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 8)).toEqual([
@@ -741,7 +741,7 @@ describe("sessions start through the wrapper", () => {
       expect(run("prd.sh", ["plan", "v", "--model", "sonnet"]).stdout).toContain(
         "-- --model sonnet --remote-control plan-v",
       );
-      expect(run("prd.sh", ["plan", "v", "--open"]).status).toBe(0);
+      expect(run("prd.sh", ["plan", "v", "--open"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
       expect(args.slice(0, 6)).toEqual([
         "--settings",
@@ -822,6 +822,29 @@ describe("sessions start through the wrapper", () => {
       "--remote-control",
       shown("hotfix-trim", "hotfix", "hotfix-trim"),
     ]);
+  });
+  it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", () => {
+    // A fake open-session.sh records its arguments, one per line (RISA-1421).
+    const fake = scripts("open-session.sh");
+    writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/open-args"\n');
+    chmodSync(fake, 0o755);
+    mkdirSync(state, { recursive: true });
+    try {
+      const r = run("prd.sh", ["plan", "v", "--open", "--model", "sonnet"]);
+      expect(r.status).toBe(0);
+      const args = readFileSync(join(state, "open-args"), "utf8").split("\n");
+      expect(args.slice(0, 1)).toEqual(["--command"]);
+      expect(args.slice(2, 5)).toEqual(["--title", "plan-v", "--background"]);
+      expect(args[1]).toBe(
+        `cd ${join(loops, "plan-v")} && ${scripts("session.sh")} plan-v --kind plan --topic v --` +
+          ` --model sonnet --remote-control plan-v "$(${scripts("prompt.sh")} plan v)"`,
+      );
+      // Nothing ran in place: no claude call, no session record.
+      expect(existsSync(join(state, "args"))).toBe(false);
+      expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
+    } finally {
+      rmSync(fake, { force: true });
+    }
   });
 });
 
