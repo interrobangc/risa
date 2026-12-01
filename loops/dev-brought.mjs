@@ -5,9 +5,10 @@
 // Anything git can't answer is a refusal (`answered: false`), never a pass. Diffs
 // use --no-renames, so a file dev renamed shows on dev's side under both paths.
 // Markdown both sides changed isn't shared: no check reads it, and a conflict in it
-// stops the landing's merge anyway. Nor are CI's lists: they are dev's to own, and a
-// sync always takes them, so a branch that took them shares them with dev only on
-// paper (RISA-1448). What counts as risky is the check plan's
+// stops the landing's merge anyway. Nor is a CI list the branch only took from dev
+// (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
+// lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
+// branch edited itself still counts. What counts as risky is the check plan's
 // (check-plan.mjs: the project's rules).
 import { execFileSync } from "node:child_process";
 import { checkPlan } from "./check-plan.mjs";
@@ -74,8 +75,21 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
     const devFiles = names(base, dev);
     const commits = git("rev-list", "--first-parent", `${base}..${dev}`).split("\n").filter(Boolean);
     const own = new Set(branchFiles);
+    const blob = (/** @type {string} */ ref, /** @type {string} */ f) => {
+      try {
+        return git("rev-parse", "--verify", "--quiet", `${ref}:${f}`).trim();
+      } catch {
+        return null;
+      }
+    };
+    const taken = (/** @type {string} */ f) => {
+      const mine = blob(tip, f);
+      if (!mine) return false;
+      const devs = git("rev-list", `${base}..${dev}`, "--", f).split("\n").filter(Boolean);
+      return devs.some((c) => blob(c, f) === mine);
+    };
     const shared = devFiles.filter(
-      (f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md") && !plan.isCiList(f),
+      (f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md") && !(plan.isCiList(f) && taken(f)),
     );
     const risky = devFiles.flatMap((file) => {
       const kind = plan.riskyKind(file);
