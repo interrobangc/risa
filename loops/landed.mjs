@@ -41,6 +41,12 @@
 //     staging, live or dropped), from `backlog list --all --prd <t> --json`.
 //   - itemsOf(repo, topic): that list ({ id, status }), run as a child in REPO;
 //     null when it can't be read. itemsLeftOf(repo, topic): itemsLeft of it.
+//   - inProgressOf(items): the ids of the in-progress ones.
+//   - workItemsLeft(left, inProgress, slicesLeft): the item ids truly left
+//     (RISA-1308), what finish's decision and the dispatcher's guard both read:
+//     LEFT (itemsLeft), less INPROGRESS once no slice is left (slicesLeft is
+//     []): rm's close-out sweep lands those (RISA-1293). Inbox and triaged
+//     items stay left.
 //   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
 //     landedTopics reads it ("" when missing).
 //
@@ -301,6 +307,23 @@ export function landedTopics(repo, topics, trunk) {
 /** The ids of the items not finished. @param {{ id: string, status: string }[]} items */
 export function itemsLeft(items) {
   return items.filter((i) => !ITEM_FINISHED.includes(i.status)).map((i) => i.id);
+}
+
+/** The ids of the in-progress items. @param {{ id: string, status: string }[]} items */
+export function inProgressOf(items) {
+  return items.filter((i) => i.status === "in-progress").map((i) => i.id);
+}
+
+/**
+ * The item ids truly left of a topic's work (RISA-1308): LEFT (itemsLeft), less INPROGRESS when the
+ * plan has no slice left (SLICES_LEFT is []), since rm's close-out sweep lands those (RISA-1293).
+ * A slice left, or no table to read (null), keeps them left.
+ * @param {string[]} left @param {string[] | undefined} inProgress
+ * @param {string[] | null | undefined} slicesLeft
+ */
+export function workItemsLeft(left, inProgress, slicesLeft) {
+  const sweeps = new Set(slicesLeft?.length === 0 ? (inProgress ?? []) : []);
+  return left.filter((id) => !sweeps.has(id));
 }
 
 /**

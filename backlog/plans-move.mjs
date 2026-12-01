@@ -18,10 +18,15 @@
 //      rebuilt, TRIES times, the store write again over only what this move wrote.
 //
 // The preferences doc (`paths.preferences`, prefs-home.mjs) goes with them when origin's
-// trunk tracks it and no topic is busy (pre-move branches still track it): to the store's
+// trunk tracks it and no busy branch holds it back (prefsHolds, RISA-1312): to the store's
 // `<folder>/preferences.md` in the same store commit, out of the trunk in the same trunk
-// commit, equal and different store copies as for a topic's kinds. A busy topic leaves
-// it on the trunk, named with how to finish; the refusals of step 1 cover it too.
+// commit, equal and different store copies as for a topic's kinds. A busy topic's branch
+// (busyBranches) holds it back unless its tip's config pins Risa 0.5.4 or later (whose
+// sessions read the store's copy) and its copy of the doc is the trunk's (else its next
+// sync conflicts with or undoes the removal); another machine's running claim reads its
+// branch from the remote, and holds it back when it isn't there. A replan row with no
+// branch holds nothing. A held doc stays on the trunk, each holder named with why; the
+// refusals of step 1 cover it too.
 //
 // Nothing is written over: a store copy is written only where the store holds none.
 // It touches no working tree, index or HEAD: the pickup (dev-sync) is the caller's.
@@ -43,6 +48,12 @@ const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
  * @typedef {import("./registry.mjs").Row} Row
  * @typedef {import("./plan-home.mjs").PlanKind} PlanKind
  * @typedef {{
+ *   branch: string,            the branch's name (`prd/x`)
+ *   remote: boolean,           read from the remote (another machine's claim), else the local branch
+ *   why: string,               why the topic is on it (busyTopics' reason)
+ *   optional: boolean,         a missing branch holds nothing (a replan row's)
+ * }} BusyBranch
+ * @typedef {{
  *   main: string,              the main checkout
  *   gitDir: string,            its git dir, for the temporary index
  *   store: { repo: string, folder: string } | null,   the planning store, null: no inbox group
@@ -51,6 +62,8 @@ const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
  *   configRel?: string,        the config file, for the no-group refusal (risa.json)
  *   remote: string, trunk: string,
  *   busy: Map<string, string>, the busy topics: topic → reason (busyTopics)
+ *   busyBranches?: Map<string, BusyBranch[]>,   their branches (busyBranches), for the
+ *                              preferences doc; none: every busy topic holds it back
  *   name: string,              the project's name
  *   by: string,
  *   env?: Record<string, string | undefined>,
@@ -90,6 +103,70 @@ export function busyTopics({ worktreeBranches, prefixes, claims, project, rows }
   for (const row of rows) if (row.flags.includes("replan")) add(row.topic, "flagged replan");
   return new Map([...why].map(([topic, reasons]) => [topic, [...new Set(reasons)].join(" and ")]));
 }
+
+/**
+ * The branches the busy topics' sessions work on, for the preferences doc's rule
+ * (prefsHolds): each busy topic (busyTopics' keys) → its branches: a worktree's branch
+ * (local), another machine's running claim's PRD branch (read from the remote; MACHINE's
+ * own claims have their worktrees), a replan row's PRD and plan branches where they exist
+ * (local; with neither it tracks no file and holds nothing). Pure: reads no git.
+ * @param {Parameters<typeof busyTopics>[0] & { machine?: string }} o
+ * @returns {Map<string, BusyBranch[]>}
+ */
+export function busyBranches({ worktreeBranches, prefixes, claims, project, rows, machine }) {
+  /** @type {Map<string, BusyBranch[]>} */
+  const out = new Map();
+  const add = (/** @type {string} */ topic, /** @type {BusyBranch} */ b) => {
+    const list = out.get(topic) ?? [];
+    if (!list.some((x) => x.branch === b.branch && x.remote === b.remote)) list.push(b);
+    out.set(topic, list);
+  };
+  for (const ref of worktreeBranches) {
+    const branch = ref.replace(/^refs\/heads\//, "");
+    for (const prefix of [prefixes.prd, prefixes.plan]) {
+      if (!prefix || !branch.startsWith(prefix)) continue;
+      const topic = branch.slice(prefix.length);
+      if (topic && !topic.includes("/"))
+        add(topic, { branch, remote: false, why: `a worktree on ${branch}`, optional: false });
+    }
+  }
+  for (const c of claims?.claims ?? [])
+    if (c.project === project && c.state === "running" && c.machine !== machine)
+      add(c.topic, {
+        branch: `${prefixes.prd}${c.topic}`,
+        remote: true,
+        why: `running on ${c.machine}`,
+        optional: false,
+      });
+  for (const row of rows)
+    if (row.flags.includes("replan")) {
+      if (!out.has(row.topic)) out.set(row.topic, []);
+      for (const prefix of [prefixes.prd, prefixes.plan])
+        if (prefix)
+          add(row.topic, {
+            branch: `${prefix}${row.topic}`,
+            remote: false,
+            why: "flagged replan",
+            optional: true,
+          });
+    }
+  for (const topic of busyTopics({ worktreeBranches, prefixes, claims, project, rows }).keys())
+    if (!out.has(topic)) out.set(topic, []);
+  return out;
+}
+
+/** The first release whose sessions read the preferences doc from the store. */
+export const PREFS_STORE_RELEASE = "0.5.4";
+
+/** V below MIN (x.y.z, a pre-release below its release); a non-version is below. @param {string} v @param {string} min */
+const below = (v, min) => {
+  const p = (/** @type {string} */ x) =>
+    /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/.exec(String(x).trim());
+  const [a, b] = [p(v), p(min)];
+  if (!a || !b) return true;
+  for (let i = 1; i <= 3; i++) if (Number(a[i]) !== Number(b[i])) return Number(a[i]) < Number(b[i]);
+  return !!a[4] && !b[4];
+};
 
 /** A list in words: "a", "a and b", "a, b and c". @param {string[]} xs */
 const words = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
@@ -169,7 +246,68 @@ function mover(o) {
    * @param {string} tip
    */
   const prefsAt = (tip) => (prefsRel ? show(tip, prefsRel) : null);
-  return { log, git, tryGit, fetch, plansAt, prefsAt, prefsRel, trunkPath, tracking, dir };
+  const configRel = o.configRel ?? "risa.json";
+  /**
+   * What holds the preferences doc (the trunk's text PREFS) on the trunk: each busy
+   * topic whose branch can't take its removal, named with which branch and why. Empty:
+   * the doc goes. Fetches a remote claim's branch.
+   * @param {string} prefs
+   * @returns {string[]}
+   */
+  const prefsHolds = (prefs) => {
+    /** @type {string[]} */
+    const holds = [];
+    for (const topic of [...o.busy.keys()].sort()) {
+      const branches = o.busyBranches?.get(topic);
+      if (!branches) {
+        holds.push(`${topic} (${o.busy.get(topic)}; its branch still tracks it)`);
+        continue;
+      }
+      /** @type {string[]} */
+      const why = [];
+      for (const b of branches) {
+        let rev;
+        if (b.remote) {
+          const ref = `refs/remotes/${o.remote}/${b.branch}`;
+          const got = tryGit(["fetch", "--quiet", o.remote, `+refs/heads/${b.branch}:${ref}`]);
+          rev = got === null ? null : tryGit(["rev-parse", "--verify", "--quiet", ref]);
+          if (!rev) {
+            why.push(`${b.why}: ${b.branch} isn't on ${o.remote} to read`);
+            continue;
+          }
+        } else {
+          rev = tryGit(["rev-parse", "--verify", "--quiet", `refs/heads/${b.branch}`]);
+          if (!rev) {
+            if (!b.optional) why.push(`${b.why}: no branch ${b.branch} to read`);
+            continue;
+          }
+        }
+        const name = b.remote ? `${o.remote}/${b.branch}` : b.branch;
+        /** @type {string[]} */
+        const fails = [];
+        const text = show(rev, configRel);
+        let pin = null;
+        try {
+          const raw = text === null ? null : JSON.parse(text);
+          pin = raw && typeof raw === "object" && raw.risaVersion != null ? String(raw.risaVersion) : null;
+        } catch {
+          // no pin to read: held below
+        }
+        if (!pin) fails.push(`pins no risaVersion in ${configRel}`);
+        else if (below(pin, PREFS_STORE_RELEASE))
+          fails.push(`pins ${pin}, before ${PREFS_STORE_RELEASE}, so its sessions read the trunk's copy`);
+        const theirs = show(rev, /** @type {string} */ (prefsRel));
+        if (theirs !== null && theirs !== prefs)
+          fails.push(
+            `its copy of the doc differs from ${o.remote}/${o.trunk}'s, so its next sync would conflict with or undo the removal`,
+          );
+        if (fails.length) why.push(`${name}: ${fails.join(" and ")}`);
+      }
+      if (why.length) holds.push(`${topic} (${why.join("; ")})`);
+    }
+    return holds;
+  };
+  return { log, git, tryGit, fetch, plansAt, prefsAt, prefsHolds, prefsRel, trunkPath, tracking, dir };
 }
 
 /**
@@ -189,7 +327,8 @@ export function checkPlans(o) {
   const files = [...topics]
     .filter(([topic]) => !o.busy.has(topic))
     .flatMap(([topic, kinds]) => [...kinds.keys()].map((kind) => m.trunkPath(topic, kind)));
-  const takesPrefs = !!m.prefsRel && !o.busy.size && m.prefsAt(tip) !== null;
+  const prefs = m.prefsAt(tip);
+  const takesPrefs = prefs !== null && !m.prefsHolds(prefs).length;
   if (takesPrefs) files.push(/** @type {string} */ (m.prefsRel));
   if (!files.length) return { tip };
   let status = "";
@@ -260,8 +399,9 @@ export function movePlans(o) {
       const candidates = [...topics.keys()].filter((t) => !o.busy.has(t));
       /** The trunk's doc, null when it tracks none. */
       const prefs = m.prefsAt(tip);
-      /** The doc goes when the trunk tracks it and no topic is busy. */
-      const prefsGoes = prefs !== null && !o.busy.size;
+      /** What holds the doc back (prefsHolds): it goes when the trunk tracks it and nothing does. */
+      const holds = prefs === null ? [] : m.prefsHolds(prefs);
+      const prefsGoes = prefs !== null && !holds.length;
       const files = [
         ...candidates.flatMap((t) => PLAN_KINDS.map((k) => storePath(t, k))),
         ...(prefsGoes ? [prefsStore] : []),
@@ -350,7 +490,7 @@ export function movePlans(o) {
       );
       if (prefs !== null && !prefsGoes)
         busyLines.push(
-          `left the preferences doc ${prefsRel} on ${o.trunk}: ${words([...o.busy.keys()].sort())} ${o.busy.size > 1 ? "are" : "is"} busy (their branches still track it); a rerun moves it once nothing is busy`,
+          `left the preferences doc ${prefsRel} on ${o.trunk}, held back by ${words(holds)}; a rerun moves it once no busy branch holds it`,
         );
       const divergedLines = diverged.map(({ topic, differ, storeRead }) => {
         const pairs = words(differ.map((k) => storePath(topic, k)));

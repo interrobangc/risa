@@ -202,6 +202,8 @@ const backlogMover = process.argv[2] === "to-store" ? await import("./backlog-mo
 // Loaded only for the plans' move, which to-store runs too.
 const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.mjs") : null;
 const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet-claims.mjs") : null;
+/** This machine's name (home.mjs), for to-store's busy branches. */
+const machineOf = process.argv[2] === "to-store" ? (await import("../loops/home.mjs")).machineName : null;
 // Loaded only for the plans commands.
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
 // Loaded only for the prefs commands.
@@ -1096,6 +1098,8 @@ function toStore(args) {
     throw new fmt.BacklogError(`the config ${CONFIG_FILE} isn't in ${mainCheckout}: move it from there`);
   const backlogMove = /** @type {NonNullable<typeof backlogMover>} */ (backlogMover);
   const plansMove = /** @type {NonNullable<typeof plansMover>} */ (plansMover);
+  const busyIn = busyNow();
+  const mover = /** @type {NonNullable<typeof plansMover>} */ (plansMover);
   /** @param {{ repo: string, folder: string } | null} to */
   const plansOf = (to) => ({
     main: mainCheckout,
@@ -1106,7 +1110,11 @@ function toStore(args) {
     configRel,
     remote: REMOTE,
     trunk: TRUNK,
-    busy: busyNow(),
+    busy: mover.busyTopics(busyIn),
+    busyBranches: mover.busyBranches({
+      ...busyIn,
+      machine: /** @type {NonNullable<typeof machineOf>} */ (machineOf)(),
+    }),
     name: NAME,
     by: who(),
   });
@@ -1149,10 +1157,11 @@ function toStore(args) {
 }
 
 /**
- * The topics running or being planned (plans-move.mjs's busyTopics): the main
- * checkout's worktrees' branches, this project's fleet claims in the store (after one
- * fetch of it; a failed fetch reads the last fetched copy) and the PRD rows.
- * @returns {Map<string, string>}
+ * What tells the topics running or being planned (plans-move.mjs's busyTopics and
+ * busyBranches): the main checkout's worktrees' branches, this project's fleet claims
+ * in the store (after one fetch of it; a failed fetch reads the last fetched copy) and
+ * the PRD rows.
+ * @returns {Parameters<NonNullable<typeof plansMover>["busyTopics"]>[0]}
  */
 function busyNow() {
   const worktreeBranches = [
@@ -1177,13 +1186,13 @@ function busyNow() {
     }
   }
   const registry = reg.parseRegistry(read({ lenient: true }).preamble);
-  return /** @type {NonNullable<typeof plansMover>} */ (plansMover).busyTopics({
+  return {
     worktreeBranches,
     prefixes: PREFIX,
     claims,
     project: NAME,
     rows: registry.format === "new" ? registry.rows : [],
-  });
+  };
 }
 
 /** A filed line's refusal: `then` says what to do instead. */
@@ -1602,6 +1611,22 @@ function position(opts, fallback) {
   return given[0] ?? fallback;
 }
 
+/**
+ * The topic a set's `prd=<topic>` names when the registry (PREAMBLE's, in the new form)
+ * has no row for it, else null (RISA-1291).
+ * @param {string} preamble @param {string[]} pairs
+ */
+function topicWithNoRow(preamble, pairs) {
+  const topic = pairs
+    .filter((p) => p.startsWith("prd="))
+    .map((p) => p.slice("prd=".length).trim())
+    .pop();
+  if (!topic) return null;
+  const registry = reg.parseRegistry(preamble);
+  if (registry.format !== "new") return null;
+  return registry.rows.some((r) => r.topic === topic) ? null : topic;
+}
+
 /** One locked write of the registry: `edit` gets the rows and returns the new ones. */
 function writeRegistry(tool, text, edit) {
   write(tool, { ids: [], text }, (b) => {
@@ -1981,7 +2006,10 @@ function main() {
       const note = opts.note;
       if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
       const what = `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`;
+      // A topic with no PRD row: the item would wait unseen (RISA-1291). Warned, still set.
+      let noRow = null;
       write("set", about(list, what), (b, c) => {
+        noRow = topicWithNoRow(b.preamble, pairs);
         for (const id of list) {
           const it = target(b, c, id, opts.archived);
           for (const p of pairs) {
@@ -1992,6 +2020,10 @@ function main() {
           if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
         }
       });
+      if (noRow)
+        console.error(
+          `warning: ${noRow} has no PRD row, so nothing picks ${list.length === 1 ? "this item" : "these items"} up; add one: ${toolCmd.backlog} prd add ${noRow}`,
+        );
       return console.log(`updated ${list.join(", ")}`);
     }
     case "note": {
