@@ -3,9 +3,19 @@
 //
 // - connect(url): a `postgres:` (or `postgresql:`) URL connects with the `postgres` client,
 //   a `pglite:<folder>` URL opens PGlite on that folder (dev and tests; `pglite:` alone is
-//   in memory). It resolves once the database answers, to { query, exec, tx, end }:
+//   in memory). It resolves once the database answers, to { query, exec, tx, end, listen }:
 //   query(text, params) → the rows; exec(script) runs several statements, no params;
-//   tx(fn) runs fn({ query, exec }) in one transaction; end() closes.
+//   tx(fn) runs fn({ query, exec }) in one transaction; end() closes;
+//   listen(channel, onNotify, onListen) listens on CHANNEL, calling onNotify(payload) for each
+//   notification and onListen() each time the listen is (re)established, and resolves to an
+//   async stop function. On `postgres` it is the client's sql.listen (4.1.1: a dedicated
+//   connection, apart from the one query uses, that reconnects with backoff and calls
+//   onlisten on the first listen and on every reconnect; stopping is its unlisten). On PGlite
+//   it is pg.listen (0.6.1: returns its unsubscribe function); onListen is called once, as
+//   there is no connection to lose. A PGlite folder is one process's: a notification sent by
+//   another process's PGlite on the same folder never reaches this one (checked against
+//   0.6.1: each process runs its own single-user Postgres in WASM, and NOTIFY goes only to
+//   that instance's listeners), so a test that needs the wake-up shares one process.
 //   Both packages are imported here, inside connect, never at the top: a release without
 //   node_modules loads this module and every module importing it. A client that can't be
 //   loaded (HubDown names install.mjs's command for it, the one `risa install` runs), or a
@@ -27,7 +37,7 @@ import { peerInstallLine } from "./install.mjs";
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
 /** The lowest schema (migration number) this release needs. */
-export const LOWEST_SCHEMA = 2;
+export const LOWEST_SCHEMA = 3;
 /** Seconds a `postgres:` connect waits for the server. */
 export const CONNECT_SECONDS = 5;
 // pg_advisory_lock's key for migrate: one migrator at a time, across machines.
@@ -95,6 +105,14 @@ async function connectPostgres(url) {
     ...face(sql),
     tx: (fn) => sql.begin((t) => fn(face(t))),
     end: () => sql.end({ timeout: CONNECT_SECONDS }),
+    listen: async (channel, onNotify, onListen) => {
+      const { unlisten } = await sql.listen(
+        channel,
+        (payload) => onNotify(payload),
+        onListen && (() => onListen()),
+      );
+      return () => unlisten();
+    },
   };
 }
 
@@ -110,7 +128,16 @@ async function connectPglite(folder) {
     query: async (text, params = []) => (await s.query(text, params)).rows,
     exec: async (script) => void (await s.exec(script)),
   });
-  return { ...face(pg), tx: (fn) => pg.transaction((t) => fn(face(t))), end: () => pg.close() };
+  return {
+    ...face(pg),
+    tx: (fn) => pg.transaction((t) => fn(face(t))),
+    end: () => pg.close(),
+    listen: async (channel, onNotify, onListen) => {
+      const stop = await pg.listen(channel, (payload) => onNotify(payload));
+      onListen?.();
+      return () => stop();
+    },
+  };
 }
 
 /** The highest applied migration number; 0 with none. */
