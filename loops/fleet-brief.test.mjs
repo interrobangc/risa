@@ -296,6 +296,9 @@ describe("risa fleet brief", () => {
       "",
       "--strict-mcp-config",
       "--no-session-persistence",
+      // What the tender drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
+      "--settings",
+      expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/),
       "",
     ]);
     const stdin = readFileSync(join(calls, "0.stdin"), "utf8");

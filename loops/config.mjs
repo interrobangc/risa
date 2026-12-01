@@ -150,6 +150,8 @@ export const SHAPE = [
   ["roles.*.context.soft", "count?"],
   ["roles.*.context.urgent", "count?"],
   ["roles.*.context.hard", "count?"],
+  // What a role's sessions keep of the Claude Code load a managed session drops (host.mjs dropsFor).
+  ["roles.*.session.keep", "slug[]?"],
   // Branches.
   ["branches.trunk", "branch"],
   // Long-lived branches besides the trunk (none: the trunk is the only one, as in Risa's own repo).
@@ -339,6 +341,13 @@ export function configProblems(raw) {
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
   }
+  // A role keeps only what a managed session drops (host.mjs SESSION_DROPS).
+  for (const [key, value] of found)
+    if (/^roles\.[^.]+\.session\.keep$/.test(key) && Array.isArray(value))
+      value.forEach((v, i) => {
+        if (!["connectors", "plugins", "skills"].includes(v))
+          problems.push(`${key}.${i}: must be connectors, plugins or skills`);
+      });
   // A role's context limits rise: urgent not below soft, hard not below urgent (else soft).
   for (const [key, value] of found) {
     const [, role, limit] = /^roles\.([^.]+)\.context\.(urgent|hard)$/.exec(key) ?? [];

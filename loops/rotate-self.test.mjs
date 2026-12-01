@@ -29,6 +29,9 @@ import {
   useRotateRepo,
 } from "./rotate-fixture.mjs";
 
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
+
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
@@ -105,7 +108,7 @@ describe("pnpm prd rotate --self", () => {
       const args = newArgs();
       expect(args.slice(0, 6)).toEqual([
         "--settings",
-        scripts("context-settings.json"),
+        SETTINGS,
         "--model",
         "sonnet",
         "--remote-control",
@@ -421,7 +424,7 @@ describe("pnpm prd rotate --self", () => {
       const args = newArgs();
       expect(args.slice(0, 6)).toEqual([
         "--settings",
-        scripts("inbox-settings.json"),
+        SETTINGS,
         "--model",
         "opus",
         "--remote-control",
