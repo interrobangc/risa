@@ -4,11 +4,13 @@
 //
 // - serveReport(svc, serveJson): pure. The warnings for SVC: `missing serve line
 //   <line>`, `serve on :<port> differs: <found>`, `funnel is on for <host:port>`, or none.
+//   A service with no serve lines warns only of funnel on its own port.
 // - readServe(env, { boundMs }): `$RISA_TAILSCALE` (else `tailscale`) `serve status
-//   --json`, bounded at 5 s. The parsed JSON, or null when unknown (no binary, a
-//   failure, a timeout, JSON that doesn't parse).
+//   --json`, bounded at 5 s. The parsed JSON; SERVE_MISSING when there is no binary;
+//   null when unknown (a failure, a timeout, JSON that doesn't parse).
 // - serveCheck(services, { env, read }): the warnings of each service, by name, and
-//   whether tailscale was unknown; reads tailscale only when a service has serve lines.
+//   whether tailscale was unknown; reads tailscale whenever a service is listed. With no
+//   serve lines among them, a missing binary is quiet: no warnings and not unknown.
 //
 // A serve line uses tailscale's own form: `<proto>:<port>[<path>] -> <target>`, as in
 // `https:443 -> http://127.0.0.1:5175` or `tcp:5432 -> tcp://127.0.0.1:5432`.
@@ -19,6 +21,9 @@ export const SERVE_BOUND_MS = 5000;
 
 /** The line printed once when tailscale can't be read. */
 export const SERVE_UNKNOWN = "serve: unknown (tailscale not readable)";
+
+/** readServe's answer when there is no tailscale binary (spawn ENOENT). */
+export const SERVE_MISSING = Symbol("tailscale missing");
 
 const LINE = /^([a-z][a-z-]*):(\d+)(\/\S*)?\s*->\s*(\S+)$/i;
 
@@ -120,7 +125,7 @@ export function serveReport(svc, serveJson) {
 
 /**
  * What tailscale serves: `serve status --json` from `$RISA_TAILSCALE` (else
- * `tailscale`), bounded at BOUNDMS. null when unknown.
+ * `tailscale`), bounded at BOUNDMS. SERVE_MISSING with no binary; null when unknown.
  * @param {NodeJS.ProcessEnv} [env] @param {{ boundMs?: number }} [opts]
  */
 export function readServe(env = process.env, { boundMs = SERVE_BOUND_MS } = {}) {
@@ -131,6 +136,7 @@ export function readServe(env = process.env, { boundMs = SERVE_BOUND_MS } = {}) 
     timeout: boundMs,
     killSignal: "SIGKILL",
   });
+  if (/** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ENOENT") return SERVE_MISSING;
   if (r.error || r.signal || r.status !== 0) return null;
   const text = r.stdout.trim();
   // An empty serve config prints nothing, or `{}`: both mean nothing is served.
@@ -145,16 +151,19 @@ export function readServe(env = process.env, { boundMs = SERVE_BOUND_MS } = {}) 
 
 /**
  * The serve warnings of each of SERVICES, by name, and whether tailscale was unknown.
- * Reads tailscale (READ, default readServe) only when one of them has serve lines.
+ * Reads tailscale (READ, default readServe) whenever one is listed. With no serve lines
+ * among them, a missing binary (SERVE_MISSING) is no warnings and not unknown; a failed
+ * read is unknown either way.
  * @param {{ name: string, port: number, serve?: string[] }[]} services
  * @param {{ env?: NodeJS.ProcessEnv, read?: (env: NodeJS.ProcessEnv) => any }} [opts]
  */
 export function serveCheck(services, { env = process.env, read = readServe } = {}) {
   /** @type {Map<string, string[]>} */
   const warnings = new Map();
-  if (!services.some((s) => s.serve?.length)) return { warnings, unknown: false };
+  if (!services.length) return { warnings, unknown: false };
   const json = read(env);
-  if (json === null) return { warnings, unknown: true };
+  if (json === SERVE_MISSING && !services.some((s) => s.serve?.length)) return { warnings, unknown: false };
+  if (json === null || json === SERVE_MISSING) return { warnings, unknown: true };
   for (const svc of services) warnings.set(svc.name, serveReport(svc, json));
   return { warnings, unknown: false };
 }
