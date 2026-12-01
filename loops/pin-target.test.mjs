@@ -3,8 +3,8 @@
 // releases (copies of this checkout's bin/, loops/ and backlog/). No network, no real
 // ~/.risa, never this checkout's config: RISA_* cleared, the machine config empty.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,15 +13,16 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import { pinTarget } from "./pin.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const MISSING = "risa: this project pins v0.1.0 (risaVersion) but it isn't installed: risa install 0.1.0";
 
 let root = "";
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "pin-target-")));
+  root = realpathSync(tempDir("pin-target-"));
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 let n = 0;
 /** A fresh temp folder under root. */

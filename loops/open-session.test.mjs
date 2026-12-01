@@ -9,13 +9,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +28,7 @@ import {
 } from "./open-session.mjs";
 import { namesOf } from "./flavor.mjs";
 import "./config-fixture.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -96,7 +95,7 @@ const saveConversation = (name) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "open-session-test-")));
+  root = realpathSync(tempDir("open-session-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   log = join(root, "calls.log");
@@ -168,7 +167,7 @@ beforeAll(() => {
   git(main, "worktree", "add", "-q", "-b", "slice/auto/1", join(loops, "auto-1"), "prd/auto");
   git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
 }, 60_000);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 beforeEach(() => {
   rmSync(log, { force: true });
   rmSync(join(state, "osascript-args"), { force: true });
@@ -276,34 +275,30 @@ describe("backlog, recovery and hotfix sessions", () => {
   });
 
   it("the inbox directory is trusted after a saved conversation there, or Claude Code's accepted folder", () => {
-    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "inbox-trust-")));
-    try {
-      const dir = join(tmp, "home/.risa/inbox");
-      const projects = join(tmp, "projects");
-      const config = join(tmp, "claude.json");
-      const opts = { projects, config };
-      expect(inboxUntrusted(dir, opts)).toMatch(/doesn't exist yet: run `pnpm prd inbox` once by hand/);
-      mkdirSync(dir, { recursive: true });
-      expect(inboxUntrusted(dir, opts)).toBe(
-        `its directory ${dir} isn't trusted yet: run \`pnpm prd inbox\` once by hand and accept the folder`,
-      );
-      // Another folder's trust, or one not accepted, doesn't count; a folder above it does.
-      const trust = (projectsMap) => writeFileSync(config, JSON.stringify({ projects: projectsMap }));
-      trust({
-        [join(tmp, "other")]: { hasTrustDialogAccepted: true },
-        [dir]: { hasTrustDialogAccepted: false },
-      });
-      expect(inboxUntrusted(dir, opts)).toMatch(/isn't trusted yet/);
-      trust({ [join(tmp, "home")]: { hasTrustDialogAccepted: true } });
-      expect(inboxUntrusted(dir, opts)).toBeNull();
-      writeFileSync(config, "not json");
-      expect(inboxUntrusted(dir, opts)).toMatch(/isn't trusted yet/);
-      mkdirSync(join(projects, projectFolder(dir)), { recursive: true });
-      writeFileSync(join(projects, projectFolder(dir), "s.jsonl"), "{}\n");
-      expect(inboxUntrusted(dir, opts)).toBeNull();
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    const tmp = realpathSync(testTempDir("inbox-trust-"));
+    const dir = join(tmp, "home/.risa/inbox");
+    const projects = join(tmp, "projects");
+    const config = join(tmp, "claude.json");
+    const opts = { projects, config };
+    expect(inboxUntrusted(dir, opts)).toMatch(/doesn't exist yet: run `pnpm prd inbox` once by hand/);
+    mkdirSync(dir, { recursive: true });
+    expect(inboxUntrusted(dir, opts)).toBe(
+      `its directory ${dir} isn't trusted yet: run \`pnpm prd inbox\` once by hand and accept the folder`,
+    );
+    // Another folder's trust, or one not accepted, doesn't count; a folder above it does.
+    const trust = (projectsMap) => writeFileSync(config, JSON.stringify({ projects: projectsMap }));
+    trust({
+      [join(tmp, "other")]: { hasTrustDialogAccepted: true },
+      [dir]: { hasTrustDialogAccepted: false },
+    });
+    expect(inboxUntrusted(dir, opts)).toMatch(/isn't trusted yet/);
+    trust({ [join(tmp, "home")]: { hasTrustDialogAccepted: true } });
+    expect(inboxUntrusted(dir, opts)).toBeNull();
+    writeFileSync(config, "not json");
+    expect(inboxUntrusted(dir, opts)).toMatch(/isn't trusted yet/);
+    mkdirSync(join(projects, projectFolder(dir)), { recursive: true });
+    writeFileSync(join(projects, projectFolder(dir), "s.jsonl"), "{}\n");
+    expect(inboxUntrusted(dir, opts)).toBeNull();
   });
 
   it("a hotfix continues in its worktree on its recorded model, and is fresh after a rotation", () => {

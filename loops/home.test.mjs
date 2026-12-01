@@ -9,19 +9,17 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HOMES_FILE, REFETCH_MS, claim, homeOf, homeTick, homesOf, machineName, take } from "./home.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
@@ -108,7 +106,7 @@ const reports = (/** @type {string} */ name) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "home-test-")));
+  root = realpathSync(tempDir("home-test-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
   // The tool's copy: its scripts (no tests or fixtures), the backlog, worktree and opener stubbed.
@@ -188,7 +186,7 @@ beforeAll(() => {
   };
   writeFileSync(join(root, "load"), "1 1 1");
 }, 60_000);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("the claims", () => {
   it("names the machine by its short host name, or RISA_MACHINE_NAME", () => {

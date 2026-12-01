@@ -153,7 +153,7 @@ export function checkProjects(config, harness) {
  */
 export function projectFiles({ root, projects, files, vitest }) {
   if (!files.length) return [];
-  const work = mkdtempSync(join(tmpdir(), "tooling-list-"));
+  const work = mkdtempSync(join(tmpdir(), `tooling-list-rt${process.pid}-`));
   const out = join(work, "list.json");
   try {
     const r = spawnSync(
@@ -208,7 +208,9 @@ export async function toolingStep({
   load = testLoad,
 }) {
   const bin = vitest ?? join(root, "node_modules/.bin/vitest");
-  const work = mkdtempSync(join(tmpdir(), "tooling-step-"));
+  // Tagged with this pid as test-temp.mjs names its dirs, so a check killed before
+  // the finally below (a stopped check) leaves one that the next test run sweeps.
+  const work = mkdtempSync(join(tmpdir(), `tooling-step-rt${process.pid}-`));
   const record = (/** @type {string} */ kind, /** @type {string[]} */ files) => {
     if (state && files.length) appendFileSync(join(state, kind), files.map((f) => `${f}\n`).join(""));
   };
