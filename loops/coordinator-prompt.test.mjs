@@ -1,7 +1,8 @@
 // The coordinator's prompt (prompt.sh coordinator, prompts/coordinator.sh) against a
 // throwaway repo with the scripts copied in, on the fixture project's config
 // (RISA_CONFIG, from the test setup), and on the sample project's with
-// roles.coordinator.additions set: its start, the mailbox, reports, self-healing,
+// roles.coordinator.additions set: its start, the mailbox, reports (left to a live tender), the
+// tender's messages and hand-overs, self-healing,
 // releases, notes, the never list, its questions and how it ends. Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -92,6 +93,29 @@ describe("prompt.sh coordinator", () => {
     expect(t).toContain("- **Reports** (a message opening `Report (<kind>) from <session> in <project>`");
     expect(t).toContain("`pnpm backlog similar <what>`");
     expect(t).toContain('is forwarded with `pnpm prd report "<what>" --risa');
+  });
+
+  it("leaves reports to a live tender and files the ones that reach it", () => {
+    const t = text();
+    expect(t).toContain("file the reports the tender leaves");
+    expect(t).toContain("the tender files them while it is live: they are kept from your mailbox");
+    expect(t).toContain("`pnpm prd messages` says how many it holds");
+    expect(t).toContain("One that reaches you is one the tender left for 30 minutes, or there is no tender");
+    expect(t).toContain("`pnpm backlog similar` comes first as ever");
+    expect(t).toContain('"no undone message" from `pnpm prd messages --done <id>` means the tender took it');
+    expect(t).toContain('is forwarded with `pnpm prd report "<what>" --risa');
+  });
+
+  it("answers or passes on the tender's hand-overs and reads its messages as a peer's", () => {
+    const t = text();
+    expect(t).toContain("- **The tender's messages** (each opens `The tender: `");
+    expect(t).toContain('`pnpm prd answer <id> "<option>"`');
+    expect(t).toContain("`pnpm prd asks --to-user <id>`");
+    expect(t).toContain("It reaches the user by itself 15 minutes after the hand-over");
+    expect(t).toContain("is a peer's: decide, heal or call a hotfix");
+    expect(t).toContain("the tender's and the dispatcher's reports, and the tender's hand-overs");
+    expect(t.indexOf("- **The mailbox:**")).toBeLessThan(t.indexOf("- **The tender's messages**"));
+    expect(t.indexOf("- **The tender's messages**")).toBeLessThan(t.indexOf("- **Reports**"));
   });
 
   it("says never AskUserQuestion, never rotate --self, and names the never list", () => {
