@@ -35,7 +35,90 @@ const handbackTranscript = (
     }),
   ].join("\n");
 
+const BRIEF_REPORT = "Hand-off: slice 2 (T-9). The widget sorts by name.\n\n**What was built**\n- …";
+/**
+ * The failing case (RISA-1352's m281), trimmed from a real transcript: the orchestrator's
+ * prompt only points at a brief file; the agent reads it (its result, numbered lines, holds
+ * the slice prompt), works, waits on background checks and hands off through
+ * SubagentHandback, whose result is a block list.
+ */
+const briefTranscript = (brief = "/tmp/t-slice-2.txt") =>
+  [
+    line({
+      parentUuid: null,
+      isSidechain: true,
+      agentId: "a5e6",
+      type: "user",
+      message: {
+        role: "user",
+        content: `Your full brief is in the file ${brief}. Read it first (with the Read tool) and follow it exactly; it is your prompt from the orchestrator of the T PRD.`,
+      },
+    }),
+    line({
+      isSidechain: true,
+      agentId: "a5e6",
+      attachment: { type: "deferred_tools_delta" },
+      type: "attachment",
+    }),
+    line({
+      type: "user",
+      isMeta: true,
+      message: {
+        role: "user",
+        content:
+          "<system-reminder>\nYour final report is delivered through SubagentHandback.\n</system-reminder>",
+      },
+    }),
+    line({ type: "data-flow-records", v: 1, agentId: "a5e6", records: [] }),
+    ...toolCall(
+      "r1",
+      "Read",
+      { file_path: brief },
+      '1\tYou are the agent for slice 2 of the "T" PRD.\n2\t\n3\t- Your worktree is /m/.loops/T-2, on branch slice/T/2 (from prd/T).',
+    ),
+    ...toolCall(
+      "r2",
+      "Bash",
+      { command: "risa job run --label check -- risa check", run_in_background: true },
+      "Command running in background with ID: bchk1. Output is being written to: /tmp/x.output.",
+    ),
+    line({
+      agentId: "a5e6",
+      attachment: {
+        type: "queued_command",
+        prompt:
+          "<task-notification>\n<task-id>bchk1</task-id>\n<status>completed</status>\n</task-notification>",
+        commandMode: "task-notification",
+      },
+    }),
+    line({ type: "api-request", agentId: "a5e6", params: { model: "x" } }),
+    assistant([{ type: "tool_use", id: "r3", name: "SubagentHandback", input: { message: BRIEF_REPORT } }]),
+    line({
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { tool_use_id: "r3", type: "tool_result", content: [{ type: "text", text: '{"success":true}' }] },
+        ],
+      },
+      toolUseResult: { success: true, message: "Report delivered to your caller." },
+    }),
+  ].join("\n");
+
 describe("the report and slice of a subagent transcript", () => {
+  it("reads the slice from the brief file a pointer prompt names, once the agent reads it (m281)", () => {
+    expect(subagentSlice(briefTranscript(), "T")).toBe(2);
+    expect(reportOf(briefTranscript(), "")).toEqual({ text: BRIEF_REPORT, via: "handback" });
+    expect(subagentSlice(briefTranscript(), "U")).toBeNull();
+    // A Read of some other file than the one the prompt names doesn't count.
+    expect(
+      subagentSlice(
+        briefTranscript().replace('"file_path":"/tmp/t-slice-2.txt"', '"file_path":"/tmp/other.txt"'),
+        "T",
+      ),
+    ).toBeNull();
+  });
+
   it("reads the SubagentHandback message over any assistant text", () => {
     expect(reportOf(handbackTranscript(), "")).toEqual({ text: REPORT, via: "handback" });
     expect(reportOf(handbackTranscript(), "Some last words.")).toEqual({ text: REPORT, via: "handback" });
@@ -234,6 +317,27 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(shown.stdout).not.toContain("not final");
     expect(shown.stdout).toContain(`head: ${head}`);
     expect(shown.stdout).toContain(REPORT);
+  });
+
+  it("an agent whose prompt points at a brief file (m281) hands off the same", () => {
+    const { main, head, stop, watch } = fixture();
+    stop(briefTranscript());
+    expect(readHandoff(main, "T", 2)).toMatchObject({
+      final: true,
+      text: BRIEF_REPORT,
+      head,
+      via: "handback",
+    });
+    const woke = watch("--wait", "--json", "--timeout", "30");
+    expect(woke.status).toBe(0);
+    expect(JSON.parse(woke.stdout).workers).toEqual([
+      expect.objectContaining({ name: "T-2", action: "handoff" }),
+    ]);
+    const shown = watch("--handoff", "2");
+    expect(shown.status).toBe(0);
+    expect(shown.stdout).not.toContain("has no hand-off");
+    expect(shown.stdout).not.toContain("not final");
+    expect(shown.stdout).toContain("Hand-off: slice 2 (T-9).");
   });
 
   it("a hand-written prompt's agent (m223) hands off the same", () => {

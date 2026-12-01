@@ -23,7 +23,8 @@
 // SubagentStop also fires on each interim stop (a turn ended to wait on its own
 // background work). It writes the same file when the agent's own transcript opens with
 // its slice prompt (subagentSlice: the generated prompt, or a hand-written one naming
-// `slice <n> of the <topic> PRD` or its worktree) and holds a report (reportOf): its
+// `slice <n> of the <topic> PRD` or its worktree, or the brief file it points at and the
+// agent reads) and holds a report (reportOf): its
 // SubagentHandback call's `message` when that ended the run (`via: "handback"`), else
 // the input's `last_assistant_message`, else its last assistant text (`via: "text"`).
 // What marks it `final` (RISA-1411): a SubagentHandback report always; a text report
@@ -113,20 +114,57 @@ const entriesOf = (/** @type {string} */ text) =>
  * null: its first user message is the slice prompt (`You are the agent for slice <n> of
  * the "<topic>" PRD`, `Your worktree is …/.loops/<topic>-<n>`) or names it (`prompt slice
  * <topic> <n>`; a hand-written `agent for slice <n> of the <topic> PRD (worktree
- * …/.loops/<topic>-<n>)`, RISA-1352's m223). Pure.
+ * …/.loops/<topic>-<n>)`, RISA-1352's m223). A first message that only points at a brief
+ * file (`Your full brief is in the file /tmp/x.txt`, RISA-1352's m281) is matched by the
+ * agent's Read of that file: its result holds the slice prompt. Pure.
  */
 export function subagentSlice(/** @type {string} */ text, /** @type {string} */ topic) {
-  const first = entriesOf(text).find((e) => e.type === "user" || e.message?.role === "user");
+  const entries = entriesOf(text);
+  const first = entries.find((e) => e.type === "user" || e.message?.role === "user");
   const prompt = textOf(first?.message?.content);
   if (!prompt || !topic) return null;
   const t = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  for (const re of [
+  const res = [
     new RegExp(`agent for slice (\\d+) of the "?${t}"? PRD`),
     new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`),
     new RegExp(`\\bprompt slice ${t} (\\d+)\\b`),
-  ]) {
-    const m = re.exec(prompt);
-    if (m) return Number(m[1]);
+  ];
+  const match = (/** @type {string} */ s) => {
+    for (const re of res) {
+      const m = re.exec(s);
+      if (m) return Number(m[1]);
+    }
+    return null;
+  };
+  return match(prompt) ?? briefSlice(entries, prompt, match);
+}
+
+/**
+ * The slice the brief file a subagent's PROMPT points at names (MATCH), from the result
+ * of the agent's first Read of a path the prompt names, or null. Pure.
+ */
+function briefSlice(
+  /** @type {any[]} */ entries,
+  /** @type {string} */ prompt,
+  /** @type {(s: string) => number | null} */ match,
+) {
+  /** @type {Set<string>} */
+  const reads = new Set();
+  for (const e of entries) {
+    const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
+    if (e.message?.role === "assistant") {
+      for (const b of blocks) {
+        const path = b?.type === "tool_use" && b.name === "Read" ? b.input?.file_path : null;
+        if (typeof path === "string" && path && prompt.includes(path) && typeof b.id === "string")
+          reads.add(b.id);
+      }
+      continue;
+    }
+    for (const b of blocks)
+      if (b?.type === "tool_result" && reads.has(b.tool_use_id)) {
+        const n = match(resultText(b));
+        if (n !== null) return n;
+      }
   }
   return null;
 }

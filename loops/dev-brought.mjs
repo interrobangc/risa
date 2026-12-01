@@ -5,7 +5,10 @@
 // Anything git can't answer is a refusal (`answered: false`), never a pass. Diffs
 // use --no-renames, so a file dev renamed shows on dev's side under both paths.
 // Markdown both sides changed isn't shared: no check reads it, and a conflict in it
-// stops the landing's merge anyway. What counts as risky is the check plan's
+// stops the landing's merge anyway. Nor is a CI list the branch only took from dev
+// (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
+// lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
+// branch edited itself still counts. What counts as risky is the check plan's
 // (check-plan.mjs: the project's rules). When every risky file's rule says
 // `"unsynced": "lint"` and no file is shared, there is no refusal and `lint` is true:
 // the landing lints the merge instead of syncing.
@@ -75,7 +78,22 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
     const devFiles = names(base, dev);
     const commits = git("rev-list", "--first-parent", `${base}..${dev}`).split("\n").filter(Boolean);
     const own = new Set(branchFiles);
-    const shared = devFiles.filter((f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md"));
+    const blob = (/** @type {string} */ ref, /** @type {string} */ f) => {
+      try {
+        return git("rev-parse", "--verify", "--quiet", `${ref}:${f}`).trim();
+      } catch {
+        return null;
+      }
+    };
+    const taken = (/** @type {string} */ f) => {
+      const mine = blob(tip, f);
+      if (!mine) return false;
+      const devs = git("rev-list", `${base}..${dev}`, "--", f).split("\n").filter(Boolean);
+      return devs.some((c) => blob(c, f) === mine);
+    };
+    const shared = devFiles.filter(
+      (f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md") && !(plan.isCiList(f) && taken(f)),
+    );
     /** @type {{ file: string, kind: string }[]} */
     const risky = [];
     /** @type {{ file: string, kind: string }[]} the risky files a lint doesn't vouch for */
