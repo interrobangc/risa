@@ -30,8 +30,6 @@ const brakeNoticePattern = (trunk) => {
   return new RegExp(`^(?:${names.join("|")}) brake (${backlogIds().lookupPattern}) \\[ci-key ([^\\]]+)\\]`);
 };
 
-/** The whole tier a failed check job needs on the trunk. */
-const CHECK_JOB_TIER = /** @type {const} */ ({ static: "static", build: "full" });
 const MAX_TITLE = 120;
 const MAX_NOTICE = 200;
 
@@ -82,27 +80,29 @@ export function verdictFailures(v) {
   };
 }
 
-const higher = (/** @type {string} */ a, /** @type {string} */ b) =>
-  ciTiers().TIERS.indexOf(/** @type {any} */ (a)) >= ciTiers().TIERS.indexOf(/** @type {any} */ (b)) ? a : b;
+const higher = (/** @type {string} */ a, /** @type {string} */ b, tiers = ciTiers()) =>
+  tiers.TIERS.indexOf(a) >= tiers.TIERS.indexOf(b) ? a : b;
 
 /**
  * The run dev needs: the failed files at their highest tier, or the whole tier
- * when a static or build job or a browser check failed (a narrowed run has no
- * browser job). Null when dev has nothing to run.
+ * when a check job or a browser check failed (a narrowed run has no browser job).
+ * A failed check job needs the lowest tier whose jobs list it (the tier data's
+ * jobs), the highest tier when none does. Null when dev has nothing to run.
  * @param {ReturnType<typeof verdictFailures>} failures
  * @param {(file: string) => boolean} onDev
+ * @param {import("./tier-data.mjs").Tiers} [tiers] the tier data (default: the project's)
  */
-export function devRunPlan(failures, onDev) {
+export function devRunPlan(failures, onDev, tiers = ciTiers()) {
   const all = [...new Set([...failures.tests.map((t) => t.file), ...failures.files])];
   const files = all.filter(onDev);
   const absent = all.filter((f) => !onDev(f));
   if (!files.length && !failures.jobs.length) return { run: null, absent };
-  let tier = /** @type {string} */ (ciTiers().TIERS[0]);
-  for (const f of files) tier = higher(tier, ciTiers().fileTier(f));
+  let tier = /** @type {string} */ (tiers.TIERS[0]);
+  for (const f of files) tier = higher(tier, tiers.fileTier(f), tiers);
   for (const job of failures.jobs)
-    tier = higher(tier, CHECK_JOB_TIER[/** @type {keyof typeof CHECK_JOB_TIER} */ (job)] ?? "full");
+    tier = higher(tier, tiers.jobTier(job) ?? /** @type {string} */ (tiers.TIERS.at(-1)), tiers);
   return {
-    run: { tier, files, whole: failures.jobs.length > 0 || files.some(ciTiers().isBrowserCheckFile) },
+    run: { tier, files, whole: failures.jobs.length > 0 || files.some(tiers.isBrowserCheckFile) },
     absent,
   };
 }

@@ -344,6 +344,8 @@ export function tiersFrom(data, source = "the tier data") {
       const asked = TIERS.slice(0, TIERS.indexOf(tier) + 1);
       return { jobs: asked.flatMap((t) => [...(TIER_JOBS[t] ?? [])]), ranTier: tier };
     },
+    /** The lowest tier whose jobs list a check job, or null (no tier lists it). @param {string} job */
+    jobTier: (job) => TIERS.find((t) => TIER_JOBS[t]?.includes(job)) ?? null,
     /** A browser check's spec. @param {string} name */
     browserCheckFile: (name) => `${checkHead}${name}${checkTail}`,
     /** @param {string} file */
