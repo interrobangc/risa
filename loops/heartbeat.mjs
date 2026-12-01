@@ -1,6 +1,7 @@
 // The heartbeat: what each agent of a recorded session is doing, from the
 // context hook (the session settings file runs `context.mjs hook` on PreToolUse,
-// PostToolUse, PostToolUseFailure, SubagentStop, Stop and UserPromptSubmit). Each
+// PostToolUse, PostToolUseFailure, SubagentStop, Stop, UserPromptSubmit and
+// Notification). Each
 // tool call records its start and end, so a started, unfinished call is a running
 // command; a stop records that the agent (or, on Stop, the session itself)
 // finished its turn; a prompt a person typed (UserPromptSubmit), or an
@@ -11,7 +12,7 @@
 //   <session>/session.json     the session itself (no agent_id): worktree from its cwd
 //   <session>/<agent id>.json  one subagent of that session
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
-// lastEnd, stoppedAt, running, transcript, promptAt }:
+// lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt }:
 //   pid        the session's pid; a record whose pid isn't the live session's is stale
 //   worktree   the .loops/<name> worktree the agent works in, or null (unknown):
 //              a subagent's hook input carries the session's cwd, not the agent's,
@@ -25,9 +26,16 @@
 //              own record only), or null. A prompt that is a task notification, a
 //              background command's wake-up or another session's message sets none:
 //              Claude Code's UserPromptSubmit input carries only the prompt's text,
-//              so it goes by that (one opening with such a system tag). Nothing
-//              else in the record changes for it: it is no start and no stop.
+//              so it goes by that (one opening with such a system tag): such a
+//              prompt is a wake (it sets busyAt alone), no start and no stop.
 //              lastPrompt(heartbeatDir, sessions) reads the newest of live sessions'.
+//   busyAt     the start of the current turn: set by a prompt or a wake, and by a
+//              start when the record is stopped (or has none yet); or null
+//   waitingAt  when the agent began waiting on the user (a Notification of a
+//              permission prompt or a dialog; not idle_prompt), or null: the next
+//              start, end, stop, prompt or wake clears it. A subagent's waiting
+//              Notification sets it on the session's own record too, and the
+//              subagent's other events clear it there.
 //
 // The hook input is read by the host layer (host.mjs claudeInput): the event, the
 // agent and its type, the cwd, the tool, its input and its call's id, the prompt.
@@ -53,6 +61,11 @@ export const heartbeatDirOf = (/** @type {string} */ sessionsDir) => join(dirnam
  * wake-up), another session's or an agent's message, or another system tag. */
 const NOT_TYPED =
   /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b/;
+
+/** Whether a Notification of KIND waits on the user: a permission prompt or a dialog
+ * (elicitation_dialog, …), never idle_prompt or auth_success. Pure. */
+export const waitsOnUser = (/** @type {unknown} */ kind) =>
+  typeof kind === "string" && (kind === "permission_prompt" || /(?:^|_)dialog$/.test(kind));
 
 /** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
 export const typedPrompt = (/** @type {unknown} */ prompt) =>
@@ -87,10 +100,12 @@ function pathsOf(/** @type {any} */ toolInput) {
 }
 
 /**
- * The event a hook input stands for, or null for anything else. Pure.
+ * The event a hook input stands for, or null for anything else. Pure. A session's own
+ * UserPromptSubmit no person typed is a wake; a Notification that waits on the user
+ * (waitsOnUser) is a notify, any other Notification null.
  * @param {any} input the hook's JSON input
  * @param {string} loops the main checkout's .loops
- * @returns {{ type: "start" | "end" | "stop" | "prompt", agent: string | null, agentType: string | null,
+ * @returns {{ type: "start" | "end" | "stop" | "prompt" | "wake" | "notify", agent: string | null, agentType: string | null,
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
  *   cwdWorktree: string | null, transcript: string | null, prompted: boolean } | null}
  */
@@ -98,19 +113,25 @@ export function heartbeatEvent(input, loops) {
   if (!input || typeof input !== "object") return null;
   const c = claudeInput(input);
   if (!c) return null;
-  const type = {
-    PreToolUse: "start",
-    PostToolUse: "end",
-    PostToolUseFailure: "end",
-    SubagentStop: "stop",
-    Stop: "stop",
-    UserPromptSubmit: "prompt",
-  }[String(c.event)];
+  /** @type {"start" | "end" | "stop" | "prompt" | "wake" | "notify" | undefined} */
+  let type = /** @type {any} */ (
+    {
+      PreToolUse: "start",
+      PostToolUse: "end",
+      PostToolUseFailure: "end",
+      SubagentStop: "stop",
+      Stop: "stop",
+      UserPromptSubmit: "prompt",
+      Notification: "notify",
+    }[String(c.event)]
+  );
   if (!type) return null;
   const rawAgent = c.agent;
   if (rawAgent && !/^[\w-]+$/.test(rawAgent)) return null;
-  // A prompt is the session's own, and only one a person typed.
-  if (type === "prompt" && (rawAgent || !typedPrompt(c.prompt))) return null;
+  // A prompt is the session's own: one a person typed, else (any other text) a wake.
+  if (type === "prompt" && (rawAgent || typeof c.prompt !== "string" || c.prompt.trim() === "")) return null;
+  if (type === "prompt" && !typedPrompt(c.prompt)) type = "wake";
+  if (type === "notify" && !waitsOnUser(c.notificationType)) return null;
   // A session's own Stop has no agent; a SubagentStop always names one.
   if (c.event === "SubagentStop" && !rawAgent) return null;
   const toolInput = /** @type {any} */ (c.toolInput);
@@ -125,7 +146,7 @@ export function heartbeatEvent(input, loops) {
     tool: c.tool,
     id: c.toolUseId,
     command,
-    worktrees: type === "stop" || type === "prompt" ? [] : worktreesIn(pathsOf(toolInput), loops),
+    worktrees: type === "start" || type === "end" ? worktreesIn(pathsOf(toolInput), loops) : [],
     cwdWorktree: worktreeOfCwd(/** @type {string} */ (c.cwd), loops),
     transcript: rawAgent ? null : (c.transcript ?? null),
     // The user was there: a typed prompt, or a poll the session's own call put to them answered.
@@ -164,6 +185,8 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     running: { ...(base?.running ?? {}) },
     transcript: base?.transcript ?? null,
     promptAt: base?.promptAt ?? null,
+    busyAt: base?.busyAt ?? null,
+    waitingAt: base?.waitingAt ?? null,
   };
   if (event.agent) {
     for (const w of event.worktrees) r.seen[w] = (r.seen[w] ?? 0) + 1;
@@ -173,9 +196,15 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     r.transcript = event.transcript ?? r.transcript;
   }
   if (event.prompted && !event.agent) r.promptAt = at;
-  if (event.type === "prompt") {
-    /* the user's prompt: promptAt alone */
+  // Waiting on the user until the next event of any other kind.
+  r.waitingAt = event.type === "notify" ? at : null;
+  if (event.type === "prompt" || event.type === "wake") {
+    // A new turn: promptAt (a typed prompt's, above) and busyAt; no start, no stop.
+    r.busyAt = at;
+  } else if (event.type === "notify") {
+    /* waitingAt alone */
   } else if (event.type === "start") {
+    if (r.stoppedAt || !r.busyAt) r.busyAt = at;
     r.lastStart = at;
     r.stoppedAt = null;
     const key = event.id ?? `${event.tool ?? "?"}@${at}`;
@@ -241,7 +270,27 @@ export function recordHeartbeat(input, env, now, session) {
     }
     return applyHeartbeat(current, event, { session: name, pid, now });
   });
+  if (event.agent) sessionWaiting(join(dir, "session.json"), pid, event.type === "notify", now);
   return true;
+}
+
+/**
+ * A subagent's event on its session's own record (FILE, while it is PID's): a waiting
+ * notify sets waitingAt, anything else clears it. Writes only when that changes it.
+ * @param {string} file @param {number} pid @param {boolean} waiting @param {number} now
+ */
+function sessionWaiting(file, pid, waiting, now) {
+  /** @type {any} */
+  let peek = null;
+  try {
+    peek = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (peek?.pid !== pid || (!waiting && !peek.waitingAt)) return;
+  updateRecord(file, (current) =>
+    current?.pid === pid ? { ...current, waitingAt: waiting ? new Date(now).toISOString() : null } : current,
+  );
 }
 
 /**
