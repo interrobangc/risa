@@ -2,14 +2,14 @@
 // order, what a close takes, the leader, the queue's file, `wait`, and the
 // land.batchWindow key (config.mjs).
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { batchWindow, ConfigError, loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import {
   closeTakes,
   dropTaken,
@@ -39,12 +39,12 @@ const T0 = Date.parse("2026-03-02T10:00:00Z");
 
 const temps = /** @type {string[]} */ ([]);
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "land-batch-"));
+  const dir = tempDir("land-batch-");
   temps.push(dir);
   return dir;
 };
 afterEach(() => {
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of temps.splice(0)) removeTemp(dir);
 });
 
 const member = (branch, pid = 1, tip = TIP) => ({

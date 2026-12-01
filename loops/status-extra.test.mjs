@@ -6,14 +6,12 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
@@ -21,6 +19,7 @@ import { codeHash, codeTarget } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { createRequest } from "./session-requests.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import {
   againstUsual,
   dispatcherPart,
@@ -49,13 +48,13 @@ let root, sessions, asks, empty;
 const record = (name, fields) => writeFileSync(join(sessions, `${name}.json`), JSON.stringify(fields));
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "status-extra-")));
+  root = realpathSync(tempDir("status-extra-"));
   sessions = join(root, "sessions");
   asks = join(root, "asks");
   empty = join(root, "empty");
   for (const d of [sessions, asks, empty]) mkdirSync(d);
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("statusParts", () => {
   it("prints neither heading when there are no sessions and no asks", () => {
