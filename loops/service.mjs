@@ -3,15 +3,17 @@
 // process: it starts it at load (and at login when the service is `atLogin`) and
 // again 10 s after it exits.
 //
-// The unit runs loops/service-run.sh from this release with the main checkout, the
-// name, each `needs` command and the command (see that script: the log, the needs
-// at every start, the state file), in the main checkout, with PATH (the watchdog's:
+// The unit runs loops/service-run.sh from this release with the directory it runs in
+// (`svc.dir ?? svc.main`: the main checkout for a main service, the worktree for a
+// copy), the name, each `needs` command and the command (see that script: the log, the
+// needs at every start, the state file), in that directory, with PATH (the watchdog's:
 // autostart.mjs jobPath over Node 24's folder, the risa command's folder and the
 // tools' folders) and the service's env (service-config.mjs serviceEnv: PORT,
-// RISA_SERVICE and the expanded env lines).
+// RISA_SERVICE and the expanded env lines; a copy's RISA_WORKTREE), taken from the
+// whole record. A copy (`base` set; service-config.mjs copyOf) is never `atLogin`.
 //
 // A service is the record the services module builds: { name, label, command,
-// health, needs, port, serve, atLogin, env, main }.
+// health, needs, port, serve, atLogin, env, main, dir, base? }.
 //
 //   unitFor(svc, { root, path })  the unit's text (plist or systemd unit). Pure.
 //   servicePath(env)              the PATH the unit gets.
@@ -20,6 +22,8 @@
 //       unload it if loaded, clear the start history (`starts`, `backoffUntil`) from
 //       its state file, load it. Returns { file }.
 //   stop(svc, opts)               unload it.
+//   remove(svc, opts)             unload it and delete its unit file (the login
+//       plist and the services folder's, or the systemd unit); a missing one is fine.
 // opts: { env, platform, root, host } (host: serviceHost(env, platform) unless given).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -28,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "./autostart.mjs";
 import { serviceHost } from "./host.mjs";
 import { serviceEnv } from "./service-config.mjs";
+import { stateFile } from "./service-state.mjs";
 
 /** This release's root: the folder holding loops/service-run.sh. */
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -39,7 +44,7 @@ export const THROTTLE_SECS = 10;
 /**
  * @typedef {{ name: string, label: string, command: string, health?: string | null,
  *   needs?: string[], port: number, serve?: string[], atLogin?: boolean,
- *   env?: Record<string, string>, main: string }} Service
+ *   env?: Record<string, string>, main: string, dir?: string, base?: string }} Service
  */
 
 const xml = (/** @type {string} */ s) =>
@@ -53,12 +58,18 @@ const unitWord = (/** @type {string} */ s) =>
 const unitEnv = (/** @type {string} */ s) =>
   `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
 
-/** The program's arguments: bash, the wrapper, the main checkout, the name, the needs, the command. Pure. */
+/** Where SVC runs and keeps its state: its `dir`, else its main checkout. */
+const dirOf = (/** @type {Service} */ svc) => svc.dir ?? svc.main;
+
+/** Whether SVC loads at login: never a copy (`base` set). */
+const atLoginOf = (/** @type {Service} */ svc) => svc.atLogin === true && !svc.base;
+
+/** The program's arguments: bash, the wrapper, the directory it runs in, the name, the needs, the command. Pure. */
 export function argsOf(/** @type {Service} */ svc, /** @type {string} */ root = ROOT) {
   return [
     "/bin/bash",
     join(root, "loops", "service-run.sh"),
-    svc.main,
+    dirOf(svc),
     svc.name,
     ...(svc.needs ?? []).flatMap((n) => ["--need", n]),
     "--",
@@ -73,7 +84,7 @@ export function argsOf(/** @type {Service} */ svc, /** @type {string} */ root = 
  */
 export function unitFor(svc, { root = ROOT, path, kind = "launchd" }) {
   const args = argsOf(svc, root);
-  const vars = { PATH: path, ...serviceEnv({ name: svc.name, port: svc.port, env: svc.env ?? {} }) };
+  const vars = { PATH: path, ...serviceEnv({ ...svc, env: svc.env ?? {} }) };
   if (kind === "systemd")
     return `[Unit]
 Description=${svc.label.replaceAll("%", "%%")}: the ${svc.name.replaceAll("%", "%%")} service
@@ -81,7 +92,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-WorkingDirectory=${svc.main.replaceAll("%", "%%")}
+WorkingDirectory=${dirOf(svc).replaceAll("%", "%%")}
 ${Object.entries(vars)
   .map(([k, v]) => `Environment=${unitEnv(`${k}=${v}`)}`)
   .join("\n")}
@@ -104,7 +115,7 @@ WantedBy=default.target
 ${args.map((a) => `    ${s(a)}`).join("\n")}
   </array>
   <key>WorkingDirectory</key>
-  ${s(svc.main)}
+  ${s(dirOf(svc))}
   <key>EnvironmentVariables</key>
   <dict>
 ${Object.entries(vars)
@@ -145,7 +156,7 @@ export function servicePath(env = process.env) {
  * @param {Service} svc
  */
 export function clearStarts(svc) {
-  const file = join(svc.main, ".loops", ".services", `${svc.name}.json`);
+  const file = stateFile(svc);
   /** @type {Record<string, unknown>} */ let state;
   try {
     state = JSON.parse(readFileSync(file, "utf8"));
@@ -184,10 +195,10 @@ const passes = (/** @type {string} */ cmd, /** @type {string} */ dir, /** @type 
  */
 export function restart(svc, { env = process.env, platform = process.platform, root = ROOT, host } = {}) {
   for (const need of svc.needs ?? [])
-    if (!passes(need, svc.main, env))
+    if (!passes(need, dirOf(svc), env))
       throw new Error(`service ${svc.name}: its need failed: ${need} (nothing restarted)`);
   const h = host ?? serviceHost(env, platform);
-  const atLogin = svc.atLogin === true;
+  const atLogin = atLoginOf(svc);
   const file = h.fileOf(svc.label, atLogin);
   const text = unitFor(svc, { root, path: servicePath(env), kind: h.kind });
   mkdirSync(dirname(file), { recursive: true });
@@ -209,4 +220,20 @@ export function restart(svc, { env = process.env, platform = process.platform, r
  */
 export function stop(svc, { env = process.env, platform = process.platform, host } = {}) {
   (host ?? serviceHost(env, platform)).unload(svc.label);
+}
+
+/**
+ * Remove SVC's unit: unload it, then delete its file in both places (the login plist
+ * and the services folder's on launchd; the one unit file on systemd). A missing file
+ * or an unloaded unit is fine, so a second remove does nothing more.
+ * @param {Service} svc
+ * @param {Opts} [opts]
+ */
+export function remove(svc, { env = process.env, platform = process.platform, host } = {}) {
+  const h = host ?? serviceHost(env, platform);
+  stop(svc, { host: h });
+  for (const file of new Set([h.fileOf(svc.label, true), h.fileOf(svc.label, false)])) {
+    rmSync(file, { force: true });
+    rmSync(`${file}.tmp`, { force: true });
+  }
 }

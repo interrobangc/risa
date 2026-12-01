@@ -2,9 +2,12 @@
 # A service's program: what its launchd plist or systemd unit runs (service.mjs
 # unitFor), so every start (a restart, a crash, a login) checks its needs first.
 #
-#   bash service-run.sh <main> <name> [--need <cmd>]... -- <command>
+#   bash service-run.sh <dir> <name> [--need <cmd>]... -- <command>
 #
-# 1. Under <main>/.loops/.services/ it moves <name>.log to <name>.log.1 when the log
+# <dir> is where the service runs and keeps its state: the main checkout for a main
+# service, the worktree for a copy (service.mjs argsOf: `svc.dir ?? svc.main`).
+#
+# 1. Under <dir>/.loops/.services/ it moves <name>.log to <name>.log.1 when the log
 #    is over 5 MB, then sends its own output to <name>.log.
 # 2. It records this start in <name>.json's `starts` (service-backoff.mjs, with the
 #    unit's node) and, at 5 or more starts in 5 minutes, logs and sleeps the backoff
@@ -12,17 +15,17 @@
 # 3. It runs each --need command (bash -c, in this folder) with a 10 s bound. On the
 #    first failure it writes <name>.json as { "waitingOn": <cmd>, "at": <ISO>, "starts" }
 #    and exits 1: the host starts it again after its throttle (10 s).
-# 4. Otherwise it writes { "startedAt": <ISO>, "sha": <main's HEAD>, "starts" } and execs
+# 4. Otherwise it writes { "startedAt": <ISO>, "sha": <dir's HEAD>, "starts" } and execs
 #    `bash -c <command>`, so the host owns the command's process (there is no pidfile).
 #
 # PORT and RISA_SERVICE come from the unit's environment.
 set -u
 
 if [ $# -lt 2 ]; then
-  echo "usage: service-run.sh <main> <name> [--need <cmd>]... -- <command>" >&2
+  echo "usage: service-run.sh <dir> <name> [--need <cmd>]... -- <command>" >&2
   exit 2
 fi
-main=$1
+run_dir=$1
 name=$2
 shift 2
 needs=()
@@ -49,7 +52,7 @@ if [ $# -ne 1 ]; then
 fi
 command=$1
 
-dir=$main/.loops/.services
+dir=$run_dir/.loops/.services
 mkdir -p "$dir" || exit 1
 log=$dir/$name.log
 state=$dir/$name.json
@@ -116,7 +119,7 @@ for need in ${needs[@]+"${needs[@]}"}; do
   fi
 done
 
-sha=$(git -C "$main" rev-parse HEAD 2> /dev/null) || sha=
+sha=$(git -C "$run_dir" rev-parse HEAD 2> /dev/null) || sha=
 at=$(now)
 put "{ \"startedAt\": $(json "$at"), \"sha\": $(json "$sha"), \"starts\": $starts }"
 echo "service-run: $name starts at ${sha:-no commit} ($at)"
