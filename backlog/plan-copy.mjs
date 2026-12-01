@@ -3,8 +3,10 @@
 //
 // `pull` writes the store's copies into `<dir>/<paths.plans>/<topic>-<kind>.md`, adds those
 // paths to the repo's `info/exclude` (once), and records the base: one line per kind,
-// `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A local
-// copy that differs from its base is unsaved: `pull` refuses over it, `status` names it,
+// `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A line may
+// add a third field, the blob of the same text as Prettier formats it (`reformat`, which
+// the check runs: loops/check-plan-format.mjs, RISA-1343): a copy that is either is
+// saved. A local copy that differs from its base is unsaved: `pull` refuses over it, `status` names it,
 // `save` writes it (one store commit, through the plan's home), refusing a file whose
 // store copy is no longer its base, and records the new bases. A blob is git's id of the
 // text (sha1 of `blob <length>\0<text>`), so no git runs in the store here.
@@ -53,22 +55,28 @@ const readLocal = (path) => (existsSync(path) ? readFileSync(path, "utf8") : nul
 const basePath = (dir, topic) =>
   resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]));
 
-/** The recorded base, kind to blob ("-": none); null when the worktree never pulled the topic. */
+/** The recorded base, kind to blob ("-": none), and `<kind>+` to the formatted copy's blob; null when the worktree never pulled the topic. */
 function readBase(dir, topic) {
   const path = basePath(dir, topic);
   if (!existsSync(path)) return null;
   /** @type {Record<string, string>} */
   const base = {};
   for (const line of readFileSync(path, "utf8").split("\n")) {
-    const [kind, id] = line.trim().split(/\s+/);
+    const [kind, id, formatted] = line.trim().split(/\s+/);
     if (kind && id) base[kind] = id;
+    if (kind && formatted) base[`${kind}+`] = formatted;
   }
   return base;
 }
 function writeBase(dir, topic, /** @type {Record<string, string>} */ base) {
   const path = basePath(dir, topic);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, PLAN_KINDS.map((kind) => `${kind} ${base[kind] ?? "-"}\n`).join(""));
+  writeFileSync(
+    path,
+    PLAN_KINDS.map(
+      (kind) => `${kind} ${base[kind] ?? "-"}${base[`${kind}+`] ? ` ${base[`${kind}+`]}` : ""}\n`,
+    ).join(""),
+  );
 }
 
 /**
@@ -94,8 +102,31 @@ function unsaved(config, dir, topic) {
   const base = readBase(dir, topic) ?? {};
   return PLAN_KINDS.filter((kind) => {
     const text = readLocal(localPath(config, dir, topic, kind));
-    return text !== null && blob(text) !== (base[kind] ?? "-");
+    return text !== null && blob(text) !== (base[kind] ?? "-") && blob(text) !== base[`${kind}+`];
   });
+}
+
+/**
+ * Writes TEXT, the KIND copy as Prettier formats it, over the worktree's copy; a copy
+ * that was saved stays saved (its base records TEXT's blob beside the store's), so the
+ * format makes no unsaved edit (RISA-1348). An unsaved copy stays unsaved.
+ * @param {Record<string, any>} config a config with paths.plans
+ * @param {string} dir the worktree
+ * @param {string} topic
+ * @param {PlanKind} kind
+ * @param {string} text
+ */
+export function reformat(config, dir, topic, kind, text) {
+  const path = localPath(config, dir, topic, kind);
+  const before = readLocal(path);
+  writeFileSync(path, text);
+  const base = readBase(dir, topic);
+  if (!base || before === null) return;
+  const was = blob(before);
+  if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return;
+  if (blob(text) === base[kind]) delete base[`${kind}+`];
+  else base[`${kind}+`] = blob(text);
+  writeBase(dir, topic, base);
 }
 
 /** Whether REF in DIR holds the topic's PRD or plan under paths.plans. */
@@ -282,7 +313,10 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
     message || `docs(${topic}): save ${files}`,
     { env, ...(log ? { log } : {}) },
   );
-  for (const kind of changed) base[kind] = blob(/** @type {string} */ (texts[kind]));
+  for (const kind of changed) {
+    base[kind] = blob(/** @type {string} */ (texts[kind]));
+    delete base[`${kind}+`];
+  }
   writeBase(dir, topic, base);
   const planning = /** @type {{ repo: string }} */ (planningStore(config));
   return { code: 0, lines: [`saved ${files} to ${planning.repo}${sha ? ` as ${sha.slice(0, 7)}` : ""}`] };

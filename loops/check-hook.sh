@@ -52,6 +52,10 @@
 # --script-tests, one pass over the tests' text); one that no test names makes the
 # tooling step run the whole tooling tests, not just the changed test files.
 #
+# The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
+# each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
+# own `prettier --check .` passes a copy it doesn't own.
+#
 # The tooling tests, when TOOLING isn't 0 and the hook passed: check-tooling.mjs, the config's testProjects.tooling (and its browserHarness when
 # TOOLING is 2), with the same rerun rules and state files (step `tooling`, its
 # seconds and slowest files in `times` and `slowest`). After the slice's own check
@@ -116,6 +120,12 @@ if ((plan_steps)); then
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
   exit 0
+fi
+# The store's plan copies, formatted where Prettier would fail them: git excludes them
+# (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
+# check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
+if plans=$(config_get paths.plans 2>/dev/null); then
+  node "$here/check-plan-format.mjs" "$top" "$plans" || true
 fi
 # timed NAME CMD…: run CMD, then add its seconds to the state's times as step NAME.
 timed() {
