@@ -155,7 +155,9 @@ describe("prd doc on the sample project", () => {
   });
 
   it("refuses an unknown role, naming the roles", () => {
-    expect(fails("nope")).toMatch(/no role "nope" \(the roles: backlog, hotfix, inbox, loop, machinery,/);
+    expect(fails("nope")).toMatch(
+      /no role "nope" \(the roles: backlog, hotfix, hub, inbox, loop, machinery,/,
+    );
   });
 
   it("refuses an unknown section, and a fenced line is no heading", () => {
