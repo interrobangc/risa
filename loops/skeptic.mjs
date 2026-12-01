@@ -25,7 +25,7 @@
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
 // --here-topic and --here-session.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { designBlock, designFindings } from "./dispatch-pick.mjs";
@@ -167,6 +167,9 @@ function gate(argv) {
   const topic = rest[0];
   // No backlog, no registry table or no row for the topic: not a design topic, it starts as
   // before. A registry there but unreadable fails closed (--by-user starts it).
+  const { config } = loadConfig();
+  const main = process.env.RISA_MAIN;
+  if (config.inbox?.planning !== true && main && !existsSync(join(main, config.paths.backlog))) return;
   const shown = spawnSync(process.execPath, [BACKLOG, "prd", "show", topic, "--json"], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
