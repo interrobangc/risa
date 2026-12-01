@@ -37,6 +37,7 @@ ${prd_cmd} <command>
     tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
     tend --watch              exit printing the keys of items new since it started (every \$RISA_TEND_POLL s, 30)
     ready [topic]             the ready-to-land report: link, what it addresses, blockers
+    backlog <command>         the backlog and the PRD registry: ${backlog_cmd} help lists its commands
 
   Start and stop work
     start <topic>             create (or resume) a PRD's worktree and stack; prints how to open its orchestrator

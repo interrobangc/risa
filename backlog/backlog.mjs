@@ -1856,6 +1856,27 @@ function ingestToStore() {
   console.log(filed.length ? `filed ${filed.length}` : "nothing new in the inbox");
 }
 
+/** A plan's kinds, as `plans show` takes them (plan-copy.mjs's PLAN_KINDS). */
+const SHOW_KINDS = ["prd", "plan", "history"];
+
+/** A usage error: the message on stderr, exit 2. */
+class UsageError extends fmt.BacklogError {}
+
+/**
+ * `plans show`'s kind, checked before plan-copy runs: one that isn't a plan kind
+ * is a usage error, and a plan kind where the topic goes, with a topic-shaped
+ * kind, says the two look swapped.
+ */
+function showKindCheck(topic, kind) {
+  if (SHOW_KINDS.includes(kind)) return;
+  const shape = `show <topic> <${SHOW_KINDS.join("|")}>`;
+  if (SHOW_KINDS.includes(topic) && /^[a-z0-9][a-z0-9-]*$/.test(kind ?? ""))
+    throw new UsageError(
+      `plans ${shape}: "${topic} ${kind}" looks swapped (try plans show ${kind} ${topic})`,
+    );
+  throw new UsageError(`plans ${shape}: "${kind ?? ""}" isn't one of ${SHOW_KINDS.join(", ")}`);
+}
+
 /** `plans pull|save|status|show`: the pulled copy (plan-copy.mjs). */
 function plans(pos, opts) {
   const c = /** @type {NonNullable<typeof planCopy>} */ (planCopy);
@@ -1863,6 +1884,15 @@ function plans(pos, opts) {
   const m = pos.indexOf("-m");
   const message = m >= 0 ? pos.splice(m, 2)[1] : opts.message;
   const [sub, topic, kind] = pos;
+  if (!["pull", "save", "status", "show"].includes(sub)) {
+    console.error(
+      sub === undefined ? "backlog: plans needs a command:" : `backlog: unknown plans command "${sub}":`,
+    );
+    for (const line of usageLines("plans")) console.error(line);
+    process.exitCode = 2;
+    return;
+  }
+  if (sub === "show") showKindCheck(topic, kind);
   reg.checkTopic(topic);
   const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
   const r =
@@ -1876,6 +1906,9 @@ function plans(pos, opts) {
             ? c.show(config, mainCheckout, topic, kind, { ref: opts.ref })
             : null;
   if (!r) throw new fmt.BacklogError(`unknown plans command "${sub ?? ""}" (pull, save, status, show)`);
+  // A show that finds no text exits 1 and says so, never silently 0.
+  if (sub === "show" && "text" in r && !r.text && !r.code)
+    Object.assign(r, { code: 1, lines: [...r.lines, `no ${kind} text for ${topic}`] });
   if ("text" in r && r.text !== null) process.stdout.write(r.text);
   for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
   if (r.code) process.exitCode = r.code;
@@ -1903,13 +1936,59 @@ function prefs(pos, opts) {
   if (r.code) process.exitCode = r.code;
 }
 
+// ---- usage -----------------------------------------------------------------
+
+/**
+ * The usage: the command lines of this file's header comment (each `backlog …`
+ * line and the deeper-indented lines that carry it on), read from the file
+ * itself so the comment stays the one source (RISA-1346).
+ * @returns {string[][]} each command's lines, without the comment marks
+ */
+function usageEntries() {
+  const header = [];
+  for (const line of readFileSync(fileURLToPath(import.meta.url), "utf8")
+    .split("\n")
+    .slice(1)) {
+    if (!line.startsWith("//")) break;
+    header.push(line.replace(/^\/\/ ?/, ""));
+  }
+  /** @type {string[][]} */
+  const entries = [];
+  let on = false;
+  for (const line of header) {
+    if (/^ {2}backlog \S/.test(line)) {
+      entries.push([line]);
+      on = true;
+    } else if (on && /^ {6,}\S/.test(line)) entries[entries.length - 1].push(line);
+    else on = false;
+  }
+  return entries;
+}
+
+/** The usage lines of one command (`plans`: every `backlog plans …` entry), or all of them. */
+function usageLines(cmd) {
+  const entries = usageEntries().filter((e) => !cmd || e[0].trim().split(/\s+/)[1] === cmd);
+  return entries.flat();
+}
+
+/** Prints the usage (one command's, when it has lines) on stdout. */
+function printUsage(cmd) {
+  const lines = (cmd && usageLines(cmd).length && usageLines(cmd)) || usageLines();
+  console.log(`usage: ${toolCmd.backlog} <command> … (${toolCmd.backlog} <command> --help: just its lines)`);
+  for (const line of lines) console.log(line);
+}
+
+const HELP = ["help", "--help", "-h"];
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  // Help goes before parseArgs, which would take `--help` for an option needing a value.
+  if (cmd === undefined || HELP.includes(cmd)) return printUsage(HELP.includes(rest[0]) ? "" : rest[0]);
+  if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
   const { pos, opts } = parseArgs(rest);
   const ctx = () => ({ by: who(), date: today() });
   switch (cmd) {
     case "list":
-    case undefined:
       return list(opts);
     case "show":
       return show(ids(pos)[0]);
@@ -2184,7 +2263,7 @@ function main() {
       );
     }
     default:
-      throw new fmt.BacklogError(`unknown command "${cmd}" (see the top of backlog/backlog.mjs)`);
+      throw new fmt.BacklogError(`unknown command "${cmd}" (${toolCmd.backlog} help lists them)`);
   }
 }
 
@@ -2198,6 +2277,10 @@ try {
       `Note the existing item (${toolCmd.backlog} note ${fmt.IDS.prefix}<n> …), or rerun with --anyway.`,
     );
     process.exit(3);
+  }
+  if (e instanceof UsageError) {
+    console.error(`backlog: ${e.message}`);
+    process.exit(2);
   }
   if (e instanceof fmt.BacklogError || (store && e instanceof store.StoreError)) {
     console.error(`backlog: ${e.message}`);
