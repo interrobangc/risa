@@ -13,7 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   markStalled,
@@ -26,6 +26,7 @@ import {
   stalledReading,
   statusLine,
 } from "./usage.mjs";
+import { NO_CLAUDE_STATE } from "./test-env.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -504,6 +505,9 @@ describe("the commands", () => {
       expect(s.hooks.StopFailure[0].hooks[0].command).toContain('usage.mjs" stop-failure');
     }
     // The command as a shell runs it: the hook's folder found from RISA_CONTEXT_HOOK, silent without it.
+    // Hermetic (RISA-1370): the shell's `node` is this test's own, never whichever one the
+    // inherited PATH finds first (a broken one prints nothing, as context-link.sh swallows
+    // its error); HOME is the temp root; no machine config or Claude state.
     const s = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
     const { dir, env } = fresh();
     const now = Date.now();
@@ -511,7 +515,15 @@ describe("the commands", () => {
       spawnSync("bash", ["-c", s.statusLine.command], {
         input: JSON.stringify(input({ five: [5, now + MIN] })),
         encoding: "utf8",
-        env: { PATH: process.env.PATH, ...env, ...extra },
+        env: {
+          PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+          HOME: root,
+          RISA_CONFIG: process.env.RISA_CONFIG,
+          RISA_MACHINE_CONFIG: "",
+          RISA_CLAUDE_CONFIG: NO_CLAUDE_STATE,
+          ...env,
+          ...extra,
+        },
       });
     expect(run({}).stdout).toBe("");
     expect(files(dir)).toEqual([]);
