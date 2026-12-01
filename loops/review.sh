@@ -27,6 +27,8 @@
 # With --json, stdout carries only the verdict; progress lines go to stderr.
 # A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
 # Each answer on a head goes to the run log once (run-log.mjs), for prd metrics.
+# Out of credits files the user one report per outage, and a real review after
+# it one more (codex-credits.mjs: the mark in .loops/.codex-credits.json).
 # Exit status: 0 clean, 1 findings, 2 waiting or stale, 4 out of credits (Codex
 # answered with its usage-limit comment), 75 when --wait times out, 3 for
 # too long to read whole (codex-review.mjs's too-long: never clean) or
@@ -131,6 +133,11 @@ case $state in
     nfind=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(String((v.findings ?? []).length))' <<< "$v" 2>/dev/null || echo 0)
     run_log --once pr,head,answer codex "pr:=$number" "head=$(field headSha)" "branch=$branch" "answer=$answer" \
       "state=$state" "findings:=${nfind:-0}" "carried=$(field carriedFrom)"
+    # The user hears once per outage (codex-credits.mjs): out of credits sets
+    # the machine's mark, a real review clears it. Never fails the review.
+    node "$(dirname "$0")/codex-credits.mjs" --mark "$loops/.codex-credits.json" \
+      --asks "${RISA_ASKS_DIR:-$loops/.asks}" --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+      --cmd "$prd_cmd" --branch "$branch" --pr "$number" <<< "$v" || true
     ;;
 esac
 
