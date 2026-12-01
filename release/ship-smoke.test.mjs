@@ -139,7 +139,11 @@ describe("smoke", () => {
     const r = smoke(VERSION);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
-    expect(r.out).toBe(`install=${dir}\nlink=ln -sf ${dir}/bin/risa ~/.local/bin/risa\n`);
+    // No hub URL here: the migrate step says it skipped (fleet-state-2).
+    expect(r.out).toMatch(/^migrate: no hub URL on this machine .*skipped.*\n/);
+    expect(r.out.slice(r.out.indexOf("\n") + 1)).toBe(
+      `install=${dir}\nlink=ln -sf ${dir}/bin/risa ~/.local/bin/risa\n`,
+    );
     expect(execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()).toBe(
       git("rev-parse", `v${VERSION}^{commit}`),
     );

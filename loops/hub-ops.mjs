@@ -13,6 +13,14 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
+// - messages.sync({ entries }): ENTRIES are outbox records (loops/messages.mjs messages, each
+//   with its store id); in one transaction it inserts each the table lacks, keyed by its id,
+//   to_project its `to`, notifies the channel `messages` once with each project that gained
+//   a row (delivered on commit), and returns { taken: [ids] }: the entries whose row is taken.
+// - messages.untaken({ project }): { records } for PROJECT's untaken rows, oldest sent first.
+// - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
+//   rows of IDS not yet stamped, deletes the rows taken over 7 days before NOW; returns
+//   { stamped, deleted }.
 //
 // Claims come back ordered by project and topic; `at` and `renewedAt` as ISO strings
 // (timestamptz, so a time without milliseconds comes back with them).
@@ -123,12 +131,87 @@ async function exportClaims(db) {
   return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
 
+/** How long a taken message's row is kept. */
+const TAKEN_KEEP = "7 days";
+
+// Ids and records travel as JSON text, read with jsonb functions: one form both clients
+// pass without array types.
+const IDS = "(select jsonb_array_elements_text($1::text::jsonb))";
+
+/** A message record, checked enough to file it. */
+function entryOf(e) {
+  const ok =
+    typeof e === "object" &&
+    e !== null &&
+    typeof e.id === "string" &&
+    e.id &&
+    typeof e.to === "string" &&
+    e.to &&
+    typeof e.sentAt === "string" &&
+    !Number.isNaN(Date.parse(e.sentAt));
+  if (!ok) throw new Error(`messages.sync: not a message record (id, to, sentAt): ${JSON.stringify(e)}`);
+  return e;
+}
+
+async function syncMessages(db, a) {
+  const entries = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
+  if (!entries.length) return { taken: [] };
+  return db.tx(async (t) => {
+    const gained = new Set();
+    for (const e of entries) {
+      const rows = await t.query(
+        `insert into messages (id, to_project, record, sent_at) values ($1, $2, $3::text::jsonb, $4)
+         on conflict (id) do nothing returning to_project`,
+        [e.id, e.to, JSON.stringify(e), e.sentAt],
+      );
+      for (const r of rows) gained.add(r.to_project);
+    }
+    for (const project of gained) await t.query("select pg_notify('messages', $1)", [project]);
+    const taken = await t.query(`select id from messages where id in ${IDS} and taken_at is not null`, [
+      JSON.stringify(entries.map((e) => e.id)),
+    ]);
+    const ids = new Set(taken.map((r) => r.id));
+    return { taken: entries.map((e) => e.id).filter((id) => ids.has(id)) };
+  });
+}
+
+async function untakenMessages(db, a) {
+  const project = a?.project;
+  if (typeof project !== "string" || !project) throw new Error("messages.untaken: no project");
+  const rows = await db.query(
+    `select record from messages where to_project = $1 and taken_at is null order by sent_at, id`,
+    [project],
+  );
+  return { records: rows.map((r) => (typeof r.record === "string" ? JSON.parse(r.record) : r.record)) };
+}
+
+async function takenMessages(db, a) {
+  const ids = Array.isArray(a?.ids) ? a.ids.filter((id) => typeof id === "string") : [];
+  const now = a?.now ? iso(a.now) : new Date().toISOString();
+  return db.tx(async (t) => {
+    const stamped = ids.length
+      ? await t.query(
+          `update messages set taken_at = $2 where id in ${IDS} and taken_at is null returning id`,
+          [JSON.stringify(ids), now],
+        )
+      : [];
+    const deleted = await t.query(
+      `delete from messages where taken_at < $1::timestamptz - interval '${TAKEN_KEEP}' returning id`,
+      [now],
+    );
+    return { stamped: stamped.length, deleted: deleted.length };
+  });
+}
+
 /** The operations, by name: async (db, args) → a JSON value. */
 export const OPS = {
   "claims.list": list,
   "claims.edit": edit,
   "claims.import": importClaims,
   "claims.export": exportClaims,
+  "messages.sync": syncMessages,
+  "messages.untaken": untakenMessages,
+  "messages.taken": takenMessages,
 };
 
 /** An error as the child prints it. */
