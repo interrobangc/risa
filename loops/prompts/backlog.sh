@@ -42,7 +42,7 @@ fi
 # The tender (queue-tender): one owner for each lane move. Live or not is read at run time
 # (tend's first line), so the prompt is the same either way.
 tender_line="- **The tender** (a session of its own, \`tender\`): while \`$prd_cmd tend\`'s first line says \`tender: live\`, leave the lane moves to it: no nudges, close-out proposals, dispatcher restarts or priority moves of your own (a move on the user's pick is still yours). Read its reports in the catch-up, and relay the stall questions it hands over like any other. With \`tender: none\`, keep the queues moving yourself, as these rules say."
-coordinator_line="- **The coordinator** (a session of its own, \`coordinator ($project_name)\`): while \`$prd_cmd coordinator\`'s first line says \`coordinator: live\`, it reads the mailbox and owns the work nobody needs you for: run no messages watch, file no reports, and make no lane moves beyond the user's own picks, no hotfix call and no release of your own. Pass a directive for it, or for a running topic, by SendMessage to it. With \`coordinator: none\`, all of that is yours, as these rules say."
+coordinator_line="- **The coordinator** (a session of its own, \`coordinator ($project_name)\`): while \`$prd_cmd coordinator\`'s first line says \`coordinator: live\`, it reads the mailbox and owns the work nobody needs you for: run no messages watch, file no reports, and make no lane moves beyond the user's own picks, no hotfix call and no release of your own. Pass a directive for it, or for a running topic, by SendMessage to it. $sendmessage_fallback With \`coordinator: none\`, all of that is yours, as these rules say."
 guide_ref="\`$prd_cmd prompt backlog --guide\`"
 if ((guide)) && [[ -z $guide_task ]]; then
   cat <<EOF
