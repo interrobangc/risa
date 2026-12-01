@@ -75,6 +75,7 @@ ${prd_cmd} <command>
                               with the --continue prompt (a dead one after a limit too); nothing else
     hotfix <name> [--open] [--model <m>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from dev, for a fix
                               outside any PRD (reused if it exists); --open starts its session here
+                              (with no terminal, as from a tool call, in a new background tab)
                               (on opus; --model <m> for another model)
                               (prompt hotfix <name> ["<the fix>"] is that session's first prompt)
                               (${prd_cmd} check there, then ${prd_cmd} land ${hotfix_prefix}<name> on your word)
@@ -635,6 +636,15 @@ case $cmd in
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
     if ((open)); then
       wrapper=$(cd "$bin" && pwd)/session.sh
+      if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
+        # No terminal (a tool call, RISA-1418): claude here would run one turn inline
+        # and exit. Open a background tab instead, as `open --background` does.
+        # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
+        line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
+        line+=" --model $(printf %q "$model") --remote-control hotfix-$name"
+        line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
+        exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background
+      fi
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
         --model "$model" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
     fi

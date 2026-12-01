@@ -454,12 +454,13 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(on("part/t/4", ["--steps", "quick", base, "0"]).out).toBe("check\n");
   });
 
-  it("leaves a Check field to win over affectedTests", () => {
+  it("runs a Check field's files with the changed files' affected tests, each once (RISA-1404)", () => {
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
-    const r = on("part/t/3", ["slice", base, "0"]);
+    const r = on("part/t/3", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("test file: loops/a.test.mjs\n");
-    expect(r.out).not.toContain("affected:");
+    expect(r.out).not.toContain("test file:");
+    expect(r.out).toContain("affected: loops/a.test.mjs src/x.mjs src/y.test.mjs\n");
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs src/y.test.mjs`]);
   });
 
   it("runs the hook as now with affectedTests unset", () => {
@@ -475,6 +476,123 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("check\n");
     } finally {
       writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+});
+
+describe("a slice's Check files and its changed files' affected tests, and its quarantined tests (RISA-1404, RISA-1409)", () => {
+  // A sample repo setting commands.testFile and affectedTests and a quarantine list.
+  // The affectedTests stub stands in for vitest related and the quarantine setup: a
+  // module's test is its .test.mjs beside it; a test file the list names is skipped
+  // unless RISA_QUARANTINE_RUN names it; a test run in $STUB_FAILING fails.
+  const PLAN =
+    "# T plan\n\n## Slice 7: names another test\n\nStack: no · Reads: a · Tests: unit · Check: src/other.test.mjs\n\n" +
+    "## Slice 8: names a quarantined test\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n";
+  const TESTS = [
+    "#!/bin/sh",
+    'for f in "$@"; do',
+    '  case $f in *.test.mjs) t=$f ;; *) t=${f%.mjs}.test.mjs; [ -f "$t" ] || continue ;; esac',
+    '  if cut -f1 work/quarantine.txt | grep -qxF "$t" && ! echo " $RISA_QUARANTINE_RUN " | grep -qF " $t "; then',
+    '    echo "skipped: $t"; continue',
+    "  fi",
+    '  echo "ran: $t"',
+    '  case ",$STUB_FAILING," in *",$t,"*) code=1 ;; esac',
+    "done",
+    "exit ${code:-0}",
+    "",
+  ].join("\n");
+  let q, base;
+  const git = (...a) => spawnSync("git", ["-C", q, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    q = join(root, "quarantine");
+    const test = "// a test\n";
+    makeRepo(q, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "work/quarantine.txt":
+          "# known flakes\nsrc/q.test.mjs\tq breaks\tSAM-1\nsrc/p.test.mjs\tp breaks\tSAM-2\n",
+        "stub-tests.sh": TESTS,
+        "src/m.mjs": "export const m = 1;\n",
+        "src/p.mjs": "export const p = 1;\n",
+        "src/m.test.mjs": test,
+        "src/p.test.mjs": test,
+        "src/q.test.mjs": test,
+        "src/other.test.mjs": test,
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(q, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "true",
+      testFile: "echo test file:",
+      affectedTests: "sh stub-tests.sh",
+    });
+    cfg.paths.quarantine = "work/quarantine.txt";
+    writeFileSync(join(q, "risa.json"), JSON.stringify(cfg));
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    for (const [n, file] of [
+      [7, "src/m.mjs"],
+      [8, "src/p.mjs"],
+    ]) {
+      git("checkout", "-q", "-B", `part/t/${n}`, base);
+      writeFileSync(join(q, file), "export const changed = 2;\n");
+      git("commit", "-qam", `slice ${n}`);
+    }
+  });
+  const on = (n, extra = {}) => {
+    git("checkout", "-q", `part/t/${n}`);
+    return hook(["slice", base, "0"], extra, q, q);
+  };
+
+  it("runs the Check file and the changed module's own test in one unit step", () => {
+    const r = on(7);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("test file:");
+    expect(r.out).toContain("ran: src/other.test.mjs\nran: src/m.test.mjs\n");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("fails the quick check when the changed module's own test fails, though the Check file passes", () => {
+    const r = on(7, { STUB_FAILING: "src/m.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.step).toBe("unit");
+    expect(r.failed).toEqual(["sh stub-tests.sh"]);
+  });
+
+  it("runs a quarantined test the Check field names, says so, and fails on its failure", () => {
+    const r = on(8, { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(
+      "The quarantine list names src/q.test.mjs, which the slice's Check field names: the slice is its fix, so its quarantined tests run",
+    );
+    expect(r.out).toContain("ran: src/q.test.mjs\n");
+    expect(on(8).status).toBe(0);
+  });
+
+  it("leaves a quarantined test the Check field doesn't name skipped", () => {
+    const r = on(8, { STUB_FAILING: "src/p.test.mjs" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("skipped: src/p.test.mjs\n");
+    expect(r.out).not.toContain("ran: src/p.test.mjs");
+  });
+
+  it("runs only the Check file, its quarantined tests too, with affectedTests unset", () => {
+    const cfg = JSON.parse(readFileSync(join(q, "risa.json"), "utf8"));
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(
+      join(q, "risa.json"),
+      JSON.stringify({ ...cfg, commands: { ...commands, testFile: "sh stub-tests.sh" } }),
+    );
+    try {
+      const r = on(8, { STUB_FAILING: "src/q.test.mjs,src/p.test.mjs" });
+      expect(r.status).toBe(1);
+      expect(r.out).toContain("ran: src/q.test.mjs\n");
+      expect(r.out).not.toContain("src/p.test.mjs");
+      expect(r.failed).toEqual(["src/q.test.mjs"]);
+    } finally {
+      writeFileSync(join(q, "risa.json"), JSON.stringify(cfg));
     }
   });
 });

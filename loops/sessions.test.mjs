@@ -799,7 +799,10 @@ describe("sessions start through the wrapper", () => {
     expect(printed.stdout).toContain(
       `cd ${join(loops, "hotfix-trim")} && ${scripts("session.sh")} hotfix-trim -- --model opus --remote-control hotfix-trim`,
     );
-    expect(run("prd.sh", ["hotfix", "trim", "--open", "--model", "sonnet"]).status).toBe(0);
+    // No tty here: RISA_OPEN_HERE keeps the in-place session a terminal would get (RISA-1418).
+    expect(
+      run("prd.sh", ["hotfix", "trim", "--open", "--model", "sonnet"], { RISA_OPEN_HERE: "1" }).status,
+    ).toBe(0);
     expect(record("hotfix-trim")).toMatchObject({
       pid: stubPid(),
       kind: "hotfix",
