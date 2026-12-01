@@ -21,7 +21,8 @@
 //
 // `--short` (RISA-1322, `status --short`) prints only a counts line (its argument, then
 // the live sessions), the dispatcher's first line and what's stuck or dead: each stuck
-// session the dispatcher's stuck watch holds, a check over its usual time, a `RISA:`
+// session the dispatcher's stuck watch holds, a `watchdog:` line when the autostart job
+// runs another release's watchdog (RISA-1436), a check over its usual time, a `RISA:`
 // flag line and a part skipped at its bound (shortStatus).
 //
 //   node status-extra.mjs [--short "<counts>"]
@@ -38,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
+import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import {
   codeHash,
   codeTarget,
@@ -571,13 +573,24 @@ export function stuckPart(stateFile, { now = Date.now() } = {}) {
 export const SHORT_PARTS = {
   live: (env) => `sessions live: ${liveSessions(/** @type {string} */ (env.RISA_SESSIONS_DIR))}\n`,
   stuck: (env) => stuckPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout()).state),
+  watchdog: (env) => watchdogPart(env),
 };
+
+/**
+ * The `watchdog:` line when the installed autostart job runs another release's watchdog
+ * (autostart.mjs otherRelease, RISA-1436), with the fix; "" otherwise.
+ * @param {NodeJS.ProcessEnv} [env] @param {string} [tool] the release's loops/ (default this one's)
+ */
+export function watchdogPart(env = process.env, tool) {
+  const r = otherRelease({ env, ...(tool ? { tool } : {}) });
+  return r ? `${otherReleaseLine(r)}\n` : "";
+}
 
 const WORKERS_HEADING = "WORKERS (age, usual time, state)";
 
 /**
  * `status --short`'s text from the parts' texts: COUNTS and the live sessions on one
- * line, then the dispatcher's first line, each stuck session, each check (a check
+ * line, then the dispatcher's first line, each stuck session, the watchdog's line, each check (a check
  * lease or a `check` command) past its slowest usual time, each `RISA:` flag line and
  * each part skipped at its bound. Pure.
  * @param {{ counts?: string, full: string, short: string }} input `full`: PARTS'
@@ -599,6 +612,7 @@ export function shortStatus({ counts = "", full, short }) {
       [counts, live].filter(Boolean).join(" · "),
       ...lines.filter((l) => l.startsWith("DISPATCHER: ")),
       ...own.filter((l) => l.startsWith("stuck: ")),
+      ...own.filter((l) => l.startsWith("watchdog: ")),
       ...slow,
       ...lines.filter((l) => l.startsWith("RISA:")),
       ...skipped(lines),

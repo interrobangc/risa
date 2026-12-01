@@ -14,8 +14,9 @@
 //       MAIN, refuses it.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
 //       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
-//       or JSON. A hub down: status's lines, exit 1; a hub without the facts table: a line
-//       naming `risa db migrate`, exit 1.
+//       or JSON; the text ends with a `watchdog:` line when this machine's autostart job
+//       runs another release's watchdog (RISA-1436). A hub down: status's lines, exit 1; a
+//       hub without the facts table: a line naming `risa db migrate`, exit 1.
 //
 // The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
 // `hub.url`. With none, each says so naming both and exits 1; so does a hub that doesn't
@@ -24,6 +25,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "./config.mjs";
+import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { cutover, dispatchersHere } from "./db-cutover.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import { HubDown, LOWEST_SCHEMA, connect, migrate, migrationFiles, redact, schemaOf } from "./hub-db.mjs";
@@ -257,6 +259,9 @@ function state(env, shown, json, out, err) {
   }
   const view = stateView(got.rows, Date.now());
   out(json ? JSON.stringify(view, null, 2) : renderState(view));
+  // The tender publishes from this machine's watchdog: one on another release stops (RISA-1436).
+  const other = json ? null : otherRelease({ env: /** @type {NodeJS.ProcessEnv} */ (env) });
+  if (other) out(otherReleaseLine(other));
   return 0;
 }
 
