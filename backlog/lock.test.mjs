@@ -46,7 +46,6 @@ const waiter = (id, all, { skew = 0, race = false, live = false } = {}) =>
   new Promise((resolve) => {
     const script = `
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { withLock } from ${JSON.stringify(LOCK_MJS)};
 const { B, ID, ALL, LOCK, SKEW, RACE, LIVE } = process.env;
 const realNow = Date.now;
