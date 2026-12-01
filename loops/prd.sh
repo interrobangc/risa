@@ -196,7 +196,7 @@ ${prd_cmd} <command>
                               \$RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
                               \$RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
     asks --go-between         live or none: whether the main backlog session relays questions
-    asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
+    asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
