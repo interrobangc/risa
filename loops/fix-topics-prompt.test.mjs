@@ -1,0 +1,131 @@
+// The triage lines' fix topics (RISA-1324): the backlog guide and the orchestrator
+// brief name the generic fixes-<cat> list, unless the project's backlog additions
+// have a "## Fix topics" section, which replaces it: then both point there instead.
+// Each case runs prompt.sh in a throwaway repo, on a copy of the fixture project's
+// config with or without those additions.
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+const HERE = new URL(".", import.meta.url).pathname;
+const FIXTURE_DIR = join(FIXTURE_CONFIG, "..");
+const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+
+const PLAN = `# Plan: T
+
+## Status
+
+| Slice | Wave | State |
+| ----- | ---- | ----- |
+| 1     | 1    | not started |
+
+## Slice 1: Stackless
+
+Stack: no · Reads: none · Tests: unit
+`;
+
+// A project's own fix topics, as Risa's docs/backlog.md has them: no fixes-ui, no fixes-tooling.
+const ADDITIONS = `<!-- The backlog role's additions: \`pnpm prd doc backlog\` prints them merged. -->
+
+# Backlog: this project
+
+## Fix topics
+
+Files fixes by urgency, not by kind. These rules replace the generic list:
+
+- **\`fixes-bug-urgent\`:** a fix that should run before other work.
+- **\`fixes-bug\`:** any other fix, at normal urgency.
+`;
+
+const GENERIC = [
+  "`fixes-bug` (wrong behaviour or data)",
+  "`fixes-perf` (speed and load)",
+  "`fixes-ui` (look, layout, wording, flow)",
+  "`fixes-tooling` (scripts, checks, tests, flakes)",
+  "`fixes-nit` (a small tidy users won't notice)",
+];
+const POINTER =
+  "this project's own fix topics replace the generic list: file into the one _Fix topics_ in `pnpm prd doc backlog` names";
+
+/**
+ * A throwaway repo with the prompt scripts copied in, and its config: the fixture
+ * project's, with backlog additions holding ADDITIONS when OWN (or none at all).
+ * @param {{ own: boolean, additions?: string }} opts
+ */
+function project({ own, additions = ADDITIONS }) {
+  const root = realpathSync(testTempDir("fix-topics-prompt-"));
+  const config = join(root, "project");
+  cpSync(FIXTURE_DIR, config, { recursive: true });
+  const raw = JSON.parse(readFileSync(join(config, "risa.json"), "utf8"));
+  if (own) {
+    writeFileSync(join(config, "docs/backlog.md"), additions);
+    raw.roles = { ...raw.roles, backlog: { additions: "docs/backlog.md" } };
+  }
+  writeFileSync(join(config, "risa.json"), `${JSON.stringify(raw, null, 2)}\n`);
+  const main = join(root, "main");
+  mkdirSync(join(main, "loops"), { recursive: true });
+  mkdirSync(join(main, "plans"), { recursive: true });
+  for (const f of [
+    "prompt.sh",
+    "lib.sh",
+    "config.mjs",
+    "doc.mjs",
+    "slice-fields.mjs",
+    "slice-brief.mjs",
+    "is-main.mjs",
+    "cross.mjs",
+    "machine.mjs",
+    "flavor.mjs",
+  ])
+    copyFileSync(join(HERE, f), join(main, "loops", f));
+  cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
+  writeFileSync(join(main, "plans/T-plan.md"), PLAN);
+  writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
+  git(root, "init", "-q", "-b", "dev", main);
+  git(main, "add", ".");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "chore: init");
+  /** @param {string[]} args */
+  return (...args) => {
+    const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: join(config, "risa.json") },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return r.stdout;
+  };
+}
+
+/** The guide's triage line and the brief's wave-boundary line, each the line naming small fixes. */
+const smallFixLine = (out) =>
+  out.split("\n").find((l) => l.includes("A small fix is `prd=fixes-<cat>`")) ?? "";
+
+describe("the fix-topic lines", () => {
+  it("point to the project's own _Fix topics_ when its backlog additions have them", () => {
+    const prompt = project({ own: true });
+    for (const out of [prompt("backlog", "--guide"), prompt("orchestrator", "T")]) {
+      expect(smallFixLine(out)).toContain(POINTER);
+      expect(out).not.toContain("fixes-ui");
+      expect(out).not.toContain("fixes-tooling");
+      expect(out).not.toContain("a tie-break for triage only");
+    }
+  });
+
+  it("list the generic topics with no _Fix topics_ section, as before", () => {
+    for (const prompt of [
+      project({ own: false }),
+      project({ own: true, additions: "# Backlog: this project\n\n## Triage\n\nAsk first.\n" }),
+    ]) {
+      for (const out of [prompt("backlog", "--guide"), prompt("orchestrator", "T")]) {
+        const line = smallFixLine(out);
+        for (const topic of GENERIC) expect(line).toContain(topic);
+        expect(line).toContain("a tie-break for triage only (plans/fixes-rules.md)");
+        expect(out).not.toContain("_Fix topics_");
+      }
+    }
+  });
+});
