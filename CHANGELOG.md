@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.5.6
+
 ### Changes a project may need to act on
 
 - Nothing to act on. A project's sessions gain `risa report` in their prompts with this release; no config key changes.
