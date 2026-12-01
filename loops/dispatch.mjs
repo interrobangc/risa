@@ -358,8 +358,10 @@ import {
   clearKeepStops,
   keepAliveDecision,
   TENDER_KIND,
+  COORDINATOR_KIND,
   keepAnswerAction,
   keptKinds,
+  hubConfigured,
 } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
@@ -2105,8 +2107,8 @@ function requestStep(
       rotatingAt: r.rotatingAt,
     })),
     processes: processLines(env),
-    // The tender is no backlog session: its open never counts toward the limit.
-    starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND),
+    // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
+    starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
     paused: Boolean(state.paused),
     max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
     now,
@@ -4425,8 +4427,9 @@ export function tick(
   /** @type {Record<string, string>} */
   const unready = {};
   // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
-  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender).
-  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = homeBlocked;
+  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
+  // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
+  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = homeBlocked;
   if (homeInbox) unready.inbox = homeInbox;
   if (env.RISA_KEEP_SESSIONS !== "off" && !unready.inbox) {
     const why = inboxUntrusted(inboxDirOf(records.find((r) => r.name === "inbox")?.record, env));
@@ -4438,7 +4441,7 @@ export function tick(
     }
   }
   const keepDecisions = keepAliveDecision({
-    kinds: keptKinds(env),
+    kinds: keptKinds(env, { hub: hubConfigured(env) }),
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
@@ -4454,7 +4457,7 @@ export function tick(
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
       out(
-        `keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${dryRun && d.kind === TENDER_KIND && d.action === "open" ? "would open" : d.action} (${d.why})`}`,
+        `keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${dryRun && (d.kind === TENDER_KIND || d.kind === COORDINATOR_KIND) && d.action === "open" ? "would open" : d.action} (${d.why})`}`,
       );
 
   // Session requests: after the keep-alive (a kept session it opens counts), before starts.

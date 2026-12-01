@@ -1,6 +1,7 @@
 // The dispatcher's keep-alive: one session of each kept kind (`backlog`, `inbox`,
-// and `tender` unless RISA_TENDER is `off`: keptKinds) stays open, outside the PRD slots. Pure: the facts in, one decision per kind
-// out; dispatch.mjs gathers and acts.
+// and `tender` unless RISA_TENDER is `off`; `coordinator` with a hub configured: keptKinds)
+// stays open, outside the PRD slots. Pure: the facts in, one decision per kind out;
+// dispatch.mjs gathers and acts.
 //
 // A kind with a reason in `unready` isn't opened: the inbox session's bare
 // directory before Claude Code has been told once, by hand, to trust it (its
@@ -32,7 +33,7 @@ import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { runs } from "./sessions.mjs";
 import { CLAUDE } from "./host.mjs";
-import { WORK_VAR } from "./machine.mjs";
+import { WORK_VAR, hubUrlOf, loadMachineConfig } from "./machine.mjs";
 
 /**
  * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
@@ -52,8 +53,32 @@ export const KEPT_KINDS = ["backlog", "inbox"];
 /** The tender (queue-tender): kept beside them unless RISA_TENDER is `off`. */
 export const TENDER_KIND = "tender";
 /** The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`. */
-export const keptKinds = (/** @type {Record<string, string | undefined>} */ env = process.env) =>
-  env.RISA_TENDER === "off" ? [...KEPT_KINDS] : [...KEPT_KINDS, TENDER_KIND];
+/**
+ * The coordinator (agent-roles): kept beside them when a hub is configured (its notes are hub
+ * rows only). Not in KEPT_KINDS, so the drain ends it at a usage limit like the tender.
+ */
+export const COORDINATOR_KIND = "coordinator";
+/**
+ * The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`,
+ * plus the coordinator when opts.hub (a hub URL is configured: live-backend.mjs hubEnv).
+ */
+export const keptKinds = (
+  /** @type {Record<string, string | undefined>} */ env = process.env,
+  /** @type {{ hub?: boolean }} */ { hub = false } = {},
+) => [...KEPT_KINDS, ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]), ...(hub ? [COORDINATOR_KIND] : [])];
+/**
+ * Whether a hub is configured, as live-backend.mjs hubEnv reads it: RISA_HUB_URL when set (empty:
+ * none), else the machine config's `hub.url`; an unreadable machine config is none. For keptKinds.
+ */
+export function hubConfigured(/** @type {Record<string, string | undefined>} */ env = process.env) {
+  let machine = null;
+  try {
+    if (env.RISA_HUB_URL === undefined) machine = loadMachineConfig({ env });
+  } catch {
+    /* none */
+  }
+  return Boolean(hubUrlOf(machine, env));
+}
 /** The answers the keep-alive question offers. */
 export const KEEP_OPTIONS = ["open again", "stop keeping it alive"];
 /** This many quick deaths in a row get the question instead of another open. */

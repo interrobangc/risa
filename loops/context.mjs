@@ -14,7 +14,7 @@
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
 // orchestrator, 160k/200k/250k for a planner, 90k/125k and no hard for a backlog or inbox
-// session, 60k soft and 90k hard for the tender). Past soft a reminder comes every further
+// session, 60k soft and 90k hard for the tender, 60k/90k/110k for the coordinator). Past soft a reminder comes every further
 // 25k; past urgent (`urgentOverAt`) and past hard (`hardOverAt`) at the crossing and every
 // RISA_CONTEXT_REMIND_MIN (10). An orchestrator: past soft, rotate unasked at the next wave
 // boundary, never --mid-wave; past urgent, start no new slice and rotate once those in
@@ -25,8 +25,12 @@
 // not talking with the user hands off unasked at the next pause (RISA-1270). The tender
 // (kind `tender`): past soft it hands off unasked once the items in hand are taken, past
 // hard at once, by `bye` (the dispatcher opens a fresh one); it has no urgent step. The
-// dispatcher's follow-up starts at the hard limit (the orchestrator's, for a session with
-// none of its own). A planner (kind
+// The coordinator (kind `coordinator`, 60k/90k/110k) never rotates and writes no brief:
+// past soft it finishes the message in hand, notes each open thread (`coordinator note`)
+// and runs `bye`; past urgent it takes no new message and does so now; past hard it runs
+// `bye` at once, noting only what is unsaved; the dispatcher opens a fresh one, which reads
+// the notes. The dispatcher's follow-up starts at the hard limit (the orchestrator's, for a
+// session with none of its own). A planner (kind
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
 // for landing the plan; past urgent, hand over at the next commit; past hard, land it if
 // that is the next step, else hand over (commit what is written with a _Hand-over_ note,
@@ -34,7 +38,7 @@
 //
 // A subagent's call (the hook input has `agent_id`) is sized from that agent's
 // own transcript, and its state is kept apart, so it never counts as the
-// session's. A backlog, inbox or tender session's subagents get no reminder: they have no
+// session's. A backlog, inbox, tender or coordinator session's subagents get no reminder: they have no
 // orchestrator to hand off to. The inbox session's reminder has it hand off by
 // the command its prompt names (the main checkout's path: it runs outside it). Any other subagent has two fixed limits: past
 // the soft one a reminder asks it to judge, again every further 25k; past the
@@ -67,10 +71,10 @@
 //   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null)
 //
 // A project sets any of the three per role in risa.json (roles.<role>.context.{soft,urgent,hard}:
-// orchestrator, planner, backlog, inbox, tender). Env is the last word, for every kind: RISA_CONTEXT_LIMIT
+// orchestrator, planner, backlog, inbox, tender, coordinator). Env is the last word, for every kind: RISA_CONTEXT_LIMIT
 // (soft), RISA_CONTEXT_URGENT_LIMIT (urgent, kept between soft and hard), RISA_CONTEXT_HARD_LIMIT
 // (hard, never below soft) and RISA_CONTEXT_REMIND_MIN (10) are for orchestrators, planners,
-// backlog, inbox and tender sessions; a subagent's limits are constants.
+// backlog, inbox, tender and coordinator sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import {
@@ -124,6 +128,7 @@ const LIMITS = {
   inbox: { soft: 90_000, urgent: 125_000, hard: 225_000 },
   backlog: { soft: 90_000, urgent: 125_000, hard: 225_000 },
   tender: { soft: 60_000, urgent: 90_000, hard: 90_000 },
+  coordinator: { soft: 60_000, urgent: 90_000, hard: 110_000 },
 };
 /** The role name risa.json uses for a session kind (`roles.<role>.context`). */
 const ROLE_OF = {
@@ -132,6 +137,7 @@ const ROLE_OF = {
   inbox: "inbox",
   backlog: "backlog",
   tender: "tender",
+  coordinator: "coordinator",
 };
 /** The project's config, or null when it doesn't load: the hook never fails on it. */
 const configOrNull = (/** @type {NodeJS.ProcessEnv} */ env) => {
@@ -301,6 +307,33 @@ export function tenderReminder(/** @type {number} */ size, /** @type {number} */
   return `Context watch: the tender is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off now, without asking: finish and mark the step in hand and file its report, take no other item, then run \`${toolCmd.prd} bye\` and do nothing after it; the dispatcher opens a fresh tender, and your marks are kept.`;
 }
 
+/** The coordinator's way out: a fresh one reads the notes. It never writes a brief. */
+const coordinatorFresh = () =>
+  `the dispatcher opens a fresh coordinator, which reads your notes (\`${toolCmd.prd} coordinator\`); write no brief`;
+
+/** The coordinator past soft: finish the message in hand, note each open thread, then bye. */
+export function coordinatorSoftReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ soft,
+  /** @type {number} */ hard,
+) {
+  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Hand off without asking: finish the message in hand, note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+}
+
+/** The coordinator past urgent: take no new message; note and bye now. */
+export function coordinatorUrgentReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ urgent,
+  /** @type {number} */ hard,
+) {
+  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Take no new message. Hand off now, without asking: note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}.`;
+}
+
+/** The coordinator past hard: bye at once, noting only what is unsaved. */
+export function coordinatorReminder(/** @type {number} */ size, /** @type {number} */ hard) {
+  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off at once, without asking: note only what is not yet saved (\`${toolCmd.prd} coordinator note "<text>"\`), then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}.`;
+}
+
 /** A planner's rotate: a brief at the path `rotate --self --brief-path` names, then `rotate --self --brief`. */
 function plannerRotate() {
   return `run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write it there (what's in hand and what's next; it points at the _Hand-over_ section), then run \`${toolCmd.prd} rotate --self --brief <that file>\`: a fresh planner opens on this worktree under the same name and model and this one ends, so say nothing after it`;
@@ -392,9 +425,10 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  * is given the orchestrator's, where the dispatcher's follow-up starts).
  * @param {any} current the record, or null
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, plan?: { topic: string } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string } | null }} facts
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
+ *   `coordinator`: the coordinator, which notes its open threads and hands off by `bye`.
  *   `plan`: a planner's topic and whether it runs unattended; its reminders are a planner's
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
@@ -415,7 +449,7 @@ export function hookDecision(
  * hookDecision's size part. Pure.
  * @param {any} current
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, plan?: { topic: string } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string } | null }} facts
  * @returns {{ record: any, message: string | null }}
  */
 function sizeDecision(
@@ -432,6 +466,7 @@ function sizeDecision(
     backlog = false,
     inbox = "",
     tender = false,
+    coordinator = false,
     plan = null,
   },
 ) {
@@ -469,6 +504,7 @@ function sizeDecision(
     record.remindedAt = at;
     if (asks) return { record, message: backlogNudge(size, limit, overUrgent ? urgent : undefined, inbox) };
     if (tender) return { record, message: tenderReminder(size, hard) };
+    if (coordinator) return { record, message: coordinatorReminder(size, hard) };
     if (plan) return { record, message: plannerReminder(size, hard, plan.topic) };
     return { record, message: orchestratorNudge(size, hard) };
   }
@@ -481,6 +517,7 @@ function sizeDecision(
     record.remindedAt = at;
     const u = /** @type {number} */ (urgent);
     if (asks) return { record, message: backlogUrgentReminder(size, u, inbox) };
+    if (coordinator) return { record, message: coordinatorUrgentReminder(size, u, hard) };
     if (plan) return { record, message: plannerUrgentReminder(size, u, hard, plan.topic) };
     return { record, message: orchestratorUrgentReminder(size, u, hard) };
   }
@@ -493,9 +530,11 @@ function sizeDecision(
         ? null
         : tender
           ? tenderSoftReminder(size, limit, hard)
-          : plan
-            ? plannerSoftReminder(size, limit, hard, plan.topic)
-            : orchestratorSoftReminder(size, limit, hard),
+          : coordinator
+            ? coordinatorSoftReminder(size, limit, hard)
+            : plan
+              ? plannerSoftReminder(size, limit, hard, plan.topic)
+              : orchestratorSoftReminder(size, limit, hard),
     };
   // Past hard: at the crossing, then every remindMs.
   const crossed = record.hardOverAt === at;
@@ -503,6 +542,7 @@ function sizeDecision(
     return { record, message: null };
   record.remindedAt = at;
   if (tender) return { record, message: tenderReminder(size, hard) };
+  if (coordinator) return { record, message: coordinatorReminder(size, hard) };
   if (plan) return { record, message: plannerReminder(size, hard, plan.topic) };
   return { record, message: orchestratorReminder(size, hard) };
 }
@@ -571,7 +611,10 @@ export function sizeNote(
 //
 // The project's main backlog session (kind `backlog`, named `backlog`) gets the
 // waiting messages of its mailbox (messages.mjs) at its own next tool call, never a
-// subagent's: three at most, then a line naming `messages`. Each is stamped
+// subagent's: three at most, then a line naming `messages`. While a coordinator is live
+// (coordinator-live.mjs coordinatorLiveIn, on this sessions folder) it is the mailbox's one
+// reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
+// instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
 // delivered once it is in the hook's output. A mailbox that can't be read gives none.
 // A console message that verifies (messages.mjs's verifyConsole) is the user's word,
 // under its own header; one that doesn't is a peer's, marked an unverified claim.
@@ -615,7 +658,22 @@ export function messagesNote(list, more, now = Date.now(), key = null) {
 
 const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.text === "string";
 
-/** The main backlog session's undelivered messages (its first few, and how many more), or null. */
+/**
+ * Whether a coordinator is live in SESSIONS. Loaded when first used (only with mail
+ * waiting), as slice-handoff.mjs is; a copy of the scripts without it has none.
+ */
+function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
+  /** @type {typeof import("./coordinator-live.mjs")} */
+  let mod;
+  try {
+    mod = require("./coordinator-live.mjs");
+  } catch {
+    return false;
+  }
+  return mod.coordinatorLiveIn(sessions, now);
+}
+
+/** The mailbox reader's undelivered messages (its first few, and how many more), or null. */
 function waitingMessages(
   /** @type {any} */ session,
   /** @type {string} */ name,
@@ -623,12 +681,16 @@ function waitingMessages(
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
 ) {
-  if (session.kind !== "backlog" || name !== "backlog") return null;
+  const backlog = session.kind === "backlog" && name === "backlog";
+  const coordinator = session.kind === "coordinator" && name === "coordinator";
+  if (!backlog && !coordinator) return null;
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const dir = ownMailbox(dirname(dirname(sessions)), env);
     const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
     if (!waiting.length) return null;
+    // One reader: the coordinator while it is live, else the backlog session.
+    if (coordinatorLiveAt(sessions, now) !== coordinator) return null;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
@@ -693,7 +755,7 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   const c = claudeInput(input);
   if (!c) return "";
   if (c.event !== null && c.event !== "PostToolUse") return "";
-  // Messages, for the main backlog session's own call; they never wait on the size step.
+  // Messages, for the mailbox reader's own call; they never wait on the size step.
   const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now);
   /** @type {string | null} */
   let reminder = null;
@@ -723,7 +785,8 @@ function sizeReminder(
   const backlog = session.kind === "backlog";
   const inbox = session.kind === "inbox" ? inboxRotate(dirname(dirname(sessions))) : "";
   const tender = session.kind === "tender";
-  if (loop && (backlog || inbox || tender)) return null;
+  const coordinator = session.kind === "coordinator";
+  if (loop && (backlog || inbox || tender || coordinator)) return null;
   const plan = session.kind === "plan" ? { topic: session.topic || name.replace(/^plan-/, "") } : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
   if (typeof transcript !== "string") return null;
@@ -752,6 +815,7 @@ function sizeReminder(
       backlog,
       inbox,
       tender,
+      coordinator,
       plan,
       swap,
     });
