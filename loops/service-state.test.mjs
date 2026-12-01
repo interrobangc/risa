@@ -130,6 +130,66 @@ describe("stateOf", () => {
   });
 });
 
+describe("stateOf for a worktree copy", () => {
+  /** A temp main checkout and a worktree of it one commit ahead, with a copy record. */
+  function copySetup(extra = {}) {
+    const { main, commit } = mainCheckout();
+    const mainHead = commit("second");
+    const dir = join(testTempDir("service-state-wt-"), "feature-x");
+    execFileSync("git", ["-C", main, ...GIT, "worktree", "add", "-q", "-b", "feature-x", dir], {
+      encoding: "utf8",
+    });
+    execFileSync("git", ["-C", dir, ...GIT, "commit", "-q", "--allow-empty", "-m", "branch"]);
+    const wtHead = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const svc = record(main, {
+      name: "web@feature-x",
+      base: "web",
+      label: "com.sample.service-web.feature-x",
+      dir,
+      port: 5300,
+      ...extra,
+    });
+    return { main, dir, mainHead, wtHead, svc, host: fakeHost({ [svc.label]: 77 }) };
+  }
+
+  it("reads the copy's state from the worktree's state file, not the main checkout's", () => {
+    const { main, dir, wtHead, svc, host } = copySetup();
+    writeState(main, "web@feature-x", { waitingOn: "docker ps", at: "2026-12-01T08:00:00.000Z" });
+    writeState(dir, "web@feature-x", { startedAt: "2026-12-01T09:00:00.000Z", sha: wtHead });
+    const state = stateOf(svc, { host });
+    expect(state.up).toBe(true);
+    expect(state.waitingOn).toBe(null);
+    expect(state.startedAt).toBe("2026-12-01T09:00:00.000Z");
+  });
+
+  it("calls a copy up on its worktree's HEAD current, not behind", () => {
+    const { dir, mainHead, wtHead, svc, host } = copySetup();
+    expect(wtHead).not.toBe(mainHead);
+    writeState(dir, "web@feature-x", { startedAt: "2026-12-01T09:00:00.000Z", sha: wtHead });
+    expect(stateOf(svc, { host }).current).toBe(true);
+    writeState(dir, "web@feature-x", { startedAt: "2026-12-01T09:00:00.000Z", sha: mainHead });
+    expect(stateOf(svc, { host }).current).toBe(false);
+  });
+
+  it("runs the copy's health command in the worktree", () => {
+    const { main, dir, svc, host } = copySetup();
+    writeState(dir, "web@feature-x", {});
+    writeFileSync(join(dir, "only-here"), "");
+    expect(stateOf({ ...svc, health: "test -f only-here" }, { host }).healthy).toBe(true);
+    writeFileSync(join(main, "only-main"), "");
+    expect(stateOf({ ...svc, health: "test -f only-main" }, { host }).healthy).toBe(false);
+  });
+
+  it("reads a main record whose dir is its main checkout as before", () => {
+    const { main, mainHead } = copySetup();
+    writeState(main, "web", { startedAt: "2026-12-01T08:00:00.000Z", sha: mainHead });
+    writeFileSync(join(main, "only-main"), "");
+    const svc = record(main, { dir: main, health: "test -f only-main" });
+    const state = stateOf(svc, { host: fakeHost({ [svc.label]: 5 }) });
+    expect(state).toMatchObject({ up: true, sha: mainHead, current: true, healthy: true });
+  });
+});
+
 describe("serviceLine", () => {
   const svc = { name: "web", port: 5175 };
   const now = Date.parse("2026-12-01T11:12:30.000Z");
