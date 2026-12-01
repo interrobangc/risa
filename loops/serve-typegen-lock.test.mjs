@@ -12,11 +12,17 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env } = process.env;
 
-// The stub: a busy folder it makes on start (failing when it is there) and removes at
-// its end, a line in the log for each run.
+// The stub, timed by markers, not sleeps (CI's timing is anyone's): it first waits
+// (a barrier) until two runs have started (a started.* file in $GEN_DIR each, made
+// before the run takes the lock), then makes a busy folder, failing when it is there.
+// With GEN_HOLD it keeps the folder until the other run has hit it (an overlap line),
+// so that without the lock the overlap always happens. A line in the log per run; each
+// wait gives up after 30 s.
 const STUB =
+  'i=0; while [ "$(ls "$GEN_DIR" | grep -c ^started)" -lt 2 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
   'mkdir gen.busy 2>/dev/null || { echo overlap >> "$GEN_LOG"; exit 9; }; ' +
-  'sleep 1; rmdir gen.busy; echo ran >> "$GEN_LOG"';
+  'i=0; while [ -n "$GEN_HOLD" ] && ! grep -q overlap "$GEN_LOG" && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
+  'rmdir gen.busy; echo ran >> "$GEN_LOG"';
 
 /** A sample repo whose typegen is the stub, with a worktree at .loops/w; its paths. */
 function fixture() {
@@ -44,20 +50,25 @@ function fixture() {
   for (const d of ["home", "cache"]) mkdirSync(join(tmp, d));
   const log = join(tmp, "gen.log");
   writeFileSync(log, "");
+  const gen = join(tmp, "gen");
+  mkdirSync(gen);
   const runEnv = {
     ...env,
     HOME: join(tmp, "home"),
     TMPDIR: join(tmp, "cache"),
     RISA_MACHINE_CONFIG: machine,
     GEN_LOG: log,
+    GEN_DIR: gen,
   };
   const lock = join(main, ".git", "worktrees", "w", `${config.name}-typegen.lock`);
-  return { main, wt, log, lock, runEnv };
+  return { main, wt, log, lock, gen, runEnv };
 }
 
-/** One typegen under the lock, from the worktree, as a bash line. */
-const oneRun = (/** @type {string} */ main) =>
-  `bash -c 'source "${main}/loops/lib.sh" && with_typegen_lock "$PWD" run_project typegen'`;
+/** One typegen under the lock (bare: without it), from the worktree, as a bash line; its
+ * started marker is made before the lock is taken. */
+const oneRun = (/** @type {string} */ main, bare = false) =>
+  `bash -c 'touch "$GEN_DIR/started.$$"; source "${main}/loops/lib.sh" && ` +
+  `${bare ? "" : 'with_typegen_lock "$PWD" '}run_project typegen'`;
 
 describe("with_typegen_lock", () => {
   it("runs two typegens started at once in one worktree one after the other", () => {
@@ -76,11 +87,11 @@ describe("with_typegen_lock", () => {
 
   it("without the lock the stub fails on the overlap (the fault it guards)", () => {
     const { main, wt, log, runEnv } = fixture();
-    const bare = `bash -c 'source "${main}/loops/lib.sh" && run_project typegen'`;
+    const bare = oneRun(main, true);
     const r = runGroup("bash", ["-c", `${bare} & ${bare} & wait`], {
       cwd: wt,
       encoding: "utf8",
-      env: runEnv,
+      env: { ...runEnv, GEN_HOLD: "1" },
       limit: 60,
     });
     expect(r.status).toBe(0);
@@ -88,7 +99,8 @@ describe("with_typegen_lock", () => {
   });
 
   it("takes over a lock left by a dead pid", () => {
-    const { main, wt, log, lock, runEnv } = fixture();
+    const { main, wt, log, lock, gen, runEnv } = fixture();
+    writeFileSync(join(gen, "started.other"), ""); // one run: the barrier's other half
     const gone = spawnSync("true").pid;
     mkdirSync(lock);
     writeFileSync(join(lock, "holder"), `${gone}\nMon Jan  1 00:00:00 2001\n`);
@@ -100,8 +112,10 @@ describe("with_typegen_lock", () => {
   });
 
   it("waits on a live holder's lock, however old", () => {
-    const { main, wt, log, lock, runEnv } = fixture();
-    // This test's own process holds it until the 1.5 s timer frees it.
+    const { main, wt, log, lock, gen, runEnv } = fixture();
+    writeFileSync(join(gen, "started.other"), "");
+    // This test's own process holds it; the releaser frees it once the run says it
+    // waits, noting "early" when the typegen ran before that.
     mkdirSync(lock);
     const started = execFileSync("ps", ["-p", String(process.pid), "-o", "lstart="], {
       encoding: "utf8",
@@ -109,7 +123,12 @@ describe("with_typegen_lock", () => {
     writeFileSync(join(lock, "holder"), `${process.pid}\n${started.replace(/\s+/g, " ")}\n`);
     const r = runGroup(
       "bash",
-      ["-c", `(sleep 1.5; [ -s "${log}" ] && echo early >> "${log}"; rm -rf "${lock}") & ${oneRun(main)}`],
+      [
+        "-c",
+        `err="${gen}/err"; : > "$err"; ` +
+          `(i=0; until grep -q waiting "$err" || [ $i -ge 300 ]; do sleep 0.1; i=$((i+1)); done; ` +
+          `[ -s "${log}" ] && echo early >> "${log}"; rm -rf "${lock}") & ${oneRun(main)} 2>> "$err"; wait`,
+      ],
       { cwd: wt, encoding: "utf8", env: runEnv, limit: 60 },
     );
     expect(r.status).toBe(0);
