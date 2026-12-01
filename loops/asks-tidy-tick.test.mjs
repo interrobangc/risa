@@ -8,16 +8,7 @@
 // is untouched. The throwaway repo is dispatch-fixture.mjs's; nothing real is started. All of it
 // is fictional.
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAsk, dismissAsk, doneTopicsOf, getAsk, tidyAsks } from "./asks.mjs";
@@ -37,6 +28,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 useDispatchRepo();
 
@@ -157,7 +149,7 @@ describe("reports retire with their topic", () => {
   });
 
   it("tidyAsks: an hour-old report on a done topic expires, a running topic's stays, upstream waits for its age, a question is untouched", () => {
-    const dir = mkdtempSync(join(tmpdir(), "asks-retire-"));
+    const dir = tempDir("asks-retire-");
     try {
       const at = (/** @type {number} */ s) => s * 1000;
       const done = createAsk(dir, { kind: "report", topic: "d", text: "Landed.", now: at(T0 - HOUR_S) });

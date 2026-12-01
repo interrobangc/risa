@@ -2,8 +2,7 @@
 // `risa account status`. Every machine config, state file, Claude config folder and
 // readings folder here is a temp one; none is the machine's own.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
@@ -26,6 +25,7 @@ import {
 } from "./account.mjs";
 import { toolCmd } from "./config.mjs";
 import { drainSettings } from "./drain.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
 const ACCOUNTS = [
@@ -35,7 +35,7 @@ const ACCOUNTS = [
 
 let tmp = "";
 beforeAll(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), "account-")));
+  tmp = realpathSync(tempDir("account-"));
 });
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 

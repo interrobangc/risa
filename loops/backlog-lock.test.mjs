@@ -15,7 +15,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -23,17 +22,17 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, repo, lock;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-lock-")));
+  root = realpathSync(tempDir("backlog-lock-"));
   repo = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
   cpSync(HERE, join(repo, "loops"), { recursive: true, filter: (src) => !src.endsWith(".test.mjs") });

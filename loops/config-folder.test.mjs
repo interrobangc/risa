@@ -4,16 +4,16 @@
 // the risa.json form. Every machine config here is a temp file; none is the machine's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { projectProblems } from "./project-check.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { readRules } from "./skeptics.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "config-folder-")));
+const tmp = realpathSync(tempDir("config-folder-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const { RISA_CONFIG: _, ...env } = process.env;

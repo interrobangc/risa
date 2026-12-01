@@ -11,18 +11,17 @@ import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { makeRepo } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
 let BROWSER;
@@ -99,7 +98,7 @@ gone/*    specgone
 let root, repo, env;
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "browser-test-")));
+  root = realpathSync(tempDir("browser-test-"));
   repo = join(root, "repo");
   const files = {
     "tools/checks": MANIFEST,

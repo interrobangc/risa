@@ -2,12 +2,12 @@
 // repo runs `job.mjs tick` each tick, against a temp RISA_JOBS_DIR holding short shell
 // commands as jobs (no Claude session).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readRecord } from "./job.mjs";
 import { HERE, loops, ok, T0, until, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 useDispatchRepo();
 
@@ -64,7 +64,7 @@ const lostRecord = (/** @type {string} */ id, /** @type {Record<string, unknown>
 };
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "dispatch-jobs-"));
+  root = tempDir("dispatch-jobs-");
   jobs = join(root, "jobs");
   const asks = join(root, "asks");
   mkdirSync(jobs);
