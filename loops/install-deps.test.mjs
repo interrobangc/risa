@@ -123,17 +123,17 @@ describe("installDeps", () => {
 });
 
 describe("install()", () => {
-  it("installs a fresh clone's optional peers once, and a reinstall runs nothing", () => {
+  it("installs a fresh clone's optional peers once, and a reinstall runs nothing", async () => {
     const root = realpathSync(testTempDir("install-deps-"));
     const src = source(root);
     const home = join(root, "home");
     const { calls, run } = recorder();
-    install(["9.9.9", "--from", `file://${src}`], root, { home, run });
-    install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
     expect(calls).toEqual([{ line: COMMAND, cwd: join(home, ".risa", "releases", "v9.9.9") }]);
   });
 
-  it("installs the optional peers of a release already there without them (the reused path)", () => {
+  it("installs the optional peers of a release already there without them (the reused path)", async () => {
     const root = realpathSync(testTempDir("install-deps-"));
     const src = source(root);
     const home = join(root, "home");
@@ -151,7 +151,7 @@ describe("install()", () => {
     ]);
     expect(existsSync(join(folder, "node_modules"))).toBe(false);
     const { calls, run } = recorder();
-    install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
     expect(calls).toEqual([{ line: COMMAND, cwd: folder }]);
   });
 });

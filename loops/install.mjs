@@ -32,7 +32,6 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { binLink, relink } from "./link-check.mjs";
 
 /** A release version: 1.2.3, with an optional pre-release or build part. */
 const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
@@ -206,7 +205,7 @@ export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) 
  * @param {string[]} argv @param {string} tool
  * @param {{ home?: string, run?: DepsRunner }} [opts]
  */
-export function install(argv, tool, { home = process.env.HOME || homedir(), run } = {}) {
+export async function install(argv, tool, { home = process.env.HOME || homedir(), run } = {}) {
   const noLink = argv.includes("--no-link");
   const args = argv.filter((a) => a !== "--no-link");
   const i = args.indexOf("--from");
@@ -276,6 +275,9 @@ export function install(argv, tool, { home = process.env.HOME || homedir(), run 
   });
   if (check.status !== 0) refuse(`risa install: ${tag} is at ${folder} but its machine check failed (above)`);
   console.log(`${verb}=${folder}`);
+  // Loaded here, not at the top: hub-db.mjs imports this file, and a release copy
+  // holding only the two (install-deps.test.mjs) must still load.
+  const { binLink, relink } = await import("./link-check.mjs");
   const env = { ...process.env, HOME: home };
   const link = noLink ? null : binLink(env);
   console.log(
@@ -286,5 +288,5 @@ export function install(argv, tool, { home = process.env.HOME || homedir(), run 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const [verb, ...args] = process.argv.slice(2);
   if (verb !== "install") refuse("usage: install.mjs install <version> [--from <url>] [--no-link]");
-  install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
+  await install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
 }
