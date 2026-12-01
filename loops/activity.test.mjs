@@ -98,6 +98,64 @@ describe("activityOf", () => {
     ]);
     expect(r.subagents).toEqual([]);
   });
+
+  it("lists a foreground call then a background command, each flagged", () => {
+    const r = activityOf(
+      {
+        busyAt: at(10),
+        running: { f1: { tool: "Bash", at: at(2), command: "git status" } },
+        background: {
+          b2: { command: "pnpm dev", at: at(4), taskId: "bg-2" },
+          b1: { command: "risa job wait 7", at: at(8), taskId: null },
+        },
+      },
+      { now: NOW },
+    );
+    expect(r.commands).toEqual([
+      { text: "git status", startedAt: at(2), background: false },
+      { text: "risa job wait 7", startedAt: at(8), background: true },
+      { text: "pnpm dev", startedAt: at(4), background: true },
+    ]);
+  });
+
+  it("lists the subagents with their fields, oldest first", () => {
+    const r = activityOf(
+      {
+        busyAt: at(10),
+        stoppedAt: at(1),
+        running: {},
+        subagents: {
+          s2: {
+            label: "Review the diff",
+            type: "general-purpose",
+            model: null,
+            at: at(3),
+            background: true,
+            taskId: "a-2",
+          },
+          s1: {
+            label: "Find the readers",
+            type: "Explore",
+            model: "haiku",
+            at: at(6),
+            background: false,
+            taskId: null,
+          },
+        },
+      },
+      { now: NOW },
+    );
+    expect(r.subagents).toEqual([
+      { label: "Find the readers", type: "Explore", model: "haiku", startedAt: at(6), background: false },
+      { label: "Review the diff", type: "general-purpose", model: null, startedAt: at(3), background: true },
+    ]);
+    expect(r.state).toBe("idle");
+  });
+
+  it("gives empty lists for a record without the new maps", () => {
+    const r = activityOf({ busyAt: at(3), stoppedAt: at(1), running: {} }, { now: NOW });
+    expect(r).toMatchObject({ commands: [], subagents: [] });
+  });
 });
 
 /** The fixture: .loops with .sessions, .heartbeat and .jobs. */
@@ -265,6 +323,17 @@ describe("risa activity (the CLI)", () => {
       stoppedAt: at(1),
       promptAt: at(3),
       running: {},
+      background: { b1: { command: "pnpm dev", at: at(2), taskId: "bg-1" } },
+      subagents: {
+        s1: {
+          label: "Find the readers",
+          type: "Explore",
+          model: "haiku",
+          at: at(2),
+          background: true,
+          taskId: null,
+        },
+      },
     });
     f.job({
       id: "prd-me-job",
@@ -298,8 +367,10 @@ describe("risa activity (the CLI)", () => {
         state: "idle",
         since: at(1),
         userAt: at(3),
-        commands: [],
-        subagents: [],
+        commands: [{ text: "pnpm dev", startedAt: at(2), background: true }],
+        subagents: [
+          { label: "Find the readers", type: "Explore", model: "haiku", startedAt: at(2), background: true },
+        ],
         jobs: [{ id: "prd-me-job", name: "slice check", state: "waiting", startedAt: at(5) }],
       },
     ]);
