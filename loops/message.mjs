@@ -21,7 +21,9 @@
 // names this project's own only, and so is where a local send to itself goes: the
 // mailbox its backlog session's hook and `messages --wait` read, never an inbox
 // session's);
-// a store send appends to `<project>.messages.json` through the store module. --wait
+// a store send appends to `<project>.messages.json` through the store module, or with
+// `messages` on the hub (live-backend.mjs) goes into the outbox and is drained to the hub
+// (outbox.mjs; queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
 // watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
 import { mkdirSync, readFileSync, watch } from "node:fs";
@@ -31,6 +33,7 @@ import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/i
 import { age } from "./asks.mjs";
 import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
+import { liveBackend } from "./live-backend.mjs";
 import { MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
@@ -44,9 +47,11 @@ import {
   newStoreId,
   ownMailbox,
   readConsoleKey,
+  renderQueue,
   speakerOf,
   storeFileFor,
 } from "./messages.mjs";
+import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
 import { readRecords } from "./sessions.mjs";
 
@@ -173,11 +178,15 @@ export function gather(main, env) {
 
 /**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
- * MessageError when refused.
+ * MessageError when refused. A store send with `messages` on the hub goes through the
+ * outbox (loops/outbox.mjs) instead of the store's queue file: put, then drained; the
+ * hub down, it stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
+ * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
- *   env?: Record<string, string | undefined> }} args
+ *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
+ *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
-export function send({ main, project, text, session = null, env = process.env }) {
+export function send({ main, project, text, session = null, env = process.env, ...hubOpts }) {
   const facts = gather(main, env);
   const route = routeFor(project, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
@@ -189,19 +198,43 @@ export function send({ main, project, text, session = null, env = process.env })
     return `sent ${m.id} to ${project} (this machine)`;
   }
   const file = storeFileFor(project);
+  const now = hubOpts.now ?? Date.now();
   const message = {
-    id: newStoreId(facts.machine),
+    id: newStoreId(facts.machine, now),
     from,
     to: project,
     text,
-    sentAt: new Date().toISOString(),
+    sentAt: new Date(now).toISOString(),
   };
+  if (liveBackend(facts.store ?? {}, "messages") === "hub")
+    return sendViaHub(message, route.home, { ...hubOpts, now, env });
   /** @type {NonNullable<typeof facts.store>} */ (facts.store).write(
     file,
     (t) => appendQueue(t, message, file),
     `message: ${facts.self} to ${project}`,
   );
   return `sent to ${project} through the inbox store (home: ${route.home ?? "no home yet"})`;
+}
+
+/**
+ * A store send with `messages` on the hub: MESSAGE into the outbox (refused past
+ * MAX_QUEUED entries there for its project, or a bad text), then the outbox drained.
+ * @param {{ id: string, to: string, text: string, sentAt: string } & Record<string, any>} message
+ * @param {string | null} home
+ * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   outbox?: string, stateDir?: string, now: number, env: Record<string, string | undefined> }} opts
+ */
+function sendViaHub(message, home, { outbox, ...opts }) {
+  const dir = outbox ?? outboxDir(opts.env);
+  const queued = entries({ dir }).filter((e) => e.to === message.to);
+  // appendQueue's checks (the text, the shape, MAX_QUEUED) over the outbox's queue.
+  appendQueue(renderQueue(queued), message, `the outbox for ${message.to}`);
+  put(message, { dir });
+  const r = drain({ dir, ...opts });
+  const where = `(home: ${home ?? "no home yet"})`;
+  return r.sent
+    ? `sent to ${message.to} through the inbox store ${where}`
+    : `queued to ${message.to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`;
 }
 
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;

@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Pin this release before the messages move to the hub:** `risa db cutover messages` refuses while any project's digest names a release below this one (`FIRST_MESSAGES_RELEASE` in `loops/db-cutover.mjs`, set to the release that ships it), the first that reads messages on the hub. Every project pins it first, `risa db migrate` runs (Risa's ship does it), every dispatcher stops, then the cutover: it carries every queued message in `<project>.messages.json` to the hub, and `--back` writes the untaken ones back into the queue files. Nothing changes for a project until then (RISA-1329).
+- **Messages on the hub:** with `messages` in the marker, a send goes through this machine's outbox (`~/.risa/outbox/`) and the hub; the watcher listens for new messages, picks them up on a notification, a new listen or every 60 s, and checks the store head every 30 s. `hub.md` (_The code_, _The cutover_, _Degraded mode_) says how (RISA-1329).
+- **`risa message` exits 0 when queued:** with `messages` on the hub and the hub down, a send says the message is queued in this machine's outbox, sent when the hub answers; a refused message still exits non-zero (RISA-1329).
+- **`risa messages --wait` wakes on the mailbox folder,** reading it on each change and every 15 s, or every second where the watch fails (`RISA_MESSAGES_POLL_MS` still sets the interval) (RISA-1329).
+- **Risa's ship migrates the hub:** its smoke step runs the installed release's `risa db migrate` when the machine has a hub URL, then compares the hub's schema with the release's floor (RISA-1329).
+
 ## v0.6.0
 
 ### Changes a project may need to act on

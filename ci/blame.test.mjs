@@ -14,6 +14,8 @@ import {
   devFindings,
   devRunPlan,
   noticeKey,
+  blameSlices,
+  missingModule,
   slicesNear,
   sortFlakes,
   splitFailures,
@@ -135,6 +137,8 @@ function world(
             .join("\n"),
         };
       if (cmd === "diff") {
+        const p = args[1] === "-U0" ? /^m(\d+)\^1$/.exec(args[3] ?? "") : null;
+        if (p) return { ok: true, out: merges[Number(p[1])].patch ?? "" };
         const m = /^m(\d+)\^1$/.exec(args[2] ?? "");
         if (m) return { ok: true, out: merges[Number(m[1])].files.join("\n") };
         return { ok: diffOk, out: diff };
@@ -291,6 +295,96 @@ describe("the split", () => {
     const w = world({ merges: [{ subject: "feat(t): a (slice 2, B-1)", files: ["scripts/loops/x.mjs"] }] });
     await run(w);
     expect(w.lines.some((l) => l.includes("(slices 2)"))).toBe(true);
+  });
+
+  describe("a missing module (RISA-1358)", () => {
+    const missing = {
+      ...test1,
+      message:
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/tmp/fx/scripts/loops/slice-handoff.mjs' imported from /tmp/fx/scripts/loops/context.mjs",
+    };
+    const near = (/** @type {number} */ n) => ({
+      subject: `feat(t): near ${n} (slice ${n}, B-${n})`,
+      files: [`scripts/loops/n${n}.mjs`],
+      added: [],
+      lines: [`import { x } from "./n${n}-helper.mjs";`],
+    });
+    const adder = {
+      subject: "feat(t): the hand-off (slice 99, B-99)",
+      files: ["scripts/loops/context.mjs", "scripts/loops/slice-handoff.mjs"],
+      added: ["scripts/loops/slice-handoff.mjs"],
+      lines: ['import { handoff } from "./slice-handoff.mjs";'],
+    };
+
+    it("reads the module from Node's and Vite's messages, and nothing from others", () => {
+      expect(missingModule(missing)).toBe("slice-handoff.mjs");
+      expect(missingModule({ message: "Error: Cannot find module './a/b.js'" })).toBe("b.js");
+      expect(missingModule({ message: "Error: Cannot find package 'left-pad' imported from /x.mjs" })).toBe(
+        "left-pad",
+      );
+      expect(missingModule({ message: "Failed to load url ./c.mjs (resolved id: ./c.mjs) in /x.mjs" })).toBe(
+        "c.mjs",
+      );
+      expect(missingModule({ message: "expected 1 to be 2" })).toBeNull();
+      expect(missingModule({ file: UNIT })).toBeNull();
+    });
+
+    it("blames only the slice that added the module or its import", () => {
+      expect(blameSlices([near(94), near(96), adder, near(97)], missing)).toEqual({
+        slices: [99],
+        why: "added slice-handoff.mjs, which can't be found",
+      });
+      const importOnly = { ...adder, files: ["scripts/loops/context.mjs"], added: [] };
+      expect(blameSlices([near(94), importOnly], missing)).toEqual({
+        slices: [99],
+        why: "added the import of slice-handoff.mjs, which can't be found",
+      });
+    });
+
+    it("falls back to the area's slices when no slice added it, or for any other failure", () => {
+      expect(blameSlices([near(94), near(96), near(97)], missing)).toEqual({
+        slices: [94, 96, 97],
+        why: null,
+      });
+      expect(blameSlices([near(94), adder], test1)).toEqual({ slices: [94, 99], why: null });
+    });
+
+    it("says in the blame line why that slice was chosen", async () => {
+      const patch = (/** @type {string} */ file, /** @type {string[]} */ lines, isNew = false) =>
+        [
+          `diff --git a/${file} b/${file}`,
+          ...(isNew ? ["new file mode 100644"] : []),
+          `--- a/${file}`,
+          `+++ b/${file}`,
+          "@@ -0,0 +1 @@",
+          ...lines.map((l) => `+${l}`),
+        ].join("\n");
+      const merges = [
+        { ...near(94), patch: patch("scripts/loops/n94.mjs", near(94).lines) },
+        { ...near(96), patch: patch("scripts/loops/n96.mjs", near(96).lines) },
+        {
+          ...adder,
+          patch: [
+            patch("scripts/loops/context.mjs", adder.lines),
+            patch("scripts/loops/slice-handoff.mjs", ["export const handoff = 1;"], true),
+          ].join("\n"),
+        },
+      ];
+      const w = world({ branchVerdict: verdict({ tests: [missing] }), merges });
+      expect(await run(w)).toBe(2);
+      expect(w.lines).toContainEqual(
+        `  the branch's: ${UNIT}: one (slice 99: added slice-handoff.mjs, which can't be found)`,
+      );
+      const j = world({ branchVerdict: verdict({ tests: [missing] }), merges });
+      await run(j, true);
+      expect(JSON.parse(j.lines[0] ?? "").branchFailures[0]).toMatchObject({
+        slices: [99],
+        slicesWhy: "added slice-handoff.mjs, which can't be found",
+      });
+      const none = world({ branchVerdict: verdict({ tests: [missing] }), merges: merges.slice(0, 2) });
+      await run(none);
+      expect(none.lines.some((l) => l.endsWith("(slices 94, 96)"))).toBe(true);
+    });
   });
 
   it("prints one JSON object with --json", async () => {

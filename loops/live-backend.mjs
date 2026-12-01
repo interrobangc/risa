@@ -14,6 +14,8 @@
 // without running the hub call, so a dispatcher tick doesn't wait on a dead hub each time.
 // A good claims list is saved there too (saveClaims); a degraded read returns this
 // machine's own claims from it (cachedOwnClaims). The folder is injectable (`dir`).
+// The messages' outbox (loops/outbox.mjs) drains through viaHub too, its lines naming
+// `messages` (the `kind` option); the state file and its quiet period are shared.
 //
 // Imports no package: hub.mjs loads the database client only inside a call's child.
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -157,37 +159,59 @@ export const defaultLog = (/** @type {string} */ line) => void process.stderr.wr
 const unserved = (e) =>
   e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
 
+/** viaHub's line endings, by kind: down, and back. */
+const LINES = {
+  claims: {
+    down: "no claim is written, and this machine reads only its own cached claims until it's back",
+    back: "the claims are written to it again",
+  },
+  messages: {
+    down: "messages sent from this machine wait in its outbox until it's back",
+    back: "the outbox is sent to it again",
+  },
+  other: { down: "nothing is written to it until it's back", back: "the <kind> are written to it again" },
+};
+const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LINES[kind] : LINES.other);
+
 /**
  * CALL on the hub, minding the state file in DIR: { down: false, result } when it answers,
  * { down: true } on HubDown or HubOld (one line logged when the hub was reachable before),
  * and { down: true } without running CALL within QUIET_MS of the last HubDown. A line is
- * logged when it answers again. Any other error is thrown.
+ * logged when it answers again. Any other error is thrown. The lines name KIND (default
+ * claims); the state, and so the quiet period, is shared by every kind. A CALL that returns
+ * a promise (a hub call run in this process, as the watcher's tests make) gets a promise of
+ * the same answer.
  * @template T
  * @param {() => T} call
- * @param {{ log?: (line: string) => void, dir?: string, now?: number }} [opts]
+ * @param {{ log?: (line: string) => void, dir?: string, now?: number, kind?: string }} [opts]
  * @returns {{ down: false, result: T } | { down: true }}
  */
-export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.now() } = {}) {
+export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.now(), kind = "claims" } = {}) {
   const file = join(dir, HUB_STATE);
   const state = readJson(file) ?? {};
   if (state.down && state.why === "HubDown" && now - Number(state.at) < QUIET_MS) return { down: true };
+  const failed = (/** @type {unknown} */ e) => {
+    if (!unserved(e)) throw e;
+    const why = /** @type {any} */ (e).name;
+    const message = e instanceof Error ? e.message : String(e);
+    if (!state.down) log(`fleet: the hub can't serve the ${kind} (${message}): ${linesOf(kind).down}`);
+    writeJson(file, { down: true, why, at: now, message });
+    return /** @type {{ down: true }} */ ({ down: true });
+  };
+  const answered = (/** @type {T} */ result) => {
+    if (state.down) {
+      log(`fleet: the hub is back: ${linesOf(kind).back.replace("<kind>", kind)}`);
+      writeJson(file, { down: false, at: now });
+    }
+    return /** @type {{ down: false, result: T }} */ ({ down: false, result });
+  };
   let result;
   try {
     result = call();
   } catch (e) {
-    if (!unserved(e)) throw e;
-    const why = /** @type {any} */ (e).name;
-    const message = e instanceof Error ? e.message : String(e);
-    if (!state.down)
-      log(
-        `fleet: the hub can't serve the claims (${message}): no claim is written, and this machine reads only its own cached claims until it's back`,
-      );
-    writeJson(file, { down: true, why, at: now, message });
-    return { down: true };
+    return failed(e);
   }
-  if (state.down) {
-    log("fleet: the hub is back: the claims are written to it again");
-    writeJson(file, { down: false, at: now });
-  }
-  return { down: false, result };
+  if (typeof (/** @type {any} */ (result)?.then) === "function")
+    return /** @type {any} */ (Promise.resolve(result).then(answered, failed));
+  return answered(result);
 }

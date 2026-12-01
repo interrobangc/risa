@@ -1,6 +1,6 @@
 # The fleet hub
 
-One Postgres the fleet's machines share for state git carries badly: the claims first (fleet-state, RISA-1325); messages, asks and the backlog later (`plans/fleet-state-prd.md`, _The whole design_). Until the backlog moves, it holds only state that can be rebuilt or lost briefly. With no hub and no marker, every path runs on git as before.
+One Postgres the fleet's machines share for state git carries badly: the claims (fleet-state, RISA-1325) and the messages (fleet-state-2, RISA-1329); asks and the backlog later (`plans/fleet-state-prd.md`, _The whole design_). Until the backlog moves, it holds only state that can be rebuilt or lost briefly. With no hub and no marker, every path runs on git as before.
 
 ## The code
 
@@ -8,6 +8,8 @@ One Postgres the fleet's machines share for state git carries badly: the claims 
 - **Migrations** are `db/migrations/NNN-<name>.sql`, add-only, each in its own transaction under an advisory lock. One whose first line is `-- contract: <version>` is refused, with every later one, while a project's digest pins a lower release. `LOWEST_SCHEMA` is what a release needs; below it is `HubOld`.
 - **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)`, one child (`loops/hub-ops.mjs`) per call; the operations, async `(db, args)`, live in its `OPS` table. `HubDown` and `HubOld` come back by name; a call past its timeout is `HubDown`. Fences only rise: a claim's `fence` is new each time its holder changes.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine config's `hub.url`.
+- **Messages** (`loops/outbox.mjs`): with `messages` on the hub, a store-routed send puts its record in `~/.risa/outbox/<id>.json` and drains: one `messages.sync` of every entry, an entry removed once the receiver has taken it, one unsent past 7 days dropped with a log line. Hub down: the send says the message is queued and exits 0. The id is the outbox file's name, the row's key and the mailbox's `storeId`.
+- **The watcher** reads the marker each loop. On the hub it holds one listening connection and picks up (`messages.untaken`, then `messages.taken` for what it copied) and drains the outbox when a notification names its project, on each new listen and every 60 s; it checks the store head every 30 s; a failed connection backs off to 60 s.
 - **Tests** run on PGlite; CI sets `RISA_TEST_PG_URL` for the races on real Postgres.
 
 ## Standing it up
@@ -32,11 +34,12 @@ The switch is `fleet-live.json` in the inbox store (`{ v: 1, kinds: [...] }`): a
 
 - **`risa db cutover claims [--dry-run]`**: stop every machine's dispatcher first (it names those with a live record). It refuses, changing nothing, while this machine's dispatcher runs, while the hub is down or has pending migrations, or while any project's digest pins a release below 0.6.0 (`FIRST_MARKER_RELEASE`), none, or one that isn't a version, naming each. Then it imports the store's `fleet-claims.json` (each claim a new fence) and lists `claims` in the marker in one store write; the git file stays as it was. The orchestrator checks 0.6.0 against the release that actually ships.
 - **`--back`** exports the hub's claims into `fleet-claims.json` and drops the kind from the marker, in one store write: the undo.
+- **`risa db cutover messages [--back] [--dry-run]`**: the same refusals, against the first release that reads messages on the hub (`FIRST_MESSAGES_RELEASE`). It syncs every `<project>.messages.json` record to the hub and lists `messages`; the queue files stay. `--back` writes each project's untaken rows into its queue file, replacing the list. Run it with the outboxes empty: git never drains one.
 
 ## Degraded mode
 
-When the hub can't serve (`HubDown`, `HubOld`), the claim wrappers write nothing and return `{ holder: null, written: false }`, a lost race's answer, and `claimsNow` returns this machine's own claims from the cache of the last good list. One line goes to the dispatcher's log per change of state; for 30 s after a `HubDown` calls answer degraded without trying. The cache (`fleet-claims-cache.json`) and the state (`fleet-hub-state.json`) are in `~/.risa`.
+When the hub can't serve (`HubDown`, `HubOld`), a send queues in the outbox and the claim wrappers write nothing and return `{ holder: null, written: false }`, a lost race's answer, and `claimsNow` returns this machine's own claims from the cache of the last good list. One line, naming the kind, goes to the log per change of state, the state shared by both kinds; for 30 s after a `HubDown` calls answer degraded without trying. The cache (`fleet-claims-cache.json`) and the state (`fleet-hub-state.json`) are in `~/.risa`.
 
 ## Moving the hub
 
-Stop the dispatchers, `risa db cutover claims --back`, stand up the new host, point `hub.url` (or `RISA_HUB_URL`) on every machine at it, `risa db migrate`, then `risa db cutover claims`. Nothing else on the old hub needs keeping.
+Stop the dispatchers, `risa db cutover claims --back` and `messages --back`, stand up the new host, point `hub.url` (or `RISA_HUB_URL`) on every machine at it, `risa db migrate`, then both cutovers. Nothing else on the old hub needs keeping.

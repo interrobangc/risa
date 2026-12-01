@@ -325,6 +325,27 @@ describe("stack up and down", () => {
     expect(ok("stack.sh", ["status", "t-1"])).toBe("");
     expect(leases()).toEqual(["1"]);
   });
+
+  it("prints the usage on --help or -h anywhere, touching nothing (RISA-1357)", () => {
+    const dir = join(loops, "t-1");
+    const before = leases().sort();
+    for (const cmd of ["up", "down", "status", "ready"])
+      for (const flag of ["--help", "-h"])
+        for (const args of [
+          [cmd, flag],
+          [cmd, "t-1", flag],
+          [cmd, flag, "t-1"],
+        ]) {
+          const r = sh("stack.sh", args, { cwd: dir });
+          expect([args, r.status, r.stderr]).toEqual([args, 0, ""]);
+          expect(r.stdout).toMatch(/^Add, remove or read a worktree's dev stack/);
+          expect(r.stdout).toMatch(/stack\.sh up \[name\]/);
+        }
+    // No hook ran (no compose, migrate or seed), no slot leased, no stack made.
+    expect(calls()).toBe("");
+    expect(leases().sort()).toEqual(before);
+    expect(stack(dir)).toBeNull();
+  });
 });
 
 describe("rm.sh", () => {
