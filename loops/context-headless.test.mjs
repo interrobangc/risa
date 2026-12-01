@@ -26,9 +26,11 @@ function fixture() {
   writeFileSync(join(sessions, "prd-t.json"), JSON.stringify({ pid: PID + 1, kind: "prd", started }));
   writeFileSync(join(context, "prd-h.json"), JSON.stringify({ pid: PID, size: 170_000 }));
   writeFileSync(join(context, "prd-t.json"), JSON.stringify({ pid: PID + 1, size: 130_000 }));
+  // process.execPath, not a bare "node": the inherited PATH can put a broken node first
+  // (RISA-1413: a Homebrew node 16 aborting in dyld on a missing icu4c, status null).
   /** @param {string[]} args @param {Record<string, string>} env */
   const cli = (args, env) =>
-    runGroup("node", [CONTEXT, ...args], {
+    runGroup(process.execPath, [CONTEXT, ...args], {
       cwd: root,
       encoding: "utf8",
       limit: 30,
