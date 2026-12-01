@@ -107,6 +107,17 @@ describe("anchorsOf", () => {
     const { symbols } = anchorsOf("Read (`package.json`) version, `pid`, `startedAt`, `scanSec`.", tops);
     expect(symbols).toEqual([]);
   });
+
+  it("attaches no symbol across a clause's conjunction (RISA-1387)", () => {
+    for (const text of [
+      "`console` is a key of `services` in `.risa/config.json`, and `UPDATED` contains the same command",
+      "`console` is a key of `services` in `.risa/config.json` and `UPDATED` contains the same command",
+      "`loops/x.mjs` and `fn`",
+    ]) {
+      const { symbols } = anchorsOf(text, tops);
+      expect(symbols).toEqual([]);
+    }
+  });
 });
 
 describe("mergedSlices", () => {
