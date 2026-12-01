@@ -1,12 +1,15 @@
 // risa service (service-cli.mjs) against a temp git repo as the main checkout, whose
 // project config declares two services, a temp services file (RISA_SERVICES_CONFIG)
 // opting into one, and a stub launchctl that logs each call: nothing here touches the
-// real ~/.risa, ~/Library or launchd.
+// real ~/.risa, ~/Library or launchd. The worktree cases call runService in this
+// process with a git worktree of the temp main checkout and an injected listening probe,
+// so no port is ever probed.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { ServiceCliError, runService } from "./service-cli.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./service-cli.mjs", import.meta.url).pathname;
@@ -48,14 +51,16 @@ beforeEach(() => {
   optIn({ web: { port: 5175 } });
   calls = join(root, "calls.log");
   const loaded = join(root, "loaded");
+  mkdirSync(loaded);
+  // One loaded marker per label, so a main service and its copies load apart.
   stub(
     join(root, "sbin"),
     "launchctl",
     `echo "launchctl $*" >> "${calls}"
 case $1 in
-  bootstrap) [ -f "$3" ] || exit 5; touch "${loaded}" ;;
-  bootout) [ -f "${loaded}" ] || exit 3; rm -f "${loaded}" ;;
-  print) [ -f "${loaded}" ] || exit 113; printf '%s\\n' "$2 = {" "	pid = 4242" "}" ;;
+  bootstrap) [ -f "$3" ] || exit 5; touch "${loaded}/$(basename "$3" .plist)" ;;
+  bootout) [ -f "${loaded}/$(basename "$2")" ] || exit 3; rm -f "${loaded}/$(basename "$2")" ;;
+  print) [ -f "${loaded}/$(basename "$2")" ] || exit 113; printf '%s\\n' "$2 = {" "	pid = 4242" "}" ;;
 esac`,
   );
   const tools = join(root, "tools");
@@ -143,6 +148,139 @@ describe("risa service status", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/services\.docs\.colour: unknown key/);
     expect(lines[1]).toBe("web  :5175  down");
+  });
+});
+
+/** A git worktree of the main checkout at ROOT/NAME; its real path. */
+const worktreeAdd = (/** @type {string} */ name) => {
+  const dir = join(root, name);
+  spawnSync("git", ["-C", main, "worktree", "add", "-q", "-b", name, dir]);
+  return realpathSync(dir);
+};
+/** runService in CWD with the test env, no port listening; refusals as { code, err }. */
+const run = async (/** @type {string} */ cwd, /** @type {string[]} */ args, extra = {}) => {
+  try {
+    const r = await runService(args, { env: { ...env, ...extra }, cwd, listening: () => false });
+    return { code: r.code, out: r.out.join("\n"), err: r.err.join("\n") };
+  } catch (e) {
+    if (!(e instanceof ServiceCliError)) throw e;
+    return { code: e.code, out: "", err: e.message };
+  }
+};
+const ports = () => JSON.parse(readFileSync(join(main, ".loops", ".services", "ports.json"), "utf8"));
+/** Mark SVC's state file in DIR started on DIR's HEAD. */
+const started = (/** @type {string} */ dir, /** @type {string} */ name) => {
+  const sha = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  mkdirSync(join(dir, ".loops", ".services"), { recursive: true });
+  writeFileSync(
+    join(dir, ".loops", ".services", `${name}.json`),
+    JSON.stringify({ startedAt: new Date().toISOString(), sha }),
+  );
+};
+
+describe("risa service in a worktree", () => {
+  beforeEach(() => optIn({ web: { port: 5175, worktreePorts: [5300, 5309] } }));
+
+  it("restart records a port and writes a unit under the copy's label", async () => {
+    const wt = worktreeAdd("wt-one");
+    const r = await run(wt, ["restart", "web"]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain("restarted web@wt-one on port 5300");
+    expect(ports()).toEqual({ web: { [wt]: 5300 } });
+    const plist = join(root, "services", `${label}.wt-one.plist`);
+    expect(existsSync(plist)).toBe(true);
+    const text = readFileSync(plist, "utf8");
+    expect(text).toContain(`<string>${wt}</string>`);
+    expect(text).toContain("<key>RISA_WORKTREE</key>");
+    expect(logged()).toContain(`launchctl bootstrap gui/${process.getuid?.() ?? 0} ${plist}`);
+    const again = await run(wt, ["restart", "web"]);
+    expect(again.out).toContain("on port 5300");
+  });
+
+  it("restart of a service with no range refuses with exit 2, naming the key", async () => {
+    optIn({ web: { port: 5175 } });
+    const wt = worktreeAdd("wt-one");
+    const r = await run(wt, ["restart", "web"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("web has no worktreePorts range");
+    expect(logged()).toEqual([]);
+    expect(existsSync(join(main, ".loops", ".services", "ports.json"))).toBe(false);
+  });
+
+  it("stop under CLAUDECODE stops the copy without --user", async () => {
+    const wt = worktreeAdd("wt-one");
+    expect((await run(wt, ["restart", "web"])).code).toBe(0);
+    writeFileSync(calls, "");
+    const r = await run(wt, ["stop", "web"], { CLAUDECODE: "1" });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toBe("stopped web@wt-one");
+    expect(logged()).toContain(`launchctl bootout gui/${process.getuid?.() ?? 0}/${label}.wt-one`);
+  });
+
+  it("status lists this worktree's copies, and its exit follows them", async () => {
+    const wt = worktreeAdd("wt-one");
+    const none = await run(wt, ["status"]);
+    expect(none).toMatchObject({ code: 0, out: "no service copies in this worktree" });
+    expect((await run(wt, ["restart", "web"])).code).toBe(0);
+    started(wt, "web@wt-one");
+    const up = await run(wt, ["status"]);
+    expect(up.code, up.out).toBe(0);
+    expect(up.out).toMatch(/^web@wt-one {2}:5300 {2}up \d+s {2}current$/);
+    await run(wt, ["stop", "web"]);
+    const down = await run(wt, ["status", "--json"]);
+    expect(down.code).toBe(1);
+    expect(JSON.parse(down.out)).toEqual([
+      expect.objectContaining({ name: "web@wt-one", port: 5300, worktree: wt, up: false }),
+    ]);
+  });
+});
+
+describe("risa service status in main, with copies", () => {
+  beforeEach(() => optIn({ web: { port: 5175, worktreePorts: [5300, 5309] } }));
+
+  it("lists each copy; a down copy leaves the exit at 0 with the main services up", async () => {
+    const wt = worktreeAdd("wt-one");
+    expect((await run(wt, ["restart", "web"])).code).toBe(0);
+    await run(wt, ["stop", "web"]);
+    expect((await run(main, ["restart", "web"])).code).toBe(0);
+    started(main, "web");
+    const r = await run(main, ["status"]);
+    expect(r.code, r.out).toBe(0);
+    const lines = r.out.split("\n");
+    expect(lines[0]).toMatch(/^web {2}:5175 {2}up \d+s {2}current$/);
+    expect(lines[1]).toBe(`web@wt-one  port 5300  ${wt}  down`);
+    const json = JSON.parse((await run(main, ["status", "--json"])).out);
+    expect(json).toEqual([
+      expect.objectContaining({ name: "web", worktree: null, up: true }),
+      expect.objectContaining({ name: "web@wt-one", port: 5300, worktree: wt, gone: false, up: false }),
+    ]);
+  });
+
+  it("marks a copy whose worktree is gone, and the next restart elsewhere reaps it", async () => {
+    const one = worktreeAdd("wt-one");
+    expect((await run(one, ["restart", "web"])).code).toBe(0);
+    const unit = join(root, "services", `${label}.wt-one.plist`);
+    expect(existsSync(unit)).toBe(true);
+    rmSync(one, { recursive: true, force: true });
+    const r = await run(main, ["status"]);
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n")).toEqual(["web  :5175  down", `web@wt-one  port 5300  ${one}  worktree gone`]);
+    const two = worktreeAdd("wt-two");
+    const again = await run(two, ["restart", "web"]);
+    expect(again.code, again.err).toBe(0);
+    expect(again.out).toContain("restarted web@wt-two on port 5300");
+    expect(existsSync(unit)).toBe(false);
+    expect(ports()).toEqual({ web: { [two]: 5300 } });
+  });
+
+  it("is unchanged on a machine with no ranges", async () => {
+    optIn({ web: { port: 5175 } });
+    const r = cli(["status"]);
+    expect(r.status).toBe(1);
+    expect(r.out).toBe("web  :5175  down\n");
+    expect(existsSync(join(main, ".loops", ".services", "ports.json"))).toBe(false);
+    const json = JSON.parse(cli(["status", "--json"]).out);
+    expect(json).toEqual([expect.objectContaining({ name: "web", worktree: null })]);
   });
 });
 
