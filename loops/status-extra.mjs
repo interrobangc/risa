@@ -9,7 +9,10 @@
 // asks and workers parts print nothing, heading included, when they have nothing to
 // show; the dispatcher's always prints. Last, the link part (link-check.mjs's linkPart):
 // a flag while an installed release is newer than the one the `risa` link runs, and the
-// configured repos pinned below it (RISA-1316).
+// configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
+// `Services:` and one line per service this machine runs for the main checkout
+// (~/.risa/services.json), after a `services: <problem>` line per problem; nothing
+// when it runs none. Their health checks share SERVICES_HEALTH_MS.
 // Ended sessions older than a day are left out to keep the list short. Each part
 // runs in a child process of its own, side by side: one still running at its bound
 // (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
@@ -49,7 +52,10 @@ import { pendingPart } from "./session-requests.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { linkPart } from "./link-check.mjs";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
+import { serviceHost } from "./host.mjs";
+import { loadServicesFile, servicesFor } from "./service-config.mjs";
+import { serviceLine, stateOf } from "./service-state.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How much of the dispatcher's log's end is read for its last entry. */
@@ -474,6 +480,32 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
 export const PART_BOUND_S = 15;
 
 /**
+ * What the services part's health checks share, in ms: each service gets its share, so
+ * the part ends inside PART_BOUND_S with room for the serve lines' 5 s tailscale read.
+ */
+export const SERVICES_HEALTH_MS = 8000;
+
+/**
+ * The machine's services for MAIN (the services PRD, _Status_): `Services:` and one
+ * serviceLine each, after a `services: <problem>` line per problem in the machine's
+ * services file or its entries. "" when the machine runs none for MAIN and has no
+ * problem to report.
+ * @param {{ main: string, env?: NodeJS.ProcessEnv, now?: number }} opts
+ */
+export function servicesPart({ main, env = process.env, now = Date.now() }) {
+  const file = loadServicesFile({ env });
+  const { services, problems } = servicesFor({ config: loadConfig({ env }).config, file, main });
+  const lines = [...file.problems, ...problems].map((p) => `services: ${p}`);
+  if (services.length) {
+    const host = serviceHost(env);
+    const boundMs = Math.floor(SERVICES_HEALTH_MS / services.length);
+    lines.push("Services:");
+    for (const svc of services) lines.push(serviceLine(svc, stateOf(svc, { host, env, boundMs }), now));
+  }
+  return lines.length ? `${lines.join("\n")}\n\n` : "";
+}
+
+/**
  * The parts, in the order status prints them, each gathered from the environment: the
  * folders (RISA_SESSIONS_DIR, RISA_ASKS_DIR) and the dispatcher's main checkout. A
  * failure is no part.
@@ -489,6 +521,7 @@ export const PARTS = {
       env.RISA_REQUESTS_DIR || join(dirname(/** @type {string} */ (env.RISA_SESSIONS_DIR)), ".requests"),
     ),
   link: (env) => linkPart(env),
+  services: (env) => servicesPart({ main: env.RISA_DISPATCH_MAIN || mainCheckout(), env }),
 };
 
 /**
