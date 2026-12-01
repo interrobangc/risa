@@ -7,10 +7,12 @@
 //   message --console                             file one signed console message, the
 //                                                 JSON object { id, to, text, sentAt, sig }
 //                                                 on stdin, for the session TO names
-//   messages [--json]                             the undone messages, oldest first
-//   messages --done <id>                          mark one done
-//   messages --wait                               block until an undelivered one is here,
-//                                                 print them, mark them delivered, exit 0
+//   messages [--json]                             the undone messages, oldest first, but
+//                                                 the reports left to the tender
+//   messages --done <id>                          mark one done (a held report too)
+//   messages --wait                               block until an undelivered one is here
+//                                                 (a held report is not), print them, mark
+//                                                 them delivered, exit 0
 //
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
 // over the facts the send gathers: this machine's name, the homes file (fetched), the
@@ -32,6 +34,15 @@
 // checkout's .loops/.sessions) prints YIELD_LINE and exits 0, marking nothing delivered,
 // at its start and again before it takes each batch (agent-roles).
 //
+// While a coordinator and a tender are both live (coordinatorLiveIn, and asks.mjs
+// tenderLive over the `tender` record, both from the records folder yieldTest reads), a
+// report message under its window (messages.mjs leftToTender; REPORT_MIN minutes,
+// RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
+// its --json leave it out, marking nothing, and the plain listing ends with `<n> reports
+// with the tender`; --wait leaves it undelivered and keeps waiting on it, taking it when
+// its window ends (one timer, to the earliest end, closed with the watch) or when the
+// tender or the coordinator is gone at a read. --done takes any undone message.
+//
 // --console's `to` is a session's record name (sessions.mjs isSessionName; console-direct),
 // resolved by consoleTarget over the main checkout's records: `backlog` files in this
 // project's own mailbox, as before; a live record here, in that session's own
@@ -45,7 +56,7 @@ import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
-import { age } from "./asks.mjs";
+import { age, tenderLive } from "./asks.mjs";
 import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
@@ -54,6 +65,7 @@ import { MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
   MessageError,
+  REPORT_MIN,
   appendQueue,
   createMessage,
   listMessages,
@@ -61,9 +73,12 @@ import {
   markDelivered,
   markDone,
   newStoreId,
+  isReport,
+  leftToTender,
   ownMailbox,
   readConsoleKey,
   renderQueue,
+  reportWindowEnd,
   sessionMailbox,
   speakerOf,
   storeFileFor,
@@ -465,6 +480,54 @@ function parse(argv, valued, flags = []) {
   return { opts, rest };
 }
 
+/** The records folder the mailbox's readers test: RISA_SESSIONS_DIR, else the main checkout's. */
+const sessionsDirOf = (/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ env) =>
+  env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+
+/**
+ * Whether a tender is live in the records folder DIR: asks.mjs tenderLive over its
+ * `tender` record alone (one process lookup); unreadable: none.
+ * @param {string} dir @param {number} [now]
+ */
+function tenderLiveIn(dir, now = Date.now()) {
+  try {
+    const record = readRecord(dir, "tender");
+    if (!record) return false;
+    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
+    return tenderLive({ sessions: [{ name: "tender", kind: record.kind, live: isLive(record, proc, now) }] });
+  } catch {
+    return false;
+  }
+}
+
+/** The report window, in minutes: RISA_REPORT_MIN (0 or more), else REPORT_MIN. @param {NodeJS.ProcessEnv} env */
+export function reportMinOf(env) {
+  const v = env.RISA_REPORT_MIN;
+  const n = v == null || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
+}
+
+/**
+ * The messages LIST leaves to the tender now (messages.mjs leftToTender) and those it
+ * doesn't. The records are read only when LIST holds an undone report.
+ * @param {any[]} list @param {string} main @param {NodeJS.ProcessEnv} env @param {number} [now]
+ * @returns {{ shown: any[], held: any[] }}
+ */
+export function heldReports(list, main, env, now = Date.now()) {
+  const min = reportMinOf(env);
+  if (!list.some((m) => !m.doneAt && isReport(m.text))) return { shown: list, held: [] };
+  const sessions = sessionsDirOf(main, env);
+  const coordinator = coordinatorLiveIn(sessions, now);
+  const live = { coordinator, tender: coordinator && tenderLiveIn(sessions, now) };
+  const shown = [];
+  const held = [];
+  for (const m of list) (leftToTender(m, live, now, min) ? held : shown).push(m);
+  return { shown, held };
+}
+
+/** The plain listing's closing line for N held reports. @param {number} n */
+export const heldLine = (n) => `${n} reports with the tender`;
+
 /** What `messages --wait` prints, as the main backlog session, while a coordinator is live. */
 export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
 
@@ -474,7 +537,7 @@ export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live
  * @param {string} main @param {NodeJS.ProcessEnv} env
  */
 function yieldTest(main, env) {
-  const sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  const sessions = sessionsDirOf(main, env);
   if (env.RISA_SESSION_NAME !== "backlog" || readRecord(sessions, "backlog")?.kind !== "backlog") return null;
   return () => coordinatorLiveIn(sessions);
 }
@@ -483,11 +546,15 @@ function yieldTest(main, env) {
  * Blocks until DIR holds an undelivered message, then prints them and marks them
  * delivered; with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing. Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
- * RISA_MESSAGES_POLL_MS sets the interval either way.
+ * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
+ * (heldReports, over MAIN's records) is not taken: while only such reports wait, the
+ * wait's timer is set to the earliest window's end, so it takes each then.
  * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
+ * @param {string} [main]
  */
-async function waitForMessages(dir, env, yields = null) {
+async function waitForMessages(dir, env, yields = null, main = "") {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
+  const min = reportMinOf(env);
   /** @type {(() => void) | null} */
   let wake = null;
   /** @type {import("node:fs").FSWatcher | null} */
@@ -509,7 +576,13 @@ async function waitForMessages(dir, env, yields = null) {
   }
   try {
     for (;;) {
-      const waiting = listMessages(dir).filter((m) => !m.deliveredAt);
+      const now = Date.now();
+      const { shown: waiting, held } = heldReports(
+        listMessages(dir, { now }).filter((m) => !m.deliveredAt),
+        main,
+        env,
+        now,
+      );
       if (waiting.length) {
         if (yields?.()) {
           console.log(YIELD_LINE);
@@ -522,7 +595,12 @@ async function waitForMessages(dir, env, yields = null) {
         );
         return;
       }
-      const poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
+      let poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
+      // A held report: wake at the earliest window's end (a few ms past, so it is over).
+      if (held.length) {
+        const end = Math.min(...held.map((m) => reportWindowEnd(m, min)));
+        poll = Math.min(poll, Math.max(0, end - now) + 5);
+      }
       await new Promise((resolve) => {
         const done = () => {
           clearTimeout(timer);
@@ -553,11 +631,17 @@ async function messages(argv, main) {
       console.log(YIELD_LINE);
       return;
     }
-    await waitForMessages(dir, process.env, yields);
+    await waitForMessages(dir, process.env, yields, main);
     return;
   }
-  const list = listMessages(dir);
-  console.log(opts.json ? JSON.stringify(list, null, 2) : formatMessages(list, Date.now(), readConsoleKey()));
+  const now = Date.now();
+  const { shown, held } = heldReports(listMessages(dir, { now }), main, process.env, now);
+  if (opts.json) {
+    console.log(JSON.stringify(shown, null, 2));
+    return;
+  }
+  const lines = formatMessages(shown, now, readConsoleKey());
+  console.log(held.length ? `${lines}\n${heldLine(held.length)}` : lines);
 }
 
 function message(argv, main) {
