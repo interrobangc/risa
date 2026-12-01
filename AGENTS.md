@@ -25,9 +25,10 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
 - **Releases are tags** (`v0.1.0`), cut with `risa ship <version>`, which bumps
   `package.json`, tags, installs, tries and tells. A project pins one exactly; a change breaking its config or commands says so
   (`!`, `BREAKING CHANGE:`). Risa's own config sets a new key only once an installed release reads it.
-- **All test data is fictional.** The sample and fixture projects stand in for a real one.
-  Tests make temp dirs with `loops/test-temp.mjs` (`testTempDir`) and run child scripts
-  through its `runGroup`, so a failed or killed test leaves no dir or process behind.
+- **All test data is fictional**, the sample and fixture projects standing in for a real one.
+  Tests make temp dirs and child processes through `loops/test-temp.mjs` (`testTempDir`,
+  `runGroup`), so nothing outlives a killed test; a fixture copies `backlog/` with
+  `loops/test-backlog-files.mjs` (`copyBacklog`), never a list of its own.
 
 ## Ids
 

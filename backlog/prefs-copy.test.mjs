@@ -3,17 +3,9 @@
 // worktree of its own, and the clones folders are the test's (RISA_INBOX_STORE), so
 // nothing reads ~/.risa or this checkout.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
@@ -53,7 +45,7 @@ const excludeLines = () => {
 };
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "prefs-copy-")));
+  root = realpathSync(tempDir("prefs-copy-"));
   storeRemote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", storeRemote]);
   env = {
@@ -84,7 +76,7 @@ beforeEach(() => {
   git(dir, "worktree", "add", "-q", "-b", "plan/t", wt);
   elsewhere().write("sample/backlog.md", () => "# Backlog\n", "seed", { log: () => {} });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("backlog prefs, the store home", () => {
   beforeEach(() => {

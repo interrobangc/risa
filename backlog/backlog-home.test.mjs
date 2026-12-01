@@ -2,9 +2,9 @@
 // private store, each clone's folder is the test's own (RISA_INBOX_STORE), and the
 // configs are temp files, so nothing reads ~/.risa.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError, loadConfig, planningStore } from "../loops/config.mjs";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
@@ -53,13 +53,13 @@ const problemsOf = (load) => {
 
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-home-")));
+  root = realpathSync(tempDir("backlog-home-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
 });
 afterEach(() => {
   for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("the store's many-file write", () => {

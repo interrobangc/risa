@@ -4,7 +4,6 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -12,7 +11,6 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TAKEOVER_STALE_MS, TIDY_EVERY_MS, lockHolder, run, takeLock } from "./dispatch.mjs";
@@ -34,6 +32,7 @@ import {
   until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 useDispatchRepo();
 
@@ -150,7 +149,7 @@ describe("a bounded command's descendants (RISA-1098)", () => {
   /** @type {string} */ let dir;
   const pgidFile = () => join(dir, "pgid");
   const grew = () => join(dir, "grew");
-  beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "dispatch-run-"))));
+  beforeEach(() => void (dir = tempDir("dispatch-run-")));
   // Whatever the test started goes with it, whether run() killed it or not.
   afterEach(() => {
     try {
@@ -246,7 +245,7 @@ describe("taking over a stale lock (B-454)", () => {
     dead = Number(r.stdout.trim());
   });
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "dispatch-lock-"));
+    dir = tempDir("dispatch-lock-");
     lock = join(dir, ".dispatch.lock");
     writeFileSync(lock, `${dead}\n`);
   });

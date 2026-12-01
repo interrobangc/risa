@@ -6,7 +6,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -14,9 +13,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import {
@@ -59,13 +58,13 @@ const commits = () => Number(onRemote("rev-list", "--count", BRANCH));
 
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "inbox-store-")));
+  root = realpathSync(tempDir("inbox-store-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
 });
 afterEach(() => {
   for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("the store's clone", () => {

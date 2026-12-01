@@ -28,6 +28,7 @@ import {
 } from "./open-session.mjs";
 import { namesOf } from "./flavor.mjs";
 import "./config-fixture.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
@@ -149,8 +150,7 @@ beforeAll(() => {
   ])
     copyFileSync(join(HERE, f), join(main, "loops", f));
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-    copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+  copyBacklog(main, { cli: false });
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");

@@ -32,6 +32,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -115,10 +116,7 @@ describe("new.sh slice and the committed plan", () => {
     ))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     // The backlog command, for the registry new.sh slice reads (lib.sh's backlog_run).
-    const backlogDir = join(HERE, "../backlog");
-    mkdirSync(join(main, "backlog"));
-    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
-      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    copyBacklog(main);
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));
@@ -393,10 +391,7 @@ ${fields(" · Repo: side")}
         (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
       ))
         copyFileSync(join(HERE, f), join(dir, "loops", f));
-      const backlogDir = join(HERE, "../backlog");
-      mkdirSync(join(dir, "backlog"));
-      for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
-        copyFileSync(join(backlogDir, f), join(dir, "backlog", f));
+      copyBacklog(dir);
     }
     writeFileSync(join(dir, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     git(dir, "add", ".");
@@ -640,10 +635,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
       (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
     ))
       copyFileSync(join(HERE, f), join(main, "loops", f));
-    const backlogDir = join(HERE, "../backlog");
-    mkdirSync(join(main, "backlog"));
-    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
-      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    copyBacklog(main);
     cfg = stubHookConfig(main);
     const raw = JSON.parse(readFileSync(cfg, "utf8"));
     writeFileSync(

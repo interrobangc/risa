@@ -28,6 +28,7 @@ import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "./session-names.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 export const ADMIRALS = namesOf("backlog");
@@ -186,9 +187,7 @@ export function useRotateRepo() {
     for (const f of readdirSync(HERE).filter((f) => /\.(mjs|sh)$/.test(f) && !f.includes(".test.")))
       copyFileSync(join(HERE, f), scripts(f));
     cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
-    const backlogDir = join(HERE, "../backlog");
-    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.includes(".test.")))
-      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    copyBacklog(main);
     const ciDir = join(HERE, "../ci");
     mkdirSync(join(main, "ci"), { recursive: true });
     for (const f of ["outstanding.mjs", "tier-data.mjs"]) copyFileSync(join(ciDir, f), join(main, "ci", f));

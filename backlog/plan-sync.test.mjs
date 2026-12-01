@@ -4,17 +4,9 @@
 // nothing reads ~/.risa or this checkout. The store goes down by renaming its bare repo,
 // with the clone already cached: the pull reads the clone, the save can't push.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
@@ -45,7 +37,7 @@ const down = () => renameSync(store, `${store}.away`);
 const up = () => renameSync(`${store}.away`, store);
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "plan-sync-")));
+  root = realpathSync(tempDir("plan-sync-"));
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   env = {
@@ -74,7 +66,7 @@ beforeEach(() => {
   config = loadConfig({ path: join(dir, "risa.json"), env }).config;
   wt = join(root, "wt");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("plan-sync retry", () => {
   /** The branch edits its plan, the trunk moves it to the store, a sync's save fails. */

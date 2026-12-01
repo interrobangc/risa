@@ -6,13 +6,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prdOf } from "./check-times.mjs";
@@ -24,6 +22,7 @@ import { sessionOfBranch } from "./resume.mjs";
 import { topicOfBranch } from "./run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { protectedBranches } from "./tidy.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = import.meta.dirname;
 
@@ -80,7 +79,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "prefixes-")));
+    root = realpathSync(tempDir("prefixes-"));
     main = join(root, "main");
     makeRepo(main);
     git(main, "worktree", "add", "-q", "-b", "topic/x", join(main, ".loops/x"));

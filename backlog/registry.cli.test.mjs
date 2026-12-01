@@ -1,17 +1,9 @@
 // `pnpm backlog prd` and the registry's doctor findings end to end, against a
 // throwaway repo: a "main checkout" on dev plus a prd/ worktree.
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -75,7 +67,7 @@ ${OLD_TABLE}
 
 let root, main, prd;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "registry-test-")));
+  root = realpathSync(tempDir("registry-test-"));
   main = join(root, "repo");
   prd = join(root, "prd-beta");
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
@@ -89,7 +81,7 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "init");
   git(main, "worktree", "add", "-q", "-b", "prd/beta", prd);
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 const file = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
 const lastMessage = () => git(main, "log", "-1", "--format=%s%n%b");
@@ -395,7 +387,7 @@ describe("backlog prd list with a plan store", () => {
   ];
 
   beforeAll(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), "registry-store-test-")));
+    base = realpathSync(tempDir("registry-store-test-"));
     storeRemote = join(base, "store.git");
     project = join(base, "sample");
     trace = join(base, "git-trace.txt");
@@ -432,7 +424,7 @@ describe("backlog prd list with a plan store", () => {
       GIT_TRACE: trace,
     };
   });
-  afterAll(() => rmSync(base, { recursive: true, force: true }));
+  afterAll(() => removeTemp(base));
 
   it("fetches once with no clone yet, then reads the fetched copy with no fetch", () => {
     const first = list();

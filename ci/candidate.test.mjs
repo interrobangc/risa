@@ -1,9 +1,9 @@
 // `pnpm prd ci candidate` on temp repositories: origin is a local bare repository
 // and gh is a fixture, so no test can reach GitHub or the real remote.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -94,7 +94,7 @@ const BRANCH = "rc/20261123-1030";
 
 // The fixture: origin a bare repository in a new temp directory, repo its clone.
 function setUp() {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "risa-candidate-test-")));
+  root = realpathSync(tempDir("risa-candidate-test-"));
   const origin = join(root, "origin.git");
   repo = join(root, "repo");
   prs = [];
@@ -119,7 +119,7 @@ function setUp() {
 beforeEach(setUp);
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("the fixture", () => {
@@ -130,7 +130,7 @@ describe("the fixture", () => {
       expect(error?.message).toMatch(/^git init -q --bare -b dev .* failed \(exit 129\)/);
       expect(calls).toEqual([`init -q --bare -b dev ${join(root, "origin.git")}`]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
       root = prior;
     }
   });

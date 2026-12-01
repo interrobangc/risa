@@ -3,16 +3,7 @@
 // command line. Two throwaway repos, `home` and `side`, listed in a temp machine
 // config named by RISA_MACHINE_CONFIG; none is the machine's own.
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -28,6 +19,7 @@ import {
   sliceRepo,
   writeMarker,
 } from "./cross.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./cross.mjs", import.meta.url).pathname;
 const FIELDS_CLI = new URL("./slice-fields.mjs", import.meta.url).pathname;
@@ -70,7 +62,7 @@ const machine = (/** @type {unknown[]} */ repos) => {
 };
 
 beforeAll(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), "cross-")));
+  tmp = realpathSync(tempDir("cross-"));
   home = repo("home").dir;
   const s = repo("side", { prd: "feature/", slice: "task/" }, "develop");
   side = s.dir;

@@ -4,20 +4,11 @@
 // its units. The tabs host is named (RISA_HOST_TABS, RISA_ITERM_APP) so the tool
 // list is the same on a Mac and on Linux.
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { jobPath, LABEL, pathOf, plist, unitPathOf, units } from "./autostart.mjs";
+import { tempDir } from "./test-temp.mjs";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -99,7 +90,7 @@ describe("pnpm prd autostart (stub launchctl)", () => {
   };
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "autostart-test-"));
+    root = tempDir("autostart-test-");
     agents = join(root, "LaunchAgents");
     main = join(root, "main");
     mkdirSync(join(main, ".loops"), { recursive: true });
@@ -260,7 +251,7 @@ describe("pnpm prd autostart (stub systemctl)", () => {
   };
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "autostart-systemd-test-"));
+    root = tempDir("autostart-systemd-test-");
     units = join(root, "systemd", "user");
     main = join(root, "main");
     mkdirSync(join(main, ".loops"), { recursive: true });

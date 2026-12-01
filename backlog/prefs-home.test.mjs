@@ -2,9 +2,9 @@
 // folder is the test's own (RISA_INBOX_STORE), the configs are temp files and the
 // checkout a temp folder, so nothing reads ~/.risa.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config.mjs";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
@@ -51,7 +51,7 @@ const repoCopy = (config, text) => {
 
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "prefs-home-")));
+  root = realpathSync(tempDir("prefs-home-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
   checkout = join(root, "main");
@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("without inbox.planning", () => {

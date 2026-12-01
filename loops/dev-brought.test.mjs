@@ -3,13 +3,13 @@
 // (a project's own risky kinds: scripts/project/check-plan-rules.test.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkPlanFor } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { devBrought as brought } from "./dev-brought.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG });
 // The sample, with CI's two lists named.
@@ -42,7 +42,7 @@ const commit = (...files) => {
 const on = (branch) => git("checkout", "-q", branch);
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "dev-brought-")));
+  root = realpathSync(tempDir("dev-brought-"));
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 

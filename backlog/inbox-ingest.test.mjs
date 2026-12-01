@@ -4,18 +4,9 @@
 // store and the project's origin; the clones, the machine config and the project are
 // the test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { newInboxEntries } from "./format.mjs";
@@ -87,7 +78,7 @@ const refuseStorePushes = (on) => {
 /** @type {{ dir: string, origin: string }} */ let sample;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "inbox-ingest-")));
+  root = realpathSync(tempDir("inbox-ingest-"));
   storeRemote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", storeRemote]);
   env = {
@@ -110,7 +101,7 @@ beforeEach(() => {
     { log: () => {} },
   );
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("ingest from the inbox store", () => {
   it("files two lines, pushes them to origin, and then empties the store", () => {

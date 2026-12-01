@@ -2,17 +2,9 @@
 // store's visibility; temp bare repos stand in for the private store and the project's
 // origin; the clones and the project are the test's own, never ~/.risa.
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.mjs";
@@ -116,7 +108,7 @@ const setEnv = (/** @type {Record<string, string>} */ vars) => {
 };
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "plans-move-")));
+  root = realpathSync(tempDir("plans-move-"));
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   const bin = join(root, "bin");
@@ -165,7 +157,7 @@ afterEach(() => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 /** The move's input, C busy unless BUSY says otherwise. */
@@ -200,7 +192,7 @@ const seed = (/** @type {Record<string, string>} */ files) => {
   git(at, "add", ".");
   git(at, "commit", "-q", "-m", "seed");
   git(at, "push", "-q", "origin", "HEAD:main");
-  rmSync(at, { recursive: true, force: true });
+  removeTemp(at);
 };
 
 describe("movePlans", () => {

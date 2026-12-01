@@ -1,7 +1,6 @@
 // pnpm prd anchors (anchors.mjs): a plan's file and symbol anchors against the base.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -14,6 +13,7 @@ import {
   summaryLine,
   warningLines,
 } from "./anchors.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./anchors.mjs", import.meta.url).pathname;
 
@@ -204,7 +204,7 @@ describe("the command line", () => {
   let repo;
   const git = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
   beforeAll(() => {
-    repo = mkdtempSync(join(tmpdir(), "anchors-"));
+    repo = tempDir("anchors-");
     git("init", "-q", "-b", "dev");
     mkdirSync(join(repo, "scripts"));
     writeFileSync(join(repo, "scripts/a.mjs"), "export function here() {}\n");
