@@ -4,21 +4,13 @@
 // in the test's folder (RISA_INBOX_STORE), the config is a temp file (RISA_CONFIG)
 // and the project a temp repo, so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writePlans } from "../backlog/plan-home.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { run } from "./cross-gate.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -75,7 +67,7 @@ const storePlan = (/** @type {string} */ topic, /** @type {string} */ text) =>
 
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "plan-store-readers-")));
+  root = realpathSync(tempDir("plan-store-readers-"));
   repo = join(root, "repo");
   conf = join(root, "conf");
   remote = join(root, "store.git");

@@ -6,14 +6,14 @@
 // test's (RISA_INBOX_STORE), the config the throwaway repo's (RISA_CONFIG) and HOME
 // a temp folder, so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writePlans } from "../backlog/plan-home.mjs";
 import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const IDENTITY = {
@@ -49,7 +49,7 @@ const saveLine = (/** @type {string} */ topic) =>
   `\`risa backlog plans save ${topic} -m "<subject>"\` instead`;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-store-")));
+  root = realpathSync(tempDir("prompt-store-"));
   main = join(root, "main");
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);

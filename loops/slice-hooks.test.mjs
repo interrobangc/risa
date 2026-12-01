@@ -2,22 +2,14 @@
 // hand-off writer (slice-handoff.mjs), run as commands against temporary sessions
 // folders and git repos. All transcript and hand-off text is fictional.
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit } from "./git-init.mjs";
 import { toolCmd } from "./config.mjs";
 import { sliceReminder } from "./slice-context.mjs";
 import { handoffPath, isFinal, readHandoff } from "./slice-handoff.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CONTEXT_HOOK = new URL("./slice-context.mjs", import.meta.url).pathname;
 const HANDOFF_HOOK = new URL("./slice-handoff.mjs", import.meta.url).pathname;
@@ -53,7 +45,7 @@ const writeSession = (/** @type {Record<string, unknown>} */ over = {}) =>
   );
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "slice-hooks-test-")));
+  root = realpathSync(tempDir("slice-hooks-test-"));
   roots.push(root);
   sessions = join(root, ".loops", ".sessions");
   mkdirSync(sessions, { recursive: true });

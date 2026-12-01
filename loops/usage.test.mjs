@@ -13,7 +13,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -27,6 +26,7 @@ import {
   stalledReading,
   statusLine,
 } from "./usage.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -245,7 +245,7 @@ describe("the reading and the stall", () => {
   });
 
   it("a stall noted after an account switch keeps none of the old account's windows (RISA-1087)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "usage-switch-"));
+    const dir = tempDir("usage-switch-");
     try {
       const A = "/nowhere/.claude-a";
       const B = "/nowhere/.claude-b";
@@ -351,7 +351,7 @@ describe("statusLine", () => {
 describe("the commands", () => {
   let root;
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "usage-")));
+    root = realpathSync(tempDir("usage-"));
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 

@@ -2,9 +2,9 @@
 // onto the trunk tip with no worktree touched, a conflicting one set aside, and the pure
 // tier and outcome rules (the tier order from the fixture project's tiers).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkPlanFor } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
@@ -33,9 +33,9 @@ const branch = (name, file, text) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "land-candidate-")));
+  root = realpathSync(tempDir("land-candidate-"));
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 beforeEach(() => {
   repo = mkdtempSync(join(root, "repo-"));

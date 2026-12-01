@@ -1,18 +1,9 @@
 // The heartbeat (heartbeat.mjs) and the hook that writes it (context.mjs hook),
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   applyHeartbeat,
@@ -187,7 +178,7 @@ describe("the user's prompts", () => {
   });
 
   it("lastPrompt: the newest live session's promptAt, a stale pid skipped, else null", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "heartbeat-prompt-")));
+    const dir = realpathSync(tempDir("heartbeat-prompt-"));
     try {
       expect(lastPrompt(dir, [{ name: "backlog", pid: PID }])).toBeNull();
       const put = (session, file, r) => {
@@ -208,7 +199,7 @@ describe("the user's prompts", () => {
       expect(lastPrompt(dir, [])).toBeNull();
       expect(lastPrompt(join(dir, "none"), live)).toBeNull();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
@@ -238,7 +229,7 @@ describe("the hook as a command", () => {
   const roots = [];
   let loops, sessions, beats;
   beforeEach(() => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "heartbeat-")));
+    const root = realpathSync(tempDir("heartbeat-"));
     roots.push(root);
     loops = join(root, "main", ".loops");
     sessions = join(loops, ".sessions");
@@ -250,7 +241,7 @@ describe("the hook as a command", () => {
     );
   });
   afterAll(() => {
-    for (const r of roots) rmSync(r, { recursive: true, force: true });
+    for (const r of roots) removeTemp(r);
   });
   const hook = (input, extra = {}) =>
     spawnSync("node", [CONTEXT, "hook"], {

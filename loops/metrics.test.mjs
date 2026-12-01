@@ -2,12 +2,12 @@
 // fixture logs (old flake and check lines included), malformed lines counted and
 // skipped, and --since. The CLI reads only the temp files it's given.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { branchKind, checkName, formatSummary, loadData, summarize, usualTime } from "./metrics.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const ev = (time, kind, fields = {}) => JSON.stringify({ time, kind, topic: "garden", ...fields });
 const RUN_LOG = [
@@ -327,7 +327,7 @@ describe("usualTime", () => {
 });
 
 describe("the CLI", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "metrics-")));
+  const dir = realpathSync(tempDir("metrics-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const files = {
     run: join(dir, "run.jsonl"),

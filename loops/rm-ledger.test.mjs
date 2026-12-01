@@ -9,19 +9,18 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { projectFolder } from "./host.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const PREFIX = `${loadConfig({ path: FIXTURE_CONFIG }).config.name.toUpperCase().replace(/-/g, "_")}_`;
@@ -50,7 +49,7 @@ const reply = (id, model, output, branch) =>
 
 let root, main, loops, projects, env;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "rm-ledger-test-")));
+  root = realpathSync(tempDir("rm-ledger-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   projects = join(root, "projects");

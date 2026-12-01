@@ -2,13 +2,13 @@
 // `exports`), each import in a child node run from the repo root, where Node resolves
 // the package's own name; and the docs budget, as a module and as a script.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { BUDGETS, overBudget } from "./docs-budget.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
@@ -19,12 +19,12 @@ const node = (/** @type {string} */ code) =>
 
 const temps = /** @type {string[]} */ ([]);
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "risa-exports-"));
+  const dir = tempDir("risa-exports-");
   temps.push(dir);
   return dir;
 };
 afterEach(() => {
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of temps.splice(0)) removeTemp(dir);
 });
 
 describe("the package's exports", () => {

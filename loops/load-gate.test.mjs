@@ -8,15 +8,14 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
 import { budgetState, countLiveSlices, liveSlices, sayBudget, sliceBudget } from "./slice-budget.mjs";
@@ -80,8 +79,8 @@ describe("parseLoad", () => {
 
 describe("readLoadGate and the words", () => {
   let dir;
-  beforeAll(() => (dir = realpathSync(mkdtempSync(join(tmpdir(), "load-gate-")))));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  beforeAll(() => (dir = realpathSync(tempDir("load-gate-"))));
+  afterAll(() => removeTemp(dir));
 
   it("reads RISA_LOAD_FILE, and a missing file is unread", () => {
     writeFileSync(join(dir, "load"), "1 9 1\n");
@@ -214,7 +213,7 @@ describe("the scripts that wait or warn", () => {
   };
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "load-gate-sh-")));
+    root = realpathSync(tempDir("load-gate-sh-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     loadFile = join(root, "load");
@@ -273,7 +272,7 @@ describe("the scripts that wait or warn", () => {
     writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
     writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   // Each slice start cleans up in a finally: a leftover t-1 would fail every
   // later start ("already exists"), so one failure took the whole block down.

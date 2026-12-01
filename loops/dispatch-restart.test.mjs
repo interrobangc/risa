@@ -9,19 +9,18 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lockHolder, supersededOf } from "./dispatch.mjs";
 import { dispatcherPart } from "./status-extra.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const MODULES = [
@@ -124,7 +123,7 @@ const alive = (pid) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-restart-")));
+  root = realpathSync(tempDir("dispatch-restart-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   lock = join(loops, ".dispatch.lock");

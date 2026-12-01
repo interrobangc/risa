@@ -9,13 +9,13 @@
 // project's with `node loops/project-check.mjs --write-golden`, and review
 // their diffs.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const SAMPLE_GOLDEN = new URL("./sample-project/prompt-golden.txt", import.meta.url).pathname;
 
@@ -55,7 +55,7 @@ describe("the prompts, byte for byte, for every kind and flag", () => {
 describe("the inbox prompt rendered for a project with an inbox store (RISA-1133)", () => {
   // The rendered repo is a copy of loops/ with no backlog/: the store CLI is the install's.
   it("succeeds and names the store CLI by its path in Risa's install", () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-golden-inbox-")));
+    const root = realpathSync(tempDir("prompt-golden-inbox-"));
     try {
       const remote = join(root, "store.git");
       execFileSync("git", ["init", "-q", "--bare", remote]);

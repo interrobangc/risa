@@ -5,17 +5,17 @@
 // checkout. On a sample repo in the .risa folder form and one in the risa.json form;
 // every machine config here is a temp file, none the machine's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "config-folder-sh-")));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const tmp = realpathSync(tempDir("config-folder-sh-"));
+afterAll(() => removeTemp(tmp));
 
 const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...env } = process.env;
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>

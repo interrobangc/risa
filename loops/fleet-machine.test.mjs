@@ -3,8 +3,7 @@
 // reader, the running lanes over temp session folders, and the tick's call with a stand-in
 // home and fleet module. All machines, projects and accounts are fictional.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -36,14 +35,15 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const repos = [{ path: "/fictional/git/pantry" }];
 
 describe("machine.json's lanes and tags", () => {
   /** @type {string} */ let dir;
-  beforeAll(() => (dir = mkdtempSync(join(tmpdir(), "fleet-machine-config-"))));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  beforeAll(() => (dir = tempDir("fleet-machine-config-")));
+  afterAll(() => removeTemp(dir));
 
   it("loads lanes and tags, and reads them back", () => {
     const file = join(dir, "machine.json");
@@ -190,13 +190,13 @@ describe("machineStep and machinesNow against a temp bare store", () => {
   /** @type {ReturnType<typeof storeFor>} */ let reader;
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-machine-")));
+    root = realpathSync(tempDir("fleet-machine-"));
     remote = join(root, "store.git");
     execFileSync("git", ["init", "-q", "--bare", remote]);
     store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
     reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   const commits = () =>
     Number(execFileSync("git", ["-C", remote, "rev-list", "--count", "--all"], { encoding: "utf8" }));
@@ -298,8 +298,8 @@ describe("machineStep and machinesNow against a temp bare store", () => {
 
 describe("runningLanes", () => {
   /** @type {string} */ let root;
-  beforeAll(() => (root = mkdtempSync(join(tmpdir(), "fleet-machine-lanes-"))));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  beforeAll(() => (root = tempDir("fleet-machine-lanes-")));
+  afterAll(() => removeTemp(root));
 
   const STARTED = "2026-11-29T11:00:00.000Z";
   const put = (

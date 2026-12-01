@@ -5,22 +5,14 @@
 // its own machine config, cache folder and HOME; a stub `node` on PATH counts the
 // calls and runs the real one.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "lib-sh-")));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const tmp = realpathSync(tempDir("lib-sh-"));
+afterAll(() => removeTemp(tmp));
 
 const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env } = process.env;
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>

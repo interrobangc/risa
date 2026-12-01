@@ -6,7 +6,6 @@
 // clones in the test's own folder (RISA_INBOX_STORE), so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -16,8 +15,9 @@ import { projectProblems, sharedNameProblems } from "./project-check.mjs";
 import { renderPrompts } from "./prompt-render.mjs";
 import { readRules } from "./skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "project-check-")));
+const tmp = realpathSync(tempDir("project-check-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

@@ -10,16 +10,15 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "codex-review.fixtures", `${name}.json`);
@@ -35,7 +34,7 @@ esac
 let root, repo;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "review-")));
+  root = realpathSync(tempDir("review-"));
   repo = join(root, "repo");
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "gh"), GH);

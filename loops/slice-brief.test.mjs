@@ -1,12 +1,12 @@
 // The slice brief (what a slice prompt embeds of its plan and PRD), through
 // its exports and its command line. The prompt itself: prompt.test.mjs.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "./config.mjs";
 import { citations, citedParts, sliceBrief, sliceSection, squeezeTables } from "./slice-brief.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./slice-brief.mjs", import.meta.url).pathname;
 
@@ -162,7 +162,7 @@ describe("sliceBrief and the command line", () => {
 
 describe("the command run through a symlink", () => {
   it("prints its usage instead of exiting silently", () => {
-    const dir = mkdtempSync(join(tmpdir(), "slice-brief-"));
+    const dir = tempDir("slice-brief-");
     try {
       const link = join(dir, "slice-brief.mjs");
       symlinkSync(CLI, link);

@@ -1,12 +1,12 @@
 // The worker reader (workers.mjs), on throwaway git repos and lease folders in a
 // temporary .loops: no real worktree, lease or session.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./git-init.mjs";
 import { factsOf, gitProgress, processCwds, readLeases, selfOf, workerFacts } from "./workers.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const FAKE_PID = 99_999_999;
@@ -14,7 +14,7 @@ const git = (dir, ...args) => spawnSync("git", ["-C", dir, ...args], { encoding:
 
 let root, loops, sessions, slice;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "workers-")));
+  root = realpathSync(tempDir("workers-"));
   loops = join(root, "main", ".loops");
   sessions = join(loops, ".sessions");
   slice = join(loops, "topic-3");

@@ -9,7 +9,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -17,7 +16,6 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.mjs";
@@ -25,6 +23,7 @@ import { collectFacts } from "./inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -70,7 +69,7 @@ const waiter = () => join(leases, "check", ".waiting", "999995");
 const old = (p) => utimesSync(p, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "tidy-test-")));
+  root = realpathSync(tempDir("tidy-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   log = join(root, "calls.log");

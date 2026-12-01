@@ -1,20 +1,20 @@
 // The pinned risa against the release running (RISA-1050): the pure comparison, the
 // release a folder runs as (fake release folders in the OS temp dir), the config's
 // pin read through the loader, and the dispatcher's start entry carrying the line.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { startLines } from "./dispatch.mjs";
 import { pinWarning, pinWarningAt, runningRelease } from "./pin.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const WARNING = "risa version: this project pins v0.1.8 (risaVersion) but release v0.2.0 is running";
 
 let root, home;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "pin-test-")));
+  root = realpathSync(tempDir("pin-test-"));
   home = join(root, "home");
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));

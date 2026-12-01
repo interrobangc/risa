@@ -2,9 +2,9 @@
 // symlink (as pnpm links a project's node_modules to the real .pnpm path) is
 // still the main module, and an entry point run that way does its work.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isMain } from "./is-main.mjs";
@@ -15,11 +15,11 @@ const BUDGET = fileURLToPath(new URL("./check-budget.mjs", import.meta.url));
 
 let dir = "";
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), "is-main-"));
+  dir = tempDir("is-main-");
   symlinkSync(HELPER, join(dir, "is-main.mjs"));
   symlinkSync(BUDGET, join(dir, "check-budget.mjs"));
 });
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => removeTemp(dir));
 
 describe("isMain", () => {
   it("is true for the module's real path", () => {

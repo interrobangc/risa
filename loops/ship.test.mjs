@@ -14,7 +14,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -22,6 +21,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import { groupAlive } from "./run-group.mjs";
 import { nextPhases, PHASES, reportText, takeLock } from "./ship.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const AT = "2026-11-28T10:00:00.000Z";
@@ -205,7 +205,7 @@ describe("prd ship", () => {
   const record = (v) => JSON.parse(readFileSync(join(ships, `${v}.json`), "utf8"));
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "ship-test-")));
+    root = realpathSync(tempDir("ship-test-"));
     repo = join(root, "repo");
     mkdirSync(repo);
     mkdirSync(join(root, "home"));

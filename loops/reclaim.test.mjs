@@ -8,17 +8,16 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -77,7 +76,7 @@ const put = (...p) => {
 const CACHES = ["web/build", "node_modules/.vite", "web/app/node_modules/.vite"];
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "reclaim-test-")));
+  root = realpathSync(tempDir("reclaim-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   log = join(root, "calls.log");

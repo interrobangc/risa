@@ -3,9 +3,9 @@
 // projects' digests written by the digest module's step. A temp machine config and temp
 // clone folders per machine; never ~/.risa. All projects, machines and items are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -14,8 +14,8 @@ import { digestOf, digestStep } from "./fleet-digest.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-"));
+afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 
 /** A folder at ROOT/DIR holding a risa.json of CONFIG. */

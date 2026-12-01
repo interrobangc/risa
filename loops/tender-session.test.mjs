@@ -11,19 +11,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./open-session.mjs";
 import { writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -53,7 +52,7 @@ env > "$STUB_STATE/env"
 let root, project, state, env;
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "tender-session-test-")));
+  root = realpathSync(tempDir("tender-session-test-"));
   project = join(root, "project");
   state = join(root, "state");
   mkdirSync(project);

@@ -1,8 +1,8 @@
 // land-idle.mjs's pure decision, and finish.mjs's idleOf (the idle reading both share).
 // gatherLandIdle on a temp run log and session folder: no real session, no dispatcher.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, idleOf } from "./finish.mjs";
 import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.mjs";
@@ -251,9 +251,9 @@ describe("landIdleMin", () => {
 describe("gatherLandIdle", () => {
   /** @type {string} */ let dir;
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), "land-idle-"));
+    dir = tempDir("land-idle-");
   });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTemp(dir));
 
   it("reads the last landing, the last rotate that wasn't refused, the heartbeats and the asks", () => {
     const log = join(dir, "run-log.jsonl");

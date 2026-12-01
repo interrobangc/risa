@@ -4,9 +4,9 @@
 // the inbox store, holding two fictional projects' digests. Temp machine configs and clone
 // folders per machine; never ~/.risa. All projects, machines and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -217,8 +217,8 @@ describe("the records codecs", () => {
 // ---- two machines ------------------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-records-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-records-"));
+afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);

@@ -2,9 +2,9 @@
 // against a stub osascript, tmux, notify-send, launchctl, claude, codex or gh that records its
 // arguments (never the real ones), and Node in a made-up nvm folder.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { agentTranscript } from "./context.mjs";
 import {
@@ -59,7 +59,7 @@ const tab = (/** @type {string[]} */ args, extra = {}) =>
   spawnSync(process.execPath, [HOST, "tab", ...args], { encoding: "utf8", env: { ...env, ...extra } });
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "host-test-"));
+  root = tempDir("host-test-");
   bin = join(root, "bin");
   empty = join(root, "empty");
   mkdirSync(empty);
@@ -68,7 +68,7 @@ beforeAll(() => {
   mkdirSync(iterm);
   log = join(root, "calls");
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 beforeEach(() => {
   rmSync(log, { force: true });
   // osascript: each argument on a line, then the script from stdin; $FAIL is its exit.

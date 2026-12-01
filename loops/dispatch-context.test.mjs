@@ -6,14 +6,12 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -32,6 +30,7 @@ import {
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import "./config-fixture.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -488,7 +487,7 @@ const answer = (id, text) =>
 
 describe("the tick", () => {
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-context-")));
+    root = realpathSync(tempDir("dispatch-context-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     sessions = join(loops, ".sessions");
@@ -576,7 +575,7 @@ describe("the tick", () => {
       STUB_STATE: stubs,
     };
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
   beforeEach(() => {
     procs = [];
     for (const d of [stubs, sessions, asksDir, join(loops, ".context"), join(loops, ".briefs")])

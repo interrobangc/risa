@@ -2,18 +2,9 @@
 // side (lib.sh's find_repo and work_switch, prd.sh's refusals). Every machine
 // config here is a temp file named by RISA_MACHINE_CONFIG; none is the machine's own.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import {
@@ -41,9 +32,9 @@ const MAIN = execFileSync("git", ["-C", HERE, "worktree", "list", "--porcelain"]
 let tmp = "";
 let n = 0;
 beforeAll(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), "machine-")));
+  tmp = realpathSync(tempDir("machine-"));
 });
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+afterAll(() => removeTemp(tmp));
 
 /** A machine config file holding RAW (an object is written as JSON); its path. */
 const machineFile = (/** @type {unknown} */ raw) => {

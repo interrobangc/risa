@@ -4,8 +4,7 @@
 // projects' digests on one account. Temp machine configs and clone folders per machine;
 // never ~/.risa. All projects, machines, accounts and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -23,6 +22,7 @@ import {
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -176,8 +176,8 @@ describe("the budgets codec", () => {
 // ---- two machines, one account ------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-budget-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-budget-"));
+afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
