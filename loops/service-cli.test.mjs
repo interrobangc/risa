@@ -78,6 +78,7 @@ esac`,
     RISA_SYSTEMD_USER_DIR: join(root, "systemd"),
     RISA_SYSTEMCTL: join(root, "sbin/systemctl"),
     RISA_NODE_BIN: join(root, "node24/node"),
+    RISA_TAILSCALE: join(root, "no-tailscale"),
     PATH: `${tools}:${process.env.PATH}`,
   };
   delete env.CLAUDECODE;
@@ -254,6 +255,23 @@ describe("risa service status in main, with copies", () => {
       expect.objectContaining({ name: "web", worktree: null, up: true }),
       expect.objectContaining({ name: "web@wt-one", port: 5300, worktree: wt, gone: false, up: false }),
     ]);
+  });
+
+  it("warns of funnel to a copy's port under its line; the exit follows the main services", async () => {
+    const wt = worktreeAdd("wt-one");
+    expect((await run(wt, ["restart", "web"])).code).toBe(0);
+    const host = "box.example.ts.net";
+    const tailscale = join(root, "tailscale");
+    stub(root, "tailscale", `echo '${JSON.stringify({ AllowFunnel: { [`${host}:5300`]: true } })}'`);
+    const r = await run(main, ["status"], { RISA_TAILSCALE: tailscale });
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n")).toEqual([
+      "web  :5175  down",
+      `web@wt-one  port 5300  ${wt}  up`,
+      `  funnel is on for ${host}:5300`,
+    ]);
+    const inside = await run(wt, ["status"], { RISA_TAILSCALE: tailscale });
+    expect(inside.out.split("\n")[1]).toBe(`  funnel is on for ${host}:5300`);
   });
 
   it("marks a copy whose worktree is gone, and the next restart elsewhere reaps it", async () => {

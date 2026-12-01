@@ -22,8 +22,9 @@
 //                                        warnings never fail it. Then each worktree
 //                                        copy (service-ports.mjs copies):
 //                                        `<name>@<wt>  port <n>  <worktree path>` and
-//                                        its state, or `worktree gone`; a copy never
-//                                        sets the exit code
+//                                        its state, or `worktree gone`, and under a live
+//                                        one its serve warning (funnel to its port); a
+//                                        copy never sets the exit code
 //   risa service --help                  this usage
 //
 // In a worktree (its checkout root is not the main checkout) it acts on this
@@ -36,8 +37,9 @@
 //                                        (service-config.mjs copyOf), its unit restarted
 //   risa service stop <name>             unloads the copy; no --user needed
 //   risa service status [<name>] [--json]
-//                                        this worktree's copies; exit 1 when one is
-//                                        down, waiting or unhealthy
+//                                        this worktree's copies, each with its serve
+//                                        warning (funnel to its port); exit 1 when one
+//                                        is down, waiting or unhealthy
 //
 // --json records carry `worktree`: the copy's worktree path, or null for a main service.
 // Exit 2: a usage error, a config that doesn't load, an unknown name (the refusal lists
@@ -200,7 +202,12 @@ export async function runService(
   });
   // Only the main services set the exit code: never a copy, never a serve warning.
   const code = states.some(({ state }) => isFailing(state)) ? 1 : 0;
-  const serve = serveCheck(listed, { env });
+  // Tailscale is read for the listed services and every live copy: a copy has no serve
+  // lines, so it warns only of funnel to its own port.
+  const serve = serveCheck([...listed, ...copyStates.filter(({ c }) => !c.gone).map(({ svc }) => svc)], {
+    env,
+  });
+  const serveOf = (/** @type {string} */ name) => (serve.unknown ? null : (serve.warnings.get(name) ?? []));
   if (args.json) {
     const records = [
       ...states.map(({ svc, state }) => ({
@@ -208,7 +215,7 @@ export async function runService(
         port: svc.port,
         worktree: null,
         ...state,
-        serve: serve.unknown ? null : (serve.warnings.get(svc.name) ?? []),
+        serve: serveOf(svc.name),
       })),
       ...copyStates.map(({ c, svc, state }) => ({
         name: svc.name,
@@ -216,7 +223,7 @@ export async function runService(
         worktree: c.worktree,
         gone: c.gone,
         ...(state ?? {}),
-        serve: [],
+        serve: c.gone ? [] : serveOf(svc.name),
       })),
     ];
     return { out: [JSON.stringify(records, null, 2)], err: problems, code };
@@ -226,12 +233,14 @@ export async function runService(
     lines.push(serviceLine(svc, state, now));
     for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
   }
-  if (serve.unknown) lines.push(SERVE_UNKNOWN);
   if (!listed.length) lines.push("no services on this machine for this project");
-  for (const { c, svc, state } of copyStates)
+  for (const { c, svc, state } of copyStates) {
     lines.push(
       `${svc.name}  port ${c.port}  ${c.worktree}  ${state ? stateText(svc, state, now) : "worktree gone"}`,
     );
+    for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
+  }
+  if (serve.unknown) lines.push(SERVE_UNKNOWN);
   return { out: lines, err: [], code };
 }
 
@@ -308,17 +317,23 @@ async function inWorktree(args, here, { env, now, listening }) {
     state: stateOf(svc, { host: /** @type {any} */ (host), env }),
   }));
   const code = states.some(({ state }) => isFailing(state)) ? 1 : 0;
+  const serve = serveCheck(listed, { env });
   if (args.json) {
     const records = states.map(({ svc, state }) => ({
       name: svc.name,
       port: svc.port,
       worktree,
       ...state,
-      serve: [],
+      serve: serve.unknown ? null : (serve.warnings.get(svc.name) ?? []),
     }));
     return { out: [JSON.stringify(records, null, 2)], err: problems, code };
   }
-  const lines = [...problems, ...states.map(({ svc, state }) => serviceLine(svc, state, now))];
+  const lines = [...problems];
+  for (const { svc, state } of states) {
+    lines.push(serviceLine(svc, state, now));
+    for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
+  }
+  if (serve.unknown) lines.push(SERVE_UNKNOWN);
   if (!listed.length) lines.push("no service copies in this worktree");
   return { out: lines, err: [], code };
 }
