@@ -38,6 +38,13 @@ import {
   writeRecord,
 } from "./sessions.mjs";
 import "./config-fixture.mjs";
+
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
+/** The inbox's: its own settings file's low effort too. */
+const INBOX_SETTINGS = expect.stringMatching(
+  /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
+);
 import { BASE, scaledWait } from "./test-limits.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
@@ -437,9 +444,16 @@ describe("session.sh", () => {
     expect(atStart.command).toBe(`${stub} --remote-control prd-t a\\ prompt`);
     expect(atStart).not.toHaveProperty("rotating");
     expect(atStart).not.toHaveProperty("ended");
-    expect(readFileSync(join(state, "args"), "utf8")).toBe(
-      `--settings\n${scripts("context-settings.json")}\n--remote-control\n${shown("prd-t", "prd", "prd-t")}\n--name\n${shown("prd-t", "prd", "prd-t")}\na prompt\n`,
-    );
+    expect(readFileSync(join(state, "args"), "utf8").split("\n")).toEqual([
+      "--settings",
+      SETTINGS,
+      "--remote-control",
+      shown("prd-t", "prd", "prd-t"),
+      "--name",
+      shown("prd-t", "prd", "prd-t"),
+      "a prompt",
+      "",
+    ]);
     const after = record("prd-t");
     expect(after).toMatchObject({ pid: stubPid(), exit: 3, auto: true });
     expect(Date.parse(after.ended)).toBeGreaterThanOrEqual(Date.parse(after.started));
@@ -453,9 +467,7 @@ describe("session.sh", () => {
       auto: true,
       managed: true,
     });
-    expect(readFileSync(join(state, "args"), "utf8")).toBe(
-      `--settings\n${scripts("context-settings.json")}\nx\n`,
-    );
+    expect(readFileSync(join(state, "args"), "utf8").split("\n")).toEqual(["--settings", SETTINGS, "x", ""]);
     expect(record("plan-m")).toMatchObject({ managed: true, exit: 0 });
     expect(run("session.sh", ["plan-m", "--", "x"], { STUB_NAME: "plan-m" }).status).toBe(0);
     expect(record("plan-m")).toMatchObject({ managed: false, auto: false });
@@ -552,9 +564,9 @@ describe("liveness", () => {
   it("gives prd and plan sessions the context hook and a hotfix none, whatever it inherited", () => {
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
     expect(run("session.sh", ["prd-t", "--", "go"]).status).toBe(0);
-    expect(argsOf()).toEqual(["--settings", scripts("context-settings.json"), "go"]);
+    expect(argsOf()).toEqual(["--settings", SETTINGS, "go"]);
     expect(run("session.sh", ["plan-t", "--", "go"]).status).toBe(0);
-    expect(argsOf()).toEqual(["--settings", scripts("context-settings.json"), "go"]);
+    expect(argsOf()).toEqual(["--settings", SETTINGS, "go"]);
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect(run("session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
     // Only the conversation id it records (RISA-1186): no settings.
@@ -577,7 +589,7 @@ describe("liveness", () => {
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
     for (const name of ["backlog", "backlog-tax"]) {
       expect(run("session.sh", [name, "--", "--model", "opus", "go"]).status).toBe(0);
-      expect(argsOf()).toEqual(["--settings", scripts("context-settings.json"), "--model", "opus", "go"]);
+      expect(argsOf()).toEqual(["--settings", SETTINGS, "--model", "opus", "go"]);
     }
   });
 
@@ -708,7 +720,7 @@ describe("sessions start through the wrapper", () => {
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 6)).toEqual([
       "--settings",
-      scripts("context-settings.json"),
+      SETTINGS,
       "--model",
       "opus",
       "--remote-control",
@@ -728,7 +740,7 @@ describe("sessions start through the wrapper", () => {
       );
       expect(run("prd.sh", ["plan", "v", "--open"]).status).toBe(0);
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
-      expect(args.slice(0, 4)).toEqual(["--settings", scripts("context-settings.json"), "--model", "fable"]);
+      expect(args.slice(0, 4)).toEqual(["--settings", SETTINGS, "--model", "fable"]);
     } finally {
       rmSync(join(main, "plans/backlog.md"), { force: true });
     }
@@ -822,7 +834,7 @@ describe("the inbox session", () => {
     expect(args.filter((a) => a === "--settings")).toHaveLength(1);
     expect(args.slice(0, 6)).toEqual([
       "--settings",
-      scripts("inbox-settings.json"),
+      INBOX_SETTINGS,
       "--model",
       "opus",
       "--remote-control",
@@ -838,7 +850,7 @@ describe("the inbox session", () => {
     expect(inbox(["--model", "sonnet"]).status).toBe(0);
     expect(record("inbox")).toMatchObject({ kind: "inbox", model: "sonnet" });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(args.slice(0, 4)).toEqual(["--settings", scripts("inbox-settings.json"), "--model", "sonnet"]);
+    expect(args.slice(0, 4)).toEqual(["--settings", INBOX_SETTINGS, "--model", "sonnet"]);
     expect(inbox(["--model=haiku"]).status).toBe(0);
     expect(record("inbox").model).toBe("haiku");
     expect(inbox(["--bogus"]).stderr).toContain(

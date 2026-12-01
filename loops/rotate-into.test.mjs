@@ -60,7 +60,7 @@ describe("rotate-into.sh", () => {
     // Fresh, the same name, the resume prompt; not run-through.
     const [settingsFlag, settingsFile, ...args] = stateFile("args").split("\n");
     expect(settingsFlag).toBe("--settings");
-    expect(settingsFile).toMatch(/context-settings\.json$/);
+    expect(JSON.parse(settingsFile ?? "")).toMatchObject({ disableClaudeAiConnectors: true });
     expect(args.slice(0, 4)).toEqual(["--model", "opus", "--remote-control", shown("prd-w", "prd", "prd-w")]);
     const prompt = args.slice(4).join("\n");
     expect(prompt).toContain('You are the PRD orchestrator for "w".');
