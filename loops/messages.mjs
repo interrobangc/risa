@@ -18,6 +18,10 @@
 // the user's word only when `verifyConsole` holds under the key file `console.key` in
 // RISA_CONSOLE_DIR (else ~/.risa/console/); otherwise it reads as a peer's message
 // marked an unverified console claim. Nothing is dropped.
+//
+// A console message to a recorded session other than `backlog` (console-direct) waits in
+// that session's own mailbox, `<main>/.loops/.messages-to/<session>/` (sessionMailbox),
+// the same file format; it and its queued copy also keep `session`, the record's name.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,
@@ -61,6 +65,7 @@ const isMessage = (m) =>
   isText(m.from.project) &&
   isText(m.from.machine) &&
   (m.from.session == null || isText(m.from.session)) &&
+  (m.session == null || isText(m.session)) &&
   isText(m.to) &&
   isText(m.text) &&
   isText(m.sentAt);
@@ -181,6 +186,21 @@ export const mailboxDir = (main) => join(main, ".loops", ".messages");
  */
 export const ownMailbox = (main, env = process.env) => env.RISA_MESSAGES_DIR || mailboxDir(main);
 
+const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * A recorded session's own mailbox (console-direct): `backlog`'s is the project's own
+ * (ownMailbox), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
+ * session's mailbox path is built. Throws a MessageError on a name that isn't a
+ * session name (the records' rule).
+ * @param {string} main @param {string} name @param {NodeJS.ProcessEnv} [env]
+ */
+export function sessionMailbox(main, name, env = process.env) {
+  if (name === "backlog") return ownMailbox(main, env);
+  if (!SESSION_NAME.test(String(name ?? ""))) throw new MessageError(`not a session name: ${name}`);
+  return join(main, ".loops", ".messages-to", name);
+}
+
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const gone = (file) => {
   try {
@@ -242,11 +262,14 @@ function rewrite(dir, record) {
 /**
  * Put a message in the mailbox; returns the stored record, or null (writing
  * nothing) when a message with its storeId, or its console id, is already there.
- * `via` and `console` are kept when given (a console message).
+ * `via`, `console` and `session` are kept when given (a console message, one for a session).
  * @param {string} dir
- * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, now?: number }} message
+ * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, now?: number }} message
  */
-export function createMessage(dir, { from, to, text, sentAt, storeId = null, via, console: signed, now }) {
+export function createMessage(
+  dir,
+  { from, to, text, sentAt, storeId = null, via, console: signed, session, now },
+) {
   checkText(text);
   const at = now ?? Date.now();
   mkdirSync(dir, { recursive: true });
@@ -263,6 +286,7 @@ export function createMessage(dir, { from, to, text, sentAt, storeId = null, via
     doneAt: null,
     ...(via ? { via } : {}),
     ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
+    ...(session ? { session } : {}),
   };
   let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
   for (;;) {
