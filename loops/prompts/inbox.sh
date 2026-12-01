@@ -64,8 +64,8 @@ Run only these:
 - \`$b inbox\` lists the lines not filed yet, only when a request needs them.
 
 - A filed line (one with an id) is the backlog session's: edit, move and remove refuse it (move prints a \`set\` line: don't run it); tell the user to say it there.
-- Write the user's words, fixing only typos: one line per idea, details under it. After each write, say in one line what changed.
-- Edit no file and commit nothing; these commands push for you. Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's.
+- Write the user's words, fixing only typos: one line per idea, details under it. After each write, say what changed.
+- Edit no file and commit nothing. Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's.
 - **Priority:** told what comes first or matters most, change nothing and tell the user to say it in the backlog session.
 - Name an item by its short plain title with the id (${backlog_id_prefix}52 export all data), never a bare id.
 $(report_rule "$(in_main prd)")
