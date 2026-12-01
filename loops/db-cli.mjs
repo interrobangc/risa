@@ -12,6 +12,10 @@
 //       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
 //       MAIN, refuses it.
+//   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
+//       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
+//       or JSON. A hub down: status's lines, exit 1; a hub without the facts table: a line
+//       naming `risa db migrate`, exit 1.
 //
 // The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
 // `hub.url`. With none, each says so naming both and exits 1; so does a hub that doesn't
@@ -23,11 +27,13 @@ import { configIn, inboxStore, loadConfig } from "./config.mjs";
 import { cutover, dispatchersHere } from "./db-cutover.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import { HubDown, LOWEST_SCHEMA, connect, migrate, migrationFiles, redact, schemaOf } from "./hub-db.mjs";
+import { hubCall } from "./hub.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
+import { renderState, stateView } from "./state-view.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db cutover <kind> [--back] [--dry-run]";
+  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run]";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -125,7 +131,7 @@ async function appliedOf(/** @type {Awaited<ReturnType<typeof connect>>} */ db) 
  */
 export async function dbMain(argv, { env = process.env, out = console.log, err = console.error } = {}) {
   const [verb, ...rest] = argv;
-  if (verb !== "migrate" && verb !== "status" && verb !== "cutover") {
+  if (verb !== "migrate" && verb !== "status" && verb !== "state" && verb !== "cutover") {
     err(USAGE);
     return 2;
   }
@@ -135,9 +141,11 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
   let kind;
   let dryRun = false;
   let back = false;
+  let json = false;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--main" && i + 1 < rest.length) main = rest[++i];
-    else if (rest[i] === "--dry-run" && verb !== "status") dryRun = true;
+    else if (rest[i] === "--dry-run" && verb !== "status" && verb !== "state") dryRun = true;
+    else if (rest[i] === "--json" && verb === "state") json = true;
     else if (rest[i] === "--back" && verb === "cutover") back = true;
     else if (verb === "cutover" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
     else {
@@ -162,6 +170,7 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
     return 1;
   }
   const shown = maskUrl(hub.url);
+  if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);
   if (verb === "cutover") {
     const store = storeOf(main, env);
     if (!store) {
@@ -225,6 +234,30 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
   } finally {
     await db.end();
   }
+}
+
+/**
+ * `db state`: facts.list on the hub at ENV's URL, as the view; the exit code.
+ * @param {Record<string, string | undefined>} env @param {string} shown @param {boolean} json
+ * @param {(l: string) => void} out @param {(l: string) => void} err
+ */
+function state(env, shown, json, out, err) {
+  /** @type {{ ready: boolean, rows: any[] }} */
+  let got;
+  try {
+    got = hubCall("facts.list", {}, { env: /** @type {NodeJS.ProcessEnv} */ (env) });
+  } catch (e) {
+    const why = maskUrl(e instanceof Error ? e.message : String(e));
+    err(e instanceof HubDown ? `hub: ${shown}\nreachable: no (${why})` : `db state: ${why}`);
+    return 1;
+  }
+  if (!got.ready) {
+    err("db state: the hub has no facts table yet: run `risa db migrate`");
+    return 1;
+  }
+  const view = stateView(got.rows, Date.now());
+  out(json ? JSON.stringify(view, null, 2) : renderState(view));
+  return 0;
 }
 
 const isMain = () => {
