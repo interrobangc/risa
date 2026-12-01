@@ -19,4 +19,4 @@ Long-lived processes under launchd or systemd: a project declares, each machine 
 
 ## Tailscale and secrets
 
-Risa never sets `tailscale serve` or reads `.env` or secrets. Status reads `tailscale serve status --json` (`RISA_TAILSCALE`) only when a service lists serve lines; and warns on a missing line, another target on its port or funnel (unreadable: `serve: unknown`).
+Risa never sets `tailscale serve` or reads `.env` or secrets. Status reads `tailscale serve status --json` (`RISA_TAILSCALE`); warns on a missing line, another target on its port or funnel to it (unreadable: `serve: unknown`; none with no binary or serve lines).
