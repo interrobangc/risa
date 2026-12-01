@@ -247,7 +247,8 @@ export const SHAPE = [
   // The planning store (planningStore, backlog/backlog-home.mjs): true keeps the backlog
   // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
   ["inbox.planning", "flag?"],
-  // Landings: the minutes a batch window stays open (none: every landing runs its own CI, as before).
+  // Landings: set, prd/ landings batch (none: every landing runs its own CI, as before). The
+  // minutes are only the switch: no landing waits on a timer (RISA-1340).
   ["land.batchWindow", "minutes?"],
   // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
   // its command (required in a declared service, which service-config.mjs checks), its health
@@ -677,8 +678,8 @@ export function backlogIds(config = loadConfig().config) {
 }
 
 /**
- * The minutes a landing batch's window stays open (`land.batchWindow`), or null when
- * the project doesn't batch.
+ * `land.batchWindow`'s minutes, or null when the project doesn't batch. Set, it only
+ * turns batching on: no landing waits on a timer (RISA-1340).
  * @param {Record<string, any>} [config] a valid config (default: this repo's)
  * @returns {number | null}
  */

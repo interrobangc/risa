@@ -16,6 +16,6 @@ A project's config and hooks.
 
 **Services:** `services.<name>`, machines opting in: `risa doc services`.
 
-**Batched landings:** `land.batchWindow` (minutes) queues prd/ landings; one CI run on their merged tip lands them all, a failing batch each alone.
+**Batched landings:** `land.batchWindow` (no timed wait) batches prd/ landings queued together; one CI run lands them all, a failing batch each alone.
 
 **CI's prior verdict:** from the release after v0.5.4, `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the run's commit, or a parent with its tree, so a main or PR run skips its suite. Copy `ci.yml`'s `prior` job: `actions: read`, checkout at `fetch-depth: 2`, read `risaVersion`, `git clone --depth 1 --branch v<pin>` Risa into `$RUNNER_TEMP/risa`, then from your checkout run `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"` with `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`; on `found == 'true'` it uploads `VERDICT_OUT` as `verdict`. Your test jobs and verdict step run only on `found != 'true'`.

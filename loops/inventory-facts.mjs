@@ -315,6 +315,8 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
 
   const testDb = runHook("testDb", ["facts"], { env });
   const testDbRunning = testDb.status === 127 || (dockerUp && fact("running", testDb.out) === "yes");
+  // installed=no: no Postgres here, or none ever set up; a hook that doesn't say is one there.
+  const testDbInstalled = testDb.status === 127 || fact("installed", testDb.out) !== "no";
 
   // Which session records the dispatcher manages (session.sh --managed).
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
@@ -354,7 +356,7 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
     recover,
     managed,
     docker: { running: dockerUp },
-    testDb: { running: testDbRunning },
+    testDb: { running: testDbRunning, installed: testDbInstalled },
     downRecord,
     downRecordPath,
     ...(downRecordError ? { downRecordError } : {}),

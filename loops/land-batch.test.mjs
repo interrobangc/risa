@@ -1,6 +1,6 @@
 // The landing queue (land-batch.mjs): which landings may batch, windows and their
-// order, what a close takes, the leader, the queue's file, `wait`, and the
-// land.batchWindow key (config.mjs).
+// order (open until taken, never on a timer: RISA-1340), what a close takes, the leader,
+// the queue's file, `wait`, and the land.batchWindow key (config.mjs).
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,12 +20,12 @@ import {
   join as joinQueue,
   leaderOf,
   leave,
+  markTaken,
   outcomeFor,
   resumeState,
   readQueue,
   recordOutcome,
   waitFor,
-  windowState,
   writeOutcome,
   writeQueue,
 } from "./land-batch.mjs";
@@ -36,6 +36,7 @@ const TIP = "a".repeat(40);
 const MOVED = "b".repeat(40);
 const MIN = 60_000;
 const T0 = Date.parse("2026-03-02T10:00:00Z");
+const HOUR = 60 * MIN;
 
 const temps = /** @type {string[]} */ ([]);
 const temp = () => {
@@ -84,7 +85,7 @@ describe("eligible", () => {
   });
 
   it("is false once a batch's outcome falls back on that tip", () => {
-    const { queue, window } = joinQueue(emptyQueue(), member(prd.branch), T0, 15 * MIN);
+    const { queue, window } = joinQueue(emptyQueue(), member(prd.branch), T0);
     const after = recordOutcome(queue, {
       stamp: window.stamp,
       members: [{ branch: prd.branch, tip: TIP, outcome: "fallback", why: "a batch of one" }],
@@ -93,39 +94,39 @@ describe("eligible", () => {
   });
 });
 
-describe("join and windowState", () => {
-  it("opens a window of windowMs on the first join; a second inside it joins the same stamp", () => {
-    const a = joinQueue(emptyQueue(), member("prd/a"), T0, 15 * MIN);
+describe("join", () => {
+  it("opens a window on the first join with none ahead; another before it is taken joins the same stamp, at any later time", () => {
+    const a = joinQueue(emptyQueue(), member("prd/a"), T0);
     expect(a.window.opensAt).toBe(new Date(T0).toISOString());
-    expect(a.window.closesAt).toBe(new Date(T0 + 15 * MIN).toISOString());
-    const b = joinQueue(a.queue, member("prd/b"), T0 + 5 * MIN, 15 * MIN);
+    expect(a.window).not.toHaveProperty("closesAt");
+    expect(a.ahead).toBe(0);
+    const b = joinQueue(a.queue, member("prd/b"), T0 + 5 * HOUR);
     expect(b.window.stamp).toBe(a.window.stamp);
     expect(b.queue.windows).toHaveLength(1);
     expect(b.queue.windows[0].members.map((m) => m.branch)).toEqual(["prd/a", "prd/b"]);
   });
 
-  it("a join at or after closesAt opens the next window, queued after it", () => {
-    const a = joinQueue(emptyQueue(), member("prd/a"), T0, 15 * MIN);
-    const b = joinQueue(a.queue, member("prd/b"), T0 + 15 * MIN, 15 * MIN);
+  it("a join once its leader took the window opens the next, queued behind it", () => {
+    const a = joinQueue(emptyQueue(), member("prd/a"), T0);
+    const taken = markTaken(a.queue, a.window.stamp, T0);
+    expect(taken.windows[0].takenAt).toBe(new Date(T0).toISOString());
+    const b = joinQueue(taken, member("prd/b"), T0 + 1000);
     expect(b.window.stamp).not.toBe(a.window.stamp);
+    expect(b.ahead).toBe(1);
     expect(b.queue.windows.map((w) => w.stamp)).toEqual([a.window.stamp, b.window.stamp]);
-    expect(b.window.opensAt).toBe(new Date(T0 + 15 * MIN).toISOString());
-  });
-
-  it("is open before closesAt and closed from it; no window is closed", () => {
-    const { queue } = joinQueue(emptyQueue(), member("prd/a"), T0, 15 * MIN);
-    expect(windowState(queue, T0 + 14 * MIN)).toBe("open");
-    expect(windowState(queue, T0 + 15 * MIN)).toBe("closed");
-    expect(windowState(emptyQueue(), T0)).toBe("closed");
+    // Two queued together behind the batch in flight: one window.
+    const c = joinQueue(b.queue, member("prd/c"), T0 + 2000);
+    expect(c.window.stamp).toBe(b.window.stamp);
+    expect(c.ahead).toBe(1);
   });
 });
 
 describe("closeTakes", () => {
-  it("takes nothing from a closed window while the one before it has no outcome, and its members once it has", () => {
-    const a = joinQueue(emptyQueue(), member("prd/a"), T0, 15 * MIN);
-    const b = joinQueue(a.queue, member("prd/b"), T0 + 20 * MIN, 15 * MIN);
-    const c = joinQueue(b.queue, member("prd/c"), T0 + 21 * MIN, 15 * MIN);
-    const facts = { alive: everyoneAlive, tipOf: tipsUnmoved, stamp: b.window.stamp, now: T0 + 40 * MIN };
+  it("takes nothing while the batch before it has no outcome, and both queued members once it has", () => {
+    const a = joinQueue(emptyQueue(), member("prd/a"), T0);
+    const b = joinQueue(markTaken(a.queue, a.window.stamp, T0), member("prd/b"), T0 + MIN);
+    const c = joinQueue(b.queue, member("prd/c"), T0 + 2 * MIN);
+    const facts = { alive: everyoneAlive, tipOf: tipsUnmoved, stamp: b.window.stamp };
     const waiting = closeTakes(c.queue, facts);
     expect(waiting.members).toEqual([]);
     expect(waiting.waiting).toMatch(a.window.stamp);
@@ -136,17 +137,19 @@ describe("closeTakes", () => {
     expect(closeTakes(settled, facts).members.map((m) => m.branch)).toEqual(["prd/b", "prd/c"]);
   });
 
-  it("takes nothing while the window is open", () => {
-    const { queue } = joinQueue(emptyQueue(), member("prd/a"), T0, 15 * MIN);
-    expect(closeTakes(queue, { alive: everyoneAlive, tipOf: tipsUnmoved, now: T0 + MIN }).members).toEqual(
-      [],
-    );
+  it("takes a lone member at once: no window to wait out", () => {
+    const { queue } = joinQueue(emptyQueue(), member("prd/a"), T0);
+    expect(closeTakes(queue, { alive: everyoneAlive, tipOf: tipsUnmoved })).toEqual({
+      stamp: queue.windows[0].stamp,
+      members: [expect.objectContaining({ branch: "prd/a" })],
+      dropped: [],
+    });
   });
 
   it("drops a dead pid and a moved tip, each with why", () => {
     let queue = emptyQueue();
     for (const [i, branch] of ["prd/a", "prd/dead", "prd/moved", "prd/d"].entries())
-      queue = joinQueue(queue, member(branch, 100 + i), T0 + i * 1000, 15 * MIN).queue;
+      queue = joinQueue(queue, member(branch, 100 + i), T0 + i * 1000).queue;
     const taken = closeTakes(queue, {
       alive: (pid) => pid !== 101,
       tipOf: (branch) => (branch === "prd/moved" ? MOVED : TIP),
@@ -162,7 +165,7 @@ describe("closeTakes", () => {
 describe("leaderOf and leave", () => {
   let queue = emptyQueue();
   for (const [i, branch] of ["prd/a", "prd/b", "prd/c"].entries())
-    queue = joinQueue(queue, member(branch, 200 + i), T0 + i * 1000, 15 * MIN).queue;
+    queue = joinQueue(queue, member(branch, 200 + i), T0 + i * 1000).queue;
   const members = queue.windows[0].members;
 
   it("gives the oldest live member, and the next one when it dies", () => {
@@ -194,7 +197,7 @@ describe("leaderOf and leave", () => {
 describe("the queue's file and wait", () => {
   it("writeQueue then readQueue round-trips in a temp RISA_BATCH_DIR", () => {
     const dir = temp();
-    const { queue } = joinQueue(emptyQueue(), member("prd/a"), T0, 15 * MIN);
+    const { queue } = joinQueue(emptyQueue(), member("prd/a"), T0);
     writeQueue(dir, queue);
     expect(readQueue(dir)).toEqual(queue);
     expect(readQueue(temp())).toEqual(emptyQueue());
@@ -212,13 +215,13 @@ describe("the queue's file and wait", () => {
       child.on("exit", (code) => (code === 0 ? resolve(out.trim()) : reject(new Error(`exit ${code}`))));
     });
 
-  it("prints lead to the leader after the close, and the outcome to another member once written", async () => {
+  it("prints lead to the leader with no batch ahead, and the outcome to another member once written", async () => {
     const dir = temp();
     const now = Date.now();
     let queue = emptyQueue();
-    // Both live (this test's own pid), the window already closed.
+    // Both live (this test's own pid), joined just now.
     for (const [i, branch] of ["prd/a", "prd/b"].entries())
-      queue = joinQueue(queue, member(branch, process.pid), now - 60_000 + i, 1000).queue;
+      queue = joinQueue(queue, member(branch, process.pid), now + i).queue;
     writeQueue(dir, queue);
     const stamp = queue.windows[0].stamp;
 
@@ -241,7 +244,9 @@ describe("the queue's file and wait", () => {
 
   it("prints fallback with why when the outcome falls back", async () => {
     const dir = temp();
-    const { queue, window } = joinQueue(emptyQueue(), member("prd/a", process.pid), Date.now(), 60_000);
+    // prd/lead, live, leads the window; prd/a waits for its outcome.
+    const first = joinQueue(emptyQueue(), member("prd/lead", process.pid), Date.now());
+    const { queue, window } = joinQueue(first.queue, member("prd/a", process.pid), Date.now() + 1);
     writeQueue(dir, queue);
     const waiting = wait(dir, "prd/a", window.stamp);
     await new Promise((r) => setTimeout(r, 200));
@@ -256,14 +261,14 @@ describe("the queue's file and wait", () => {
   it("a wait that starts after the outcome is written gives it by the stamp, and no batch without one", async () => {
     // What a slow spawn under load saw (RISA-1204): the window already gone.
     const dir = temp();
-    const { queue, window } = joinQueue(emptyQueue(), member("prd/a", process.pid), T0, 15 * MIN);
+    const { queue, window } = joinQueue(emptyQueue(), member("prd/a", process.pid), T0);
     writeQueue(dir, queue);
     writeOutcome(dir, {
       stamp: window.stamp,
       members: [{ branch: "prd/a", tip: TIP, outcome: "fallback", why: "a batch of one" }],
     });
     expect(readQueue(dir).windows).toEqual([]);
-    const opts = { pollMs: 1, now: () => T0 };
+    const opts = { pollMs: 1 };
     expect(await waitFor(dir, "prd/a", { ...opts, stamp: window.stamp })).toBe("fallback a batch of one");
     expect(await waitFor(dir, "prd/a", opts)).toBe("fallback prd/a is in no batch");
   });
@@ -311,7 +316,7 @@ describe("the leader's rules", () => {
 
   it("dropTaken takes the dropped out of the window and keeps their tips as fallen back", () => {
     let q = emptyQueue();
-    for (const b of ["prd/a", "prd/d"]) q = joinQueue(q, member(b, 1), T0, MIN).queue;
+    for (const b of ["prd/a", "prd/d"]) q = joinQueue(q, member(b, 1), T0).queue;
     const next = dropTaken(q, q.windows[0].stamp, [{ branch: "prd/d", tip: TIP, why: "x" }]);
     expect(next.windows[0].members.map((x) => x.branch)).toEqual(["prd/a"]);
     expect(next.fallen).toEqual([`prd/d@${TIP}`]);
@@ -343,25 +348,23 @@ describe("the leader's rules", () => {
     expect(landedOutcome(lead, () => false)).toBeNull();
   });
 
-  it("resumeState: the outcome, else running while open or a member lives, else none", () => {
-    const now = Date.parse("2026-11-29T10:20:00Z");
+  it("resumeState: the outcome, else running while another member lives, else none", () => {
     const member = (branch, pid) => ({ branch, tip: "a".repeat(40), pid, joinedAt: "2026-11-29T10:15:00Z" });
-    const win = (closesAt, members) => ({
-      windows: [{ stamp: "S", opensAt: "2026-11-29T10:15:00Z", closesAt, members }],
+    const win = (members) => ({
+      windows: [{ stamp: "S", opensAt: "2026-11-29T10:15:00Z", members }],
       fallen: [],
     });
     const live = (pid) => pid === 7;
-    const base = { outcome: null, lead: null, branch: "prd/a", stamp: "S", now, alive: live };
+    const base = { outcome: null, lead: null, branch: "prd/a", stamp: "S", alive: live };
     const landed = { stamp: "S", members: [{ branch: "prd/a", outcome: "land" }] };
     const fell = { stamp: "S", members: [{ branch: "prd/a", outcome: "fallback", why: "w" }] };
     const empty = { windows: [], fallen: [] };
     expect(resumeState({ ...base, outcome: landed, queue: empty })).toBe("land");
     expect(resumeState({ ...base, outcome: fell, queue: empty })).toBe("fallback");
-    const open = win("2026-11-29T10:30:00Z", [member("prd/a", 1)]);
-    expect(resumeState({ ...base, queue: open })).toBe("running");
-    const closed = (members) => win("2026-11-29T10:18:00Z", members);
-    expect(resumeState({ ...base, queue: closed([member("prd/a", 1), member("prd/b", 7)]) })).toBe("running");
-    expect(resumeState({ ...base, queue: closed([member("prd/a", 7), member("prd/b", 2)]) })).toBe("none");
+    // Alone in its window: nobody else will lead it.
+    expect(resumeState({ ...base, queue: win([member("prd/a", 1)]) })).toBe("none");
+    expect(resumeState({ ...base, queue: win([member("prd/a", 1), member("prd/b", 7)]) })).toBe("running");
+    expect(resumeState({ ...base, queue: win([member("prd/a", 7), member("prd/b", 2)]) })).toBe("none");
     const lead = { stamp: "S", state: "built", members: [member("prd/b", 7)], dropped: [] };
     expect(resumeState({ ...base, queue: empty, lead })).toBe("running");
     const pending = {

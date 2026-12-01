@@ -54,16 +54,16 @@
 # Infra and unknown refuse with how to retry; a refusal exits with the verdict's code.
 # The batch (land.batchWindow; land-batch.mjs, land-batch.sh): a synced prd/ landing on
 # the PR path, with a tier to wait for and neither --force nor --fixes, joins the
-# window's batch instead of the gate, after every refusal and the skeptic report, and
-# waits (the journal's batch step); as the batch's oldest live member it leads it. Its
+# open batch instead of the gate, after every refusal and the skeptic report: the
+# landings already waiting behind a batch in flight, else a new one (the journal's
+# batch step). There is no timed wait: with no batch ahead its oldest live member leads
+# it at once, and one queued behind a batch leads once that settles. Its
 # leader pushes one candidate of every member's merge through one CI run. `land`: it
 # finishes from mark, its check line and report naming the batch, its members, tier
 # and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
 # again, and that tip lands alone through the gate. A batch of one (no other member
-# at the close, or none other merged) goes on in the same run to land alone; if that
-# refuses (main moved: sync), the branch's next run skips the window once and lands
-# alone through the gate, at any tip (RISA-1318: land-batch.mjs's alone record, which a
-# landing that gets through clears, and which lasts about a day).
+# when it was taken, or none other merged) goes on in the same run to land alone at
+# once (RISA-1340).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -899,7 +899,7 @@ merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --matc
 # today's gate and merge go on; else it ends the landing with the batch's outcome.
 reported=""
 land_in_batch() {
-  local batch_bin out stamp closes said leads=0 k v sha="" run="" btier="" kind="" ran="" sync="" flakes="" merged="" note="" b others=""
+  local batch_bin out stamp ahead said leads=0 k v sha="" run="" btier="" kind="" ran="" sync="" flakes="" merged="" note="" b others=""
   batch_bin="$(dirname "$0")/land-batch.mjs"
   [[ -n $tier && $tier != none ]] || return 0
   (cd "$main" && node "$batch_bin" eligible "$branch" "tip=$tip" "path=$path" "force=$force" "fixes=$fixes" \
@@ -910,9 +910,13 @@ land_in_batch() {
     echo "warning: couldn't join a landing batch: landing alone" >&2
     return 0
   fi
-  stamp=$(sed -n 's/^stamp=//p' <<< "$out") closes=$(sed -n 's/^closesAt=//p' <<< "$out")
+  stamp=$(sed -n 's/^stamp=//p' <<< "$out") ahead=$(sed -n 's/^ahead=//p' <<< "$out")
   journal_start batch "batch=$stamp"
-  echo "joined batch $stamp (its window closes at $closes): waiting for its outcome"
+  if ((${ahead:-0} > 0)); then
+    echo "joined batch $stamp behind ${ahead} in flight: waiting for its turn and outcome"
+  else
+    echo "joined batch $stamp with no batch ahead: it goes now"
+  fi
   while :; do
     said=$(cd "$main" && node "$batch_bin" wait "$branch" "$stamp") || said="fallback the wait for batch $stamp stopped (exit $?)"
     [[ $said == lead ]] || break
@@ -924,9 +928,9 @@ land_in_batch() {
   if [[ $said != "land $stamp" ]]; then
     journal_drop
     (cd "$main" && node "$batch_bin" leave "$branch") > /dev/null 2>&1 || true
-    # Alone at the close (RISA-1292): this run lands alone, as a rerun would.
+    # Alone when taken (RISA-1292, RISA-1340): this run lands alone at once, as a rerun would.
     if [[ $said == "fallback a batch of one" ]]; then
-      echo "batch $stamp closed with no other landing: landing alone through the gate"
+      echo "batch $stamp has no other landing: landing alone through the gate"
       return 0
     fi
     echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
@@ -972,8 +976,6 @@ journal_step merge
 "${merge[@]}" ||
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"
 landed=true
-# Through: a batch of one's alone record for the branch goes (RISA-1318).
-(cd "$main" && node "$(dirname "$0")/land-batch.mjs" clear "$branch") > /dev/null 2>&1 || true
 echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
 [[ -z $tierline ]] || echo "Landed at $tierline"

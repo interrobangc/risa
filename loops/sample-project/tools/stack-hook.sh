@@ -30,6 +30,7 @@
 #   engine-down    the engine isn't running (engine start removes it)
 #   listen         the ports a server listens on
 #   testdb-up      the test database server runs
+#   testdb-none    no test database server here (facts: installed=no; up fails)
 #   testdb-orphans its orphan databases, one a line
 #   leftovers      the leftovers' fact lines
 #   busy-slots     slots in use outside the tool, one a line
@@ -170,9 +171,10 @@ case $kind in
     fails "test-db:$sub" && die "test-db $sub failed"
     case $sub in
       facts) echo "port=5999"; echo "project=sample-test"
-        if [[ -f $st/testdb-up ]]; then echo "running=yes"; else echo "running=no"; fi ;;
+        if [[ -f $st/testdb-up ]]; then echo "running=yes"; else echo "running=no"; fi
+        [[ -f $st/testdb-none ]] && echo "installed=no" ;;
       status) if [[ -f $st/testdb-up ]]; then echo "sample test database: running"; else echo "sample test database: stopped"; fi ;;
-      up) touch "$st/testdb-up" ;;
+      up) [[ -f $st/testdb-none ]] && die "no Postgres on this machine"; touch "$st/testdb-up" ;;
       down) rm -f "$st/testdb-up" ;;
       name) echo "sample_${2:-}" ;;
       use) echo "database=sample_${2:-}"; echo "port=5999"; echo "summary=sample test database sample_${2:-}" ;;

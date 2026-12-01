@@ -6,9 +6,11 @@
 //   - the plan's _Architectural decisions_, which every slice follows;
 //   - the slice's own section, from its heading to the next of its level;
 //   - from the PRD, what the section cites: a heading or a bold-led bullet it
-//     (or the architecture) names in italics (_The skeptic store_), the
-//     _Decisions_ rows whose bold lead it names or whose Source names one of
-//     its backlog items, and the user stories it names (US 1, 2 to 4).
+//     (or the architecture) names in italics (_The skeptic store_), and the
+//     user stories it names (US 1, 2 to 4);
+//   - the PRD's whole _Decisions_ table (RISA-1342); a long one gives the rows
+//     whose bold lead the section names or whose Source names one of its
+//     backlog items in full, and the rest by their leads.
 //     Uncited PRD text stays out; the agent opens the PRD only for a question.
 //
 // A plan with no PRD (a fixes topic) gets only the plan's parts.
@@ -110,6 +112,20 @@ export function citations(sectionText, ids = backlogIds()) {
 }
 
 /**
+ * Past this many characters (squeezed, about 1,500 tokens) the Decisions table
+ * is carried by leads: a usual table of 5 to 15 rows fits whole, and a longer
+ * one would outweigh the slice's own section several times over.
+ */
+export const DECISIONS_WHOLE = 6000;
+
+/** A Decisions row's lead: its bold lead, else its first cell. → { text, bold } */
+function rowLead(line) {
+  const bold = /^\s*\|\s*\*\*(.+?)\*\*/.exec(line);
+  if (bold) return { text: bold[1].replace(/[:.]$/, ""), bold: true };
+  return { text: (line.split("|")[1] ?? "").trim(), bold: false };
+}
+
+/**
  * The PRD's parts a section cites, in the PRD's order, none inside another.
  * → [{ label, text }]
  */
@@ -126,22 +142,45 @@ export function citedParts(prdText, cites) {
     picked.push({ at: h.at, range: [h.at, end], label: `_${h.text}_`, text: block(lines, h.at, end) });
   }
 
-  // The Decisions table's rows it names or its items source, with the header.
+  // The whole Decisions table, with its header: a decided requirement no
+  // implementation decision repeats still reaches every slice (RISA-1342).
+  // A long one keeps the rows the section names or its items source in full
+  // and the rest as their bold leads, with a pointer to the PRD.
   const dec = hs.find((o) => o.level === 2 && norm(o.text) === "decisions");
   if (dec && !inside(dec.at)) {
     const end = sectionEnd(lines, hs, dec);
     const table = [];
     for (let i = dec.at + 1; i < end; i++) if (/^\s*\|/.test(lines[i])) table.push(i);
-    const rows = table.slice(2).filter((i) => {
-      const lead = /^\s*\|\s*\*\*(.+?)\*\*/.exec(lines[i]);
-      if (lead && cites.names.has(norm(lead[1]))) return true;
-      const source = lines[i].split("|")[3] ?? "";
-      return [...cites.items].some((id) => new RegExp(`\\b${id}\\b`).test(source));
-    });
+    const rows = table.slice(2);
     if (rows.length) {
-      const text = [table[0], table[1], ...rows].map((i) => lines[i]).join("\n");
-      picked.push({ at: rows[0], label: "_Decisions_ rows", text });
-      for (const i of rows) picked.push({ range: [i, i + 1] });
+      const whole = squeezeTables(table.map((i) => lines[i]).join("\n"));
+      const range = [table[0], table.at(-1) + 1];
+      if (whole.length <= DECISIONS_WHOLE) {
+        picked.push({ at: table[0], range, label: "_Decisions_", text: whole });
+      } else {
+        const named = rows.filter((i) => {
+          const lead = rowLead(lines[i]);
+          if (lead.bold && cites.names.has(norm(lead.text))) return true;
+          const source = lines[i].split("|")[3] ?? "";
+          return [...cites.items].some((id) => new RegExp(`\\b${id}\\b`).test(source));
+        });
+        const rest = rows.filter((i) => !named.includes(i)).map((i) => `- **${rowLead(lines[i]).text}**`);
+        const text = [
+          ...(named.length ? [table[0], table[1], ...named].map((i) => lines[i]) : []),
+          ...(named.length ? [""] : []),
+          `The other rows, by their leads (each in full in the PRD's _Decisions_):`,
+          "",
+          ...rest,
+        ].join("\n");
+        picked.push({
+          at: table[0],
+          range,
+          label: named.length
+            ? "_Decisions_ (the rows it names in full, the rest by lead)"
+            : "_Decisions_ (by lead)",
+          text,
+        });
+      }
     }
   }
 
