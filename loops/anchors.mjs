@@ -16,7 +16,11 @@
 //       - each backticked symbol beside a path (`path` `fn`, `path` (`fn`),
 //         `path`: `fn`, `fn2`) is found in that file (a plain text search).
 //     A path the slice creates is marked so: "a new `x.mjs`", "adds `x.mjs`",
-//     "`x.mjs` (new)". Gitignored paths, placeholders (`<topic>`, `*`) and
+//     "`x.mjs` (new)"; so is one an earlier unmerged slice of the plan creates
+//     (plan order; a bare name matches a path it ends, and either way round),
+//     with every symbol in it. A symbol missing from an existing file passes
+//     when an earlier unmerged slice's body backticks its name (that slice
+//     likely adds it). Gitignored paths, placeholders (`<topic>`, `*`) and
 //     words with spaces are not anchors. Line-number anchors (`file.mjs ~158`)
 //     are warnings (slice-fields.mjs lineAnchors): name the function instead.
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
@@ -121,6 +125,9 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
 
 export { mergedSlices };
 
+/** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
+const symbolWord = (/** @type {string} */ symbol) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;
+
 /**
  * Check every unmerged slice's anchors.
  *   base: { files: string[], read(path) → text | null, ignored(path) → boolean }
@@ -143,6 +150,11 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     const dir = base.files.some((f) => f.startsWith(`${p}/`) || f.includes(`/${p}/`));
     return { exists: dir, files: [] };
   };
+  /** Paths an earlier unmerged slice creates, and the names its body backticks. */
+  const created = new Set();
+  const named = new Set();
+  const createdBefore = (/** @type {string} */ p) =>
+    [...created].some((c) => c === p || c.endsWith(`/${p}`) || p.endsWith(`/${c}`));
   const checked = [];
   const misses = [];
   const warnings = [];
@@ -154,7 +166,8 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     const { paths, symbols } = anchorsOf(body, tops);
     const missing = new Set();
     for (const { path, isNew } of paths) {
-      if (isNew || missing.has(path) || resolve(path).exists || base.ignored(path)) continue;
+      if (isNew || missing.has(path) || createdBefore(path)) continue;
+      if (resolve(path).exists || base.ignored(path)) continue;
       missing.add(path);
       misses.push({ slice: n, kind: "path", path });
     }
@@ -164,12 +177,15 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
       if (seen.has(key) || missing.has(path)) continue;
       seen.add(key);
       const r = resolve(path);
-      if (!r.files.length) continue; // a directory, or ignored
-      const word = symbol.replace(/\(\)$/, "").split(".").pop();
+      if (!r.files.length) continue; // a directory, ignored, or created earlier
+      const word = symbolWord(symbol);
       const re = new RegExp(`(?<![\\w$])${word.replace(/\$/g, "\\$")}(?![\\w$])`);
-      if (!r.files.some((f) => re.test(base.read(f) ?? "")))
+      if (!r.files.some((f) => re.test(base.read(f) ?? "")) && !named.has(word))
         misses.push({ slice: n, kind: "symbol", path, symbol });
     }
+    for (const { path, isNew } of paths) if (isNew) created.add(path);
+    for (const line of body.split(/\r?\n/))
+      for (const { text } of codeSpans(line)) if (IDENT.test(text)) named.add(symbolWord(text));
   }
   return { checked, misses, warnings };
 }
