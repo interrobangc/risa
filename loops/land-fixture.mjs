@@ -54,7 +54,7 @@ case "$1 $2" in
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -n "$GH_PR_STATE" ]]; then echo "$GH_PR_STATE"
     elif [[ -n "$GH_MERGE_LOG" && -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
   "api graphql") head=$PR_HEAD; [[ -z "$PR_HEAD_REMOTE" ]] || head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$head" "\${PR_COMMENTS:-[]}" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
@@ -84,10 +84,13 @@ if (process.argv[2] === "ci-file") {
 
 // The stub of GitHub's runs. $GH_CI_FIXTURE holds the verdicts already there
 // (byCommit: sha → [{ id, tier, verdict }]), what a requested run returns
-// (requested), and the tests dev fails in blame's narrowed run (devFails).
+// (requested), and the tests dev fails in blame's narrowed run (devFails). While the
+// file $GH_RUN_PENDING exists, the requested run is in progress (listed by its commit
+// too); \`run cancel\` logs to $GH_CANCEL_LOG and removes that file, so the next run ends.
 export const GH_CI = `import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+const pending = () => Boolean(process.env.GH_RUN_PENDING) && existsSync(process.env.GH_RUN_PENDING);
 const fixture = JSON.parse(readFileSync(process.env.GH_CI_FIXTURE, "utf8"));
 export const git = (...a) => execFileSync("git", a, { encoding: "utf8" }).trim();
 const [cmd, sub, ...rest] = process.argv.slice(2);
@@ -95,10 +98,20 @@ const flag = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : nul
 const row = (id, headSha, headBranch) => ({ databaseId: id, headSha, headBranch, status: "completed", conclusion: "success",
   createdAt: "2026-01-01T00:00:00Z", url: "https://example.test/run/" + id, workflowName: "CI", attempt: 1 });
 if (cmd === "api") console.log("{}");
-else if (sub === "view") console.log(JSON.stringify({ status: "completed", conclusion: "success", url: "https://example.test/run", attempt: 1 }));
+else if (sub === "view") console.log(JSON.stringify(pending() ? { status: "in_progress", url: "https://example.test/run", attempt: 1 } : { status: "completed", conclusion: "success", url: "https://example.test/run", attempt: 1 }));
+else if (sub === "cancel") {
+  if (process.env.GH_CANCEL_LOG) appendFileSync(process.env.GH_CANCEL_LOG, rest[0] + "\\n");
+  if (process.env.GH_RUN_PENDING) rmSync(process.env.GH_RUN_PENDING, { force: true });
+}
 else if (sub === "list") {
   const commit = flag("--commit"), ref = flag("--branch");
-  if (commit) console.log(JSON.stringify((fixture.byCommit[commit] ?? []).map((r) => row(r.id, commit, "ci/" + r.tier + "/x"))));
+  if (commit) {
+    const rows = (fixture.byCommit[commit] ?? []).map((r) => row(r.id, commit, "ci/" + r.tier + "/x"));
+    const live = process.env.GH_CI_FIXTURE + ".902";
+    if (pending() && existsSync(live) && readFileSync(live, "utf8") === commit)
+      rows.push({ ...row(902, commit, "ci/components/prd-throwaway-x"), status: "in_progress", conclusion: "" });
+    console.log(JSON.stringify(rows));
+  }
   else {
     const sha = git("ls-remote", "origin", "refs/heads/" + ref).split(/\\s+/)[0];
     const id = ref.includes("dev-narrowed") ? 900 : 902;

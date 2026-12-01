@@ -1031,3 +1031,52 @@ describe("ci status's brake-notice sweep", () => {
     expect(board).toEqual([notice]);
   });
 });
+
+describe("ci cancel", () => {
+  /** A world for cancel: the commit's runs, and whether GitHub answers. */
+  const cancelWorld = (/** @type {any[]} */ runs, { reachable = true, cancels = true } = {}) => {
+    const calls = /** @type {string[]} */ ([]);
+    const lines = /** @type {string[]} */ ([]);
+    const io = {
+      git(/** @type {string[]} */ args) {
+        calls.push(`git ${args.join(" ")}`);
+        return args[0] === "rev-parse" ? { ok: true, out: SHA } : { ok: true, out: "" };
+      },
+      gh(/** @type {string[]} */ args) {
+        calls.push(`gh ${args.join(" ")}`);
+        if (!reachable) return { ok: false, out: "" };
+        if (args[1] === "list") return { ok: true, out: JSON.stringify(runs) };
+        return { ok: args[1] === "cancel" && cancels, out: "" };
+      },
+      sleep: async () => {},
+      now: () => 0,
+      log: (/** @type {string} */ l) => lines.push(l),
+      pollMs: 0,
+    };
+    return { io, calls, lines };
+  };
+
+  it("cancels the commit's live ci/ runs and deletes their refs, leaving the rest", async () => {
+    const w = cancelWorld([
+      running,
+      { ...running, databaseId: 8, status: "completed", conclusion: "success" },
+      { ...running, databaseId: 9, headBranch: "main" },
+    ]);
+    expect(await main(["cancel", SHA], /** @type {any} */ (w.io))).toBe(EXIT.green);
+    expect(w.calls.filter((c) => c.startsWith("gh run cancel"))).toEqual(["gh run cancel 7"]);
+    expect(w.calls).toContain(
+      `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
+    );
+    expect(w.lines).toContain(`cancelled run 7 on ${REF}`);
+  });
+
+  it("reads unknown when GitHub can't be read or a run won't cancel", async () => {
+    expect(await main(["cancel", SHA], /** @type {any} */ (cancelWorld([], { reachable: false }).io))).toBe(
+      EXIT.unknown,
+    );
+    expect(
+      await main(["cancel", SHA], /** @type {any} */ (cancelWorld([running], { cancels: false }).io)),
+    ).toBe(EXIT.unknown);
+    expect(await main(["cancel"], /** @type {any} */ (cancelWorld([]).io))).toBe(EXIT.usage);
+  });
+});
