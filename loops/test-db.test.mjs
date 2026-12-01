@@ -1,0 +1,199 @@
+// Risa's testDb hook (test-db.mjs) on a stubbed Postgres: a fake server and fake
+// initdb and pg_ctl, in a temp data folder. Never this checkout's config, never a real
+// database.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { dbName, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+/** A fake server and machine: { deps, server, calls, out, err }. */
+function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) } = {}) {
+  const dir = testTempDir("test-db-");
+  const server = { up, dbs: new Set(dbs), urls: /** @type {string[]} */ ([]) };
+  const calls = /** @type {string[]} */ ([]);
+  const out = /** @type {string[]} */ ([]);
+  const err = /** @type {string[]} */ ([]);
+  const client = async (/** @type {string} */ url) => {
+    server.urls.push(url);
+    return {
+      query: async (/** @type {string} */ text, /** @type {any[]} */ params = []) => {
+        if (!server.up)
+          throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5999"), { code: "ECONNREFUSED" });
+        if (text === "select 1") return [{}];
+        if (text.includes("datname like"))
+          return [...server.dbs]
+            .filter((d) => d.startsWith(String(params[0]).replace("%", "")))
+            .sort()
+            .map((datname) => ({ datname }));
+        if (text.includes("datname = $1")) return server.dbs.has(params[0]) ? [{}] : [];
+        const m = /^(create|drop) database (?:if exists )?"([^"]+)"/.exec(text);
+        if (m?.[1] === "create") server.dbs.add(m[2]);
+        else if (m?.[1] === "drop") server.dbs.delete(m[2]);
+        else throw new Error(`unexpected query ${text}`);
+        return [];
+      },
+      end: async () => {},
+    };
+  };
+  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+    const tool = cmd.split("/").pop();
+    const verb = tool === "pg_ctl" ? args[args.length - 1] : "init";
+    calls.push(`${tool} ${verb}`);
+    if (tool === "initdb") {
+      const data = args[args.indexOf("-D") + 1];
+      mkdirSync(data, { recursive: true });
+      writeFileSync(join(data, "PG_VERSION"), "17\n");
+      writeFileSync(join(data, "postgresql.conf"), "");
+      return { status: 0, out: "" };
+    }
+    if (verb === "start") server.up = true;
+    if (verb === "stop") server.up = false;
+    if (verb === "status") return { status: server.up ? 0 : 3, out: "" };
+    return { status: 0, out: "" };
+  };
+  const deps = {
+    env: { RISA_TEST_DB_PORT: "5999", RISA_TEST_DB_DIR: dir, PATH: "" },
+    client,
+    bin: () => (installed ? "/fake/pg/bin" : null),
+    run,
+    root: join(dir, "checkout"),
+    print: (/** @type {string} */ l) => out.push(l),
+    warn: (/** @type {string} */ l) => err.push(l),
+  };
+  return { deps, server, calls, out, err, dir };
+}
+
+describe("test-db.mjs, the testDb hook", () => {
+  it("names a worktree's database risa_test_<name>, and the main checkout's main", () => {
+    expect(dbName("Fixes-Test-13")).toBe("risa_test_fixes_test_13");
+    expect(dbName("x".repeat(80))).toHaveLength(63);
+    expect(worktreeName("/r/.loops/fixes-test-13")).toBe("fixes-test-13");
+    expect(worktreeName("/r/risa")).toBe("main");
+  });
+
+  it("facts: port, project and running", async () => {
+    const r = rig({ up: true });
+    expect(await main(["facts"], r.deps)).toBe(0);
+    expect(r.out).toEqual(["port=5999", "project=risa-test-pg", "running=yes"]);
+    const down = rig();
+    await main(["facts"], down.deps);
+    expect(down.out).toContain("running=no");
+  });
+
+  it("status: running with its databases, or stopped", async () => {
+    const r = rig({ up: true, dbs: ["risa_test_b", "risa_test_a"] });
+    expect(await main(["status"], r.deps)).toBe(0);
+    expect(r.out[0]).toMatch(/^risa test Postgres: running on 127\.0\.0\.1:5999 .*2 worktree database/);
+    expect(r.out.slice(1)).toEqual(["  risa_test_a", "  risa_test_b"]);
+    const stopped = rig();
+    expect(await main(["status"], stopped.deps)).toBe(0);
+    expect(stopped.out[0]).toMatch(/stopped .*risa test-db up starts it on :5999/);
+  });
+
+  it("up: initdb the first time, then pg_ctl start, and port= and running=yes; a second up starts nothing", async () => {
+    const r = rig();
+    expect(await main(["up"], r.deps)).toBe(0);
+    expect(r.calls).toEqual(["initdb init", "pg_ctl start"]);
+    expect(r.out).toEqual([
+      "port=5999",
+      "running=yes",
+      "summary=risa test Postgres started on 127.0.0.1:5999",
+    ]);
+    expect(readFileSync(join(r.dir, "data", "postgresql.conf"), "utf8")).toMatch(
+      /listen_addresses = '127\.0\.0\.1'[\s\S]*unix_socket_directories = ''/,
+    );
+    r.out.length = 0;
+    expect(await main(["up"], r.deps)).toBe(0);
+    expect(r.calls).toEqual(["initdb init", "pg_ctl start"]);
+    expect(r.out).toContain("summary=risa test Postgres already running on 127.0.0.1:5999");
+  });
+
+  it("use: starts it, makes the worktree's database once, and prints database=, port=, url= and summary=", async () => {
+    const r = rig();
+    expect(await main(["use", "fixes-test-13"], r.deps)).toBe(0);
+    expect(r.out).toEqual([
+      "database=risa_test_fixes_test_13",
+      "port=5999",
+      "url=postgres://risa_test@127.0.0.1:5999/risa_test_fixes_test_13",
+      "summary=risa test Postgres risa_test_fixes_test_13 on 127.0.0.1:5999",
+    ]);
+    expect([...r.server.dbs]).toEqual(["risa_test_fixes_test_13"]);
+    expect(await main(["use", "fixes-test-13"], r.deps)).toBe(0);
+    expect([...r.server.dbs]).toEqual(["risa_test_fixes_test_13"]);
+    expect(r.server.urls.every((u) => u === "postgres://risa_test@127.0.0.1:5999/postgres")).toBe(true);
+  });
+
+  it("with no Postgres: status and up fail plainly; use says so and exits 0 so risa new goes on", async () => {
+    for (const verb of ["status", "up"]) {
+      const r = rig({ installed: false });
+      expect(await main([verb], r.deps)).toBe(1);
+      expect(r.out).toEqual([]);
+      expect(r.err).toEqual([
+        expect.stringMatching(/^test-db: no Postgres on this machine .*the real-Postgres tests skip$/),
+      ]);
+    }
+    const r = rig({ installed: false });
+    expect(await main(["use", "w1"], r.deps)).toBe(0);
+    expect(r.err).toEqual([expect.stringMatching(/no Postgres on this machine/)]);
+    expect(r.out).toEqual(["summary=no test Postgres here: the real-Postgres tests skip"]);
+    expect(r.calls).toEqual([]);
+  });
+
+  it("a pg_ctl start that fails is a plain failure", async () => {
+    const r = rig();
+    r.deps.run = (cmd, args) => {
+      if (cmd.endsWith("initdb")) {
+        const data = args[args.indexOf("-D") + 1];
+        mkdirSync(data, { recursive: true });
+        writeFileSync(join(data, "PG_VERSION"), "17\n");
+        writeFileSync(join(data, "postgresql.conf"), "");
+        return { status: 0, out: "" };
+      }
+      return { status: 1, out: "pg_ctl: could not start server\n" };
+    };
+    expect(await main(["up"], r.deps)).toBe(1);
+    expect(r.err[0]).toMatch(/^test-db: the test Postgres didn't start on :5999 .*could not start server$/);
+  });
+
+  it("drop, drop-db, list and orphans; drop-db leaves a database that isn't a test one", async () => {
+    const r = rig({ up: true, dbs: ["risa_test_a", "risa_test_b", "risa_test_main", "risa"] });
+    await main(["orphans", "a"], r.deps);
+    expect(r.out).toEqual(["orphan=risa_test_b"]);
+    expect(await main(["drop", "a"], r.deps)).toBe(0);
+    expect(await main(["drop-db", "risa"], r.deps)).toBe(1);
+    expect(r.err[0]).toMatch(/risa isn't a test database/);
+    expect(await main(["drop-db", "risa_test_b"], r.deps)).toBe(0);
+    r.out.length = 0;
+    await main(["list"], r.deps);
+    expect(r.out).toEqual(["risa_test_main"]);
+    expect(r.server.dbs.has("risa")).toBe(true);
+  });
+
+  it("down stops a running server and does nothing to a stopped one", async () => {
+    const r = rig();
+    await main(["up"], r.deps);
+    expect(await main(["down"], r.deps)).toBe(0);
+    expect(r.server.up).toBe(false);
+    expect(await main(["down"], r.deps)).toBe(0);
+    expect(r.calls.filter((c) => c === "pg_ctl stop")).toHaveLength(1);
+  });
+});
+
+describe("localTestPgUrl, for the Vitest global setup", () => {
+  it("is this worktree's database, made on first use, when the server answers", async () => {
+    const r = rig({ up: true });
+    const url = await localTestPgUrl({ env: r.deps.env, root: "/r/.loops/slice-9", client: r.deps.client });
+    expect(url).toBe("postgres://risa_test@127.0.0.1:5999/risa_test_slice_9");
+    expect([...r.server.dbs]).toEqual(["risa_test_slice_9"]);
+  });
+
+  it("is null when the server doesn't answer or RISA_TEST_PG_URL is already set, even empty", async () => {
+    const r = rig();
+    expect(await localTestPgUrl({ env: r.deps.env, root: "/r", client: r.deps.client })).toBeNull();
+    const up = rig({ up: true });
+    const env = { ...up.deps.env, RISA_TEST_PG_URL: "" };
+    expect(await localTestPgUrl({ env, root: "/r", client: up.deps.client })).toBeNull();
+    expect(up.server.dbs.size).toBe(0);
+  });
+});

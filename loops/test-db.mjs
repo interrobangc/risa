@@ -1,0 +1,376 @@
+#!/usr/bin/env node
+// Risa's own testDb hook (risa.json's hooks.testDb, `risa test-db …`): a private
+// Postgres cluster for the tests that need a real server (RISA_TEST_PG_URL:
+// hub-claims-pg.test.mjs), one database per worktree. It uses the Postgres the
+// machine already has (its initdb and pg_ctl: on PATH, Homebrew's, Postgres.app's or
+// Debian's), never Docker, never a server it didn't start, and never the fleet hub's:
+// its own data folder, its own port on 127.0.0.1 only, its own trust-auth role.
+//
+//   test-db.mjs facts            port=, project=risa-test-pg and running=yes|no
+//   test-db.mjs status           running or not, its port, folder and databases
+//   test-db.mjs up               start it (initdb the first time); port= and running=yes
+//   test-db.mjs down             stop it (its databases stay, in its folder)
+//   test-db.mjs name NAME        a worktree's database, risa_test_<name>
+//   test-db.mjs create NAME      start it if needed and create that database
+//   test-db.mjs use [NAME]       the same, then database=, port=, url= and summary=;
+//                                with no Postgres on the machine it says so and exits 0,
+//                                so `risa new` goes on and the real-Postgres tests skip
+//   test-db.mjs drop NAME        drop that database (nothing when it isn't running)
+//   test-db.mjs drop-db DB       the same by name (risa_test_… only), for risa tidy
+//   test-db.mjs list             its worktree databases, one a line
+//   test-db.mjs orphans [NAME…]  orphan=<database> for each no NAME owns (main's kept)
+//
+// The tests find it themselves: the Vitest global setup (test-global-setup.mjs) calls
+// localTestPgUrl, which sets RISA_TEST_PG_URL to this worktree's database when the
+// server answers and the variable is unset (set, even empty, it is left alone).
+//
+// Env: RISA_TEST_DB_PORT (5438; Caretook's shared test Postgres has 5436),
+// RISA_TEST_DB_DIR (~/.risa/test-pg), RISA_PG_BIN (the folder with initdb and pg_ctl).
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const ROLE = "risa_test";
+export const PREFIX = "risa_test_";
+export const DEFAULT_PORT = 5438;
+export const PROJECT = "risa-test-pg";
+
+/**
+ * The server's port and data folder, and the folder RISA_PG_BIN names, from ENV.
+ * @param {Record<string, string | undefined>} env
+ */
+export function settings(env) {
+  const port = Number(env.RISA_TEST_DB_PORT) || DEFAULT_PORT;
+  const dir = env.RISA_TEST_DB_DIR || join(env.HOME || homedir(), ".risa", "test-pg");
+  return { port, dir, binDir: env.RISA_PG_BIN || "" };
+}
+
+/** A worktree's database: risa_test_<name>, anything but a-z0-9 as _, at most 63 characters. */
+export function dbName(/** @type {string} */ worktree) {
+  return `${PREFIX}${worktree.toLowerCase().replace(/[^a-z0-9]/g, "_")}`.slice(0, 63);
+}
+
+/** The URL of database DB on the server at PORT. */
+export function serverUrl(/** @type {number} */ port, db = "postgres") {
+  return `postgres://${ROLE}@127.0.0.1:${port}/${db}`;
+}
+
+/** The .loops worktree ROOT is (its folder's name), else "main" (the main checkout). */
+export function worktreeName(/** @type {string} */ root) {
+  return basename(dirname(root)) === ".loops" ? basename(root) : "main";
+}
+
+const quote = (/** @type {string} */ id) => `"${id.replace(/"/g, '""')}"`;
+
+/** The folders a machine's Postgres binaries are usually in, after PATH. */
+function binCandidates() {
+  const out = [];
+  for (const base of ["/opt/homebrew/opt", "/usr/local/opt"]) {
+    const names = existsSync(base) ? readdirSync(base).filter((n) => /^postgresql(@\d+)?$/.test(n)) : [];
+    for (const n of names.sort().reverse()) out.push(join(base, n, "bin"));
+  }
+  out.push("/Applications/Postgres.app/Contents/Versions/latest/bin");
+  if (existsSync("/usr/lib/postgresql"))
+    for (const v of readdirSync("/usr/lib/postgresql").sort((a, b) => Number(b) - Number(a)))
+      out.push(join("/usr/lib/postgresql", v, "bin"));
+  return out;
+}
+
+/**
+ * The folder with the machine's initdb and pg_ctl: BINDIR when set, else PATH's, else
+ * the usual install folders; null when there is none.
+ * @param {string} binDir
+ * @param {Record<string, string | undefined>} env
+ */
+export function findPgBin(binDir, env) {
+  const has = (/** @type {string} */ d) => existsSync(join(d, "pg_ctl")) && existsSync(join(d, "initdb"));
+  if (binDir) return has(binDir) ? binDir : null;
+  const path = (env.PATH ?? "").split(":").filter(Boolean);
+  return [...path, ...binCandidates()].find(has) ?? null;
+}
+
+/**
+ * A client on URL with the `postgres` package (a dev dependency): query(text, params)
+ * gives the rows; end() closes it.
+ * @param {string} url
+ * @returns {Promise<Client>}
+ */
+export async function pgClient(url) {
+  /** @type {any} */
+  let postgres;
+  try {
+    ({ default: postgres } = await import("postgres"));
+  } catch {
+    throw new Error("the postgres package isn't installed here (pnpm install)");
+  }
+  const sql = postgres(url, { max: 1, connect_timeout: 3, onnotice: () => {}, idle_timeout: 0 });
+  return {
+    query: (text, params = []) => sql.unsafe(text, params),
+    end: () => sql.end({ timeout: 1 }),
+  };
+}
+
+/**
+ * @typedef {{ query: (text: string, params?: unknown[]) => Promise<any[]>, end: () => Promise<unknown> }} Client
+ * @typedef {{
+ *   env: Record<string, string | undefined>,
+ *   client: (url: string) => Promise<Client>,
+ *   bin: () => string | null,
+ *   run: (cmd: string, args: string[]) => { status: number, out: string },
+ *   root: string,
+ *   print: (line: string) => void,
+ *   warn: (line: string) => void,
+ * }} Deps
+ */
+
+/** The line that says there is no Postgres here. */
+export function noPostgresLine(/** @type {string} */ binDir) {
+  return binDir
+    ? `no Postgres in RISA_PG_BIN (${binDir}: no initdb and pg_ctl there): the real-Postgres tests skip`
+    : "no Postgres on this machine (no initdb and pg_ctl on PATH or in Homebrew's, Postgres.app's or /usr/lib/postgresql's folders; install one, e.g. brew install postgresql@17, or set RISA_PG_BIN): the real-Postgres tests skip";
+}
+
+/** Runs FN on a client of the server's DB, ended after; FN's result. */
+async function withClient(
+  /** @type {Deps} */ deps,
+  /** @type {number} */ port,
+  /** @type {(c: Client) => Promise<any>} */ fn,
+) {
+  const c = await deps.client(serverUrl(port));
+  try {
+    return await fn(c);
+  } finally {
+    await c.end().catch(() => {});
+  }
+}
+
+/** Whether the server answers on PORT. */
+async function running(/** @type {Deps} */ deps, /** @type {number} */ port) {
+  try {
+    await withClient(deps, port, (c) => c.query("select 1"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Its worktree databases (risa_test_…), sorted. */
+async function databases(/** @type {Deps} */ deps, /** @type {number} */ port) {
+  const rows = await withClient(deps, port, (c) =>
+    c.query("select datname from pg_database where datname like $1 order by datname", [`${PREFIX}%`]),
+  );
+  return rows.map((r) => String(r.datname));
+}
+
+/** Creates database NAME unless it is there. */
+async function ensureDatabase(
+  /** @type {Deps} */ deps,
+  /** @type {number} */ port,
+  /** @type {string} */ name,
+) {
+  await withClient(deps, port, async (c) => {
+    const rows = await c.query("select 1 from pg_database where datname = $1", [name]);
+    if (rows.length) return;
+    await c.query(`create database ${quote(name)}`).catch((/** @type {any} */ e) => {
+      if (e?.code !== "42P04") throw e; // made by another run just now
+    });
+  });
+}
+
+/**
+ * Starts the server unless it answers: initdb the first time (trust auth for ROLE,
+ * 127.0.0.1 only, no socket), then pg_ctl start. An Error when it can't.
+ * @param {Deps} deps
+ */
+async function startServer(deps) {
+  const { port, dir, binDir } = settings(deps.env);
+  if (await running(deps, port)) return "already running";
+  const bin = deps.bin();
+  if (!bin) throw new Error(noPostgresLine(binDir));
+  const data = join(dir, "data");
+  if (!existsSync(join(data, "PG_VERSION"))) {
+    mkdirSync(dir, { recursive: true });
+    const init = deps.run(join(bin, "initdb"), [
+      "-D",
+      data,
+      "-U",
+      ROLE,
+      "-A",
+      "trust",
+      "-E",
+      "UTF8",
+      "--no-locale",
+    ]);
+    if (init.status !== 0) throw new Error(`initdb failed in ${data}: ${init.out.trim().split("\n").pop()}`);
+    appendFileSync(
+      join(data, "postgresql.conf"),
+      "\n# Risa's test Postgres (loops/test-db.mjs)\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = ''\nfsync = off\n",
+    );
+  }
+  const log = join(dir, "server.log");
+  const start = deps.run(join(bin, "pg_ctl"), [
+    "-D",
+    data,
+    "-l",
+    log,
+    "-w",
+    "-t",
+    "30",
+    "-o",
+    `-p ${port}`,
+    "start",
+  ]);
+  if (start.status !== 0 || !(await running(deps, port)))
+    throw new Error(
+      `the test Postgres didn't start on :${port} (${log}): ${start.out.trim().split("\n").pop()}`,
+    );
+  return "started";
+}
+
+/**
+ * The hook: VERB and its ARGs (the header). Returns the exit status.
+ * @param {string[]} argv
+ * @param {Deps} deps
+ */
+export async function main(argv, deps) {
+  const [verb = "status", ...args] = argv;
+  const { port, dir, binDir } = settings(deps.env);
+  const fail = (/** @type {string} */ line) => {
+    deps.warn(`test-db: ${line}`);
+    return 1;
+  };
+  try {
+    switch (verb) {
+      case "facts": {
+        deps.print(`port=${port}`);
+        deps.print(`project=${PROJECT}`);
+        deps.print(`running=${(await running(deps, port)) ? "yes" : "no"}`);
+        return 0;
+      }
+      case "status": {
+        if (await running(deps, port)) {
+          const dbs = await databases(deps, port);
+          deps.print(
+            `risa test Postgres: running on 127.0.0.1:${port} (${dir}), ${dbs.length} worktree database(s)`,
+          );
+          for (const db of dbs) deps.print(`  ${db}`);
+          return 0;
+        }
+        if (!deps.bin()) return fail(noPostgresLine(binDir));
+        deps.print(`risa test Postgres: stopped (${dir}; risa test-db up starts it on :${port})`);
+        return 0;
+      }
+      case "up": {
+        const how = await startServer(deps);
+        deps.print(`port=${port}`);
+        deps.print("running=yes");
+        deps.print(`summary=risa test Postgres ${how} on 127.0.0.1:${port}`);
+        return 0;
+      }
+      case "down": {
+        const bin = deps.bin();
+        const data = join(dir, "data");
+        if (!bin || !existsSync(join(data, "PG_VERSION"))) return 0;
+        if (deps.run(join(bin, "pg_ctl"), ["-D", data, "status"]).status !== 0) return 0; // not running
+        const r = deps.run(join(bin, "pg_ctl"), ["-D", data, "-m", "fast", "-w", "stop"]);
+        return r.status === 0 ? 0 : fail(`pg_ctl stop failed: ${r.out.trim()}`);
+      }
+      case "name":
+        if (!args[0]) return fail("name needs a worktree");
+        deps.print(dbName(args[0]));
+        return 0;
+      case "create":
+      case "use": {
+        if (verb === "create" && !args[0]) return fail("create needs a worktree");
+        const name = dbName(args[0] || worktreeName(deps.root));
+        if (verb === "use" && !(await running(deps, port)) && !deps.bin()) {
+          deps.warn(`test-db: ${noPostgresLine(binDir)}`);
+          deps.print(`summary=no test Postgres here: the real-Postgres tests skip`);
+          return 0;
+        }
+        await startServer(deps);
+        await ensureDatabase(deps, port, name);
+        if (verb === "use") {
+          deps.print(`database=${name}`);
+          deps.print(`port=${port}`);
+          deps.print(`url=${serverUrl(port, name)}`);
+          deps.print(`summary=risa test Postgres ${name} on 127.0.0.1:${port}`);
+        }
+        return 0;
+      }
+      case "drop":
+      case "drop-db": {
+        if (!args[0]) return fail(`${verb} needs a ${verb === "drop" ? "worktree" : "database"}`);
+        const name = verb === "drop" ? dbName(args[0]) : args[0];
+        if (!name.startsWith(PREFIX)) return fail(`${name} isn't a test database (${PREFIX}…): left alone`);
+        if (!(await running(deps, port))) return 0;
+        await withClient(deps, port, (c) => c.query(`drop database if exists ${quote(name)} with (force)`));
+        return 0;
+      }
+      case "list": {
+        if (!(await running(deps, port))) return 0;
+        for (const db of await databases(deps, port)) deps.print(db);
+        return 0;
+      }
+      case "orphans": {
+        if (!(await running(deps, port))) return 0;
+        const owned = new Set([...args, "main"].map(dbName));
+        for (const db of await databases(deps, port)) if (!owned.has(db)) deps.print(`orphan=${db}`);
+        return 0;
+      }
+      default:
+        return fail(`unknown verb ${verb} (facts|status|up|down|name|create|use|drop|drop-db|list|orphans)`);
+    }
+  } catch (e) {
+    return fail(/** @type {Error} */ (e).message);
+  }
+}
+
+/**
+ * For the Vitest global setup: this worktree's database URL on the test Postgres (made
+ * on first use) when RISA_TEST_PG_URL is unset and the server answers; null otherwise,
+ * so the real-Postgres tests skip. Never throws.
+ * @param {{ env?: Record<string, string | undefined>, root: string, client?: (url: string) => Promise<Client> }} opts
+ */
+export async function localTestPgUrl({ env = process.env, root, client = pgClient }) {
+  if (env.RISA_TEST_PG_URL !== undefined) return null;
+  const { port } = settings(env);
+  const name = dbName(worktreeName(root));
+  /** @type {Deps} */
+  const deps = /** @type {any} */ ({ env, client });
+  try {
+    await ensureDatabase(deps, port, name);
+    return serverUrl(port, name);
+  } catch {
+    return null;
+  }
+}
+
+/** @returns {Deps} */
+function realDeps() {
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  return {
+    env: process.env,
+    client: pgClient,
+    bin: () => findPgBin(settings(process.env).binDir, process.env),
+    run: (cmd, args) => {
+      const r = spawnSync(cmd, args, { encoding: "utf8" });
+      return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}` };
+    },
+    root: top.status === 0 ? top.stdout.trim() : process.cwd(),
+    print: (line) => console.log(line),
+    warn: (line) => console.error(line),
+  };
+}
+
+const isMain = () => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) process.exitCode = await main(process.argv.slice(2), realDeps());
