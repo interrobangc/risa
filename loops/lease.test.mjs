@@ -496,6 +496,26 @@ describe("releasing", SLOW, () => {
     }, 3000);
     expect(err).not.toMatch(/Terminated/);
   });
+
+  // RISA-1389: a waiter's folder going between the test and the read prints no grep error.
+  it("lease_field reads a name file that vanishes mid-read as nothing, with nothing on stderr", () => {
+    const dir = realpathSync(tempDir("lease-field-"));
+    writeFileSync(join(dir, "name"), "pid=1\n");
+    const r = spawnSync(
+      "bash",
+      [
+        "-c",
+        'source "$1"; grep() { rm -f "$2"; command grep "$@"; }; lease_field "$2" pid',
+        "field",
+        LEASE_SH,
+        dir,
+      ],
+      { env, encoding: "utf8" },
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe("");
+  });
 });
 
 describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () => {
@@ -686,12 +706,14 @@ describe("browser leases and the old path", SLOW, () => {
 describe("takeLease (Node)", SLOW, () => {
   it("takes a lease, waits behind holders, and releases", async () => {
     const extra = { ...env, RISA_NODEK_SLOTS: "1" };
-    const first = await takeLease("nodek", { label: "vitest one", env: extra });
+    const first = await takeLease("nodek", { label: "vitest one", env: extra, stderr: "pipe" });
     expect(first.n).toBe(1);
     expect(readFileSync(join(first.path, "name"), "utf8")).toMatch(/^check=vitest one$/m);
 
     let second;
-    const pending = takeLease("nodek", { label: "vitest two", env: extra }).then((l) => (second = l));
+    const pending = takeLease("nodek", { label: "vitest two", env: extra, stderr: "pipe" }).then(
+      (l) => (second = l),
+    );
     // Waiting once its waiting mark is down; then a few polls without the lease.
     const waiting = join(env[ROOT_VAR], "nodek", ".waiting");
     await until(() => existsSync(waiting) && readdirSync(waiting).length > 0);
@@ -706,17 +728,18 @@ describe("takeLease (Node)", SLOW, () => {
 
   it("rejects when lease.sh gives up, and takes nothing with RISA_LEASES=off", async () => {
     const extra = { ...env, RISA_NODEK_SLOTS: "1" };
-    const held = await takeLease("nodek", { env: extra });
+    const held = await takeLease("nodek", { env: extra, stderr: "pipe" });
     // The give-up ends cleanly: it rejects in a few seconds, and its lease.sh is gone (RISA-1278).
     const t0 = Date.now();
-    const gaveUp = await takeLease("nodek", { wait: 1, env: extra }).catch((e) => e);
+    const gaveUp = await takeLease("nodek", { wait: 1, env: extra, stderr: "pipe" }).catch((e) => e);
     expect(gaveUp.message).toMatch(/exited with 75/);
+    expect(gaveUp.stderr).toMatch(/Gave up after 0m01s waiting for a nodek lease/);
     expect(Date.now() - t0).toBeLessThan(15_000);
     expect(() => process.kill(gaveUp.pid, 0)).toThrow();
     expect(readdirSync(join(env[ROOT_VAR], "nodek", ".waiting"))).toEqual([]);
     await held.release();
     expect(existsSync(dir("nodek", 1))).toBe(false);
-    const off = await takeLease("nodek", { env: { ...extra, RISA_LEASES: "off" } });
+    const off = await takeLease("nodek", { env: { ...extra, RISA_LEASES: "off" }, stderr: "pipe" });
     expect(off).toMatchObject({ n: 0, path: null });
     await off.release();
   });

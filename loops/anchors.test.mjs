@@ -52,6 +52,13 @@ describe("codeSpans and asPath", () => {
     ])
       expect(asPath(not, tops)).toBeNull();
   });
+
+  it("takes a bare dotfile name as no path, but a dotted folder with a slash still (RISA-1387)", () => {
+    const tops = new Set(["scripts", ".github"]);
+    expect(asPath(".claude.json", tops)).toBeNull();
+    expect(asPath("./.env", tops)).toBeNull();
+    expect(asPath(".github/workflows/ci.yml", tops)).toBe(".github/workflows/ci.yml");
+  });
 });
 
 describe("anchorsOf", () => {
@@ -81,6 +88,35 @@ describe("anchorsOf", () => {
       ["scripts/loops/land.sh", false],
     ]);
     expect(symbols).toEqual([]);
+  });
+
+  it('marks a path followed by ", new;" as new, but not one followed by ", new" and a symbol (RISA-1387)', () => {
+    const { paths, symbols } = anchorsOf(
+      "Test in `scripts/loops/t.test.mjs`, new; `scripts/loops/land.sh`, new `land_tip`; `scripts/u.mjs`, new.",
+      tops,
+    );
+    expect(paths.map((p) => [p.path, p.isNew])).toEqual([
+      ["scripts/loops/t.test.mjs", true],
+      ["scripts/loops/land.sh", false],
+      ["scripts/u.mjs", true],
+    ]);
+    expect(symbols).toEqual([]);
+  });
+
+  it("attaches no symbol after a comma in the gap beside a path (RISA-1387)", () => {
+    const { symbols } = anchorsOf("Read (`package.json`) version, `pid`, `startedAt`, `scanSec`.", tops);
+    expect(symbols).toEqual([]);
+  });
+
+  it("attaches no symbol across a clause's conjunction (RISA-1387)", () => {
+    for (const text of [
+      "`console` is a key of `services` in `.risa/config.json`, and `UPDATED` contains the same command",
+      "`console` is a key of `services` in `.risa/config.json` and `UPDATED` contains the same command",
+      "`loops/x.mjs` and `fn`",
+    ]) {
+      const { symbols } = anchorsOf(text, tops);
+      expect(symbols).toEqual([]);
+    }
   });
 });
 
@@ -177,6 +213,16 @@ describe("checkAnchors", () => {
       { slice: 2, kind: "symbol", path: "scripts/loops/land.sh", symbol: "land_gone" },
       { slice: 3, kind: "symbol", path: "scripts/loops/land.sh", symbol: "land_late" },
     ]);
+  });
+
+  it("passes a slice's own Check file the base lacks, but not another slice's (RISA-1387)", () => {
+    const fields = (/** @type {string} */ check) =>
+      `Stack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: ${check}\n\n`;
+    const body = "Test it in `loops/t.test.mjs`; edit `scripts/loops/land.sh`.";
+    let r = checkAnchors({ planText: plan(`${fields("scripts/loops/t.test.mjs")}${body}`), base });
+    expect(r.misses).toEqual([]);
+    r = checkAnchors({ planText: plan(`${fields("scripts/loops/other.test.mjs")}${body}`), base });
+    expect(r.misses).toEqual([{ slice: 1, kind: "path", path: "loops/t.test.mjs" }]);
   });
 
   it("skips a slice with no table row that a merge subject for its topic names", () => {

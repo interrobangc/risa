@@ -13,3 +13,9 @@ What the user has decided about how work runs here, carried over from Caretook w
 - **Unattended runs never spend extra usage:** they stop at the plan's 5-hour or weekly limit and wait for the reset. (self-recovery, 2026-11-22)
 - **Unattended runs:** a dispatcher starts everything in the PRD table's row order, and a green wave lands in `main` before the user tries it. (orchestration-2, 2026-11-21)
 - **No hold after planning:** a topic the dispatcher planned may start at once, before the user reads its assumed decisions; `hold` and row order are the brakes. (orchestration-3, 2026-11-21)
+- **Except design topics:** a topic flagged `design` starts only after a fresh reviewer (not its planner) gives its plan a go against the preferences, stale premises, follow-through that hangs on someone remembering, every project (Risa's own included), fallbacks and options nobody asked for, where its data lives and for how long, and its neighbouring topics. (the user, 2026-12-01, RISA-1412)
+
+## Where data lives
+
+- **Ephemeral data goes in the hub (Postgres); only data meant to live forever goes in git** (the repo or the inbox store). Hand-off briefs, reports, messages, claims, session state and the like are the hub's; a plan or topic that puts them in git is replanned. (the user, 2026-12-01)
+- **No fallback for a down hub:** a down hub pauses all work until it is back; no git or local-file fallback for the hub's data. (the user, 2026-12-01)

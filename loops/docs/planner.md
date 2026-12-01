@@ -13,7 +13,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 5. **The skeptic pass** (below), then land and report.
 6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
 
-**Exploring (step 1) through helpers.** Brief one or two read-only helper agents on Sonnet (the Explore type where the host has one), one narrow question each: where a thing lives, what calls it, what a test covers. Each answers in a survey of at most about 40 lines citing `path` and function names, saved with `{{prd}} research append plan-<topic>` (skipped with no store), so a planner taking over or a replan reads it again. Read only the files it cites. Decisions, asks, the skeptic pass and the writing stay yours; never run the whole planner as a subagent: it holds the slot, waits on asks and rotates.
+**Exploring (step 1) through helpers.** Code, docs, preferences, past PRDs and plans go to one or two read-only helpers, one narrow question each: Sonnet (Explore where the host has it) for lookups and surveys, Opus allowed for reasoning you must trust; only a one-line lookup stays inline. Each survey (about 40 lines citing `path` and functions) is saved with `{{prd}} research append plan-<topic>` (skipped with no store) for a successor or replan. Read only the files it cites. Decisions, asks, the skeptic pass and the writing stay yours; never run the planner as a subagent: it holds the slot, waits on asks and rotates.
 
 **Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills:** they interview and wait; this handbook replaces them.
 

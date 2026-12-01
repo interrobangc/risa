@@ -115,3 +115,23 @@ describe("serve with no name through risa job run (RISA-1367)", () => {
     expect(r.out).toMatch(/which worktree\?/);
   });
 });
+
+describe("serve with no serve hook (RISA-1394)", () => {
+  let bare;
+  beforeAll(() => {
+    // The sample config as it is: no hooks.serve.
+    bare = join(tmp, "bare");
+    makeRepo(bare);
+  });
+
+  it.each([["--restart"], ["--stop"]])("serve %s says there's no dev server and exits 0", (arg) => {
+    const r = spawnSync("bash", [join(bare, "loops/prd.sh"), "serve", arg], {
+      cwd: bare,
+      env,
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/No dev server/);
+    expect(r.stderr).not.toMatch(/no value for hooks\.serve/);
+  });
+});

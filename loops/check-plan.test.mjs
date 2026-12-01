@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CheckPlanRulesError,
   buildFiles,
+  changedFiles,
   checkPlanFor,
   checkPlanRulesProblems,
   hotTopics,
@@ -893,7 +894,7 @@ describe("planBudget", () => {
   it("warns once each on a 6-file slice, a slice with no Check, and a Check file shared in a wave", () => {
     const { warnings, wavesFrom } = planBudget(overPlan);
     expect(warnings).toEqual([
-      { slice: 1, text: "Build names 6 files (budget: about 4): split it" },
+      { slice: 1, text: "Build changes 6 files (budget: about 4): split it" },
       { slice: 2, text: "no Check field (its one test file)" },
       { slice: 4, text: "shares its Check file web/shared.test.js with slice 3 in one wave" },
     ]);
@@ -986,6 +987,24 @@ describe("planBudget", () => {
     expect(buildFiles("**What to build:** `x.ts`")).toEqual(["x.ts"]);
   });
 
+  it("counts only the files the Build changes, not those it names as read or imported (RISA-1386)", () => {
+    const build = (/** @type {string} */ text) => `**Build:** ${text}\n\n**Acceptance criteria:** \`e.mjs\``;
+    expect(
+      changedFiles(
+        build("Edit `web/a.js` and `web/b.js`; `web/a.js` imports `web/c.js`, `web/d.js` and `web/e.js`."),
+      ),
+    ).toEqual(["web/a.js", "web/b.js"]);
+    expect(changedFiles(build("Read `web/x.js` for the format. Edit `web/y.js`."))).toEqual(["web/y.js"]);
+    expect(changedFiles(build("Add `web/n.js`, which reads `web/r.js`."))).toEqual(["web/n.js", "web/r.js"]);
+    expect(changedFiles(build("Edit `web/a.js` and leave `web/b/` alone."))).toEqual(["web/a.js"]);
+
+    const imports = [3, 4, 5, 6, 7, 8, 9, 10].map((i) => `\`web/f${i}.js\``).join(", ");
+    const wide = budgetPlan(
+      `## Slice 1: sample\n\nStack: no · Reads: none · Tests: unit · Blocked by: none · Check: web/1.test.js\n\n**Build:** change \`web/f1.js\` and \`web/f2.js\`. It imports ${imports}.\n\n**Acceptance criteria:**\n\n- Unit test.\n`,
+    );
+    expect(planBudget(wide).warnings).toEqual([]);
+  });
+
   it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
     const dir = tempDir("check-plan-budget-");
     try {
@@ -997,7 +1016,7 @@ describe("planBudget", () => {
       const lines = r.stderr.trim().split("\n");
       expect(lines[0]).toMatch(/^note: the running topics' hot files weren't checked/);
       expect(lines.slice(1)).toEqual([
-        "slice 1: Build names 6 files (budget: about 4): split it",
+        "slice 1: Build changes 6 files (budget: about 4): split it",
         "slice 2: no Check field (its one test file)",
         "slice 4: shares its Check file web/shared.test.js with slice 3 in one wave",
       ]);
@@ -1128,7 +1147,7 @@ describe("planRules and --plan before the skeptic", () => {
       expect(r.stderr.trim().split("\n")).toEqual([
         "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
         "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave",
-        "slice 3: Build names 5 files (budget: about 4): split it",
+        "slice 3: Build changes 5 files (budget: about 4): split it",
       ]);
       expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
 

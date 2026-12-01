@@ -1,8 +1,7 @@
 // A Vitest reporter that keeps a long run audible to check-run.sh's silence
 // limit (RISA-1278). Under an agent Vitest picks its `minimal` reporter, which
 // prints a test file only when it fails, so a passing run at a high load said
-// nothing for minutes after its last test's stderr (often lease.test.mjs's
-// "Gave up after 0m01s waiting for a nodek lease") and was stopped as a hang.
+// nothing for minutes after its last test's stderr and was stopped as a hang.
 // This one prints a line as a test file ends, at most once per `every` ms
 // (default a minute): a run that is moving is heard, while a run where no file
 // ends stays silent and is still caught. Off on a terminal, which shows its own
