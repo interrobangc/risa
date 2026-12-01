@@ -157,12 +157,12 @@ describe("pickup on the hub", () => {
     const a = record("waiting");
     await sync([a]);
     const r = p.run(down);
-    expect(r).toEqual({ delivered: [], already: [], removed: [], commit: null });
+    expect(r).toEqual({ delivered: [], already: [], removed: [], dropped: [], commit: null });
     expect(p.files()).toEqual([]);
     expect(await untaken()).toEqual([a.id]);
     // Within the quiet period the next pickup answers down without calling the hub.
     const before = calls;
-    expect(p.run(down)).toEqual({ delivered: [], already: [], removed: [], commit: null });
+    expect(p.run(down)).toEqual({ delivered: [], already: [], removed: [], dropped: [], commit: null });
     expect(calls).toBe(before);
   });
 

@@ -339,6 +339,10 @@ export const defaultDir = () => {
 };
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** The rule a record's name follows, in words (isSessionName). */
+export const SESSION_NAME_RULE = "a letter or digit, then letters, digits, '.', '_' or '-'";
+/** Whether NAME can name a record (NAME's rule). */
+export const isSessionName = (/** @type {unknown} */ name) => typeof name === "string" && NAME.test(name);
 const fileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
   if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, `${name}.json`);

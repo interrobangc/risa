@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WATCH_INBOX, WATCH_LOCK, watcherAction } from "./dispatch.mjs";
+import { SESSION_KEEP_MS, awayTake } from "./message-pickup.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
@@ -52,7 +53,8 @@ describe("the tick keeps the watcher alive", () => {
   };
   const STORE = { repo: "git@example.test:fictional/inbox.git", file: "fictional.md" };
 
-  /** @type {{ spawned: string[], killed: number[], spawn: (m: string) => number, kill: (pid: number) => void }} */
+  /** @type {{ spawned: string[], modes: string[], killed: number[],
+   *   spawn: (m: string, e: NodeJS.ProcessEnv, o?: { away?: boolean }) => number, kill: (pid: number) => void }} */
   let watcher;
   /** @type {import("node:child_process").ChildProcess | null} */
   let child = null;
@@ -64,8 +66,9 @@ describe("the tick keeps the watcher alive", () => {
   beforeEach(() => {
     watcher = {
       spawned: [],
+      modes: [],
       killed: [],
-      spawn: (m) => (watcher.spawned.push(m), 4242),
+      spawn: (m, _e, o) => (watcher.spawned.push(m), watcher.modes.push(o?.away ? "away" : "home"), 4242),
       kill: (pid) => void watcher.killed.push(pid),
     };
     rmSync(join(loops, WATCH_LOCK), { force: true });
@@ -103,7 +106,9 @@ describe("the tick keeps the watcher alive", () => {
   it("starts one when the home is held and none is live", async () => {
     const out = await tickWith({ home: homeOf(), watcher });
     expect(watcher.spawned).toEqual([main]);
+    expect(watcher.modes).toEqual(["home"]);
     expect(out).toContain("messages: started the watcher (pid 4242)");
+    expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
   });
 
   it("starts none when one is live on the same inbox store", async () => {
@@ -117,15 +122,81 @@ describe("the tick keeps the watcher alive", () => {
     expect(out).not.toContain("messages:");
   });
 
-  it("stops the live one when the home is away or unknown", async () => {
-    const pid = liveWatcher();
-    expect(await tickWith({ home: homeOf({ away: true }), watcher })).toContain(
-      `messages: stopped the watcher (pid ${pid})`,
-    );
-    expect(watcher.killed).toEqual([pid]);
-    await tickWith({ home: homeOf({ unknown: true }), watcher });
-    expect(watcher.killed).toEqual([pid, pid]);
-    expect(watcher.spawned).toEqual([]);
+  describe("a machine that isn't the home (console-direct)", () => {
+    for (const [where, opts] of /** @type {const} */ ([
+      ["away", { away: true }],
+      ["unknown", { unknown: true }],
+    ]))
+      it(`starts one with --away when the home is ${where}`, async () => {
+        const out = await tickWith({ home: homeOf(opts), watcher });
+        expect(watcher.spawned).toEqual([main]);
+        expect(watcher.modes).toEqual(["away"]);
+        expect(out).toContain("messages: started the watcher in away mode (pid 4242)");
+        expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual({ ...STORE, away: true });
+      });
+
+    it("starts none with no inbox", async () => {
+      process.env.RISA_CONFIG = configWith(null);
+      // No inbox: no home module, wherever the home is.
+      const out = await tickWith({ home: null, watcher });
+      expect(watcher.spawned).toEqual([]);
+      expect(out).not.toContain("messages:");
+    });
+
+    it("leaves a live away one alone while the home stays away", async () => {
+      await tickWith({ home: homeOf({ away: true }), watcher });
+      watcher.spawned = [];
+      liveWatcher();
+      const out = await tickWith({ home: homeOf({ away: true }), watcher });
+      expect(watcher.spawned).toEqual([]);
+      expect(watcher.killed).toEqual([]);
+      expect(out).not.toContain("messages:");
+    });
+
+    it("restarts a live one in the other mode when the home moves", async () => {
+      await tickWith({ home: homeOf(), watcher });
+      const pid = liveWatcher();
+      watcher.kill = (k) => {
+        watcher.killed.push(k);
+        rmSync(join(loops, WATCH_LOCK), { force: true });
+      };
+      const out = await tickWith({ home: homeOf({ away: true }), watcher });
+      expect(watcher.killed).toEqual([pid]);
+      expect(watcher.modes).toEqual(["home", "away"]);
+      expect(out).toContain(
+        `messages: restarted the watcher in away mode (pid ${pid} -> 4242): it moves to away mode`,
+      );
+    });
+
+    it("stops the live one when the home couldn't be read", async () => {
+      const pid = liveWatcher();
+      const broken = {
+        homeTick: () => {
+          throw new Error("no homes file");
+        },
+      };
+      expect(await tickWith({ home: broken, watcher })).toContain(
+        `messages: stopped the watcher (pid ${pid}): the home couldn't be read`,
+      );
+      expect(watcher.killed).toEqual([pid]);
+      expect(watcher.spawned).toEqual([]);
+    });
+
+    it("the away take keeps a live session's entry, and no backlog-addressed or stale one", () => {
+      const now = Date.parse("2026-11-30T12:00:00Z");
+      const at = (/** @type {number} */ ago) => new Date(now - ago).toISOString();
+      const from = { project: "fictional", machine: "mac-b" };
+      const entries = [
+        { id: "a", from, text: "go on", sentAt: at(60_000), session: "prd-widgets", via: "console" },
+        { id: "b", from, text: "for the backlog", sentAt: at(60_000) },
+        { id: "c", from, text: "for the backlog too", sentAt: at(60_000), session: "backlog" },
+        { id: "d", from, text: "old", sentAt: at(SESSION_KEEP_MS + 60_000), session: "plan-gadgets" },
+        { id: "e", from, text: "elsewhere", sentAt: at(60_000), session: "slice-gizmos-2" },
+      ];
+      const live = new Set(["prd-widgets"]);
+      expect(awayTake(entries, { live, now }).map((m) => m.id)).toEqual(["a"]);
+      expect(awayTake(entries, { live: new Set(), now })).toEqual([]);
+    });
   });
 
   it("starts one when paused: a message is not work", async () => {

@@ -294,7 +294,7 @@ describe("console messages", () => {
   it("refuses a bad shape with one line and writes nothing", () => {
     const dir = fresh();
     const bad = [
-      { ...VECTOR, to: "inbox" },
+      { ...VECTOR, to: "in box" },
       { ...VECTOR, text: "" },
       { ...VECTOR, text: "x".repeat(MAX_TEXT + 1) },
       { ...VECTOR, sentAt: "yesterday" },
@@ -317,7 +317,7 @@ describe("console messages", () => {
 
   it("the command exits 1 with one line for a bad shape, writing nothing", () => {
     const mail = join(fresh(), "mail");
-    for (const input of [JSON.stringify({ ...VECTOR, to: "inbox" }), "{ not json", ""]) {
+    for (const input of [JSON.stringify({ ...VECTOR, to: "in box" }), "{ not json", ""]) {
       const r = spawnSync(
         process.execPath,
         [join(HERE, "message.mjs"), "message", "--console", "--main", root],
