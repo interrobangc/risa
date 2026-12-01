@@ -593,7 +593,9 @@ deps_re='(^|/)package\.json$|^pnpm-lock\.yaml$'
 # it is on $trunk, holds LANDED (the landed commit) and has no uncommitted change
 # to those files. The main checkout is the user's: in any other state, or when the
 # install fails, it prints why, sets install_why and returns 1 (land.sh posts the
-# notice for the dev keeper); never a retry or a fix. 0: installed, or no need.
+# notice for the dev keeper); never a retry or a fix. A failed install's log is
+# the main checkout's git dir's risa-land-install.log, which the next run
+# overwrites. 0: installed, or no need.
 main_install() {
   local landed=$1 changed=$2 st log
   install_why=""
@@ -607,7 +609,9 @@ main_install() {
   elif [[ -n $st ]]; then
     install_why="it has uncommitted changes to the lockfile or a package.json"
   else
-    log=$(mktemp "${TMPDIR:-/tmp}/land-install.XXXXXX")
+    # One log at a fixed path in the main checkout's git dir, overwritten each run
+    # and removed on success: at most one failed install's log is ever kept (RISA-1310).
+    log=$(git -C "$main" rev-parse --path-format=absolute --git-path risa-land-install.log)
     if (cd "$main" && run_project install) > "$log" 2>&1; then
       echo "dependencies changed: installed them in the main checkout ($(project_command install))"
       rm -f "$log"
