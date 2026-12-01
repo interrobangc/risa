@@ -67,8 +67,12 @@
 # is deleted once read). --brief-path prints where to write one. The inbox
 # session reopens fresh the same way in its own directory, on Opus at low
 # effort (prd.sh inbox), with no brief: what it handles is on origin/dev. An
-# orchestrator behaves as plain rotate (its hand-over is _Status_, so no brief);
-# any other kind, an unrecorded caller and a slice agent's shell are refused.
+# orchestrator behaves as plain rotate (its hand-over is _Status_, so no brief).
+# A planner (plan-<topic>, RISA-1395) reopens fresh in its plan worktree under the
+# same name: `prd plan <topic> --open`'s session, the planning prompt (--auto when
+# its record was run-through), never a resume of the long conversation; --brief
+# leads its prompt (--brief-path: .loops/.briefs/plan-<topic>.md). Any other kind,
+# an unrecorded caller and a slice agent's shell are refused.
 # Once its tab is open, --self waits for the hand-off to start (handoff, below)
 # and exits 1 when it didn't: the session carries on. Before the tab it refuses a
 # line whose repo keeps its records elsewhere than this session's (RISA-1178).
@@ -239,7 +243,7 @@ if [[ -n $self ]]; then
   fi
   IFS=$'\t' read -r self_name self_kind self_pid self_topic <<<"$caller"
   log_name=$self_name
-  [[ $self_kind != prd && $self_kind != slice ]] || log_topic=$self_topic
+  [[ $self_kind != prd && $self_kind != slice && $self_kind != plan ]] || log_topic=$self_topic
   case $self_kind in
     slice)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a slice"
@@ -299,12 +303,35 @@ if [[ -n $self ]]; then
       echo "Rotating $self_name: pid $self_pid (the calling session)${as:+: the fresh session opens$as}."
       handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
       ;;
+    plan)
+      # A planner (RISA-1395): a fresh one in its plan worktree, never a resume of this conversation.
+      [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a planner"
+      if [[ -n $brief_path ]]; then
+        mkdir -p "$loops/.briefs"
+        echo "$loops/.briefs/$self_name.md"
+        exit 0
+      fi
+      pdir=$loops/$self_name
+      [[ -n $self_topic && $self_name == "plan-$self_topic" && -d $pdir ]] ||
+        refuse "rotate --self: no plan worktree $self_name in $loops; nothing was ended"
+      line="cd $(printf %q "$pdir") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
+      if [[ -n $brief ]]; then
+        why=$(node "$bin/rotate.mjs" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
+        brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
+        line+=" --brief $(printf %q "$brief")"
+      fi
+      [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
+      remote=$(record_remote "$self_name")
+      as=$(shown "$self_name" plan "${remote:-$self_name}")
+      echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a new planner of $self_topic opens$as (a fresh session, not a resume)."
+      handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
+      ;;
     prd)
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: an orchestrator hands over through _Status_, not a brief"
       topic=$self_topic
       ;;
     *)
-      refuse "rotate --self: $self_name is a $self_kind session: only backlog and inbox sessions and orchestrators rotate themselves (a hotfix has no _Status_ to resume from, and recovery is one-shot)"
+      refuse "rotate --self: $self_name is a $self_kind session: only backlog, inbox and plan sessions and orchestrators rotate themselves (a hotfix has no _Status_ to resume from, and recovery is one-shot)"
       ;;
   esac
 fi
