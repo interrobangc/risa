@@ -224,6 +224,11 @@ ${prd_cmd} <command>
                               notices first (stderr, five lines at most); status prints the count; a code
                               landing posts "landed …: sync at your next wave boundary" for six hours
 
+  Report (a tooling fault or an inefficiency, to a backlog session; from any folder)
+    report "<what>" [--kind fault|inefficiency] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]
+                              send one report to this project's backlog session (--risa: Risa's own; --upstream:
+                              also an ask report for the user); the same report within 24 hours is sent once
+
   Messages (to another project's backlog session, by name, wherever its home is)
     message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
                               or through the inbox store for its home machine; prints where it went; a project
@@ -234,6 +239,12 @@ ${prd_cmd} <command>
     messages --done <id>      mark one done
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
+
+  Research (notes in the inbox store's research folder, kept beyond the session; from any folder)
+    research list [--no-fetch]   each note: topic, last-changed date, first heading
+    research show <topic> [--no-fetch]   print a note
+    research edit <topic> [--from <file>]   replace a note (text from the file, else stdin)
+    research append <topic> [--from <file> | "<text>"]   add a dated section to the end of a note
 
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
