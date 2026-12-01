@@ -14,7 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -165,7 +165,7 @@ describe("reportText", () => {
 
 describe("prd ship", () => {
   let root, repo, stub;
-  let ships, asks, log;
+  let ships, asks, log, atLog;
 
   /** Writes the repo's config with these ship hooks (stub phases), unset ones left out. */
   const configure = (/** @type {string[]} */ hooks = ["shipCheck", "ship", "shipSmoke", "shipNotify"]) => {
@@ -186,6 +186,9 @@ describe("prd ship", () => {
     STUB_PEEK: "",
     STUB_SLEEP: "",
     STUB_STEP: "",
+    STUB_TIP: "",
+    RISA_SHIP_AT: "",
+    STUB_AT_LOG: atLog,
     STUB_PEEK_OUT: join(root, "peek.json"),
     ...extra,
   });
@@ -211,18 +214,21 @@ describe("prd ship", () => {
     mkdirSync(join(root, "home"));
     execFileSync("git", ["init", "-q", repo]);
     stub = join(root, "stub.sh");
-    // The stub: records "<hook> <arg> <RISA_SHIP_VERSION>", prints a fact, fails as asked.
+    // The stub: records "<hook> <arg> <RISA_SHIP_VERSION>" (and "<hook> <RISA_SHIP_AT>"
+    // apart), prints a fact (shipCheck a tip= as asked), fails as asked.
     writeFileSync(
       stub,
       [
         "hook=$1; shift",
         'echo "$hook $1 $RISA_SHIP_VERSION" >> "$STUB_LOG"',
+        'echo "$hook ${RISA_SHIP_AT:-none}" >> "$STUB_AT_LOG"',
         'echo "ran $hook"',
         'echo "fact_$hook=$1"',
         'if [[ $STUB_PEEK == "$hook" ]]; then cp "$RISA_SHIPS_DIR/$1.json" "$STUB_PEEK_OUT"; fi',
         'if [[ $STUB_FAIL == "$hook" ]]; then echo "$hook broke" >&2; exit 4; fi',
         'if [[ $STUB_SLEEP == "$hook" ]]; then sleep 30; fi',
         'if [[ -n $STUB_STEP && $hook == shipNotify ]]; then echo "step=$STUB_STEP"; fi',
+        'if [[ -n $STUB_TIP && $hook == shipCheck ]]; then echo "tip=$STUB_TIP"; fi',
         "",
       ].join("\n"),
     );
@@ -232,6 +238,7 @@ describe("prd ship", () => {
     ships = mkdtempSync(join(root, "ships-"));
     asks = mkdtempSync(join(root, "asks-"));
     log = join(mkdtempSync(join(root, "log-")), "calls");
+    atLog = join(dirname(log), "at");
     configure();
   });
 
@@ -319,6 +326,32 @@ describe("prd ship", () => {
     const n = ship(["1.2.3", "--from", "notify"]);
     expect(n.status, n.stderr).toBe(0);
     expect(calls()).toEqual(["shipNotify 1.2.3 1.2.3"]);
+  });
+
+  it("gives every hook after check RISA_SHIP_AT, check's tip= fact, a resumed record's too (RISA-1453)", () => {
+    const tip = "0123456789abcdef0123456789abcdef01234567";
+    const ats = () => readFileSync(atLog, "utf8").split("\n").filter(Boolean);
+    const r = ship(["1.2.3"], { STUB_TIP: tip, STUB_FAIL: "shipSmoke" });
+    expect(r.status).toBe(1);
+    expect(ats()).toEqual(["shipCheck none", `ship ${tip}`, `shipSmoke ${tip}`]);
+    writeFileSync(atLog, "");
+    const again = ship(["1.2.3"]);
+    expect(again.status, again.stderr).toBe(0);
+    expect(ats()).toEqual([`shipSmoke ${tip}`, `shipNotify ${tip}`]);
+  });
+
+  it("--at <sha> sets RISA_SHIP_AT for every hook, check's too (RISA-1453)", () => {
+    const r = ship(["1.2.3", "--at", "abc1234"], { STUB_TIP: "fedcba9876" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(atLog, "utf8").split("\n").filter(Boolean)).toEqual([
+      "shipCheck abc1234",
+      "ship abc1234",
+      "shipSmoke abc1234",
+      "shipNotify abc1234",
+    ]);
+    const bad = ship(["1.2.4", "--at"]);
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("--at needs a sha");
   });
 
   it("--dry-run runs only shipCheck, writing no record and filing no report", () => {
