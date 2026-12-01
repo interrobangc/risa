@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
 /** The lowest schema (migration number) this release needs. */
-export const LOWEST_SCHEMA = 1;
+export const LOWEST_SCHEMA = 2;
 /** Seconds a `postgres:` connect waits for the server. */
 export const CONNECT_SECONDS = 5;
 // pg_advisory_lock's key for migrate: one migrator at a time, across machines.
