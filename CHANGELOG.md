@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.4
+
 ### Changes a project may need to act on
 
 - **The state tender:** one process per machine scans what runs on it every 5 s and publishes it to the hub's `machine_facts` (kinds `tender`, `session` for every Claude process, `account` with its login fingerprint, usage and headroom), on a change and every 20 s, each fact expiring 60 s later. Each project's watchdog starts it for a main checkout the machine config names and replaces one from an older release; no config key, `RISA_STATE_TENDER=off` turns it off. It publishes once the hub has the facts table (`risa db migrate`); a project does nothing (RISA-1331).
