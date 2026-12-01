@@ -893,3 +893,47 @@ describe("backlog CLI: a broken project config", () => {
     }
   });
 });
+
+describe("backlog CLI: help and usage (RISA-1346)", () => {
+  const runs = (...a) => spawnSync("node", [CLI, ...a], { cwd: main, encoding: "utf8", env });
+
+  it("prints the header comment's usage for help, --help, -h and no command, exit 0", () => {
+    for (const args of [["help"], ["--help"], ["-h"], []]) {
+      const r = runs(...args);
+      expect(r.status, args.join(" ")).toBe(0);
+      expect(r.stdout).toMatch(/^ {2}backlog set B-n/m);
+      expect(r.stdout).toMatch(/^ {2}backlog note B-n/m);
+      expect(r.stdout).toMatch(/^ {2}backlog plans show <topic>/m);
+      expect(r.stdout).not.toMatch(/^\/\//m);
+    }
+  });
+
+  it("prints just one command's lines for <cmd> --help, and plans needs a command (exit 2)", () => {
+    const help = runs("plans", "--help");
+    expect(help.status).toBe(0);
+    const entries = help.stdout.split("\n").filter((l) => /^ {2}backlog /.test(l));
+    expect(entries.length).toBe(4);
+    for (const l of entries) expect(l).toMatch(/^ {2}backlog plans /);
+    expect(runs("note", "-h").stdout).not.toMatch(/backlog set /);
+    const bare = runs("plans");
+    expect(bare.status).toBe(2);
+    expect(bare.stderr).toMatch(/plans needs a command/);
+    expect(bare.stderr).toMatch(/^ {2}backlog plans pull <topic>/m);
+    expect(bare.stderr).toMatch(/^ {2}backlog plans show <topic>/m);
+    expect(runs("plans", "bogus").status).toBe(2);
+  });
+
+  it("checks plans show's kind first: swapped arguments and an unknown kind exit 2", () => {
+    const swapped = runs("plans", "show", "prd", "some-topic");
+    expect(swapped.status).toBe(2);
+    expect(swapped.stderr).toMatch(/looks swapped/);
+    expect(swapped.stderr).toMatch(/plans show some-topic prd/);
+    const bogus = runs("plans", "show", "some-topic", "bogus");
+    expect(bogus.status).toBe(2);
+    expect(bogus.stderr).toMatch(/<prd\|plan\|history>/);
+  });
+
+  it("names risa backlog help in an unknown command's error", () => {
+    expect(cliFails(main, "frobnicate")).toMatch(/unknown command "frobnicate" \(.*backlog help/);
+  });
+});
