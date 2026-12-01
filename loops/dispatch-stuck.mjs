@@ -12,6 +12,14 @@
 //     open question doesn't hide this one. Risa has no way to wake an idle session
 //     (the context nudge rides a hook, which an idle session never fires), so it
 //     asks at once, saying a SendMessage to it may wake it;
+//   - reopened (RISA-1303): its record says it was reopened on its conversation
+//     (`--continue` or `--resume` in its command, reopenedAtOf: the opener,
+//     open-session.mjs, gives it a first message, and this is the backstop when it
+//     still takes none) and no heartbeat of its own came after that open (its
+//     record's `started`) for RISA_STUCK_NOTIFIED_MIN; asked as `notified` is. A
+//     reopened session's pid is new, so it often has no heartbeat at all: unlike the
+//     others, this one doesn't need one. A busy command under it doesn't hide it; an
+//     open question of its topic does;
 //   - quiet: no heartbeat of its own for the limit (RISA_STUCK_MIN, 30), no
 //     agent of its session with a heartbeat inside the limit (a hung slice agent's
 //     old one doesn't count), and nothing running; or
@@ -23,7 +31,8 @@
 // question of its topic (anyone's, the context question too).
 //
 // Never: a session opened by hand (not managed, or not run-through), one rotating,
-// or one with no heartbeat of its own ever (unknown: left alone).
+// or one with no heartbeat of its own ever (unknown: left alone; a reopened one
+// aside, above).
 //
 // Each stall gets one question (session STUCK_SESSION, filed --waits: it never
 // defaults; a restart burns usage). "rotate it now": the mid-wave rotation
@@ -42,7 +51,7 @@
 //
 // A tick gap over the gap (RISA_STUCK_GAP seconds, 600, at least three ticks;
 // a sleep, or a paused dispatcher) resets the clocks: every time counts from then.
-// Two or more going quiet or notified within the limit of each other (a usage
+// Two or more going quiet, notified or reopened within the limit of each other (a usage
 // limit, a network loss) raise one report and no question.
 //
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
@@ -195,13 +204,29 @@ export function transcriptNotifiedAt(/** @type {unknown} */ file) {
 }
 const mins = (/** @type {number} */ n) => `${Math.max(0, Math.round(n / MIN))}m`;
 
+/** A reopen's flags in a record's command: claude's --continue or --resume (open-session.mjs). */
+// An escaped space (printf %q's, inside the prompt) doesn't part arguments.
+const REOPEN = /(?:^|[^\\]\s)(?:--continue|--resume|-c|-r)(?:\s|$)/;
+
+/**
+ * When a session record says it was reopened on its conversation (RISA-1303): its
+ * `started` (ms) when its command carries --continue or --resume, else null. Pure.
+ */
+export function reopenedAtOf(
+  /** @type {{ command?: string, started?: string } | null | undefined} */ record,
+) {
+  if (!REOPEN.test(String(record?.command ?? ""))) return null;
+  return ms(record?.started);
+}
+
 /**
  * @typedef {{ pid: number, since: number, askId?: string, answer?: "rotate" | "close" | "leave",
  *   idle?: boolean, triedAt?: number, reported?: boolean, gated?: string }} StuckEntry
  *   `idle`: its question was an idle standing topic's (STUCK_IDLE_OPTIONS)
  * @typedef {{ name: string, pid: number, kind?: string, topic?: string, managed?: boolean,
- *   auto?: boolean, live: boolean, rotating?: boolean, notifiedAt?: number | null }} StuckSession
- *   `notifiedAt`: notifiedAtOf its transcript's end
+ *   auto?: boolean, live: boolean, rotating?: boolean, notifiedAt?: number | null,
+ *   reopenedAt?: number | null }} StuckSession
+ *   `notifiedAt`: notifiedAtOf its transcript's end; `reopenedAt`: reopenedAtOf its record
  * @typedef {{ actions?: Record<string, { action: string, since: string }> } | null} WatchState
  * @typedef {{ type: "clear", session: string, askId: string | null }
  *   | { type: "ask", session: string, pid: number, topic: string, text: string, since: number,
@@ -215,7 +240,7 @@ const mins = (/** @type {number} */ n) => `${Math.max(0, Math.round(n / MIN))}m`
 
 /**
  * The stall a watched session is in, or null. Pure.
- * @returns {{ kind: "quiet" | "watch" | "notified", since: number, why: string } | null}
+ * @returns {{ kind: "quiet" | "watch" | "notified" | "reopened", since: number, why: string } | null}
  */
 export function stallOf(
   /** @type {StuckSession} */ s,
@@ -224,6 +249,18 @@ export function stallOf(
    *   eff: (t: number | null) => number | null, limitMs: number, notifiedMs?: number, now: number }} */ f,
 ) {
   const own = beats.find((h) => !h.agent);
+  // Reopened, and no turn of its own since (RISA-1303): it needs no heartbeat, since a
+  // reopened session's pid is new; an open question of its topic explains the wait.
+  if (typeof s.reopenedAt === "number" && !f.openAsk) {
+    const beat = own ? latest([own.firstAt, own.lastStart, own.lastEnd, own.stoppedAt, own.promptAt]) : null;
+    const since = /** @type {number} */ (f.eff(s.reopenedAt));
+    if ((beat === null || beat <= s.reopenedAt) && f.now - since >= (f.notifiedMs ?? 10 * MIN))
+      return {
+        kind: "reopened",
+        since,
+        why: `it was reopened ${mins(f.now - s.reopenedAt)} ago and hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
+      };
+  }
   if (!own) return null;
   // A notification after its turn ended, and nothing since: no busy command or open
   // question explains that (RISA-1033).
@@ -368,8 +405,8 @@ export function stuckDecision({
     .map(([session, e]) => /** @type {StuckAction} */ ({ type: "clear", session, askId: openOf(e) }));
   actions.unshift(...clears);
 
-  // Several quiet (or notified) at once: one report, no question.
-  const quiet = fresh.filter((f) => f.stall.kind === "quiet" || f.stall.kind === "notified");
+  // Several quiet (or notified, or reopened) at once: one report, no question.
+  const quiet = fresh.filter((f) => ["quiet", "notified", "reopened"].includes(f.stall.kind));
   const together = quiet.filter((a) =>
     quiet.some((b) => b !== a && Math.abs(a.stall.since - b.stall.since) <= limitMs),
   );

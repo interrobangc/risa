@@ -64,7 +64,7 @@
 // one question per stall that never defaults ("rotate it now", the mid-wave
 // rotation, or "leave it"; an idle standing topic's offers "close it out", a plain
 // rotate whose standing close removes it, RISA-1124). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
-// notification with no turn after it); RISA_STUCK_WATCH=off stops it.
+// notification, or a reopen, with no turn after it); RISA_STUCK_WATCH=off stops it.
 //
 // Every RISA_PICKUP_EVERY seconds (300; `off` never), on a tick that isn't
 // paused, it runs the pickup (`dev-sync`), so lines pushed to
@@ -293,6 +293,7 @@ import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from
 import {
   STUCK_SESSION,
   busyUnder,
+  reopenedAtOf,
   stuckClock,
   stuckDecision,
   stuckSettings,
@@ -1749,6 +1750,8 @@ function stuckStep(
     live: r.live,
     rotating: r.record.rotating === true,
     notifiedAt: /** @type {number | null} */ (null),
+    // Reopened on its conversation, and when (RISA-1303).
+    reopenedAt: reopenedAtOf(r.record),
   }));
   const watched = sessions.filter((s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic);
   const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
