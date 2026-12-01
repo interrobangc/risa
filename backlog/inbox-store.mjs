@@ -172,6 +172,8 @@ export function storeFor(repo, { env = process.env } = {}) {
    * with no branch (empty) is reachable, and clears the tracking ref: its old tip is gone.
    * A fetch that lost the tracking ref's lock to another one (refLockLost) is tried
    * again after a short wait (SLEEP: a test's seam), FETCH_TRIES times in all.
+   * A fetch that found no branch where ls-remote then finds one (another writer's
+   * first push came between them) fetches once more.
    */
   let fetchError = "";
   const fetch = ({ sleep = sleepSync } = /** @type {{ sleep?: (ms: number) => void }} */ ({})) => {
@@ -187,6 +189,18 @@ export function storeFor(repo, { env = process.env } = {}) {
       sleep(FETCH_BACKOFF_MS * 2 ** (tries - 1));
     }
     const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
+    if (heads && /couldn't find remote ref/i.test(fetchError)) {
+      // The branch was born between the fetch and ls-remote: another writer's first
+      // push (RISA-1441). Fetch it now.
+      try {
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
+        fetchError = "";
+        return true;
+      } catch (e) {
+        fetchError = gitError(e);
+        return false;
+      }
+    }
     if (heads !== "") return false;
     tryRun(["update-ref", "-d", TRACKING]);
     return true;
