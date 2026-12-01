@@ -4,6 +4,8 @@
 # each other.
 #
 #   browser.sh [--timeout S] <check> [args…]   one check (sign-in, sign-in.spec.mjs, or a path)
+#   browser.sh <check> <check>… [-- args…]      each check the manifest names, in turn, each with
+#                                              its own ■ line; fails if any fails (RISA-1366)
 #   browser.sh --suite [--timeout S]           the lean end-to-end set (the manifest's e2e checks),
 #                                              one at a time, then a table
 #   browser.sh --changed [--base REF] [--list] only the checks the changed files need
@@ -14,6 +16,16 @@
 #                                              without it,
 #                                              checks run in full (SMOKE=0)
 #   browser.sh --verbose …                     any of the above, printing each check's whole output
+#
+# This gate's options (--dev, --smoke, --timeout, --verbose, --no-retry, --list,
+# --base, --head, --suite, --changed) are read wherever they stand, before the
+# check or after it: `browser.sh sign-in --dev` runs sign-in against the dev
+# server. A later word the manifest names as a check is another check to run
+# (`browser.sh roundtrip first-sync` runs both, one after the other, under one
+# lease, and exits non-zero if either fails). Every other word after the check
+# goes to the runner, and so does everything after a `--`, untouched (a check's
+# name there too): `browser.sh sign-in -- --dev` hands the runner its own --dev.
+# With several checks, each gets those same arguments.
 #
 # The checks are the project's: its browser hook (the config's hooks.browser, a
 # plain runner) lists them and runs one at a time; everything below is this
@@ -27,7 +39,9 @@
 # In a .loops worktree with a stack, checks run against a check build (the serve
 # hook's --built --fresh: started when no server is running, swapped in for a
 # running dev server, rebuilt when its source is newer than the build). --dev
-# keeps (or starts) the dev server instead.
+# keeps (or starts) the dev server instead. When the port is then held by anything
+# but a server serve started (or kept) for that kind, it stops, naming the holder,
+# and runs no check (RISA-1337).
 #
 # --changed diffs REF (default: $BASE_BRANCH from .env.loop, else origin/<trunk>,
 # else the trunk) against the working tree: committed, staged, unstaged and untracked
@@ -112,9 +126,10 @@ transient_lines() { grep -Ev 'with timeout [0-9]+ms' "$1" 2>/dev/null || true; }
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
-mode=one timeout="" check="" args=() base_ref="" head_ref="" list_only="" use_dev="" smoke="" verbose=""
+mode=one timeout="" check="" args=() bare_at=() base_ref="" head_ref="" list_only="" use_dev="" smoke="" verbose=""
 while (($#)); do
   case $1 in
+    --) shift; args+=("$@"); break ;;
     --suite) mode=suite; shift ;;
     --changed) mode=changed; shift ;;
     --base) base_ref=${2:?--base needs a ref}; shift 2 ;;
@@ -128,8 +143,10 @@ while (($#)); do
     --timeout) timeout=${2:?--timeout needs seconds}; shift 2 ;;
     --timeout=*) timeout=${1#*=}; shift ;;
     -h | --help) usage; exit 0 ;;
-    -*) die "unknown option $1 (${prd_cmd} browser --help)" ;;
-    *) check=$1; shift; args=("$@"); break ;;
+    -*) [[ -n $check ]] || die "unknown option $1 (${prd_cmd} browser --help)"; args+=("$1"); shift ;;
+    # A bare word after the check: its place in args is kept, for the manifest's
+    # check names to be taken out once the manifest is read.
+    *) if [[ -z $check && $mode == one ]]; then check=$1; else bare_at+=(${#args[@]}); args+=("$1"); fi; shift ;;
   esac
 done
 [[ -z $timeout || $timeout =~ ^[0-9]+$ ]] || die "--timeout takes whole seconds"
@@ -306,15 +323,54 @@ ensure_server() {
   serve "$here" --built --fresh
 }
 
+# holder_line PORT → "pid N (command)" for what listens on PORT, or nothing.
+holder_line() {
+  local p
+  p=$(server_pids "$1" | head -1)
+  [[ -n $p ]] || return 0
+  echo "pid $p ($(ps -p "$p" -o command= 2>/dev/null | cut -c1-80 | xargs || true))"
+}
+
+# server_fix → the one-line fix for a port held by the wrong server.
+server_fix() {
+  echo "${prd_cmd} serve $here --stop$([[ -z $use_dev ]] && echo ", or ${prd_cmd} browser --dev to check against a dev server")"
+}
+
+# check_holder → stop, running no check, when the port is held by anything but
+# the server serve started or kept for this kind (served_by, lib.sh): never
+# test against an unknown server (RISA-1337: a dev server that outlived a swap
+# to a check build took its checks). Nothing listening: the hook's word stands.
+# A listener whose pid no probe finds is refused too.
+check_holder() {
+  local port kind p pids
+  [[ $here != main ]] || return 0
+  port=$(web_port "$top")
+  [[ -n $port ]] || return 0
+  kind=$([[ -n $use_dev ]] && echo dev || echo built)
+  pids=$(server_pids "$port")
+  # A listener no probe can name is unknown too: refused, never checked against.
+  [[ -n $pids ]] || ! port_open "$port" ||
+    die "Port $port is held by a process this machine can't name (no lsof or ss), not known as the $kind server ${prd_cmd} serve started; no check ran: $(server_fix)"
+  for p in $pids; do
+    served_by "$top" "$p" "$kind" && continue
+    die "Port $port is held by $(holder_line "$port"), not the $kind server ${prd_cmd} serve started; no check ran: $(server_fix)"
+  done
+}
+
 # start_server → ensure_server, its output in the log dir unless --verbose
-# (shown when it fails).
+# (shown when it fails), then check_holder.
 start_server() {
-  if [[ -n $verbose ]]; then ensure_server; return; fi
-  local out=$logdir/server.log
-  if ! (ensure_server) > "$out" 2>&1; then
+  local out=$logdir/server.log port held
+  if [[ -n $verbose ]]; then
+    ensure_server
+  elif ! (ensure_server) > "$out" 2>&1; then
     cat "$out" >&2
+    port=$([[ $here != main ]] && web_port "$top" || true)
+    held=$([[ -n $port ]] && holder_line "$port" || true)
+    [[ -z $held ]] || die "the server for the checks didn't start (log $out); port $port is held by $held: $(server_fix)"
     die "the server for the checks didn't start (log $out)"
   fi
+  check_holder
 }
 
 # show_output → the terminal's share of a check's output (see the top): all of
@@ -473,12 +529,40 @@ log_result() {
 }
 
 if [[ $mode == one ]]; then
-  name=$(resolve_check "$check") || die "no check $check (the browser hook lists: $(cut -f1 <<< "$checks_list" | xargs))"
+  # The checks: the first bare word, then every later one before a `--` that the
+  # manifest names (RISA-1366: `browser roundtrip first-sync` used to run only
+  # roundtrip, first-sync an argument to it, and pass). The rest stay arguments.
+  checks=("$check")
+  if ((${#bare_at[@]})); then
+    kept=()
+    for i in "${!args[@]}"; do
+      if [[ " ${bare_at[*]} " == *" $i "* && -n $(manifest_get "${args[i]}" 1) ]]; then
+        checks+=("${args[i]}")
+      else
+        kept+=("${args[i]}")
+      fi
+    done
+    args=(${kept[@]+"${kept[@]}"})
+  fi
+  names=()
+  for c in "${checks[@]}"; do
+    name=$(resolve_check "$c") || die "no check $c (the browser hook lists: $(cut -f1 <<< "$checks_list" | xargs))"
+    names+=("$name")
+  done
   start_server
-  acquire "$(shown "$name")"
-  run_check "$name" "${args[@]}"
-  log_result "$name"
-  done_with "$rc"
+  acquire "$(shown "${names[0]}")"
+  first_rc=0 i=0
+  for name in "${names[@]}"; do
+    i=$((i + 1))
+    if ((${#names[@]} > 1)); then
+      ((i > 1)) && sleep "$pause"
+      write_lease "$i/${#names[@]}: $(shown "$name")"
+    fi
+    run_check "$name" ${args[@]+"${args[@]}"}
+    log_result "$name"
+    ((first_rc != 0 || rc == 0)) || first_rc=$rc
+  done
+  done_with "$first_rc"
 fi
 
 # --changed: the checks the changed files need, from the rules in the config's

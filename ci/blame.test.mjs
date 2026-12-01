@@ -14,6 +14,8 @@ import {
   devFindings,
   devRunPlan,
   noticeKey,
+  blameSlices,
+  missingModule,
   slicesNear,
   sortFlakes,
   splitFailures,
@@ -135,6 +137,8 @@ function world(
             .join("\n"),
         };
       if (cmd === "diff") {
+        const p = args[1] === "-U0" ? /^m(\d+)\^1$/.exec(args[3] ?? "") : null;
+        if (p) return { ok: true, out: merges[Number(p[1])].patch ?? "" };
         const m = /^m(\d+)\^1$/.exec(args[2] ?? "");
         if (m) return { ok: true, out: merges[Number(m[1])].files.join("\n") };
         return { ok: diffOk, out: diff };
@@ -293,11 +297,190 @@ describe("the split", () => {
     expect(w.lines.some((l) => l.includes("(slices 2)"))).toBe(true);
   });
 
+  describe("a missing module (RISA-1358)", () => {
+    const missing = {
+      ...test1,
+      message:
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/tmp/fx/scripts/loops/slice-handoff.mjs' imported from /tmp/fx/scripts/loops/context.mjs",
+    };
+    const near = (/** @type {number} */ n) => ({
+      subject: `feat(t): near ${n} (slice ${n}, B-${n})`,
+      files: [`scripts/loops/n${n}.mjs`],
+      added: [],
+      lines: [`import { x } from "./n${n}-helper.mjs";`],
+    });
+    const adder = {
+      subject: "feat(t): the hand-off (slice 99, B-99)",
+      files: ["scripts/loops/context.mjs", "scripts/loops/slice-handoff.mjs"],
+      added: ["scripts/loops/slice-handoff.mjs"],
+      lines: ['import { handoff } from "./slice-handoff.mjs";'],
+    };
+
+    it("reads the module from Node's and Vite's messages, and nothing from others", () => {
+      expect(missingModule(missing)).toBe("slice-handoff.mjs");
+      expect(missingModule({ message: "Error: Cannot find module './a/b.js'" })).toBe("b.js");
+      expect(missingModule({ message: "Error: Cannot find package 'left-pad' imported from /x.mjs" })).toBe(
+        "left-pad",
+      );
+      expect(missingModule({ message: "Failed to load url ./c.mjs (resolved id: ./c.mjs) in /x.mjs" })).toBe(
+        "c.mjs",
+      );
+      expect(missingModule({ message: "expected 1 to be 2" })).toBeNull();
+      expect(missingModule({ file: UNIT })).toBeNull();
+    });
+
+    it("blames only the slice that added the module or its import", () => {
+      expect(blameSlices([near(94), near(96), adder, near(97)], missing)).toEqual({
+        slices: [99],
+        why: "added slice-handoff.mjs, which can't be found",
+      });
+      const importOnly = { ...adder, files: ["scripts/loops/context.mjs"], added: [] };
+      expect(blameSlices([near(94), importOnly], missing)).toEqual({
+        slices: [99],
+        why: "added the import of slice-handoff.mjs, which can't be found",
+      });
+    });
+
+    it("falls back to the area's slices when no slice added it, or for any other failure", () => {
+      expect(blameSlices([near(94), near(96), near(97)], missing)).toEqual({
+        slices: [94, 96, 97],
+        why: null,
+      });
+      expect(blameSlices([near(94), adder], test1)).toEqual({ slices: [94, 99], why: null });
+    });
+
+    it("says in the blame line why that slice was chosen", async () => {
+      const patch = (/** @type {string} */ file, /** @type {string[]} */ lines, isNew = false) =>
+        [
+          `diff --git a/${file} b/${file}`,
+          ...(isNew ? ["new file mode 100644"] : []),
+          `--- a/${file}`,
+          `+++ b/${file}`,
+          "@@ -0,0 +1 @@",
+          ...lines.map((l) => `+${l}`),
+        ].join("\n");
+      const merges = [
+        { ...near(94), patch: patch("scripts/loops/n94.mjs", near(94).lines) },
+        { ...near(96), patch: patch("scripts/loops/n96.mjs", near(96).lines) },
+        {
+          ...adder,
+          patch: [
+            patch("scripts/loops/context.mjs", adder.lines),
+            patch("scripts/loops/slice-handoff.mjs", ["export const handoff = 1;"], true),
+          ].join("\n"),
+        },
+      ];
+      const w = world({ branchVerdict: verdict({ tests: [missing] }), merges });
+      expect(await run(w)).toBe(2);
+      expect(w.lines).toContainEqual(
+        `  the branch's: ${UNIT}: one (slice 99: added slice-handoff.mjs, which can't be found)`,
+      );
+      const j = world({ branchVerdict: verdict({ tests: [missing] }), merges });
+      await run(j, true);
+      expect(JSON.parse(j.lines[0] ?? "").branchFailures[0]).toMatchObject({
+        slices: [99],
+        slicesWhy: "added slice-handoff.mjs, which can't be found",
+      });
+      const none = world({ branchVerdict: verdict({ tests: [missing] }), merges: merges.slice(0, 2) });
+      await run(none);
+      expect(none.lines.some((l) => l.endsWith("(slices 94, 96)"))).toBe(true);
+    });
+  });
+
   it("prints one JSON object with --json", async () => {
     const w = world();
     expect(await run(w, true)).toBe(2);
     expect(w.lines).toHaveLength(1);
     expect(JSON.parse(w.lines[0] ?? "").branchFailures[0]).toMatchObject({ file: UNIT, slices: [] });
+  });
+});
+
+describe("blame says what it waits for (RISA-1365)", () => {
+  /** The lines printed when the trunk run is pushed, the start of its wait. */
+  const atPush = (/** @type {any} */ w) => {
+    /** @type {string[] | null} */ let seen = null;
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) => {
+      if (args[0] === "push" && !seen) seen = [...w.lines];
+      return git(args);
+    };
+    return () => seen;
+  };
+
+  it("prints the header, then what it runs on the trunk and how long it may wait, before the wait", async () => {
+    const w = world({ branchVerdict: verdict({ tests: [test1, test2] }) });
+    const before = atPush(w);
+    expect(await run(w)).toBe(2);
+    const seen = before() ?? [];
+    expect(seen[0]).toBe(`blame: slice/t/5 at ${SHA.slice(0, 8)} against dev ${DEV.slice(0, 8)}`);
+    expect(seen[1]).toBe(
+      `  running 2 failing test files (unit) on dev ${DEV.slice(0, 8)} to compare, waiting up to 30 min`,
+    );
+    expect(seen).toHaveLength(2);
+    const ended = w.lines.findIndex((l) => /^ {2}dev's run ended after \d+m\d\ds: green$/.test(l));
+    expect(ended).toBeGreaterThan(1);
+    expect(w.lines.findIndex((l) => l.includes("the branch's"))).toBeGreaterThan(ended);
+  });
+
+  it("keeps --json to one JSON line on stdout", async () => {
+    const w = world();
+    const before = atPush(w);
+    expect(await run(w, true)).toBe(2);
+    expect(before()).toEqual([]);
+    expect(w.lines).toHaveLength(1);
+    expect(JSON.parse(w.lines[0] ?? "")).toMatchObject({ dev: DEV });
+  });
+
+  it("starts no run when every failing test file is absent on the trunk, and says so", async () => {
+    const w = world({ absent: [UNIT] });
+    expect(await run(w)).toBe(2);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.lines[1]).toBe(`  no run on dev ${DEV.slice(0, 8)}: no failing test file is there`);
+  });
+
+  /** A world whose trunk tip has its own push run with this verdict. */
+  const trunkHas = (/** @type {any} */ devVerdict, /** @type {any} */ o = {}) => {
+    const w = world({ branchVerdict: verdict({ tests: [test1, test2] }), dev: devVerdict, ...o });
+    const gh = w.io.gh;
+    w.io.gh = (/** @type {string[]} */ args) => {
+      if (args[1] === "list" && args.includes("--commit") && args.includes(DEV)) {
+        w.calls.push(`gh ${args.join(" ")}`);
+        const own = {
+          databaseId: 3,
+          headSha: DEV,
+          headBranch: "dev",
+          workflowName: "CI",
+          status: "completed",
+          conclusion: "success",
+          createdAt: "2026-11-22T09:00:00Z",
+        };
+        return { ok: true, out: JSON.stringify([own]) };
+      }
+      return gh(args);
+    };
+    return w;
+  };
+
+  it("reads the trunk's own verdict for its tip instead of starting a run when it covers the files", async () => {
+    const w = trunkHas(verdict({ commit: DEV, kind: "file", tests: [test1] }));
+    expect(await run(w)).toBe(2);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.lines[1]).toBe(`  dev ${DEV.slice(0, 8)} already has a file unit verdict: no run`);
+    expect(w.lines.some((l) => l.startsWith("  dev's:") && l.includes(UNIT))).toBe(true);
+    expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT2))).toBe(true);
+  });
+
+  it("still runs when the trunk's own verdict ran a lower tier, or another commit", async () => {
+    const intTest = { job: "integration", file: INT, name: "i" };
+    const low = trunkHas(verdict({ commit: DEV, kind: "green", tier: "unit" }), {
+      branchVerdict: verdict({ tests: [intTest] }),
+      dev: verdict({ commit: DEV, kind: "green", tier: "unit" }),
+    });
+    await run(low);
+    expect(low.calls.some((c) => c.startsWith("git push"))).toBe(true);
+    const other = trunkHas(verdict({ commit: SHA, kind: "green" }));
+    await run(other);
+    expect(other.calls.some((c) => c.startsWith("git push"))).toBe(true);
   });
 });
 

@@ -14,6 +14,9 @@
 // The pin picks the release (RISA-1017, pinTarget): run from a release in a project
 // pinning another, bin/risa execs the pinned one (~/.risa/releases/v<pin>), or
 // refuses with the line that installs it; `ask` and `asks` pass a missing pin.
+// RISA_NO_PIN=1 follows no pin (RISA-1362): ship's notify files its report in a peer
+// with the release being shipped, since a peer's older release may refuse this
+// machine's config (a key it doesn't know).
 //
 //   node pin.mjs [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
 //   node pin.mjs target [<command>]       for bin/risa: the pinned release's folder to
@@ -116,7 +119,7 @@ function pinnedConfig(env, cwd) {
 
 /**
  * What this run should run: `none` (no pin, a config that doesn't parse, a checkout
- * run, or already the pinned release), `run` ROOT (the pinned release, installed in
+ * run, already the pinned release, or RISA_NO_PIN=1), `run` ROOT (the pinned release, installed in
  * HOME), or `missing` with the refusal line. COMMAND (the first word) `ask` or `asks`
  * is never missing: none instead. Reads only the config's pin (pinIn) and whether the
  * folder exists.
@@ -131,6 +134,7 @@ export function pinTarget({
   command,
 }) {
   const none = /** @type {const} */ ({ kind: "none" });
+  if (env.RISA_NO_PIN === "1") return none;
   const running = runningRelease(toolRoot, home);
   if (!running) return none;
   let pin;

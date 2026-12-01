@@ -63,6 +63,12 @@ if [[ ${1:-} == job ]]; then
   shift
   exec node "$root/loops/job.mjs" "$@"
 fi
+# `risa service …` (loops/service-cli.mjs) starts, stops and reads this machine's
+# services; it finds its main checkout and config itself, so it goes before prd.sh too.
+if [[ ${1:-} == service ]]; then
+  shift
+  exec node "$root/loops/service-cli.mjs" "$@"
+fi
 # `risa report …` (loops/report.mjs) sends a session's fault or inefficiency report to a
 # backlog session; it finds its checkout and config itself, so it goes before prd.sh too.
 if [[ ${1:-} == report ]]; then

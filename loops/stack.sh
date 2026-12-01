@@ -17,7 +17,14 @@
 # The name defaults to the worktree you're in. The core keeps the slot leases
 # and the disk guard; every fact about the stack is the hook's, as key=value
 # lines on its stdout (its progress goes to stderr).
+#
+# --help (or -h) anywhere in the arguments prints this and exits 0, before any
+# lease, hook, docker, migrate or seed (RISA-1357).
 set -euo pipefail
+stack_usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+for arg in "$@"; do
+  case $arg in -h | --help) stack_usage; exit 0 ;; esac
+done
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
@@ -71,5 +78,5 @@ case $cmd in
     has_hook "$hook" || { echo "$name: no stack hooks in the config" >&2; exit 0; }
     stack_hook "$hook" "$dir"
     ;;
-  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+  *) stack_usage >&2; exit 1 ;;
 esac

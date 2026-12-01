@@ -90,6 +90,19 @@ describe("pinTarget", () => {
     });
   });
 
+  it("follows no pin, installed or missing, under RISA_NO_PIN=1 (RISA-1362)", () => {
+    const home = fresh("home");
+    const tool = release(home, "v0.2.0");
+    const env = { RISA_NO_PIN: "1" };
+    expect(pinTarget({ toolRoot: tool, env, cwd: project("0.0.9"), home, command: "status" })).toEqual({
+      kind: "none",
+    });
+    release(home, "v0.1.0");
+    expect(pinTarget({ toolRoot: tool, env, cwd: project("0.1.0"), home, command: "ask" })).toEqual({
+      kind: "none",
+    });
+  });
+
   it("refuses an uninstalled pin with the install line, but not for ask or asks", () => {
     const home = fresh("home");
     const tool = release(home, "v0.2.0");

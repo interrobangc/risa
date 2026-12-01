@@ -182,6 +182,22 @@ find_repo() {
     && [[ -z ${RISA_CONFIG:-} || ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
     export RISA_CONFIG=$listed_config RISA_CONFIG_FOUND=$listed_config
   fi
+  # A found config another checkout's (RISA-1356): a session started in the PRD
+  # worktree carries its found pair into a slice worktree, a slice agent's shell
+  # its orchestrator's. When the current directory's checkout has a config of its
+  # own, that one is found instead (config.mjs ownConfigElsewhere, the same rule),
+  # before any command, check or hook runs; a pin (no mark) stays.
+  if [[ -z ${1:-} && -n ${RISA_CONFIG:-} && ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
+    local top owner
+    top=$(pwd -P)
+    while [[ -n $top && ! -e $top/.git ]]; do top=${top%/*}; done
+    owner=${RISA_CONFIG%/*}
+    [[ ${owner##*/} != .risa ]] || owner=${owner%/*}
+    owner=$(cd "$owner" 2> /dev/null && pwd -P) || owner=""
+    if [[ -n $top && $owner != "$top" ]] && config_in "$top" && [[ -n $config_in_file ]]; then
+      export RISA_CONFIG=$config_in_file RISA_CONFIG_FOUND=$config_in_file
+    fi
+  fi
   [[ -n $main ]]
 }
 find_repo || true
@@ -518,20 +534,101 @@ migrations_current() {
 }
 
 # serve_stack [NAME] [ARG…] → the serve hook for the .loops worktree NAME (else
-# the checkout the shell is in), ARGs passed on as given; refused, the server
-# never started, while its migrations trail (migrations_current). A --stop is
-# never refused. `serve` and the browser checks both start servers through it.
+# the one the shell is in, named to the hook: `serve --restart` in .loops/<topic>
+# acts on <topic>, RISA-1336; in the main checkout the hook gets no name and asks
+# which), ARGs passed on as given; refused, the server never started, while its
+# migrations trail (migrations_current). A --stop is never refused. `serve` and
+# the browser checks both start servers through it. The hook runs under the
+# worktree's typegen lock (with_typegen_lock): a serve hook builds, typegen with
+# it, and a landing's typecheck may run one there. Each call that succeeds is
+# logged in the worktree's served file (served_file) as "<kind> <start> <end>",
+# its kind built (--built), dev (--dev), else the last call's (else dev), so the
+# browser checks can tell a server serve started from any other (RISA-1337).
 serve_stack() {
-  local name=${1:-} dir a
-  [[ -z $name || $name == -* ]] && name=$(here_name)
+  local name=${1:-} dir a kind="" start rc=0 f
+  if [[ -z $name || $name == -* ]]; then
+    [[ $# -gt 0 && -z $name ]] && shift
+    name=$(here_name)
+    [[ -n $name ]] && set -- "$name" "$@"
+  fi
   if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
-  for a in "$@"; do [[ $a == --stop ]] && { stack_hook serve "$@"; return; }; done
+  for a in "$@"; do
+    case $a in
+      --stop) stack_hook serve "$@"; return ;;
+      --built) kind=built ;;
+      --dev) kind=dev ;;
+    esac
+  done
   migrations_current "$dir" || return 1
-  stack_hook serve "$@"
+  f=$(served_file "$dir")
+  [[ -n $kind || -z $f ]] || kind=$(tail -1 "$f" 2>/dev/null | cut -d' ' -f1 || true)
+  start=$(date +%s)
+  if [[ -d $dir ]]; then with_typegen_lock "$dir" stack_hook serve "$@" || rc=$?; else stack_hook serve "$@" || rc=$?; fi
+  if ((rc == 0)) && [[ -n $f ]]; then
+    echo "${kind:-dev} $start $(date +%s)" >> "$f"
+    # The last 100 calls: a server started before those (kept through 100
+    # serve calls) counts as unknown, and is replaced on the next stop.
+    tail -100 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
+  fi
+  return "$rc"
 }
 
-# server_pids PORT → pids listening on PORT.
-server_pids() { lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true; }
+# served_file DIR → the log of DIR's successful serve calls (serve_stack), in
+# its git dir; nothing when DIR isn't a checkout.
+served_file() {
+  local gd
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  echo "$gd/$project_name-served"
+}
+
+# pid_started PID → when PID started, in epoch seconds (from ps's elapsed time,
+# [[dd-]hh:]mm:ss), or nothing when it's gone.
+pid_started() {
+  local e d=0 h=0 m=0 s=0 parts
+  e=$(ps -p "$1" -o etime= 2>/dev/null | tr -d ' ') || return 0
+  [[ -n $e ]] || return 0
+  [[ $e == *-* ]] && { d=${e%%-*}; e=${e#*-}; }
+  IFS=: read -r -a parts <<< "$e"
+  case ${#parts[@]} in
+    3) h=${parts[0]} m=${parts[1]} s=${parts[2]} ;;
+    2) m=${parts[0]} s=${parts[1]} ;;
+    *) s=${parts[0]} ;;
+  esac
+  echo $(($(date +%s) - ((10#$d * 24 + 10#$h) * 60 + 10#$m) * 60 - 10#$s))
+}
+
+# served_by DIR PID KIND → whether PID started during one of DIR's serve calls
+# of KIND (served_file): a server serve started or kept for that kind, not one
+# started some other way. pid_started is within a second of the true start
+# (now and the elapsed time are both whole seconds), so a process started
+# during a call reads at or after its whole-second start: no slack before it, or
+# a server started up to two seconds before the call would pass as its own (CI
+# saw that, RISA-1337); two seconds after its end, for ps and date read apart.
+served_by() {
+  local f t k s e
+  f=$(served_file "$1")
+  t=$(pid_started "$2")
+  [[ -n $f && -f $f && -n $t ]] || return 1
+  while read -r k s e; do
+    [[ $k == "$3" && $s =~ ^[0-9]+$ && $e =~ ^[0-9]+$ ]] || continue
+    ((t >= s && t <= e + 2)) && return 0
+  done < "$f"
+  return 1
+}
+
+# server_pids PORT → pids listening on PORT: lsof's, else (no lsof, as on some
+# Linux machines) ss's.
+server_pids() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+  elif command -v ss >/dev/null 2>&1; then
+    ss -Hltnp "sport = :$1" 2>/dev/null | grep -Eo 'pid=[0-9]+' | cut -d= -f2 | sort -u || true
+  fi
+}
+
+# port_open PORT → whether something accepts connections on PORT at 127.0.0.1,
+# whoever it is (for a listener server_pids can't name).
+port_open() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 # checked_file DIR → where `check` records the commit it passed on
 # (in the worktree's git dir, so it never shows up as a change).
@@ -1050,6 +1147,64 @@ _backlog_lock_guard_stale() { :; }
 # stale under the guard, just before it replaces it (a test redefines it to let a
 # second taker in there, which only a takeover without the guard does).
 _backlog_lock_taking() { :; }
+
+# with_typegen_lock DIR CMD… → run CMD under DIR's typegen lock, so two runs of
+# the project's typegen in one worktree (serve_stack's serve hook beside a
+# landing's unsynced typecheck) go one after the other, not at once: a
+# react-router typegen dies ENOTEMPTY on a types folder the other is rewriting
+# (RISA-1328). The lock is a directory in DIR's git dir holding its holder's pid
+# and start time; the holder drops it when CMD ends, and a waiter takes over one
+# whose holder is gone (killed, or a reused pid) under the backlog lock's guard
+# (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
+with_typegen_lock() {
+  local dir=$1 lock me said="" status
+  shift
+  lock="$(git -C "$dir" rev-parse --absolute-git-dir)/$project_name-typegen.lock" || return 1
+  me=${BASHPID:-$$}
+  until mkdir "$lock" 2>/dev/null && _typegen_lock_own "$lock" "$me"; do
+    if [[ -z $said ]]; then
+      echo "waiting for the typegen already running in $dir to finish (pid $(_typegen_lock_pid "$lock"); $lock)" >&2
+      said=1
+    fi
+    if _typegen_lock_dead "$lock" && _take_dead_typegen_lock "$lock" "$me"; then break; fi
+    sleep 0.2
+  done
+  if ("$@"); then status=0; else status=$?; fi
+  rm -rf "$lock"
+  return "$status"
+}
+# _typegen_lock_own LOCK PID → writes PID and its start time into LOCK.
+_typegen_lock_own() { printf '%s\n%s\n' "$2" "$(ps -p "$2" -o lstart= 2>/dev/null | xargs)" > "$1/holder.tmp" && mv "$1/holder.tmp" "$1/holder"; }
+# _typegen_lock_pid LOCK → the holder's pid, or nothing.
+_typegen_lock_pid() { sed -n 1p "$1/holder" 2>/dev/null; }
+# _typegen_lock_dead LOCK → true when LOCK's holder is gone: its pid isn't
+# running, or runs a process started at another time (a reused pid). A lock with
+# no holder yet is dead only past 10 s (its maker died between the two steps).
+_typegen_lock_dead() {
+  local pid="" started=""
+  { read -r pid; read -r started; } < "$1/holder" 2>/dev/null || true
+  if [[ -z $pid ]]; then
+    [[ -d $1 ]] && _lock_older "$1" 10
+    return
+  fi
+  ! kill -0 "$pid" 2>/dev/null || [[ $(ps -p "$pid" -o lstart= 2>/dev/null | xargs) != "$started" ]]
+}
+# _take_dead_typegen_lock LOCK PID → true when PID now holds LOCK: under the
+# guard it re-checks LOCK's holder (another waiter may have taken it since) and
+# replaces it only while still dead.
+_take_dead_typegen_lock() {
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
+    return 1
+  fi
+  if _typegen_lock_dead "$lock"; then
+    rm -rf "$lock"
+    if mkdir "$lock" 2>/dev/null && _typegen_lock_own "$lock" "$2"; then taken=0; fi
+  fi
+  _drop_guard "$guard" "$owner"
+  return "$taken"
+}
 
 # push_trunk → push the main checkout's dev to origin/dev, fast-forward only
 # (never forced), under the backlog lock. When origin/dev has commits dev lacks

@@ -140,7 +140,7 @@ describe("a project with no stack hooks", () => {
     const env = withHooks("stackless", {});
     const facts = collectFacts({ main, env });
     expect(facts.docker).toEqual({ running: true });
-    expect(facts.testDb).toEqual({ running: true });
+    expect(facts.testDb).toEqual({ running: true, installed: true });
     const steps = inventory(facts).actions.map((a) => a.step);
     expect(steps).not.toContain("docker start");
     expect(steps).not.toContain("test-db up");

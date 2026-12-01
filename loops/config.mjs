@@ -25,6 +25,9 @@
 //
 // Where it lives: RISA_CONFIG (a file, or a .risa folder: its config.json; tests
 // and sample projects set it), else the config of the checkout this file is in.
+// A found RISA_CONFIG (equal to its mark RISA_CONFIG_FOUND, lib.sh's find_repo) is
+// another checkout's when the current directory's checkout has a config of its own:
+// that one wins (RISA-1356), so a slice worktree never reads its orchestrator's.
 // When the tool is installed as a package (under node_modules) or runs from a release
 // (a folder in $HOME/.risa/releases), that file is the tool's own config, not the
 // project's: then it's the config of the checkout the current directory is in (a
@@ -244,8 +247,15 @@ export const SHAPE = [
   // The planning store (planningStore, backlog/backlog-home.mjs): true keeps the backlog
   // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
   ["inbox.planning", "flag?"],
-  // Landings: the minutes a batch window stays open (none: every landing runs its own CI, as before).
+  // Landings: set, prd/ landings batch (none: every landing runs its own CI, as before). The
+  // minutes are only the switch: no landing waits on a timer (RISA-1340).
   ["land.batchWindow", "minutes?"],
+  // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
+  // its command (required in a declared service, which service-config.mjs checks), its health
+  // check, and the prechecks it waits on.
+  ["services.*.command", "command?"],
+  ["services.*.health", "command?"],
+  ["services.*.needs", "command[]?"],
 ];
 
 /** A problem with the config: `problems` has one line per field. */
@@ -444,7 +454,30 @@ const installed = (toolRoot, home) =>
   (!!home && dirname(real(toolRoot)) === real(join(home, ".risa", "releases")));
 
 /**
- * Where the config is: RISA_CONFIG (a file, or a .risa folder: its config file),
+ * The config of CWD's checkout when FILE (a found config: RISA_CONFIG equal to its
+ * mark) belongs to another checkout and CWD's has one of its own, else null (FILE
+ * stands): a session started in one worktree carries its found config into another,
+ * a slice agent's shell its orchestrator's (RISA-1356). Both forms there: null, and
+ * the found one stands. lib.sh's find_repo re-finds the same way.
+ * @param {string} file @param {string} cwd
+ * @returns {string | null}
+ */
+export function ownConfigElsewhere(file, cwd) {
+  const top = checkoutRoot(cwd);
+  if (!top) return null;
+  let owner = dirname(file);
+  if (basename(owner) === CONFIG_DIR) owner = dirname(owner);
+  if (real(owner) === real(top)) return null;
+  try {
+    return configIn(top);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where the config is: RISA_CONFIG (a file, or a .risa folder: its config file;
+ * a found one, equal to RISA_CONFIG_FOUND, gives way to CWD's own: ownConfigElsewhere),
  * else the config of the tool's own checkout (configIn; risa.json there when it has
  * none), unless the tool is an installed package or a release (env's HOME): then
  * CWD's checkout's when it has one.
@@ -460,7 +493,9 @@ export function configPath(
 ) {
   if (env.RISA_CONFIG) {
     const named = resolve(env.RISA_CONFIG);
-    return isDir(named) ? join(named, CONFIG_FILE) : named;
+    const file = isDir(named) ? join(named, CONFIG_FILE) : named;
+    if (env.RISA_CONFIG !== env.RISA_CONFIG_FOUND) return file;
+    return ownConfigElsewhere(file, cwd) ?? file;
   }
   if (installed(toolRoot, env.HOME)) {
     const root = checkoutRoot(cwd);
@@ -643,8 +678,8 @@ export function backlogIds(config = loadConfig().config) {
 }
 
 /**
- * The minutes a landing batch's window stays open (`land.batchWindow`), or null when
- * the project doesn't batch.
+ * `land.batchWindow`'s minutes, or null when the project doesn't batch. Set, it only
+ * turns batching on: no landing waits on a timer (RISA-1340).
  * @param {Record<string, any>} [config] a valid config (default: this repo's)
  * @returns {number | null}
  */
@@ -801,6 +836,8 @@ export function sharedNames(config = loadConfig().config) {
     unsyncedMerge: `${name}-unsynced-merge`,
     /** the watchdog's launchd job */
     launchdLabel: `com.${name}.prd-watchdog`,
+    /** a service's launchd job or systemd unit (service-config.mjs) */
+    serviceLabel: (/** @type {string} */ service) => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */
     ciContext: `${name}-ci`,
   };

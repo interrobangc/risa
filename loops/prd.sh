@@ -100,7 +100,8 @@ ${prd_cmd} <command>
     cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
                               transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
                               --ci: the CI turns' tokens, their share, the runs and the tokens per run
-    test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
+    test-db status|up|down|list|use   the shared test Postgres (a database per worktree), on the testDb hook's
+                              port (Risa's :5438, Caretook's :5436)
     db migrate [--dry-run]    bring the fleet hub's schema up to date (safe twice, and from two machines at
                               once; a contract file waits for every project's pin); --dry-run lists what's pending
     db status                 the hub's URL (no password), reachable or not, its schema, the lowest this release
@@ -135,6 +136,9 @@ ${prd_cmd} <command>
                               session (a slice only reports); else it lists each open thing and exits 3, closing nothing
     context [--keep "<why>" | --all [--json]]   this session's context size and the limit; --keep leaves it
                               alone for 30 minutes; --all lists every live session
+    activity [--json] [--session <name>]   each live session's state (working, idle, waiting-on-user, unknown)
+                              and since when, its running commands, its waiting or running jobs and userAt;
+                              --session: that one alone ([] when it isn't live)
     usage [--json]            the plan's usage limits as the sessions' status lines last read them: the 5-hour
                               and weekly (a gateway's spend limit too) use and reset times, unknown when no
                               reading is newer than \$RISA_USAGE_STALE_MIN (15) min, and the sessions
@@ -355,7 +359,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
-known_cmds+=" message messages fleet job db "
+known_cmds+=" message messages fleet job db activity "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -765,6 +769,10 @@ case $cmd in
       for f in ${ci_lists[@]+"${ci_lists[@]}"}; do
         if trunk_list_taken "$branch" "$f"; then git -C "$dir" checkout "$trunk" -- "$f"; fi
       done
+      # A CHANGELOG.md the trunk changed is rebuilt, conflicted or not: the trunk's
+      # released sections as it has them, the branch's own lines under Unreleased
+      # (sync-changelog.mjs, RISA-1339).
+      if [[ -f $dir/CHANGELOG.md ]]; then node "$bin/sync-changelog.mjs" apply "$dir"; fi
       if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
         printf '%s\n' "$out"
         die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"
@@ -834,6 +842,7 @@ case $cmd in
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   job) exec node "$bin/job.mjs" "$@" ;;
+  activity) RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} exec node "$bin/activity.mjs" "$@" ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;

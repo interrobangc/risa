@@ -43,7 +43,8 @@
 //                     link=<the ln line>; ~/.local/bin is never touched.
 //   notify <version>  each other repo in the machine config whose config's risaVersion
 //                     is below the version gets one report (topic risa-release) in its
-//                     own asks, filed by the install's bin/risa run from that repo
+//                     own asks, filed by the install's bin/risa run from that repo (with
+//                     RISA_NO_PIN=1, so never the repo's pinned release: RISA-1362)
 //                     without the ship's STRIP_ENV (which would file it in Risa's).
 //                     Prints notified=<name> (<their version>) each. Then each project
 //                     the message store knows with no checkout in the machine config
@@ -90,6 +91,7 @@ import { gather, send } from "../loops/message.mjs";
 import { storeNameOf } from "../loops/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
 import { compareVersions, linkStep, pinnedBelow, versionParts } from "../loops/link-check.mjs";
+import { optionalPeers } from "../loops/install.mjs";
 
 export { compareVersions };
 
@@ -552,6 +554,36 @@ const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ 
 /** How long one smoke step may take. */
 const STEP_MS = 120_000;
 
+/**
+ * The new release's own install, run on its folder DIR (RISA-1347): its
+ * loops/install.mjs, from the shipping repo, so the dependencies it needs (its optional
+ * peers, which an older release's worktree lacks) come with it. A release with no
+ * loops/install.mjs has nothing to install. A failed run, or one that leaves an
+ * optional peer missing (install only warns of that), refuses naming the step.
+ */
+function installRelease(/** @type {string} */ version, /** @type {string} */ dir) {
+  const script = join(dir, "loops", "install.mjs");
+  if (!existsSync(script)) return;
+  const name = "loops/install.mjs install";
+  const from = must(["rev-parse", "--show-toplevel"], "finding the shipping repo");
+  const r = spawnSync(process.execPath, [script, "install", version, "--from", from], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: STEP_MS,
+  });
+  const tag = `v${version}`;
+  if (r.status !== 0)
+    refuse(
+      `${tag}'s ${name} failed (${r.error ? r.error.message : `exit ${r.status ?? r.signal}`}): ${tail(r)}`,
+    );
+  const missing = optionalPeers(dir)
+    .map((p) => p.name)
+    .filter(
+      (n) => !existsSync(join(dir, "node_modules", n)) && !existsSync(join(dir, "loops", "node_modules", n)),
+    );
+  if (missing.length) refuse(`${tag}'s ${name} left ${missing.join(", ")} missing: ${tail(r)}`);
+}
+
 /** The hub's schema at URL, through this checkout's hub-db.mjs; HubDown when it can't be reached. */
 export async function readHubSchema(/** @type {string} */ url) {
   const db = await connect(url);
@@ -653,6 +685,7 @@ export async function smoke(/** @type {string} */ version) {
     mkdirSync(dirname(dir), { recursive: true });
     must(["worktree", "add", "-q", "--detach", dir, tag], `installing ${tag} at ${dir}`);
   }
+  installRelease(version, dir);
   const risa = join(dir, "bin", "risa");
   /** @type {[string, string, string[]][]} */
   const steps = [
@@ -786,6 +819,9 @@ export function notify(/** @type {string} */ version) {
   );
   const env = { ...process.env };
   for (const k of STRIP_ENV) delete env[k];
+  // The shipped release files each report, never the peer's pin (RISA-1362): an
+  // older pinned release may refuse this machine's config.
+  env.RISA_NO_PIN = "1";
   /** @type {string[]} */
   const failed = [];
   /** @type {string[]} the store names of the repos skipped here */

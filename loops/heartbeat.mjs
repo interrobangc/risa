@@ -1,6 +1,7 @@
 // The heartbeat: what each agent of a recorded session is doing, from the
 // context hook (the session settings file runs `context.mjs hook` on PreToolUse,
-// PostToolUse, PostToolUseFailure, SubagentStop, Stop and UserPromptSubmit). Each
+// PostToolUse, PostToolUseFailure, SubagentStop, Stop, UserPromptSubmit and
+// Notification). Each
 // tool call records its start and end, so a started, unfinished call is a running
 // command; a stop records that the agent (or, on Stop, the session itself)
 // finished its turn; a prompt a person typed (UserPromptSubmit), or an
@@ -11,7 +12,8 @@
 //   <session>/session.json     the session itself (no agent_id): worktree from its cwd
 //   <session>/<agent id>.json  one subagent of that session
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
-// lastEnd, stoppedAt, running, transcript, promptAt }:
+// lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt, background,
+// subagents }:
 //   pid        the session's pid; a record whose pid isn't the live session's is stale
 //   worktree   the .loops/<name> worktree the agent works in, or null (unknown):
 //              a subagent's hook input carries the session's cwd, not the agent's,
@@ -25,9 +27,27 @@
 //              own record only), or null. A prompt that is a task notification, a
 //              background command's wake-up or another session's message sets none:
 //              Claude Code's UserPromptSubmit input carries only the prompt's text,
-//              so it goes by that (one opening with such a system tag). Nothing
-//              else in the record changes for it: it is no start and no stop.
+//              so it goes by that (one opening with such a system tag): such a
+//              prompt is a wake (it sets busyAt alone), no start and no stop.
 //              lastPrompt(heartbeatDir, sessions) reads the newest of live sessions'.
+//   busyAt     the start of the current turn: set by a prompt or a wake, and by a
+//              start when the record is stopped (or has none yet); or null
+//   waitingAt  when the agent began waiting on the user (a Notification of a
+//              permission prompt or a dialog; not idle_prompt), or null: the next
+//              start, end, stop, prompt or wake clears it. A subagent's waiting
+//              Notification sets it on the session's own record too, and the
+//              subagent's other events clear it there.
+//   background { <tool_use_id>: { command, at, taskId } }, the Bash calls run with
+//              run_in_background, added at the call's end (taskId: the task id its
+//              response names, or null) and kept past a stop until the wake whose
+//              task notification names its tool-use id or task id
+//   subagents  { <tool_use_id>: { label, type, model, at, background, taskId } }, the
+//              Agent calls (label: its description; type: subagent_type; model: its
+//              model input, or null when it inherits), added at the call's start; a
+//              foreground one ends at the call's end, a background one (its taskId
+//              from the end's response) at its task notification, as background's do.
+//              Both keep at most MAX_RUNNING (the oldest go) and start empty with a
+//              new pid; a failed call adds none.
 //
 // The hook input is read by the host layer (host.mjs claudeInput): the event, the
 // agent and its type, the cwd, the tool, its input and its call's id, the prompt.
@@ -53,6 +73,29 @@ export const heartbeatDirOf = (/** @type {string} */ sessionsDir) => join(dirnam
  * wake-up), another session's or an agent's message, or another system tag. */
 const NOT_TYPED =
   /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b/;
+
+const str = (/** @type {unknown} */ v) => (typeof v === "string" && v.trim() !== "" ? v : null);
+
+/** The tags a task notification names, each occurrence (one wake may carry several). */
+const tagsIn = (/** @type {string} */ text, /** @type {string} */ tag) =>
+  [...text.matchAll(new RegExp(`<${tag}>\\s*([^<\\s]+)\\s*</${tag}>`, "g"))].map((m) => m[1]);
+
+/** Whether a tool input's run_in_background is set (the host may send it as a string). */
+const inBackground = (/** @type {any} */ toolInput) =>
+  toolInput?.run_in_background === true || toolInput?.run_in_background === "true";
+
+/** The task id a background launch's response names (a Bash's backgroundTaskId, an Agent's agentId), or null. */
+function taskIdOf(/** @type {unknown} */ response) {
+  if (!response || typeof response !== "object") return null;
+  const r = /** @type {any} */ (response);
+  const id = r.backgroundTaskId ?? r.agentId ?? r.taskId;
+  return typeof id === "string" && id ? id : null;
+}
+
+/** Whether a Notification of KIND waits on the user: a permission prompt or a dialog
+ * (elicitation_dialog, …), never idle_prompt or auth_success. Pure. */
+export const waitsOnUser = (/** @type {unknown} */ kind) =>
+  typeof kind === "string" && (kind === "permission_prompt" || /(?:^|_)dialog$/.test(kind));
 
 /** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
 export const typedPrompt = (/** @type {unknown} */ prompt) =>
@@ -87,30 +130,40 @@ function pathsOf(/** @type {any} */ toolInput) {
 }
 
 /**
- * The event a hook input stands for, or null for anything else. Pure.
+ * The event a hook input stands for, or null for anything else. Pure. A session's own
+ * UserPromptSubmit no person typed is a wake; a Notification that waits on the user
+ * (waitsOnUser) is a notify, any other Notification null.
  * @param {any} input the hook's JSON input
  * @param {string} loops the main checkout's .loops
- * @returns {{ type: "start" | "end" | "stop" | "prompt", agent: string | null, agentType: string | null,
+ * @returns {{ type: "start" | "end" | "stop" | "prompt" | "wake" | "notify", agent: string | null, agentType: string | null,
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
- *   cwdWorktree: string | null, transcript: string | null, prompted: boolean } | null}
+ *   cwdWorktree: string | null, transcript: string | null, prompted: boolean, background: boolean,
+ *   failed: boolean, taskId: string | null, agentCall: { label: string | null, type: string | null, model: string | null } | null,
+ *   closes: { toolUseIds: string[], taskIds: string[] } } | null}
  */
 export function heartbeatEvent(input, loops) {
   if (!input || typeof input !== "object") return null;
   const c = claudeInput(input);
   if (!c) return null;
-  const type = {
-    PreToolUse: "start",
-    PostToolUse: "end",
-    PostToolUseFailure: "end",
-    SubagentStop: "stop",
-    Stop: "stop",
-    UserPromptSubmit: "prompt",
-  }[String(c.event)];
+  /** @type {"start" | "end" | "stop" | "prompt" | "wake" | "notify" | undefined} */
+  let type = /** @type {any} */ (
+    {
+      PreToolUse: "start",
+      PostToolUse: "end",
+      PostToolUseFailure: "end",
+      SubagentStop: "stop",
+      Stop: "stop",
+      UserPromptSubmit: "prompt",
+      Notification: "notify",
+    }[String(c.event)]
+  );
   if (!type) return null;
   const rawAgent = c.agent;
   if (rawAgent && !/^[\w-]+$/.test(rawAgent)) return null;
-  // A prompt is the session's own, and only one a person typed.
-  if (type === "prompt" && (rawAgent || !typedPrompt(c.prompt))) return null;
+  // A prompt is the session's own: one a person typed, else (any other text) a wake.
+  if (type === "prompt" && (rawAgent || typeof c.prompt !== "string" || c.prompt.trim() === "")) return null;
+  if (type === "prompt" && !typedPrompt(c.prompt)) type = "wake";
+  if (type === "notify" && !waitsOnUser(c.notificationType)) return null;
   // A session's own Stop has no agent; a SubagentStop always names one.
   if (c.event === "SubagentStop" && !rawAgent) return null;
   const toolInput = /** @type {any} */ (c.toolInput);
@@ -125,12 +178,38 @@ export function heartbeatEvent(input, loops) {
     tool: c.tool,
     id: c.toolUseId,
     command,
-    worktrees: type === "stop" || type === "prompt" ? [] : worktreesIn(pathsOf(toolInput), loops),
+    worktrees: type === "start" || type === "end" ? worktreesIn(pathsOf(toolInput), loops) : [],
     cwdWorktree: worktreeOfCwd(/** @type {string} */ (c.cwd), loops),
     transcript: rawAgent ? null : (c.transcript ?? null),
     // The user was there: a typed prompt, or a poll the session's own call put to them answered.
     prompted: type === "prompt" || (!rawAgent && c.event === "PostToolUse" && c.tool === "AskUserQuestion"),
+    background: inBackground(toolInput),
+    failed: c.event === "PostToolUseFailure",
+    taskId: type === "end" ? taskIdOf(input.tool_response) : null,
+    agentCall:
+      c.tool === "Agent"
+        ? {
+            label: str(toolInput?.description),
+            type: str(toolInput?.subagent_type),
+            model: str(toolInput?.model),
+          }
+        : null,
+    // The background work a task notification reports done.
+    closes:
+      type === "wake" && /<task-notification>/.test(/** @type {string} */ (c.prompt))
+        ? {
+            toolUseIds: tagsIn(/** @type {string} */ (c.prompt), "tool-use-id"),
+            taskIds: tagsIn(/** @type {string} */ (c.prompt), "task-id"),
+          }
+        : { toolUseIds: [], taskIds: [] },
   };
+}
+
+/** MAP with only its newest MAX_RUNNING entries (by `at`). Mutates and returns it. */
+function capped(/** @type {Record<string, { at: string }>} */ map) {
+  const keys = Object.keys(map).sort((a, b) => String(map[a].at).localeCompare(String(map[b].at)));
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RUNNING))) delete map[k];
+  return map;
 }
 
 /** The name SEEN counts most (the first to reach it on a tie), or null. */
@@ -164,6 +243,10 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     running: { ...(base?.running ?? {}) },
     transcript: base?.transcript ?? null,
     promptAt: base?.promptAt ?? null,
+    busyAt: base?.busyAt ?? null,
+    waitingAt: base?.waitingAt ?? null,
+    background: { ...(base?.background ?? {}) },
+    subagents: { ...(base?.subagents ?? {}) },
   };
   if (event.agent) {
     for (const w of event.worktrees) r.seen[w] = (r.seen[w] ?? 0) + 1;
@@ -173,19 +256,33 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     r.transcript = event.transcript ?? r.transcript;
   }
   if (event.prompted && !event.agent) r.promptAt = at;
-  if (event.type === "prompt") {
-    /* the user's prompt: promptAt alone */
+  // Waiting on the user until the next event of any other kind.
+  r.waitingAt = event.type === "notify" ? at : null;
+  if (event.type === "prompt" || event.type === "wake") {
+    // A new turn: promptAt (a typed prompt's, above) and busyAt; no start, no stop.
+    r.busyAt = at;
+    const { toolUseIds, taskIds } = event.closes;
+    for (const map of [r.background, r.subagents])
+      for (const k of Object.keys(map))
+        if (toolUseIds.includes(k) || (map[k].taskId && taskIds.includes(map[k].taskId))) delete map[k];
+  } else if (event.type === "notify") {
+    /* waitingAt alone */
   } else if (event.type === "start") {
+    if (r.stoppedAt || !r.busyAt) r.busyAt = at;
     r.lastStart = at;
     r.stoppedAt = null;
     const key = event.id ?? `${event.tool ?? "?"}@${at}`;
     r.running[key] = { tool: event.tool, at, ...(event.command ? { command: event.command } : {}) };
-    const keys = Object.keys(r.running).sort((a, b) =>
-      String(r.running[a].at).localeCompare(String(r.running[b].at)),
-    );
-    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RUNNING))) delete r.running[k];
+    capped(r.running);
+    if (event.agentCall) {
+      const { label, type, model } = event.agentCall;
+      r.subagents[key] = { label, type, model, at, background: event.background, taskId: null };
+      capped(r.subagents);
+    }
   } else if (event.type === "end") {
     r.lastEnd = at;
+    // A background command started when its call did (else, its start missed, now).
+    const startedAt = (event.id && r.running[event.id]?.at) || at;
     if (event.id && r.running[event.id]) delete r.running[event.id];
     else {
       // No id to match: the oldest unfinished call of the same tool ends.
@@ -194,7 +291,20 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
         .sort((a, b) => String(r.running[a].at).localeCompare(String(r.running[b].at)))[0];
       if (k) delete r.running[k];
     }
+    const sub = event.id ? r.subagents[event.id] : undefined;
+    if (sub && (!sub.background || event.failed)) delete r.subagents[/** @type {string} */ (event.id)];
+    else if (sub)
+      r.subagents[/** @type {string} */ (event.id)] = { ...sub, taskId: event.taskId ?? sub.taskId ?? null };
+    if (event.tool === "Bash" && event.background && !event.failed && event.command) {
+      r.background[event.id ?? `Bash@${at}`] = {
+        command: event.command,
+        at: startedAt,
+        taskId: event.taskId,
+      };
+      capped(r.background);
+    }
   } else {
+    // A stop ends the turn's calls; background work outlives it.
     r.stoppedAt = at;
     r.running = {};
   }
@@ -241,7 +351,27 @@ export function recordHeartbeat(input, env, now, session) {
     }
     return applyHeartbeat(current, event, { session: name, pid, now });
   });
+  if (event.agent) sessionWaiting(join(dir, "session.json"), pid, event.type === "notify", now);
   return true;
+}
+
+/**
+ * A subagent's event on its session's own record (FILE, while it is PID's): a waiting
+ * notify sets waitingAt, anything else clears it. Writes only when that changes it.
+ * @param {string} file @param {number} pid @param {boolean} waiting @param {number} now
+ */
+function sessionWaiting(file, pid, waiting, now) {
+  /** @type {any} */
+  let peek;
+  try {
+    peek = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (peek?.pid !== pid || (!waiting && !peek.waitingAt)) return;
+  updateRecord(file, (current) =>
+    current?.pid === pid ? { ...current, waitingAt: waiting ? new Date(now).toISOString() : null } : current,
+  );
 }
 
 /**

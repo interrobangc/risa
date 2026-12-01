@@ -5,22 +5,24 @@
 // shares splitAgainstDev.
 import {
   blameExit,
+  blameSlices,
   brakeNotice,
   clearsBrakeNotice,
   devFindings,
   devResultUsable,
   devRunPlan,
+  devVerdictCovers,
   messageLine,
+  missingModule,
   noticeKey,
   parseBrakeNotice,
-  slicesNear,
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
 import { backlogIds, branchKinds } from "../loops/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
-import { findVerdict, requestRun, unknown } from "./ci-runs.mjs";
+import { findTrunkVerdict, findVerdict, requestRun, unknown } from "./ci-runs.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -30,14 +32,43 @@ import { findVerdict, requestRun, unknown } from "./ci-runs.mjs";
 /** The config's trunk (branches.trunk), read when a command runs, never at import. */
 export const trunkBranch = () => branchKinds().trunk;
 
-/** The merges on a branch since the trunk, with the files each changed. */
-function branchMerges(/** @type {Io} */ io, /** @type {string} */ devSha, /** @type {string} */ sha) {
+/**
+ * The files a diff (`git diff -U0`) added, and the lines it added.
+ * @param {string} patch
+ */
+function addedInPatch(patch) {
+  /** @type {string[]} */ const added = [];
+  /** @type {string[]} */ const lines = [];
+  let file = "";
+  for (const line of patch.split("\n")) {
+    const header = /^diff --git a\/.* b\/(.*)$/.exec(line);
+    if (header) file = header[1] ?? "";
+    else if (line.startsWith("new file mode") && file) added.push(file);
+    else if (line.startsWith("+") && !line.startsWith("+++")) lines.push(line.slice(1));
+  }
+  return { added, lines };
+}
+
+/**
+ * The merges on a branch since the trunk, with the files each changed; with
+ * `patches`, also the files each added and the lines it added (blameSlices reads
+ * them for a missing module).
+ */
+function branchMerges(
+  /** @type {Io} */ io,
+  /** @type {string} */ devSha,
+  /** @type {string} */ sha,
+  patches = false,
+) {
   const log = io.git(["log", "--merges", "--format=%H%x09%s", `${devSha}..${sha}`]);
   if (!log.ok || !log.out) return [];
   return log.out.split("\n").map((line) => {
     const [hash = "", subject = ""] = line.split("\t");
     const diff = io.git(["diff", "--name-only", `${hash}^1`, hash]);
-    return { subject, files: diff.ok && diff.out ? diff.out.split("\n") : [] };
+    const files = diff.ok && diff.out ? diff.out.split("\n") : [];
+    if (!patches) return { subject, files };
+    const patch = io.git(["diff", "-U0", "--no-color", `${hash}^1`, hash]);
+    return { subject, files, ...addedInPatch(patch.ok ? patch.out : "") };
   });
 }
 
@@ -150,39 +181,68 @@ export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
 /**
  * Split a found file or brake verdict against a run on the trunk's tip, and file
  * the trunk's failures. A string is why it couldn't. TRUNK is the config's, read
- * once by the command (default: trunkBranch()).
- * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number, trunk?: string }} request
+ * once by the command (default: trunkBranch()). `onTrunk` hears the trunk's tip
+ * once it is read, before any run (blame prints its header there). It says what
+ * it runs on the trunk and how long it may wait before the wait, and when the run
+ * ends (RISA-1365); a verdict the trunk already has for its tip that covers the
+ * planned run (devVerdictCovers) is read instead of starting one.
+ * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, trunk?: string, onTrunk?: (devSha: string) => void }} request
  * @param {Io} io
  */
-export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = trunkBranch() }, io) {
+export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = trunkBranch(), onTrunk }, io) {
   if (!io.git(["fetch", "--quiet", "origin", trunk]).ok) return `could not fetch ${trunk}`;
   const devSha = io.git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${trunk}^{commit}`]).out;
   if (!devSha) return `no origin/${trunk}`;
+  onTrunk?.(devSha);
 
   const failures = verdictFailures(verdict);
   const { run: plan, absent } = devRunPlan(
     failures,
     (file) => io.git(["cat-file", "-e", `${devSha}:${file}`]).ok,
   );
+  const at = `${trunk} ${devSha.slice(0, 8)}`;
   /** @type {any} */ let dev = null;
   /** @type {any} */ let ran = null;
+  if (!plan && absent.length) io.log(`  no run on ${at}: no failing test file is there`);
   if (plan) {
     const onVerdict = (/** @type {any} */ v) => {
       dev = v;
       ran = v;
     };
-    if (plan.whole) await requestRun({ tier: plan.tier, branch: trunk, sha: devSha, waitMin, onVerdict }, io);
-    else {
-      const narrowed = narrowedCommit({ tier: plan.tier, sha: devSha, files: plan.files }, io);
-      await requestRun(
-        {
-          tier: plan.tier,
-          branch: `${trunk}-narrowed-${narrowed.slice(0, 8)}`,
-          sha: narrowed,
-          waitMin,
-          onVerdict,
-        },
-        io,
+    const own = findTrunkVerdict(
+      { sha: devSha, trunk, accept: (v) => devVerdictCovers(v, devSha, plan) },
+      io,
+    );
+    if (own?.verdict) {
+      onVerdict(own.verdict);
+      io.log(
+        `  ${at} already has a ${own.verdict.kind} ${own.verdict.ranTier ?? own.verdict.tier} verdict: no run`,
+      );
+    } else {
+      const what = plan.whole
+        ? `the whole ${plan.tier} tier`
+        : `${plan.files.length} failing test ${plan.files.length === 1 ? "file" : "files"} (${plan.tier})`;
+      const wait = waitMin === null ? "not waiting for it" : `waiting up to ${waitMin} min`;
+      io.log(`  running ${what} on ${at} to compare, ${wait}`);
+      const started = io.now();
+      if (plan.whole)
+        await requestRun({ tier: plan.tier, branch: trunk, sha: devSha, waitMin, onVerdict }, io);
+      else {
+        const narrowed = narrowedCommit({ tier: plan.tier, sha: devSha, files: plan.files }, io);
+        await requestRun(
+          {
+            tier: plan.tier,
+            branch: `${trunk}-narrowed-${narrowed.slice(0, 8)}`,
+            sha: narrowed,
+            waitMin,
+            onVerdict,
+          },
+          io,
+        );
+      }
+      const took = Math.round((io.now() - started) / 1000);
+      io.log(
+        `  ${trunk}'s run ended after ${Math.floor(took / 60)}m${String(took % 60).padStart(2, "0")}s: ${dev ? dev.kind : "no verdict"}`,
       );
     }
     if (!devResultUsable(dev, devSha, plan)) dev = null;
@@ -209,12 +269,20 @@ export async function blame({ branch, sha, json = false, waitMin = DEFAULT_WAIT_
   if (verdict.kind !== "file" && verdict.kind !== "brake")
     return unknown(realLog, `blame reads a file or brake verdict; this one is ${verdict.kind}`);
   const trunk = trunkBranch();
-  const result = await splitAgainstDev({ branch, verdict, run, waitMin, trunk }, io);
+  const onTrunk = (/** @type {string} */ devSha) =>
+    io.log(`blame: ${branch} at ${sha.slice(0, 8)} against ${trunk} ${devSha.slice(0, 8)}`);
+  const result = await splitAgainstDev({ branch, verdict, run, waitMin, trunk, onTrunk }, io);
   if (typeof result === "string") return unknown(realLog, result);
   const { devSha, failures, split, ids, code } = result;
-  const merges = split.branch.length ? branchMerges(io, devSha, sha) : [];
-  const slices = (/** @type {import("./blame.mjs").Placed} */ f) =>
-    f.file ? slicesNear(merges, f.file) : [];
+  const merges = split.branch.length
+    ? branchMerges(
+        io,
+        devSha,
+        sha,
+        split.branch.some((f) => missingModule(f)),
+      )
+    : [];
+  const slices = (/** @type {import("./blame.mjs").Placed} */ f) => blameSlices(merges, f);
 
   if (json)
     realLog.log(
@@ -224,12 +292,14 @@ export async function blame({ branch, sha, json = false, waitMin = DEFAULT_WAIT_
         dev: devSha,
         partial: failures.partial,
         devFailures: split.dev.map((f) => ({ ...f, item: ids.get(f.key) ?? null })),
-        branchFailures: split.branch.map((f) => ({ ...f, slices: slices(f) })),
+        branchFailures: split.branch.map((f) => {
+          const { slices: near, why } = slices(f);
+          return { ...f, slices: near, ...(why ? { slicesWhy: why } : {}) };
+        }),
         unknown: split.unknown,
       }),
     );
   else {
-    io.log(`blame: ${branch} at ${sha.slice(0, 8)} against ${trunk} ${devSha.slice(0, 8)}`);
     for (const f of split.dev)
       logFailure(
         io,
@@ -237,14 +307,13 @@ export async function blame({ branch, sha, json = false, waitMin = DEFAULT_WAIT_
         f,
       );
     for (const f of split.branch) {
-      const near = slices(f);
-      logFailure(
-        io,
-        `  the branch's: ${failureLabel(f)}${f.absent ? ` (not on ${trunk})` : ""}${
-          near.length ? ` (slices ${near.join(", ")})` : ""
-        }`,
-        f,
-      );
+      const { slices: near, why } = slices(f);
+      const named = why
+        ? ` (${near.length > 1 ? "slices" : "slice"} ${near.join(", ")}: ${why})`
+        : near.length
+          ? ` (slices ${near.join(", ")})`
+          : "";
+      logFailure(io, `  the branch's: ${failureLabel(f)}${f.absent ? ` (not on ${trunk})` : ""}${named}`, f);
     }
     for (const f of split.unknown) logFailure(io, `  unknown: ${failureLabel(f)}`, f);
     if (failures.partial) io.log("  the verdict's list is partial: see the run");

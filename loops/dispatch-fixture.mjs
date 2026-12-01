@@ -217,6 +217,7 @@ export function useDispatchRepo() {
       "dispatch-context.mjs",
       "dispatch-stuck.mjs",
       "context.mjs",
+      "slice-handoff.mjs",
       "heartbeat.mjs",
       "keep-alive.mjs",
       "on-demand.mjs",

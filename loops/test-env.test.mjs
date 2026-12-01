@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { servicesPath } from "./service-config.mjs";
 import { NO_CLAUDE_STATE, hermeticEnv } from "./test-env.mjs";
 
 // A session's environment: another repo's config and a session's state.
@@ -46,6 +47,14 @@ describe("hermeticEnv", () => {
     for (const input of [SESSION, { ...SESSION, RISA_CLAUDE_CONFIG: "/home/sam/.claude.json" }])
       expect(hermeticEnv(input).RISA_CLAUDE_CONFIG).toBe(NO_CLAUDE_STATE);
     expect(existsSync(NO_CLAUDE_STATE)).toBe(false);
+  });
+
+  it("names no services file, never the machine's ~/.risa/services.json (RISA-1364)", () => {
+    for (const input of [SESSION, { ...SESSION, RISA_SERVICES_CONFIG: "/home/sam/.risa/services.json" }]) {
+      const env = hermeticEnv(input);
+      expect(env.RISA_SERVICES_CONFIG).toBe("");
+      expect(servicesPath(env)).toBeNull();
+    }
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {

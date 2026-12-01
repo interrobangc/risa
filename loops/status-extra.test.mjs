@@ -19,9 +19,10 @@ import { codeHash, codeTarget } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { createRequest } from "./session-requests.mjs";
 import { scaledWait } from "./test-limits.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 import {
   againstUsual,
+  boundedParts,
   dispatcherPart,
   gatherWorkers,
   lastEntry,
@@ -30,6 +31,9 @@ import {
   partText,
   prdArgs,
   prdCommands,
+  servicesPart,
+  SERVICES_HEALTH_MS,
+  SHORT_PARTS,
   shortStatus,
   statusParts,
   stuckPart,
@@ -976,4 +980,122 @@ describe("status --short (RISA-1322)", () => {
       expect(r.stdout).not.toContain("slices in flight");
     }, 60_000);
   });
+});
+
+describe("the services part (services PRD, slice 5)", () => {
+  const T0 = Date.parse("2026-12-01T08:00:00.000Z");
+  /**
+   * A temp main checkout with one commit, a project config declaring SERVICES, a
+   * machine services file holding ENTRIES for MAIN (or REPOS as given), and a stub
+   * launchctl that gives each service in UP pid 4242 and has no other loaded.
+   */
+  const setup = ({ services, entries, repos, up = ["web"] }) => {
+    const dir = realpathSync(testTempDir("status-services-"));
+    const main = join(dir, "main");
+    mkdirSync(main);
+    const git = (...a) =>
+      execFileSync(
+        "git",
+        [
+          "-C",
+          main,
+          "-c",
+          "user.name=Sample",
+          "-c",
+          "user.email=sample@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...a,
+        ],
+        { encoding: "utf8" },
+      ).trim();
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "first");
+    const head = git("rev-parse", "HEAD");
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const config = join(dir, "risa.json");
+    writeFileSync(config, JSON.stringify({ ...raw, services }));
+    const servicesFile = join(dir, "services.json");
+    writeFileSync(servicesFile, JSON.stringify({ repos: repos ?? [{ path: main, services: entries }] }));
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "launchctl"),
+      `#!/bin/sh\ncase "$1 $2" in\n  ${up.map((n) => `"print "*service-${n}`).join("|")}) printf '%s\\n' "$2 = {" "\tpid = 4242" "}" ;;\n  *) exit 113 ;;\nesac\n`,
+    );
+    chmodSync(join(bin, "launchctl"), 0o755);
+    const env = {
+      ...process.env,
+      HOME: join(dir, "home"),
+      RISA_CONFIG: config,
+      RISA_SERVICES_CONFIG: servicesFile,
+      RISA_SERVICES_DIR: join(dir, "services"),
+      RISA_LAUNCH_AGENTS_DIR: join(dir, "LaunchAgents"),
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCHCTL: join(bin, "launchctl"),
+    };
+    const state = (name, obj) => {
+      mkdirSync(join(main, ".loops", ".services"), { recursive: true });
+      writeFileSync(join(main, ".loops", ".services", `${name}.json`), JSON.stringify(obj));
+    };
+    return { dir, main, head, env, state };
+  };
+  const ENTRIES = { web: { port: 5175 }, api: { port: 5176 } };
+  const DECLARED = { web: { command: "node web.mjs" }, api: { command: "node api.mjs" } };
+
+  it("prints one line per service: up and current, and down", () => {
+    const { main, head, env, state } = setup({ services: DECLARED, entries: ENTRIES });
+    state("web", { startedAt: new Date(T0).toISOString(), sha: head });
+    expect(servicesPart({ main, env, now: T0 + 3_600_000 })).toBe(
+      "Services:\napi  :5176  down\nweb  :5175  up 1h0m  current\n\n",
+    );
+  });
+
+  it("prints nothing when the machine has no entry for the checkout", () => {
+    const { main, env } = setup({
+      services: DECLARED,
+      repos: [{ path: "/tmp/fictional/other", services: ENTRIES }],
+    });
+    expect(servicesPart({ main, env })).toBe("");
+    expect(servicesPart({ main, env: { ...env, RISA_SERVICES_CONFIG: "" } })).toBe("");
+  });
+
+  it("prints one problem line for an entry naming a service the project doesn't declare", () => {
+    const { main, env } = setup({ services: {}, entries: { web: { port: 5175 } } });
+    const out = servicesPart({ main, env });
+    expect(out.trimEnd().split("\n")).toEqual([
+      `services: ${main}: services.web: risa.json declares no such service`,
+    ]);
+  });
+
+  it("is in the full status only, never the short one", () => {
+    expect(Object.keys(PARTS)).toContain("services");
+    expect(Object.keys(SHORT_PARTS)).not.toContain("services");
+    const full = "DISPATCHER: running (pid 7), code current\n\nServices:\nweb  :5175  down\n\n";
+    expect(shortStatus({ full, short: "sessions live: 0\n" })).not.toMatch(/Services|web/);
+  });
+
+  it("shares its health checks' 8 s: two slow ones still print, unhealthy", async () => {
+    const slow = { health: "exec sleep 30" };
+    const { main, head, env, state } = setup({
+      services: { web: { command: "node web.mjs", ...slow }, beta: { command: "node beta.mjs", ...slow } },
+      entries: { web: { port: 5175 }, beta: { port: 5176 } },
+      up: ["web", "beta"],
+    });
+    state("web", { startedAt: new Date(T0).toISOString(), sha: head });
+    state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
+    const t = Date.now();
+    const out = await boundedParts({
+      names: ["services"],
+      env: { ...env, RISA_DISPATCH_MAIN: main, RISA_SESSIONS_DIR: sessions, RISA_ASKS_DIR: asks },
+    });
+    const ms = Date.now() - t;
+    expect(out).not.toContain("skipped");
+    expect(out).toMatch(
+      /^Services:\nbeta {2}:5176 {2}up \S+ {2}unhealthy {2}current\nweb {2}:5175 {2}up \S+ {2}unhealthy {2}current\n\n$/,
+    );
+    // Each check had its half of the 8 s, not the 5 s a health check gets alone.
+    expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
+    expect(ms).toBeLessThan(SERVICES_HEALTH_MS + scaledWait(3000));
+  }, 30_000);
 });

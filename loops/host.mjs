@@ -13,6 +13,8 @@
 //   autostart      autostartHost: a per-user job's files, loaded, unloaded or
 //                  asked about by label, autostart's: a LaunchAgent (launchd,
 //                  launchctl) or a systemd user service and timer (systemctl --user)
+//   services       serviceHost: a long-running service's unit by label, where it
+//                  lives (at login or not), loaded, unloaded and its pid, service.mjs's
 //   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
 //                  claude to run, and the name its processes show), gh: one gh
 //                  command's { ok, out }
@@ -69,7 +71,9 @@
 // reaches the real folder or launchd; RISA_HOST_AUTOSTART (launchd or systemd;
 // default by the platform: darwin launchd, linux systemd; required under Vitest);
 // RISA_SYSTEMD_USER_DIR (default $XDG_CONFIG_HOME/systemd/user, else
-// ~/.config/systemd/user) and RISA_SYSTEMCTL (systemctl), both required under Vitest.
+// ~/.config/systemd/user) and RISA_SYSTEMCTL (systemctl), both required under Vitest;
+// RISA_SERVICES_DIR (default ~/.risa/services: a launchd service's plist when it
+// doesn't start at login; required under Vitest on launchd).
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -463,6 +467,74 @@ export function autostartHost(env = process.env, platform = process.platform) {
   throw new Error(`host: RISA_HOST_AUTOSTART is ${kind}, not launchd or systemd`);
 }
 
+/**
+ * The services host: a long-running service's unit, chosen as autostartHost is
+ * (RISA_HOST_AUTOSTART, else the platform's). By label: its file (fileOf: on launchd
+ * ~/Library/LaunchAgents when it starts at login, else RISA_SERVICES_DIR or
+ * ~/.risa/services; on systemd always the user unit folder), whether it is loaded,
+ * load ({ ok, out }; systemd enables it only at login), unload, and its pid or null
+ * (launchctl print's `pid = `, systemctl's MainPID).
+ * @returns {{ kind: "launchd" | "systemd", fileOf: (label: string, atLogin?: boolean) => string,
+ *   loaded: (label: string) => boolean,
+ *   load: (label: string, atLogin?: boolean) => { ok: boolean, out: string },
+ *   unload: (label: string) => void, pidOf: (label: string) => number | null }}
+ */
+export function serviceHost(env = process.env, platform = process.platform) {
+  const { kind } = autostartHost(env, platform);
+  const call = (/** @type {string} */ bin, /** @type {string[]} */ args) =>
+    spawnSync(bin, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (kind === "launchd") {
+    if (env.VITEST && !env.RISA_SERVICES_DIR) throw new Error("host: a test must set RISA_SERVICES_DIR");
+    const l = launchd(env);
+    const dir = env.RISA_SERVICES_DIR || join(env.HOME || homedir(), ".risa/services");
+    const fileOf = (/** @type {string} */ label, atLogin = false) =>
+      atLogin ? l.fileOf(label) : join(dir, `${label}.plist`);
+    return {
+      kind,
+      fileOf,
+      loaded: l.loaded,
+      load: (label, atLogin = false) => l.load(fileOf(label, atLogin)),
+      unload: l.unload,
+      pidOf: (label) => {
+        const r = call(env.RISA_LAUNCHCTL || "launchctl", ["print", `${l.domain}/${label}`]);
+        const m = r.status === 0 ? /^\s*pid = (\d+)\s*$/m.exec(r.stdout) : null;
+        return m ? Number(m[1]) : null;
+      },
+    };
+  }
+  const s = systemd(env);
+  const ctl = (/** @type {string[]} */ args) => call(env.RISA_SYSTEMCTL || "systemctl", ["--user", ...args]);
+  const unit = (/** @type {string} */ label) => `${label}.service`;
+  return {
+    kind,
+    fileOf: (label) => join(s.dir, unit(label)),
+    loaded: (label) => ctl(["is-active", unit(label)]).status === 0,
+    load: (label, atLogin = false) => {
+      for (const args of [
+        ["daemon-reload"],
+        atLogin ? ["enable", "--now", unit(label)] : ["start", unit(label)],
+      ]) {
+        const r = ctl(args);
+        if (r.status !== 0)
+          return {
+            ok: false,
+            out: `systemctl --user ${args.join(" ")} failed: ${(r.stderr || r.stdout || "").trim()}`,
+          };
+      }
+      return { ok: true, out: "" };
+    },
+    unload: (label) => {
+      ctl(["stop", unit(label)]);
+      ctl(["disable", unit(label)]);
+    },
+    pidOf: (label) => {
+      const r = ctl(["show", "-p", "MainPID", "--value", unit(label)]);
+      const pid = r.status === 0 ? Number(r.stdout.trim()) : 0;
+      return Number.isInteger(pid) && pid > 0 ? pid : null;
+    },
+  };
+}
+
 // ---- Claude Code's files ---------------------------------------------------------
 //
 // Which config folder a claude gets, first found wins: RISA_CLAUDE_CONFIG_DIR, the
@@ -828,6 +900,8 @@ const RATE_WINDOWS = /** @type {const} */ ([
  *   tool hooks   tool_name, tool_input, tool_use_id
  *   UserPromptSubmit  prompt (its text only: nothing marks a task notification or
  *                another session's message apart from a typed prompt), permission_mode
+ *   Notification  notification_type (permission_prompt, idle_prompt, auth_success,
+ *                elicitation_dialog, …), message
  *   StopFailure  error (authentication_failed, billing_error, rate_limit, overloaded,
  *                server_error, unknown, …), error_details?: no reset time of its own
  *   status line  session_id, transcript_path, cwd, model, …, rate_limits?: { five_hour?:
@@ -876,6 +950,9 @@ export function claudeInput(input) {
     toolUseId: str(o.tool_use_id) || null,
     /** A UserPromptSubmit's prompt text. */
     prompt: str(o.prompt),
+    /** A Notification's kind (`notification_type`) and its message. */
+    notificationType: str(o.notification_type),
+    message: str(o.message),
     error: str(o.error),
     errorDetails: str(o.error_details),
     /** Reset times a StopFailure may carry, as given (no documented one). */

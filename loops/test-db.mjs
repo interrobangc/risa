@@ -6,7 +6,9 @@
 // Debian's), never Docker, never a server it didn't start, and never the fleet hub's:
 // its own data folder, its own port on 127.0.0.1 only, its own trust-auth role.
 //
-//   test-db.mjs facts            port=, project=risa-test-pg and running=yes|no
+//   test-db.mjs facts            port=, project=risa-test-pg, running=yes|no and
+//                                installed=yes|no (no: no Postgres here, or no cluster
+//                                it ever set up; recover then has nothing to bring back)
 //   test-db.mjs status           running or not, its port, folder and databases
 //   test-db.mjs up               start it (initdb the first time); port= and running=yes
 //   test-db.mjs down             stop it (its databases stay, in its folder)
@@ -246,7 +248,10 @@ export async function main(argv, deps) {
       case "facts": {
         deps.print(`port=${port}`);
         deps.print(`project=${PROJECT}`);
-        deps.print(`running=${(await running(deps, port)) ? "yes" : "no"}`);
+        const up = await running(deps, port);
+        deps.print(`running=${up ? "yes" : "no"}`);
+        const installed = up || (!!deps.bin() && existsSync(join(dir, "data", "PG_VERSION")));
+        deps.print(`installed=${installed ? "yes" : "no"}`);
         return 0;
       }
       case "status": {

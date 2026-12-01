@@ -3,9 +3,10 @@
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.mjs
 // settingsFor; claude --settings), hooks that run `context.mjs hook`
-// on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop and
-// UserPromptSubmit. Every event
-// feeds the heartbeat (heartbeat.mjs); only PostToolUse is sized. The hook reads the transcript
+// on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
+// UserPromptSubmit and Notification. Every event
+// feeds the heartbeat (heartbeat.mjs); an orchestrator's SubagentStop writes a subagent
+// slice's hand-off (slice-handoff.mjs runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
 // it is handed, writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It never blocks a tool call
 // and any error in it is swallowed (exit 0, no output). Whose session the hook
@@ -87,7 +88,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
@@ -675,6 +676,17 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   } catch {
     /* the heartbeat never hurts the size watch */
   }
+  try {
+    // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
+    // when first used, as account.mjs is: a copy of the scripts without it has none.
+    if (input?.hook_event_name === "SubagentStop") {
+      /** @type {typeof import("./slice-handoff.mjs")} */
+      const { runSubagentHandoff } = require("./slice-handoff.mjs");
+      runSubagentHandoff(input, session, name, sessions, now);
+    }
+  } catch {
+    /* the hand-off never hurts the size watch */
+  }
   // Only a finished call is sized; the other events are the heartbeat's alone.
   const c = claudeInput(input);
   if (!c) return "";
@@ -819,6 +831,8 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
 /**
  * Every live session with its size and limits (`hard` null for a backlog or inbox session) and its label under FLAVOR (`Captain Sisko`; null without
  * a persona, as every session under none). `limit` unset: each session's kind's own.
+ * `userAt`: the `promptAt` of the session's own heartbeat record (an agent's never)
+ * when its pid is the row's, else null.
  * @param {string} sessions
  * @param {{ limit?: number, hardLimit?: number, now?: number, flavor?: string }} [opts]
  */
@@ -827,6 +841,9 @@ export function liveSizes(
   { limit: fixed, hardLimit, now = Date.now(), flavor = machineFlavor() } = {},
 ) {
   const dir = contextDirOf(sessions);
+  /** @type {Map<string, any>} */
+  const beats = new Map();
+  for (const r of readHeartbeats(heartbeatDirOf(sessions))) if (!r.agent) beats.set(r.session, r);
   // Each process's start by its own ps call's clock: a `now` taken before every call
   // would date the later ones earlier by however long the calls took under load.
   return readRecords(sessions)
@@ -837,6 +854,11 @@ export function liveSizes(
       const own = limitsFor(record.kind);
       const limit = fixed ?? own.soft;
       const hard = own.hard === null ? null : (hardLimit ?? own.hard);
+      const beat = beats.get(name);
+      const userAt =
+        beat && Number(beat.pid) === Number(record.pid) && typeof beat.promptAt === "string"
+          ? beat.promptAt
+          : null;
       return {
         name,
         pid: record.pid,
@@ -849,6 +871,7 @@ export function liveSizes(
         keep,
         note: sizeNote(size, { limit, hard, now }),
         label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
+        userAt,
       };
     });
 }
