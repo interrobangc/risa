@@ -9,7 +9,9 @@
 // (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
 // lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
 // branch edited itself still counts. What counts as risky is the check plan's
-// (check-plan.mjs: the project's rules).
+// (check-plan.mjs: the project's rules). When every risky file's rule says
+// `"unsynced": "lint"` and no file is shared, there is no refusal and `lint` is true:
+// the landing lints the merge instead of syncing.
 import { execFileSync } from "node:child_process";
 import { checkPlan } from "./check-plan.mjs";
 import { isMain } from "./is-main.mjs";
@@ -26,6 +28,7 @@ const andMore = (items) => (items.length > 1 ? ` and ${items.length - 1} more` :
  *   answered: true, base: string, dev: string, tip: string,
  *   branchFiles: string[], devFiles: string[], commits: string[], drift: boolean,
  *   shared: string[], risky: { file: string, kind: string }[], refusal: string | null,
+ *   lint: boolean,
  * }} Answered
  */
 
@@ -91,19 +94,39 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
     const shared = devFiles.filter(
       (f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md") && !(plan.isCiList(f) && taken(f)),
     );
-    const risky = devFiles.flatMap((file) => {
-      const kind = plan.riskyKind(file);
-      return kind ? [{ file, kind }] : [];
-    });
+    /** @type {{ file: string, kind: string }[]} */
+    const risky = [];
+    /** @type {{ file: string, kind: string }[]} the risky files a lint doesn't vouch for */
+    const blocking = [];
+    for (const file of devFiles) {
+      const rule = plan.riskyRule(file);
+      if (!rule) continue;
+      risky.push({ file, kind: rule.kind });
+      if (rule.unsynced !== "lint") blocking.push({ file, kind: rule.kind });
+    }
+    const lint = !shared.length && risky.length > 0 && !blocking.length;
     const drift = devFiles.some((f) => !BACKLOG.has(f) && !plan.isCiList(f));
 
     let refusal = null;
     if (shared.length) refusal = `${devRef} changed ${shared[0]}${andMore(shared)}, which the branch touches`;
-    else if (risky.length) {
-      const [first] = /** @type {[{ file: string, kind: string }]} */ (risky);
-      refusal = `${devRef} brought ${first.kind} (${first.file})${andMore(risky)}`;
+    else if (blocking.length) {
+      const [first] = /** @type {[{ file: string, kind: string }]} */ (blocking);
+      refusal = `${devRef} brought ${first.kind} (${first.file})${andMore(blocking)}`;
     }
-    return { answered: true, base, dev, tip, branchFiles, devFiles, commits, drift, shared, risky, refusal };
+    return {
+      answered: true,
+      base,
+      dev,
+      tip,
+      branchFiles,
+      devFiles,
+      commits,
+      drift,
+      shared,
+      risky,
+      refusal,
+      lint,
+    };
   } catch {
     return { answered: false, refusal: `git couldn't compare ${tipRef} with ${devRef}` };
   }

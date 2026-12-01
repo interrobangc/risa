@@ -8,6 +8,10 @@
 //                                (shipCheck, ship, shipSmoke, shipNotify). Each hook
 //                                is called with the version as its argument and
 //                                RISA_SHIP_VERSION set, through hooks.mjs's startHook.
+//                                RISA_SHIP_AT (RISA-1453): --at's sha for every hook;
+//                                without --at, once check has passed with a tip=<sha>
+//                                fact (a resumed record's too), that sha for every
+//                                later hook, so check and ship agree on one commit.
 //   nextPhases(record, { from }) pure: { kept, run } (the results kept and the
 //                                phases still to run), or { refused } for a finished
 //                                record without --from, an unknown phase, or a
@@ -32,9 +36,10 @@
 //   reportText(record, project)  pure: the report's text, finished or stopped; a
 //                                finished one ends with the hooks' step= facts (stepsOf),
 //                                as the command's output does
-//   runShip(version, { dryRun, from })   the command; resolves to its exit code
+//   shipAtOf(record)             pure: the tip=<sha> fact of RECORD's passed check, or null
+//   runShip(version, { dryRun, from, at })   the command; resolves to its exit code
 //
-// CLI: node ship.mjs <version> [--dry-run] [--from <phase>]   (prd ship; prd.sh sets
+// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>]   (prd ship; prd.sh sets
 // RISA_ASKS_DIR and RISA_SHIPS_DIR). Generic pre-checks before any hook: the version
 // has the config's version shape, the config sets hooks.ship, no other ship of the
 // project runs, the version's record isn't finished. Each phase prints a line as it
@@ -271,6 +276,16 @@ export function reportText(record, { name, cmd }) {
   ].join("\n");
 }
 
+/** The tip=<sha> fact of PHASES' passed check, or null (RISA-1453). @param {PhaseResult[]} phases */
+export const shipAtOf = (phases) => {
+  const check = phases.find((p) => p.name === "check" && p.ok && !p.skipped);
+  const tip = check?.facts
+    .findLast((f) => f.startsWith("tip="))
+    ?.slice("tip=".length)
+    .trim();
+  return tip || null;
+};
+
 const nowIso = () => new Date().toISOString();
 const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
 const warn = (/** @type {string} */ s) => process.stderr.write(`${s}\n`);
@@ -285,6 +300,7 @@ async function runPhase(
   /** @type {string} */ version,
   /** @type {Record<string, any>} */ config,
   /** @type {string} */ dir,
+  /** @type {string | null} */ at = null,
 ) {
   say(`ship ${version}: ${phase.name} (hooks.${phase.hook})`);
   if (!config.hooks?.[phase.hook]) {
@@ -292,7 +308,7 @@ async function runPhase(
     return { name: phase.name, ok: true, skipped: true, at: nowIso(), facts: [], tail: [] };
   }
   const r = await startHook(phase.hook, [version], {
-    env: { ...process.env, RISA_SHIP_VERSION: version },
+    env: { ...process.env, RISA_SHIP_VERSION: version, ...(at ? { RISA_SHIP_AT: at } : {}) },
     onStart: (pid) => setLockHook(dir, pid),
   });
   setLockHook(dir, 0);
@@ -311,9 +327,9 @@ async function runPhase(
 /**
  * The command: resolves to its exit code (0 shipped, 1 a phase failed, 2 refused).
  * @param {string} version
- * @param {{ dryRun?: boolean, from?: string }} [opts]
+ * @param {{ dryRun?: boolean, from?: string, at?: string }} [opts] AT: --at's sha, RISA_SHIP_AT for every hook
  */
-export async function runShip(version, { dryRun = false, from } = {}) {
+export async function runShip(version, { dryRun = false, from, at } = {}) {
   const refuse = (/** @type {string} */ why) => (warn(`ship: ${why}`), 2);
   if (!isVersion(version)) return refuse(`${version} isn't a version (1.2.3)`);
   const { config } = loadConfigOrExit("ship");
@@ -327,7 +343,7 @@ export async function runShip(version, { dryRun = false, from } = {}) {
     const record = readRecord(dir, version);
     if (dryRun) {
       if (record?.doneAt && from === undefined) return refuse(nextPhases(record).refused ?? "");
-      const r = await runPhase(PHASES[0], version, config, dir);
+      const r = await runPhase(PHASES[0], version, config, dir, at ?? null);
       say(
         r.ok
           ? `ship ${version}: the checks pass (a dry run: nothing shipped)`
@@ -345,7 +361,7 @@ export async function runShip(version, { dryRun = false, from } = {}) {
     const project = { name: config.name, cmd: toolCmd.prd };
     for (const name of next.run) {
       const phase = /** @type {{ name: string, hook: string }} */ (PHASES.find((p) => p.name === name));
-      const result = await runPhase(phase, version, config, dir);
+      const result = await runPhase(phase, version, config, dir, at ?? shipAtOf(rec.phases));
       rec.phases.push(result);
       if (!result.ok) {
         writeRecord(dir, rec);
@@ -375,7 +391,7 @@ export async function runShip(version, { dryRun = false, from } = {}) {
   }
 }
 
-const USAGE = "usage: ship <version> [--dry-run] [--from <phase>]";
+const USAGE = "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>]";
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
@@ -383,6 +399,8 @@ if (isMain(import.meta.url)) {
   let version;
   /** @type {string | undefined} */
   let from;
+  /** @type {string | undefined} */
+  let at;
   let dryRun = false;
   let bad = "";
   for (let i = 0; i < args.length; i++) {
@@ -391,6 +409,9 @@ if (isMain(import.meta.url)) {
     else if (a === "--from") {
       from = args[++i];
       if (!from) bad = "--from needs a phase";
+    } else if (a === "--at") {
+      at = args[++i];
+      if (!at || at.startsWith("-")) bad = "--at needs a sha";
     } else if (a.startsWith("-")) bad = `unknown flag ${a}`;
     else if (version === undefined) version = a;
     else bad = `one version only, not ${a} too`;
@@ -400,5 +421,5 @@ if (isMain(import.meta.url)) {
     warn(`ship: ${bad}\n${USAGE}`);
     process.exit(2);
   }
-  process.exit(await runShip(/** @type {string} */ (version), { dryRun, from }));
+  process.exit(await runShip(/** @type {string} */ (version), { dryRun, from, at }));
 }

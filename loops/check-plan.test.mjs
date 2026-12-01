@@ -294,6 +294,18 @@ describe("riskyKind", () => {
     expect(riskyKind(file)).toBe(kind);
   });
 
+  it("gives a rule's unsynced beside its kind", () => {
+    expect(plan.riskyRule("db/migrations/1.sql")).toEqual({ kind: "a migration", unsynced: null });
+    expect(plan.riskyRule("web/a.js")).toBeNull();
+  });
+
+  it("takes a risky rule's unsynced: lint", () => {
+    const rules = structuredClone(RULES);
+    rules.suite.rules[0].unsynced = "lint";
+    rules.reachesCode[0].unsynced = "lint";
+    expect(checkPlanRulesProblems(rules, ["lint", "test", "e2e"])).toEqual([]);
+  });
+
   it("leaves CI's two lists off", () => {
     expect(withLists.riskyKind("ci/q.txt")).toBeNull();
     expect(withLists.isCiList("ci/brakes.txt")).toBe(true);
@@ -388,6 +400,9 @@ describe("the rules file", () => {
     [(r) => (r.browserHarness.paths = ["/abs"]), "browserHarness.paths.0: must be a path"],
     [(r) => (r.tooling = "Makefile"), "tooling: must be a list of paths"],
     [(r) => (r.reachesCode = {}), "reachesCode: must be a list of { match, why }"],
+    [(r) => (r.suite.rules[0].unsynced = "skip"), 'suite.rules.0.unsynced: must be "lint"'],
+    [(r) => (r.reachesCode[0].unsynced = true), 'reachesCode.0.unsynced: must be "lint"'],
+    [(r) => (r.byPath[0].unsynced = "lint"), "byPath.0.unsynced: unknown key"],
   ])("names what is wrong: %s", (change, problem) => {
     const rules = structuredClone(RULES);
     change(rules);

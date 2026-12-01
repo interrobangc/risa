@@ -39,7 +39,7 @@
 // (paths.tierData) and CI's two lists from paths.brakeList and paths.quarantine:
 //   ownTests        a pattern: the integration and component test files, the only
 //                   tests a slice or quick check picks by name
-//   suite           { tier, rules: [{ match, why, flags? }] }: what only the whole
+//   suite           { tier, rules: [{ match, why, flags?, unsynced? }] }: what only the whole
 //                   suite vouches for, and the tier that runs it (a file no rule
 //                   covers asks for it too)
 //   byPath          [{ match, tier, why }]: the tier by path, the first match
@@ -54,8 +54,9 @@
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
 // them still asks for none.
-//   reachesCode     [{ match, why }]: what reaches a branch's code without an import,
-//                   beyond the suite's list (dev-brought.mjs: a dev sync's risk)
+//   reachesCode     [{ match, why, unsynced? }]: what reaches a branch's code without an
+//                   import, beyond the suite's list (dev-brought.mjs: a dev sync's risk;
+//                   `"unsynced": "lint"` lets a landing take it unsynced, linted)
 // A `match` is a regular expression's source (`flags` its flags); a path is a file
 // or a folder, from the repo's root.
 import { spawnSync } from "node:child_process";
@@ -143,17 +144,19 @@ export function checkPlanRulesProblems(data, tiers) {
    * @param {string} at
    * @param {unknown} list
    * @param {string[]} fields the keys each rule has (`flags` may join them)
+   * @param {string[]} [optional] the other keys a rule may have
    */
-  const rules = (at, list, fields) => {
+  const rules = (at, list, fields, optional = ["flags"]) => {
     if (!Array.isArray(list)) return problems.push(`${at}: must be a list of { ${fields.join(", ")} }`);
     list.forEach((/** @type {any} */ r, /** @type {number} */ i) => {
       if (!isObject(r)) return problems.push(`${at}.${i}: must be { ${fields.join(", ")} }`);
       for (const k of Object.keys(r))
-        if (![...fields, "flags"].includes(k)) problems.push(`${at}.${i}.${k}: unknown key`);
+        if (![...fields, ...optional].includes(k)) problems.push(`${at}.${i}.${k}: unknown key`);
       const bad = patternProblem(r.match, r.flags);
       if (bad) problems.push(`${at}.${i}.match: ${bad}`);
       if (!isWhy(r.why)) problems.push(`${at}.${i}.why: must be one line of text`);
       if (fields.includes("tier")) tier(`${at}.${i}.tier`, r.tier);
+      if ("unsynced" in r && r.unsynced !== "lint") problems.push(`${at}.${i}.unsynced: must be "lint"`);
     });
   };
   const paths = (/** @type {string} */ at, /** @type {unknown} */ list) => {
@@ -172,7 +175,7 @@ export function checkPlanRulesProblems(data, tiers) {
       for (const k of Object.keys(d.suite))
         if (!["tier", "rules"].includes(k)) problems.push(`suite.${k}: unknown key`);
       tier("suite.tier", d.suite.tier);
-      rules("suite.rules", d.suite.rules, ["match", "why"]);
+      rules("suite.rules", d.suite.rules, ["match", "why"], RISKY_OPTIONAL);
     }
   }
   if ("byPath" in d) rules("byPath", d.byPath, ["match", "tier", "why"]);
@@ -186,7 +189,7 @@ export function checkPlanRulesProblems(data, tiers) {
     }
   }
   if ("tooling" in d) paths("tooling", d.tooling);
-  if ("reachesCode" in d) rules("reachesCode", d.reachesCode, ["match", "why"]);
+  if ("reachesCode" in d) rules("reachesCode", d.reachesCode, ["match", "why"], RISKY_OPTIONAL);
   return problems;
 }
 
@@ -199,9 +202,17 @@ export function checkPlanRulesProblems(data, tiers) {
 const under = (paths, folders) => (/** @type {string} */ file) =>
   paths.some((p) => (file === p && !folders.has(p)) || file.startsWith(`${p}/`));
 
-/** @param {{ match: string, flags?: string, why: string, tier?: string }[]} list */
+/** A risky rule's keys beyond match and why: `unsynced` lets dev-brought.mjs pass it. */
+const RISKY_OPTIONAL = ["flags", "unsynced"];
+
+/** @param {{ match: string, flags?: string, why: string, tier?: string, unsynced?: string }[]} list */
 const compile = (list = []) =>
-  list.map((r) => ({ re: new RegExp(r.match, r.flags), why: r.why, tier: r.tier ?? "" }));
+  list.map((r) => ({
+    re: new RegExp(r.match, r.flags),
+    why: r.why,
+    tier: r.tier ?? "",
+    unsynced: r.unsynced ?? null,
+  }));
 
 /**
  * The check plan for one project: its rules file and tier data, from its config.
@@ -312,6 +323,18 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     };
   };
 
+  /**
+   * riskyKind's rule, with what its `unsynced` says a landing may do instead of a
+   * sync (`"lint"`: lint the merge), or null.
+   * @param {string} file
+   * @returns {{ kind: string, unsynced: string | null } | null}
+   */
+  const riskyRule = (file) => {
+    if (file.endsWith(".md") || ciLists.has(file)) return null;
+    const rule = [...suite, ...reaches].find((r) => r.re.test(file));
+    return rule ? { kind: rule.why, unsynced: rule.unsynced } : null;
+  };
+
   return Object.freeze({
     PROPOSED_TIERS,
     tierRank,
@@ -398,9 +421,10 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
      * @returns {string | null}
      */
     riskyKind(file) {
-      if (file.endsWith(".md") || ciLists.has(file)) return null;
-      return [...suite, ...reaches].find((r) => r.re.test(file))?.why ?? null;
+      return riskyRule(file)?.kind ?? null;
     },
+
+    riskyRule,
   });
 }
 

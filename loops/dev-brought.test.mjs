@@ -2,7 +2,15 @@
 // with the sample project's check plan rules, its command line on the fixture project's
 // (a project's own risky kinds: scripts/project/check-plan-rules.test.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkPlanFor } from "./check-plan.mjs";
@@ -277,6 +285,60 @@ describe("devBrought", () => {
     const v = devBrought(repo, "dev", "branch");
     expect(v.answered).toBe(false);
     expect(v.refusal).toContain("2 merge bases");
+  });
+});
+
+describe("a risky rule that says unsynced: lint", () => {
+  // The sample's rules, its migrations' rule saying a landing may lint instead of sync.
+  let linted;
+  beforeAll(() => {
+    const dir = mkdtempSync(join(root, "rules-"));
+    const { tierData, checkPlanRules } = SAMPLE.config.paths;
+    mkdirSync(join(dir, "tools"));
+    copyFileSync(join(SAMPLE.root, tierData), join(dir, tierData));
+    const rules = JSON.parse(readFileSync(join(SAMPLE.root, checkPlanRules), "utf8"));
+    rules.suite.rules[0].unsynced = "lint";
+    writeFileSync(join(dir, checkPlanRules), JSON.stringify(rules));
+    linted = checkPlanFor({ ...SAMPLE, root: dir });
+  });
+
+  it("lets dev bring only its files with no refusal, and asks for a lint", () => {
+    on("branch");
+    commit("mine.ts");
+    on("dev");
+    commit("db/migrations/0100_x.sql");
+    const v = brought(repo, "dev", "branch", { plan: linted });
+    expect(v).toMatchObject({ risky: [{ file: "db/migrations/0100_x.sql", kind: "a migration" }] });
+    expect(v).toMatchObject({ refusal: null, lint: true });
+  });
+
+  it("refuses as before when dev also brings a risky file of a rule without it", () => {
+    on("branch");
+    commit("mine.ts");
+    on("dev");
+    commit("db/migrations/0100_x.sql", "lock.json");
+    const v = brought(repo, "dev", "branch", { plan: linted });
+    expect(v).toMatchObject({ refusal: "dev brought the lockfile (lock.json)", lint: false });
+  });
+
+  it("still refuses a shared file", () => {
+    on("branch");
+    commit("shared.ts");
+    on("dev");
+    commit("shared.ts", "db/migrations/0100_x.sql");
+    const v = brought(repo, "dev", "branch", { plan: linted });
+    expect(v).toMatchObject({ refusal: "dev changed shared.ts, which the branch touches", lint: false });
+  });
+
+  it("changes nothing for a plan without the field", () => {
+    on("branch");
+    commit("mine.ts");
+    on("dev");
+    commit("db/migrations/0100_x.sql");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      refusal: "dev brought a migration (db/migrations/0100_x.sql)",
+      lint: false,
+    });
   });
 });
 
