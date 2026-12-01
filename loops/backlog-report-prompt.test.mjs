@@ -4,12 +4,12 @@
 // other than Risa a Risa fault goes up with `report --risa`, filed nothing; in Risa's
 // own repo (tool.self) it is filed locally. Rendered (prompt-render.mjs) on the sample
 // project and on a copy of its config that sets tool.self, in a temp dir.
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 /** The `- **Reports**` line of a rendered backlog prompt. */
 const reportsLine = (/** @type {string} */ out) =>
@@ -20,7 +20,7 @@ const reportsLine = (/** @type {string} */ out) =>
 /** @type {string} */ let selfOut;
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-report-prompt-")));
+  root = realpathSync(tempDir("backlog-report-prompt-"));
   sampleOut = renderPrompts(SAMPLE_CONFIG, { cases: [["backlog"]] });
   const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   const selfConfig = join(root, "risa.json");
