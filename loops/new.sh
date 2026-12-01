@@ -48,6 +48,8 @@
 # it's checked out instead (to resume after rm.sh). A new slice of a topic flagged
 # `replan` in the registry is refused (RISA-998); a resumed one isn't. At most max_prds (lib.sh: the
 # stored `dispatch --cap`, else RISA_MAX_PRDS, else 4) PRD worktrees exist at once. Tear down with rm.sh <name>.
+# A new slice cut from its prd branch (not --base) behind trunk prints one line naming
+# the count and `sync`, and is cut as it stands (RISA-1471).
 # (start, slice, plan and hotfix wrap this.)
 set -euo pipefail
 # shellcheck source=stack-lib.sh
@@ -66,6 +68,7 @@ while [[ ${1:-} == --* ]]; do
     *) echo "unknown option $1" >&2; exit 1 ;;
   esac
 done
+base_opt=$base
 kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
 # A topic (or hotfix name) starts with a lowercase letter or digit: `plan --help`
 # is refused here, before any worktree, branch or install (RISA-1070).
@@ -263,6 +266,16 @@ if git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
   echo "branch $branch exists: checking it out (base $base ignored)"
   git -C "$main" worktree add "$dir" "$branch"
 else
+  # A new slice cut from its prd branch (not --base) behind trunk says so
+  # (RISA-1471): a target only on trunk is missing from it. It never syncs: that's
+  # the orchestrator's call at a wave boundary. No trunk ref prints nothing.
+  if [[ $kind == slice && -z $base_opt ]] &&
+    git -C "$main" rev-parse --verify --quiet "$trunk^{commit}" >/dev/null; then
+    behind=$(git -C "$main" rev-list --count "$base..$trunk" 2>/dev/null || echo 0)
+    if ((behind > 0)); then
+      echo "$base is $behind commit$( ((behind == 1)) || echo s) behind $trunk: a slice whose target is only on $trunk needs ${prd_cmd} sync in the PRD worktree (or ${prd_cmd} sync --force mid-wave) before a slice is cut; cutting this one from $base as it stands"
+    fi
+  fi
   git -C "$main" worktree add -b "$branch" "$dir" "$base"
 fi
 # The run log (run-log.mjs): a slice's start, for the metrics command. Never fails.
