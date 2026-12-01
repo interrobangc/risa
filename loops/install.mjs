@@ -115,7 +115,7 @@ const runDeps = (cmd, args, { cwd }) => spawnSync(cmd, args, { cwd, stdio: ["ign
  * @returns {"none" | "present" | "installed" | "failed"}
  */
 export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) } = {}) {
-  let deps = {};
+  let deps;
   try {
     deps = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies ?? {};
   } catch {
