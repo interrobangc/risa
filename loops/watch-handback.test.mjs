@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runHook } from "./context.mjs";
 import { gitInit } from "./git-init.mjs";
-import { readHandoff, reportOf, subagentSlice } from "./slice-handoff.mjs";
+import { backgroundOut, readHandoff, reportOf, subagentSlice } from "./slice-handoff.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -48,6 +48,25 @@ describe("the report and slice of a subagent transcript", () => {
     expect(reportOf(user("x"), "")).toBeNull();
   });
 
+  it("reads a hand-written slice prompt with the topic unquoted and its worktree in brackets (m223)", () => {
+    const prompt =
+      "Read the file /tmp/t-slice17.txt and follow it exactly: it is your full brief as the agent for slice 17 of the T-urgent PRD (worktree /m/.loops/T-urgent-17).";
+    expect(subagentSlice(handbackTranscript(prompt), "T-urgent")).toBe(17);
+    expect(
+      subagentSlice(handbackTranscript(prompt.replace(/agent for slice 17 of/, "agent of")), "T-urgent"),
+    ).toBe(17);
+    expect(subagentSlice(handbackTranscript(prompt), "T")).toBeNull();
+  });
+
+  it("a SubagentHandback followed by more work (a resumed agent's) is stale: the text after it is the report", () => {
+    const resumed = [
+      handbackTranscript(),
+      user("Fix request: the check failed."),
+      assistant([{ type: "text", text: "Still fixing." }]),
+    ].join("\n");
+    expect(reportOf(resumed, "")).toEqual({ text: "Still fixing.", via: "text" });
+  });
+
   it("finds the slice from the prompt, its worktree or the prompt command, never another topic's", () => {
     expect(subagentSlice(handbackTranscript(), "T")).toBe(2);
     expect(
@@ -59,17 +78,89 @@ describe("the report and slice of a subagent transcript", () => {
   });
 });
 
-describe("watch on a slice that ended through SubagentHandback", () => {
-  it("the SubagentStop writes the final hand-off; --wait returns handoff, --handoff prints it", () => {
-    const root = realpathSync(testTempDir("watch-handback-"));
-    const main = join(root, "main");
-    const loops = join(main, ".loops");
-    const sessions = join(loops, ".sessions");
-    const watchDir = join(root, "watch");
-    mkdirSync(sessions, { recursive: true });
-    // The slice's worktree, one commit on slice/T/2.
-    const tree = join(loops, "T-2");
-    gitInit(["-q", "-b", "slice/T/2", tree]);
+/** A tool call and its result, as the transcript records them. */
+const toolCall = (
+  /** @type {string} */ id,
+  /** @type {string} */ name,
+  /** @type {any} */ input,
+  /** @type {string} */ result,
+) => [
+  assistant([{ type: "tool_use", id, name, input }]),
+  line({
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: result }] },
+  }),
+];
+/** A background task's end, as a queued command's attachment or a user message. */
+const notice = (/** @type {string} */ task, status = "completed", asAttachment = true) => {
+  const prompt = `<task-notification>\n<task-id>${task}</task-id>\n<status>${status}</status>\n<summary>done</summary>\n</task-notification>`;
+  return asAttachment
+    ? line({ type: "attachment", attachment: { type: "queued_command", prompt } })
+    : user(`[SYSTEM NOTIFICATION - NOT USER INPUT]\n${prompt}`);
+};
+const INTERIM = "The full unit run is still going. I'll wait for its notification.";
+/** Slice 2's agent, stopped to wait on its background unit run (RISA-1411, m222). */
+const interimTranscript = () =>
+  [
+    user('You are the agent for slice 2 of the "T" PRD.'),
+    ...toolCall(
+      "t1",
+      "Bash",
+      { command: "pnpm test", run_in_background: true },
+      "Command running in background with ID: bunit1. Output is being written to: /tmp/x.output.",
+    ),
+    ...toolCall("t2", "Monitor", { command: "until …" }, "Monitor started (task bmon2, expires in 30m)."),
+    ...toolCall(
+      "t3",
+      "Bash",
+      { command: "risa job wait x" },
+      "Command was moved to the background (ID: bwait3) after running for 180s.",
+    ),
+    notice("bwait3", "completed", false),
+    assistant([{ type: "text", text: INTERIM }]),
+  ].join("\n");
+
+describe("background work still out", () => {
+  it("counts each started task until its notification or TaskStop", () => {
+    expect(backgroundOut(interimTranscript()).sort()).toEqual(["bmon2", "bunit1"]);
+    const ended = [
+      interimTranscript(),
+      notice("bunit1", "failed"),
+      assistant([{ type: "tool_use", id: "t4", name: "TaskStop", input: { task_id: "bmon2" } }]),
+    ].join("\n");
+    expect(backgroundOut(ended)).toEqual([]);
+    const agent = toolCall(
+      "t5",
+      "Agent",
+      { prompt: "x", run_in_background: true },
+      "Async agent launched successfully.\nagentId: a1f2 (internal ID)",
+    );
+    expect(backgroundOut(agent.join("\n"))).toEqual(["a1f2"]);
+    // A tool result that only quotes a start (a grep's output) starts nothing.
+    expect(
+      backgroundOut(
+        toolCall("t6", "Bash", { command: "grep" }, "log: Command running in background with ID: bz").join(
+          "\n",
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * A throwaway .loops: slice T-2's worktree with one commit on slice/T/2 (and prd/T at
+ * its base when BASE), the orchestrator's record, its subagent's transcript file, the
+ * orchestrator's SubagentStop on it and `watch T`.
+ */
+function fixture(base = false) {
+  const root = realpathSync(testTempDir("watch-handback-"));
+  const main = join(root, "main");
+  const loops = join(main, ".loops");
+  const sessions = join(loops, ".sessions");
+  mkdirSync(sessions, { recursive: true });
+  const tree = join(loops, "T-2");
+  gitInit(["-q", "-b", "slice/T/2", tree]);
+  const commit = (/** @type {string} */ m) =>
     spawnSync("git", [
       "-C",
       tree,
@@ -81,17 +172,21 @@ describe("watch on a slice that ended through SubagentHandback", () => {
       "-q",
       "--allow-empty",
       "-m",
-      "feat(T): sort the widget",
+      m,
     ]);
-    const head = spawnSync("git", ["-C", tree, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
-    // The orchestrator's record, and its subagent's transcript.
-    writeFileSync(join(sessions, "prd-T.json"), JSON.stringify({ kind: "prd", topic: "T", pid: 4242 }));
-    const parent = join(root, "projects", "orch.jsonl");
-    const agentFile = join(root, "projects", "orch", "subagents", "agent-a1b2.jsonl");
-    mkdirSync(join(root, "projects", "orch", "subagents"), { recursive: true });
-    writeFileSync(parent, "");
-    writeFileSync(agentFile, `${handbackTranscript()}\n`);
-    const hookEnv = { RISA_SESSION_NAME: "prd-T", RISA_SESSIONS_DIR: sessions, RISA_SESSION_PID: "4242" };
+  commit("chore(T): base");
+  if (base) spawnSync("git", ["-C", tree, "branch", "prd/T"]);
+  else commit("feat(T): sort the widget");
+  const head = spawnSync("git", ["-C", tree, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(sessions, "prd-T.json"), JSON.stringify({ kind: "prd", topic: "T", pid: 4242 }));
+  const parent = join(root, "projects", "orch.jsonl");
+  const agentFile = join(root, "projects", "orch", "subagents", "agent-a1b2.jsonl");
+  mkdirSync(join(root, "projects", "orch", "subagents"), { recursive: true });
+  writeFileSync(parent, "");
+  const hookEnv = { RISA_SESSION_NAME: "prd-T", RISA_SESSIONS_DIR: sessions, RISA_SESSION_PID: "4242" };
+  /** The agent's transcript is TRANSCRIPT, and it stops (its last message LAST). */
+  const stop = (/** @type {string} */ transcript, last = "") => {
+    writeFileSync(agentFile, `${transcript}\n`);
     runHook(
       JSON.stringify({
         hook_event_name: "SubagentStop",
@@ -101,26 +196,33 @@ describe("watch on a slice that ended through SubagentHandback", () => {
         agent_id: "a1b2",
         agent_type: "general-purpose",
         cwd: main,
-        last_assistant_message: "",
+        last_assistant_message: last,
       }),
       hookEnv,
     );
-    expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: REPORT, head, via: "handback" });
+  };
+  const env = {
+    ...process.env,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_ASKS_DIR: join(root, "asks"),
+    RISA_WATCH_DIR: join(root, "watch"),
+    RISA_LEASE_ROOT: join(root, "lease"),
+    RISA_BROWSER_LEASES: "",
+    RISA_RUN_LOG: join(root, "none.jsonl"),
+    RISA_CHECK_LOG: join(root, "none.log"),
+    RISA_WATCH_POLL: "1",
+    RISA_WATCH_WAKE: "off",
+  };
+  const watch = (/** @type {string[]} */ ...args) =>
+    spawnSync("node", [join(HERE, "watch.mjs"), "T", ...args], { encoding: "utf8", env });
+  return { main, tree, head, stop, watch };
+}
 
-    const env = {
-      ...process.env,
-      RISA_SESSIONS_DIR: sessions,
-      RISA_ASKS_DIR: join(root, "asks"),
-      RISA_WATCH_DIR: watchDir,
-      RISA_LEASE_ROOT: join(root, "lease"),
-      RISA_BROWSER_LEASES: "",
-      RISA_RUN_LOG: join(root, "none.jsonl"),
-      RISA_CHECK_LOG: join(root, "none.log"),
-      RISA_WATCH_POLL: "1",
-      RISA_WATCH_WAKE: "off",
-    };
-    const watch = (/** @type {string[]} */ ...args) =>
-      spawnSync("node", [join(HERE, "watch.mjs"), "T", ...args], { encoding: "utf8", env });
+describe("watch on a slice that ended through SubagentHandback", () => {
+  it("the SubagentStop writes the final hand-off; --wait returns handoff, --handoff prints it", () => {
+    const { main, head, stop, watch } = fixture();
+    stop(handbackTranscript());
+    expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: REPORT, head, via: "handback" });
     const woke = watch("--wait", "--json", "--timeout", "30");
     expect(woke.status).toBe(0);
     expect(JSON.parse(woke.stdout).workers).toEqual([
@@ -132,6 +234,67 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(shown.stdout).not.toContain("not final");
     expect(shown.stdout).toContain(`head: ${head}`);
     expect(shown.stdout).toContain(REPORT);
+  });
+
+  it("a hand-written prompt's agent (m223) hands off the same", () => {
+    const { main, stop } = fixture();
+    stop(
+      handbackTranscript(
+        "Read /tmp/t2.txt: you are the agent for slice 2 of the T PRD (worktree /m/.loops/T-2).",
+      ),
+    );
+    expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: REPORT, via: "handback" });
+  });
+
+  it("an interim stop with background work out isn't a hand-off; the SubagentHandback after it is", () => {
+    const { main, stop, watch } = fixture();
+    stop(interimTranscript(), INTERIM);
+    expect(readHandoff(main, "T", 2)).toMatchObject({ final: false, text: INTERIM, via: "text" });
+    expect(JSON.parse(watch("--json").stdout).workers).not.toEqual([
+      expect.objectContaining({ action: "handoff" }),
+    ]);
+    const shown = watch("--handoff", "2");
+    expect(shown.stdout).toContain("not final");
+    // Its notifications come in and it hands off.
+    const done = [
+      interimTranscript(),
+      notice("bunit1"),
+      notice("bmon2"),
+      ...toolCall("t9", "SubagentHandback", { message: REPORT }, "Report delivered to your caller."),
+    ].join("\n");
+    stop(done);
+    expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: REPORT, via: "handback" });
+    const woke = watch("--wait", "--json", "--timeout", "30");
+    expect(woke.status).toBe(0);
+    expect(JSON.parse(woke.stdout).workers).toEqual([
+      expect.objectContaining({ name: "T-2", action: "handoff" }),
+    ]);
+  });
+
+  it("a text stop is final once nothing is out and it has a commit, a check result or a Hand-off line", () => {
+    const quiet = [
+      user('You are the agent for slice 2 of the "T" PRD.'),
+      assistant([{ type: "text", text: "Done." }]),
+    ].join("\n");
+    const ahead = fixture();
+    ahead.stop(quiet);
+    expect(readHandoff(ahead.main, "T", 2)).toMatchObject({ final: true, text: "Done.", via: "text" });
+    // No commit past prd/T and no check result: not yet.
+    const none = fixture(true);
+    none.stop(quiet);
+    expect(readHandoff(none.main, "T", 2)).toMatchObject({ final: false });
+    none.stop(quiet.replace("Done.", "Hand-off: slice 2\\n\\nNothing to change."));
+    expect(readHandoff(none.main, "T", 2)).toMatchObject({ final: true });
+    const checked = fixture(true);
+    const gitDir = spawnSync("git", ["-C", checked.tree, "rev-parse", "--absolute-git-dir"], {
+      encoding: "utf8",
+    }).stdout.trim();
+    writeFileSync(join(gitDir, "fixture-checked"), checked.head);
+    checked.stop(quiet);
+    expect(readHandoff(checked.main, "T", 2)).toMatchObject({ final: true });
+    // A later interim stop never hides a final hand-off newer than the last commit.
+    checked.stop(interimTranscript(), INTERIM);
+    expect(readHandoff(checked.main, "T", 2)).toMatchObject({ final: true, text: "Done." });
   });
 
   it("a subagent that isn't a slice's agent, or another session's SubagentStop, writes nothing", () => {

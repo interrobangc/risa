@@ -123,6 +123,8 @@ beforeAll(() => {
     RISA_ITERM_APP: iterm,
     // A recorded session's own sessions dir would leak in and win over the test repo's.
     RISA_SESSIONS_DIR: "",
+    // No machine config: this machine's own would set the sessions' permission mode.
+    RISA_MACHINE_CONFIG: "",
   };
 
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
@@ -194,7 +196,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       title: "Pike",
       mode: "fresh",
       managed: true,
-      command: `cd /m && ${wrapper} backlog --kind backlog --managed -- --model sonnet --remote-control Pike "$(RISA_CAPTAIN=Pike /o/prompt.sh backlog)"`,
+      command: `cd /m && ${wrapper} backlog --kind backlog --managed -- --model sonnet --permission-mode auto --remote-control Pike "$(RISA_CAPTAIN=Pike /o/prompt.sh backlog)"`,
     });
   });
 
@@ -211,7 +213,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       expect(c.title).not.toBe("Riker");
       expect(c.session).toBe("backlog");
       expect(c.command).toContain(
-        `${wrapper} backlog --kind backlog -- --model opus --remote-control ${c.title} `,
+        `${wrapper} backlog --kind backlog -- --model opus --permission-mode auto --remote-control ${c.title} `,
       );
       seen.add(c.title);
     }
@@ -235,7 +237,7 @@ describe("backlog, recovery and hotfix sessions", () => {
         record: { kind: "backlog", model: "sonnet", managed: true, remote: "backlog - x" },
       }).command,
     ).toBe(
-      `cd /m && ${wrapper} backlog-x --kind backlog --managed -- --model sonnet --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
+      `cd /m && ${wrapper} backlog-x --kind backlog --managed -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
     );
   });
 
@@ -243,7 +245,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(
       chooseMainCommand({ name: "recover", main: "/m", wrapper, record: { kind: "recovery" } }).command,
     ).toBe(
-      `cd /m && ${wrapper} recover --kind recovery -- --remote-control recover "$(/o/prompt.sh recover)"`,
+      `cd /m && ${wrapper} recover --kind recovery -- --permission-mode auto --remote-control recover "$(/o/prompt.sh recover)"`,
     );
   });
 
@@ -307,12 +309,12 @@ describe("backlog, recovery and hotfix sessions", () => {
   it("a hotfix continues in its worktree on its recorded model, and is fresh after a rotation", () => {
     const base = { dir: "/w/hotfix-t", branch: "hotfix/t", conversation: true, runThrough: false, wrapper };
     expect(chooseCommand({ ...base, record: { model: "sonnet" } }).command).toBe(
-      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --continue --remote-control hotfix-t`,
+      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --permission-mode auto --continue --remote-control hotfix-t`,
     );
     const fresh = chooseCommand({ ...base, record: { model: "sonnet", rotating: true } });
     expect(fresh.mode).toBe("fresh");
     expect(fresh.command).toBe(
-      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --remote-control hotfix-t "$(/o/prompt.sh hotfix t)"`,
+      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --permission-mode auto --remote-control hotfix-t "$(/o/prompt.sh hotfix t)"`,
     );
   });
 
@@ -322,12 +324,12 @@ describe("backlog, recovery and hotfix sessions", () => {
     const resumed = chooseCommand({ ...base, record });
     expect(resumed.mode).toBe("continue");
     expect(resumed.command).toBe(
-      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --resume ${record.session} --remote-control hotfix-t`,
+      `cd /w/hotfix-t && ${wrapper} hotfix-t -- --model sonnet --permission-mode auto --resume ${record.session} --remote-control hotfix-t`,
     );
     // No saved conversation, or a rotation cut short: fresh, as before.
     const prompt = `--remote-control hotfix-t "$(/o/prompt.sh hotfix t)"`;
     expect(chooseCommand({ ...base, conversation: false, record }).command).toContain(
-      `--model sonnet ${prompt}`,
+      `--model sonnet --permission-mode auto ${prompt}`,
     );
     expect(chooseCommand({ ...base, record: { ...record, rotating: true } }).mode).toBe("fresh");
     // A prd or plan session keeps --continue, recorded id or not.
@@ -345,7 +347,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     const captain = /^backlog as ([A-Za-z]+) /m.exec(out)?.[1];
     expect(ADMIRALS).toContain(captain);
     expect(out).toContain(
-      `--model sonnet --remote-control ${captain} "$(RISA_CAPTAIN=${captain} ${join(main, "loops/prompt.sh")} backlog)"`,
+      `--model sonnet --permission-mode auto --remote-control ${captain} "$(RISA_CAPTAIN=${captain} ${join(main, "loops/prompt.sh")} backlog)"`,
     );
     expect(out).not.toContain("--continue");
     rmSync(folder, { recursive: true });
@@ -356,7 +358,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     writeRecord("hotfix-trim", { kind: "hotfix", model: "sonnet", ended: "2026-01-01T00:00:00Z" });
     const out = ok(["hotfix-trim", "--print"]);
     expect(out).toContain(`cd ${join(loops, "hotfix-trim")} && `);
-    expect(out).toContain("--model sonnet --continue --remote-control hotfix-trim");
+    expect(out).toContain("--model sonnet --permission-mode auto --continue --remote-control hotfix-trim");
     writeRecord("hotfix-trim", {
       kind: "hotfix",
       model: "sonnet",
@@ -364,7 +366,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       ended: "2026-01-01T00:00:00Z",
     });
     expect(ok(["hotfix-trim", "--print"])).toContain(
-      "--model sonnet --resume 7d1e4b2c-3a5f-4c8d-b6e9-2f0a1c3d5e7b --remote-control hotfix-trim",
+      "--model sonnet --permission-mode auto --resume 7d1e4b2c-3a5f-4c8d-b6e9-2f0a1c3d5e7b --remote-control hotfix-trim",
     );
     rmSync(join(projects, projectFolder(join(loops, "hotfix-trim"))), { recursive: true });
   });
@@ -387,6 +389,36 @@ describe("backlog, recovery and hotfix sessions", () => {
 });
 
 describe("choosing the command", () => {
+  it("names the permission mode, auto by default, else the one given, opened, continued or headless (RISA-1391)", () => {
+    const prd = { dir: "/w/.loops/t", branch: "prd/t", runThrough: false, wrapper: SESSION_SH };
+    expect(chooseCommand({ ...prd, conversation: false }).command).toContain(
+      "-- --model opus --permission-mode auto --remote-control prd-t",
+    );
+    expect(chooseCommand({ ...prd, conversation: true }).command).toContain(
+      "-- --model opus --permission-mode auto --continue --remote-control prd-t",
+    );
+    for (const conversation of [false, true])
+      expect(chooseCommand({ ...prd, conversation, permissionMode: "manual" }).command).toContain(
+        "--permission-mode manual --",
+      );
+    const headless = chooseCommand({
+      ...prd,
+      conversation: false,
+      permissionMode: "acceptEdits",
+      record: { headless: "true" },
+      headless: { live: false, configDir: null, transcript: false },
+    });
+    expect(headless.command).toContain(
+      "--headless -- --model opus --permission-mode acceptEdits --remote-control",
+    );
+    expect(headless.fallback).toContain("--permission-mode acceptEdits --remote-control");
+    const main = { name: "backlog-x", main: "/m", wrapper: SESSION_SH, record: { kind: "backlog" } };
+    expect(chooseMainCommand(main).command).toContain("--model opus --permission-mode auto --remote-control");
+    expect(chooseMainCommand({ ...main, permissionMode: "plan" }).command).toContain(
+      "--model opus --permission-mode plan --remote-control",
+    );
+  });
+
   it("continues a saved conversation, keeping the Remote Control name", () => {
     expect(
       chooseCommand({
@@ -403,7 +435,7 @@ describe("choosing the command", () => {
       mode: "continue",
       auto: true,
       managed: false,
-      command: `${W} --auto -- --model opus --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
+      command: `${W} --auto -- --model opus --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
     });
   });
 
@@ -418,22 +450,22 @@ describe("choosing the command", () => {
         wrapper: SESSION_SH,
       }).command;
     expect(choose(false, null)).toBe(
-      `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(choose(true, {})).toBe(
-      `${W} -- --model opus --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
+      `${W} -- --model opus --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
     );
     expect(choose(true, { rotating: true })).toBe(
-      `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(choose(false, { model: "fable" })).toBe(
-      `${W} -- --model fable --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} -- --model fable --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(choose(true, { model: "fable" })).toBe(
-      `${W} -- --model fable --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
+      `${W} -- --model fable --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
     );
     expect(choose(true, { model: "fable", rotating: true })).toBe(
-      `${W} -- --model fable --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} -- --model fable --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
   });
 
@@ -447,10 +479,10 @@ describe("choosing the command", () => {
         wrapper: SESSION_SH,
       }).command;
     expect(fresh(false)).toBe(
-      `${W} -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(fresh(true)).toBe(
-      `${W} --auto -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      `${W} --auto -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     );
   });
 
@@ -466,7 +498,7 @@ describe("choosing the command", () => {
       });
     expect(choose({ auto: true })).toMatchObject({
       auto: true,
-      command: `${W} --auto -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      command: `${W} --auto -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     });
     expect(choose({ auto: false }).auto).toBe(false);
     expect(choose(null).auto).toBe(false);
@@ -484,7 +516,7 @@ describe("choosing the command", () => {
       }),
     ).toMatchObject({
       mode: "fresh",
-      command: `${W} --auto -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      command: `${W} --auto -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     });
   });
 
@@ -500,7 +532,7 @@ describe("choosing the command", () => {
     ).toMatchObject({
       session: "plan-u",
       mode: "fresh",
-      command: `cd /w/.loops/plan-u && ${SESSION_SH} plan-u -- --model opus --remote-control plan-u "$(/o/loops/prompt.sh plan u)"`,
+      command: `cd /w/.loops/plan-u && ${SESSION_SH} plan-u -- --model opus --permission-mode auto --remote-control plan-u "$(/o/loops/prompt.sh plan u)"`,
     });
   });
 
@@ -516,15 +548,15 @@ describe("choosing the command", () => {
       });
     expect(choose("prd/t", true, { managed: true })).toMatchObject({
       managed: true,
-      command: `${W} --managed -- --model opus --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
+      command: `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t ${reopenLine("prd", "t")}`,
     });
     expect(choose("prd/t", false, { managed: true, auto: true }).command).toBe(
-      `${W} --auto --managed -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
+      `${W} --auto --managed -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume --auto)"`,
     );
     expect(choose("prd/t", false, { auto: true }).managed).toBe(false);
     expect(choose("plan/u", false, { managed: true, auto: true })).toMatchObject({
       managed: true,
-      command: `cd /w/.loops/plan-u && ${SESSION_SH} plan-u --auto --managed -- --model opus --remote-control plan-u "$(/o/loops/prompt.sh plan u --auto)"`,
+      command: `cd /w/.loops/plan-u && ${SESSION_SH} plan-u --auto --managed -- --model opus --permission-mode auto --remote-control plan-u "$(/o/loops/prompt.sh plan u --auto)"`,
     });
   });
 
@@ -540,7 +572,7 @@ describe("choosing the command", () => {
         carryOn: true,
       });
     expect(choose("prd/t", true).command).toBe(
-      `${W} --managed -- --model opus --continue --remote-control prd-t '${carryOnPrompt("prd", "t").replace(/'/g, "'\\''")}'`,
+      `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t '${carryOnPrompt("prd", "t").replace(/'/g, "'\\''")}'`,
     );
     expect(carryOnPrompt("prd", "t")).toMatch(
       /usage limit, and the limit has now reset\. .*pnpm prd land --resume/,
@@ -549,7 +581,7 @@ describe("choosing the command", () => {
       `--continue --remote-control plan-u '${carryOnPrompt("plan", "u")}'`,
     );
     expect(choose("prd/t", false).command).toBe(
-      `${W} --managed -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
+      `${W} --managed -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
     expect(choose("prd/t", true, { managed: true, rotating: true }).mode).toBe("fresh");
   });
@@ -606,7 +638,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "auto",
         "prd-auto --auto",
-        `--model opus --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
+        `--model opus --permission-mode auto --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
       ),
     );
     const script = tabScript();
@@ -676,7 +708,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "asks",
         "prd-asks --auto",
-        `--model opus --remote-control prd-asks "$(${join(main, "loops/prompt.sh")} orchestrator asks --resume --auto)"`,
+        `--model opus --permission-mode auto --remote-control prd-asks "$(${join(main, "loops/prompt.sh")} orchestrator asks --resume --auto)"`,
       ),
     );
     saveConversation("plan-v");
@@ -686,7 +718,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "plan-v",
         "plan-v",
-        `--model opus --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v)"`,
+        `--model opus --permission-mode auto --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v)"`,
       ),
     );
     rmSync(join(projects, projectFolder(join(loops, "plan-v"))), { recursive: true, force: true });
@@ -699,7 +731,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "plan-v",
         "plan-v --auto --managed",
-        `--model opus --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v --auto)"`,
+        `--model opus --permission-mode auto --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v --auto)"`,
       ),
     );
   });
@@ -728,13 +760,17 @@ describe("pnpm prd open", () => {
     writeFileSync(join(main, "plans/backlog.md"), table("design"));
     try {
       ok(["plan-v"]);
-      expect(tabCommand()).toContain('--model fable --remote-control plan-v "$(');
+      expect(tabCommand()).toContain('--model fable --permission-mode auto --remote-control plan-v "$(');
       saveConversation("plan-v");
       ok(["plan-v"]);
-      expect(tabCommand()).toContain("--model fable --continue --remote-control plan-v");
+      expect(tabCommand()).toContain(
+        "--model fable --permission-mode auto --continue --remote-control plan-v",
+      );
       writeFileSync(join(main, "plans/backlog.md"), table("—"));
       ok(["plan-v"]);
-      expect(tabCommand()).toContain("--model opus --continue --remote-control plan-v");
+      expect(tabCommand()).toContain(
+        "--model opus --permission-mode auto --continue --remote-control plan-v",
+      );
     } finally {
       rmSync(join(main, "plans/backlog.md"), { force: true });
       rmSync(join(projects, projectFolder(join(loops, "plan-v"))), { recursive: true, force: true });
@@ -754,7 +790,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "asks",
         "prd-asks",
-        `--model opus --continue --remote-control prd-asks ${reopenLine("prd", "asks")}`,
+        `--model opus --permission-mode auto --continue --remote-control prd-asks ${reopenLine("prd", "asks")}`,
       ),
     );
   });
@@ -766,7 +802,7 @@ describe("pnpm prd open", () => {
       tabLine(
         "plan-v",
         "plan-v",
-        `--model opus --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v)"`,
+        `--model opus --permission-mode auto --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v)"`,
       ),
     );
   });
@@ -775,13 +811,71 @@ describe("pnpm prd open", () => {
     const out = ok(["auto"], { RISA_ITERM_APP: join(root, "no-such-app") });
     expect(out).toMatch(/^No terminal tab here.*iTerm2.*tmux/m);
     expect(out).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
+      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
     );
     saveConversation("auto");
     expect(ok(["auto", "--print"])).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --continue --remote-control prd-auto`,
+      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --continue --remote-control prd-auto`,
     );
     expect(calls()).not.toMatch(/osascript/);
+  });
+
+  it("gives an opened and a continued session the machine config's permission mode (RISA-1391)", () => {
+    const machine = join(root, "machine-permission.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
+    // Fresh first: an earlier test may have left asks a saved conversation.
+    rmSync(join(projects, projectFolder(join(loops, "asks"))), { recursive: true, force: true });
+    try {
+      ok(["asks"], { RISA_MACHINE_CONFIG: machine });
+      expect(tabCommand()).toContain("--model opus --permission-mode acceptEdits --remote-control prd-asks");
+      saveConversation("asks");
+      ok(["asks"], { RISA_MACHINE_CONFIG: machine });
+      expect(tabCommand()).toContain(
+        "--model opus --permission-mode acceptEdits --continue --remote-control prd-asks",
+      );
+    } finally {
+      rmSync(join(projects, projectFolder(join(loops, "asks"))), { recursive: true, force: true });
+    }
+  });
+
+  it("hotfix <name> --open with no terminal opens a background tab and runs no claude inline (RISA-1418)", () => {
+    const bin = join(root, "bin");
+    writeFileSync(join(bin, "claude"), `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n`);
+    chmodSync(join(bin, "claude"), 0o755);
+    try {
+      // spawnSync's stdin and stdout are pipes, as in a tool call.
+      const r = spawnSync(
+        "bash",
+        [join(main, "loops/prd.sh"), "hotfix", "trim", "--open", "trim the 'x' rows"],
+        {
+          cwd: main,
+          encoding: "utf8",
+          env,
+        },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
+      expect(calls()).not.toMatch(/^claude/m);
+      expect(tabArgs().slice(2, 4)).toEqual(["hotfix-trim", "1"]);
+      expect(tabCommand()).toBe(
+        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
+      );
+      // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
+      rmSync(log, { force: true });
+      const none = spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, RISA_ITERM_APP: join(root, "no-such-app") },
+      });
+      expect(none.status, none.stderr).toBe(0);
+      expect(none.stdout).toMatch(/^No terminal tab here/m);
+      expect(none.stdout).toContain(
+        `  cd ${join(loops, "hotfix-trim")} && ${join(main, "loops/session.sh")} hotfix-trim`,
+      );
+      expect(calls()).toBe("");
+    } finally {
+      rmSync(join(bin, "claude"), { force: true });
+    }
   });
 
   it("refuses a slice, a missing worktree and unknown options", () => {

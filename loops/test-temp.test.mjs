@@ -94,6 +94,40 @@ describe("runGroup", () => {
     // The watchdog's limit is the run's plus 5 s.
     expect(await until(() => !alive(child), 15_000)).toBe(true);
   }, 30_000);
+
+  // RISA-1415: bash -c with a socket on stdin and no SHLVL sources ~/.bashrc.
+  describe("reads no rc file", () => {
+    const PATH = "/usr/bin:/bin";
+    const home = () => {
+      const dir = testTempDir("risa-temp-rc-");
+      writeFileSync(
+        join(dir, ".bashrc"),
+        `export PATH="/risa-rc-marker:$PATH"\ntouch "${join(dir, "marker")}"\n`,
+      );
+      writeFileSync(join(dir, ".bash_profile"), `. "${join(dir, ".bashrc")}"\n`);
+      return dir;
+    };
+
+    for (const [name, cmd, args] of [
+      ["a bash -c the caller runs", "bash", ["-c", "echo $PATH"]],
+      ["the wrapper alone", "printenv", ["PATH"]],
+    ])
+      // spawnSync's default stdin pipe is a Unix socket pair.
+      it(`in ${name}, with stdin a socket`, () => {
+        const HOME = home();
+        const r = runGroup(cmd, args, { env: { PATH, HOME }, encoding: "utf8" });
+        expect(r.stdout).toBe(`${PATH}\n`);
+        expect(existsSync(join(HOME, "marker"))).toBe(false);
+      });
+
+    it("keeps a caller's SHLVL", () => {
+      const r = runGroup("printenv", ["SHLVL"], {
+        env: { PATH, HOME: home(), SHLVL: "7" },
+        encoding: "utf8",
+      });
+      expect(r.stdout).toBe("7\n");
+    });
+  });
 });
 
 it("tags its dirs in the OS temp folder", () => {

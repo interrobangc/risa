@@ -5,7 +5,12 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadPrettier, main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.mjs";
+import { loadConfig } from "./config.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir } from "./test-temp.mjs";
+
+/** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
+const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;
 
 const plan = (rows) => `# Plan: Fixes (x)
 
@@ -216,6 +221,42 @@ describe("a fixes plan's Status table keeps its header (B-807)", () => {
   });
 });
 
+describe("a landed wave's unmerged rows stay (RISA-1373)", () => {
+  // Wave 1: slice 1 merged and landed, slice 2 stopped asking, slice 3 merged with no SHA.
+  const rows = [
+    "| 1 | B-1 | merged | aaaa1111 |",
+    "| 2 | B-2 | stopped: denied command, asking | — |",
+    "| 3 | B-3 | merged | — |",
+    "| 6 | B-6 | started | — |",
+    "| 4 | B-4 | started | — |",
+    "| 5 | B-5 | started | — |",
+  ].join("\n");
+
+  it("moves only the merged rows and counts only them", () => {
+    const r = trimStatus(plan(rows), { topic: "fixes-x", isLanded, date: "2026-12-01" });
+    const status = statusOf(r.plan);
+    expect(r.landedWaves).toEqual([1]);
+    expect(status).toContain("| 2 | B-2 | stopped: denied command, asking | — |");
+    expect(status).not.toContain("| 1 |");
+    expect(status).not.toContain("| 3 |");
+    expect(r.rows).toBe(2);
+    expect(r.history).not.toContain("| 2 |");
+  });
+
+  it("a landed wave with one merged and one stopped row moves only the merged row", () => {
+    const two = rows
+      .split("\n")
+      .filter((l) => !l.startsWith("| 3 "))
+      .join("\n");
+    const r = trimStatus(plan(two), { topic: "fixes-x", isLanded, date: "2026-12-01" });
+    expect(r.rows).toBe(1);
+    expect(statusOf(r.plan)).toContain("| 2 | B-2 | stopped: denied command, asking | — |");
+    const again = trimStatus(r.plan, { topic: "fixes-x", historyText: r.history, isLanded });
+    expect(again.rows).toBe(0);
+    expect(again.plan).toBe(r.plan);
+  });
+});
+
 describe("trimStatus elsewhere", () => {
   it("moves only hand-offs in a plan that isn't a fixes plan", () => {
     const r = trimStatus(plan(ROWS).replace("fixes-x", "feature"), { topic: "feature", isLanded });
@@ -257,11 +298,13 @@ describe("trimStatus elsewhere", () => {
 
 describe("the CLI", () => {
   let repo;
+  let prd;
   const g = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" }).trim();
   const cli = async (...argv) => {
     const out = [];
     const opts = typeof argv.at(-1) === "object" ? argv.pop() : {};
     const code = await main([...argv, "--repo", repo], {
+      config: SAMPLE,
       out: (s) => out.push(s),
       err: (s) => out.push(s),
       ...opts,
@@ -273,7 +316,7 @@ describe("the CLI", () => {
 
   beforeAll(() => {
     repo = tempDir("status-trim-");
-    g("init", "-q", "-b", "dev");
+    g("init", "-q", "-b", "main");
     g("config", "user.email", "t@example.com");
     g("config", "user.name", "t");
     mkdirSync(join(repo, "plans"));
@@ -285,6 +328,7 @@ describe("the CLI", () => {
     writeFileSync(join(repo, "a"), "2");
     g("commit", "-q", "-am", "two");
     const open = g("rev-parse", "--short=8", "HEAD");
+    prd = open;
     const rows = ROWS.replace("aaaa1111", landed)
       .replace("bbbb2222 (cafe0001)", landed)
       .replace("cccc3333", open);
@@ -301,15 +345,35 @@ describe("the CLI", () => {
     expect(existsSync(historyFile())).toBe(false);
   });
 
+  it("finds landed waves in a trunk named main, with no dev; --base overrides (RISA-1419)", async () => {
+    expect(() => g("rev-parse", "--verify", "-q", "dev")).toThrow();
+    const before = readFileSync(planFile(), "utf8");
+    // With no --base: the config's trunk, main, holds wave 1's SHAs but not slice 4's.
+    const r = await cli("fixes-x", "--dry-run");
+    expect(r.out).toContain(
+      "would move 4 paragraph(s) and 3 row(s) to plans/fixes-x-history.md; landed waves 1",
+    );
+    // --base naming the PRD branch, which holds slice 4's too: waves 2 and 3 land as well.
+    const wide = await cli("fixes-x", "--dry-run", "--base", prd);
+    expect(wide.out).toContain("and 5 row(s) to plans/fixes-x-history.md; landed waves 1, 2, 3");
+    // --base naming a ref without them: nothing lands.
+    const none = await cli("fixes-x", "--dry-run", "--base", "no-such-ref");
+    expect(none.out).toContain("3 paragraph(s) and 0 row(s)");
+    // A trunk of dev (the fixture project's) that the repo hasn't: nothing lands either.
+    const fixture = { ...SAMPLE, branches: { ...SAMPLE.branches, trunk: "dev" } };
+    expect((await cli("fixes-x", "--dry-run", { config: fixture })).out).toContain("and 0 row(s)");
+    expect(readFileSync(planFile(), "utf8")).toBe(before);
+  });
+
   it("writes both files, formatted, then a rerun changes nothing", async () => {
-    const r = await cli("fixes-x", "--date", "2026-11-24", "--base", "dev");
+    const r = await cli("fixes-x", "--date", "2026-11-24", "--base", "main");
     expect(r.code).toBe(0);
     expect(r.out).toContain("moved 4 paragraph(s) and 3 row(s) to plans/fixes-x-history.md; landed waves 1");
     const plan1 = readFileSync(planFile(), "utf8");
     const history1 = readFileSync(historyFile(), "utf8");
     expect(plan1).toMatch(/^\| 5 {5}\| B-5 {2}\| started \(opus\) +\| — +\|$/m); // Prettier realigned the table
     expect(history1).toContain("## Trimmed 2026-11-24");
-    const again = await cli("fixes-x", "--date", "2026-11-25", "--base", "dev");
+    const again = await cli("fixes-x", "--date", "2026-11-25", "--base", "main");
     expect(again.out).toContain("nothing to move");
     expect(readFileSync(planFile(), "utf8")).toBe(plan1);
     expect(readFileSync(historyFile(), "utf8")).toBe(history1);
@@ -317,14 +381,14 @@ describe("the CLI", () => {
 
   it("keeps the table's header when it moves every row, and puts back a dropped one", async () => {
     const file = join(repo, "plans", "fixes-z-plan.md");
-    const landed = g("rev-parse", "--short=8", "dev");
+    const landed = g("rev-parse", "--short=8", "main");
     writeFileSync(
       file,
       plan(`| 1 | B-1 | merged | ${landed} |`)
         .replace("fixes-x", "fixes-z")
         .replace(/\*\*Wave 3[^\n]*\n\n/, ""),
     );
-    const r = await cli("fixes-z", "--date", "2026-11-26", "--base", "dev");
+    const r = await cli("fixes-z", "--date", "2026-11-26", "--base", "main");
     expect(r.code).toBe(0);
     expect(r.out).toContain("1 row(s)");
     const head = (text) =>
@@ -356,13 +420,31 @@ describe("the CLI", () => {
     const file = join(repo, "plans", "fixes-w-plan.md");
     const text = plan(ROWS).replace("fixes-x", "fixes-w");
     writeFileSync(file, text);
-    const r = await cli("fixes-w", "--date", "2026-11-24", "--base", "dev", { prettier: async () => null });
+    const r = await cli("fixes-w", "--date", "2026-11-24", "--base", "main", { prettier: async () => null });
     expect(r.code).toBe(0);
     expect(r.out).toContain("formatting skipped");
-    expect(r.out).toContain("3 paragraph(s) and 0 row(s)"); // two hand-offs and a list; no SHA here is in dev
+    expect(r.out).toContain("3 paragraph(s) and 0 row(s)"); // two hand-offs and a list; no SHA here is in main
     const want = trimStatus(text, { topic: "fixes-w", date: "2026-11-24" });
     expect(readFileSync(file, "utf8")).toBe(want.plan);
     expect(readFileSync(join(repo, "plans", "fixes-w-history.md"), "utf8")).toBe(want.history);
+  });
+
+  it("reports 1 row when a landed wave's other slice stopped unmerged (RISA-1373)", async () => {
+    const file = join(repo, "plans", "fixes-v-plan.md");
+    const landed = g("rev-parse", "--short=8", "main");
+    writeFileSync(
+      file,
+      plan(`| 1 | B-1 | merged | ${landed} |\n| 2 | B-2 | stopped: denied command, asking | — |`).replace(
+        "fixes-x",
+        "fixes-v",
+      ),
+    );
+    const r = await cli("fixes-v", "--date", "2026-12-01", "--base", "main");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("and 1 row(s) to plans/fixes-v-history.md; landed waves 1");
+    expect(statusOf(readFileSync(file, "utf8"))).toMatch(
+      /^\| 2 +\| B-2 +\| stopped: denied command, asking/m,
+    );
   });
 
   it("--next counts the plan and its history", async () => {
@@ -404,6 +486,7 @@ describe("loadPrettier (RISA-1023)", () => {
     const file = join(project, "plans", "fixes-x-plan.md");
     writeFileSync(file, plan(ROWS));
     const code = await main(["fixes-x", "--repo", project, "--date", "2026-11-24"], {
+      config: SAMPLE,
       out: () => {},
       err: () => {},
       prettier: (dir) => loadPrettier(dir, none),

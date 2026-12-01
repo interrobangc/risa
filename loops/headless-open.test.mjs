@@ -69,7 +69,7 @@ describe("chooseCommand for a headless record", () => {
     );
     expect(c.command).not.toMatch(/--model|--settings|--remote-control|--continue/);
     expect(c.fallback).toBe(
-      `cd /w/.loops/plan-T && ${WRAP} plan-T --managed -- --model opus --remote-control plan-T ${PROMPT}`,
+      `cd /w/.loops/plan-T && ${WRAP} plan-T --managed -- --model opus --permission-mode auto --remote-control plan-T ${PROMPT}`,
     );
   });
 
@@ -82,7 +82,7 @@ describe("chooseCommand for a headless record", () => {
   });
 
   it("starts fresh and headless when rotating, on another folder (an account swap) or with no transcript", () => {
-    const fresh = `cd /w/.loops/plan-T && ${WRAP} plan-T --headless -- --model opus --remote-control plan-T ${PROMPT}`;
+    const fresh = `cd /w/.loops/plan-T && ${WRAP} plan-T --headless -- --model opus --permission-mode auto --remote-control plan-T ${PROMPT}`;
     for (const over of [
       { record: { ...record, rotating: true } },
       { headless: { ...dead, configDir: "/acct/other" } },
@@ -93,7 +93,7 @@ describe("chooseCommand for a headless record", () => {
       expect(c.headless).toBe(true);
       expect(c.command).toBe(fresh);
       expect(c.fallback).toBe(
-        `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --remote-control plan-T ${PROMPT}`,
+        `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --permission-mode auto --remote-control plan-T ${PROMPT}`,
       );
     }
   });
@@ -107,7 +107,7 @@ describe("chooseCommand for a headless record", () => {
       mode: "continue",
       auto: false,
       managed: false,
-      command: `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --continue --remote-control plan-T '${carryOnPrompt("plan", "T", { usageLimit: false })}'`,
+      command: `cd /w/.loops/plan-T && ${WRAP} plan-T -- --model opus --permission-mode auto --continue --remote-control plan-T '${carryOnPrompt("plan", "T", { usageLimit: false })}'`,
     });
     expect(choose({ record: tab, conversation: false, headless: undefined }).mode).toBe("fresh");
   });
@@ -330,7 +330,7 @@ describe("open-session.sh on a headless record", () => {
       expect(rec[k]).toBeUndefined();
     const line = readFileSync(join(state, "osascript-args"), "utf8").split("\n")[1];
     expect(line).toBe(
-      `cd ${worktree} && exec ${join(tool, "loops/session.sh")} plan-T -- --model opus --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
+      `cd ${worktree} && exec ${join(tool, "loops/session.sh")} plan-T -- --model opus --permission-mode auto --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
     );
   });
 });

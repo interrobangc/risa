@@ -381,7 +381,7 @@ describe("pnpm prd rotate", () => {
       r = run("prd.sh", ["rotate", "w"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(
-        /slice worktrees of w still exist \(w-1\): merge them first, or pass --mid-wave/,
+        /slice worktrees of w still exist \(w-1: no commits yet\): merge them first, or pass --mid-wave/,
       );
       const { s, pid } = await liveSession();
       r = run("prd.sh", ["rotate", "w", "--mid-wave"]);

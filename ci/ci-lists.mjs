@@ -35,3 +35,39 @@ export function parseQuarantine(text, ids = backlogIds()) {
  */
 export const isQuarantined = (entries, file, name) =>
   entries.some((e) => e.name === name && (file === e.file || file.endsWith(`/${e.file}`)));
+
+/**
+ * The list's entries read leniently, as tidy, filing's prune and land's drop read
+ * them: every line but a comment or a blank one, split at its tabs, a missing field
+ * empty (parseQuarantine is the strict reader, which throws on such a line).
+ * @param {string} text
+ * @returns {(QuarantineEntry & { line: string })[]}
+ */
+export function quarantineLines(text) {
+  return text
+    .split("\n")
+    .filter((line) => !COMMENT.test(line))
+    .map((line) => {
+      const [file = "", name = "", item = ""] = line.split("\t");
+      return { line, file, name, item };
+    });
+}
+
+/**
+ * TEXT without the entries whose item DROP picks; comments, blank lines and every
+ * other line stay where they were.
+ * @param {string} text
+ * @param {(item: string) => boolean} drop
+ * @returns {{ text: string, removed: string[] }}
+ */
+export function dropQuarantine(text, drop) {
+  /** @type {string[]} */ const removed = [];
+  const kept = text.split("\n").filter((line) => {
+    if (COMMENT.test(line)) return true;
+    const [entry] = quarantineLines(line);
+    if (!drop(/** @type {NonNullable<typeof entry>} */ (entry).item)) return true;
+    removed.push(line);
+    return false;
+  });
+  return { text: kept.join("\n"), removed };
+}

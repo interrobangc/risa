@@ -67,9 +67,29 @@ Unknown keys are errors, so a typo can't hide. With no machine config, every rep
 start work. Optional keys: `flavor` (the sessions' voice: `starfleet`, the default, or
 `none`), a repo's `claudeConfigDir`, `accounts` (below), and `hub` (the fleet hub's
 database, `{ "url": "postgres://…" }`; `RISA_HUB_URL` overrides it, empty for none;
-`risa db status` shows it and `risa db migrate` brings its schema up to date). Set `hub`
+`risa db status` shows it and `risa db migrate` brings its schema up to date), and
+`sessions` (`{ "permissionMode": "acceptEdits" }`: the mode every session Risa opens
+starts in, `auto` by default). Set `hub` or `sessions`
 only once every project on the machine pins a release that reads it: an older one refuses
 the key.
+
+`usage` sets the dispatcher's usage lines, in percent of each plan window, the same on
+every plan: at a `drain` line nothing new starts, plans or reopens; at a `stop` line the
+managed lanes end. Any part left out keeps its default, shown here:
+
+```json
+{
+  "usage": {
+    "drain": { "fiveHour": 98, "weekly": 99 },
+    "stop": { "fiveHour": 99.5, "weekly": 99.5 }
+  }
+}
+```
+
+Each is a number over 0, up to 100, and a drain line can't be above its window's stop line.
+The dispatcher reads them every tick, so an edit counts at the next one with no restart.
+`RISA_USAGE_DRAIN` and `RISA_USAGE_STOP` override them, for both windows. Like `hub`, set
+it only once every project on the machine pins a release that reads it.
 
 ## A first project
 

@@ -16,7 +16,10 @@
 //       - each backticked symbol beside a path (`path` `fn`, `path` (`fn`),
 //         `path`: `fn`, `fn2`) is found in that file (a plain text search).
 //     A path the slice creates is marked so: "a new `x.mjs`", "adds `x.mjs`",
-//     "`x.mjs` (new)", "`x.mjs`, new;" (not ", new `fn`"); so is a file its
+//     "`x.mjs` (new)", "`x.mjs`, new;" (not ", new `fn`"); so is one its code
+//     writes or makes ("writes `landed.json`", "makes `x.json`", or "`x.json` …
+//     under `<main>/.loops/`", a placeholder or runtime directory, RISA-1428),
+//     and with it every mention of that path in the slice; so is a file its
 //     Check field names (either path ending the other at a `/`: its own new
 //     test, RISA-1387) and one an earlier unmerged slice of the plan creates
 //     (plan order; a bare name matches a path it ends, and either way round),
@@ -25,7 +28,8 @@
 //     likely adds it). Gitignored paths, placeholders (`<topic>`, `*`), words
 //     with spaces and bare dotfile names (`.claude.json`: a home or machine
 //     file as often as the repo's) are not anchors, nor is a word after a
-//     comma beside a path ("`package.json` version, `pid`"). Line-number
+//     comma beside a path ("`package.json` version, `pid`"), nor one after a
+//     clause's conjunction ("`a.json`, and `UPDATED` contains", RISA-1387). Line-number
 //     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
 //     name the function instead.
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
@@ -59,12 +63,20 @@ export function codeSpans(/** @type {string} */ line) {
 }
 
 const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
-const NEW_BEFORE = /\b(?:new|adds?|creates?)\b[^`).;]{0,16}$/i;
+const NEW_BEFORE = /\b(?:new|adds?|creates?|writes?|makes?)\b[^`).;]{0,16}$/i;
+/**
+ * A file the slice's code puts somewhere at run time: "`x.json` (…) under
+ * `<main>/.loops/.services/`", the directory a placeholder, a home or a runtime dir.
+ */
+const UNDER_RUNTIME =
+  /^(?:(?!\.\s)[^;]){0,80}?\b(?:under|into)\s+`(?:[^`]*<[^`>]+>|~|\$|\.loops\/|\.risa\/)/i;
 /** "(new" after a path, or ", new" then punctuation or the line's end (not ", new `fn`"). */
 const NEW_AFTER = /^\s*(?:\(new\b|,\s*new\s*(?:[;,.:)]|$))/i;
 const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
 /** The gap between a path and the first symbol beside it: short, no sentence end, closing bracket or comma. */
 const SYMBOL_GAP = /^[^.;!?),]{0,24}$/;
+/** A first symbol's gap starting with a conjunction ("`path` and `fn`") is a clause, not a list. */
+const CONJUNCTION_GAP = /^\s*(?:and|or|but|while|where|which|then)\b/i;
 /** Words that look like identifiers but name no symbol. */
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
 
@@ -108,6 +120,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         const isNew =
           NEW_BEFORE.test(line.slice(0, span.start)) ||
           NEW_AFTER.test(line.slice(span.end)) ||
+          UNDER_RUNTIME.test(line.slice(span.end)) ||
           (prevNew && LIST_GAP.test(gap));
         paths.push({ path, isNew });
         owner = isNew ? null : path;
@@ -118,7 +131,9 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
       prevNew = false;
       // The first symbol sits close after its path (`path`'s `fn`, `path` (`fn`);
       // more follow as a list (`fn`, `fn2` and `fn3`); anything else ends it.
-      const beside = listed ? LIST_GAP.test(gap) : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, ""));
+      const beside = listed
+        ? LIST_GAP.test(gap)
+        : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) && !CONJUNCTION_GAP.test(gap);
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
         continue;
@@ -173,7 +188,9 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
     const own = sliceFields(planText, n).check; // the slice's own test files, likely new
     const { paths, symbols } = anchorsOf(body, tops);
-    for (const p of paths) if (own.some((c) => sameFile(c, p.path))) p.isNew = true;
+    // its own test files, and every mention of a file the slice says it creates
+    const makes = paths.filter((p) => p.isNew).map((p) => p.path);
+    for (const p of paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
     const missing = new Set();
     for (const { path, isNew } of paths) {
       if (isNew || missing.has(path) || createdBefore(path)) continue;

@@ -6,9 +6,11 @@
 // `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A line may
 // add a third field, the blob of the same text as Prettier formats it (`reformat`, which
 // the check runs: loops/check-plan-format.mjs, RISA-1343): a copy that is either is
-// saved. A local copy that differs from its base is unsaved: `pull` refuses over it, `status` names it,
-// `save` writes it (one store commit, through the plan's home), refusing a file whose
-// store copy is no longer its base, and records the new bases. A blob is git's id of the
+// saved. A local copy that differs from its base and from the store's current copy is
+// unsaved (one equal to the store's copy is saved whatever its base, RISA-1371): `pull`
+// refuses over it, `status` names it, `save` writes it (one store commit, through the
+// plan's home), refusing a file whose store copy is no longer its base (it would write
+// over a newer copy: `status` and the refusal name `plans pull`), and records the new bases. A blob is git's id of the
 // text (sha1 of `blob <length>\0<text>`), so no git runs in the store here.
 //
 // `pull --new` (`fresh`) starts a new store topic: one the store, the trunk and the
@@ -136,13 +138,28 @@ function formatted(/** @type {string} */ dir, /** @type {string} */ path, /** @t
 }
 
 /**
- * Whether the local copy at PATH (TEXT) differs from its base, or from the store's copy,
- * only in formatting: the same once both are through Prettier, as a slice's format step
- * leaves a copy it rewrote (RISA-1348). The base's text is its blob in the store's clone;
- * the store's copy is read as STORE gives it (TEXTS when the caller has them). Anything
- * unreadable, or no Prettier, is no match: the copy stays an edit.
+ * The store's current KIND text (TEXTS when the caller has them), null when the store
+ * has none, undefined when it can't be read (no planning store, an unreachable one).
  */
-function formatOnly(config, dir, topic, kind, path, text, base, { env, fetch, texts }) {
+function storeTip(config, topic, kind, { env, fetch, texts }) {
+  if (texts && kind in texts) return texts[kind];
+  const planning = planningStore(config);
+  if (!planning) return undefined;
+  try {
+    const store = storeFor(/** @type {{ repo: string }} */ (planning).repo, { env });
+    return store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the local copy at PATH (TEXT) differs from its base, or from the store's copy
+ * (TIP), only in formatting: the same once both are through Prettier, as a slice's format
+ * step leaves a copy it rewrote (RISA-1348). The base's text is its blob in the store's
+ * clone. Anything unreadable, or no Prettier, is no match: the copy stays an edit.
+ */
+function formatOnly(config, dir, kind, path, text, base, tip, env) {
   const planning = planningStore(config);
   if (!planning) return false;
   /** @type {string[]} */
@@ -163,39 +180,50 @@ function formatOnly(config, dir, topic, kind, path, text, base, { env, fetch, te
         /* not in the clone: the store's copy alone */
       }
     }
-    const tip =
-      texts && kind in texts
-        ? texts[kind]
-        : store.read(/** @type {string} */ (planPath(config, topic, kind)), { fetch });
-    if (tip != null) others.push(tip);
   } catch {
     return false;
   }
+  if (tip != null) others.push(tip);
   if (!others.length) return false;
   const mine = formatted(dir, path, text);
   return mine !== null && others.some((other) => formatted(dir, path, other) === mine);
 }
 
 /**
- * The kinds whose local copy differs from its base (a missing copy is no change), less
- * those that differ from the base or the store's copy only in formatting (formatOnly).
+ * The kinds whose local copy is an edit, each with whether its base is behind the store's
+ * current copy (`behind`: save would write over a newer copy, so it refuses). A copy is an
+ * edit when it differs from its base and from the store's current copy (a copy taken byte
+ * for byte from `plans show` is saved, whatever its base: RISA-1371), less those that
+ * differ from either only in formatting (formatOnly). A missing copy is no change.
  * @param {{ env?: Record<string, string | undefined>, fetch?: boolean, texts?: Record<string, string | null> }} [opts]
+ * @returns {{ kind: PlanKind, behind: boolean }[]}
  */
-function unsaved(config, dir, topic, { env = process.env, fetch = true, texts } = {}) {
+function edits(config, dir, topic, { env = process.env, fetch = true, texts } = {}) {
   const base = readBase(dir, topic) ?? {};
-  return PLAN_KINDS.filter((kind) => {
+  /** @type {{ kind: PlanKind, behind: boolean }[]} */
+  const out = [];
+  for (const kind of PLAN_KINDS) {
     const path = localPath(config, dir, topic, kind);
     const text = readLocal(path);
-    if (text === null) return false;
+    if (text === null) continue;
     const id = blob(text);
     // The check's own reformat records its blob (RISA-1343); Prettier's comparison is the fallback.
-    return (
-      id !== (base[kind] ?? "-") &&
-      id !== base[`${kind}+`] &&
-      !formatOnly(config, dir, topic, kind, path, text, base, { env, fetch, texts })
-    );
-  });
+    if (id === (base[kind] ?? "-") || id === base[`${kind}+`]) continue;
+    const tip = storeTip(config, topic, kind, { env, fetch, texts });
+    if (tip != null && tip === text) continue;
+    if (formatOnly(config, dir, kind, path, text, base, tip, env)) continue;
+    const behind = tip !== undefined && (tip === null ? "-" : blob(tip)) !== (base[kind] ?? "-");
+    out.push({ kind, behind });
+  }
+  return out;
 }
+
+/** The kinds whose local copy is an edit (edits). @param {Parameters<typeof edits>[3]} [opts] */
+const unsaved = (config, dir, topic, opts) => edits(config, dir, topic, opts).map((e) => e.kind);
+
+/** The refusal of a save over a store copy newer than the pull's, naming the safe step. */
+const behindAdvice = (topic, files) =>
+  `the store's ${files} changed since this copy's pull, and a save would write over it: move your copy aside, plans pull ${topic}, and redo your edits on the store's copy`;
 
 /**
  * Writes TEXT, the KIND copy as Prettier formats it, over the worktree's copy; a copy
@@ -381,8 +409,12 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
   if (!base && planHome(config, topic, { env }) === "repo")
     throw new BacklogError(`${topic}'s plan is in the repo: commit it there`);
   if (!base) throw new BacklogError(`this worktree hasn't pulled ${topic}: plans pull ${topic} first`);
-  const changed = unsaved(config, dir, topic, { env });
-  if (!changed.length) return { code: 0, lines: [`nothing to save: ${topic}'s plan is saved`] };
+  const found = edits(config, dir, topic, { env });
+  if (!found.length) return { code: 0, lines: [`nothing to save: ${topic}'s plan is saved`] };
+  // A copy whose base is behind the store's current copy would write over a newer one (RISA-1371).
+  const behind = found.filter((e) => e.behind).map((e) => fileName(topic, e.kind));
+  if (behind.length) throw new BacklogError(behindAdvice(topic, behind.join(", ")));
+  const changed = found.map((e) => e.kind);
   /** @type {Partial<Record<PlanKind, string>>} */
   const texts = {};
   for (const kind of changed)
@@ -395,9 +427,7 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
       for (const kind of changed) {
         const now = tip[kind];
         if ((now === null ? "-" : blob(now)) !== base[kind])
-          throw new BacklogError(
-            `the store's ${fileName(topic, kind)} changed since the pull: pull again and redo`,
-          );
+          throw new BacklogError(behindAdvice(topic, fileName(topic, kind)));
       }
       return texts;
     },
@@ -415,6 +445,8 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
 
 /**
  * `saved`, `unsaved: <kinds>` (exit 1) or `in the repo` (no recorded base, a repo topic).
+ * An unsaved copy whose base is behind the store's current copy adds a second line, the
+ * safe step (save refuses it: behindAdvice), which `rm` prints.
  * @param {Record<string, any>} config a valid config
  * @param {string} topic
  * @param {string} dir the worktree
@@ -424,10 +456,16 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
 export function status(config, topic, dir, { env = process.env, fetch = true } = {}) {
   if (!readBase(dir, topic) && planHome(config, topic, { env, fetch }) === "repo")
     return { code: 0, lines: ["in the repo"] };
-  const changed = unsaved(config, dir, topic, { env, fetch });
-  return changed.length
-    ? { code: 1, lines: [`unsaved: ${changed.join(", ")}`] }
-    : { code: 0, lines: ["saved"] };
+  const found = edits(config, dir, topic, { env, fetch });
+  if (!found.length) return { code: 0, lines: ["saved"] };
+  const behind = found.filter((e) => e.behind).map((e) => fileName(topic, e.kind));
+  return {
+    code: 1,
+    lines: [
+      `unsaved: ${found.map((e) => e.kind).join(", ")}`,
+      ...(behind.length ? [behindAdvice(topic, behind.join(", "))] : []),
+    ],
+  };
 }
 
 /**

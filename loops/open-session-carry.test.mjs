@@ -48,11 +48,11 @@ describe("a continued prd or plan session gets a first message", () => {
   it("a dead tab prd session with a record continues with the reopen line", () => {
     expect(choose()).toMatchObject({
       mode: "continue",
-      command: `${W} --managed -- --model opus --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t", { usageLimit: false }))}`,
+      command: `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t", { usageLimit: false }))}`,
     });
     // No record, or no managed flag: the same line.
     expect(choose({ record: null }).command).toBe(
-      `${W} -- --model opus --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t", { usageLimit: false }))}`,
+      `${W} -- --model opus --permission-mode auto --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t", { usageLimit: false }))}`,
     );
   });
 
@@ -60,13 +60,13 @@ describe("a continued prd or plan session gets a first message", () => {
     const c = choose({ dir: "/w/.loops/plan-u", branch: "plan/u" });
     expect(c.mode).toBe("continue");
     expect(c.command).toBe(
-      `cd /w/.loops/plan-u && ${WRAP} plan-u --managed -- --model opus --continue --remote-control plan-u ${q(carryOnPrompt("plan", "u", { usageLimit: false }))}`,
+      `cd /w/.loops/plan-u && ${WRAP} plan-u --managed -- --model opus --permission-mode auto --continue --remote-control plan-u ${q(carryOnPrompt("plan", "u", { usageLimit: false }))}`,
     );
   });
 
   it("--carry-on still gives the carry-on prompt", () => {
     expect(choose({ carryOn: true }).command).toBe(
-      `${W} --managed -- --model opus --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t"))}`,
+      `${W} --managed -- --model opus --permission-mode auto --continue --remote-control prd-t ${q(carryOnPrompt("prd", "t"))}`,
     );
   });
 
@@ -86,7 +86,7 @@ describe("a continued prd or plan session gets a first message", () => {
 
 describe("unchanged", () => {
   it("a fresh session keeps its resume prompt, with or without --carry-on", () => {
-    const fresh = `${W} --managed -- --model opus --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`;
+    const fresh = `${W} --managed -- --model opus --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`;
     expect(choose({ conversation: false }).command).toBe(fresh);
     expect(choose({ conversation: false, carryOn: true }).command).toBe(fresh);
     expect(choose({ record: { managed: true, rotating: true } })).toMatchObject({
@@ -99,13 +99,13 @@ describe("unchanged", () => {
     const hot = (/** @type {any} */ over) =>
       choose({ dir: "/w/hotfix-x", branch: "hotfix/x", record: { model: "sonnet" }, ...over }).command;
     expect(hot({})).toBe(
-      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --continue --remote-control hotfix-x`,
+      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --permission-mode auto --continue --remote-control hotfix-x`,
     );
     expect(hot({ carryOn: true })).toBe(
-      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --continue --remote-control hotfix-x`,
+      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --permission-mode auto --continue --remote-control hotfix-x`,
     );
     expect(hot({ record: { model: "sonnet", session: "abc" } })).toBe(
-      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --resume abc --remote-control hotfix-x`,
+      `cd /w/hotfix-x && ${WRAP} hotfix-x -- --model sonnet --permission-mode auto --resume abc --remote-control hotfix-x`,
     );
   });
 
@@ -141,7 +141,9 @@ describe("chooseFor on a real worktree", () => {
 
     const c = chooseFor(dir, projects, sessions);
     expect(c.mode).toBe("continue");
-    expect(c.command).toMatch(/ prd-t --managed -- --model opus --continue --remote-control prd-t '/);
+    expect(c.command).toMatch(
+      / prd-t --managed -- --model opus --permission-mode auto --continue --remote-control prd-t '/,
+    );
     expect(c.command.endsWith(q(carryOnPrompt("prd", "t", { usageLimit: false })))).toBe(true);
     expect(
       chooseFor(dir, projects, sessions, { carryOn: true }).command.endsWith(q(carryOnPrompt("prd", "t"))),

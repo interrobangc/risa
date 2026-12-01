@@ -84,7 +84,7 @@ describe("the drain", () => {
   });
 
   it("draining: no start, plan or reopen, and --resume doesn't override it; RISA_USAGE_WATCH=off does", () => {
-    reading(96);
+    reading(98.5);
     worktree("d", "prd/d");
     deadRecord("prd-d", { kind: "prd", topic: "d" });
     setRows([
@@ -93,11 +93,11 @@ describe("the drain", () => {
       { topic: "d", state: "running" },
     ]);
     const out = ok(["--once"], on);
-    expect(out).toMatch(/^\S+Z nothing: usage is draining: 5h 96%, at or over the drain line 95% \(until /);
+    expect(out).toMatch(/^\S+Z nothing: usage is draining: 5h 98.5%, at or over the drain line 98% \(until /);
     expect(out).toContain("  a: no start while usage is draining");
     expect(out).toContain("  p: no plan while usage is draining");
     expect(out).toContain("  d: its orchestrator died; not reopened while usage is draining");
-    expect(out).toContain("usage: now draining: 5h 96%");
+    expect(out).toContain("usage: now draining: 5h 98.5%");
     ok(["--resume"]);
     expect(ok(["--once"], on)).toMatch(/^\S+Z nothing: usage is draining/);
     expect(calls("new")).toEqual([]);
@@ -108,7 +108,7 @@ describe("the drain", () => {
   });
 
   it("--allow: the allowed topic starts while draining, shown in --dry-run and the drain's log line (RISA-813)", () => {
-    reading(96);
+    reading(98.5);
     setRows([
       { topic: "a", state: "planned" },
       { topic: "b", state: "planned" },
@@ -124,7 +124,7 @@ describe("the drain", () => {
       );
       const out = ok(["--once"], on);
       expect(out).toMatch(/^\S+Z start b/);
-      expect(out).toContain("usage: now draining: 5h 96%");
+      expect(out).toContain("usage: now draining: 5h 98.5%");
       expect(out).toContain("b is allowed past it");
       expect(dstate().drain).toMatchObject({ state: "draining", allow: "b" });
       expect(ok(["--allow", "none"])).toContain("drain allowance: none (was b)");
@@ -135,7 +135,7 @@ describe("the drain", () => {
   });
 
   it("draining ends nothing, and a session in a landing is never stopped", () => {
-    reading(96);
+    reading(98.5);
     const s = liveSession("prd-x", { kind: "prd", topic: "x" });
     const l = liveSession("prd-y", {
       kind: "prd",
@@ -148,7 +148,7 @@ describe("the drain", () => {
   });
 
   it("limited: ends each managed prd session (marked stalled), one in a landing only after it finishes; reports the hand-opened and backlog ones once", async () => {
-    reading(99);
+    reading(99.7);
     const x = liveSession("prd-x", { kind: "prd", topic: "x" });
     const kept = liveSession("backlog", { kind: "backlog" });
     // The landing: a land.sh under the session (as `pnpm prd land` runs it), until a file says stop.
@@ -168,7 +168,7 @@ describe("the drain", () => {
     await until(landing);
 
     const first = ok(["--once"], on);
-    expect(first).toMatch(/^\S+Z nothing: usage is limited: 5h 99%, at or over the stop line 98%/);
+    expect(first).toMatch(/^\S+Z nothing: usage is limited: 5h 99.7%, at or over the stop line 99.5%/);
     expect(first).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked stalled\\)`));
     expect(first).not.toContain("usage limited: ended backlog");
     expect(first).toContain(
@@ -227,7 +227,7 @@ describe("the drain", () => {
   });
 
   it("nothing opens a claude while limited: no reopen ask's helper, keep-alive, session request or probe", () => {
-    reading(99);
+    reading(99.7);
     const claudeCalls = join(state, "claude.calls");
     const claude = join(root, "claude-recording");
     writeFileSync(claude, `#!/usr/bin/env bash\necho "$*" >> ${claudeCalls}\n`);
@@ -302,12 +302,12 @@ describe("the drain", () => {
 
     it("the dispatcher's drain judges the current account, never its own environment's (PR #64's P1)", () => {
       // The dispatcher runs with no CLAUDE_CONFIG_DIR; the main account is draining, the backup isn't.
-      accountReading("reader-main", 96, mainDir());
+      accountReading("reader-main", 98.5, mainDir());
       accountReading("reader-backup", 20, backupDir());
-      reading(96);
+      reading(98.5);
       setRows([{ topic: "a", state: "planned" }]);
       const onMain = accountsEnv({ account: "main" });
-      expect(ok(["--dry-run"], onMain)).toMatch(/^nothing: usage is draining: 5h 96%/);
+      expect(ok(["--dry-run"], onMain)).toMatch(/^nothing: usage is draining: 5h 98.5%/);
       // Swapped to the backup: judged by its reading, so a start goes ahead.
       const onBackup = accountsEnv({
         account: "backup",
@@ -316,7 +316,7 @@ describe("the drain", () => {
       });
       expect(ok(["--dry-run"], onBackup)).toMatch(/^start a:/);
       // Without accounts, the environment's own (the default account's reader: draining).
-      expect(ok(["--dry-run"], on)).toMatch(/^nothing: usage is draining: 5h 96%/);
+      expect(ok(["--dry-run"], on)).toMatch(/^nothing: usage is draining: 5h 98.5%/);
     });
 
     it("a swap: an orchestrator still on the old account holds every start; past the grace it is ended, marked swap, and resumed at once", async () => {

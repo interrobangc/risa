@@ -35,8 +35,8 @@
 // (state-tender-start.mjs ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
 //
-// Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, RISA_USAGE_WATCH,
-// RISA_USAGE_STALE_MIN: drain.mjs),
+// Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
+// lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain.mjs),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_STATE_TENDER (off: no state tender).

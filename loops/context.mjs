@@ -301,13 +301,15 @@ export function tenderReminder(/** @type {number} */ size, /** @type {number} */
   return `Context watch: the tender is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off now, without asking: finish and mark the step in hand and file its report, take no other item, then run \`${toolCmd.prd} bye\` and do nothing after it; the dispatcher opens a fresh tender, and your marks are kept.`;
 }
 
-/** How a planner hands over: by what it commits, for a fresh planner on the same worktree. */
-function plannerHandOver(/** @type {string} */ topic, /** @type {boolean} */ auto) {
+/** A planner's rotate: a brief at the path `rotate --self --brief-path` names, then `rotate --self --brief`. */
+function plannerRotate() {
+  return `run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write it there (what's in hand and what's next; it points at the _Hand-over_ section), then run \`${toolCmd.prd} rotate --self --brief <that file>\`: a fresh planner opens on this worktree under the same name and model and this one ends, so say nothing after it`;
+}
+
+/** How a planner hands over: by what it commits and a brief, for a fresh planner on the same worktree. */
+function plannerHandOver(/** @type {string} */ topic) {
   const commit = `commit the PRD and plan as they stand on ${branchKinds().branch("plan", topic)} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan: what is done, what was decided and what is left`;
-  const fresh = `\`${toolCmd.prd} plan ${topic} --open\``;
-  if (auto)
-    return `To hand over: ${commit}; file the report with \`${toolCmd.prd} ask --topic ${topic} --report "<text>"\`, giving your size, what is left, and that \`${toolCmd.prd} end plan-${topic}\` then ${fresh} starts a fresh planner on the note; then stop and wait, without ending the session (the dispatcher would reopen this same conversation).`;
-  return `To hand over: ${commit}; tell the user in one line that a fresh planner takes over from the note, started in a new terminal with ${fresh}; then run \`${toolCmd.prd} end\` and say nothing after it.`;
+  return `To hand over: ${commit}; then ${plannerRotate()}.`;
 }
 
 export function plannerSoftReminder(
@@ -315,9 +317,9 @@ export function plannerSoftReminder(
   /** @type {number} */ soft,
   /** @type {number} */ hard,
   /** @type {string} */ topic,
-  auto = false,
+  _auto = false,
 ) {
-  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic, auto)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 export function plannerUrgentReminder(
@@ -325,18 +327,18 @@ export function plannerUrgentReminder(
   /** @type {number} */ urgent,
   /** @type {number} */ hard,
   /** @type {string} */ topic,
-  auto = false,
+  _auto = false,
 ) {
-  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic, auto)}`;
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic)}`;
 }
 
 export function plannerReminder(
   /** @type {number} */ size,
   /** @type {number} */ hard,
   /** @type {string} */ topic,
-  auto = false,
+  _auto = false,
 ) {
-  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Land the plan only if landing is the next step (the skeptic's go is in and only \`${toolCmd.prd} land\` is left); otherwise hand over now, without asking, starting no new exploring. ${plannerHandOver(topic, auto)}`;
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Land the plan only if landing is the next step (the skeptic's go is in and only \`${toolCmd.prd} land\` is left); otherwise hand over now, without asking, starting no new exploring. ${plannerHandOver(topic)}`;
 }
 
 /**
@@ -390,7 +392,7 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  * is given the orchestrator's, where the dispatcher's follow-up starts).
  * @param {any} current the record, or null
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, plan?: { topic: string, auto?: boolean } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, plan?: { topic: string } | null }} facts
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
  *   `plan`: a planner's topic and whether it runs unattended; its reminders are a planner's
@@ -413,7 +415,7 @@ export function hookDecision(
  * hookDecision's size part. Pure.
  * @param {any} current
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, plan?: { topic: string, auto?: boolean } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, plan?: { topic: string } | null }} facts
  * @returns {{ record: any, message: string | null }}
  */
 function sizeDecision(
@@ -467,7 +469,7 @@ function sizeDecision(
     record.remindedAt = at;
     if (asks) return { record, message: backlogNudge(size, limit, overUrgent ? urgent : undefined, inbox) };
     if (tender) return { record, message: tenderReminder(size, hard) };
-    if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.auto) };
+    if (plan) return { record, message: plannerReminder(size, hard, plan.topic) };
     return { record, message: orchestratorNudge(size, hard) };
   }
   // Past urgent and not past hard (a backlog or inbox session has no hard limit of its
@@ -479,7 +481,7 @@ function sizeDecision(
     record.remindedAt = at;
     const u = /** @type {number} */ (urgent);
     if (asks) return { record, message: backlogUrgentReminder(size, u, inbox) };
-    if (plan) return { record, message: plannerUrgentReminder(size, u, hard, plan.topic, plan.auto) };
+    if (plan) return { record, message: plannerUrgentReminder(size, u, hard, plan.topic) };
     return { record, message: orchestratorUrgentReminder(size, u, hard) };
   }
   if (asks)
@@ -492,7 +494,7 @@ function sizeDecision(
         : tender
           ? tenderSoftReminder(size, limit, hard)
           : plan
-            ? plannerSoftReminder(size, limit, hard, plan.topic, plan.auto)
+            ? plannerSoftReminder(size, limit, hard, plan.topic)
             : orchestratorSoftReminder(size, limit, hard),
     };
   // Past hard: at the crossing, then every remindMs.
@@ -501,7 +503,7 @@ function sizeDecision(
     return { record, message: null };
   record.remindedAt = at;
   if (tender) return { record, message: tenderReminder(size, hard) };
-  if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.auto) };
+  if (plan) return { record, message: plannerReminder(size, hard, plan.topic) };
   return { record, message: orchestratorReminder(size, hard) };
 }
 
@@ -722,10 +724,7 @@ function sizeReminder(
   const inbox = session.kind === "inbox" ? inboxRotate(dirname(dirname(sessions))) : "";
   const tender = session.kind === "tender";
   if (loop && (backlog || inbox || tender)) return null;
-  const plan =
-    session.kind === "plan"
-      ? { topic: session.topic || name.replace(/^plan-/, ""), auto: session.auto === true }
-      : null;
+  const plan = session.kind === "plan" ? { topic: session.topic || name.replace(/^plan-/, "") } : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
   if (typeof transcript !== "string") return null;
   const size = readSize(transcript, { agent: loop });
@@ -774,7 +773,7 @@ export function planCarryOnLine(
   } catch {
     /* no project config here: the default form */
   }
-  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary commit the PRD and plan as they stand on ${branch} with a _Hand-over_ section at the top of the plan, then tell the user in one line that \`${toolCmd.prd} plan ${topic} --open\` in a new terminal reopens it on ${to}, and only then run \`${toolCmd.prd} end\`.`;
+  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary commit the PRD and plan as they stand on ${branch} with a _Hand-over_ section at the top of the plan, then ${plannerRotate()}; the fresh planner opens on ${to}.`;
 }
 
 /**

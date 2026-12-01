@@ -10,7 +10,8 @@
 //
 // Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.mjs
 // readHandoff; none for a slice with no worktree), a headless slice's Stop hook's or,
-// for a subagent slice, its orchestrator's SubagentStop's (RISA-1352). A final one whose `at` is newer
+// for a subagent slice, its orchestrator's SubagentStop's (RISA-1352; an interim stop with
+// background work out is not final, RISA-1411). A final one whose `at` is newer
 // than the one last raised for that slice (state.json's `handoffs`) is action
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,

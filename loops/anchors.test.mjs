@@ -107,6 +107,17 @@ describe("anchorsOf", () => {
     const { symbols } = anchorsOf("Read (`package.json`) version, `pid`, `startedAt`, `scanSec`.", tops);
     expect(symbols).toEqual([]);
   });
+
+  it("attaches no symbol across a clause's conjunction (RISA-1387)", () => {
+    for (const text of [
+      "`console` is a key of `services` in `.risa/config.json`, and `UPDATED` contains the same command",
+      "`console` is a key of `services` in `.risa/config.json` and `UPDATED` contains the same command",
+      "`loops/x.mjs` and `fn`",
+    ]) {
+      const { symbols } = anchorsOf(text, tops);
+      expect(symbols).toEqual([]);
+    }
+  });
 });
 
 describe("mergedSlices", () => {
@@ -212,6 +223,24 @@ describe("checkAnchors", () => {
     expect(r.misses).toEqual([]);
     r = checkAnchors({ planText: plan(`${fields("scripts/loops/other.test.mjs")}${body}`), base });
     expect(r.misses).toEqual([{ slice: 1, kind: "path", path: "loops/t.test.mjs" }]);
+  });
+
+  it("passes a file the slice's own code writes, at every mention, but not a plain mention (RISA-1428)", () => {
+    const writes = [
+      "- It writes `landed.json` (`{ id, sha, at }`, atomically) under `<main>/.loops/.services/` and spawns `wait`.",
+      "- It exits 0 when `landed.json`'s `id` differs from its own.",
+    ].join("\n");
+    expect(checkAnchors({ planText: plan(writes), base }).misses).toEqual([]);
+    const under = "Keep `state.json` (`{ id }`) under `<main>/.loops/.services/`; read `state.json` again.";
+    expect(checkAnchors({ planText: plan(under), base }).misses).toEqual([]);
+    const plain = "Read `landed.json`'s `id` before each restart.";
+    expect(checkAnchors({ planText: plan(plain), base }).misses).toEqual([
+      { slice: 1, kind: "path", path: "landed.json" },
+    ]);
+    const repoDir = "Keep `state.json` under `scripts/loops/`.";
+    expect(checkAnchors({ planText: plan(repoDir), base }).misses).toEqual([
+      { slice: 1, kind: "path", path: "state.json" },
+    ]);
   });
 
   it("skips a slice with no table row that a merge subject for its topic names", () => {

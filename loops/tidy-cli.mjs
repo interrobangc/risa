@@ -28,6 +28,7 @@ import { existsSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
+import { quarantineLines } from "../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../ci/outstanding.mjs";
 import { collectFacts, parentOf } from "./inventory-facts.mjs";
 import { landedWithCode } from "./finish.mjs";
@@ -167,13 +168,10 @@ export function collectQuarantineDone(/** @type {string} */ main) {
         )
         .map((/** @type {{ id: string }} */ i) => i.id),
     );
-    return lines(text.out)
-      .filter((line) => !line.startsWith("#"))
-      .map((line) => {
-        const [file = "", name = "", item = ""] = line.split("\t");
-        return { file, name, item };
-      })
-      .filter((entry) => finished.has(entry.item));
+    // The list's lenient reader, which filing's prune and land's drop share.
+    return quarantineLines(text.out)
+      .filter((entry) => finished.has(entry.item))
+      .map(({ file, name, item }) => ({ file, name, item }));
   } catch {
     return [];
   }

@@ -264,3 +264,32 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
     }
   });
 });
+
+describe("session.sh's permission mode (RISA-1391)", () => {
+  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
+  const mode = () => args()[args().indexOf("--permission-mode") + 1];
+  const plan = (/** @type {string[]} */ claudeArgs, extra = {}) =>
+    spawnSync("bash", [join(tool, "loops/session.sh"), "plan-harbor", "--", ...claudeArgs], {
+      cwd: project,
+      encoding: "utf8",
+      env: { ...env, ...extra },
+    });
+
+  it("gives claude --permission-mode auto when the machine config names none", () => {
+    expect(plan(["--model", "opus", "a prompt"]).status).toBe(0);
+    expect(mode()).toBe("auto");
+  });
+
+  it("gives it the machine config's sessions.permissionMode, and keeps one the args give", () => {
+    const machine = join(root, "machine-permission.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({ repos: [{ path: project }], sessions: { permissionMode: "acceptEdits" } }),
+    );
+    expect(plan(["a prompt"], { RISA_MACHINE_CONFIG: machine }).status).toBe(0);
+    expect(mode()).toBe("acceptEdits");
+    expect(plan(["--permission-mode", "plan", "a prompt"], { RISA_MACHINE_CONFIG: machine }).status).toBe(0);
+    expect(args().filter((a) => a === "--permission-mode")).toHaveLength(1);
+    expect(mode()).toBe("plan");
+  });
+});
