@@ -3,8 +3,10 @@
 //
 // `pull` writes the store's copies into `<dir>/<paths.plans>/<topic>-<kind>.md`, adds those
 // paths to the repo's `info/exclude` (once), and records the base: one line per kind,
-// `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A local
-// copy that differs from its base is unsaved: `pull` refuses over it, `status` names it,
+// `<kind> <store blob or ->`, in the worktree's git dir (`risa-plans/<topic>.base`). A line may
+// add a third field, the blob of the same text as Prettier formats it (`reformat`, which
+// the check runs: loops/check-plan-format.mjs, RISA-1343): a copy that is either is
+// saved. A local copy that differs from its base is unsaved: `pull` refuses over it, `status` names it,
 // `save` writes it (one store commit, through the plan's home), refusing a file whose
 // store copy is no longer its base, and records the new bases. A blob is git's id of the
 // text (sha1 of `blob <length>\0<text>`), so no git runs in the store here.
@@ -24,8 +26,9 @@
 // copy only where the worktree has none. It is how a worktree holding newer copies than
 // the store's (a branch that tracked them before they moved; prd.sh's sync) saves them.
 //
-// A copy that differs from its base or the store's copy only in formatting (the same
-// through the worktree's Prettier, as a slice's format step leaves it) is no edit
+// The fallback for a copy reformatted outside the check (a hand-run Prettier, an older
+// release's check), so with no formatted blob recorded: one that differs from its base or
+// the store's copy only in formatting (the same through the worktree's Prettier) is no edit
 // (RISA-1348): `status` says saved, `save` has nothing to write, `rm` goes on.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -58,22 +61,28 @@ const readLocal = (path) => (existsSync(path) ? readFileSync(path, "utf8") : nul
 const basePath = (dir, topic) =>
   resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]));
 
-/** The recorded base, kind to blob ("-": none); null when the worktree never pulled the topic. */
+/** The recorded base, kind to blob ("-": none), and `<kind>+` to the formatted copy's blob; null when the worktree never pulled the topic. */
 function readBase(dir, topic) {
   const path = basePath(dir, topic);
   if (!existsSync(path)) return null;
   /** @type {Record<string, string>} */
   const base = {};
   for (const line of readFileSync(path, "utf8").split("\n")) {
-    const [kind, id] = line.trim().split(/\s+/);
+    const [kind, id, formatted] = line.trim().split(/\s+/);
     if (kind && id) base[kind] = id;
+    if (kind && formatted) base[`${kind}+`] = formatted;
   }
   return base;
 }
 function writeBase(dir, topic, /** @type {Record<string, string>} */ base) {
   const path = basePath(dir, topic);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, PLAN_KINDS.map((kind) => `${kind} ${base[kind] ?? "-"}\n`).join(""));
+  writeFileSync(
+    path,
+    PLAN_KINDS.map(
+      (kind) => `${kind} ${base[kind] ?? "-"}${base[`${kind}+`] ? ` ${base[`${kind}+`]}` : ""}\n`,
+    ).join(""),
+  );
 }
 
 /**
@@ -177,12 +186,38 @@ function unsaved(config, dir, topic, { env = process.env, fetch = true, texts } 
   return PLAN_KINDS.filter((kind) => {
     const path = localPath(config, dir, topic, kind);
     const text = readLocal(path);
+    if (text === null) return false;
+    const id = blob(text);
+    // The check's own reformat records its blob (RISA-1343); Prettier's comparison is the fallback.
     return (
-      text !== null &&
-      blob(text) !== (base[kind] ?? "-") &&
+      id !== (base[kind] ?? "-") &&
+      id !== base[`${kind}+`] &&
       !formatOnly(config, dir, topic, kind, path, text, base, { env, fetch, texts })
     );
   });
+}
+
+/**
+ * Writes TEXT, the KIND copy as Prettier formats it, over the worktree's copy; a copy
+ * that was saved stays saved (its base records TEXT's blob beside the store's), so the
+ * format makes no unsaved edit (RISA-1348). An unsaved copy stays unsaved.
+ * @param {Record<string, any>} config a config with paths.plans
+ * @param {string} dir the worktree
+ * @param {string} topic
+ * @param {PlanKind} kind
+ * @param {string} text
+ */
+export function reformat(config, dir, topic, kind, text) {
+  const path = localPath(config, dir, topic, kind);
+  const before = readLocal(path);
+  writeFileSync(path, text);
+  const base = readBase(dir, topic);
+  if (!base || before === null) return;
+  const was = blob(before);
+  if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return;
+  if (blob(text) === base[kind]) delete base[`${kind}+`];
+  else base[`${kind}+`] = blob(text);
+  writeBase(dir, topic, base);
 }
 
 /** Whether REF in DIR holds the topic's PRD or plan under paths.plans. */
@@ -369,7 +404,10 @@ export function save(config, topic, dir, message, { env = process.env, log } = {
     message || `docs(${topic}): save ${files}`,
     { env, ...(log ? { log } : {}) },
   );
-  for (const kind of changed) base[kind] = blob(/** @type {string} */ (texts[kind]));
+  for (const kind of changed) {
+    base[kind] = blob(/** @type {string} */ (texts[kind]));
+    delete base[`${kind}+`];
+  }
   writeBase(dir, topic, base);
   const planning = /** @type {{ repo: string }} */ (planningStore(config));
   return { code: 0, lines: [`saved ${files} to ${planning.repo}${sha ? ` as ${sha.slice(0, 7)}` : ""}`] };

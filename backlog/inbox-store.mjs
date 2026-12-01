@@ -15,7 +15,10 @@
 // in all; then it fails, naming git's last push error, and nothing was written. A
 // write holds a lock folder in the clone (`write.lock`, backlog/lock.mjs's withLock)
 // across its fetch, edit and push, so this machine's writers queue instead of racing
-// each other (RISA-1295). A remote with no
+// each other (RISA-1295). Its readers' fetches don't queue, so a fetch that loses a
+// race for the tracking ref's lock (git's "cannot lock ref") is tried again, FETCH_TRIES
+// times in all, FETCH_BACKOFF_MS apart and doubling, before the read or write gives up
+// (RISA-1351); any other failed fetch isn't. A remote with no
 // branch (emptied, or replaced by an empty repo) clears the ref: nothing to read,
 // and the next write starts the branch.
 //
@@ -45,6 +48,10 @@ export const TRIES = 7;
 export const BACKOFF_MS = 200;
 /** No wait is longer. TRIES' waits stay under the lock's 30 s stale age. */
 export const BACKOFF_CAP_MS = 5_000;
+/** Fetches tried when each loses the tracking ref's lock to another fetch on the clone. */
+export const FETCH_TRIES = 4;
+/** The first wait after a fetch lost the ref lock; each next one doubles. */
+export const FETCH_BACKOFF_MS = 100;
 /** The write lock's folder in the clone. */
 export const WRITE_LOCK = "write.lock";
 /** The store's one branch. */
@@ -163,15 +170,21 @@ export function storeFor(repo, { env = process.env } = {}) {
   /**
    * Fetches the branch; false when the remote can't be reached. A remote that answers
    * with no branch (empty) is reachable, and clears the tracking ref: its old tip is gone.
+   * A fetch that lost the tracking ref's lock to another one (refLockLost) is tried
+   * again after a short wait (SLEEP: a test's seam), FETCH_TRIES times in all.
    */
   let fetchError = "";
-  const fetch = () => {
+  const fetch = ({ sleep = sleepSync } = /** @type {{ sleep?: (ms: number) => void }} */ ({})) => {
     fetchError = "";
-    try {
-      run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
-      return true;
-    } catch (e) {
-      fetchError = gitError(e);
+    for (let tries = 1; tries <= FETCH_TRIES; tries++) {
+      try {
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
+        return true;
+      } catch (e) {
+        fetchError = gitError(e);
+        if (!refLockLost(e) || tries === FETCH_TRIES) break;
+      }
+      sleep(FETCH_BACKOFF_MS * 2 ** (tries - 1));
     }
     const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
     if (heads !== "") return false;
@@ -246,7 +259,7 @@ export function storeFor(repo, { env = process.env } = {}) {
     let pushError = "";
     try {
       for (let tries = 1; tries <= TRIES; tries++) {
-        if (!fetch())
+        if (!fetch({ sleep }))
           throw new StoreError(
             `couldn't fetch the inbox store (${repo}): ${fetchError || "the fetch failed"}; nothing was written`,
           );
@@ -421,6 +434,18 @@ const gitError = (/** @type {unknown} */ e) => {
     .map((l) => l.trim())
     .filter(Boolean);
   return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "";
+};
+
+/**
+ * Whether a failed git command lost a ref's lock to another process: "cannot lock ref",
+ * or its "is at X but expected Y" (the ref moved under it).
+ * @param {unknown} e
+ */
+export const refLockLost = (e) => {
+  const err = /** @type {{ stderr?: unknown, message?: string }} */ (e);
+  return /cannot lock ref|is at [0-9a-f]+ but expected [0-9a-f]+/i.test(
+    `${err?.stderr ?? ""}\n${err?.message ?? ""}`,
+  );
 };
 
 /**
