@@ -9,6 +9,7 @@ const docs = new URL("./docs/", import.meta.url);
 const LAST = {
   "backlog.md": "## Deciding what's next",
   "hotfix.md": "# Hotfix handbook",
+  "hub.md": "## Moving the hub",
   "inbox.md": "## Research notes",
   "loop.md": "## Loop rules",
   "machinery.md": "## Worktrees and leases",

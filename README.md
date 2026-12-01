@@ -119,7 +119,7 @@ in `CHANGELOG.md`.
 ## The role docs
 
 Each session reads its role's doc: `risa doc <role> [section]` prints it (the roles:
-`backlog`, `hotfix`, `inbox`, `loop`, `machinery`, `orchestration`, `orchestrator`,
+`backlog`, `hotfix`, `hub`, `inbox`, `loop`, `machinery`, `orchestration`, `orchestrator`,
 `planner`, `project-config`, `recovery`, `ship`; `risa doc` with no role lists them).
 They live in `loops/docs/`; a project extends one with its config's
 `roles.<role>.additions`. `risa doc project-config` covers the config itself.
