@@ -39,16 +39,19 @@ lease_free_slot() {
 
 # slice_merged DIR → true when the worktree is on slice/<topic>/<n> and its tip
 # was merged into prd/<topic> (it's a merge's second parent there), so the
-# slice is done. A new slice whose tip is still its base doesn't count.
+# slice is done. A new slice whose tip is still its base doesn't count. The log
+# is read whole before it's searched: a `grep -q` at the pipe's end exits at the
+# first match, so under a caller's pipefail the pipe read 141 (RISA-1382).
 slice_merged() {
-  local branch tip parent
+  local branch tip parent seconds
   branch=$(git -C "$1" branch --show-current 2>/dev/null) || return 1
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   parent=$(parent_of "$branch")
   tip=$(git -C "$1" rev-parse HEAD 2>/dev/null) || return 1
   git -C "$1" rev-parse --verify --quiet "$parent" >/dev/null || return 1
   git -C "$1" merge-base --is-ancestor "$tip" "$parent" || return 1
-  git -C "$1" log --merges --format='%P' -n 2000 "$parent" | awk '{for (i = 2; i <= NF; i++) print $i}' | grep -qx "$tip"
+  seconds=$(git -C "$1" log --merges --format='%P' -n 2000 "$parent") || return 1
+  [[ $'\n'"$(awk '{for (i = 2; i <= NF; i++) print $i}' <<<"$seconds")"$'\n' == *$'\n'"$tip"$'\n'* ]]
 }
 
 # slice_held DIR → for a merged slice its wave still needs, prints why and returns
