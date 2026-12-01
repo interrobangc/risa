@@ -34,7 +34,12 @@
 //                     reused, one at another commit refused), then runs from it, here:
 //                     loops/machine.mjs check, bin/risa --root (it must print the
 //                     install), bin/risa doc planner and bin/risa backlog list, each to
-//                     exit 0 (their output kept off the facts). Prints install=<dir> and
+//                     exit 0 (their output kept off the facts). Then migrates the hub
+//                     (migrateHub, fleet-state-2): with no hub URL here it says it skipped;
+//                     else it runs the install's bin/risa db migrate, printing its output,
+//                     and refuses only when the hub can't be reached or its schema is below
+//                     the install's LOWEST_SCHEMA (a refused contract step at or above it is
+//                     a line and a pass). Prints install=<dir> and
 //                     link=<the ln line>; ~/.local/bin is never touched.
 //   notify <version>  each other repo in the machine config whose config's risaVersion
 //                     is below the version gets one report (topic risa-release) in its
@@ -71,13 +76,16 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
-import { MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
+import { maskUrl } from "../loops/db-cli.mjs";
+import { connect, schemaOf } from "../loops/hub-db.mjs";
+import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
 import { storeNameOf } from "../loops/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
@@ -544,8 +552,90 @@ const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ 
 /** How long one smoke step may take. */
 const STEP_MS = 120_000;
 
+/** The hub's schema at URL, through this checkout's hub-db.mjs; HubDown when it can't be reached. */
+export async function readHubSchema(/** @type {string} */ url) {
+  const db = await connect(url);
+  try {
+    return await schemaOf(db);
+  } finally {
+    await db.end();
+  }
+}
+
+/** The lowest schema the install at DIR needs: its hub-db.mjs's LOWEST_SCHEMA (0 without one). */
+export async function installFloor(/** @type {string} */ dir) {
+  const file = join(dir, "loops", "hub-db.mjs");
+  if (!existsSync(file)) return 0;
+  return Number((await import(pathToFileURL(file).href)).LOWEST_SCHEMA ?? 0);
+}
+
+/**
+ * The smoke's migrate step (fleet-state-2, US 7): the hub's schema brought to the release
+ * installed at DIR, so machines taking it don't fall into degraded mode. With no hub URL
+ * here (machine.mjs hubUrlOf), it says it skipped. Else it runs the install's
+ * `bin/risa db migrate`, printing its output, reads the hub's schema and refuses when the
+ * hub can't be reached or the schema is below the install's floor; a migrate that fails
+ * with the schema at or above it (a refused contract step) is a line and a pass.
+ * @param {string} dir the install
+ * @param {string} version
+ * @param {{ env?: Record<string, string | undefined>, machine?: import("../loops/machine.mjs").Machine | null,
+ *   run?: (cmd: string, args: string[], opts: { env: Record<string, string | undefined> }) =>
+ *     { status: number | null, stdout?: string | null, stderr?: string | null, error?: Error, signal?: string | null },
+ *   readSchema?: (url: string) => Promise<number>, lowest?: number, out?: (l: string) => void }} [deps]
+ */
+export async function migrateHub(dir, version, deps = {}) {
+  const env = deps.env ?? process.env;
+  const out = deps.out ?? say;
+  const tag = `v${version}`;
+  /** @type {string | null} */
+  let url = null;
+  try {
+    url = hubUrlOf(deps.machine !== undefined ? deps.machine : loadMachineConfig({ env }), env);
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    refuse(`the machine config doesn't load: ${e.problems.join("; ")}`);
+  }
+  if (!url) {
+    out(
+      "migrate: no hub URL on this machine (RISA_HUB_URL or the machine config's hub.url): skipped; run risa db migrate where there is one before machines take the release",
+    );
+    return;
+  }
+  const shown = maskUrl(url);
+  const run =
+    deps.run ??
+    ((cmd, args, opts) =>
+      spawnSync(cmd, args, {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: STEP_MS,
+        ...opts,
+      }));
+  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env });
+  for (const l of `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").filter(Boolean)) out(`migrate: ${l}`);
+  const lowest = deps.lowest ?? (await installFloor(dir));
+  let schema;
+  try {
+    schema = await (deps.readSchema ?? readHubSchema)(url);
+  } catch (e) {
+    refuse(
+      `the hub at ${shown} can't be reached (${maskUrl(e instanceof Error ? e.message : String(e))}): once it answers, run ${tag}'s risa db migrate, then risa ship ${version}`,
+    );
+  }
+  const exit = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
+  if (schema < lowest)
+    refuse(
+      `the hub at ${shown} is at schema ${schema}, below the ${lowest} ${tag} needs${r.status === 0 ? "" : ` (risa db migrate: ${exit})`}: fix it and run ${tag}'s risa db migrate, then risa ship ${version}`,
+    );
+  if (r.status !== 0)
+    out(
+      `migrate: ${tag}'s risa db migrate failed (${exit}), but the hub's schema ${schema} meets its ${lowest}: passing`,
+    );
+  else out(`migrate: the hub at ${shown} is at schema ${schema} (${tag} needs ${lowest})`);
+}
+
 /** The smoke verb. */
-export function smoke(/** @type {string} */ version) {
+export async function smoke(/** @type {string} */ version) {
   const tag = `v${version}`;
   const dir = installDir(version);
   const tagRef = `refs/tags/${tag}^{commit}`;
@@ -580,6 +670,7 @@ export function smoke(/** @type {string} */ version) {
     if (name === "bin/risa --root" && real(r.stdout.trim()) !== real(dir))
       refuse(`${tag}'s ${name} printed ${r.stdout.trim() || "nothing"}, not ${dir}`);
   }
+  await migrateHub(dir, version);
   say(`install=${dir}`);
   say(`link=ln -sf ${dir}/bin/risa ~/.local/bin/risa`);
 }
