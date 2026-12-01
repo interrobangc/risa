@@ -803,6 +803,15 @@ describe("plan and backlog", () => {
     expect(ok("backlog")).toContain("You are the new backlog/inbox planning agent.");
   });
 
+  it("plan: past the hard context limit the planner rotates itself with a brief (RISA-1405)", () => {
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      expect(plan).toMatch(
+        /\*\*Past its hard limit\*\*.*`[^`]+ rotate --self --brief-path` for where to write a brief.*`[^`]+ rotate --self --brief <that file>`/,
+      );
+      expect(plan).not.toContain("past its hard one hand over as it says");
+    }
+  });
+
   it("plan reads a former id prefix's ids as the current prefix's", () => {
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     Object.assign(config.backlog, { idPrefix: "RISA", formerIdPrefix: "B", zoneOverflowItem: "RISA-750" });
