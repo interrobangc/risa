@@ -38,6 +38,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
   JobRefusal,
+  callerIdName,
   callerOwner,
   checkoutOf,
   finishJob,
@@ -203,7 +204,7 @@ export function startAgent(args, env, cwd) {
   if (!machineMod().headlessKinds(machine).includes("side")) throw new JobRefusal(OFF_LINE);
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
-  const id = newId(owner, new Date());
+  const id = newId(callerIdName(env, cwd), new Date());
   writeRecord(dir, {
     ...newAgentRecord({
       id,

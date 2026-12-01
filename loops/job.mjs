@@ -41,7 +41,9 @@
 // The owner is RISA_SESSION_NAME, else the worktree's name, else `main`. Slice agents
 // share their orchestrator's session name, so `--mine` also needs the record's
 // `checkout` (its checkout's top, a realpath; an older record's `cwd`) to be the
-// caller's (RISA-1327). States:
+// caller's (RISA-1327). The id is named after the linked worktree it started in, else
+// the owner, so a slice's job reads its own name, not its orchestrator's (RISA-1361).
+// States:
 // waiting (its runner sleeps until `at`, then sets running), running, done (exit 0),
 // failed, stopped, lost (a waiting or running record whose runner's pid is gone or
 // reused: alive means live with `runnerCmd` in its command line, as lease.sh guards a
@@ -118,8 +120,19 @@ export function ownerOf(env, cwd, main) {
 }
 
 /**
- * A job's id: `<owner>-<yyyymmdd-hhmmss>-<4 hex>` (local time; the owner's characters
- * outside [A-Za-z0-9._-] become `-`).
+ * What a job's id is named after: the linked worktree's name when CWD (the checkout's
+ * top) is one (not MAIN), else the owner (RISA-1361).
+ * @param {Record<string, string | undefined>} env @param {string} cwd @param {string} main
+ */
+export function idNameOf(env, cwd, main) {
+  if (cwd && main && resolve(cwd) !== resolve(main)) return basename(cwd);
+  return ownerOf(env, cwd, main);
+}
+
+/**
+ * A job's id: `<name>-<yyyymmdd-hhmmss>-<4 hex>` (local time; NAME is the linked
+ * worktree's, else the owner, as `idNameOf` gives it; its characters outside
+ * [A-Za-z0-9._-] become `-`).
  * @param {string} owner @param {Date} now @param {string} [hex]
  */
 export function newId(owner, now, hex = randomBytes(2).toString("hex")) {
@@ -245,6 +258,13 @@ export function callerOwner(env, cwd) {
   return ownerOf(env, top ? realpathSync(top) : "", main ? realpathSync(main) : "");
 }
 
+/** The name the caller's job ids take. @param {Record<string, string | undefined>} env @param {string} cwd */
+export function callerIdName(env, cwd) {
+  const top = checkoutTop(cwd);
+  const main = mainCheckout(cwd);
+  return idNameOf(env, top ? realpathSync(top) : "", main ? realpathSync(main) : "");
+}
+
 const recordPath = (/** @type {string} */ dir, /** @type {string} */ id) => join(dir, `${id}.json`);
 export const logPath = (/** @type {string} */ dir, /** @type {string} */ id) => join(dir, `${id}.log`);
 
@@ -341,7 +361,7 @@ export function start(args, env, cwd) {
   if (i >= args.length || !cmd.length) throw new JobRefusal(`give a command after --; ${USAGE}`);
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
-  const id = newId(owner, new Date());
+  const id = newId(callerIdName(env, cwd), new Date());
   writeRecord(dir, {
     ...newRecord({
       id,
