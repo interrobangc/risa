@@ -11,8 +11,9 @@
 // a flag while an installed release is newer than the one the `risa` link runs, and the
 // configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
 // `Services:` and one line per service this machine runs for the main checkout
-// (~/.risa/services.json), after a `services: <problem>` line per problem; nothing
-// when it runs none. Their health checks share SERVICES_HEALTH_MS.
+// (~/.risa/services.json), after a `services: <problem>` line per problem. Its serve
+// warnings (service-serve.mjs) go under each service's line, or `serve: unknown (...)`
+// once at the end; nothing when it runs none. Their health checks share SERVICES_HEALTH_MS.
 // Ended sessions older than a day are left out to keep the list short. Each part
 // runs in a child process of its own, side by side: one still running at its bound
 // (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
@@ -55,6 +56,7 @@ import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { loadServicesFile, servicesFor } from "./service-config.mjs";
+import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
 import { serviceLine, stateOf } from "./service-state.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -500,7 +502,13 @@ export function servicesPart({ main, env = process.env, now = Date.now() }) {
     const host = serviceHost(env);
     const boundMs = Math.floor(SERVICES_HEALTH_MS / services.length);
     lines.push("Services:");
-    for (const svc of services) lines.push(serviceLine(svc, stateOf(svc, { host, env, boundMs }), now));
+    const states = services.map((svc) => stateOf(svc, { host, env, boundMs }));
+    const serve = serveCheck(services, { env });
+    services.forEach((svc, i) => {
+      lines.push(serviceLine(svc, states[i], now));
+      for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
+    });
+    if (serve.unknown) lines.push(SERVE_UNKNOWN);
   }
   return lines.length ? `${lines.join("\n")}\n\n` : "";
 }

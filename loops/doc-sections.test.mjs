@@ -18,6 +18,7 @@ const LAST = {
   "planner.md": "## The plan's shape",
   "project-config.md": "# The project config and the core's line",
   "recovery.md": "# Recovery",
+  "services.md": "## Tailscale and secrets",
   "ship.md": "# Ship",
 };
 
