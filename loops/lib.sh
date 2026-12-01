@@ -537,13 +537,15 @@ migrations_current() {
 # the checkout the shell is in), ARGs passed on as given; refused, the server
 # never started, while its migrations trail (migrations_current). A --stop is
 # never refused. `serve` and the browser checks both start servers through it.
+# The hook runs under the worktree's typegen lock (with_typegen_lock): a serve
+# hook builds, typegen with it, and a landing's typecheck may run one there.
 serve_stack() {
   local name=${1:-} dir a
   [[ -z $name || $name == -* ]] && name=$(here_name)
   if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
   for a in "$@"; do [[ $a == --stop ]] && { stack_hook serve "$@"; return; }; done
   migrations_current "$dir" || return 1
-  stack_hook serve "$@"
+  if [[ -d $dir ]]; then with_typegen_lock "$dir" stack_hook serve "$@"; else stack_hook serve "$@"; fi
 }
 
 # server_pids PORT → pids listening on PORT.
@@ -1066,6 +1068,64 @@ _backlog_lock_guard_stale() { :; }
 # stale under the guard, just before it replaces it (a test redefines it to let a
 # second taker in there, which only a takeover without the guard does).
 _backlog_lock_taking() { :; }
+
+# with_typegen_lock DIR CMD… → run CMD under DIR's typegen lock, so two runs of
+# the project's typegen in one worktree (serve_stack's serve hook beside a
+# landing's unsynced typecheck) go one after the other, not at once: a
+# react-router typegen dies ENOTEMPTY on a types folder the other is rewriting
+# (RISA-1328). The lock is a directory in DIR's git dir holding its holder's pid
+# and start time; the holder drops it when CMD ends, and a waiter takes over one
+# whose holder is gone (killed, or a reused pid) under the backlog lock's guard
+# (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
+with_typegen_lock() {
+  local dir=$1 lock me said="" status
+  shift
+  lock="$(git -C "$dir" rev-parse --absolute-git-dir)/$project_name-typegen.lock" || return 1
+  me=${BASHPID:-$$}
+  until mkdir "$lock" 2>/dev/null && _typegen_lock_own "$lock" "$me"; do
+    if [[ -z $said ]]; then
+      echo "waiting for the typegen already running in $dir to finish (pid $(_typegen_lock_pid "$lock"); $lock)" >&2
+      said=1
+    fi
+    if _typegen_lock_dead "$lock" && _take_dead_typegen_lock "$lock" "$me"; then break; fi
+    sleep 0.2
+  done
+  if ("$@"); then status=0; else status=$?; fi
+  rm -rf "$lock"
+  return "$status"
+}
+# _typegen_lock_own LOCK PID → writes PID and its start time into LOCK.
+_typegen_lock_own() { printf '%s\n%s\n' "$2" "$(ps -p "$2" -o lstart= 2>/dev/null | xargs)" > "$1/holder.tmp" && mv "$1/holder.tmp" "$1/holder"; }
+# _typegen_lock_pid LOCK → the holder's pid, or nothing.
+_typegen_lock_pid() { sed -n 1p "$1/holder" 2>/dev/null; }
+# _typegen_lock_dead LOCK → true when LOCK's holder is gone: its pid isn't
+# running, or runs a process started at another time (a reused pid). A lock with
+# no holder yet is dead only past 10 s (its maker died between the two steps).
+_typegen_lock_dead() {
+  local pid="" started=""
+  { read -r pid; read -r started; } < "$1/holder" 2>/dev/null || true
+  if [[ -z $pid ]]; then
+    [[ -d $1 ]] && _lock_older "$1" 10
+    return
+  fi
+  ! kill -0 "$pid" 2>/dev/null || [[ $(ps -p "$pid" -o lstart= 2>/dev/null | xargs) != "$started" ]]
+}
+# _take_dead_typegen_lock LOCK PID → true when PID now holds LOCK: under the
+# guard it re-checks LOCK's holder (another waiter may have taken it since) and
+# replaces it only while still dead.
+_take_dead_typegen_lock() {
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
+    return 1
+  fi
+  if _typegen_lock_dead "$lock"; then
+    rm -rf "$lock"
+    if mkdir "$lock" 2>/dev/null && _typegen_lock_own "$lock" "$2"; then taken=0; fi
+  fi
+  _drop_guard "$guard" "$owner"
+  return "$taken"
+}
 
 # push_trunk → push the main checkout's dev to origin/dev, fast-forward only
 # (never forced), under the backlog lock. When origin/dev has commits dev lacks
