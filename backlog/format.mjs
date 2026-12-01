@@ -190,13 +190,20 @@ const num = (id) => IDS.num(id);
 export const nextId = (b) =>
   IDS.id([...b.items.map((i) => i.id), ...(b.reserved ?? [])].reduce((m, id) => Math.max(m, num(id)), 0) + 1);
 
-/** @param {Backlog} b @param {string} id @returns {Item} */
-export function find(b, id) {
+/**
+ * An item in backlog.md. An archived one is refused: `archivedFlag` (a command that
+ * takes `--archived`) names the flag, else `backlog reopen`, which moves it back.
+ * @param {Backlog} b @param {string} id @param {{ archivedFlag?: boolean }} [o] @returns {Item}
+ */
+export function find(b, id, o = {}) {
   const norm = normId(id);
   const it = b.items.find((i) => i.id === norm);
   if (!it && b.archived?.includes(norm))
     throw new BacklogError(
-      `${norm} is archived (${config.paths.archive}); pass --archived to change it there`,
+      `${norm} is archived (${config.paths.archive}); ` +
+        (o.archivedFlag
+          ? "pass --archived to change it there"
+          : `reopen it first (${toolCmd.backlog} reopen ${norm} --why <text>)`),
     );
   if (!it) throw new BacklogError(`no item ${norm}`);
   return it;
