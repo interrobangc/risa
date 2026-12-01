@@ -420,12 +420,16 @@ describe("blame says what it waits for (RISA-1365)", () => {
     expect(await run(w)).toBe(2);
     const seen = before() ?? [];
     expect(seen[0]).toBe(`blame: slice/t/5 at ${SHA.slice(0, 8)} against dev ${DEV.slice(0, 8)}`);
-    expect(seen[1]).toBe(
+    expect(seen.slice(1, 3)).toEqual([
+      `  not yet compared with dev: ${UNIT}: one`,
+      `  not yet compared with dev: ${UNIT2}: two`,
+    ]);
+    expect(seen[3]).toBe(
       `  running 2 failing test files (unit) on dev ${DEV.slice(0, 8)} to compare, waiting up to 30 min`,
     );
-    expect(seen).toHaveLength(2);
+    expect(seen).toHaveLength(4);
     const ended = w.lines.findIndex((l) => /^ {2}dev's run ended after \d+m\d\ds: green$/.test(l));
-    expect(ended).toBeGreaterThan(1);
+    expect(ended).toBeGreaterThan(3);
     expect(w.lines.findIndex((l) => l.includes("the branch's"))).toBeGreaterThan(ended);
   });
 
@@ -488,6 +492,91 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const other = trunkHas(verdict({ commit: SHA, kind: "green" }));
     await run(other);
     expect(other.calls.some((c) => c.startsWith("git push"))).toBe(true);
+  });
+});
+
+describe("blame names the failures before it compares (RISA-1438)", () => {
+  const TRUNK_PARENT = "c".repeat(40);
+  /** The lines printed when the trunk run is pushed, the start of its wait. */
+  const atPush = (/** @type {any} */ w) => {
+    /** @type {string[] | null} */ let seen = null;
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) => {
+      if (args[0] === "push" && !seen) seen = [...w.lines];
+      return git(args);
+    };
+    return () => seen;
+  };
+
+  it("prints a one-failure verdict's test and its slices before any trunk run is requested", async () => {
+    const w = world({
+      merges: [
+        { subject: "chore(t): merge slice/t/3 (slice 3)", files: ["scripts/loops/a.mjs"] },
+        { subject: "chore(t): merge slice/t/4 (slice 4)", files: ["web/b.js"] },
+      ],
+    });
+    const before = atPush(w);
+    expect(await run(w)).toBe(2);
+    expect(before()).toEqual([
+      `blame: slice/t/5 at ${SHA.slice(0, 8)} against dev ${DEV.slice(0, 8)}`,
+      `  not yet compared with dev: ${UNIT}: one (slices 3)`,
+      `  running 1 failing test file (unit) on dev ${DEV.slice(0, 8)} to compare, waiting up to 30 min`,
+    ]);
+    expect(w.lines).toContain(`  the branch's: ${UNIT}: one (slices 3)`);
+    expect(w.calls.filter((c) => c.startsWith("git log --merges"))).toHaveLength(1);
+  });
+
+  /** A trunk tip DEV with no run of its own, its first parent TRUNK_PARENT a green push run. */
+  const parentGreen = (/** @type {string[]} */ tipFiles) => {
+    const w = world({ dev: verdict({ commit: TRUNK_PARENT, kind: "green" }) });
+    const { git, gh } = w.io;
+    w.io.git = (/** @type {string[]} */ args) => {
+      if (args[0] === "rev-list" && args.at(-1) === DEV) {
+        w.calls.push(`git ${args.join(" ")}`);
+        return { ok: true, out: [DEV, TRUNK_PARENT].join("\n") };
+      }
+      if (args[0] === "diff" && args[2] === "--no-renames" && args[4] === DEV) {
+        w.calls.push(`git ${args.join(" ")}`);
+        return { ok: true, out: tipFiles.join("\n") };
+      }
+      return git(args);
+    };
+    w.io.gh = (/** @type {string[]} */ args) => {
+      if (args[1] === "list" && args.includes("--commit") && args.includes(TRUNK_PARENT)) {
+        w.calls.push(`gh ${args.join(" ")}`);
+        const own = {
+          databaseId: 3,
+          headSha: TRUNK_PARENT,
+          headBranch: "dev",
+          workflowName: "CI",
+          status: "completed",
+          conclusion: "success",
+          createdAt: "2026-11-22T09:00:00Z",
+        };
+        return { ok: true, out: JSON.stringify([own]) };
+      }
+      return gh(args);
+    };
+    return w;
+  };
+
+  it("reads a covering verdict behind the trunk's tip past docs or tooling, and requests no run", async () => {
+    const w = parentGreen(["docs/a.md"]);
+    expect(await run(w)).toBe(2);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.lines).toContain(
+      `  dev ${DEV.slice(0, 8)} has none; reading dev ${TRUNK_PARENT.slice(0, 8)}'s green unit verdict (only docs, tooling or CI lists since): no run`,
+    );
+    expect(w.lines.some((l) => l.startsWith("  not yet compared"))).toBe(false);
+    expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT))).toBe(true);
+  });
+
+  it("still requests the run when no verdict on the trunk covers it", async () => {
+    const w = parentGreen(["web/a.js"]);
+    await run(w);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(true);
+    expect(w.calls.some((c) => c.includes(`--commit ${TRUNK_PARENT}`))).toBe(false);
+    expect(w.lines.some((l) => l.includes("has none; reading"))).toBe(false);
   });
 });
 
