@@ -11,9 +11,11 @@ import { batchWindow, ConfigError, loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import {
+  ALL_GONE,
   closeTakes,
   dropTaken,
   eligible,
+  goneOutcome,
   landedOutcome,
   leadOutcome,
   emptyQueue,
@@ -137,6 +139,48 @@ describe("closeTakes", () => {
     expect(closeTakes(settled, facts).members.map((m) => m.branch)).toEqual(["prd/b", "prd/c"]);
   });
 
+  it("an oldest taken window whose members are all gone settles as a fallback, and the next window's close takes its members; a live member still waits (RISA-1363)", () => {
+    const a = joinQueue(emptyQueue(), member("prd/a", 300), T0);
+    const a2 = joinQueue(a.queue, member("prd/a2", 301), T0 + 1);
+    const b = joinQueue(markTaken(a2.queue, a.window.stamp, T0), member("prd/b", 302), T0 + MIN);
+    const dead = (pid) => pid === 302;
+    const facts = { alive: dead, tipOf: tipsUnmoved, stamp: b.window.stamp };
+    expect(closeTakes(b.queue, facts).waiting).toMatch(a.window.stamp);
+
+    const none = { lead: null, outcome: null };
+    const gone = goneOutcome(b.queue, { ...none, alive: dead });
+    expect(gone).toEqual({
+      stamp: a.window.stamp,
+      members: [
+        { branch: "prd/a", tip: TIP, outcome: "fallback", why: ALL_GONE },
+        { branch: "prd/a2", tip: TIP, outcome: "fallback", why: ALL_GONE },
+      ],
+    });
+    const settled = recordOutcome(b.queue, /** @type {any} */ (gone));
+    expect(closeTakes(settled, facts).members.map((m) => m.branch)).toEqual(["prd/b"]);
+    // A member back with --resume reads the fallback: its tip lands alone.
+    expect(outcomeFor(gone, "prd/a")).toEqual({ outcome: "fallback", why: ALL_GONE });
+    expect(eligible({ branch: "prd/a", tip: TIP, path: "pr" }, settled)).toBe(false);
+
+    // One live member, or a live member in the leader's state, and it still waits.
+    expect(goneOutcome(b.queue, { ...none, alive: (pid) => pid === 301 })).toBeNull();
+    const lead = { stamp: a.window.stamp, state: "built", members: [member("prd/a", 303)], dropped: [] };
+    expect(
+      goneOutcome(b.queue, { ...none, lead: /** @type {any} */ (lead), alive: (pid) => pid === 303 }),
+    ).toBeNull();
+    // With a dead leader's state, the outcome is its fallback, a dropped member's why kept.
+    const deadLead = { ...lead, dropped: [{ branch: "prd/d", tip: TIP, why: "its tip moved" }] };
+    expect(
+      goneOutcome(b.queue, { ...none, lead: /** @type {any} */ (deadLead), alive: dead })?.members,
+    ).toEqual([
+      { branch: "prd/a", tip: TIP, outcome: "fallback", why: ALL_GONE },
+      { branch: "prd/d", tip: TIP, outcome: "fallback", why: "its tip moved" },
+    ]);
+    // Not taken, or its outcome already written: nothing to settle.
+    expect(goneOutcome(a2.queue, { ...none, alive: dead })).toBeNull();
+    expect(goneOutcome(b.queue, { ...none, alive: dead, outcome: /** @type {any} */ (gone) })).toBeNull();
+  });
+
   it("takes a lone member at once: no window to wait out", () => {
     const { queue } = joinQueue(emptyQueue(), member("prd/a"), T0);
     expect(closeTakes(queue, { alive: everyoneAlive, tipOf: tipsUnmoved })).toEqual({
@@ -256,6 +300,17 @@ describe("the queue's file and wait", () => {
     });
     expect(await waiting).toBe("fallback a batch of one");
     expect(readQueue(dir).fallen).toEqual([`prd/a@${TIP}`]);
+  });
+
+  it("a wait behind a taken batch whose lands are all gone settles it and leads (RISA-1363)", async () => {
+    const dir = temp();
+    const gonePid = 2 ** 30; // no such process
+    const a = joinQueue(emptyQueue(), member("prd/gone", gonePid), T0);
+    const b = joinQueue(markTaken(a.queue, a.window.stamp, T0), member("prd/b", process.pid), T0 + MIN);
+    writeQueue(dir, b.queue);
+    expect(await waitFor(dir, "prd/b", { stamp: b.window.stamp, pollMs: 1 })).toBe("lead");
+    expect(readQueue(dir).windows.map((w) => w.stamp)).toEqual([b.window.stamp]);
+    expect(await waitFor(dir, "prd/gone", { stamp: a.window.stamp, pollMs: 1 })).toBe(`fallback ${ALL_GONE}`);
   });
 
   it("a wait that starts after the outcome is written gives it by the stamp, and no batch without one", async () => {
