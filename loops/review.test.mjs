@@ -18,6 +18,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
+import { listAsks } from "./asks.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -25,7 +26,7 @@ const fixture = (name) => join(HERE, "codex-review.fixtures", `${name}.json`);
 const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
-  "pr list") echo 7 ;;
+  "pr list") echo "\${PR_NUMBER:-7}" ;;
   "pr comment") ;;
   "api graphql") cat "$PR_FIXTURE" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
@@ -39,6 +40,11 @@ beforeEach(() => {
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "gh"), GH);
   chmodSync(join(root, "bin", "gh"), 0o755);
+  // A filed report's desktop notification: stubs, never a real one.
+  for (const stub of ["osascript", "notify-send"]) {
+    writeFileSync(join(root, "bin", stub), "#!/bin/sh\n");
+    chmodSync(join(root, "bin", stub), 0o755);
+  }
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
   cpSync(HERE, join(repo, "loops"), {
     recursive: true,
@@ -48,6 +54,17 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const log = () => join(root, "run-log.jsonl");
+const asksDir = () => join(root, "asks");
+const env = () => {
+  const e = {
+    ...process.env,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    RISA_RUN_LOG: log(),
+    RISA_ASKS_DIR: asksDir(),
+  };
+  delete e.RISA_ASK_NOTIFY;
+  return e;
+};
 const events = () =>
   existsSync(log())
     ? readFileSync(log(), "utf8")
@@ -56,17 +73,11 @@ const events = () =>
         .map((l) => JSON.parse(l))
     : [];
 const review = (name, ...args) => reviewWith({}, name, ...args);
-const reviewWith = (env, name, ...args) =>
+const reviewWith = (extra, name, ...args) =>
   spawnSync("bash", ["loops/review.sh", "throwaway-x", ...args], {
     cwd: repo,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${join(root, "bin")}:${process.env.PATH}`,
-      PR_FIXTURE: fixture(name),
-      RISA_RUN_LOG: log(),
-      ...env,
-    },
+    env: { ...env(), PR_FIXTURE: fixture(name), ...extra },
   });
 const headOf = (name) => JSON.parse(readFileSync(fixture(name), "utf8")).headRefOid;
 
@@ -161,12 +172,7 @@ describe("review.sh over commits after Codex's approval", () => {
     spawnSync("bash", ["loops/review.sh", "throwaway-x", ...args], {
       cwd: repo,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${join(root, "bin")}:${process.env.PATH}`,
-        PR_FIXTURE: file,
-        RISA_RUN_LOG: log(),
-      },
+      env: { ...env(), PR_FIXTURE: file },
     });
   let reviewed;
 
@@ -199,5 +205,64 @@ describe("review.sh over commits after Codex's approval", () => {
     expect(r.status).toBe(2);
     expect(JSON.parse(r.stdout)).toMatchObject({ state: "stale", headSha: head });
     expect(JSON.parse(r.stdout).notCarried).toContain("mine.txt changed since, not only docs");
+  });
+});
+
+describe("review.sh's out-of-credits mark (RISA-1458)", () => {
+  const mark = () => join(repo, ".loops", ".codex-credits.json");
+  const reports = () => (existsSync(asksDir()) ? listAsks(asksDir(), { all: true }) : []);
+  const onPr = (pr, name) => reviewWith({ PR_NUMBER: String(pr) }, name);
+
+  it("two PRs out of credits file one report and leave one mark; a clean review clears it", () => {
+    expect(onPr(7, "out-of-credits").status).toBe(4);
+    expect(onPr(8, "out-of-credits").status).toBe(4);
+    const [first, ...more] = reports();
+    expect(more).toEqual([]);
+    expect(first).toMatchObject({ kind: "report", topic: "throwaway-x" });
+    expect(first.text).toMatch(/Codex is out of credits since \S+ \(seen on PR #7, prd\/throwaway-x\)/);
+    expect(first.text).toContain("--no-review (CI and the land gates still run)");
+    expect(first.text).toMatch(/review throwaway-x --again/);
+    expect(JSON.parse(readFileSync(mark(), "utf8"))).toMatchObject({
+      pr: 7,
+      head: headOf("out-of-credits"),
+      branch: "prd/throwaway-x",
+    });
+
+    // A landing during the outage, then a real review on the head.
+    const later = new Date(Date.now() + 60_000).toISOString();
+    writeFileSync(
+      log(),
+      readFileSync(log(), "utf8") +
+        JSON.stringify({ time: later, kind: "land-end", topic: "y", path: "pr", landed: true }) +
+        "\n",
+    );
+    expect(onPr(9, "clean").status).toBe(0);
+    expect(existsSync(mark())).toBe(false);
+    const after = reports();
+    expect(after).toHaveLength(2);
+    expect(after[1].text).toMatch(
+      /^Codex reviews again since \S+ \(PR #9, prd\/throwaway-x\); 1 landing went without it\.$/,
+    );
+
+    // Cleared: another clean review files nothing more.
+    expect(onPr(9, "clean").status).toBe(0);
+    expect(reports()).toHaveLength(2);
+  });
+
+  it("files nothing while the mark stands and Codex is still out of credits", () => {
+    mkdirSync(join(repo, ".loops"), { recursive: true });
+    const was = JSON.stringify({ since: "2026-01-01T00:00:00Z", pr: 3, head: "abc", branch: "prd/other" });
+    writeFileSync(mark(), was);
+    expect(onPr(7, "out-of-credits").status).toBe(4);
+    expect(reports()).toEqual([]);
+    expect(readFileSync(mark(), "utf8")).toBe(was);
+  });
+
+  it("a waiting head leaves the mark be", () => {
+    mkdirSync(join(repo, ".loops"), { recursive: true });
+    writeFileSync(mark(), "{}");
+    expect(onPr(7, "waiting").status).toBe(2);
+    expect(existsSync(mark())).toBe(true);
+    expect(reports()).toEqual([]);
   });
 });
