@@ -796,7 +796,7 @@ function openSlices(planText, merged) {
  * open slice with no `Blocked by` field, and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: `backlog prd list --json` rows, read by
  * runningTopics: not the plan's own topic, nor one its row is After, which is done
- * before the plan starts). Pure.
+ * before the plan starts; the line names that After fix, RISA-1376). Pure.
  * @param {string} planText
  * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
  * @returns {{ slice: number, text: string }[]}
@@ -812,7 +812,7 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
         if (hot)
           out.push({
             slice: n,
-            text: `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave`,
+            text: `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave, or, when this topic starts only after ${r.topic}, give its row after=${r.topic} and check again`,
           });
       }
   }
