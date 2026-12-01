@@ -85,13 +85,15 @@ const unserved = (e) =>
 /**
  * The pins from the inbox store's digests (digestsNow: the hub's rows once the marker lists
  * `digests`, else the last fetched copy); none when there is no store or it can't be read.
- * A hub that can't serve the digests throws its HubDown or HubOld: never "no pins".
+ * A hub that can't serve the digests throws its HubDown or HubOld: never "no pins". LOG
+ * takes the hub's line (viaHub's; default: stderr).
  * @param {string | undefined} main @param {Record<string, string | undefined>} env
+ * @param {{ log?: (line: string) => void }} [opts]
  */
-export function storePins(main, env) {
+export function storePins(main, env, { log } = {}) {
   try {
     const store = storeOf(main, env);
-    return store ? pinsOf(digestsNow({ store, env: /** @type {NodeJS.ProcessEnv} */ (env) })) : [];
+    return store ? pinsOf(digestsNow({ store, env: /** @type {NodeJS.ProcessEnv} */ (env), log })) : [];
   } catch (e) {
     if (unserved(e)) throw e;
     return [];
@@ -213,15 +215,22 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
   /** @type {string[]} */
   let pins = [];
   // Read before connecting: the pins may be a hub call of their own.
-  if (verb === "migrate")
+  if (verb === "migrate") {
+    /** @type {string[]} */
+    const said = [];
     try {
-      pins = storePins(main, env);
+      pins = storePins(main, env, { log: (l) => void said.push(l) });
     } catch (e) {
+      // One line: the hub's own line's why, when it logged one.
+      const why =
+        said.at(-1)?.match(/^fleet: the hub can't serve the \w+ \((.*)\): [^()]*$/)?.[1] ??
+        (e instanceof Error ? e.message : String(e));
       err(
-        `db migrate: the hub is down or too old, so the pins (the digests' releases) could not be read: nothing migrated (${maskUrl(e instanceof Error ? e.message : String(e))})`,
+        `db migrate: the hub is down or too old, so the pins (the digests' releases) could not be read: nothing migrated (${maskUrl(why)})`,
       );
       return 1;
     }
+  }
   let db;
   try {
     db = await connect(hub.url);

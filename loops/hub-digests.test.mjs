@@ -177,17 +177,21 @@ describe("digests on the hub", () => {
   it("hub down: storePins throws rather than returning no pins, and migrate refuses; no marker: the store's pins", async () => {
     const down = fixture(["digests"]);
     const env = down.envFor(DEAD);
-    expect(() => storePins(down.main, env)).toThrow(HubDown);
+    expect(() => storePins(down.main, env, { log: () => {} })).toThrow(HubDown);
     /** @type {string[]} */
     const err = [];
-    const code = await dbMain(["migrate", "--main", down.main], {
-      env,
+    // A machine whose hub state is fresh: the hub's own why is in the one line.
+    const fresh = fixture(["digests"]);
+    const code = await dbMain(["migrate", "--main", fresh.main], {
+      env: fresh.envFor(DEAD),
       out: () => {},
       err: (l) => err.push(l),
     });
     expect(code).toBe(1);
     expect(err).toEqual([
-      expect.stringMatching(/^db migrate: the hub is down or too old, so the pins .*nothing migrated/),
+      expect.stringMatching(
+        /^db migrate: the hub is down or too old, so the pins .*nothing migrated \(the hub at postgres:\/\/fleet:\*\*\*@.* doesn't answer/,
+      ),
     ]);
 
     const git = fixture(null);
