@@ -19,11 +19,14 @@ let root, repo, calls, state;
 // $STUB_TESTS, "<file>:<times it fails>" pairs: a listed file still failing goes
 // in the JSON report and fails the run. A first run reports $STUB_TIMES,
 // "<file>:<seconds>" pairs, as passing files with their times. A `list` (the
-// tooling step's own list, unlogged) holds the files of $STUB_LIST it is given.
+// tooling step's own list, unlogged) holds the files of $STUB_LIST it is given,
+// and fails with $STUB_LIST empty, so the tooling step runs its files as before
+// the list (a list that answers runs none after the unit step, RISA-1369).
 const STUB = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] === "list") {
+  if (!process.env.STUB_LIST) process.exit(1);
   const held = (process.env.STUB_LIST || "").split(",").filter((f) => f && args.includes(f));
   const json = args.find((a) => a.startsWith("--json=")).split("=")[1];
   fs.writeFileSync(json, JSON.stringify(held.map((f) => ({ file: process.cwd() + "/" + f, projectName: "tools:unit" }))));
@@ -287,7 +290,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain("test file: loops/a.test.mjs\n");
     expect(r.out).toContain(
-      "tooling: skipping what the slice's unit step already ran and passed: loops/a.test.mjs\n",
+      "tooling: the slice's unit step already ran and passed every one of loops/a.test.mjs, so the tooling step starts no Vitest\n",
     );
     expect(r.ran).toEqual([]);
     expect(r.step).toBe("tooling");
@@ -325,11 +328,12 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(hook(["--steps", "full", "abc123", "1"], {}, own, own).out).toBe("check,tooling\n");
   });
 
-  it("leaves the tooling step as now for a Check file outside the tooling tests (RISA-1021)", () => {
+  it("starts no Vitest for a Check file outside the tooling tests, which it would find none of (RISA-1369)", () => {
     const r = onSlice(3, "1", { STUB_LIST: "loops/other.test.mjs" });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).not.toContain("skipping");
-    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs`]);
+    expect(r.out).toContain("those the unit step didn't run: loops/a.test.mjs.\n");
+    expect(r.out).toContain("so the tooling step starts no Vitest\n");
+    expect(r.ran).toEqual([]);
   });
 });
 
