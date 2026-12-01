@@ -103,6 +103,25 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    # A real Postgres for loops/hub-claims-pg.test.mjs (the hub's races, RISA-1325), which
+    # is skipped wherever RISA_TEST_PG_URL is unset. The image is pinned by digest
+    # (postgres:17-alpine's index); the health check holds the steps until it answers.
+    services:
+      postgres:
+        image: postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 # 17-alpine
+        env:
+          POSTGRES_USER: risa
+          POSTGRES_PASSWORD: risa
+          POSTGRES_DB: risa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U risa -d risa"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      RISA_TEST_PG_URL: postgres://risa:risa@127.0.0.1:5432/risa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history and its tags, as the one check job had before the split.
