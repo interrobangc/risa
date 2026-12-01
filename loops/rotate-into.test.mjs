@@ -145,8 +145,11 @@ describe("rotate-into.sh", () => {
     expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", pid: stubPid(), exit: 0 });
   });
 
-  it("refuses a name that isn't an orchestrator's, or no pid", () => {
-    expect(run("rotate-into.sh", ["plan-w", "123"]).stderr).toMatch(/usage: rotate-into\.sh prd-<topic>/);
+  it("refuses a name it doesn't rotate, a planner with no worktree, or no pid", () => {
+    expect(run("rotate-into.sh", ["hotfix-w", "123"]).stderr).toMatch(/usage: rotate-into\.sh prd-<topic>/);
+    expect(run("rotate-into.sh", ["plan-w", "123"]).stderr).toMatch(
+      /no worktree plan-w in .*; nothing was ended/,
+    );
     expect(run("rotate-into.sh", ["prd-w"]).status).toBe(1);
     expect(run("rotate-into.sh", ["prd-nope", "123"]).stderr).toMatch(/no worktree nope/);
   });
