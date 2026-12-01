@@ -16,13 +16,18 @@
 //       - each backticked symbol beside a path (`path` `fn`, `path` (`fn`),
 //         `path`: `fn`, `fn2`) is found in that file (a plain text search).
 //     A path the slice creates is marked so: "a new `x.mjs`", "adds `x.mjs`",
-//     "`x.mjs` (new)"; so is one an earlier unmerged slice of the plan creates
+//     "`x.mjs` (new)", "`x.mjs`, new;" (not ", new `fn`"); so is a file its
+//     Check field names (either path ending the other at a `/`: its own new
+//     test, RISA-1387) and one an earlier unmerged slice of the plan creates
 //     (plan order; a bare name matches a path it ends, and either way round),
 //     with every symbol in it. A symbol missing from an existing file passes
 //     when an earlier unmerged slice's body backticks its name (that slice
-//     likely adds it). Gitignored paths, placeholders (`<topic>`, `*`) and
-//     words with spaces are not anchors. Line-number anchors (`file.mjs ~158`)
-//     are warnings (slice-fields.mjs lineAnchors): name the function instead.
+//     likely adds it). Gitignored paths, placeholders (`<topic>`, `*`), words
+//     with spaces and bare dotfile names (`.claude.json`: a home or machine
+//     file as often as the repo's) are not anchors, nor is a word after a
+//     comma beside a path ("`package.json` version, `pid`"). Line-number
+//     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
+//     name the function instead.
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
 //     files, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
@@ -41,7 +46,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
-import { FILE_EXT, lineAnchors, mergedSlices, sliceSections } from "./slice-fields.mjs";
+import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "./slice-fields.mjs";
 import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
 
 /** The backticked spans of one line: { text, start, end } (end is past the closing tick). */
@@ -55,10 +60,11 @@ export function codeSpans(/** @type {string} */ line) {
 
 const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
 const NEW_BEFORE = /\b(?:new|adds?|creates?)\b[^`).;]{0,16}$/i;
-const NEW_AFTER = /^\s*\(new\b/i;
+/** "(new" after a path, or ", new" then punctuation or the line's end (not ", new `fn`"). */
+const NEW_AFTER = /^\s*(?:\(new\b|,\s*new\s*(?:[;,.:)]|$))/i;
 const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
-/** The gap between a path and the first symbol beside it: short, no sentence end or closing bracket. */
-const SYMBOL_GAP = /^[^.;!?)]{0,24}$/;
+/** The gap between a path and the first symbol beside it: short, no sentence end, closing bracket or comma. */
+const SYMBOL_GAP = /^[^.;!?),]{0,24}$/;
 /** Words that look like identifiers but name no symbol. */
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
 
@@ -69,6 +75,7 @@ const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", 
 export function asPath(/** @type {string} */ text, /** @type {Set<string>} */ tops) {
   if (/[\s<>*{}$?[\]:"'|\\]/.test(text) || /^[-/~]/.test(text)) return null;
   const p = text.replace(/^\.\//, "");
+  if (/^\.[^/]+$/.test(p)) return null; // a bare dotfile: a home or machine file as often as the repo's
   if (FILE_EXT.test(p)) return p;
   if (p.includes("/") && tops.has(p.split("/")[0])) return p.replace(/\/+$/, "");
   return null;
@@ -153,8 +160,9 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
   /** Paths an earlier unmerged slice creates, and the names its body backticks. */
   const created = new Set();
   const named = new Set();
-  const createdBefore = (/** @type {string} */ p) =>
-    [...created].some((c) => c === p || c.endsWith(`/${p}`) || p.endsWith(`/${c}`));
+  const sameFile = (/** @type {string} */ a, /** @type {string} */ b) =>
+    a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+  const createdBefore = (/** @type {string} */ p) => [...created].some((c) => sameFile(c, p));
   const checked = [];
   const misses = [];
   const warnings = [];
@@ -163,7 +171,9 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     checked.push(n);
     for (const a of lineAnchors(body))
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
+    const own = sliceFields(planText, n).check; // the slice's own test files, likely new
     const { paths, symbols } = anchorsOf(body, tops);
+    for (const p of paths) if (own.some((c) => sameFile(c, p.path))) p.isNew = true;
     const missing = new Set();
     for (const { path, isNew } of paths) {
       if (isNew || missing.has(path) || createdBefore(path)) continue;
