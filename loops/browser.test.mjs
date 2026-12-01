@@ -506,6 +506,27 @@ describe("the hook's run", SLOW, () => {
     expect(readFileSync(log, "utf8")).toBe("run specpass a.mjs\n");
   });
 
+  // RISA-1366: `browser roundtrip first-sync` ran only roundtrip and passed.
+  it("runs each check the manifest names, in turn, each with its own ■ line", async () => {
+    const log = join(root, "hook-two.log");
+    const { out, status } = await run(["specpass", "spechang", "a.mjs"], { SAMPLE_BROWSER_LOG: log });
+    expect(status, out).toBe(0);
+    expect(out.split("\n").filter((l) => l.startsWith("■ "))).toEqual([
+      expect.stringMatching(/^■ specpass\.mjs: pass/),
+      expect.stringMatching(/^■ spechang\.mjs: pass/),
+    ]);
+    // A word that names no check still reaches each check.
+    expect(readFileSync(log, "utf8")).toBe("run specpass a.mjs\nrun spechang a.mjs\n");
+    expect(leasesLeft()).toEqual([]);
+  });
+
+  it("fails the call when the second check fails", async () => {
+    const { out, status } = await run(["--no-retry", "specpass", "specfail"]);
+    expect(status, out).not.toBe(0);
+    expect(out).toMatch(/^■ specpass\.mjs: pass/m);
+    expect(out).toMatch(/^■ specfail\.mjs: FAIL/m);
+  });
+
   it("names the checks it has when asked for one it hasn't", async () => {
     const { out, status } = await run(["nosuch"]);
     expect(status).not.toBe(0);
