@@ -10,9 +10,15 @@
 //                                          writes the record, starts the runner, prints the id;
 //                                          --at (HH:MM today or tomorrow, an ISO time, +<n>m)
 //                                          writes it waiting until then; --rearm lets `tick`
-//                                          start it again, once, after its runner was lost
+//                                          start it again, once, after its runner was lost;
+//                                          a running twin (same owner, checkout, cwd and
+//                                          command exactly, the same --then, no --at or
+//                                          --rearm) starts nothing: it prints
+//                                          `job <id> (already running: attached)` (stderr)
+//                                          and the twin's id (RISA-1443)
 //   risa job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>
-//                                          start, then wait (for run_in_background)
+//                                          start, then wait (for run_in_background); on a
+//                                          running twin, waits on it as `wait <id>` does
 //   risa job wait <id> [--timeout S]       prints the log from its start and follows it until
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
@@ -337,11 +343,34 @@ const numberOr = (v, fallback) => {
 // ---- the commands -------------------------------------------------------------------
 
 /**
- * `start`: the record, the detached runner; returns the id once the runner has
- * written its pid.
- * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
+ * Whether RECORD is a twin of a new job: a command job of the same owner, checkout and
+ * cwd, the same command exactly and the same follow-up, with no `at` or `rearm`. Pure;
+ * the caller checks it is still running.
+ * @param {any} record
+ * @param {{ owner: string, checkout: string | null, cwd: string, cmd: string[], then: string }} job
  */
-export function start(args, env, cwd) {
+export function isTwin(record, { owner, checkout, cwd, cmd, then }) {
+  return (
+    record.kind === "command" &&
+    record.owner === owner &&
+    (record.checkout ?? null) === checkout &&
+    record.cwd === cwd &&
+    !record.at &&
+    !record.rearm &&
+    (record.then?.cmd ?? "") === then &&
+    Array.isArray(record.cmd) &&
+    record.cmd.length === cmd.length &&
+    record.cmd.every((/** @type {string} */ a, /** @type {number} */ k) => a === cmd[k])
+  );
+}
+
+/**
+ * `start`: the record, the detached runner; returns the id once the runner has
+ * written its pid (`attached`: a running twin's id instead, nothing started).
+ * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
+ * @returns {{ id: string, attached: boolean }}
+ */
+export function startOrAttach(args, env, cwd) {
   let label = "";
   let then = "";
   /** @type {string | null} */ let at = null;
@@ -361,6 +390,13 @@ export function start(args, env, cwd) {
   if (i >= args.length || !cmd.length) throw new JobRefusal(`give a command after --; ${USAGE}`);
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
+  const checkout = checkoutOf(cwd);
+  if (!at && !rearm) {
+    const twin = readRecords(dir)
+      .filter((r) => isTwin(r, { owner, checkout, cwd, cmd, then }))
+      .find((r) => jobState(r, runnerAlive(r)) === "running");
+    if (twin) return { id: twin.id, attached: true };
+  }
   const id = newId(callerIdName(env, cwd), new Date());
   writeRecord(dir, {
     ...newRecord({
@@ -374,11 +410,17 @@ export function start(args, env, cwd) {
       at,
       rearm,
     }),
-    checkout: checkoutOf(cwd),
+    checkout,
   });
   spawnRunner(dir, id, env, cwd);
-  return id;
+  return { id, attached: false };
 }
+
+/** `start` without the attach flag: the id. @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd */
+export const start = (args, env, cwd) => startOrAttach(args, env, cwd).id;
+
+/** The line naming an attached twin. @param {string} id */
+const attachedLine = (id) => `job ${id} (already running: attached)`;
 
 /**
  * Spawns the detached runner for a record whose `runnerPid` is unset; returns once the
@@ -729,15 +771,18 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
   const err = (/** @type {string} */ s) => console.error(s);
   const [sub, ...args] = argv;
   switch (sub) {
-    case "start":
-      out(`${start(args, env, cwd)}\n`);
+    case "start": {
+      const { id, attached } = startOrAttach(args, env, cwd);
+      if (attached) err(attachedLine(id));
+      out(`${id}\n`);
       return 0;
+    }
     case "agent":
       out(`${startAgent(args, env, cwd)}\n`);
       return 0;
     case "run": {
-      const id = start(args, env, cwd);
-      err(`job ${id}`);
+      const { id, attached } = startOrAttach(args, env, cwd);
+      err(attached ? attachedLine(id) : `job ${id}`);
       return wait([id], env, cwd, out, err);
     }
     case "wait":
