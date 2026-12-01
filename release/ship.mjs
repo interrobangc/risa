@@ -40,7 +40,7 @@
 //                     and refuses only when the hub can't be reached or its schema is below
 //                     the install's LOWEST_SCHEMA (a refused contract step at or above it is
 //                     a line and a pass). Prints install=<dir> and
-//                     link=<the ln line>; ~/.local/bin is never touched.
+//                     link=<the ln line>; ~/.local/bin is untouched (notify relinks).
 //   notify <version>  each other repo in the machine config whose config's risaVersion
 //                     is below the version gets one report (topic risa-release) in its
 //                     own asks, filed by the install's bin/risa run from that repo (with
@@ -57,9 +57,14 @@
 //                     its store project may be messaged as well. Last, its steps
 //                     (RISA-1316): step=pinned below v<version>: <name> (v<pin>), …
 //                     naming each repo in the machine config (this one too) pinned below
-//                     it, and, when the `risa` link (link-check.mjs's binLink) doesn't run
-//                     the install, step=this machine still runs v<x>: ask the user to
-//                     link v<version>: ln -sf …; the ship's report and output end with them.
+//                     it, then the `risa` link (link-check.mjs's binLink; RISA-1456):
+//                     missing or running an older installed release, it is relinked to
+//                     the install (relink), step=relinked ~/.local/bin/risa: v<x> → v<version>;
+//                     a newer one is left, link=left …: <why>; any other link (a dev
+//                     checkout's), or any with --no-link (or RISA_NO_LINK=1, which
+//                     `risa ship --no-link` sets), keeps the ask when it doesn't run the
+//                     install: step=this machine still runs v<x>: ask the user to link
+//                     v<version>: ln -sf …. The ship's report and output end with the steps.
 //
 // check and ship take the release base from RISA_SHIP_AT when it is set (RISA-1453;
 // loops/ship.mjs sets it to check's tip=, so a push to main between them moves
@@ -96,7 +101,14 @@ import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machin
 import { gather, send } from "../loops/message.mjs";
 import { storeNameOf } from "../loops/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
-import { compareVersions, linkStep, pinnedBelow, versionParts } from "../loops/link-check.mjs";
+import {
+  binLink,
+  compareVersions,
+  linkStep,
+  pinnedBelow,
+  relink,
+  versionParts,
+} from "../loops/link-check.mjs";
 import { optionalPeers } from "../loops/install.mjs";
 
 export { compareVersions };
@@ -825,8 +837,26 @@ export function rawStoreName(path) {
   }
 }
 
-/** The notify verb. */
-export function notify(/** @type {string} */ version) {
+/**
+ * Notify's link line: the relinked step (link-check.mjs's relink), the reason a newer
+ * link is left, or nothing when it runs the install; with NO_LINK, or a link relink
+ * leaves for any other reason (a dev checkout's), linkStep's ask, or null.
+ * @param {string} version @param {string} dir @param {boolean} noLink
+ */
+function linkLine(version, dir, noLink) {
+  const link = binLink();
+  if (!noLink && link) {
+    const r = relink(link, dir);
+    if (r.relinked) return `step=${r.line}`;
+    if (/^left .*: it runs v.* already$/.test(r.line)) return null;
+    if (/^left .*: it runs v/.test(r.line)) return `link=${r.line}`;
+  }
+  const ask = linkStep(version, dir);
+  return ask ? `step=${ask}` : null;
+}
+
+/** The notify verb; NO_LINK (--no-link, or RISA_NO_LINK=1) leaves the `risa` link alone. */
+export function notify(/** @type {string} */ version, noLink = process.env.RISA_NO_LINK === "1") {
   const dir = installDir(version);
   const risa = join(dir, "bin", "risa");
   if (!existsSync(risa)) refuse(`no install at ${dir} (the smoke phase makes it)`);
@@ -893,13 +923,13 @@ export function notify(/** @type {string} */ version) {
   notifyElsewhere(version, self, failed, skipped);
   const pinned = pinnedBelow(version, [self, ...(machine?.repos ?? []).map((r) => r.path)]);
   if (pinned) say(`step=${pinned}`);
-  const link = linkStep(version, dir);
-  if (link) say(`step=${link}`);
+  const link = linkLine(version, dir, noLink);
+  if (link) say(link);
   if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 
-const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version>";
-const VERBS = /** @type {Record<string, (v: string) => void | Promise<void>>} */ ({
+const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version> (notify: [--no-link])";
+const VERBS = /** @type {Record<string, (v: string, noLink?: boolean) => void | Promise<void>>} */ ({
   check,
   ship,
   smoke,
@@ -907,14 +937,16 @@ const VERBS = /** @type {Record<string, (v: string) => void | Promise<void>>} */
 });
 
 if (isMain(import.meta.url)) {
-  const [verb, version, ...rest] = process.argv.slice(2);
+  const [verb, version, ...more] = process.argv.slice(2);
   const run = VERBS[verb ?? ""];
+  const noLink = verb === "notify" && more[0] === "--no-link";
+  const rest = noLink ? more.slice(1) : more;
   if (!run || !version || rest.length || !parts(version) || version.startsWith("v")) {
     process.stderr.write(`ship: ${!run ? `no verb ${verb ?? ""}` : "which version (1.2.3)?"}\n${USAGE}\n`);
     process.exit(2);
   }
   try {
-    await run(version);
+    await run(version, noLink || undefined);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     process.stderr.write(`ship ${verb}: ${e.message}\n`);

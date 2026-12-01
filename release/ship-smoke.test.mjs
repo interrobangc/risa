@@ -75,6 +75,8 @@ const hook = (/** @type {string} */ verb, /** @type {string} */ version, extra =
       // As a ship's hook inherits them: the shipping repo's config, found.
       RISA_CONFIG: join(repo, "risa.json"),
       RISA_CONFIG_FOUND: join(repo, "risa.json"),
+      // No `risa` link unless a test names one (notify relinks it, RISA-1456).
+      RISA_BIN_LINK: "",
       ...extra,
     },
   });
@@ -384,11 +386,26 @@ describe("the link step (RISA-1316)", () => {
   };
   const lines = (/** @type {string} */ out) => out.trimEnd().split("\n");
 
-  it("ends with the step to link the shipped install while the link runs an older one", () => {
+  /** HOME's ~/.local/bin/risa, as the hook's link. */
+  const withLink = () => ({ RISA_BIN_LINK: join(home, ".local", "bin", "risa") });
+
+  it("relinks a link to an older release and ends with the step saying so (RISA-1456)", () => {
     expect(smoke(VERSION).status).toBe(0);
     const dir = installDir(VERSION, home);
     link(join(older("9.9.0"), "bin", "risa"));
-    const r = hook("notify", VERSION);
+    const r = hook("notify", VERSION, withLink());
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(lines(r.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+    expect(realpathSync(join(home, ".local", "bin", "risa"))).toBe(realpathSync(join(dir, "bin", "risa")));
+    git("worktree", "remove", "--force", dir);
+  }, 60_000);
+
+  it("with --no-link ends with the step to link the shipped install while the link runs an older one", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const dir = installDir(VERSION, home);
+    link(join(older("9.9.0"), "bin", "risa"));
+    const r = hook("notify", VERSION, { ...withLink(), RISA_NO_LINK: "1" });
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(lines(r.out).at(-1)).toBe(
@@ -404,7 +421,7 @@ describe("the link step (RISA-1316)", () => {
     const dir = installDir(VERSION, home);
     link(join(dir, "bin", "risa"));
     machine(repo, join(root, "current"));
-    const r = hook("notify", VERSION);
+    const r = hook("notify", VERSION, withLink());
     expect(r.status).toBe(0);
     expect(r.out).toBe("elsewhere=none\n");
     git("worktree", "remove", "--force", dir);

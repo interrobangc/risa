@@ -1,16 +1,27 @@
 // `risa install` (loops/install.mjs) through bin/risa: the source is a temp repo
 // holding a copy of this checkout's bin/, loops/ and backlog/, tagged v9.9.9 (an
 // annotated tag, so the reuse check compares its peeled commit); HOME is a temp
-// folder and the machine config none. Nothing reaches the network, this checkout's
-// config or the real ~/.risa.
+// folder (its ~/.local/bin/risa the link install relinks, RISA-1456) and the machine
+// config none. Nothing reaches the network, this checkout's config, the real ~/.risa or
+// the real ~/.local/bin.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installPlan, tagCommit } from "./install.mjs";
+import { relink } from "./link-check.mjs";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const RISA = join(HERE, "bin", "risa");
@@ -44,6 +55,7 @@ beforeAll(() => {
   mkdirSync(away);
   for (const d of ["bin", "loops", "backlog"])
     cpSync(join(HERE, d), join(src, d), { recursive: true, filter: (p) => !p.includes("node_modules") });
+  writeFileSync(join(src, "package.json"), JSON.stringify({ name: "risa", version: "9.9.9" }));
   execFileSync("git", ["init", "-q", "-b", "main", src]);
   const g = (/** @type {string[]} */ ...a) => gitIn(src, ...a);
   g("config", "user.email", "t@example.com");
@@ -58,14 +70,16 @@ beforeAll(() => {
 afterAll(() => removeTemp(root));
 
 describe("risa install", () => {
-  it("clones the tag, prints both lines, and the release answers --root; a second run reuses it", () => {
+  it("clones the tag, links it, and the release answers --root; a second run reuses it", () => {
     const home = newHome();
     const folder = join(home, ".risa", "releases", "v9.9.9");
     const r = risa(home, "install", "9.9.9", "--from", `file://${src}`);
     expect(r.err).not.toMatch(/risa install:/);
     expect(r.status).toBe(0);
     expect(r.out).toContain(`install=${folder}\n`);
-    expect(r.out).toContain(`link=ln -sf ${folder}/bin/risa ~/.local/bin/risa\n`);
+    // No link yet: install makes it (RISA-1456).
+    expect(r.out).toContain("link=relinked ~/.local/bin/risa: none → v9.9.9\n");
+    expect(readlinkSync(join(home, ".local", "bin", "risa"))).toBe(join(folder, "bin", "risa"));
     const at = execFileSync(join(folder, "bin", "risa"), ["--root"], {
       cwd: away,
       encoding: "utf8",
@@ -80,7 +94,7 @@ describe("risa install", () => {
     expect(again.status).toBe(0);
     expect(again.out).toContain(`reused=${folder}\n`);
     expect(again.out).not.toContain("install=");
-    expect(existsSync(join(home, ".local", "bin"))).toBe(false);
+    expect(again.out).toContain("link=left ~/.local/bin/risa: it runs v9.9.9 already\n");
   });
 
   it("refuses a folder at another commit with one line", () => {
@@ -130,6 +144,85 @@ describe("risa install", () => {
     expect(r.status).toBe(2);
     expect(r.err.trim().split("\n")).toHaveLength(1);
     expect(existsSync(join(home, ".risa", "releases", "v9.9.9"))).toBe(false);
+  });
+});
+
+describe("risa install's relink (RISA-1456)", () => {
+  /** HOME's ~/.local/bin/risa, linked to TARGET; its path. */
+  const linkTo = (/** @type {string} */ home, /** @type {string} */ target) => {
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    const link = join(home, ".local", "bin", "risa");
+    symlinkSync(target, link);
+    return link;
+  };
+  /** A release's folder under DIR (its bin/risa and package.json at VERSION); its bin/risa. */
+  const release = (/** @type {string} */ dir, /** @type {string} */ version) => {
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+    return join(dir, "bin", "risa");
+  };
+  const releases = (/** @type {string} */ home) => join(home, ".risa", "releases");
+
+  it("relinks a link to an older installed release, touching nothing else in its folder", () => {
+    const home = newHome();
+    const link = linkTo(home, release(join(releases(home), "v9.9.0"), "9.9.0"));
+    writeFileSync(join(home, ".local", "bin", "other"), "x");
+    const r = risa(home, "install", "9.9.9", "--from", `file://${src}`);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("link=relinked ~/.local/bin/risa: v9.9.0 → v9.9.9\n");
+    expect(readlinkSync(link)).toBe(join(releases(home), "v9.9.9", "bin", "risa"));
+    expect(execFileSync("ls", ["-A", join(home, ".local", "bin")], { encoding: "utf8" })).toBe(
+      "other\nrisa\n",
+    );
+  });
+
+  it("leaves a link to a newer release, saying why", () => {
+    const home = newHome();
+    const newer = release(join(releases(home), "v10.0.0"), "10.0.0");
+    const link = linkTo(home, newer);
+    const r = risa(home, "install", "9.9.9", "--from", `file://${src}`);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("link=left ~/.local/bin/risa: it runs v10.0.0, newer than v9.9.9\n");
+    expect(readlinkSync(link)).toBe(newer);
+  });
+
+  it("leaves a link outside the releases folder (a dev checkout's), saying why", () => {
+    const home = newHome();
+    const dev = release(join(root, `dev-${Math.random().toString(36).slice(2)}`), "1.0.0");
+    const link = linkTo(home, dev);
+    const r = risa(home, "install", "9.9.9", "--from", `file://${src}`);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`link=left ~/.local/bin/risa: it links ${dev}, outside ${releases(home)}\n`);
+    expect(readlinkSync(link)).toBe(dev);
+  });
+
+  it("with --no-link prints the ln line and leaves the link", () => {
+    const home = newHome();
+    const old = release(join(releases(home), "v9.9.0"), "9.9.0");
+    const link = linkTo(home, old);
+    const folder = join(releases(home), "v9.9.9");
+    const r = risa(home, "install", "9.9.9", "--no-link", "--from", `file://${src}`);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`link=ln -sf ${folder}/bin/risa ~/.local/bin/risa\n`);
+    expect(readlinkSync(link)).toBe(old);
+  });
+
+  it("relink leaves a file that isn't a symlink, and names a link outside HOME by its path", () => {
+    const dir = mkdtempSync(join(root, "plain-"));
+    const file = join(dir, "risa");
+    writeFileSync(file, "#!/bin/sh\n");
+    const to = join(dir, "releases", "v2.0.0");
+    release(to, "2.0.0");
+    expect(relink(file, to, { HOME: dir })).toEqual({
+      relinked: false,
+      line: `left ${file}: it isn't a symlink`,
+    });
+    const link = join(dir, "bin", "risa");
+    expect(relink(link, to, { HOME: dir })).toEqual({
+      relinked: true,
+      line: `relinked ${link}: none → v2.0.0`,
+    });
   });
 });
 

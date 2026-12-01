@@ -27,13 +27,18 @@
 # RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (prd.sh sets it
 # from check-hook.sh --steps); the budget learns only from runs of those steps.
 # Unset or empty: from runs of any steps.
+# RISA_CHECK_FILES: the count of test files COMMAND will run (prd.sh sets it
+# from check-hook.sh --files; RISA-1462): the budget grows to twice that many
+# at the past runs' seconds a test file, and the log's test files run take it
+# when the command reports none. Unset, empty or not a count: no --files.
 # If check-budget.mjs fails, the hard limit and the default silence apply.
 #
 # Fields: start (UTC), worktree, branch, mode, reason, seconds, 5-minute load
 # at start, load at end, exit code, test files run, test files in all (those
 # two stay empty until a quick check reports them: the command writes
 # "<run> <all>" to the file named by RISA_CHECK_COUNTS, which check-run.sh
-# sets; RISA_CHECK_FILES_RUN and RISA_CHECK_FILES_ALL override it), the
+# sets; failing that, the files run are RISA_CHECK_FILES's count;
+# RISA_CHECK_FILES_RUN and RISA_CHECK_FILES_ALL override both), the
 # seconds waited for the load, the step that failed (or was running at the
 # limit), the failed test files and the flaky ones (comma-separated), and the
 # limit that stopped it (budget or silence; none for a check that ended), the
@@ -102,12 +107,18 @@ if [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=lig
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}
-{ read -r b s; read -r said; } < <(node "$here/check-budget.mjs" --mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK_BUDGET_LOAD:-$l0}" --steps "${RISA_CHECK_STEPS:-}" 2>/dev/null) || true
+to_run=${RISA_CHECK_FILES:-}
+[[ $to_run =~ ^[0-9]+$ ]] || to_run=""
+budget_args=(--mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK_BUDGET_LOAD:-$l0}" --steps "${RISA_CHECK_STEPS:-}")
+[[ -z $to_run ]] || budget_args+=(--files "$to_run")
+basis=""
+{ read -r b s; read -r said; read -r basis; } < <(node "$here/check-budget.mjs" "${budget_args[@]}" 2>/dev/null) || true
 if [[ ${b:-} =~ ^[0-9]+$ && ${s:-} =~ ^[0-9]+$ ]] && ((b > 0 && s > 0)); then
   budget=$b silence=$s
   echo "$said"
 else
   [[ $silence =~ ^[0-9]+$ ]] && ((silence > 0)) || silence=480
+  basis="budget $budget s from the hard limit${to_run:+; $to_run files to run}"
   echo "Check budget ${budget}s (the hard limit; its usual time couldn't be read); silence limit ${silence}s."
 fi
 counts=$(mktemp "${TMPDIR:-/tmp}/risa-check-counts.XXXXXX"); export RISA_CHECK_COUNTS=$counts
@@ -162,7 +173,10 @@ if [[ -n $breach ]]; then
   code=124
   {
     if [[ $breach == budget ]]; then
-      echo "The check passed its budget of ${budget}s in the ${step:-first} step and was stopped (the hard limit, RISA_CHECK_LIMIT, is ${hard}s)."
+      echo "The check passed its budget of ${budget}s in the ${step:-first} step and was stopped (${basis:+$basis; }the hard limit, RISA_CHECK_LIMIT, is ${hard}s)."
+      # The files done: the last progress line of Vitest's (loops/test-progress.mjs).
+      done_line=$(grep -Eo 'Vitest: [0-9]+ of [0-9]+ test files done' "$out" 2>/dev/null | tail -n 1)
+      [[ -z $done_line ]] || echo "${done_line#Vitest: } when it was stopped."
     else
       echo "The check printed nothing for ${silence}s in the ${step:-first} step and was stopped (RISA_CHECK_SILENCE)."
     fi
@@ -181,7 +195,7 @@ failed="" flaky=""
 if [[ -n $breach ]]; then failed=""; elif ((code)); then failed=$(list "$state/failed"); else step=""; fi
 flaky=$(list "$state/flaky")
 read -r crun call < "$counts" 2>/dev/null || true; rm -f "$counts"
-files_run=${RISA_CHECK_FILES_RUN:-${crun:-}}; files_all=${RISA_CHECK_FILES_ALL:-${call:-}}
+files_run=${RISA_CHECK_FILES_RUN:-${crun:-$to_run}}; files_all=${RISA_CHECK_FILES_ALL:-${call:-}}
 secs=$(($(now) - t0 - slept)); ((secs >= 0)) || secs=0; l1=$(load5)
 verdict=""
 if [[ -z $breach ]] && ((code == 0)); then

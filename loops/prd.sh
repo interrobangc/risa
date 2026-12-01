@@ -755,6 +755,8 @@ case $cmd in
     [[ $ptooling != 0 ]] && echo "The diff touches the tooling: the tooling tests join after the project's check."
     # The steps it will run (check-hook.sh --steps) set the budget's samples
     # (check-run.sh, RISA_CHECK_STEPS); none read, the budget takes any steps'.
+    # The count of test files it will run (check-hook.sh --files) grows the
+    # budget with them (RISA_CHECK_FILES, RISA-1462); none read, no count.
     # A prd/ or hotfix/ tip's check is a wave gate's or a landing's: it takes a
     # freed check lease ahead of slice checks (lease.sh, RISA_LEASE_PRIORITY).
     priority=""
@@ -762,7 +764,8 @@ case $cmd in
     # shellcheck disable=SC2086
     (cd "$dir" && use_node &&
       steps=$("$bin/check-hook.sh" --steps "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
-      RISA_CHECK_STEPS=$steps RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
+      files=$("$bin/check-hook.sh" --files "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
+      RISA_CHECK_STEPS=$steps RISA_CHECK_FILES=$files RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
         "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
     if [[ $pmode == quick || $pmode == slice ]]; then
       echo "$(git -C "$dir" rev-parse HEAD) quick $base $why" > "$record"

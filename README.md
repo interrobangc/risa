@@ -46,8 +46,10 @@ node ~/.risa/releases/v$v/loops/machine.mjs check
 Later releases install with `risa install <version> [--from <url>]`: it clones the tag
 into `~/.risa/releases/v<version>` (from `--from`, else the running release's `origin`),
 reuses a folder already at that tag, runs the machine check there, and prints the folder
-(`install=`) and the line that links it (`link=`). It never relinks `~/.local/bin/risa`
-itself, so running sessions keep their release.
+(`install=`). Then it relinks `~/.local/bin/risa` to it when the link is missing or runs an
+older installed release (a project pinning a release still runs its pin), and says so
+(`link=`); a newer link or one to a dev checkout is left, with the reason. `--no-link`
+leaves the link and prints the line that links it instead.
 
 ## The machine config
 

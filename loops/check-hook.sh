@@ -86,13 +86,23 @@
 # it prints the steps the check would run, comma-separated (`check` or
 # `static,unit`, then `,tooling` when TOOLING isn't 0), for prd.sh to hand
 # check-run.sh (RISA_CHECK_STEPS).
+#
+# --files runs nothing either (RISA-1462): it prints the count of test files the
+# check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
+# grows with it. A slice's Check files through testFile: those. Its affected
+# tests: the files `vitest related` would reach, listed by Vitest from the changes
+# since the merge base with BASE (`vitest list --filesOnly --changed`), with the
+# Check files and the tests naming changed scripts; an affectedTests that doesn't
+# run `vitest related`, or a Check field that is a command, gives no count (exit 1).
+# The hook, or a changed script no test names: the repo's tracked test files.
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=lib.sh
 source "$here/lib.sh"
 
-plan_steps=0
+plan_steps=0 plan_files=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
+[[ ${1:-} != --files ]] || { plan_files=1; shift; }
 mode=${1:?mode} base=${2:?base} tooling=${3:?tooling}; shift 3
 config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
@@ -135,7 +145,7 @@ fi
 # The store's plan copies, formatted where Prettier would fail them: git excludes them
 # (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
 # check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
-if plans=$(config_get paths.plans 2>/dev/null); then
+if ((!plan_files)) && plans=$(config_get paths.plans 2>/dev/null); then
   node "$here/check-plan-format.mjs" "$top" "$plans" || true
 fi
 # timed NAME CMD…: run CMD, then add its seconds to the state's times as step NAME.
@@ -203,6 +213,49 @@ quarantined() {
     ! grep -qxF -- "$f" <<< "$listed" || echo "$f"
   done
 }
+# all_tests: the repo's tracked test files, one per line.
+all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
+# related_tests FILE…: the test files commands.affectedTests would run, when it
+# runs `vitest related`: Vitest's list of those the changes since the merge base
+# with BASE reach, and FILE…, each once, one per line. Any other command: false.
+related_tests() {
+  local cmd since listed
+  cmd=$(config_get commands.affectedTests 2>/dev/null) || return 1
+  [[ $cmd == *"vitest related"* ]] || return 1
+  since=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || return 1
+  listed=$(cd "$top" && eval "${cmd%%vitest related*}vitest list --filesOnly --changed $since" 2>/dev/null) || return 1
+  { sed -E 's/^\[[^]]*\] //' <<< "$listed"; printf '%s\n' "$@"; } | { grep -E '\.(test|spec)\.' || true; } | sort -u
+}
+# count_files: the count of test files the check will run (--files); false when
+# it can't tell.
+count_files() {
+  local own list entries
+  if own=$(slice_check); then
+    IFS=', ' read -r -a entries <<< "$own"
+    names_files "${entries[@]}" || return 1
+    if config_get commands.affectedTests > /dev/null 2>&1; then
+      changed_files
+      list=$(related_tests "${entries[@]}" ${named[@]+"${named[@]}"}) || return 1
+    else
+      list=$(printf '%s\n' "${entries[@]}")
+    fi
+  elif affected_check; then
+    changed_files
+    ((${#changed[@]})) || { echo 0; return 0; }
+    if [[ $script_mode == full && $tooling != 0 ]]; then
+      list=$(all_tests)
+    else
+      list=$(related_tests ${named[@]+"${named[@]}"}) || return 1
+    fi
+  else
+    list=$(all_tests)
+  fi
+  awk 'NF { n++ } END { print n + 0 }' <<< "$list"
+}
+if ((plan_files)); then
+  count_files
+  exit
+fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
 narrow=0 own_files=() unit=()

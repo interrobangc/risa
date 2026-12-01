@@ -186,6 +186,20 @@ describe("orchestrator", () => {
     expect(out.trimEnd()).toMatch(/Record the answers in the plan's _Status_ and follow them\..*$/);
   });
 
+  it("falls back to the mailbox when a check-in SendMessage fails, in every variant (RISA-1457)", () => {
+    const fallback =
+      /A SendMessage to a project session \(the coordinator or the backlog session\) that fails, with any error \(`session is not active` included\), is never dropped: send the same text again with `pnpm prd message \S+ "<text>"`, which waits in its mailbox/;
+    for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
+      const out = ok("orchestrator", "T", ...flags);
+      expect(out).toMatch(fallback);
+      expect(out).toMatch(
+        /With none there \(it is reopening\), or when that SendMessage fails \(any error, a 409 `session is not active` included\), send them with `pnpm prd message \S+ "<choice and recommendation>"`/,
+      );
+    }
+    // The backlog session SendMessages the coordinator: the same rule.
+    expect(ok("backlog", "--guide", "run")).toMatch(fallback);
+  });
+
   it("runs the status trim after each landing, in every variant (B-598)", () => {
     for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
       const out = ok("orchestrator", "T", ...flags);
