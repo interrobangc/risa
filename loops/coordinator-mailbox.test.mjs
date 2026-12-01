@@ -3,6 +3,8 @@
 // message to the coordinator while its record is live, and take it as today when it is
 // dead. Each run is a child (runGroup) on a temp main checkout, mailbox and sessions
 // folder; the live coordinator is a sleeping child under a record that started with it.
+// With a live tender too (agent-roles-tender), the coordinator's hook leaves a fresh report
+// to it (messages.mjs leftToTender): not printed, stamped delivered or counted as waiting.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -73,6 +75,14 @@ const wait = (s, name) =>
     limit: 30,
     env: { ...s.env, RISA_SESSION_NAME: name },
   });
+
+const REPORT = "Report (fault) from harbor: the check lease never freed";
+
+/** A mailbox of a fresh report and four plain messages: the hook takes three a call. */
+const reportAndPlain = (s) => {
+  s.send(REPORT);
+  for (const text of ["one", "two", "three", "four"]) s.send(`plain ${text}`);
+};
 
 const noteOf = (r) => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : "");
 
@@ -153,6 +163,65 @@ echo "exit $?"`;
       live.stop();
     }
   });
+
+  it("with a live tender too, the coordinator's hook leaves the fresh report undelivered and uncounted", () => {
+    const s = setup();
+    const live = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", live.pid);
+      s.write("tender", "tender", live.pid);
+      reportAndPlain(s);
+      const c = hook(s, "coordinator", live.pid);
+      expect(c.status).toBe(0);
+      const note = noteOf(c);
+      expect(note).not.toContain(REPORT);
+      expect(note).toContain("m2 from harbor");
+      expect(note).toContain("m4 from harbor");
+      expect(note).toContain("1 more waiting");
+      expect(s.delivered()).toEqual(["m2", "m3", "m4"]);
+      const again = hook(s, "coordinator", live.pid);
+      expect(noteOf(again)).toContain("plain four");
+      expect(noteOf(again)).not.toContain(REPORT);
+      expect(noteOf(again)).not.toContain("more waiting");
+      expect(s.delivered()).toEqual(["m2", "m3", "m4", "m5"]);
+    } finally {
+      live.stop();
+    }
+  });
+
+  it("with a live tender and RISA_REPORT_MIN=0, the coordinator's hook delivers the report too", () => {
+    const s = setup();
+    const live = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", live.pid);
+      s.write("tender", "tender", live.pid);
+      reportAndPlain(s);
+      const c = hook({ ...s, env: { ...s.env, RISA_REPORT_MIN: "0" } }, "coordinator", live.pid);
+      expect(c.status).toBe(0);
+      expect(noteOf(c)).toContain(REPORT);
+      expect(noteOf(c)).toContain("2 more waiting");
+      expect(s.delivered()).toEqual(["m1", "m2", "m3"]);
+    } finally {
+      live.stop();
+    }
+  });
+
+  it("with no tender record, the coordinator's hook delivers the report as any message", () => {
+    const s = setup();
+    const live = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", live.pid);
+      s.send(REPORT);
+      s.send("plain one");
+      const c = hook(s, "coordinator", live.pid);
+      expect(c.status).toBe(0);
+      expect(noteOf(c)).toContain(REPORT);
+      expect(noteOf(c)).toContain("plain one");
+      expect(s.delivered()).toEqual(["m1", "m2"]);
+    } finally {
+      live.stop();
+    }
+  });
 });
 
 describe("with the coordinator's record dead", () => {
@@ -175,5 +244,21 @@ describe("with the coordinator's record dead", () => {
     expect(r.stdout).not.toContain(YIELD_LINE);
     expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}hello$/m);
     expect(s.delivered()).toEqual(["m1"]);
+  });
+
+  it("with a live tender, the backlog session's hook delivers a fresh report as today", () => {
+    const s = setup();
+    const live = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", PID);
+      s.write("tender", "tender", live.pid);
+      s.send(REPORT);
+      const r = hook(s, "backlog", PID);
+      expect(r.status).toBe(0);
+      expect(noteOf(r)).toContain(REPORT);
+      expect(s.delivered()).toEqual(["m1"]);
+    } finally {
+      live.stop();
+    }
   });
 });

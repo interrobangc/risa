@@ -22,6 +22,15 @@
 // A console message to a recorded session other than `backlog` (console-direct) waits in
 // that session's own mailbox, `<main>/.loops/.messages-to/<session>/` (sessionMailbox),
 // the same file format; it and its queued copy also keep `session`, the record's name.
+//
+// A report message (isReport: its text opens `Report (<kind>) from `, as report.mjs
+// reportMessage writes it) is left to the tender (agent-roles-tender) while both a
+// coordinator and a tender are live and it is under REPORT_MIN minutes old (leftToTender):
+// the mailbox's listing and `messages --wait` (message.mjs) leave it out, marking it
+// neither delivered nor done; past the window it is the coordinator's. Its age is from
+// `sentAt`, the time createMessage stamps or, for a report from another machine, the
+// sender's clock: one picked up late may so be the coordinator's at once. One owner at a
+// time: while leftToTender holds the report is the tender's, after it the coordinator's.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,
@@ -329,6 +338,37 @@ export function markDelivered(dir, ids, now = Date.now()) {
   }
   return stamped;
 }
+
+// ---- reports left to the tender ----
+
+/** How long a report message is left to a live tender, in minutes (RISA_REPORT_MIN). */
+export const REPORT_MIN = 30;
+
+const REPORT_OPENING = /^Report \([^)\n]+\) from /;
+
+/** Whether TEXT is a report message: it opens `Report (<kind>) from ` (report.mjs reportMessage). Pure. @param {unknown} text */
+export const isReport = (text) => typeof text === "string" && REPORT_OPENING.test(text);
+
+/**
+ * When a report's window ends, in ms: its `sentAt` plus reportMin minutes. Pure.
+ * @param {{ sentAt: string }} message @param {number} [reportMin]
+ */
+export const reportWindowEnd = (message, reportMin = REPORT_MIN) =>
+  Date.parse(message.sentAt) + reportMin * 60_000;
+
+/**
+ * Whether a message is left to the tender: an undone report (isReport), a tender and a
+ * coordinator both live, and under reportMin minutes since its `sentAt`. Pure.
+ * @param {{ text: string, sentAt: string, doneAt?: string | null }} message
+ * @param {{ tender: boolean, coordinator: boolean }} live
+ * @param {number} [now] @param {number} [reportMin]
+ */
+export const leftToTender = (message, { tender, coordinator }, now = Date.now(), reportMin = REPORT_MIN) =>
+  !message.doneAt &&
+  isReport(message.text) &&
+  !!tender &&
+  !!coordinator &&
+  now < reportWindowEnd(message, reportMin);
 
 /** Mark an undone message done; returns it. @param {string} dir @param {string} id @param {number} [now] */
 export function markDone(dir, id, now = Date.now()) {

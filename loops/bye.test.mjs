@@ -217,6 +217,7 @@ beforeAll(() => {
     "flavor.mjs",
     "machine.mjs",
     "asks.mjs",
+    "coordinator-live.mjs",
     "notices.mjs",
     "end-session.sh",
     "landed.mjs",

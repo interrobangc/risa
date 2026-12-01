@@ -5,7 +5,7 @@
 # <role doc> is every session's 'bye' line; report_rule is every kind's but the
 # backlog's (the receiver) and the skeptic's (a fresh read); sendmessage_fallback
 # goes into each role that SendMessages a project session (orchestrator,
-# coordinator, backlog).
+# coordinator, backlog, tender).
 #
 # The names every prompt prints come from the project config (risa.json), so no
 # prompt names a project's files or commands itself: what the tool's own commands
@@ -67,6 +67,7 @@ skeptic_rule="**A fresh skeptic reads every question first.** Write the question
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
 # prd message (message.mjs), whose mailbox keeps it until that session reads it.
+# The orchestrator's, the coordinator's, the backlog's and the tender's prompts carry it.
 sendmessage_fallback="A SendMessage to a project session (the coordinator or the backlog session) that fails, with any error (\`session is not active\` included), is never dropped: send the same text again with \`$prd_cmd message $project_name \"<text>\"\`, which waits in its mailbox until that session reads it."
 # A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks.
 bye_line() {

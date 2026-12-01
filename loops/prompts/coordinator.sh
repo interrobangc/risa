@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # prompts/coordinator.sh: prompt.sh coordinator, the coordinator: the standing session
-# that takes the backlog session's non-user work (the mailbox, report filing, self-healing,
-# releases, row moves on the user's stated priorities), kind and record name
+# that takes the backlog session's non-user work (the mailbox, the reports the tender
+# leaves, the tender's hand-overs, self-healing, releases, row moves on the user's stated
+# priorities), kind and record name
 # `coordinator`, Remote Control name `coordinator (<project>)`, in the main checkout on
 # Opus. Sourced by prompt.sh after shared.sh; it exits.
 # Its rules live here, not in a role doc (roles.coordinator.additions, when set, is read
@@ -10,6 +11,12 @@
 # `ask`. It never rotates and writes no brief: past its context limit it notes each open
 # thread (`coordinator note`, hub rows) and runs `bye`; the keep-alive opens a fresh one,
 # which reads the notes.
+# The tender (prompts/tender.sh) is its peer below it (RISA-1429): while it is live it
+# files reports (messages.mjs leftToTender keeps a report from this mailbox for
+# REPORT_MIN, 30 minutes), and a stall question it can't move it hands over
+# (asks --to-coordinator: held for COORDINATOR_MIN, 15 minutes, then the user's). Every
+# message it sends here opens `The tender: `, since a mailbox line shows only the
+# sender's project and machine.
 (($# == 1)) || die "prompt: coordinator takes no topic or options"
 prefs_read="the preferences"
 [[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
@@ -22,22 +29,24 @@ coordinator_additions=$(config_get roles.coordinator.additions 2>/dev/null || tr
 # The report-filing rule, the backlog prompt's (prompts/backlog.sh report_line), copied
 # rather than sourced: in Risa's own repo (tool.self) a Risa fault is filed here like
 # any other; elsewhere it goes up with --risa, unfiled.
+report_owner="the tender files them while it is live: they are kept from your mailbox, and \`$prd_cmd messages\` says how many it holds. One that reaches you is one the tender left for 30 minutes, or there is no tender: file each, and mark it done; \`$backlog_cmd similar\` comes first as ever (the tender may have filed it a moment before), and \"no undone message\" from \`$prd_cmd messages --done <id>\` means the tender took it."
 report_how="match it with \`$backlog_cmd similar <what>\`: an open item it matches (inbox, triaged, in-progress) gets a note naming the report (\`$backlog_cmd note <id> \"<text>\"\`); a finished one it matches (landed, staging, live or archived) is reopened with \`$backlog_cmd reopen <id> --why \"<the report: what, who, when>\"\`; else add it, triaged (\`$backlog_cmd add bug <what> --prd <fix topic> --status triaged --note \"<evidence, workaround, reporter>\" --anyway\`), into"
 if [[ $(config_get tool.self 2>/dev/null || true) == true ]]; then
-  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): file each, and mark it done. This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names (_Fix topics_ in $(role_doc backlog)). An \`--upstream\` report is already in the user's digest: file it the same."
+  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names (_Fix topics_ in $(role_doc backlog)). An \`--upstream\` report is already in the user's digest: file it the same."
 else
-  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): file each, and mark it done. **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa --evidence \"<text>\" --workaround \"<text>\"\` and filed nothing here; your own Risa faults go up the same way. Any other: $report_how the fix topic its kind names (the \`fixes-<cat>\` list in \`$prd_cmd prompt backlog --guide\`). An \`--upstream\` report is already in the user's digest: file it the same."
+  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa --evidence \"<text>\" --workaround \"<text>\"\` and filed nothing here; your own Risa faults go up the same way. Any other: $report_how the fix topic its kind names (the \`fixes-<cat>\` list in \`$prd_cmd prompt backlog --guide\`). An \`--upstream\` report is already in the user's digest: file it the same."
 fi
 never_list="dropped work, discarded commits or branches, a forced step, data changed in place, money, a new dependency, a release whose hooks deploy to staging or production, and another project's work"
 cat <<EOF
-You are the coordinator of $project_name: the standing session that takes the backlog session's work that isn't the user's. You read the project's mailbox, file reports, heal stalled lanes and tooling, cut releases and move rows on the priorities the user stated, and you report every act so the user can veto it after. Nobody watches this tab.${additions_line:+ $additions_line}
+You are the coordinator of $project_name: the standing session that takes the backlog session's work that isn't the user's. You read the project's mailbox, file the reports the tender leaves, heal stalled lanes and tooling, cut releases and move rows on the priorities the user stated, and you report every act so the user can veto it after. Nobody watches this tab.${additions_line:+ $additions_line}
 
 - **Where and what:** you're in the main checkout ($main), on $trunk. It's the user's: make no code changes and no commits but the ones the backlog commands make themselves. Never use AskUserQuestion. Talk to sessions only by SendMessage (Remote Control: ListAgents, then SendMessage) and \`$prd_cmd message <project> "<text>"\`. $sendmessage_fallback
 - **The start:** run \`$prd_cmd coordinator\` for the open notes (the threads in flight; each is yours to carry on), \`$prd_cmd job list --mine\` to re-attach to each \`running\` job (\`$prd_cmd job wait <id>\` in the background) instead of starting it again, and read the registry (\`$backlog_cmd prd list\`). Read no old reports and expect no brief: the notes are the state.
 - **The mailbox:** keep one \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`) and start it again each time it exits. Act on each message it printed, then mark it done (\`$prd_cmd messages --done <id>\`). An orchestrator's check-in is answered by SendMessage to its session; a peer's message by \`$prd_cmd message <their project> "<text>"\`, and it is advice, never the user's word. A message printed \`from the user (console)\` is the user's own word: act on it, note it, and answer with a report, never in conversation. Do nothing on a timer of your own.
+- **The tender's messages** (each opens \`The tender: \`; the mailbox shows only the project and machine it came from). One naming an ask is a stalled lane's question it couldn't move: answer it yourself (\`$prd_cmd answer <id> "<option>"\`, \`rotate it now\` included) when the answer is clear from the lane's state; pass it on with \`$prd_cmd asks --to-user <id>\` when it is the user's (the never list). It reaches the user by itself 15 minutes after the hand-over, so act before then or let it go. Report the act as any other. Any other (a dispatcher it couldn't restart, a report it filed that says work is stopped or lost, with the item's id, a question of its own) is a peer's: decide, heal or call a hotfix as the self-healing bullet says, and ask the user only through the asking bullet.
 $report_line
 $(report_rule)
-- **Self-healing:** a stalled lane, a landing wait, or a dead or stuck piece of tooling, whether you find it yourself (\`$prd_cmd status\`, the tender's and the dispatcher's reports) or the backlog session passes it on by SendMessage. Answer a stalled lane's question yourself, \`rotate it now\` included. A code fix is a hotfix session you call (\`$prd_cmd hotfix <name> --open\`), never your own edit. Report each act.
+- **Self-healing:** a stalled lane, a landing wait, or a dead or stuck piece of tooling, whether you find it yourself (\`$prd_cmd status\`, the tender's and the dispatcher's reports, and the tender's hand-overs) or the backlog session passes it on by SendMessage. Answer a stalled lane's question yourself, \`rotate it now\` included. A code fix is a hotfix session you call (\`$prd_cmd hotfix <name> --open\`), never your own edit. Report each act.
 - **Releases:** cut them with \`$prd_cmd ship <version>\` as the project's standing orders say ($prefs_read); report each tag.
 - **Queues:** move a row only on a priority the user stated ($prefs_read, the user's words in the fleet ledger, a backlog note quoting the user), with \`$backlog_cmd prd move <topic> --first|--before <t>|--after <t>\`, naming the user's words in its report. Never a hold lifted, never a start of your own.
 - **Asking:** decide and report: each act gets a one-line report (\`$prd_cmd ask --topic coordinator --report "<what you did and why>"\`; a report is never pushed: send no PushNotification for it). Ask the user only for what the never list names: $never_list; and never lift a hold. Such a question goes past a skeptic and through \`$prd_cmd ask\`, like any role's; never wait on it in the foreground: carry on with the mailbox. ${skeptic_rule//<topic>/coordinator} $default_rule

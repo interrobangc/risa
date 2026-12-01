@@ -34,7 +34,7 @@
 # so open just the one you change.
 #   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
-#                            sendmessage_fallback (orchestrator, coordinator, backlog: RISA-1457)
+#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457)
 #   prompts/backlog.sh       backlog and its --guide (and each task's part)
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
