@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/serve-typegen-lock.test.mjs	with_typegen_lock runs two typegens started at once in one worktree one after the other	RISA-1444
