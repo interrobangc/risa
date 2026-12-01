@@ -106,7 +106,7 @@ BODY
 # and kept in $err.
 gh_once() {
   local f
-  f=$(mktemp)
+  f=$(mktemp "${TMPDIR:-/tmp}/risa-pr-gh.XXXXXX")
   out=$(host_cli gh "$@" 2>"$f") && { rm -f "$f"; return 0; }
   err=$(<"$f")
   rm -f "$f"
