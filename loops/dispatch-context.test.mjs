@@ -3,7 +3,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -13,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAsk, getAsk, listAsks } from "./asks.mjs";
 import { namesOf } from "./flavor.mjs";
@@ -29,13 +27,13 @@ import {
 } from "./dispatch-context.mjs";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import "./config-fixture.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 /** The hard limit: the dispatcher's follow-up starts there. */
@@ -502,52 +500,7 @@ describe("the tick", () => {
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
-    for (const f of [
-      "dispatch.mjs",
-      "dispatch-context.mjs",
-      "dispatch-stuck.mjs",
-      "job.mjs",
-      "job-agent.mjs",
-      "job-tick.mjs",
-      "dispatch-pick.mjs",
-      "context.mjs",
-      "heartbeat.mjs",
-      "keep-alive.mjs",
-      "bye.mjs",
-      "session-requests.mjs",
-      "notices.mjs",
-      "messages.mjs",
-      "is-main.mjs",
-      "asks.mjs",
-      "coordinator-live.mjs",
-      "ask.mjs",
-      "skeptics.mjs",
-      "doc.mjs",
-      "sessions.mjs",
-      "captain.mjs",
-      "flavor.mjs",
-      "session-names.mjs",
-      "load-gate.mjs",
-      "run-group.mjs",
-      "rotate.mjs",
-      "open-session.mjs",
-      "host.mjs",
-      "planner-model.mjs",
-      "pin.mjs",
-      "config.mjs",
-      "machine.mjs",
-      "drain.mjs",
-      "usage.mjs",
-      "land-journal.mjs",
-      "finish.mjs",
-      "land-idle.mjs",
-      "run-log.mjs",
-      "metrics.mjs",
-      "check-times.mjs",
-      "landed.mjs",
-      "resume.mjs",
-    ])
-      copyFileSync(join(HERE, f), scripts(f));
+    copyLoops(main);
     writeFileSync(scripts("open-session.sh"), OPEN_SH);
     writeFileSync(scripts("rotate.sh"), ROTATE_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);

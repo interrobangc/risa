@@ -4,70 +4,16 @@
 // for the background tab), and the tool's command (the fixture's `pnpm prd`) is a
 // stub `pnpm` that runs the copied dispatch.mjs. Nothing opens a tab or starts claude.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lockHolder, supersededOf } from "./dispatch.mjs";
 import { dispatcherPart } from "./status-extra.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import "./config-fixture.mjs";
 import { tempDir } from "./test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
-const MODULES = [
-  "dispatch.mjs",
-  "dispatch-pick.mjs",
-  "dispatch-context.mjs",
-  "dispatch-stuck.mjs",
-  "job.mjs",
-  "job-agent.mjs",
-  "job-tick.mjs",
-  "context.mjs",
-  "heartbeat.mjs",
-  "keep-alive.mjs",
-  "bye.mjs",
-  "session-requests.mjs",
-  "notices.mjs",
-  "messages.mjs",
-  "is-main.mjs",
-  "asks.mjs",
-  "coordinator-live.mjs",
-  "ask.mjs",
-  "skeptics.mjs",
-  "doc.mjs",
-  "sessions.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "load-gate.mjs",
-  "run-group.mjs",
-  "rotate.mjs",
-  "open-session.mjs",
-  "host.mjs",
-  "planner-model.mjs",
-  "pin.mjs",
-  "config.mjs",
-  "machine.mjs",
-  "drain.mjs",
-  "usage.mjs",
-  "land-journal.mjs",
-  "finish.mjs",
-  "land-idle.mjs",
-  "run-log.mjs",
-  "metrics.mjs",
-  "check-times.mjs",
-  "landed.mjs",
-  "resume.mjs",
-];
 // The opener: records its arguments, then runs the --command line detached.
 const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
@@ -146,7 +92,7 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "backlog"), { recursive: true });
-  for (const f of MODULES) copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main);
   writeFileSync(join(main, "loops/open-session.sh"), OPEN_SH);
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.

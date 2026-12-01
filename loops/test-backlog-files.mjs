@@ -26,12 +26,13 @@ const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.mjs)\1/g;
 export const relativeImports = (file) => [...readFileSync(file, "utf8").matchAll(SPECIFIER)].map((m) => m[2]);
 
 /**
- * The backlog/ files (names, sorted) reachable from opts.roots, paths from opts.root (this checkout).
- * @param {{ roots?: string[], root?: string }} [opts]
- * @returns {string[]}
+ * Every file under ROOT (absolute paths) reachable from ROOTS (paths from ROOT) through
+ * relative imports; test-loops-files.mjs walks the same graph for loops/.
+ * @param {string[]} roots
+ * @param {string} [root]
+ * @returns {Set<string>}
  */
-export function backlogFiles({ roots = ENTRY_POINTS, root = ROOT } = {}) {
-  const backlog = join(root, "backlog") + sep;
+export function reachable(roots, root = ROOT) {
   const seen = new Set();
   const todo = roots.map((r) => resolve(root, r));
   while (todo.length) {
@@ -43,7 +44,17 @@ export function backlogFiles({ roots = ENTRY_POINTS, root = ROOT } = {}) {
       if (next.startsWith(root + sep)) todo.push(next);
     }
   }
-  return [...seen]
+  return seen;
+}
+
+/**
+ * The backlog/ files (names, sorted) reachable from opts.roots, paths from opts.root (this checkout).
+ * @param {{ roots?: string[], root?: string }} [opts]
+ * @returns {string[]}
+ */
+export function backlogFiles({ roots = ENTRY_POINTS, root = ROOT } = {}) {
+  const backlog = join(root, "backlog") + sep;
+  return [...reachable(roots, root)]
     .filter((f) => f.startsWith(backlog) && !f.slice(backlog.length).includes(sep))
     .map((f) => relative(backlog, f))
     .sort();
