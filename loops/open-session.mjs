@@ -4,18 +4,18 @@
 //
 //   - a saved Claude conversation for that path (a transcript in the projects
 //     folder of the Claude config folder that session's claude gets, host.mjs):
-//       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- [--model <m>] --continue --remote-control <session>
+//       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- [--model <m>] --permission-mode <p> --continue --remote-control <session>
 //     A hotfix whose record carries its conversation's id (session.sh's
 //     `session`) resumes that one: --resume <id> in place of --continue, since
 //     one started from inside a backlog session is saved as that session's child,
 //     which --continue doesn't pick though the folder has its transcript
 //     (RISA-1186).
 //   - otherwise a fresh session with the resume prompt:
-//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <recorded, else opus> --remote-control prd-<topic> \
+//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <recorded, else opus> --permission-mode <p> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
-//       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design` row> --remote-control plan-<topic> \
+//       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design` row> --permission-mode <p> --remote-control plan-<topic> \
 //               "$(loops/prompt.sh plan <topic> [--auto])"
-//       hotfix: cd <dir> && loops/session.sh hotfix-<name> -- --model <recorded> --remote-control hotfix-<name> \
+//       hotfix: cd <dir> && loops/session.sh hotfix-<name> -- --model <recorded> --permission-mode <p> --remote-control hotfix-<name> \
 //               "$(loops/prompt.sh hotfix <name>)"
 //   - a backlog or recovery session, always fresh in the main checkout (it holds
 //     many conversations, so --continue could resume the wrong one), on its
@@ -23,12 +23,18 @@
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
-//       cd <main> && <this checkout>/loops/session.sh tender --kind tender [--managed] -- --model <m> --remote-control tender "$(loops/prompt.sh tender)"
+//       cd <main> && <this checkout>/loops/session.sh tender --kind tender [--managed] -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
 //   - the inbox session, always fresh through `prd.sh inbox` (which checks its
 //     bare directory and gives it its settings), in its recorded directory, on
 //     prd.sh's inbox model (Opus at low effort) whatever the record says, so
 //     a record from an older default never holds it there:
 //       cd <main> && <this checkout>/loops/prd.sh inbox --dir <dir> [--managed]
+//
+// Every command but the inbox's (prd.sh inbox) and a headless resume (its saved
+// options keep it) names its permission mode, --permission-mode <p> after the model:
+// the machine config's sessions.permissionMode, default auto (machine.mjs
+// permissionModeOf, RISA-1391), so a reopened session never takes whatever mode its
+// tab inherits. session.sh adds the same to any start that names none.
 //
 // Run-through (--auto) is the plan's _Status_ saying so, or the session's last
 // record having been run-through (carried over to the new record); a run-through
@@ -80,6 +86,7 @@ import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.mjs";
 import { isLive, processOf, readRecord } from "./sessions.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
+import { DEFAULT_PERMISSION_MODE, loadMachineConfig, permissionModeOf } from "./machine.mjs";
 import {
   claudeChoiceFor,
   claudeEnv,
@@ -186,7 +193,7 @@ export const isHeadless = (/** @type {{ headless?: unknown } | null | undefined}
  * @param {{ dir: string, branch: string, conversation: boolean, runThrough: boolean,
  *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, model?: string, session?: string,
  *     headless?: unknown, sessionId?: string, configDir?: string } | null, wrapper?: string,
- *   plannerModel?: string, carryOn?: boolean, headless?: HeadlessFacts }} w
+ *   plannerModel?: string, carryOn?: boolean, headless?: HeadlessFacts, permissionMode?: string }} w
  * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string,
  *   mode: "continue" | "fresh" | "attach" | "resume", auto: boolean, managed: boolean, command: string,
  *   headless?: true, fallback?: string }}
@@ -201,6 +208,7 @@ export function chooseCommand({
   plannerModel = DEFAULT_MODEL,
   carryOn = false,
   headless = undefined,
+  permissionMode = DEFAULT_PERMISSION_MODE,
 }) {
   const kindOf = branchKinds().kindOf(branch);
   const name = kindOf && kindOf !== "slice" ? branchKinds().nameOf(branch, kindOf) : null;
@@ -217,7 +225,8 @@ export function chooseCommand({
   // is recorded, so a model-less orchestrator comes back on opus, not the account default).
   // A planner runs on its row's model, continued or fresh (opus, or Fable for a `design` row).
   const modelArg =
-    kind === "plan" ? `--model ${sh(plannerModel)} ` : `--model ${sh(record?.model ?? DEFAULT_MODEL)} `;
+    (kind === "plan" ? `--model ${sh(plannerModel)} ` : `--model ${sh(record?.model ?? DEFAULT_MODEL)} `) +
+    `--permission-mode ${sh(permissionMode)} `;
   const wrap = `cd ${sh(dir)} && ${sh(wrapper)} ${session}${auto ? " --auto" : ""}${managed ? " --managed" : ""} -- `;
   // A hotfix resumes its own recorded conversation by id; any other, or one with none recorded, --continue.
   const resume = kind === "hotfix" && record?.session ? `--resume ${sh(record.session)}` : "--continue";
@@ -282,7 +291,8 @@ export function chooseCommand({
  * its tab's `title`; every other one keeps its recorded Remote Control name.
  * @param {{ name: string, main: string,
  *   record: { kind?: string, managed?: boolean, model?: string, remote?: string, dir?: string },
- *   wrapper?: string, inboxDir?: string, captain?: string, env?: NodeJS.ProcessEnv }} s
+ *   wrapper?: string, inboxDir?: string, captain?: string, env?: NodeJS.ProcessEnv,
+ *   permissionMode?: string }} s
  */
 export function chooseMainCommand({
   name,
@@ -292,6 +302,7 @@ export function chooseMainCommand({
   inboxDir,
   captain,
   env = process.env,
+  permissionMode = DEFAULT_PERMISSION_MODE,
 }) {
   const kind = record.kind ?? "";
   const role = MAIN_PROMPTS[kind];
@@ -332,7 +343,7 @@ export function chooseMainCommand({
     managed,
     command:
       `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""} -- ` +
-      `${model ? `--model ${sh(model)} ` : ""}--remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(dirname(wrapper), "prompt.sh"))} ${role})"`,
+      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} --remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(dirname(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
 
@@ -356,7 +367,7 @@ export function chooseMainFor(
       `open: no worktree ${name}, and no recorded backlog, recovery, inbox or tender session of that name`,
     );
   refuseLive(name, record);
-  return chooseMainCommand({ name, main, record });
+  return chooseMainCommand({ name, main, record, permissionMode: permissionModeOf(loadMachineConfig()) });
 }
 
 /** The main checkout of DIR's repository: its first worktree. */
@@ -429,6 +440,7 @@ export function chooseFor(
     record,
     plannerModel: kind === "plan" ? plannerModelFor(topic, main) : DEFAULT_MODEL,
     carryOn,
+    permissionMode: permissionModeOf(loadMachineConfig()),
     headless:
       kind !== "hotfix" && isHeadless(record)
         ? headlessFacts(`${kind}-${topic}`, /** @type {any} */ (record), dir, kind, main, sessions, projects)
