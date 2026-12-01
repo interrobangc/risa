@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
-# backlog, hotfix, recovery, inbox or tender session.
+# backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
@@ -48,7 +48,7 @@
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
-# tender, recover: kind recovery). A side's host kind is its own (side), so no
+# tender, coordinator, recover: kind recovery). A side's host kind is its own (side), so no
 # account choice moves it off the folder it is given (RISA_CLAUDE_CONFIG_DIR). The
 # pid is the claude process itself: a shell that records its own pid, then
 # execs claude. Outside any repo, the project is RISA_MAIN's (RISA-1038).
@@ -73,7 +73,7 @@ cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 name=${1:-}; (($#)) && shift
-[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender] [--topic <t>] [--auto] [--managed] -- <claude args…>"
+[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--topic <t>] [--auto] [--managed] -- <claude args…>"
 kind="" topic="" auto=false managed=false headless=false resume=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
@@ -84,11 +84,12 @@ case $name in
   backlog | backlog-*) kind=backlog ;;
   inbox) kind=inbox ;;
   tender) kind=tender ;;
+  coordinator) kind=coordinator ;;
   recover) kind=recovery ;;
 esac
 while (($#)); do
   case $1 in
-    --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender}; shift ;;
+    --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator}; shift ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
@@ -100,8 +101,8 @@ while (($#)); do
   shift
 done
 case $kind in
-  prd | plan | slice | side | backlog | hotfix | recovery | inbox | tender) ;;
-  *) die "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender (${kind:-none from the name $name})" ;;
+  prd | plan | slice | side | backlog | hotfix | recovery | inbox | tender | coordinator) ;;
+  *) die "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator (${kind:-none from the name $name})" ;;
 esac
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
@@ -238,12 +239,14 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
 # account (the dispatcher's headroom pick) opens every launch of it. The context watch
 # (context.mjs) comes in through those settings:
-# orchestrators, planners, backlog, tender and inbox sessions get its hook, so the user's own
+# orchestrators, planners, backlog, tender, coordinator and inbox sessions get its hook, so the user's own
 # sessions never run it. Any other kind clears what it could inherit from a
 # session that started it. The tender goes as the role backlog: the backlog
 # session's settings and account (its limits are context.mjs's for its record).
+# The coordinator goes the same way.
 host_kind=$kind
 [[ $kind != tender ]] || host_kind=backlog
+[[ $kind != coordinator ]] || host_kind=backlog
 claude_lines=$(node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name") || exit 2
 { read -r claude_env || true; read -r settings || true; read -r hooks || true; } <<< "$claude_lines"
 case $claude_env in
