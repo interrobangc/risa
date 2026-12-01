@@ -5,7 +5,8 @@
 // settingsFor; claude --settings), hooks that run `context.mjs hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop and
 // UserPromptSubmit. Every event
-// feeds the heartbeat (heartbeat.mjs); only PostToolUse is sized. The hook reads the transcript
+// feeds the heartbeat (heartbeat.mjs); an orchestrator's SubagentStop writes a subagent
+// slice's hand-off (slice-handoff.mjs runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
 // it is handed, writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It never blocks a tool call
 // and any error in it is swallowed (exit 0, no output). Whose session the hook
@@ -88,6 +89,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { runSubagentHandoff } from "./slice-handoff.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
@@ -674,6 +676,12 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
     recordHeartbeat(input, env, now, session);
   } catch {
     /* the heartbeat never hurts the size watch */
+  }
+  try {
+    // An orchestrator's subagent slice ending: its hand-off file (RISA-1352).
+    runSubagentHandoff(input, session, name, sessions, now);
+  } catch {
+    /* the hand-off never hurts the size watch */
   }
   // Only a finished call is sized; the other events are the heartbeat's alone.
   const c = claudeInput(input);
