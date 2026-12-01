@@ -8,7 +8,7 @@
 // carry a quarantine entry; an entry whose item is finished leaves on any write.
 import { createHash } from "node:crypto";
 
-import { isQuarantined, parseQuarantine } from "./ci-lists.mjs";
+import { dropQuarantine, isQuarantined, parseQuarantine } from "./ci-lists.mjs";
 
 /** Item statuses that count as finished: the fix is in dev, or the item was dropped. */
 const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
@@ -56,15 +56,7 @@ const finishedItem = (/** @type {Item[]} */ items, /** @type {string} */ key) =>
 export function pruneQuarantine(text, items, archived = []) {
   const status = new Map(items.map((i) => [i.id, i.status]));
   const gone = new Set(archived);
-  /** @type {string[]} */ const removed = [];
-  const lines = text.split("\n").filter((line) => {
-    if (/^\s*(#|$)/.test(line)) return true;
-    const item = line.split("\t")[2] ?? "";
-    if (!gone.has(item) && !FINISHED.has(status.get(item) ?? "")) return true;
-    removed.push(line);
-    return false;
-  });
-  return { text: lines.join("\n"), removed };
+  return dropQuarantine(text, (item) => gone.has(item) || FINISHED.has(status.get(item) ?? ""));
 }
 
 /**

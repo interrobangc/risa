@@ -25,6 +25,7 @@ import { clearFixedNotices, splitAgainstDev } from "./ci-blame.mjs";
 import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
 import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
 import { tierData } from "./tier-data.mjs";
+import { MAX_MESSAGE, buildVerdict, failureMessage } from "./write-verdict.mjs";
 import { backlogIds, sharedNames } from "../loops/config.mjs";
 
 const SHA = "a".repeat(40);
@@ -851,6 +852,63 @@ describe("a failure's message", () => {
     fileFlakes({ branch: "slice/t/5", sha: SHA, base: null }, w.io);
     const at = w.lines.findIndex((l) => l.includes("the branch's flake"));
     expect(w.lines[at + 1]).toContain("expected 812 to be below 500");
+  });
+});
+
+describe("a failure's message from the report (RISA-1410)", () => {
+  const LOCATOR = "Error: strict mode violation: getByRole('button') resolved to 2 elements";
+  const STACK = "Error: STACK_TRACE_ERROR\n    at new m (locator.ts:12)";
+  const report = (/** @type {any} */ a) => ({
+    testResults: [
+      {
+        name: UNIT,
+        status: "failed",
+        assertionResults: [{ fullName: "one", status: "failed", failureMessages: [STACK], ...a }],
+      },
+    ],
+  });
+  const flakeOf = (/** @type {any} */ a) =>
+    buildVerdict({
+      commit: SHA,
+      runId: "1",
+      tier: "slice",
+      jobs: ["unit"],
+      outcome: "failure",
+      report: report(a),
+      rerun: {
+        testResults: [
+          { name: UNIT, status: "passed", assertionResults: [{ fullName: "one", status: "passed" }] },
+        ],
+      },
+    });
+
+  it("files a flake's note quoting the error's message before its STACK_TRACE_ERROR stack", () => {
+    const v = flakeOf({
+      failureDetails: [{ message: `${LOCATOR}\nCall log:\n  - waiting for getByRole`, stack: STACK }],
+    });
+    expect(v.kind).toBe("flake");
+    const [filed] = sortFlakes(v.flaky, [], { branch: "b" }).findings;
+    expect(filed.note).toContain(
+      `First failure: ${LOCATOR} Call log: - waiting for getByRole Error: STACK_TRACE_ERROR`,
+    );
+  });
+
+  it("keeps a stack-only message as it is, and a stack that opens with the message once", () => {
+    expect(flakeOf({}).flaky[0].message).toBe(STACK);
+    expect(
+      failureMessage({
+        failureDetails: [{ message: "expected 1 to be 2", stack: "Error: expected 1 to be 2\n  at a.ts:3" }],
+      }),
+    ).toBe("Error: expected 1 to be 2\n  at a.ts:3");
+    expect(failureMessage({ failureDetails: [{ stack: STACK }] })).toBe(STACK);
+    expect(failureMessage({})).toBe("");
+  });
+
+  it("caps the message and stack together, the message first", () => {
+    const text = failureMessage({ failureDetails: [{ message: "x".repeat(MAX_MESSAGE), stack: STACK }] });
+    expect(text).toHaveLength(MAX_MESSAGE);
+    expect(text.startsWith("xxx")).toBe(true);
+    expect(text.endsWith("…")).toBe(true);
   });
 });
 
