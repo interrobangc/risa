@@ -493,6 +493,83 @@ describe("hookDecision", () => {
     });
   });
 
+  describe("the coordinator at 60k/90k/110k: it notes its threads and ends by bye, never rotates", () => {
+    const none = { env: {}, config: null };
+    const l = limitsFor("coordinator", none);
+    const at = (current, size, extra = {}) =>
+      hookDecision(current, {
+        ...facts,
+        limit: l.soft,
+        urgent: l.urgent,
+        hard: /** @type {number} */ (l.hard),
+        coordinator: true,
+        size,
+        ...extra,
+      });
+    const bye = `\`${toolCmd.prd} bye\``;
+    const note = `\`${toolCmd.prd} coordinator note`;
+
+    it("gives the coordinator 60k soft, 90k urgent and 110k hard; its role's config and env override them", () => {
+      expect(l).toEqual({ soft: 60_000, urgent: 90_000, hard: 110_000 });
+      const config = { roles: { coordinator: { context: { soft: 50_000 } } } };
+      expect(limitsFor("coordinator", { env: {}, config })).toEqual({
+        soft: 50_000,
+        urgent: 90_000,
+        hard: 110_000,
+      });
+      expect(limitsFor("tender", { env: {}, config })).toEqual(limitsFor("tender", none));
+      const env = { RISA_CONTEXT_LIMIT: "40000" };
+      expect(limitsFor("coordinator", { env, config }).soft).toBe(40_000);
+    });
+
+    it("past soft: finish the message in hand, note, bye; again one SOFT_REPEAT later", () => {
+      expect(at(null, 59_000).message).toBeNull();
+      const soft = at(null, 61_000);
+      expect(soft.message).toContain("past the soft limit of 60k (the hard limit is 110k)");
+      expect(soft.message).toContain("finish the message in hand");
+      expect(soft.message).toContain(note);
+      expect(soft.message).toContain(bye);
+      expect(at(soft.record, 85_000).message).toBeNull();
+      // One SOFT_REPEAT (25k) past the last reminder, still under urgent.
+      const again = at(soft.record, 86_000);
+      expect(again.message).toContain("past the soft limit of 60k");
+      expect(again.message).toContain(bye);
+    });
+
+    it("past urgent: take no new message, note and bye now; repeated after the repeat time", () => {
+      const soft = at(null, 65_000);
+      const urgent = at(soft.record, 95_000);
+      expect(urgent.message).toContain("past the urgent limit of 90k (the hard limit is 110k)");
+      expect(urgent.message).toContain("Take no new message");
+      expect(urgent.message).toContain(note);
+      expect(urgent.message).toContain(bye);
+      expect(urgent.record.urgentOverAt).toBeDefined();
+      expect(at(urgent.record, 96_000, { now: NOW + MIN }).message).toBeNull();
+      expect(at(urgent.record, 96_000, { now: NOW + 11 * MIN }).message).toContain("Take no new message");
+    });
+
+    it("past hard: bye at once, noting only what is unsaved; and a waiting nudge gives the same", () => {
+      const hard = at(null, 115_000);
+      expect(hard.message).toContain("past the hard limit of 110k");
+      expect(hard.message).toContain("at once");
+      expect(hard.message).toContain("only what is not yet saved");
+      expect(hard.message).toContain(bye);
+      expect(at(hard.record, 116_000, { now: NOW + MIN }).message).toBeNull();
+      const nudged = at({ ...hard.record, nudgeAt: new Date(NOW).toISOString() }, 116_000, {
+        now: NOW + MIN,
+      });
+      expect(nudged.message).toContain("past the hard limit of 110k");
+    });
+
+    it("names bye in every text and rotate, a brief's file or AskUserQuestion in none", () => {
+      const texts = [at(null, 65_000), at(null, 95_000), at(null, 115_000)].map((d) => d.message ?? "");
+      for (const m of texts) {
+        expect(m).toContain(bye);
+        expect(m).not.toMatch(/rotate|--brief|AskUserQuestion|wave/);
+      }
+    });
+  });
+
   it("builds the inbox session's hand-off from the configured command, run in the main checkout", () => {
     // The fixture project's command is a package script (`pnpm prd`): it needs main as its cwd.
     expect(inboxRotate("/m")).toBe(`cd /m && ${toolCmd.prd} rotate --self`);
@@ -743,6 +820,27 @@ describe("the hook as a command", () => {
     expect(existsSync(join(context, ".agents", "backlog"))).toBe(false);
     const r = hook({ transcript_path: transcript }, asBacklog);
     expect(contextOf(r.stdout).additionalContext).toContain("ask whether to hand off or keep going");
+  });
+
+  it("gives a coordinator session the coordinator's words, and its subagents nothing", () => {
+    writeFileSync(
+      join(sessions, "coordinator.json"),
+      JSON.stringify({ pid: PID, kind: "coordinator", started: new Date().toISOString() }),
+    );
+    const asCoordinator = { RISA_SESSION_NAME: "coordinator" };
+    writeFileSync(transcript, assistant(1, 70_000));
+    mkdirSync(join(root, "s1", "subagents"), { recursive: true });
+    writeFileSync(
+      join(root, "s1", "subagents", "agent-a3.jsonl"),
+      assistant(1, 165_000, 0, { isSidechain: true }),
+    );
+    expect(hook({ transcript_path: transcript, agent_id: "a3" }, asCoordinator).stdout).toBe("");
+    expect(existsSync(join(context, ".agents", "coordinator"))).toBe(false);
+    const r = hook({ transcript_path: transcript }, asCoordinator);
+    const m = contextOf(r.stdout).additionalContext;
+    expect(m).toContain("the coordinator is at 70k");
+    expect(m).toContain("past the soft limit of 60k");
+    expect(m).not.toContain("rotate");
   });
 
   it("gives the inbox session its hand-off by the main checkout's path, and its subagents nothing", () => {
