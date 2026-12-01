@@ -9,14 +9,12 @@ import {
   cpSync,
   mkdirSync,
   readdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 
@@ -85,7 +83,7 @@ const configAt = (/** @type {string} */ name, /** @type {string | undefined} */ 
   return config;
 };
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "ls-test-")));
+  root = realpathSync(tempDir("ls-test-"));
   // HOME is the test's own: no machine config, and a release folder of its own.
   home = join(root, "home");
   main = repoAt(join(root, "repo"));
@@ -103,7 +101,7 @@ beforeAll(() => {
     RISA_NOTICES_DIR: join(root, "notices"),
   };
 }, 60_000);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 /** `prd status` from the tool at TOOL, on the config with risaVersion PIN. */
 const status = (/** @type {string} */ tool, /** @type {string | null} */ pin = null) =>

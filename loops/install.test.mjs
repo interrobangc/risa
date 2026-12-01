@@ -4,9 +4,9 @@
 // folder and the machine config none. Nothing reaches the network, this checkout's
 // config or the real ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -38,7 +38,7 @@ const risa = (/** @type {string} */ home, /** @type {string[]} */ ...args) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "install-")));
+  root = realpathSync(tempDir("install-"));
   src = join(root, "src");
   away = join(root, "away");
   mkdirSync(away);
@@ -55,7 +55,7 @@ beforeAll(() => {
   g("commit", "-q", "--allow-empty", "-m", "chore: after the release");
 });
 
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("risa install", () => {
   it("clones the tag, prints both lines, and the release answers --root; a second run reuses it", () => {

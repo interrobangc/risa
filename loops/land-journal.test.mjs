@@ -1,9 +1,9 @@
 // The landing journal's resume decision (land-journal.mjs), for every step on
 // the PR and local paths, and its record writes. land.test.mjs runs land.sh
 // itself, killed after each step and resumed.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { decide, listRecords, LOCAL_STEPS, PR_STEPS, readRecord, recordStep } from "./land-journal.mjs";
@@ -181,10 +181,10 @@ describe("decide on any path", () => {
 
 describe("the record", () => {
   let dir;
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeTemp(dir));
 
   it("keeps its fields across steps and lists with its file", () => {
-    dir = mkdtempSync(join(tmpdir(), "land-journal-"));
+    dir = tempDir("land-journal-");
     const file = join(dir, "prd-fictional-topic.json");
     recordStep(file, "push", { branch: "prd/fictional-topic", path: "pr", tip: TIP });
     recordStep(file, "merge");
@@ -196,7 +196,7 @@ describe("the record", () => {
   });
 
   it("an unreadable record or folder reads as none", () => {
-    dir = mkdtempSync(join(tmpdir(), "land-journal-"));
+    dir = tempDir("land-journal-");
     expect(readRecord(join(dir, "missing.json"))).toBeNull();
     expect(listRecords(join(dir, "missing"))).toEqual([]);
   });

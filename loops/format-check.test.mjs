@@ -2,16 +2,16 @@
 // plan copy, untracked and listed in the repo's info/exclude, passes the check; a tracked
 // unformatted Markdown file still fails it (RISA-1246).
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { formatTargets } from "./format-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./format-check.mjs", import.meta.url));
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "format-check-")));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const tmp = realpathSync(tempDir("format-check-"));
+afterAll(() => removeTemp(tmp));
 
 const UNFORMATTED = "# Plan\n\n\n\n-   one\n-   two\n";
 const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>

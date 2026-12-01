@@ -1,9 +1,9 @@
 // `risa job --then`: the follow-up the runner runs once the command ends, against a
 // temp RISA_JOBS_DIR with short shell commands as jobs (no Claude session).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newRecord, readRecord, readRecords, settledOf } from "./job.mjs";
 
@@ -28,7 +28,7 @@ const until = async (/** @type {() => boolean} */ ok, ms = 5000) => {
 };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "risa-jobs-then-"));
+  dir = tempDir("risa-jobs-then-");
   env = { ...process.env, RISA_JOBS_DIR: dir, RISA_JOB_POLL_MS: "50", RISA_JOB_KILL_GRACE: "2" };
   delete env.RISA_SESSION_NAME;
 });
@@ -40,7 +40,7 @@ afterEach(() => {
       } catch {
         // gone
       }
-  rmSync(dir, { recursive: true, force: true });
+  removeTemp(dir);
 });
 
 describe("the record's follow-up", () => {

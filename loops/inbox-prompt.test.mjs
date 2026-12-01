@@ -5,17 +5,9 @@
 // for the private store; the clones, the machine config and the projects are the
 // test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -64,7 +56,7 @@ const render = (cwd, extra = {}) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "inbox-prompt-")));
+  root = realpathSync(tempDir("inbox-prompt-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
   sample = project("sample", { repo: remote });
@@ -86,7 +78,7 @@ beforeAll(() => {
   // A project with no checkout on this machine: only its file in the store.
   storeFor(remote, { env }).write("far.md", () => "# Inbox\n", "inbox: start far.md", { log: () => {} });
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("the inbox prompt with an inbox store", () => {
   it("lists every project at the store, the machine's repos first, then the store's other files", () => {
@@ -139,7 +131,7 @@ describe("the inbox prompt without an inbox store", () => {
   it("is the trunk inbox's, as the golden holds it", () => {
     const golden = readFileSync(GOLDEN, "utf8");
     const want = golden.slice(golden.indexOf("===== inbox (exit 0)\n")).split("----- stderr\n")[0];
-    const at = realpathSync(mkdtempSync(join(tmpdir(), "inbox-prompt-trunk-")));
+    const at = realpathSync(tempDir("inbox-prompt-trunk-"));
     try {
       const main = join(at, "main");
       makeRepo(main, { config: SAMPLE_CONFIG, files: {} });
@@ -157,7 +149,7 @@ describe("the inbox prompt without an inbox store", () => {
       expectHandOff(r.stdout, "the project's backlog session");
       expect(`===== inbox (exit 0)\n${r.stdout.replaceAll(at, "<root>")}`).toBe(want);
     } finally {
-      rmSync(at, { recursive: true, force: true });
+      removeTemp(at);
     }
   });
 });

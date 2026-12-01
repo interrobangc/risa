@@ -9,14 +9,12 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { agentPrompt, isResult, resultPath, stopHook } from "./job-agent.mjs";
@@ -89,7 +87,7 @@ describe("agentPrompt and isResult", () => {
 
 describe("the job modules alone", () => {
   it("load and run with no other module beside them (the dispatch fixture copies only these)", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "job-agent-alone-")));
+    const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of ["job.mjs", "job-tick.mjs", "job-agent.mjs"]) copyFileSync(join(HERE, f), join(dir, f));
       const jobs = join(dir, "jobs");
@@ -106,7 +104,7 @@ describe("the job modules alone", () => {
         expect(r.stdout).toBe("");
       }
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 });
@@ -120,7 +118,7 @@ describe("risa job agent", () => {
   let n = 0;
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "job-agent-test-")));
+    root = realpathSync(tempDir("job-agent-test-"));
     tool = join(root, "tool");
     project = join(root, "project");
     for (const [dir, name] of [
@@ -161,7 +159,7 @@ describe("risa job agent", () => {
   }, scaledWait(60_000));
   afterAll(() => {
     for (const s of sleepers) s.kill();
-    if (root) rmSync(root, { recursive: true, force: true });
+    if (root) removeTemp(root);
   });
 
   /** A fresh case: its own jobs, sessions, stub state, session pid and machine config. */
