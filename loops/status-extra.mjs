@@ -13,7 +13,13 @@
 // (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
 // `status: <part> skipped after <n>s` in its place (RISA-1031).
 //
-//   node status-extra.mjs      RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
+// `--short` (RISA-1322, `status --short`) prints only a counts line (its argument, then
+// the live sessions), the dispatcher's first line and what's stuck or dead: each stuck
+// session the dispatcher's stuck watch holds, a check over its usual time, a `RISA:`
+// flag line and a part skipped at its bound (shortStatus).
+//
+//   node status-extra.mjs [--short "<counts>"]
+//                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
 //                              (RISA_DISPATCH_MAIN names another main checkout); the
 //                              workers' worktrees, heartbeats, leases (RISA_LEASE_ROOT,
@@ -482,12 +488,87 @@ export const PARTS = {
 };
 
 /**
+ * How many recorded sessions are live.
+ * @param {string} sessionsDir
+ * @param {{ now?: number, live?: (record: any) => boolean }} [opts] live: the liveness test (default: a pid check)
+ */
+export function liveSessions(sessionsDir, { now = Date.now(), live } = {}) {
+  const isUp = live ?? ((/** @type {any} */ r) => !r.ended && isLive(r, processOf(r.pid ?? 0, now), now));
+  return readRecords(sessionsDir).filter(({ record }) => isUp(record)).length;
+}
+
+/**
+ * The sessions the dispatcher's stuck watch holds as stuck (its state's
+ * `stuck.sessions`, dispatch-stuck.mjs), one `stuck:` line each: how long, its
+ * question, its answer and what stopped a rotation. "" with none.
+ * @param {string} stateFile @param {{ now?: number }} [opts]
+ */
+export function stuckPart(stateFile, { now = Date.now() } = {}) {
+  const entries = readState(stateFile).stuck?.sessions ?? {};
+  return Object.entries(entries)
+    .map(([name, e]) => {
+      const since =
+        typeof e?.since === "number" && Number.isFinite(e.since) ? ` for ${span(now - e.since)}` : "";
+      const notes = [
+        e?.askId ? `ask ${e.askId}` : "",
+        e?.answer ? `answered ${e.answer}` : "",
+        e?.gated ? `not rotated: ${e.gated}` : "",
+      ].filter(Boolean);
+      return `stuck: ${name}${since}${notes.length ? ` (${notes.join("; ")})` : ""}\n`;
+    })
+    .join("");
+}
+
+/**
+ * The parts only `status --short` prints, gathered as PARTS' are.
+ * @type {Record<string, (env: NodeJS.ProcessEnv) => string>}
+ */
+export const SHORT_PARTS = {
+  live: (env) => `sessions live: ${liveSessions(/** @type {string} */ (env.RISA_SESSIONS_DIR))}\n`,
+  stuck: (env) => stuckPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout()).state),
+};
+
+const WORKERS_HEADING = "WORKERS (age, usual time, state)";
+
+/**
+ * `status --short`'s text from the parts' texts: COUNTS and the live sessions on one
+ * line, then the dispatcher's first line, each stuck session, each check (a check
+ * lease or a `check` command) past its slowest usual time, each `RISA:` flag line and
+ * each part skipped at its bound. Pure.
+ * @param {{ counts?: string, full: string, short: string }} input `full`: PARTS'
+ *   texts; `short`: SHORT_PARTS'
+ */
+export function shortStatus({ counts = "", full, short }) {
+  const lines = full.split("\n");
+  const own = short.split("\n");
+  const live = own.find((l) => l.startsWith("sessions live: ")) ?? "sessions live: ?";
+  const at = lines.indexOf(WORKERS_HEADING);
+  const end = at < 0 ? -1 : lines.indexOf("", at);
+  const rows = at < 0 ? [] : lines.slice(at + 1, end < 0 ? undefined : end);
+  const slow = rows
+    .filter((r) => (/^lease check /.test(r) || /^command .*\bcheck\b/.test(r)) && /\bslow$/.test(r))
+    .map((r) => `check over its time: ${r.replace(/ {2,}/g, "  ")}`);
+  const skipped = (/** @type {string[]} */ ls) => ls.filter((l) => /^status: .+ skipped after \d+s$/.test(l));
+  return (
+    [
+      [counts, live].filter(Boolean).join(" · "),
+      ...lines.filter((l) => l.startsWith("DISPATCHER: ")),
+      ...own.filter((l) => l.startsWith("stuck: ")),
+      ...slow,
+      ...lines.filter((l) => l.startsWith("RISA:")),
+      ...skipped(lines),
+      ...skipped(own),
+    ].join("\n") + "\n"
+  );
+}
+
+/**
  * One part's text, or "" when it fails (no git, an unreadable store).
  * @param {string} name @param {NodeJS.ProcessEnv} [env]
  */
 export function partText(name, env = process.env) {
   try {
-    return PARTS[name](env);
+    return (Object.hasOwn(PARTS, name) ? PARTS : SHORT_PARTS)[name](env);
   } catch {
     return "";
   }
@@ -501,13 +582,15 @@ export const skippedLine = (/** @type {string} */ name, /** @type {number} */ se
  * Every part, each in a child process of its own run side by side, so none waits on
  * another: a part still running at BOUND seconds is killed with its process group (a
  * hung ps, lsof or git under it goes too) and prints skippedLine instead (RISA-1031).
- * @param {{ bound?: number, env?: NodeJS.ProcessEnv, script?: string }} [opts]
- * @returns {Promise<string>} the parts in PARTS' order
+ * @param {{ bound?: number, env?: NodeJS.ProcessEnv, script?: string, names?: string[] }} [opts]
+ *   names: the parts to run (PARTS' or SHORT_PARTS' names), PARTS' by default
+ * @returns {Promise<string>} the parts in NAMES' order
  */
 export async function boundedParts({
   bound = PART_BOUND_S,
   env = process.env,
   script = fileURLToPath(import.meta.url),
+  names = Object.keys(PARTS),
 } = {}) {
   const run = (/** @type {string} */ name) =>
     new Promise((/** @type {(text: string) => void} */ done) => {
@@ -538,7 +621,7 @@ export async function boundedParts({
         finish(skippedLine(name, bound));
       }, bound * 1000);
     });
-  const texts = await Promise.all(Object.keys(PARTS).map(run));
+  const texts = await Promise.all(names.map(run));
   return texts.join("");
 }
 
@@ -553,11 +636,20 @@ if (isMain(import.meta.url)) {
   if (at > 0) {
     // One part, for boundedParts.
     const name = process.argv[at + 1] ?? "";
-    if (!Object.hasOwn(PARTS, name)) process.exit(2);
+    if (!Object.hasOwn(PARTS, name) && !Object.hasOwn(SHORT_PARTS, name)) process.exit(2);
     process.stdout.write(partText(name));
   } else {
     const n = Number(process.env.RISA_STATUS_BOUND);
-    const text = await boundedParts({ bound: Number.isFinite(n) && n > 0 ? n : PART_BOUND_S });
+    const bound = Number.isFinite(n) && n > 0 ? n : PART_BOUND_S;
+    const brief = process.argv.indexOf("--short");
+    let text;
+    if (brief > 0) {
+      const [full, short] = await Promise.all([
+        boundedParts({ bound }),
+        boundedParts({ bound, names: Object.keys(SHORT_PARTS) }),
+      ]);
+      text = shortStatus({ counts: process.argv[brief + 1] ?? "", full, short });
+    } else text = await boundedParts({ bound });
     // Exit now: an orphan a killed part left can't keep status waiting.
     process.stdout.write(text, () => process.exit(0));
   }

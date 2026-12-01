@@ -1,8 +1,9 @@
 // The dispatcher, sessions and asks parts of `pnpm prd status` (status-extra.mjs),
 // from temporary folders: no real claude, tab, dispatcher or .loops.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,6 +17,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
 import { codeHash, codeTarget } from "./dispatch.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { createRequest } from "./session-requests.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import {
@@ -23,11 +25,14 @@ import {
   dispatcherPart,
   gatherWorkers,
   lastEntry,
+  liveSessions,
   PARTS,
   partText,
   prdArgs,
   prdCommands,
+  shortStatus,
   statusParts,
+  stuckPart,
   targetOf,
   workersPart,
 } from "./status-extra.mjs";
@@ -721,5 +726,191 @@ describe("the bound on each part (RISA-1031)", () => {
       .map((name) => partText(name, env()))
       .join("");
     expect(r.stdout).toBe(direct);
+  });
+});
+
+describe("status --short (RISA-1322)", () => {
+  const FULL = [
+    "DISPATCHER: dead (pid 4242 gone; no clean stop): restart it with pnpm prd dispatch --restart",
+    "last: 2026-11-21T11:00:00Z start alpha",
+    "",
+    "SESSIONS (ended over a day ago left out)",
+    "prd-alpha  prd  live  3h  run-through  managed",
+    "",
+    "WORKERS (age, usual time, state)",
+    "lease check 1    alpha-2  pnpm check (slice)  40m  usual 9m  held, slow",
+    "lease check 2    alpha-3  pnpm check (slice)  2m   usual 9m  held",
+    "command          prd-beta  pnpm prd land      5m   usual 4m  running",
+    "agent 1234abcd   alpha-2  prd-alpha           3h   usual 1h  active, slow",
+    "",
+    "RISA: installed v0.6.0 is newer than the linked v0.5.7: ln -sf …",
+    "status: asks skipped after 15s",
+    "",
+  ].join("\n");
+  const SHORT = "sessions live: 2\nstuck: prd-alpha for 45m (ask a7)\n";
+
+  it("keeps the counts, the dispatcher's line and what's stuck or dead, and nothing else", () => {
+    expect(
+      shortStatus({ counts: "PRD worktrees: 1 of 4 · slices in flight: 2", full: FULL, short: SHORT }),
+    ).toBe(
+      [
+        "PRD worktrees: 1 of 4 · slices in flight: 2 · sessions live: 2",
+        "DISPATCHER: dead (pid 4242 gone; no clean stop): restart it with pnpm prd dispatch --restart",
+        "stuck: prd-alpha for 45m (ask a7)",
+        "check over its time: lease check 1  alpha-2  pnpm check (slice)  40m  usual 9m  held, slow",
+        "RISA: installed v0.6.0 is newer than the linked v0.5.7: ln -sf …",
+        "status: asks skipped after 15s",
+        "",
+      ].join("\n"),
+    );
+    // Nothing to flag: the counts and the dispatcher's line alone.
+    expect(
+      shortStatus({
+        full: "DISPATCHER: running (pid 7), code current\nlast: x\n\n",
+        short: "sessions live: 0\n",
+      }),
+    ).toBe("sessions live: 0\nDISPATCHER: running (pid 7), code current\n");
+  });
+
+  it("reads the stuck watch's sessions from the dispatcher's state, and counts the live sessions", () => {
+    const dir = join(root, "short-unit");
+    mkdirSync(join(dir, "sessions"), { recursive: true });
+    const state = join(dir, ".dispatch.json");
+    expect(stuckPart(state, { now: NOW })).toBe("");
+    writeFileSync(
+      state,
+      JSON.stringify({
+        stuck: {
+          sessions: {
+            "prd-alpha": { pid: 1, since: NOW - 45 * 60_000, askId: "a7" },
+            "prd-beta": { pid: 2, since: NOW - 2 * H, askId: "a8", answer: "rotate", gated: "a check runs" },
+          },
+        },
+      }),
+    );
+    expect(stuckPart(state, { now: NOW })).toBe(
+      "stuck: prd-alpha for 45m (ask a7)\nstuck: prd-beta for 2h (ask a8; answered rotate; not rotated: a check runs)\n",
+    );
+    for (const [name, ended] of [
+      ["prd-alpha", false],
+      ["prd-beta", false],
+      ["prd-gamma", true],
+    ])
+      writeFileSync(
+        join(dir, "sessions", `${name}.json`),
+        JSON.stringify({ pid: 1, kind: "prd", started: ago(H), ...(ended ? { ended: ago(1000) } : {}) }),
+      );
+    expect(liveSessions(join(dir, "sessions"), { now: NOW, live: (r) => !r.ended })).toBe(2);
+  });
+
+  describe("ls.sh --short on a fixture project", () => {
+    let base, repo, env;
+    const git = (cwd, ...a) =>
+      execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+    const BACKLOG = [
+      "# Backlog tracker",
+      "",
+      "## PRDs",
+      "",
+      "| PRD | Flags | After | Hot files | Doc and notes |",
+      "| --- | ----- | ----- | --------- | ------------- |",
+      "| `alpha` | — | — | — | [plan](alpha-plan.md) |",
+      "| `beta` | hold (2026-11-21: waits on the user) | — | — | to write |",
+      "",
+      "## Items",
+      "",
+    ].join("\n");
+    beforeAll(() => {
+      base = join(root, "short-e2e");
+      repo = join(base, "repo");
+      execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+      for (const [k, v] of [
+        ["user.email", "test@example.com"],
+        ["user.name", "Test"],
+        ["commit.gpgsign", "false"],
+      ])
+        git(repo, "config", k, v);
+      // The scripts and their Node parts (tests left out), and the backlog CLI.
+      const noTests = (/** @type {string} */ src) => !/\.test\.mjs$/.test(src) && !/node_modules/.test(src);
+      cpSync(HERE, join(repo, "loops"), { recursive: true, filter: noTests });
+      cpSync(join(HERE, "../backlog"), join(repo, "backlog"), { recursive: true, filter: noTests });
+      mkdirSync(join(repo, "plans"));
+      writeFileSync(join(repo, "plans/backlog.md"), BACKLOG);
+      writeFileSync(join(repo, ".gitignore"), ".loops/\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "chore: init");
+      // Two worktrees: a PRD's and one of its slices.
+      git(repo, "worktree", "add", "-q", join(repo, ".loops", "alpha"), "-b", "prd/alpha");
+      git(repo, "worktree", "add", "-q", join(repo, ".loops", "alpha-1"), "-b", "slice/alpha/1");
+      // A stuck session the dispatcher's stuck watch asked about.
+      writeFileSync(
+        join(repo, ".loops", ".dispatch.json"),
+        JSON.stringify({
+          stuck: { sessions: { "prd-alpha": { pid: 1, since: Date.now() - 45 * 60_000, askId: "a7" } } },
+        }),
+      );
+      const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+      for (const h of Object.keys(raw.hooks)) if (/^stack|^testDb$|^serve$/.test(h)) delete raw.hooks[h];
+      delete raw.risaVersion;
+      const config = join(base, "risa.json");
+      writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+      for (const d of ["sessions", "asks"]) mkdirSync(join(base, d));
+      env = {
+        ...process.env,
+        HOME: join(base, "home"),
+        RISA_CONFIG: config,
+        RISA_DISPATCH_MAIN: repo,
+        RISA_LEASE_ROOT: join(base, "leases"),
+        RISA_BROWSER_LEASES: join(base, "leases/browser"),
+        RISA_SESSIONS_DIR: join(base, "sessions"),
+        RISA_ASKS_DIR: join(base, "asks"),
+        RISA_REQUESTS_DIR: join(base, "requests"),
+        RISA_USAGE_DIR: join(base, "usage"),
+        RISA_NOTICES_DIR: join(base, "notices"),
+        RISA_RUN_LOG: join(base, "none.jsonl"),
+        RISA_CHECK_LOG: join(base, "none.log"),
+      };
+    }, 60_000);
+    const status = (/** @type {string[]} */ args) =>
+      spawnSync("bash", [join(repo, "loops", "ls.sh"), ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env,
+        input: "",
+        timeout: 60_000,
+      });
+
+    it("prints the counts, the hold, the dispatcher's line and the stuck session, and no worktree list", () => {
+      const r = status(["--short"]);
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(
+        new RegExp(
+          [
+            "^PRD worktrees: 1 of \\d+ · slices in flight: 1 · sessions live: 0",
+            "Holds",
+            "  beta: on hold since 2026-11-21: waits on the user",
+            "DISPATCHER: stopped: start it in a tab of its own with .+ dispatch",
+            "stuck: prd-alpha for 45m \\(ask a7\\)",
+            "$",
+          ].join("\n"),
+        ),
+      );
+      expect(r.stdout).not.toMatch(/^NAME /m);
+      expect(r.stdout).not.toContain("slice/alpha/1");
+      expect(r.stdout).not.toMatch(/^(load|disk|last): /m);
+    }, 60_000);
+
+    it("leaves plain status as it was: the worktree list, and no short lines", () => {
+      const r = status([]);
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(r.stdout).toMatch(/^NAME +SLOT +BRANCH/);
+      expect(r.stdout).toMatch(/^alpha-1 +- +slice\/alpha\/1 /m);
+      expect(r.stdout).toMatch(
+        /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: on hold since 2026-11-21: waits on the user\n/,
+      );
+      expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
+      expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
+      expect(r.stdout).not.toContain("slices in flight");
+    }, 60_000);
   });
 });

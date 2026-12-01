@@ -10,6 +10,7 @@
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
 # or by hand), the open asks, the workers (status-extra.mjs: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
+# With --short, only the counts, the holds, the dispatcher's line and what's stuck (below).
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
 # lease.sh holders, the load gate and df) are bounded as status-extra.mjs's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
@@ -45,6 +46,38 @@ bounded() {
 }
 # skipped PART → the line a step cut off at its bound prints in its place.
 skipped() { echo "status: $1 skipped after ${status_bound}s"; }
+
+# held_prds → the held PRDs (list's rows), one line each with its hold's date and
+# reason when it has one (registry.mjs's heldText).
+held_prds() {
+  cd "$main" && backlog_run prd list --json 2>/dev/null |
+    RISA_REGISTRY="$loops_lib_dir/../backlog/registry.mjs" node --input-type=module -e '
+    const { heldText } = await import(process.env.RISA_REGISTRY);
+    let text = ""; for await (const c of process.stdin) text += c;
+    for (const r of JSON.parse(text)) if (r.flags.includes("hold") && r.state !== "done")
+      console.log(`  ${r.topic}: on hold${r.held ? ` since ${heldText(r)}` : ""}`);
+  ' 2>/dev/null
+}
+
+# --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
+# sessions live), the holds, the dispatcher's one line and anything stuck or dead
+# in full (status-extra.mjs --short: a stuck session, a check over its usual time,
+# a RISA: flag, a part skipped at its bound). Nothing else: no worktree table.
+if [[ ${1:-} == --short ]]; then
+  slices=0
+  for dir in "$loops"/*/; do
+    [[ -d $dir && $(git -C "$dir" branch --show-current 2>/dev/null) == "$slice_prefix"* ]] && slices=$((slices + 1))
+  done
+  counts="PRD worktrees: $(prd_count) of $max_prds · slices in flight: $slices"
+  short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
+    node "$(dirname "$0")/status-extra.mjs" --short "$counts" 2>/dev/null) || short=""
+  [[ -n $short ]] || short="$counts · sessions live: ?"
+  printf '%s\n' "${short%%$'\n'*}"
+  holds=$(held_prds) || holds=""
+  [[ -z $holds ]] || printf 'Holds\n%s\n' "$holds"
+  [[ $short != *$'\n'* ]] || printf '%s\n' "${short#*$'\n'}"
+  exit 0
+fi
 
 # The project's pinned risa against the release running (pin.mjs): one warning line
 # when they differ, nothing otherwise (no pin, or a run from a checkout).
@@ -108,15 +141,8 @@ done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
 
-# The held PRDs (list's rows), each with its hold's date and reason when it has
-# one (registry.mjs's heldText); nothing, heading included, when none is held.
-holds=$(cd "$main" && backlog_run prd list --json 2>/dev/null |
-  RISA_REGISTRY="$loops_lib_dir/../backlog/registry.mjs" node --input-type=module -e '
-    const { heldText } = await import(process.env.RISA_REGISTRY);
-    let text = ""; for await (const c of process.stdin) text += c;
-    for (const r of JSON.parse(text)) if (r.flags.includes("hold") && r.state !== "done")
-      console.log(`  ${r.topic}: on hold${r.held ? ` since ${heldText(r)}` : ""}`);
-  ' 2>/dev/null) || holds=""
+# The held PRDs: nothing, heading included, when none is held.
+holds=$(held_prds) || holds=""
 [[ -z $holds ]] || printf '\nHolds\n%s\n' "$holds"
 
 # The dispatcher, recorded sessions and open asks (status-extra.mjs): sessions and asks print nothing,

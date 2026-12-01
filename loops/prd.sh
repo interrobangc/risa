@@ -22,6 +22,9 @@ ${prd_cmd} <command>
                               the dispatcher (running, paused and why, stopped; its last line) and its code (current or
                               stale); lease holders; the load;
                               the workers (each lease, ${prd_cmd} command and slice agent: age, usual time, state)
+    status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
+                              holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
+                              over its usual time, a RISA: flag)
     status-watch [seconds]    status, redrawn every few seconds (default 5) until Ctrl-C
     watch [topic] [--json] [--wait [--timeout <s>]]   each slice agent's state (ok, slow, quiet, no-progress,
                               stopped, unknown) and the next action (none, nudge, restart, skeptic); --wait
