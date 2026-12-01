@@ -87,12 +87,21 @@
 # `static,unit`, then `,tooling` when TOOLING isn't 0), for prd.sh to hand
 # check-run.sh (RISA_CHECK_STEPS).
 #
+# Past a cap (RISA-1464; over_cap below), the affected tests narrow: a change to a
+# widely imported module reaches much of the suite through `vitest related`, so
+# when Vitest's list of them passes 40 test files (RISA_AFFECTED_CAP moves it), the
+# unit step runs, through affectedTests, only the Check files, the changed test
+# files, the tests naming changed scripts and the tests importing a changed module
+# directly, says so in one line with both counts, and leaves the rest to the
+# wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
+#
 # --files runs nothing either (RISA-1462): it prints the count of test files the
 # check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
 # grows with it. A slice's Check files through testFile: those. Its affected
 # tests: the files `vitest related` would reach, listed by Vitest from the changes
 # since the merge base with BASE (`vitest list --filesOnly --changed`), with the
-# Check files and the tests naming changed scripts; an affectedTests that doesn't
+# Check files and the tests naming changed scripts (past the cap, the narrowed
+# count); an affectedTests that doesn't
 # run `vitest related`, or a Check field that is a command, gives no count (exit 1).
 # The hook, or a changed script no test names: the repo's tracked test files.
 set -uo pipefail
@@ -226,16 +235,44 @@ related_tests() {
   listed=$(cd "$top" && eval "${cmd%%vitest related*}vitest list --filesOnly --changed $since" 2>/dev/null) || return 1
   { sed -E 's/^\[[^]]*\] //' <<< "$listed"; printf '%s\n' "$@"; } | { grep -E '\.(test|spec)\.' || true; } | sort -u
 }
+# over_cap FILE…: whether the test files related_tests FILE… lists (FILE…: the
+# Check files and the tests naming changed scripts) pass the cap (RISA-1464): 40,
+# or RISA_AFFECTED_CAP. A change to a widely imported module reaches much of the
+# suite, so past the cap the unit step narrows, into `narrowed`, to FILE…, the
+# changed test files and the tests importing a changed module directly (one hop,
+# importer-tests.mjs), leaving the rest to the wave's CI run. Sets `cap`,
+# `affected_count` and, under the cap, `affected_list`. Returns 1 under the cap,
+# 2 with no list to count (an affectedTests that isn't `vitest related`).
+over_cap() {
+  local importers f
+  cap=${RISA_AFFECTED_CAP:-40}
+  [[ $cap =~ ^[0-9]+$ ]] || cap=40
+  affected_list=$(related_tests "$@") || return 2
+  affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
+  ((affected_count > cap)) || return 1
+  importers=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || return 2
+  narrowed=()
+  # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
+  while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" $(changed_tests) $importers)"
+  return 0
+}
+# say_capped: the one line saying the unit step narrowed (over_cap).
+say_capped() {
+  echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+}
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
 count_files() {
-  local own list entries
+  local own list entries code
   if own=$(slice_check); then
     IFS=', ' read -r -a entries <<< "$own"
     names_files "${entries[@]}" || return 1
     if config_get commands.affectedTests > /dev/null 2>&1; then
       changed_files
-      list=$(related_tests "${entries[@]}" ${named[@]+"${named[@]}"}) || return 1
+      over_cap "${entries[@]}" ${named[@]+"${named[@]}"}
+      code=$?
+      ((code < 2)) || return 1
+      if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
     else
       list=$(printf '%s\n' "${entries[@]}")
     fi
@@ -245,7 +282,10 @@ count_files() {
     if [[ $script_mode == full && $tooling != 0 ]]; then
       list=$(all_tests)
     else
-      list=$(related_tests ${named[@]+"${named[@]}"}) || return 1
+      over_cap ${named[@]+"${named[@]}"}
+      code=$?
+      ((code < 2)) || return 1
+      if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
     fi
   else
     list=$(all_tests)
@@ -285,6 +325,10 @@ if own=$(slice_check); then
       while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" ${changed[@]+"${changed[@]}"} ${named[@]+"${named[@]}"})"
       echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
       ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      if over_cap "${entries[@]}" ${named[@]+"${named[@]}"}; then
+        say_capped
+        args=("${narrowed[@]}")
+      fi
       unit=(run_project affectedTests "${args[@]}")
       failed=("$(config_get commands.affectedTests)")
     else
@@ -312,6 +356,10 @@ elif affected_check; then
       echo "No test names $unnamed, so the tooling step runs the whole tooling tests."
     fi
     unit=(run_project affectedTests "${changed[@]}" ${named[@]+"${named[@]}"})
+    if over_cap ${named[@]+"${named[@]}"}; then
+      say_capped
+      if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
+    fi
   else
     echo "The slice has no Check field and changes no file against $base: the slice check runs the project's check without its tests, and no test."
     unit=(true)

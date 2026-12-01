@@ -1,10 +1,8 @@
 # The project config and the core's line
 
-A project's config and hooks.
-
 **Where:** `.risa/config.json`, else `risa.json` (not both); in `.risa/`, unset `paths.{tierData,checkPlanRules,brakeList,quarantine}` are `tiers.json`, `check-plan.json`, `brake-list.txt`, `quarantine.txt` there.
 
-**Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`).
+**Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`); over 40 (`RISA_AFFECTED_CAP`), direct importers only.
 
 **Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run).
 
@@ -20,4 +18,4 @@ A project's config and hooks.
 
 **Batched landings:** `land.batchWindow` (no timed wait) batches prd/ landings queued together in one CI run; a failing one lands each alone.
 
-**CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the run's commit (or a parent with its tree), so main and PR runs skip the suite. Copy `ci.yml`'s `prior` job: `actions: read`, `fetch-depth: 2`, Risa cloned at `risaVersion`'s tag into `$RUNNER_TEMP/risa`, then from your checkout `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"` with `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` on `found == 'true'`. Test jobs and verdict step need `found != 'true'`.
+**CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the run's commit (or a parent with its tree), so main and PR runs skip the suite: copy `ci.yml`'s `prior` job: `actions: read`, `fetch-depth: 2`, Risa cloned at `risaVersion`'s tag into `$RUNNER_TEMP/risa`, then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"` with `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` on `found == 'true'`; test jobs, verdict step on `found != 'true'`.
