@@ -39,7 +39,11 @@
 //                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago,
 //                                     or on a done topic (a registry row flagged done, or an
 //                                     archived one; never `upstream`), expire (dismissed,
-//                                     `expired: true`), and answered or
+//                                     `expired: true`), and so does an orchestrator's landing
+//                                     report once its wave is in the trunk (asks.mjs
+//                                     isLandedReport: the commit it names is an ancestor of the
+//                                     trunk; naming none, over a day old on a done or idle
+//                                     topic; marked `landed: true`), and answered or
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
 //                                     the archive (read-only, still found by id). Prints one line
 //                                     (--json: { expired, archived } as id lists); exit 0
@@ -47,14 +51,16 @@
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
 //                                     kind backlog) is live, else `none`: whether to file or ask
 //                                     in the tab
-//   asks --relay [--json]             the go-between's list (asks.mjs relayPlan): the awaiting
+//   asks --relay [--reports] [--json] the go-between's list (asks.mjs relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
 //                                     urgency, reasons and push yes or no (yes: blocks now, a
 //                                     go-between took it, nobody pushed it, and the go-between's
 //                                     user typed nothing in RISA_ASK_IDLE_MIN (10) minutes; with
-//                                     its push line); then the reports as a digest. --json:
-//                                     { questions, reports }, each question's `push` a boolean and
-//                                     `pushLine` the line to send (null when not pushed)
+//                                     its push line); then one line counting the reports (and the
+//                                     stale ones). --reports: the reports as a digest instead.
+//                                     --json: { questions, reports } in full, each question's
+//                                     `push` a boolean and `pushLine` the line to send (null when
+//                                     not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
 //   asks --to-user <id>               the tender hands a question held for it to the user: drops
 //                                     its `for` under the lock (asks.mjs handToUser), so the next
@@ -100,6 +106,7 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   ARCHIVE_DAYS,
@@ -517,25 +524,70 @@ async function openRows(main) {
 }
 
 /**
- * The done topics `asks --tidy` retires reports on (asks.mjs doneTopicsOf): MAIN's registry
- * rows flagged done and its archive's rows, read in-process through the backlog's home with no
- * fetch, as the bye check reads them; none for a missing or unreadable backlog.
+ * What `asks --tidy` retires reports on, from MAIN: doneTopics (asks.mjs doneTopicsOf: the
+ * registry rows flagged done and the archive's rows), settledTopics (those and the rows the
+ * registry's stateOf calls idle: standing, no prd worktree, no triaged item) and landed (a
+ * commit is an ancestor of the local trunk or its origin copy). The backlog is read
+ * in-process through its home with no fetch, as the bye check reads it; a missing or
+ * unreadable backlog gives no topics, and a commit git can't place is not landed.
  * @param {string} main the project's main checkout
- * @returns {Promise<Set<string>>}
+ * @returns {Promise<{ doneTopics: Set<string>, settledTopics: Set<string>, landed: (sha: string) => boolean }>}
  */
-async function doneTopics(main) {
+async function tidyFacts(main) {
+  const config = loadConfig().config;
+  const trunk = config.branches.trunk;
+  const git = (/** @type {string[]} */ args) =>
+    execFileSync("git", ["-C", main, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const seen = new Map();
+  const landed = (/** @type {string} */ sha) => {
+    if (!seen.has(sha))
+      seen.set(
+        sha,
+        [trunk, `origin/${trunk}`].some((ref) => {
+          try {
+            git(["merge-base", "--is-ancestor", sha, ref]);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      );
+    return seen.get(sha);
+  };
   try {
-    const { parseRegistry, archivedRowsOf } = await import("../backlog/registry.mjs");
+    const reg = await import("../backlog/registry.mjs");
+    const { parse: parseBacklog } = await import("../backlog/format.mjs");
     const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
-    const config = loadConfig().config;
     const text = backlogText(config, main, { fetch: false });
-    const reg = text === null ? null : parseRegistry(text);
-    return doneTopicsOf(
-      reg?.format === "new" ? reg.rows : [],
-      archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
+    const parsed = text === null ? null : reg.parseRegistry(text);
+    const rows = parsed?.format === "new" ? parsed.rows : [];
+    const doneTopics = doneTopicsOf(
+      rows,
+      reg.archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
     );
+    const prd = config.branches.prefixes.prd;
+    let worktrees = new Set();
+    try {
+      worktrees = new Set(
+        [...git(["worktree", "list", "--porcelain"]).matchAll(/^branch refs\/heads\/(.+)$/gm)]
+          .map((m) => m[1])
+          .filter((b) => b.startsWith(prd))
+          .map((b) => b.slice(prd.length)),
+      );
+    } catch {
+      // no git: no worktrees
+    }
+    const waiting = new Map();
+    try {
+      for (const i of parseBacklog(text ?? "", { lenient: true }).items)
+        if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
+    } catch {
+      // no items section: none waiting
+    }
+    const idle = rows.filter((r) => reg.stateOf(r, { plans: new Set(), worktrees, waiting }) === "idle");
+    return { doneTopics, settledTopics: new Set([...doneTopics, ...idle.map((r) => r.topic)]), landed };
   } catch {
-    return new Set(); // no backlog (or no backlog/ beside loops/): no done topics
+    return { doneTopics: new Set(), settledTopics: new Set(), landed }; // no backlog (or no backlog/ beside loops/)
   }
 }
 
@@ -543,11 +595,12 @@ async function asks(argv) {
   const { opts, rest } = parse(
     argv,
     ["done", "relayed", "to-user"],
-    ["json", "short", "relay", "pushed", "go-between", "watch", "tidy"],
+    ["json", "short", "relay", "reports", "pushed", "go-between", "watch", "tidy"],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
   if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
+  if (opts.reports && !opts.relay) fail("--reports goes with --relay");
   if (opts.done != null) {
     const a = dismissAsk(dir, opts.done, { now: nowOf() });
     console.log(`${a.id} dismissed`);
@@ -575,7 +628,7 @@ async function asks(argv) {
   if (opts.tidy) {
     const { expired, archived } = tidyAsks(dir, {
       now: nowOf(),
-      doneTopics: await doneTopics(factsPaths(dir).main),
+      ...(await tidyFacts(factsPaths(dir).main)),
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
     });
@@ -600,7 +653,9 @@ async function asks(argv) {
       tenderMin: tenderMinutes(),
       label: (a) => askerLabel(dir, a.session),
     });
-    console.log(opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now));
+    console.log(
+      opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now, { reports: Boolean(opts.reports) }),
+    );
     return;
   }
   const open = listAsks(dir);

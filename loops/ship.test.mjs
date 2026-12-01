@@ -112,6 +112,30 @@ describe("reportText", () => {
     );
   });
 
+  it("ends a finished ship's report with the hooks' step= facts, off their phase's line (RISA-1316)", () => {
+    const text = reportText(
+      {
+        version: "1.2.3",
+        startedAt: AT,
+        phases: [
+          phase("check", { facts: ["tip=abc"] }),
+          phase("notify", {
+            facts: ["notified=a (0.1.0)", "step=pinned below v1.2.3: a (v0.1.0)", "step=link it"],
+          }),
+        ],
+        doneAt: AT,
+      },
+      project,
+    );
+    expect(text.split("\n")).toEqual([
+      "fixture 1.2.3 shipped.",
+      "- check: ok: tip=abc",
+      "- notify: ok: notified=a (0.1.0)",
+      "pinned below v1.2.3: a (v0.1.0)",
+      "link it",
+    ]);
+  });
+
   it("names the failed phase, its tail and the resume command for a failed ship", () => {
     const text = reportText(
       {
@@ -161,6 +185,7 @@ describe("prd ship", () => {
     STUB_FAIL: "",
     STUB_PEEK: "",
     STUB_SLEEP: "",
+    STUB_STEP: "",
     STUB_PEEK_OUT: join(root, "peek.json"),
     ...extra,
   });
@@ -197,6 +222,7 @@ describe("prd ship", () => {
         'if [[ $STUB_PEEK == "$hook" ]]; then cp "$RISA_SHIPS_DIR/$1.json" "$STUB_PEEK_OUT"; fi',
         'if [[ $STUB_FAIL == "$hook" ]]; then echo "$hook broke" >&2; exit 4; fi',
         'if [[ $STUB_SLEEP == "$hook" ]]; then sleep 30; fi',
+        'if [[ -n $STUB_STEP && $hook == shipNotify ]]; then echo "step=$STUB_STEP"; fi',
         "",
       ].join("\n"),
     );
@@ -233,6 +259,15 @@ describe("prd ship", () => {
     expect(filed[0].text).toContain("- ship: ok: fact_ship=1.2.3");
     expect(record("1.2.3").doneAt).toBeTruthy();
     expect(existsSync(join(ships, ".lock"))).toBe(false);
+  });
+
+  it("ends its output and its report with a hook's step= line (RISA-1316)", () => {
+    const r = ship(["1.2.3"], { STUB_STEP: "link v1.2.3" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trimEnd().split("\n").at(-1)).toBe("link v1.2.3");
+    const [filed] = reports();
+    expect(filed.text.split("\n").at(-1)).toBe("link v1.2.3");
+    expect(filed.text).toContain("- notify: ok: fact_shipNotify=1.2.3\n");
   });
 
   it("prints skipped for a missing shipSmoke and names it in the report", () => {
