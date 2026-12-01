@@ -534,18 +534,82 @@ migrations_current() {
 }
 
 # serve_stack [NAME] [ARG…] → the serve hook for the .loops worktree NAME (else
-# the checkout the shell is in), ARGs passed on as given; refused, the server
-# never started, while its migrations trail (migrations_current). A --stop is
-# never refused. `serve` and the browser checks both start servers through it.
-# The hook runs under the worktree's typegen lock (with_typegen_lock): a serve
-# hook builds, typegen with it, and a landing's typecheck may run one there.
+# the one the shell is in, named to the hook: `serve --restart` in .loops/<topic>
+# acts on <topic>, RISA-1336; in the main checkout the hook gets no name and asks
+# which), ARGs passed on as given; refused, the server never started, while its
+# migrations trail (migrations_current). A --stop is never refused. `serve` and
+# the browser checks both start servers through it. The hook runs under the
+# worktree's typegen lock (with_typegen_lock): a serve hook builds, typegen with
+# it, and a landing's typecheck may run one there. Each call that succeeds is
+# logged in the worktree's served file (served_file) as "<kind> <start> <end>",
+# its kind built (--built), dev (--dev), else the last call's (else dev), so the
+# browser checks can tell a server serve started from any other (RISA-1337).
 serve_stack() {
-  local name=${1:-} dir a
-  [[ -z $name || $name == -* ]] && name=$(here_name)
+  local name=${1:-} dir a kind="" start rc=0 f
+  if [[ -z $name || $name == -* ]]; then
+    [[ $# -gt 0 && -z $name ]] && shift
+    name=$(here_name)
+    [[ -n $name ]] && set -- "$name" "$@"
+  fi
   if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
-  for a in "$@"; do [[ $a == --stop ]] && { stack_hook serve "$@"; return; }; done
+  for a in "$@"; do
+    case $a in
+      --stop) stack_hook serve "$@"; return ;;
+      --built) kind=built ;;
+      --dev) kind=dev ;;
+    esac
+  done
   migrations_current "$dir" || return 1
-  if [[ -d $dir ]]; then with_typegen_lock "$dir" stack_hook serve "$@"; else stack_hook serve "$@"; fi
+  f=$(served_file "$dir")
+  [[ -n $kind || -z $f ]] || kind=$(tail -1 "$f" 2>/dev/null | cut -d' ' -f1 || true)
+  start=$(date +%s)
+  if [[ -d $dir ]]; then with_typegen_lock "$dir" stack_hook serve "$@" || rc=$?; else stack_hook serve "$@" || rc=$?; fi
+  if ((rc == 0)) && [[ -n $f ]]; then
+    echo "${kind:-dev} $start $(date +%s)" >> "$f"
+    # The last 100 calls: a server started before those (kept through 100
+    # serve calls) counts as unknown, and is replaced on the next stop.
+    tail -100 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
+  fi
+  return "$rc"
+}
+
+# served_file DIR → the log of DIR's successful serve calls (serve_stack), in
+# its git dir; nothing when DIR isn't a checkout.
+served_file() {
+  local gd
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  echo "$gd/$project_name-served"
+}
+
+# pid_started PID → when PID started, in epoch seconds (from ps's elapsed time,
+# [[dd-]hh:]mm:ss), or nothing when it's gone.
+pid_started() {
+  local e d=0 h=0 m=0 s=0 parts
+  e=$(ps -p "$1" -o etime= 2>/dev/null | tr -d ' ') || return 0
+  [[ -n $e ]] || return 0
+  [[ $e == *-* ]] && { d=${e%%-*}; e=${e#*-}; }
+  IFS=: read -r -a parts <<< "$e"
+  case ${#parts[@]} in
+    3) h=${parts[0]} m=${parts[1]} s=${parts[2]} ;;
+    2) m=${parts[0]} s=${parts[1]} ;;
+    *) s=${parts[0]} ;;
+  esac
+  echo $(($(date +%s) - ((10#$d * 24 + 10#$h) * 60 + 10#$m) * 60 - 10#$s))
+}
+
+# served_by DIR PID KIND → whether PID started during one of DIR's serve calls
+# of KIND (served_file; a second's slack each side): a server serve started or
+# kept for that kind, not one started some other way.
+served_by() {
+  local f t k s e
+  f=$(served_file "$1")
+  t=$(pid_started "$2")
+  [[ -n $f && -f $f && -n $t ]] || return 1
+  while read -r k s e; do
+    [[ $k == "$3" && $s =~ ^[0-9]+$ && $e =~ ^[0-9]+$ ]] || continue
+    ((t >= s - 1 && t <= e + 1)) && return 0
+  done < "$f"
+  return 1
 }
 
 # server_pids PORT → pids listening on PORT.

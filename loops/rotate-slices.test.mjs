@@ -1,7 +1,8 @@
 // A headless slice outlives its orchestrator's rotation (RISA-912): rotate.sh
 // leaves a slice worktree whose slice-<topic>-<n> record is live and headless
 // out of the slices that die, contextHold never holds one, and prompt.sh slice
-// refuses a second agent while it runs. Against rotate-fixture.mjs's throwaway
+// refuses a second agent while it runs. A merged slice's clean worktree doesn't
+// stop a rotation either (RISA-1338). Against rotate-fixture.mjs's throwaway
 // repo; the headless record's pid is a real sleeping process of the test's, so
 // `ps` has a start to read. No claude runs.
 import { spawn, spawnSync } from "node:child_process";
@@ -133,6 +134,40 @@ describe("rotate.sh with a headless slice", () => {
         expect([r.status, r.stderr]).toEqual([0, ""]);
         expect(r.stdout).toContain("leaving w-3 w-4 running headless");
       });
+    });
+  });
+});
+
+describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
+  it("rotates past a clean merged slice, and refuses once it has uncommitted changes or unmerged commits", async () => {
+    const before = git(wt, "rev-parse", "HEAD").trim();
+    await withSlices([5], async () => {
+      const d = join(loops, "w-5");
+      try {
+        writeFileSync(join(d, "five.mjs"), "export const five = 5;\n");
+        git(d, "add", "five.mjs");
+        git(d, "commit", "-q", "-m", "feat(w): five");
+        git(wt, "merge", "-q", "--no-ff", "-m", "chore(w): merge slice 5", "slice/w/5");
+        await withOrchestrator((pid) => {
+          const r = run("prd.sh", ["rotate", "w"]);
+          expect([r.status, r.stderr]).toEqual([0, ""]);
+          expect(r.stdout).toContain(`pid ${pid} (from its record)`);
+          expect(r.stdout).not.toContain("mid-wave");
+        });
+        const refused = () => {
+          const r = run("prd.sh", ["rotate", "w"]);
+          expect(r.status).toBe(1);
+          expect(r.stderr).toMatch(
+            /slice worktrees of w still exist \(w-5\): merge them first, or pass --mid-wave/,
+          );
+        };
+        writeFileSync(join(d, "five.mjs"), "export const five = 6;\n");
+        refused();
+        git(d, "commit", "-q", "-am", "fix(w): six");
+        refused();
+      } finally {
+        git(wt, "reset", "-q", "--hard", before);
+      }
     });
   });
 });

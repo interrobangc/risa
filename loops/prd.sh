@@ -100,7 +100,8 @@ ${prd_cmd} <command>
     cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
                               transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
                               --ci: the CI turns' tokens, their share, the runs and the tokens per run
-    test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
+    test-db status|up|down|list|use   the shared test Postgres (a database per worktree), on the testDb hook's
+                              port (Risa's :5438, Caretook's :5436)
     db migrate [--dry-run]    bring the fleet hub's schema up to date (safe twice, and from two machines at
                               once; a contract file waits for every project's pin); --dry-run lists what's pending
     db status                 the hub's URL (no password), reachable or not, its schema, the lowest this release
@@ -765,6 +766,10 @@ case $cmd in
       for f in ${ci_lists[@]+"${ci_lists[@]}"}; do
         if trunk_list_taken "$branch" "$f"; then git -C "$dir" checkout "$trunk" -- "$f"; fi
       done
+      # A CHANGELOG.md the trunk changed is rebuilt, conflicted or not: the trunk's
+      # released sections as it has them, the branch's own lines under Unreleased
+      # (sync-changelog.mjs, RISA-1339).
+      if [[ -f $dir/CHANGELOG.md ]]; then node "$bin/sync-changelog.mjs" apply "$dir"; fi
       if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
         printf '%s\n' "$out"
         die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"

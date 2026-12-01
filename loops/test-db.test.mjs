@@ -72,13 +72,21 @@ describe("test-db.mjs, the testDb hook", () => {
     expect(worktreeName("/r/risa")).toBe("main");
   });
 
-  it("facts: port, project and running", async () => {
+  it("facts: port, project, running and installed", async () => {
     const r = rig({ up: true });
     expect(await main(["facts"], r.deps)).toBe(0);
-    expect(r.out).toEqual(["port=5999", "project=risa-test-pg", "running=yes"]);
+    expect(r.out).toEqual(["port=5999", "project=risa-test-pg", "running=yes", "installed=yes"]);
     const down = rig();
     await main(["facts"], down.deps);
-    expect(down.out).toContain("running=no");
+    expect(down.out).toEqual(expect.arrayContaining(["running=no", "installed=no"])); // never set up
+    mkdirSync(join(down.dir, "data"), { recursive: true });
+    writeFileSync(join(down.dir, "data", "PG_VERSION"), "17\n");
+    down.out.length = 0;
+    await main(["facts"], down.deps);
+    expect(down.out).toContain("installed=yes"); // set up, stopped
+    const none = rig({ installed: false });
+    await main(["facts"], none.deps);
+    expect(none.out).toContain("installed=no");
   });
 
   it("status: running with its databases, or stopped", async () => {

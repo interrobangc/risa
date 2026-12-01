@@ -15,6 +15,13 @@
 #                                              checks run in full (SMOKE=0)
 #   browser.sh --verbose …                     any of the above, printing each check's whole output
 #
+# This gate's options (--dev, --smoke, --timeout, --verbose, --no-retry, --list,
+# --base, --head, --suite, --changed) are read wherever they stand, before the
+# check or after it: `browser.sh sign-in --dev` runs sign-in against the dev
+# server. Every other word after the check goes to the runner, and so does
+# everything after a `--`, untouched: `browser.sh sign-in -- --dev` hands the
+# runner its own --dev.
+#
 # The checks are the project's: its browser hook (the config's hooks.browser, a
 # plain runner) lists them and runs one at a time; everything below is this
 # gate's, around it.
@@ -27,7 +34,9 @@
 # In a .loops worktree with a stack, checks run against a check build (the serve
 # hook's --built --fresh: started when no server is running, swapped in for a
 # running dev server, rebuilt when its source is newer than the build). --dev
-# keeps (or starts) the dev server instead.
+# keeps (or starts) the dev server instead. When the port is then held by anything
+# but a server serve started (or kept) for that kind, it stops, naming the holder,
+# and runs no check (RISA-1337).
 #
 # --changed diffs REF (default: $BASE_BRANCH from .env.loop, else origin/<trunk>,
 # else the trunk) against the working tree: committed, staged, unstaged and untracked
@@ -115,6 +124,7 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 mode=one timeout="" check="" args=() base_ref="" head_ref="" list_only="" use_dev="" smoke="" verbose=""
 while (($#)); do
   case $1 in
+    --) shift; args+=("$@"); break ;;
     --suite) mode=suite; shift ;;
     --changed) mode=changed; shift ;;
     --base) base_ref=${2:?--base needs a ref}; shift 2 ;;
@@ -128,8 +138,8 @@ while (($#)); do
     --timeout) timeout=${2:?--timeout needs seconds}; shift 2 ;;
     --timeout=*) timeout=${1#*=}; shift ;;
     -h | --help) usage; exit 0 ;;
-    -*) die "unknown option $1 (${prd_cmd} browser --help)" ;;
-    *) check=$1; shift; args=("$@"); break ;;
+    -*) [[ -n $check ]] || die "unknown option $1 (${prd_cmd} browser --help)"; args+=("$1"); shift ;;
+    *) if [[ -z $check && $mode == one ]]; then check=$1; else args+=("$1"); fi; shift ;;
   esac
 done
 [[ -z $timeout || $timeout =~ ^[0-9]+$ ]] || die "--timeout takes whole seconds"
@@ -306,15 +316,49 @@ ensure_server() {
   serve "$here" --built --fresh
 }
 
+# holder_line PORT → "pid N (command)" for what listens on PORT, or nothing.
+holder_line() {
+  local p
+  p=$(server_pids "$1" | head -1)
+  [[ -n $p ]] || return 0
+  echo "pid $p ($(ps -p "$p" -o command= 2>/dev/null | cut -c1-80 | xargs || true))"
+}
+
+# server_fix → the one-line fix for a port held by the wrong server.
+server_fix() {
+  echo "${prd_cmd} serve $here --stop$([[ -z $use_dev ]] && echo ", or ${prd_cmd} browser --dev to check against a dev server")"
+}
+
+# check_holder → stop, running no check, when the port is held by anything but
+# the server serve started or kept for this kind (served_by, lib.sh): never
+# test against an unknown server (RISA-1337: a dev server that outlived a swap
+# to a check build took its checks). Nothing listening: the hook's word stands.
+check_holder() {
+  local port kind p
+  [[ $here != main ]] || return 0
+  port=$(web_port "$top")
+  [[ -n $port ]] || return 0
+  kind=$([[ -n $use_dev ]] && echo dev || echo built)
+  for p in $(server_pids "$port"); do
+    served_by "$top" "$p" "$kind" && continue
+    die "Port $port is held by $(holder_line "$port"), not the $kind server ${prd_cmd} serve started; no check ran: $(server_fix)"
+  done
+}
+
 # start_server → ensure_server, its output in the log dir unless --verbose
-# (shown when it fails).
+# (shown when it fails), then check_holder.
 start_server() {
-  if [[ -n $verbose ]]; then ensure_server; return; fi
-  local out=$logdir/server.log
-  if ! (ensure_server) > "$out" 2>&1; then
+  local out=$logdir/server.log port held
+  if [[ -n $verbose ]]; then
+    ensure_server
+  elif ! (ensure_server) > "$out" 2>&1; then
     cat "$out" >&2
+    port=$([[ $here != main ]] && web_port "$top" || true)
+    held=$([[ -n $port ]] && holder_line "$port" || true)
+    [[ -z $held ]] || die "the server for the checks didn't start (log $out); port $port is held by $held: $(server_fix)"
     die "the server for the checks didn't start (log $out)"
   fi
+  check_holder
 }
 
 # show_output → the terminal's share of a check's output (see the top): all of

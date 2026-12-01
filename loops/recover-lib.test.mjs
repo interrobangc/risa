@@ -1,5 +1,10 @@
-// recover-lib.mjs: the down record and the --at clock, as pure functions.
+// recover-lib.mjs: the down record and the --at clock, as pure functions; and the
+// test Postgres step its record drives (inventory.mjs), with recover on the fixture.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { inventory } from "./inventory.mjs";
+import { calls, drop, loops, put, recover, useRecoverRepo } from "./recover-fixture.mjs";
 import { mergeRecord, nextTime, upNow } from "./recover-lib.mjs";
 
 describe("upNow", () => {
@@ -56,5 +61,50 @@ describe("nextTime", () => {
   });
   it("refuses anything but HH:MM", () => {
     for (const t of ["24:00", "12:60", "noon", "12"]) expect(() => nextTime(t, 0)).toThrow(/not a time/);
+  });
+});
+
+describe("the test Postgres step (RISA-1353)", () => {
+  const facts = (/** @type {any} */ testDb, /** @type {any} */ downRecord = null) => ({
+    worktrees: [],
+    docker: { running: true },
+    testDb,
+    downRecord,
+  });
+  const hasStep = (/** @type {any} */ f) => inventory(f).actions.some((a) => a.step === "test-db up");
+
+  it("isn't planned when it wasn't running before, or the machine never had one", () => {
+    // The previous inventory (the down record) had it stopped.
+    expect(hasStep(facts({ running: false }, { stacks: [], servers: [], testDb: false }))).toBe(false);
+    expect(hasStep(facts({ running: false }, { stacks: [], servers: [] }))).toBe(false);
+    // No Postgres, or no cluster ever set up: the hook's installed=no.
+    expect(hasStep(facts({ running: false, installed: false }))).toBe(false);
+    expect(hasStep(facts({ running: false, installed: false }, { testDb: true }))).toBe(false);
+  });
+
+  it("is planned when it was running before and is down now", () => {
+    expect(
+      hasStep(facts({ running: false, installed: true }, { stacks: [], servers: [], testDb: true })),
+    ).toBe(true);
+    expect(hasStep(facts({ running: false }))).toBe(true); // no record: a hook that doesn't say is one there
+    expect(hasStep(facts({ running: true }, { testDb: true }))).toBe(false); // already up
+  });
+
+  describe("recover on a fixture with no Postgres", () => {
+    useRecoverRepo();
+    it("exits clean, never trying to start it", () => {
+      put("testdb-none", "");
+      try {
+        for (const record of [null, { stacks: [], servers: [], testDb: true }]) {
+          if (record) writeFileSync(join(loops, ".down.json"), JSON.stringify(record));
+          const r = recover(["--no-agent"]);
+          expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+          expect(`${r.stdout}${r.stderr}`).not.toMatch(/test Postgres|didn't start/);
+          expect(calls()).not.toMatch(/^test-db up/m);
+        }
+      } finally {
+        drop("testdb-none");
+      }
+    });
   });
 });

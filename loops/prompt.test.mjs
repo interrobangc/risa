@@ -490,16 +490,17 @@ describe("slice", () => {
     }
   });
 
-  it("embeds the PRD parts and decision rows it cites, not the uncited ones", () => {
+  it("embeds the PRD parts it cites and the whole Decisions table, not the uncited parts", () => {
     for (const out of [ok("slice", "V", "1"), ok("slice", "V", "1", "--continue")]) {
       expect(out).toContain("from plans/V-plan.md and plans/V-prd.md are at the end");
       expect(out).toContain("open the whole plan or PRD only for a question they leave");
       expect(out).toContain("----- plans/V-plan.md: _Architectural decisions_\n- **Tooling only:**");
       expect(out).toContain("**Build:** the PRD's _The store_");
-      // Cited by its bold lead, and by the slice's backlog item in its Source.
+      // Every row, cited or not (RISA-1342).
+      expect(out).toContain("----- plans/V-prd.md: _Decisions_\n| Decision | Why | Source | Cost |");
       expect(out).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
       expect(out).toContain("| Briefs are short | budget | item B-9 | low |");
-      expect(out).not.toContain("Briefs name no model");
+      expect(out).toContain("| Briefs name no model | rules | item B-10 | low |");
       expect(out).toContain("- **The store** keeps one file per record.");
       expect(out).not.toContain("prints a short text");
       expect(out).toContain("1. As a loop, I want a store");
@@ -510,7 +511,7 @@ describe("slice", () => {
     const two = ok("slice", "V", "2");
     expect(two).toContain("- **The brief:** prints a short text.");
     expect(two).not.toContain("keeps one file per record");
-    expect(two).not.toContain("Quiet rule");
+    expect(two).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
   });
 
   it("a slice the plan lacks falls back to reading the files", () => {
