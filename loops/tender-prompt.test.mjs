@@ -3,10 +3,10 @@
 // test setup): its watch, each step and its mark, the report per act, the priorities,
 // the never list, its questions and how it ends. Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, cpSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, main;
@@ -14,7 +14,7 @@ const prompt = (...args) =>
   spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], { cwd: main, encoding: "utf8" });
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "tender-prompt-")));
+  root = realpathSync(tempDir("tender-prompt-"));
   main = join(root, "main");
   mkdirSync(join(main, "loops"), { recursive: true });
   for (const f of [

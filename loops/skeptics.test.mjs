@@ -4,7 +4,6 @@
 // rules come from the fixture project (fixture-project/).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -24,6 +23,7 @@ import {
   skepticBrief,
   useRecord,
 } from "./skeptics.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.
@@ -38,7 +38,7 @@ const HASH = questionHash(Q, OPTIONS);
 
 let root, dir;
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "skeptic-test-"));
+  root = tempDir("skeptic-test-");
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => {

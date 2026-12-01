@@ -1,11 +1,11 @@
 // token-price.mjs on fixture transcripts in a throwaway projects folder: every
 // reply, model and token count here is made up.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PRICES, format, parseArgs, priceOf, readUses, tally } from "./token-price.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const SINCE = Date.parse("2026-11-01");
@@ -19,7 +19,7 @@ const reply = (id, timestamp, model, usage) =>
 
 let dir;
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), "token-price-"));
+  dir = tempDir("token-price-");
   const project = join(dir, "-fictional-project");
   mkdirSync(join(project, "s1", "subagents"), { recursive: true });
   writeFileSync(

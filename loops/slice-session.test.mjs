@@ -9,19 +9,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -126,7 +125,7 @@ describe("new.sh slice and slice-session.mjs", () => {
   const bgCalls = () => calls().filter((c) => c.args[0] === "--bg");
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "slice-session-test-")));
+    root = realpathSync(tempDir("slice-session-test-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     state = join(root, "state");

@@ -4,12 +4,12 @@
 // trunk the lint read. The version check runs on the same repo with a
 // package.json and v* tags added.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CONFIG_NAME } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const LINT = join(import.meta.dirname, "tooling-lint.mjs");
 const SAMPLE_ROOT = dirname(SAMPLE_CONFIG);
@@ -27,7 +27,7 @@ afterEach(() => {
  * @param {{ branch: string, trunk: string }} opts
  */
 function fixture({ branch, trunk }) {
-  const root = mkdtempSync(join(tmpdir(), "tooling-lint-"));
+  const root = tempDir("tooling-lint-");
   roots.push(root);
   const git = (/** @type {string[]} */ ...args) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {

@@ -2,8 +2,7 @@
 // temporary folder, and the command on a throwaway .loops (no real worktree,
 // session, ask or log).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,6 +18,7 @@ import {
   watchFacts,
   writeMark,
 } from "./watch.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -343,7 +343,7 @@ describe("the command", () => {
   };
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "watch-")));
+    root = realpathSync(tempDir("watch-"));
     loops = join(root, "main", ".loops");
     sessions = join(loops, ".sessions");
     watchDir = join(root, "watch");

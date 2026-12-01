@@ -12,15 +12,15 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "setup-migrate-")));
+const tmp = realpathSync(tempDir("setup-migrate-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const machine = join(tmp, "machine.json");
