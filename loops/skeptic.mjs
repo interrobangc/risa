@@ -12,10 +12,15 @@
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief design --topic <t> --evidence <file>             a design topic's plan review
+//   gate <topic>                                           exit 0 when the topic may start: not
+//                                                          flagged design, or its row's go is for its
+//                                                          plan as it is; else 1, the reason printed
+//                                                          (prd.sh start, RISA-1412)
 //
 // A design record also writes onto the topic's registry row (backlog prd set): a go
 // sets its review (the hash of the plan text `plans show` prints, the id, today),
-// findings or conflict clear it.
+// findings or conflict clear it. A design record takes --hash <h>, the hash its brief
+// printed: a go whose hash isn't the current plan's is refused and records nothing.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
 // --here-topic and --here-session.
@@ -23,6 +28,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, toolCmd } from "./config.mjs";
+import { designBlock, designFindings } from "./dispatch-pick.mjs";
 import {
   SkepticError,
   formatRecords,
@@ -96,16 +102,29 @@ function record(argv) {
       "session",
       "here-topic",
       "here-session",
+      "hash",
     ],
     ["defaults", "waits"],
   );
   if (rest.length) fail(`skeptic record: unexpected ${rest.join(" ")} (quote the text)`);
   if (opts.defaults && opts.waits) fail("a question takes --defaults or --waits, not both");
-  // A design go is bound to the plan's text as it is now: read it before recording.
+  // A design go is bound to the plan's text as it is now, and to the one its brief showed
+  // (--hash): read it before recording, and refuse a go when the plan changed since.
   const topic = opts.topic || opts["here-topic"];
-  const plan = opts.kind === "design" && opts.verdict === "go" && topic ? planOf(topic, "plan") : null;
-  if (opts.kind === "design" && opts.verdict === "go" && topic && !plan?.trim())
-    fail(`a design go needs ${topic}'s plan, and ${toolCmd.backlog} plans show finds none`);
+  if (opts.hash && opts.kind !== "design")
+    fail("--hash is a design verdict's: the plan hash its brief printed");
+  const design = opts.kind === "design" && topic;
+  const plan = design ? planOf(topic, "plan") : null;
+  const hash = plan?.trim() ? planHash(plan) : null;
+  if (design && opts.verdict === "go") {
+    if (!hash) fail(`a design go needs ${topic}'s plan, and ${toolCmd.backlog} plans show finds none`);
+    if (!opts.hash)
+      fail(`a design go takes --hash <h>: the plan hash its brief printed (${topic}'s is ${hash} now)`);
+    if (opts.hash !== hash)
+      fail(
+        `${topic}'s plan changed since the brief (its hash ${opts.hash}, now ${hash}): nothing recorded; brief a fresh review (${toolCmd.prd} prompt skeptic design --topic ${topic})`,
+      );
+  }
   const r = recordVerdict(dirOf(), {
     kind: opts.kind,
     verdict: opts.verdict,
@@ -121,10 +140,11 @@ function record(argv) {
     askerClass: opts.defaults ? "defaults" : opts.waits ? "waits" : null,
     slice: opts.slice ?? null,
     trigger: opts.trigger ?? null,
+    planHash: design ? (opts.hash ?? hash) : null,
   });
   if (r.kind === "design") {
     const row = JSON.parse(backlog(["prd", "show", r.topic, "--json"]));
-    if (r.verdict === "go") backlog(["prd", "set", r.topic, `review=${planHash(plan)} ${r.id} ${today()}`]);
+    if (r.verdict === "go") backlog(["prd", "set", r.topic, `review=${hash} ${r.id} ${today()}`]);
     else if (row.review) backlog(["prd", "set", r.topic, "review=—"]);
   }
   console.log(r.id);
@@ -135,6 +155,23 @@ function list(argv) {
   if (rest.length) fail(`skeptic: unexpected ${rest.join(" ")}`);
   const records = listRecords(dirOf(), { topic: opts.topic });
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
+}
+
+/** Exit 0 when TOPIC may start by its design review; else print why and exit 1 (RISA-1412). */
+function gate(argv) {
+  const { rest } = parse(argv, []);
+  if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
+  const topic = rest[0];
+  const row = JSON.parse(backlog(["prd", "show", topic, "--json"]));
+  if (!row.flags?.includes("design")) return;
+  const plan = planOf(topic, "plan");
+  const hash = plan?.trim() ? planHash(plan) : null;
+  const findings = designFindings(listRecords(dirOf(), { topic }), hash);
+  const why = designBlock(row, { hash, findings });
+  if (why) {
+    console.log(why);
+    process.exit(1);
+  }
 }
 
 function brief(argv) {
@@ -170,6 +207,7 @@ try {
   if (cmd === "record") record(argv);
   else if (cmd === "brief") brief(argv);
   else if (cmd === "list") list(argv);
+  else if (cmd === "gate") gate(argv);
   else list(process.argv.slice(2));
 } catch (e) {
   if (e instanceof SkepticError) fail(e.message);

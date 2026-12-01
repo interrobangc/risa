@@ -58,6 +58,11 @@
 //      planned, and was started nine times). A standing topic is never one.
 //   9. The work switch off (machine.mjs; facts.work): no start and no plan,
 //      each planned, to-write and replan row's reason naming it (reopens still happen).
+//  10. A row flagged `design` (RISA-1412) starts only on a design review's go for its
+//      current plan: its row's review hash matches the plan text's (facts.design, the
+//      dispatcher's `plans show`). Checked after its own blocks (question, After, plan
+//      worktree) and before the lane's (slot, alone, hot files), so its reason names
+//      the review as soon as the review is what it waits on (designBlock).
 //
 // Hot files collide when a prefix of one topic starts with a prefix of the
 // other, as plain text (`loops/session` and
@@ -82,7 +87,7 @@ export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 1 };
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
- *   state: string, waiting?: number, open?: number }} PickRow
+ *   state: string, waiting?: number, open?: number, review?: { hash: string } }} PickRow
  *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
  *   counted, and open ones (triaged or in-progress; none given: waiting)
  * @typedef {{ name: string, branch: string }} PickWorktree
@@ -99,7 +104,12 @@ export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 1 };
  *   asks?: PickAsk[], reopens?: Record<string, number>, busy?: boolean, paused?: boolean,
  *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
- *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string } }} PickFacts
+ *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
+ *   design?: Record<string, DesignFact> }} PickFacts
+ *   design: each planned `design` row's plan hash and whether its latest design review found findings
+ * @typedef {{ hash: string | null, findings?: boolean }} DesignFact
+ *   hash: the plan text's (skeptics.mjs planHash; null: no plan text); findings: the topic's latest design
+ *   record is findings for this plan (designFindings)
  * @typedef {{ topic?: string, why: string }} Reason
  * @typedef {{ action: "start" | "plan" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
@@ -155,6 +165,55 @@ export function spentRow(row, worktrees = []) {
  */
 export const openQuestions = (asks) =>
   asks.filter((a) => awaitsAnswer(/** @type {any} */ (a)) && a.session !== KEEP_SESSION);
+
+/** The reason a design row waits on its review starts so (designNotes reads it back). */
+export const DESIGN_WHY = "design review:";
+
+/**
+ * Whether a topic's latest design record (of RECORDS, oldest first: skeptics.mjs listRecords)
+ * is findings for the plan whose hash is HASH. A record with no plan hash (one recorded
+ * before records kept it) counts for any plan.
+ * @param {{ kind: string, verdict: string, planHash?: string | null }[]} records @param {string | null} hash
+ */
+export function designFindings(records, hash) {
+  const last = records.filter((r) => r.kind === "design").at(-1);
+  return last?.verdict === "findings" && (!last.planHash || last.planHash === hash);
+}
+
+/**
+ * Why ROW, flagged `design`, may not start yet (RISA-1412), or null: it may when its row's
+ * review is a go for the current plan (FACT's hash). A row without the flag: null.
+ * @param {{ topic: string, flags?: string[], review?: { hash: string } }} row
+ * @param {DesignFact | undefined} fact
+ */
+export function designBlock(row, fact) {
+  if (!(row.flags ?? []).includes("design")) return null;
+  if (row.review && fact?.hash && row.review.hash === fact.hash) return null;
+  if (fact?.findings) return `${DESIGN_WHY} findings, back to the planner`;
+  return `${DESIGN_WHY} no go for its current plan (${toolCmd.prd} prompt skeptic design --topic ${row.topic})`;
+}
+
+/**
+ * The messages for the project's backlog session about design topics waiting only on their
+ * review (REASONS: the pick's; a design reason is its row's whole block), one per topic and
+ * plan hash (a findings verdict is its own), none already in SENT (topic → the key sent).
+ * Pure: the dispatcher sends them and records each key.
+ * @param {Reason[]} reasons @param {Record<string, DesignFact>} [design] @param {Record<string, string>} [sent]
+ * @returns {{ topic: string, key: string, text: string }[]}
+ */
+export function designNotes(reasons, design = {}, sent = {}) {
+  return reasons.flatMap(({ topic, why }) => {
+    if (!topic || !why.startsWith(DESIGN_WHY)) return [];
+    const fact = design[topic];
+    const hash = fact?.hash ?? "no-plan";
+    const key = fact?.findings ? `${hash} findings` : hash;
+    if (sent[topic] === key) return [];
+    const text = fact?.findings
+      ? `${topic}'s design review found findings in its plan (${hash}): send them back to its planner (${toolCmd.backlog} prd set ${topic} flags+=replan) or to the user; ${toolCmd.prd} skeptic list --topic ${topic} has the verdict.`
+      : `${topic} is a design topic waiting only on its design review (plan ${hash}): have a fresh Opus reviewer, never its planner, run ${toolCmd.prd} prompt skeptic design --topic ${topic} --evidence <file>, and record its verdict with the --hash the brief prints.`;
+    return [{ topic, key, text }];
+  });
+}
 
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
@@ -302,6 +361,8 @@ export function pick(facts) {
         ? "being planned"
         : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
     }
+    const design = designBlock(r, facts.design?.[r.topic]);
+    if (design) return design;
     if (!slotFree) return `no free slot (${running.size} of ${caps.prds} running)`;
     if (aloneRunning) return `${aloneRunning.topic} runs alone`;
     if (flags(r).includes("alone") && runningRows.length)

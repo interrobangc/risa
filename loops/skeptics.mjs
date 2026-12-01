@@ -5,7 +5,8 @@
 // command line.
 //
 // A record: { id, kind: "ask" | "land" | "plan" | "design" | "stall" | "hard", verdict, why, option,
-// session, topic, tip, action, questionHash, askerClass, slice, trigger, at }, one JSON file per verdict
+// session, topic, tip, action, questionHash, askerClass, slice, trigger, at } (a design one adds
+// planHash: the plan it judged), one JSON file per verdict
 // (`.loops/.skeptic/<id>.json` in the main checkout; machine local, untracked).
 // Ids are s1, s2, …, taken exclusively by link(2) of a fully written temp file.
 // A record never changes: single use is a marker beside it (`<id>.used`, created
@@ -175,6 +176,7 @@ export function recordVerdict(dir, input) {
     askerClass = null,
     slice = null,
     trigger = null,
+    planHash: hash = null,
     now,
   } = input;
   validate({ kind, verdict, why, option, tip, action, question, offers, askerClass, topic, slice, trigger });
@@ -192,6 +194,8 @@ export function recordVerdict(dir, input) {
     askerClass,
     slice,
     trigger,
+    // A design verdict keeps the hash of the plan it judged (the dispatcher's findings line).
+    ...(kind === "design" ? { planHash: hash } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   let n = Math.max(0, ...idNumbers(dir)) + 1;
@@ -577,7 +581,7 @@ ${rules.preferences}
       ? `
 ## The plan
 
-\`${plan.topic}\`'s plan (hash ${planHash(plan.text)}: a go is recorded against this text, and a change to it needs a new review):
+\`${plan.topic}\`'s plan (hash ${planHash(plan.text)}: a go is recorded against this text, and a change to it needs a new review; the verdict is recorded with \`--hash ${planHash(plan.text)}\`, and a go is refused once the plan has changed):
 
 ${plan.text.trim()}
 ${plan.prd?.trim() ? `\n## The PRD\n\n${plan.prd.trim()}\n` : ""}`

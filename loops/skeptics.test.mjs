@@ -705,7 +705,17 @@ describe("a design review end to end (RISA-1412)", () => {
     expect(brief.out).toContain(`hash ${planHash(PLAN)}`);
     expect(run("brief", "design", "--evidence", evidence).err).toMatch(/--topic/);
 
-    const go = run("record", "--kind", "design", "--verdict", "go", "--why", "holds up", "--topic", "d");
+    const design = ["record", "--kind", "design", "--topic", "d"];
+    expect(brief.out).toContain(`--hash ${planHash(PLAN)}`);
+    // A go takes the brief's hash: none, or another plan's, records nothing.
+    expect(run(...design, "--verdict", "go", "--why", "holds up").err).toMatch(/takes --hash/);
+    const stale = run(...design, "--verdict", "go", "--why", "holds up", "--hash", "0123456789ab");
+    expect(stale.code).toBe(1);
+    expect(stale.err).toMatch(/plan changed since the brief/);
+    expect(listRecords(dir)).toEqual([]);
+    expect(row()).toBe("| `d` | design | — | — | notes |");
+
+    const go = run(...design, "--verdict", "go", "--why", "holds up", "--hash", planHash(PLAN));
     expect(go.err).toBe("");
     expect(go.out.trim()).toBe("s1");
     expect(row()).toMatch(
@@ -718,7 +728,11 @@ describe("a design review end to end (RISA-1412)", () => {
     );
     expect(findings.err).toBe("");
     expect(row()).toBe("| `d` | design | — | — | notes |");
-    expect(getRecord(dir, "s2")).toMatchObject({ kind: "design", verdict: "findings" });
+    expect(getRecord(dir, "s2")).toMatchObject({
+      kind: "design",
+      verdict: "findings",
+      planHash: planHash(PLAN),
+    });
   });
 
   it("refuses a go on a topic with no plan, and records nothing", () => {
@@ -726,5 +740,90 @@ describe("a design review end to end (RISA-1412)", () => {
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/needs none's plan/);
     expect(listRecords(dir)).toEqual([]);
+  });
+});
+
+describe("risa start's design gate (RISA-1412)", () => {
+  const PLAN = "# Plan: d\n\n## Slice 1: a thing\n";
+  const git = (cwd, ...a) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8" });
+
+  /** A throwaway main checkout with a design row and its plan, named in a temp machine config. */
+  function project() {
+    const repo = mkdtempSync(join(root, "start-"));
+    git(repo, "init", "-q", "-b", "dev");
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(repo, "config", k, v);
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(
+      join(repo, "plans/backlog.md"),
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `d` | design | — | — | notes |\n\n## Items\n",
+    );
+    writeFileSync(join(repo, "plans/d-plan.md"), PLAN);
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "init");
+    const machine = join(repo, ".git", "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo, work: true }] }));
+    const env = {
+      ...process.env,
+      RISA_SKEPTIC_DIR: dir,
+      RISA_MACHINE_CONFIG: machine,
+      SAMPLE_STACK_STATE: join(repo, ".git", "stack-state"),
+      BACKLOG_BY: "",
+    };
+    delete env.RISA_SESSION;
+    const prd = (...args) => {
+      const r = spawnSync("bash", [PRD_SH, ...args], { cwd: repo, encoding: "utf8", env });
+      return { code: r.status, out: r.stdout, err: r.stderr };
+    };
+    const branched = () => git(repo, "branch", "--list", "prd/d").stdout.trim() !== "";
+    return { repo, prd, branched };
+  }
+
+  it("refuses a design topic without a go, and starts it with --by-user", () => {
+    const { prd, branched } = project();
+    const refused = prd("start", "d");
+    expect(refused.code).toBe(1);
+    expect(refused.err).toMatch(
+      /design review: no go for its current plan \(.* prompt skeptic design --topic d\)/,
+    );
+    expect(refused.err).toMatch(/--by-user starts it anyway/);
+    expect(branched()).toBe(false);
+
+    const byUser = prd("start", "d", "--by-user");
+    expect(byUser.out).toMatch(/starting it anyway, on the user's word \(--by-user\)/);
+    expect(branched()).toBe(true);
+  });
+
+  it("starts a design topic with a go for its current plan; a changed plan is refused again", () => {
+    const { repo, prd, branched } = project();
+    const go = prd(
+      ...["skeptic", "record", "--kind", "design", "--topic", "d", "--verdict", "go", "--why", "holds up"],
+      ...["--hash", planHash(PLAN)],
+    );
+    expect(go.err).toBe("");
+    // The plan changed since the go: no start.
+    const plan = (text) => {
+      writeFileSync(join(repo, "plans/d-plan.md"), text);
+      git(repo, "commit", "-q", "-am", "the plan");
+    };
+    plan(PLAN + "\n## Slice 2: another\n");
+    expect(prd("start", "d").err).toMatch(/no go for its current plan/);
+    expect(branched()).toBe(false);
+    plan(PLAN);
+    const started = prd("start", "d");
+    expect(started.err).not.toMatch(/design review/);
+    expect(branched()).toBe(true);
+  });
+
+  it("names findings recorded for the current plan", () => {
+    const { prd } = project();
+    prd(
+      ...["skeptic", "record", "--kind", "design", "--topic", "d", "--verdict", "findings", "--why", "stale"],
+    );
+    expect(prd("start", "d").err).toMatch(/design review: findings, back to the planner/);
   });
 });
