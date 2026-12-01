@@ -4,9 +4,9 @@ One Postgres the fleet's machines share for state git carries badly: the claims 
 
 ## The code
 
-- **`loops/hub-db.mjs`** is the only module that imports a database client: `postgres` for a `postgres://` URL, PGlite (dev, tests) for `pglite:<folder>`, both lazily inside `connect`, so a release with no `node_modules` loads everything. A missing package or a server with no answer is `HubDown`, naming the install command and folder.
+- **`loops/hub-db.mjs`** is the only module that imports a database client: `postgres` for a `postgres://` URL, PGlite (dev, tests) for `pglite:<folder>`, both lazily inside `connect`, so a release with no `node_modules` loads everything. A missing package or a server with no answer is `HubDown`, naming the install command and folder. `listen(channel, onNotify, onListen)` returns a stop function; `postgres` reconnects and calls `onListen` each time, PGlite once, and a PGlite folder carries no notification between processes (a wake-up test shares one).
 - **Migrations** are `db/migrations/NNN-<name>.sql`, add-only, each in its own transaction under an advisory lock. One whose first line is `-- contract: <version>` is refused, with every later one, while a project's digest pins a lower release. `LOWEST_SCHEMA` is what a release needs; below it is `HubOld`.
-- **The bridge:** callers stay synchronous through `loops/hub.mjs` `hubCall(op, args)`, one child (`loops/hub-ops.mjs`) per call; the operations, async `(db, args)`, live in its `OPS` table. `HubDown` and `HubOld` come back by name; a call past its timeout is `HubDown`. Fences only rise: a claim's `fence` is new each time its holder changes.
+- **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)`, one child (`loops/hub-ops.mjs`) per call; the operations, async `(db, args)`, live in its `OPS` table. `HubDown` and `HubOld` come back by name; a call past its timeout is `HubDown`. Fences only rise: a claim's `fence` is new each time its holder changes.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine config's `hub.url`.
 - **Tests** run on PGlite; CI sets `RISA_TEST_PG_URL` for the races on real Postgres.
 
@@ -23,6 +23,7 @@ On the machine that hosts it, by hand:
 
 - **Bootstrap:** `postgres` is an optional peer, not a dependency: a project's lockfile drops it once it pins 0.6.0. `risa install` fetches it into the release's `loops/node_modules`, its `package.json` and lockfile untouched. An older release installs a newer one without it: run the new one's `risa install <same version>` (a failure warns). Then set `hub` or run `risa db migrate`.
 - **`hub` in a machine's config** (`"hub": { "url": "postgres://fleet:<password>@<tailnet ip>:5432/fleet" }`) only once every project on that machine pins a release that reads it: an older one rejects the unknown key and stops. `RISA_HUB_URL` serves until then.
+- **Risa's ship migrates the hub** from the shipping machine (its smoke phase). With no hub there, run `risa db migrate` by hand before machines take the release; a failed step resumes with `risa ship <version>`.
 - **`risa db migrate [--dry-run]`** applies the pending files; `risa db status` prints the URL (password masked), reachable, the schema, the lowest needed, the pending files, and the kinds the marker puts on the hub. No hub: exit 1; a bad config or usage: 2.
 
 ## The cutover

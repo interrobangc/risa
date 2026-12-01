@@ -176,6 +176,6 @@ describe("hubCall", () => {
       e = x;
     }
     expect(e).toBeInstanceOf(HubOld);
-    expect(e).toMatchObject({ schema: 1, lowest: 2 });
+    expect(e).toMatchObject({ schema: 1, lowest: 3 });
   });
 });

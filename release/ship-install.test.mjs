@@ -113,7 +113,7 @@ describe("smoke's install step (RISA-1347)", () => {
     const r = smoke(LOGGED);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
-    expect(r.out).toBe(`install=${r.dir}\nlink=ln -sf ${r.dir}/bin/risa ~/.local/bin/risa\n`);
+    expect(r.out).toContain(`install=${r.dir}\nlink=ln -sf ${r.dir}/bin/risa ~/.local/bin/risa\n`);
     expect(readFileSync(join(root, "install.log"), "utf8")).toBe(
       `new install install ${LOGGED} --from ${repo}\n`,
     );
