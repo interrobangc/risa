@@ -414,3 +414,64 @@ export function slicesNear(merges, file) {
   }
   return [...slices].sort((a, b) => a - b);
 }
+
+/**
+ * The module a failure's message says can't be found ("Cannot find module",
+ * Node's ERR_MODULE_NOT_FOUND, Vite's "Failed to load url"), as its last path
+ * part, or null for any other failure.
+ * @param {Failure} f
+ */
+export function missingModule(f) {
+  const text = typeof f.message === "string" ? f.message : "";
+  const m =
+    /Cannot find (?:module|package) ['"`]([^'"`]+)['"`]/.exec(text) ??
+    /ERR_MODULE_NOT_FOUND[^'"`]*['"`]([^'"`]+)['"`]/.exec(text) ??
+    /Failed to load url (\S+)/.exec(text);
+  if (!m) return null;
+  const spec = (m[1] ?? "").replace(/[?#].*$/, "");
+  const base = spec.startsWith("@") ? spec : (spec.split("/").filter(Boolean).at(-1) ?? "");
+  return base || null;
+}
+
+/** A module path's last part, and without its extension (an import may leave it off). */
+const moduleNames = (/** @type {string} */ path) => {
+  const base = path.split("/").filter(Boolean).at(-1) ?? "";
+  return new Set([base, base.replace(/\.[cm]?[jt]sx?$/, "")]);
+};
+
+/** The module specifiers an added line imports. */
+const importsIn = (/** @type {string} */ line) =>
+  [...line.matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1] ?? "");
+
+/**
+ * The slices a branch failure is blamed on, and why. A missing module goes to the
+ * slices whose merges added it or an import of it (`added`: the files a merge
+ * added; `lines`: the lines it added); only when none did, as for any other
+ * failure, to the slices that changed the test's directory (slicesNear).
+ * @param {{ subject: string, files: string[], added?: string[], lines?: string[] }[]} merges
+ * @param {Failure} f
+ * @returns {{ slices: number[], why: string | null }}
+ */
+export function blameSlices(merges, f) {
+  const missing = missingModule(f);
+  if (missing) {
+    const names = moduleNames(missing);
+    const named = (/** @type {string} */ p) => [...moduleNames(p)].some((n) => names.has(n));
+    /** @type {Set<number>} */ const adders = new Set();
+    let importOnly = true;
+    for (const m of merges) {
+      const n = /\(slice (\d+)/.exec(m.subject)?.[1];
+      if (!n) continue;
+      const addedFile = (m.added ?? []).some(named);
+      const addedImport = (m.lines ?? []).some((l) => importsIn(l).some(named));
+      if (addedFile || addedImport) adders.add(Number(n));
+      if (addedFile) importOnly = false;
+    }
+    if (adders.size)
+      return {
+        slices: [...adders].sort((a, b) => a - b),
+        why: `added ${importOnly ? "the import of " : ""}${missing}, which can't be found`,
+      };
+  }
+  return { slices: f.file ? slicesNear(merges, f.file) : [], why: null };
+}
