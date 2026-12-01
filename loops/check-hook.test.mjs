@@ -661,6 +661,109 @@ describe("a slice's Check files and its changed files' affected tests, and its q
   });
 });
 
+describe("a slice check narrows affected tests past the cap (RISA-1464)", () => {
+  // A sample repo whose affectedTests stub stands in for `vitest related`: its
+  // `list --changed` prints $STUB_LIST, a run echoes the files it is given. The
+  // slice changes src/hub.mjs, which two tests import directly and one through
+  // src/mid.mjs, and adds a test.
+  const PLAN =
+    "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
+  const STUB_RELATED = [
+    "#!/bin/sh",
+    'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
+    "shift 3",
+    'echo "affected: $*"',
+    "",
+  ].join("\n");
+  const LIST = "src/hub.test.mjs,src/user.test.mjs,src/far.test.mjs,src/new.test.mjs,src/z.test.mjs";
+  let cap, base;
+  const git = (...a) => spawnSync("git", ["-C", cap, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    cap = join(root, "cap");
+    makeRepo(cap, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "related.sh": STUB_RELATED,
+        "src/hub.mjs": "export const hub = 1;\n",
+        "src/mid.mjs": 'export { hub } from "./hub.mjs";\n',
+        "src/hub.test.mjs": 'import { hub } from "./hub.mjs";\n',
+        "src/user.test.mjs": 'import { it } from "vitest";\nconst m = await import("../src/hub.mjs");\n',
+        "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
+        "src/c.test.mjs": "// the Check file\n",
+        "src/z.test.mjs": "// hub.mjs, mentioned only\n",
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "true",
+      testFile: "echo test file:",
+      affectedTests: "sh related.sh vitest related --run",
+    });
+    writeFileSync(join(cap, "risa.json"), JSON.stringify(cfg));
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/4");
+    writeFileSync(join(cap, "src/hub.mjs"), "export const hub = 2;\n");
+    writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
+    git("add", "-A");
+    git("commit", "-qm", "the slice");
+    git("checkout", "-q", "-B", "part/t/3", "part/t/4");
+  });
+  const on = (branch, args, extra = {}) => {
+    git("checkout", "-q", branch);
+    return hook(args, { STUB_LIST: LIST, ...extra }, cap, cap);
+  };
+  const line = (full, of, n) =>
+    `The affected tests reach ${full} test files, over the cap of ${of} (RISA_AFFECTED_CAP): the unit step runs ${n} of them`;
+
+  it("runs only the changed tests and the direct importers' tests over the cap, and says so", () => {
+    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(line(5, 3, 3));
+    expect(r.out).toContain("leaves the rest to the wave's CI run.");
+    expect(r.out).toContain("affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
+    expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("3\n");
+  });
+
+  it("adds the Check files over the cap", () => {
+    const r = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(line(6, 3, 4));
+    expect(r.out).toContain("affected: src/c.test.mjs src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
+    expect(on("part/t/3", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("4\n");
+  });
+
+  it("runs the full list as now under the cap, the default 40 or a higher RISA_AFFECTED_CAP", () => {
+    for (const extra of [{}, { RISA_AFFECTED_CAP: "5" }]) {
+      const r = on("part/t/4", ["slice", base, "0"], extra);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).not.toContain("over the cap");
+      expect(r.out).toContain("affected: src/hub.mjs src/new.test.mjs\n");
+      expect(on("part/t/4", ["--files", "slice", base, "0"], extra).out).toBe("5\n");
+    }
+    const r = on("part/t/3", ["slice", base, "0"]);
+    expect(r.out).not.toContain("over the cap");
+    expect(r.out).toContain("affected: src/c.test.mjs src/hub.mjs src/new.test.mjs\n");
+  });
+
+  it("runs an affectedTests that isn't vitest related as now, whatever the cap", () => {
+    const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
+    const other = { ...cfg, commands: { ...cfg.commands, affectedTests: "echo affected:" } };
+    writeFileSync(join(cap, "risa.json"), JSON.stringify(other));
+    try {
+      const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "0" });
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).not.toContain("over the cap");
+      expect(r.out).toContain("affected: src/hub.mjs src/new.test.mjs\n");
+    } finally {
+      writeFileSync(join(cap, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+});
+
 describe("the check's tooling step reruns a failed test file", () => {
   it("a file that passes alone passes the step and is reported as a flake", () => {
     const r = hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:1" });
