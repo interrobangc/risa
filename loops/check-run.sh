@@ -105,8 +105,8 @@ else
   [[ $silence =~ ^[0-9]+$ ]] && ((silence > 0)) || silence=480
   echo "Check budget ${budget}s (the hard limit; its usual time couldn't be read); silence limit ${silence}s."
 fi
-counts=$(mktemp); export RISA_CHECK_COUNTS=$counts
-state=$(mktemp -d); export RISA_CHECK_STATE=$state
+counts=$(mktemp "${TMPDIR:-/tmp}/risa-check-counts.XXXXXX"); export RISA_CHECK_COUNTS=$counts
+state=$(mktemp -d "${TMPDIR:-/tmp}/risa-check-state.XXXXXX"); export RISA_CHECK_STATE=$state
 # The output goes on to stdout and stderr as before, and into $state/out for
 # the silence limit and the last lines.
 # Colours stay on for a terminal, though the command now writes to a pipe.

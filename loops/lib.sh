@@ -1174,7 +1174,7 @@ _merge_trees() {
   if ((rc == 0)); then echo "$tree"; return 0; fi
   ((rc == 1)) && [[ ${out#*$'\n'} == "$inbox_path" ]] || return 1
   from=${1:-$(git -C "$main" merge-base "$2" "$3")} || return 1
-  tmp=$(mktemp -d)
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-inbox-merge.XXXXXX")
   if git -C "$main" cat-file blob "$from:$inbox_path" > "$tmp/base" 2>/dev/null &&
     git -C "$main" cat-file blob "$2:$inbox_path" > "$tmp/ours" 2>/dev/null &&
     git -C "$main" cat-file blob "$3:$inbox_path" > "$tmp/theirs" 2>/dev/null &&
@@ -1204,7 +1204,7 @@ _move_trunk() {
   a=$(git -C "$main" rev-parse --verify --quiet "$old:$inbox_path" || true)
   b=$(git -C "$main" rev-parse --verify --quiet "$new:$inbox_path" || true)
   if [[ -n $a && -n $b && $a != "$b" && -f $work ]] && _inbox_dirty "$a"; then
-    tmp=$(mktemp -d)
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-move-trunk.XXXXXX")
     git -C "$main" cat-file blob "$a" > "$tmp/base" &&
       cp "$work" "$tmp/ours" &&
       git -C "$main" cat-file blob "$b" > "$tmp/theirs" &&

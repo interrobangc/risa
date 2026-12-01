@@ -175,7 +175,7 @@ case $kind in
           (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" prd "$side_topic") || exit $?
           node "$loops_lib_dir/cross.mjs" mark "$project_name" "$topic" --main "$side_main" --home-main "$main" >/dev/null
         fi
-        side_plan=$(mktemp)
+        side_plan=$(mktemp "${TMPDIR:-/tmp}/risa-side-plan.XXXXXX")
         printf '%s\n' "$plan_text" >"$side_plan"
         side_rc=0
         (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" --plan-file "$side_plan" \
