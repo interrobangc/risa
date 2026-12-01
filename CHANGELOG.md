@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`userAt` in `risa context --all --json`:** each live session's row gives the time of the user's last typed turn, from its own heartbeat record under its pid (null otherwise). The context hook now also runs on `Notification`, and the heartbeat record gains `busyAt` (the current turn's start) and `waitingAt` (waiting on a permission prompt or dialog); a project does nothing (RISA-1276, RISA-1271).
+
 ## v0.6.2
 
 ### Changes a project may need to act on
