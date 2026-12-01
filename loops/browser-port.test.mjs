@@ -6,7 +6,7 @@
 // kept. On the sample project, whose stack and serve hooks are the stub's (only
 // files, no real server).
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -64,7 +64,7 @@ const stackOn = (port) =>
 /**
  * A stub server holding a port of its own, in a group the test ends: { pid, port, stop }.
  * It waits SETTLE seconds after it starts, so no serve call after it can count it as its
- * own (a process's start is known to the second).
+ * own (a process's start is known to within a second; lib.sh's served_by).
  */
 const holdPort = (settle = 2.1) => {
   const dir = testTempDir("browser-port-holder-");
@@ -89,12 +89,12 @@ const holdPort = (settle = 2.1) => {
 };
 
 /** browser.sh ARGS in the worktree: { out, status, ran } (ran: the runner's calls). */
-const run = async (args) => {
+const run = async (args, extra = {}) => {
   const log = join(root, "runner.log");
   rmSync(log, { force: true });
   const child = spawn("bash", [browser, ...args], {
     cwd: wt,
-    env: { ...env, SAMPLE_BROWSER_LOG: log },
+    env: { ...env, SAMPLE_BROWSER_LOG: log, ...extra },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -132,6 +132,24 @@ describe("browser and the port's holder (RISA-1337)", SLOW, () => {
       expect(dev.status, dev.out).not.toBe(0);
       expect(dev.out).toMatch(/not the dev server .*serve port-1 --stop$/m);
       expect(dev.ran).toBe("");
+    } finally {
+      holder.stop();
+    }
+  });
+
+  it("refuses a listener it can't name (no lsof or ss answers)", async () => {
+    const holder = holdPort();
+    const bin = testTempDir("browser-port-bin-");
+    for (const tool of ["lsof", "ss"]) {
+      writeFileSync(join(bin, tool), "#!/bin/sh\nexit 1\n");
+      chmodSync(join(bin, tool), 0o755);
+    }
+    try {
+      stackOn(holder.port);
+      const { out, status, ran } = await run(["specpass"], { PATH: `${bin}:${env.PATH}` });
+      expect(status, out).not.toBe(0);
+      expect(out).toMatch(new RegExp(`Port ${holder.port} is held by a process this machine can't name`));
+      expect(ran).toBe("");
     } finally {
       holder.stop();
     }
