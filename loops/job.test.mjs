@@ -167,11 +167,17 @@ describe("risa job", () => {
     expect(readRecord(dir, id).state).toBe("stopped");
   });
 
-  it("wait --timeout exits 75 on a running job", () => {
-    const id = startJob(["--", "sleep", "30"]);
+  it("wait --timeout says a running job still runs and exits 75; an ended one as before (RISA-1450)", () => {
+    const id = startJob(["--", "bash", "-c", "echo started; sleep 30"]);
     const w = cli(["wait", id, "--timeout", "1"]);
     expect(w.status).toBe(75);
+    expect(w.out).toBe(`started\njob ${id} still running: risa job wait ${id} again\n`);
     expect(readRecord(dir, id).state).toBe("running");
+    const ended = startJob(["--", "bash", "-c", "echo hi; exit 3"]);
+    expect(cli(["wait", ended]).status).toBe(3);
+    const again = cli(["wait", ended, "--timeout", "1"]);
+    expect(again.out).toBe("hi\n");
+    expect(again.status).toBe(3);
   });
 
   it("list --mine shows only the caller's owner's jobs", () => {

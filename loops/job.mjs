@@ -586,7 +586,7 @@ function runCommand(id, env, dir, log, record, close) {
 
 /**
  * `wait`: prints the log from its start, follows it until the job ends; returns the
- * exit code (the job's, 1 lost, 75 on the timeout).
+ * exit code (the job's, 1 lost, 75 on the timeout, after a still-running line).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
  * @param {(s: string | Uint8Array) => void} out @param {(s: string) => void} err
  */
@@ -641,7 +641,7 @@ export function wait(args, env, cwd, out, err) {
       }
     }
     if (Date.now() >= deadline) {
-      err(`job ${id}: still running after ${timeout / 1000} s`);
+      out(`job ${id} still running: risa job wait ${id} again\n`);
       return TIMEOUT_EXIT;
     }
     sleep(Math.min(poll, Math.max(1, deadline - Date.now())));
