@@ -716,7 +716,7 @@ describe("sessions start through the wrapper", () => {
     expect(printed.stdout).toContain(
       `cd ${join(loops, "plan-v")} && ${scripts("session.sh")} plan-v -- --model opus --remote-control plan-v`,
     );
-    expect(run("prd.sh", ["plan", "v", "--open", "--model", "opus"]).status).toBe(0);
+    expect(run("prd.sh", ["plan", "v", "--open", "--model", "opus"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
     expect(record("plan-v")).toMatchObject({ pid: stubPid(), kind: "plan", topic: "v", exit: 0 });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 8)).toEqual([
@@ -741,7 +741,7 @@ describe("sessions start through the wrapper", () => {
       expect(run("prd.sh", ["plan", "v", "--model", "sonnet"]).stdout).toContain(
         "-- --model sonnet --remote-control plan-v",
       );
-      expect(run("prd.sh", ["plan", "v", "--open"]).status).toBe(0);
+      expect(run("prd.sh", ["plan", "v", "--open"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
       expect(args.slice(0, 6)).toEqual([
         "--settings",
@@ -795,13 +795,40 @@ describe("sessions start through the wrapper", () => {
 
   it("pnpm prd hotfix --open records the session; without --open it prints the wrapped command", () => {
     git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
-    const printed = run("prd.sh", ["hotfix", "trim"]);
+    // The machine config's permission mode, as open-session.mjs gives its sessions (RISA-1422).
+    const machine = join(root, "machine-accept.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
+    const mode = { RISA_MACHINE_CONFIG: machine };
+    const printed = run("prd.sh", ["hotfix", "trim"], mode);
     expect(printed.stdout).toContain(
-      `cd ${join(loops, "hotfix-trim")} && ${scripts("session.sh")} hotfix-trim -- --model opus --remote-control hotfix-trim`,
+      `cd ${join(loops, "hotfix-trim")} && ${scripts("session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
+    // No machine config: auto, the default.
+    expect(run("prd.sh", ["hotfix", "trim"]).stdout).toContain(
+      "-- --model opus --permission-mode auto --remote-control hotfix-trim",
+    );
+    // No tty and no RISA_OPEN_HERE: the background tab's line (open-session.sh, stubbed).
+    const opener = scripts("open-session.sh");
+    writeFileSync(
+      opener,
+      `#!/usr/bin/env bash\nmkdir -p "$STUB_STATE"\nprintf '%s\\n' "$@" > "$STUB_STATE/opened"\n`,
+    );
+    chmodSync(opener, 0o755);
+    try {
+      expect(run("prd.sh", ["hotfix", "trim", "--open", "--model", "sonnet"], mode).status).toBe(0);
+    } finally {
+      rmSync(opener);
+    }
+    const opened = readFileSync(join(state, "opened"), "utf8").split("\n");
+    expect(opened[0]).toBe("--command");
+    expect(opened[1]).toContain(
+      " hotfix-trim --kind hotfix --topic trim -- --model sonnet --permission-mode acceptEdits --remote-control hotfix-trim ",
+    );
+    expect(opened.slice(2, 5)).toEqual(["--title", "hotfix-trim", "--background"]);
     // No tty here: RISA_OPEN_HERE keeps the in-place session a terminal would get (RISA-1418).
     expect(
-      run("prd.sh", ["hotfix", "trim", "--open", "--model", "sonnet"], { RISA_OPEN_HERE: "1" }).status,
+      run("prd.sh", ["hotfix", "trim", "--open", "--model", "sonnet"], { ...mode, RISA_OPEN_HERE: "1" })
+        .status,
     ).toBe(0);
     expect(record("hotfix-trim")).toMatchObject({
       pid: stubPid(),
@@ -815,13 +842,36 @@ describe("sessions start through the wrapper", () => {
     expect(args.slice(0, 8)).toEqual([
       "--session-id",
       record("hotfix-trim").session,
-      "--permission-mode",
-      "auto",
       "--model",
       "sonnet",
+      "--permission-mode",
+      "acceptEdits",
       "--remote-control",
       shown("hotfix-trim", "hotfix", "hotfix-trim"),
     ]);
+  });
+  it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", () => {
+    // A fake open-session.sh records its arguments, one per line (RISA-1421).
+    const fake = scripts("open-session.sh");
+    writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/open-args"\n');
+    chmodSync(fake, 0o755);
+    mkdirSync(state, { recursive: true });
+    try {
+      const r = run("prd.sh", ["plan", "v", "--open", "--model", "sonnet"]);
+      expect(r.status).toBe(0);
+      const args = readFileSync(join(state, "open-args"), "utf8").split("\n");
+      expect(args.slice(0, 1)).toEqual(["--command"]);
+      expect(args.slice(2, 5)).toEqual(["--title", "plan-v", "--background"]);
+      expect(args[1]).toBe(
+        `cd ${join(loops, "plan-v")} && ${scripts("session.sh")} plan-v --kind plan --topic v --` +
+          ` --model sonnet --remote-control plan-v "$(${scripts("prompt.sh")} plan v)"`,
+      );
+      // Nothing ran in place: no claude call, no session record.
+      expect(existsSync(join(state, "args"))).toBe(false);
+      expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
+    } finally {
+      rmSync(fake, { force: true });
+    }
   });
 });
 

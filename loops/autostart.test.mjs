@@ -7,7 +7,17 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { jobPath, LABEL, pathOf, plist, unitPathOf, units } from "./autostart.mjs";
+import {
+  jobPath,
+  jobToolOf,
+  LABEL,
+  otherRelease,
+  otherReleaseLine,
+  pathOf,
+  plist,
+  unitPathOf,
+  units,
+} from "./autostart.mjs";
 import { tempDir } from "./test-temp.mjs";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -368,5 +378,68 @@ esac`,
       `--user stop ${LABEL}.service`,
     ]);
     expect(run("remove").stdout).toMatch(/No watchdog systemd units were installed/);
+  });
+});
+
+describe("otherRelease (RISA-1436): the installed job runs another release's watchdog", () => {
+  let root;
+  beforeAll(() => {
+    root = tempDir("autostart-other-");
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  // The unit folders are the env's: nothing calls launchctl or systemctl.
+  const launchdEnv = (dir) => ({
+    VITEST: "true",
+    RISA_HOST_AUTOSTART: "launchd",
+    RISA_LAUNCH_AGENTS_DIR: dir,
+    RISA_LAUNCHCTL: join(root, "no-launchctl"),
+  });
+  const systemdEnv = (dir) => ({
+    VITEST: "true",
+    RISA_HOST_AUTOSTART: "systemd",
+    RISA_SYSTEMD_USER_DIR: dir,
+    RISA_SYSTEMCTL: join(root, "no-systemctl"),
+  });
+
+  it("names another checkout's prd.sh on launchd, and the log's unknown-key error", () => {
+    const dir = join(root, "agents");
+    const main = join(root, "main");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(join(main, ".loops"), { recursive: true });
+    const env = launchdEnv(dir);
+    expect(otherRelease({ env })).toBeNull(); // nothing installed
+    writeFileSync(join(dir, `${LABEL}.plist`), plist({ main, path: "/usr/bin", tool: HERE }));
+    expect(otherRelease({ env })).toBeNull(); // this release's
+    const file = join(dir, `${LABEL}.plist`);
+    writeFileSync(file, plist({ main, path: "/usr/bin", tool: "/old/risa-v0.5.0/loops" }));
+    expect(otherRelease({ env })).toEqual({ file, runs: "/old/risa-v0.5.0/loops/prd.sh", log: null });
+    writeFileSync(join(main, ".loops/.watchdog.log"), "watchdog: ok\nhub: unknown key tool.self\n");
+    const r = otherRelease({ env });
+    expect(r?.log).toBe("hub: unknown key tool.self");
+    expect(otherReleaseLine(r, "risa")).toBe(
+      `watchdog: the autostart job runs another release's watchdog (/old/risa-v0.5.0/loops/prd.sh), its log ends "hub: unknown key tool.self", so recovery may have stopped: risa autostart install`,
+    );
+  });
+
+  it("names another checkout's prd.sh on systemd, and nothing for this release's", () => {
+    const dir = join(root, "systemd");
+    mkdirSync(dir, { recursive: true });
+    const env = systemdEnv(dir);
+    expect(otherRelease({ env })).toBeNull();
+    const write = (tool) => {
+      const u = units({ main: join(root, "main2"), path: "/usr/bin", tool });
+      writeFileSync(join(dir, `${LABEL}.service`), u.service);
+      writeFileSync(join(dir, `${LABEL}.timer`), u.timer);
+    };
+    write(HERE);
+    expect(otherRelease({ env })).toBeNull();
+    write("/old/risa 50%/loops");
+    expect(otherRelease({ env })).toMatchObject({ runs: "/old/risa 50%/loops/prd.sh", log: null });
+    expect(otherRelease({ env, tool: "/old/risa 50%/loops" })).toBeNull();
+  });
+
+  it("is nothing when no autostart host can be told", () => {
+    expect(otherRelease({ env: { VITEST: "true" } })).toBeNull();
+    expect(jobToolOf("launchd", "")).toBeNull();
   });
 });

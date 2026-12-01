@@ -59,7 +59,8 @@ ${prd_cmd} <command>
     queue <topic>             put the topic first in the PRD registry and return: the dispatcher takes it next
                               (or, with none running, says to start one or ${prd_cmd} start <topic>)
     plan <topic> [--open] [${backlog_id_prefix}n …]   a docs-only worktree for writing a PRD and plan; --open starts its
-                              planning session here (it decides, writes both, lands them; few questions)
+                              planning session here (from a tool call, with no terminal: in a background tab)
+                              (it decides, writes both, lands them; few questions)
     plan                      no topic: a backlog and inbox planning session in the main checkout, here
                               (on opus, a \`design\` row's planner on Fable; --model <m> runs that one session on model m)
                               (it reads the backlog and helps you decide what's next; its Remote Control
@@ -563,6 +564,17 @@ case $cmd in
     [[ -d $dir ]] || "$bin/new.sh" plan "$topic"
     cmd_line="cd $dir && $bin/session.sh plan-$topic -- --model $(printf %q "$model") --remote-control plan-$topic \"\$($bin/prompt.sh plan $topic ${items[*]:-})\""
     if ((open)); then
+      if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
+        # No terminal (a tool call, RISA-1421): as hotfix --open (RISA-1418), claude
+        # here would run one turn inline and exit, so open a background tab instead.
+        # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
+        line="cd $(printf %q "$dir") && $(printf %q "$(cd "$bin" && pwd)/session.sh") plan-$topic --kind plan --topic $(printf %q "$topic") --"
+        line+=" --model $(printf %q "$model") --remote-control plan-$topic"
+        line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") plan $(printf %q "$topic")"
+        for a in ${items[@]+"${items[@]}"}; do line+=" $(printf %q "$a")"; done
+        line+=")\""
+        exec "$bin/open-session.sh" --command "$line" --title "plan-$topic" --background
+      fi
       cd "$dir" && exec "$bin/session.sh" "plan-$topic" --kind plan --topic "$topic" -- \
         ${model_args[@]+"${model_args[@]}"} --remote-control "plan-$topic" "$("$bin/prompt.sh" plan "$topic" ${items[@]+"${items[@]}"})"
     fi
@@ -641,6 +653,8 @@ case $cmd in
     done
     dir=$loops/hotfix-$name
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
+    pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
     if ((open)); then
       wrapper=$(cd "$bin" && pwd)/session.sh
       if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
@@ -648,16 +662,16 @@ case $cmd in
         # and exit. Open a background tab instead, as `open --background` does.
         # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
-        line+=" --model $(printf %q "$model") --remote-control hotfix-$name"
+        line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
         exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background
       fi
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
-        --model "$model" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
+        --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
     fi
     echo
     echo "Start its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):"
-    echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
+    echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
     ;;
   start)
     topic=${1:?topic}
