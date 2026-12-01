@@ -66,7 +66,17 @@ import { isMain } from "./is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
-import { doneFlags, itemsLeft, itemsOf, landedTopics, planAt, planLeft, tailOf } from "./landed.mjs";
+import {
+  doneFlags,
+  inProgressOf,
+  itemsLeft,
+  itemsOf,
+  landedTopics,
+  planAt,
+  planLeft,
+  tailOf,
+  workItemsLeft,
+} from "./landed.mjs";
 import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -191,8 +201,7 @@ export function finishDecision(facts) {
   if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (rm.sh), not work left (RISA-1293).
-  const sweeps = facts.slicesLeft?.length === 0 ? new Set(facts.itemsInProgress ?? []) : new Set();
-  const items = (facts.itemsLeft ?? []).filter((id) => !sweeps.has(id));
+  const items = workItemsLeft(facts.itemsLeft ?? [], facts.itemsInProgress, facts.slicesLeft);
   if (items.length) left.push(`${items.join(", ")} aren't landed yet`);
   if (left.length)
     return {
@@ -397,7 +406,7 @@ export function gatherFinish(topic, opts) {
     work = {
       slicesLeft: planLeft(main, branch, trunk, planAt(main, branch, topic, planning)),
       itemsLeft: items && itemsLeft(items),
-      itemsInProgress: (items ?? []).filter((i) => i.status === "in-progress").map((i) => i.id),
+      itemsInProgress: inProgressOf(items ?? []),
     };
   }
 
