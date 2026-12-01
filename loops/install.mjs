@@ -15,19 +15,24 @@
 // `risa install <same version>` fetches them). A missing npm or a failed run is a
 // warning naming the command and the folder; the install still succeeds.
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
-// machine config). It prints the folder and the line that links it, and never
-// touches ~/.local/bin: relinking moves every running session, so that is the user's
-// step. bin/risa routes here before it loads any config or resolves any pin, so it
-// runs in a project whose pinned release is the one missing.
+// machine config). It prints the folder, then relinks (RISA-1456; link-check.mjs's
+// relink): a missing ~/.local/bin/risa, or one running an older installed release, is
+// pointed at the new folder (a pinned project runs its pin whatever the link says); a
+// newer one or a dev checkout's link is left, and the line says why. `--no-link` skips
+// it and prints the line that links it instead. Nothing else in ~/.local/bin is touched.
+// bin/risa routes here before it loads any config or resolves any pin, so it runs in a
+// project whose pinned release is the one missing.
 //
-//   node install.mjs install <version> [--from <url>]
-//     install=<folder> (or reused=<folder>), then link=ln -sf <folder>/bin/risa ~/.local/bin/risa
+//   node install.mjs install <version> [--from <url>] [--no-link]
+//     install=<folder> (or reused=<folder>), then link=relinked ~/.local/bin/risa: v<x> → v<version>
+//     (or link=left …: <why>; with --no-link, link=ln -sf <folder>/bin/risa ~/.local/bin/risa)
 //     exit 2 with one line on a refusal
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { binLink, relink } from "./link-check.mjs";
 
 /** A release version: 1.2.3, with an optional pre-release or build part. */
 const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
@@ -196,17 +201,19 @@ export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) 
 }
 
 /**
- * The install verb: ARGS are `<version> [--from <url>]`; TOOL is the running tool's
+ * The install verb: ARGV are `<version> [--from <url>] [--no-link]`; TOOL is the running tool's
  * folder. HOME and RUN (installDeps' runner) are injected for tests.
- * @param {string[]} args @param {string} tool
+ * @param {string[]} argv @param {string} tool
  * @param {{ home?: string, run?: DepsRunner }} [opts]
  */
-export function install(args, tool, { home = process.env.HOME || homedir(), run } = {}) {
+export function install(argv, tool, { home = process.env.HOME || homedir(), run } = {}) {
+  const noLink = argv.includes("--no-link");
+  const args = argv.filter((a) => a !== "--no-link");
   const i = args.indexOf("--from");
   if (i >= 0 && !args[i + 1]) refuse("risa install: --from needs a url");
   const from = i >= 0 ? args[i + 1] : null;
   const rest = args.filter((_, j) => i < 0 || (j !== i && j !== i + 1));
-  if (rest.length > 1) refuse("usage: risa install <version> [--from <url>]");
+  if (rest.length > 1) refuse("usage: risa install <version> [--from <url>] [--no-link]");
   const origin = from ? null : git(["-C", tool, "remote", "get-url", "origin"]);
   const plan = installPlan({
     version: rest[0],
@@ -269,11 +276,15 @@ export function install(args, tool, { home = process.env.HOME || homedir(), run 
   });
   if (check.status !== 0) refuse(`risa install: ${tag} is at ${folder} but its machine check failed (above)`);
   console.log(`${verb}=${folder}`);
-  console.log(`link=ln -sf ${folder}/bin/risa ~/.local/bin/risa`);
+  const env = { ...process.env, HOME: home };
+  const link = noLink ? null : binLink(env);
+  console.log(
+    `link=${link ? relink(link, folder, env).line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`,
+  );
 }
 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const [verb, ...args] = process.argv.slice(2);
-  if (verb !== "install") refuse("usage: install.mjs install <version> [--from <url>]");
+  if (verb !== "install") refuse("usage: install.mjs install <version> [--from <url>] [--no-link]");
   install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
 }

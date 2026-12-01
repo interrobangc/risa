@@ -1,21 +1,35 @@
 // Whether this machine's `risa` link runs the newest release (RISA-1316). `risa ship`
-// installs a release in HOME/.risa/releases/v<version> but never touches the link
-// (~/.local/bin/risa): relinking is the user's. These say so until it's done, and name
-// the configured repos whose pin is below the release; release/ship.mjs's notify ends
-// with them (step= lines), and `status` prints linkPart.
+// and `risa install` install a release in HOME/.risa/releases/v<version>, then relink
+// (RISA-1456): a missing link, or one into the releases folder running an older release,
+// is pointed at the new one (a pinned project runs its pin whatever the link says); any
+// other link (a dev checkout's) is left, and `--no-link` skips it. These say what's left,
+// and name the configured repos whose pin is below the release; release/ship.mjs's
+// notify ends with them (step= lines), and `status` prints linkPart.
 //
 //   binLink(env)          the link: RISA_BIN_LINK (empty: none), else HOME/.local/bin/risa
 //   releasesDir(env)      RISA_RELEASES_DIR, else HOME/.risa/releases
 //   linkedVersion(link)   the version the link runs (its folder's package.json), or null
 //   linkStep(version, dir, env)  the step when the link doesn't run DIR's bin/risa
+//   relink(link, dir, env)  points LINK at DIR's bin/risa when it's missing or an older
+//                         release's: { relinked, line } (line says what it did, or why not)
 //   pinnedBelow(version, repos, env)  the line naming the repos pinned below VERSION
 //   linkPart(env)         status's flag and pinned line for the newest installed release
 //
 // Tests set RISA_BIN_LINK and RISA_RELEASES_DIR (test-env.mjs sets the link empty), so
 // none reads the real ~/.local/bin.
-import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { ConfigError, configIn, loadConfig } from "./config.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 
@@ -123,6 +137,57 @@ export function linkStep(version, dir, env = process.env) {
   if (to && to === resolved(join(dir, "bin", "risa"))) return null;
   const runs = linkedVersion(link);
   return `this machine still runs ${runs ? `v${runs}` : "another risa"}: ask the user to link v${bare(version)}: ${lnLine(dir, link, env)}`;
+}
+
+/** Whether P is RELEASES or inside it. */
+const inside = (/** @type {string} */ p, /** @type {string} */ releases) =>
+  p === releases || p.startsWith(releases.endsWith(sep) ? releases : releases + sep);
+
+/**
+ * Point LINK at DIR's bin/risa (DIR a release folder, its parent the releases folder)
+ * when LINK is missing, or a symlink into the releases folder whose release
+ * (linkedVersion; a dangling one counts as older) is below DIR's: a temp symlink beside
+ * it, renamed over it. A link at DIR's release or a newer one, and anything that isn't
+ * a symlink into the releases folder (a dev checkout's link, a file), is left alone.
+ * Nothing else beside LINK is touched. `line` says what it did, or why not.
+ * @param {string} link @param {string} dir @param {Record<string, string | undefined>} [env]
+ * @returns {{ relinked: boolean, line: string }}
+ */
+export function relink(link, dir, env = process.env) {
+  const name = linkName(link, env);
+  const target = join(dir, "bin", "risa");
+  // The folder's name (v<version>), as status names it; else its package.json's version.
+  const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
+  let from = "none";
+  if (present(link)) {
+    if (!lstatSync(link).isSymbolicLink())
+      return { relinked: false, line: `left ${name}: it isn't a symlink` };
+    const releases = resolve(dirname(dir));
+    const to = resolve(dirname(link), readlinkSync(link));
+    const real = resolved(link);
+    if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
+      return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
+    const runs = linkedVersion(link);
+    if (real && real === resolved(target))
+      return { relinked: false, line: `left ${name}: it runs v${runs ?? want} already` };
+    if (runs && versionParts(want) && compareVersions(runs, want) >= 0)
+      return {
+        relinked: false,
+        line: `left ${name}: it runs v${runs}${runs === want ? " already" : `, newer than v${want}`}`,
+      };
+    from = runs ? `v${runs}` : "a missing release";
+  }
+  const tmp = join(dirname(link), `.${basename(link)}.relink-${process.pid}`);
+  try {
+    mkdirSync(dirname(link), { recursive: true });
+    rmSync(tmp, { force: true });
+    symlinkSync(target, tmp);
+    renameSync(tmp, link);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    return { relinked: false, line: `can't relink ${name}: ${/** @type {Error} */ (e).message}` };
+  }
+  return { relinked: true, line: `relinked ${name}: ${from} → v${want}` };
 }
 
 /**

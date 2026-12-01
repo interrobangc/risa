@@ -39,8 +39,9 @@
 //   shipAtOf(record)             pure: the tip=<sha> fact of RECORD's passed check, or null
 //   runShip(version, { dryRun, from, at })   the command; resolves to its exit code
 //
-// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>]   (prd ship; prd.sh sets
-// RISA_ASKS_DIR and RISA_SHIPS_DIR). Generic pre-checks before any hook: the version
+// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>] [--no-link]   (prd ship;
+// prd.sh sets RISA_ASKS_DIR and RISA_SHIPS_DIR). --no-link sets RISA_NO_LINK=1 for every
+// hook: a project's hook that relinks the machine's `risa` (Risa's own notify) skips it. Generic pre-checks before any hook: the version
 // has the config's version shape, the config sets hooks.ship, no other ship of the
 // project runs, the version's record isn't finished. Each phase prints a line as it
 // starts, then the hook's output; a missing optional hook prints `skipped`. Exit 0
@@ -391,7 +392,7 @@ export async function runShip(version, { dryRun = false, from, at } = {}) {
   }
 }
 
-const USAGE = "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>]";
+const USAGE = "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--no-link]";
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
@@ -406,6 +407,7 @@ if (isMain(import.meta.url)) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--dry-run") dryRun = true;
+    else if (a === "--no-link") process.env.RISA_NO_LINK = "1";
     else if (a === "--from") {
       from = args[++i];
       if (!from) bad = "--from needs a phase";
