@@ -281,7 +281,7 @@ export function recordHeartbeat(input, env, now, session) {
  */
 function sessionWaiting(file, pid, waiting, now) {
   /** @type {any} */
-  let peek = null;
+  let peek;
   try {
     peek = JSON.parse(readFileSync(file, "utf8"));
   } catch {
