@@ -61,8 +61,14 @@
 //                     the install, step=this machine still runs v<x>: ask the user to
 //                     link v<version>: ln -sf …; the ship's report and output end with them.
 //
+// check and ship take the release base from RISA_SHIP_AT when it is set (RISA-1453;
+// loops/ship.mjs sets it to check's tip=, so a push to main between them moves
+// neither): a commit in origin/main's first parents that changes more than plans/,
+// else a refusal naming it. Unset, both read releaseBase.
+//
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
+// shipBase (RISA_SHIP_AT's commit, else releaseBase),
 // ciOn (CI's conclusion on a commit, through ci-runs.mjs's listRuns, filtered to
 // WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
 import { spawnSync } from "node:child_process";
@@ -202,6 +208,25 @@ export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
   return refuse(`no commit in ${ref}'s last ${BASE_DEPTH} changes more than ${BACKLOG_PREFIX}`);
 }
 
+/**
+ * The base check and ship use (RISA-1453): RISA_SHIP_AT's commit when set (a full or
+ * short sha; loops/ship.mjs sets it to the check phase's tip=), so a push to main
+ * between the two moves neither; else releaseBase. RISA_SHIP_AT must name a commit in
+ * REF's first parents that changes more than the backlog's files.
+ */
+export function shipBase(ref = `origin/${TRUNK}`, cwd = process.cwd(), env = process.env) {
+  const at = env.RISA_SHIP_AT?.trim();
+  if (!at) return releaseBase(ref, cwd);
+  if (!/^[0-9a-f]{4,40}$/i.test(at)) return refuse(`RISA_SHIP_AT=${at} isn't a sha`);
+  const r = git(["rev-parse", "--verify", "-q", `${at}^{commit}`], cwd);
+  if (!r.ok) return refuse(`RISA_SHIP_AT=${at} names no commit here`);
+  if (!firstParents(ref, cwd).includes(r.out))
+    return refuse(`RISA_SHIP_AT=${at} isn't in ${ref}'s last ${BASE_DEPTH} first-parent commits`);
+  if (backlogOnlyAt(r.out, cwd))
+    return refuse(`RISA_SHIP_AT=${at} changes only ${BACKLOG_PREFIX}: it can't be a release base`);
+  return r.out;
+}
+
 /** What requireCi reaches GitHub and the tier data through (the test fakes it). */
 const CI_DEPS = {
   io: realIo,
@@ -309,7 +334,7 @@ export async function check(/** @type {string} */ version) {
   if (tags.has(`v${version}`))
     refuse(`v${version} is already tagged on origin (${tags.get(`v${version}`)?.slice(0, 8)})`);
   requireAbove(version, tags);
-  const base = releaseBase();
+  const base = shipBase();
   requireChangelog(base, tags);
   await requireCi(base, version);
   say(`tip=${base}`);
@@ -503,7 +528,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
           `delete the branch or ship another version`,
       );
   } else {
-    base = releaseBase(`origin/${TRUNK}`, cwd);
+    base = shipBase(`origin/${TRUNK}`, cwd);
     requireChangelog(base, tags, cwd);
     await requireCi(base, version, deps);
   }

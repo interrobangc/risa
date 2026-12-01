@@ -97,10 +97,11 @@ ${prd_cmd} <command>
                               (finished-looking live sessions, branches without a worktree, registry rows
                               that look done); --yes removes the safe
                               ones and files the ask list as one report (prompt tidy: the haiku brief)
-    ship <version> [--dry-run] [--from <phase>]   ship a version through the project's hooks, one phase each:
+    ship <version> [--dry-run] [--from <phase>] [--at <sha>]   ship a version through the project's hooks, one phase each:
                               check (hooks.shipCheck), ship (hooks.ship), smoke (shipSmoke), notify (shipNotify);
                               a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
-                              from a phase; --dry-run runs only the checks; one report when it ends. Only on your word
+                              from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
+                              (else check's tip= sets it for the later ones); one report when it ends. Only on your word
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead

@@ -391,6 +391,42 @@ describe("check", () => {
     expect(r.status).toBe(0);
     expect(r.out).toBe(`tip=${base}\n`);
   });
+
+  it("takes RISA_SHIP_AT's first-parent commit though origin/main moved past it (RISA-1453)", () => {
+    const at = git("rev-parse", "HEAD");
+    green(at);
+    const later = commit({ "src/a.mjs": "3\n" }, "feat: a later change");
+    green(later);
+    git("push", "-q", "origin", "main");
+    const r = hook("check", "0.2.1", { RISA_SHIP_AT: at.slice(0, 10) });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.out).toBe(`tip=${at}\n`);
+    expect(hook("check", "0.2.1").out).toBe(`tip=${later}\n`);
+  });
+
+  it("refuses a RISA_SHIP_AT off origin/main's first parents, or one only plans/ changes (RISA-1453)", () => {
+    const tip = git("rev-parse", "HEAD");
+    green(tip);
+    git("checkout", "-qb", "side");
+    const side = commit({ "src/a.mjs": "side\n" }, "feat: a side change");
+    green(side);
+    git("checkout", "-q", "main");
+    const off = hook("check", "0.2.1", { RISA_SHIP_AT: side });
+    expect(off.status).toBe(1);
+    expect(off.err).toContain(`RISA_SHIP_AT=${side} isn't in origin/main's last`);
+    expect(off.out).toBe("");
+    const plans = commit(
+      { "plans/backlog.md": "# Backlog\n\n- RISA-1: an item\n" },
+      "docs(backlog): an item",
+    );
+    green(plans);
+    git("push", "-q", "origin", "main");
+    const only = hook("check", "0.2.1", { RISA_SHIP_AT: plans });
+    expect(only.status).toBe(1);
+    expect(only.err).toContain(`RISA_SHIP_AT=${plans} changes only plans/`);
+    expect(hook("check", "0.2.1", { RISA_SHIP_AT: "--all" }).err).toMatch(/isn't a sha/);
+  });
 });
 
 describe("ship: a release branch (RISA-1165)", () => {

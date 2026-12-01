@@ -6,10 +6,11 @@
 //   node status-trim.mjs <topic> [--dry-run] [--base <ref>] [--repo <dir>] [--date YYYY-MM-DD]
 //       Moves out of plans/<topic>-plan.md's _Status_:
 //         - every hand-off paragraph (its bold lead says hand-off or hand-over)
-//           but the latest (the newest date in its lead, then the highest wave
-//           it names, then the last in the file);
-//         - for a fixes-<cat> plan, the paragraphs led by "Wave <n>" of a
-//           landed wave, and the slice table's rows of landed waves whose
+//           and, for a fixes-<cat> plan, every paragraph led by "Wave <n>" of
+//           a landed wave, but the latest (the newest date in its lead, then
+//           the wave it leads with or else the highest it names, then the last
+//           in the file; RISA-1454);
+//         - for a fixes-<cat> plan, the slice table's rows of landed waves whose
 //           slice is done: its merge SHA is in the trunk, or with no SHA its State
 //           says merged or no commits. A stopped, asking or in-flight row
 //           stays in the table, and the report counts only the moved rows
@@ -144,13 +145,16 @@ function wavesOf(/** @type {string} */ planText) {
 }
 
 /**
- * The newest-first key of a hand-off: [date, highest wave named, position].
+ * The newest-first key of a hand-off or a wave's paragraph: [date, wave, position].
+ * A "Wave <n>" lead's wave is its own <n>, not a later one it names ("wave 84 next",
+ * RISA-1454); another lead's is the highest it names.
  * @param {string} lead @param {number} pos
  */
 function rankOf(lead, pos) {
   const date = /\d{4}-\d{2}-\d{2}/.exec(lead)?.[0] ?? "";
+  const own = /^Wave\s+(\d+)\b/i.exec(lead);
   const waves = [...lead.matchAll(/\bwaves?\s+(\d+)/gi)].map((m) => Number(m[1]));
-  return [date, waves.length ? Math.max(...waves) : -1, pos];
+  return [date, own ? Number(own[1]) : waves.length ? Math.max(...waves) : -1, pos];
 }
 const newer = (/** @type {any[]} */ a, /** @type {any[]} */ b) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
@@ -178,18 +182,13 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
   const blocks = splitBlocks(at.body);
   const moved = new Set();
 
-  // Hand-offs: all but the latest.
-  const handOffs = blocks
+  // Hand-offs and, in a fixes plan, landed waves' paragraphs: all but the latest.
+  const leads = blocks
     .map((b, i) => ({ i, lead: leadOf(b) }))
-    .filter((x) => x.lead && isHandOff(x.lead) && !isLandingMode(x.lead));
-  let latest = null;
-  for (const h of handOffs) {
-    const r = rankOf(h.lead, h.i);
-    if (!latest || newer(r, latest.r)) latest = { i: h.i, r };
-  }
-  for (const h of handOffs) if (h.i !== latest?.i) moved.add(h.i);
+    .filter((x) => x.lead && !isLandingMode(x.lead));
+  const handOffs = leads.filter((x) => isHandOff(x.lead));
 
-  // A fixes plan: landed waves' paragraphs and table rows.
+  // A fixes plan: landed waves and their table rows.
   let tableIdx = fixes ? blocks.findIndex(isSliceTable) : -1;
   // A fixes plan's _Status_ always has its table: put back an empty one a hand edit dropped.
   const restored = fixes && tableIdx < 0;
@@ -235,12 +234,20 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     movedRows = rows.filter(goes).map((r) => r.line);
     if (movedRows.length)
       blocks[tableIdx] = [...header, ...rows.filter((r) => !goes(r)).map((r) => r.line)].join("\n");
-    blocks.forEach((b, i) => {
-      const lead = leadOf(b);
-      const w = /^Wave\s+(\d+)\b/i.exec(lead);
-      if (w && landed.has(Number(w[1])) && i !== latest?.i && !isLandingMode(lead)) moved.add(i);
-    });
   }
+  // The one kept is the newest: a landed wave's paragraph ranks by the wave it leads with,
+  // so "Wave 84 landed" outranks "Wave 83 … hand-off … wave 84 next" (RISA-1454).
+  const landedParas = leads.filter((x) => {
+    const w = /^Wave\s+(\d+)\b/i.exec(x.lead);
+    return w && landedWaves.includes(Number(w[1]));
+  });
+  const candidates = [...new Map([...handOffs, ...landedParas].map((x) => [x.i, x])).values()];
+  let latest = null;
+  for (const c of candidates) {
+    const r = rankOf(c.lead, c.i);
+    if (!latest || newer(r, latest.r)) latest = { i: c.i, r };
+  }
+  for (const c of candidates) if (c.i !== latest?.i) moved.add(c.i);
 
   // A list after a moved paragraph ending in ":" goes with it.
   for (let i = 1; i < blocks.length; i++) {
