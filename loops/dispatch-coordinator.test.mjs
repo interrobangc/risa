@@ -10,6 +10,7 @@ import {
   COORDINATOR_KIND,
   KEPT_KINDS,
   hasRemoteControl,
+  hubConfigured,
   keepAliveDecision,
   keptKinds,
 } from "./keep-alive.mjs";
@@ -40,6 +41,21 @@ describe("keptKinds", () => {
     expect(keptKinds({}, { hub: false })).not.toContain("coordinator");
     // The drain ends it at a usage limit like the tender: it isn't among the kinds it spares.
     expect(KEPT_KINDS).not.toContain("coordinator");
+  });
+});
+
+describe("hubConfigured", () => {
+  it("reads RISA_HUB_URL first (empty: none), else the machine config's hub.url", () => {
+    expect(hubConfigured({ RISA_HUB_URL: "pglite:/tmp/x", RISA_MACHINE_CONFIG: "" })).toBe(true);
+    expect(hubConfigured({ RISA_HUB_URL: "", RISA_MACHINE_CONFIG: "" })).toBe(false);
+    expect(hubConfigured({ RISA_MACHINE_CONFIG: "" })).toBe(false);
+    const withHub = join(root, "machine-hub.json");
+    writeFileSync(withHub, JSON.stringify({ repos: [{ path: main }], hub: { url: "pglite:/tmp/x" } }));
+    expect(hubConfigured({ RISA_MACHINE_CONFIG: withHub })).toBe(true);
+    expect(hubConfigured({ RISA_MACHINE_CONFIG: withHub, RISA_HUB_URL: "" })).toBe(false);
+    const bad = join(root, "machine-bad.json");
+    writeFileSync(bad, "not json");
+    expect(hubConfigured({ RISA_MACHINE_CONFIG: bad })).toBe(false);
   });
 });
 

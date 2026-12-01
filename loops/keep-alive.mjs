@@ -33,7 +33,7 @@ import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { runs } from "./sessions.mjs";
 import { CLAUDE } from "./host.mjs";
-import { WORK_VAR } from "./machine.mjs";
+import { WORK_VAR, hubUrlOf, loadMachineConfig } from "./machine.mjs";
 
 /**
  * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
@@ -66,6 +66,19 @@ export const keptKinds = (
   /** @type {Record<string, string | undefined>} */ env = process.env,
   /** @type {{ hub?: boolean }} */ { hub = false } = {},
 ) => [...KEPT_KINDS, ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]), ...(hub ? [COORDINATOR_KIND] : [])];
+/**
+ * Whether a hub is configured, as live-backend.mjs hubEnv reads it: RISA_HUB_URL when set (empty:
+ * none), else the machine config's `hub.url`; an unreadable machine config is none. For keptKinds.
+ */
+export function hubConfigured(/** @type {Record<string, string | undefined>} */ env = process.env) {
+  let machine = null;
+  try {
+    if (env.RISA_HUB_URL === undefined) machine = loadMachineConfig({ env });
+  } catch {
+    /* none */
+  }
+  return Boolean(hubUrlOf(machine, env));
+}
 /** The answers the keep-alive question offers. */
 export const KEEP_OPTIONS = ["open again", "stop keeping it alive"];
 /** This many quick deaths in a row get the question instead of another open. */

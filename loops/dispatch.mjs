@@ -361,9 +361,9 @@ import {
   COORDINATOR_KIND,
   keepAnswerAction,
   keptKinds,
+  hubConfigured,
 } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
-import { hubEnv } from "./live-backend.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
@@ -4441,7 +4441,7 @@ export function tick(
     }
   }
   const keepDecisions = keepAliveDecision({
-    kinds: keptKinds(env, { hub: Boolean(hubEnv(env).RISA_HUB_URL) }),
+    kinds: keptKinds(env, { hub: hubConfigured(env) }),
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
