@@ -10,7 +10,9 @@
 //     `busyAt` later than `stoppedAt`; since `busyAt`), else `idle` (since
 //     `stoppedAt`, or the record's `firstAt`); no record: `unknown`, since null.
 //     `commands`: the in-flight Bash calls, oldest first ({ text, startedAt,
-//     background: false }).
+//     background: false }), then the background ones (`background`; true), oldest
+//     first. `subagents`: the record's live subagents, oldest first ({ label, type,
+//     model, startedAt, background }).
 //   - activityRows(sessions, { heartbeatDir, jobsDir, now, … }): one row per live
 //     session (isLive), in name order: name, pid, label (sessionLabel, or null),
 //     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
@@ -40,12 +42,20 @@ const ms = (/** @type {unknown} */ t) => (typeof t === "string" ? Date.parse(t) 
 const earliest = (/** @type {(string | null | undefined)[]} */ times) =>
   times.filter((t) => typeof t === "string" && !Number.isNaN(ms(t))).sort((a, b) => ms(a) - ms(b))[0] ?? null;
 
+/** A record map's object entries, oldest (`at`) first. */
+const entries = (/** @type {unknown} */ map) =>
+  Object.values(map && typeof map === "object" ? map : {})
+    .filter((e) => e && typeof e === "object")
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
 /**
  * One heartbeat record's activity. Pure.
  * @param {any} record the session's own heartbeat record, or null
  * @param {{ now?: number }} [_opts] the reader's clock (no rule reads it yet)
  * @returns {{ state: "working" | "idle" | "waiting-on-user" | "unknown", since: string | null,
- *   commands: { text: string, startedAt: string, background: boolean }[], subagents: any[] }}
+ *   commands: { text: string, startedAt: string, background: boolean }[],
+ *   subagents: { label: string | null, type: string | null, model: string | null, startedAt: string,
+ *     background: boolean }[] }}
  */
 export function activityOf(record, _opts = {}) {
   if (!record || typeof record !== "object")
@@ -57,11 +67,20 @@ export function activityOf(record, _opts = {}) {
     .filter((c) => c.tool === "Bash" && typeof c.command === "string")
     .sort((a, b) => String(a.at).localeCompare(String(b.at)))
     .map((c) => ({ text: c.command, startedAt: c.at, background: false }));
+  for (const c of entries(record.background).filter((c) => typeof c.command === "string"))
+    commands.push({ text: c.command, startedAt: c.at, background: true });
+  const subagents = entries(record.subagents).map((s) => ({
+    label: s.label ?? null,
+    type: s.type ?? null,
+    model: s.model ?? null,
+    startedAt: s.at,
+    background: s.background === true,
+  }));
   const out = (/** @type {any} */ state, /** @type {string | null} */ since) => ({
     state,
     since,
     commands,
-    subagents: [],
+    subagents,
   });
   const asking = running.filter((c) => c.tool === "AskUserQuestion").map((c) => c.at);
   if (asking.length || record.waitingAt)
