@@ -252,10 +252,13 @@ export const SHAPE = [
   ["land.batchWindow", "minutes?"],
   // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
   // its command (required in a declared service, which service-config.mjs checks), its health
-  // check, and the prechecks it waits on.
+  // check, the prechecks it waits on, its env lines (`NAME=template`, with {port}, {origin},
+  // {main} and {name}) and the preflight a landing's restart runs first.
   ["services.*.command", "command?"],
   ["services.*.health", "command?"],
   ["services.*.needs", "command[]?"],
+  ["services.*.env", "text[]?"],
+  ["services.*.preflight", "command?"],
 ];
 
 /** A problem with the config: `problems` has one line per field. */
