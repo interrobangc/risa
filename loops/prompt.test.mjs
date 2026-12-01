@@ -520,6 +520,29 @@ describe("slice", () => {
     expect(out).not.toContain("----- end");
   });
 
+  it("names only the half of the slice check the config runs (RISA-1381)", () => {
+    const without = ok("slice", "T", "1");
+    expect(without).toContain(
+      "typecheck, lint, format, then every unit test and only the integration and component test files you added or edited (and the tooling tests",
+    );
+    expect(without).not.toContain("commands.testFile");
+    const cfg = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    cfg.commands = { ...cfg.commands, testFile: "echo test file:" };
+    const file = join(root, "testfile-config.json");
+    writeFileSync(file, JSON.stringify(cfg, null, 2));
+    const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "slice", "T", "1"], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: file },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(
+      "typecheck, lint, format, then the test files your slice's `Check:` field names (`commands.testFile`) (and the tooling tests",
+    );
+    expect(r.stdout).not.toContain("every unit test");
+  });
+
   it("refuses an unknown flag", () => {
     const r = prompt("slice", "T", "1", "--resume");
     expect(r.code).toBe(1);
