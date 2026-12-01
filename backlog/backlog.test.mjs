@@ -1,10 +1,10 @@
 // The backlog CLI end to end, against a throwaway repo: a "main checkout" on
 // dev plus a prd/ worktree, like the real layout.
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config.mjs";
 
@@ -24,7 +24,7 @@ const cliFails = (cwd, ...a) => {
 
 let root, main, prd;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-test-")));
+  root = realpathSync(tempDir("backlog-test-"));
   main = join(root, "repo");
   prd = join(root, "prd-x");
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
@@ -38,7 +38,7 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "init");
   git(main, "worktree", "add", "-q", "-b", "prd/x", prd);
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 /**
  * Items as the CLI writes them, for fixtures written straight to disk: each
@@ -178,7 +178,7 @@ describe("backlog CLI: safety, doctor and archive", () => {
     "# Inbox\n\n## Bugs\n\n- Dates overflow on phones\n\n## Changes\n\n- Bigger day headers\n  on every screen\n";
 
   beforeAll(() => {
-    r2 = realpathSync(mkdtempSync(join(tmpdir(), "backlog-test-")));
+    r2 = realpathSync(tempDir("backlog-test-"));
     m2 = join(r2, "repo");
     p2 = join(r2, "prd-y");
     execFileSync("git", ["init", "-q", "-b", "dev", m2]);
@@ -193,7 +193,7 @@ describe("backlog CLI: safety, doctor and archive", () => {
     git(m2, "worktree", "add", "-q", "-b", "prd/y", p2);
     expect(cli(m2, "ingest")).toContain("filed 2"); // B-1 dates, B-2 headers
   });
-  afterAll(() => rmSync(r2, { recursive: true, force: true }));
+  afterAll(() => removeTemp(r2));
 
   it("add, set and note commit only backlog.md, leaving a dirty inbox line alone", () => {
     const dirty = `${f2("plans/inbox.md")}- Half-typed thing (B-3)\n- Another half\n`;
@@ -356,7 +356,7 @@ describe("backlog CLI: multi-id writes and amending", () => {
   };
 
   beforeAll(() => {
-    r3 = realpathSync(mkdtempSync(join(tmpdir(), "backlog-test-")));
+    r3 = realpathSync(tempDir("backlog-test-"));
     m3 = join(r3, "repo");
     p3 = join(r3, "prd-z");
     execFileSync("git", ["init", "-q", "-b", "dev", m3]);
@@ -370,7 +370,7 @@ describe("backlog CLI: multi-id writes and amending", () => {
     git(m3, "commit", "-q", "-m", "init");
     git(m3, "worktree", "add", "-q", "-b", "prd/z", p3);
   });
-  afterAll(() => rmSync(r3, { recursive: true, force: true }));
+  afterAll(() => removeTemp(r3));
 
   it("set with several ids is one commit that changes them all", () => {
     handCommit();
@@ -515,7 +515,7 @@ describe("backlog ci-file", () => {
   const count = (ref = "dev") => Number(git(repo, "rev-list", "--count", ref));
   const list = () => git(repo, "show", `HEAD:${LIST}`);
   beforeAll(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "backlog-ci-file-")));
+    dir = realpathSync(tempDir("backlog-ci-file-"));
     repo = join(dir, "repo");
     origin = join(dir, "origin.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
@@ -531,7 +531,7 @@ describe("backlog ci-file", () => {
     git(repo, "commit", "-q", "-m", "init");
     git(repo, "push", "-q", "origin", "dev");
   });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTemp(dir));
 
   it("files and quarantines in one commit, followed by a push", () => {
     const before = count();
@@ -601,7 +601,7 @@ describe("backlog CLI: look-alikes and archive by id", () => {
   };
 
   beforeAll(() => {
-    r4 = realpathSync(mkdtempSync(join(tmpdir(), "backlog-test-")));
+    r4 = realpathSync(tempDir("backlog-test-"));
     m4 = join(r4, "repo");
     execFileSync("git", ["init", "-q", "-b", "dev", m4]);
     git(m4, "config", "user.email", "test@example.com");
@@ -624,7 +624,7 @@ describe("backlog CLI: look-alikes and archive by id", () => {
     git(m4, "add", ".");
     git(m4, "commit", "-q", "-m", "init");
   });
-  afterAll(() => rmSync(r4, { recursive: true, force: true }));
+  afterAll(() => removeTemp(r4));
 
   it("similar lists open and archived matches, and exits 0 with none", () => {
     expect(raw("similar", "The", "login", "link", "gets", "clicked", "twice")).toMatchObject({
@@ -697,7 +697,7 @@ describe("backlog CLI: another project's config", () => {
   const run4 = (cwd, ...a) =>
     execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env: { ...env, RISA_CONFIG: cfg } }).trim();
   beforeAll(() => {
-    r4 = realpathSync(mkdtempSync(join(tmpdir(), "backlog-sample-")));
+    r4 = realpathSync(tempDir("backlog-sample-"));
     m4 = join(r4, "repo");
     p4 = join(r4, "topic-x");
     const sample = loadConfig().config;
@@ -730,7 +730,7 @@ describe("backlog CLI: another project's config", () => {
     git(m4, "commit", "-q", "-m", "init");
     git(m4, "worktree", "add", "-q", "-b", "topic/x", p4);
   });
-  afterAll(() => rmSync(r4, { recursive: true, force: true }));
+  afterAll(() => removeTemp(r4));
 
   it("gives new ids, headings, summary rows and inbox tags the project's prefix", () => {
     expect(run4(p4, "add", "bug", "Sign-in", "twice")).toBe("added RISA-1");
@@ -791,7 +791,7 @@ describe("backlog CLI: a former id prefix", () => {
       env: { ...env, RISA_CONFIG: cfg },
     }).trim();
   beforeAll(() => {
-    r5 = realpathSync(mkdtempSync(join(tmpdir(), "backlog-former-")));
+    r5 = realpathSync(tempDir("backlog-former-"));
     m5 = join(r5, "repo");
     const sample = loadConfig().config;
     cfg = join(r5, "risa.json");
@@ -816,7 +816,7 @@ describe("backlog CLI: a former id prefix", () => {
     git(m5, "add", ".");
     git(m5, "commit", "-q", "-m", "init");
   });
-  afterAll(() => rmSync(r5, { recursive: true, force: true }));
+  afterAll(() => removeTemp(r5));
 
   it("finds RISA-772 by B-772 in every lookup, and gives new items the current prefix", () => {
     expect(run5("show", "B-772")).toMatch(/^RISA-772 · chore · Moved over/);
@@ -848,9 +848,9 @@ describe("backlog CLI: a former id prefix", () => {
 describe("backlog CLI: a broken project config", () => {
   let dir;
   beforeAll(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "backlog-broken-")));
+    dir = realpathSync(tempDir("backlog-broken-"));
   });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTemp(dir));
   const fails = (text) => {
     const cfg = join(dir, "risa.json");
     writeFileSync(cfg, text);

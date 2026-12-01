@@ -8,10 +8,10 @@
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
@@ -392,12 +392,12 @@ describe("a verdict the workflow writes", () => {
   const SHA = "c".repeat(40);
   /** @type {string[]} */ const dirs = [];
   const temp = () => {
-    const d = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    const d = tempDir("risa-verdict-");
     dirs.push(d);
     return d;
   };
   afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    for (const d of dirs.splice(0)) removeTemp(d);
   });
 
   /** readVerdict against a fake gh whose run left `file` as its artifact. */
@@ -546,11 +546,11 @@ describe("a verdict after the rerun", () => {
 
   /** @type {string[]} */ const dirs = [];
   afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    for (const d of dirs.splice(0)) removeTemp(d);
   });
 
   it("is a flake when every failed test passed on the rerun, read back and through the release gate", () => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     const [firstFile, rerunFile] = [join(dir, "vitest.json"), join(dir, "vitest-rerun.json")];
     writeFileSync(firstFile, JSON.stringify(first));
@@ -683,7 +683,7 @@ describe("a verdict's quarantine", () => {
 
   /** @type {string[]} */ const dirs = [];
   afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    for (const d of dirs.splice(0)) removeTemp(d);
   });
 
   it("lists every entry, and gives a listed test the setup skipped its status", () => {
@@ -704,7 +704,7 @@ describe("a verdict's quarantine", () => {
   });
 
   it("reads the checkout's list by risa.json's paths.quarantine, read back and printed", () => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     const own = JSON.parse(readFileSync(new URL("risa.json", root), "utf8"));
     writeFileSync(join(dir, "risa.json"), JSON.stringify(own));
@@ -742,7 +742,7 @@ describe("a verdict's quarantine", () => {
   });
 
   it("leaves both empty when the checkout's list file is missing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     writeFileSync(join(dir, "risa.json"), readFileSync(new URL("risa.json", root), "utf8"));
     const out = join(dir, "verdict.json");
@@ -778,14 +778,14 @@ describe("a verdict from the shards' reports", () => {
   });
   /** @type {string[]} */ const dirs = [];
   afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    for (const d of dirs.splice(0)) removeTemp(d);
   });
 
   /** The writer run as the verdict job runs it: each shard's reports in reports/ and reruns/. */
   const write = (
     /** @type {{ reports: any[], reruns?: any[], env: Record<string, string>, list?: boolean }} */ o,
   ) => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-verdict-"));
+    const dir = tempDir("risa-verdict-");
     dirs.push(dir);
     /** @type {Record<string, string[]>} */ const paths = { reports: [], reruns: [] };
     for (const [kind, list] of /** @type {const} */ ([

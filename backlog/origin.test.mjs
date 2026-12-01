@@ -10,15 +10,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
@@ -98,7 +97,7 @@ const snapshot = () => ({
 });
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "inbox-origin-")));
+  root = realpathSync(tempDir("inbox-origin-"));
   repo = join(root, "repo");
   other = join(root, "other");
   origin = join(root, "origin.git");
@@ -132,7 +131,7 @@ beforeEach(() => {
   ])
     gitIn(other, "config", k, v);
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("inbox add", () => {
   it("pushes one inbox-only commit with the trailer to origin/dev, leaving the main checkout alone", () => {
