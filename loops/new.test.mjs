@@ -13,7 +13,8 @@
 // starts as an empty store copy; a failed pull warns; without it, neither pulls. A
 // fixes-* prd worktree of a topic in neither place starts its plan in the store as the
 // fixes plan skeleton, saved; one the repo holds pulls nothing, one the store holds (or
-// that to-store moved there) pulls the store's copy (RISA-1233). A throwaway repo with the stub stack hook
+// that to-store moved there) pulls the store's copy (RISA-1233). A new slice cut from a prd branch
+// behind trunk says so in one line, never with --base (RISA-1471). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (two beside it for a side).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -257,6 +258,36 @@ describe("new.sh slice and the committed plan", () => {
     expect(branch("plan/w-1")).not.toBe("");
     expect(existsSync(join(loops, "plan-w-1"))).toBe(true);
   });
+
+  it("says when a new slice's prd branch is behind trunk, never with --base, cutting it either way (RISA-1471)", () => {
+    git(main, "branch", "prd/b", "dev");
+    // Two commits on dev the prd branch hasn't merged (dev isn't checked out here).
+    for (const m of ["feat: one", "feat: two"]) {
+      const c = git(main, "commit-tree", "dev^{tree}", "-p", "dev", "-m", m);
+      git(main, "update-ref", "refs/heads/dev", c);
+    }
+    git(main, "branch", "prd/c", "dev");
+    const behind = /behind dev/;
+
+    let r = newSlice("b", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("prd/b is 2 commits behind dev:");
+    expect(r.out).toContain("sync --force mid-wave");
+    expect(r.out.match(/behind dev/g)).toHaveLength(1);
+    expect(git(main, "rev-parse", "slice/b/1")).toBe(git(main, "rev-parse", "prd/b"));
+    expect(existsSync(join(loops, "b-1"))).toBe(true);
+
+    r = newSlice("c", 1);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toMatch(behind);
+    expect(existsSync(join(loops, "c-1"))).toBe(true);
+
+    r = newSh("--base", "prd/b", "slice", "d", "1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toMatch(behind);
+    expect(existsSync(join(loops, "d-1"))).toBe(true);
+  });
+
   describe("a topic flagged replan (RISA-998)", () => {
     const REFUSED =
       "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
