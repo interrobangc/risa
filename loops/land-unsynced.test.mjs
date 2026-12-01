@@ -716,10 +716,22 @@ exit 0
   };
   const EDITED = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\nweb/third.test.ts\tthird\tB-8\n`;
 
-  it("sync merges over a quarantine list an earlier skip-merge sync took", () => {
+  // RISA-1448: a list the branch only took is dev's, so dev editing it again is no
+  // reason to merge: the next sync takes it again.
+  it("sync takes a quarantine list an earlier skip-merge sync took again, with no merge", () => {
     takeList();
     toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
     const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Took dev's CI lists (quarantine.txt)");
+    expect(r.stdout).toContain("needs no merge");
+    expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+  });
+
+  it("sync merges over a quarantine list an earlier skip-merge sync took", () => {
+    takeList();
+    toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
+    const r = syncIt("--force");
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
     expect(r.stdout + r.stderr).not.toContain("CONFLICT");
