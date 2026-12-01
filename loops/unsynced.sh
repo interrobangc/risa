@@ -185,7 +185,8 @@ unsynced_typecheck() {
   }
   step() {
     local rc=0
-    (cd "$dir" && run_project "$1") >> "$log" 2>&1 &
+    # Under the worktree's typegen lock: a serve beside it runs typegen too (RISA-1328).
+    (cd "$dir" && with_typegen_lock "$dir" run_project "$1") >> "$log" 2>&1 &
     child=$!
     wait "$child" || rc=$?
     child=""
