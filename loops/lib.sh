@@ -544,8 +544,10 @@ migrations_current() {
 # logged in the worktree's served file (served_file) as "<kind> <start> <end>",
 # its kind built (--built), dev (--dev), else the last call's (else dev), so the
 # browser checks can tell a server serve started from any other (RISA-1337).
+# With no serve hook it says so and succeeds (RISA-1394).
 serve_stack() {
   local name=${1:-} dir a kind="" start rc=0 f
+  has_hook serve || { echo "No dev server: the project config sets no hooks.serve; nothing to serve."; return 0; }
   if [[ -z $name || $name == -* ]]; then
     [[ $# -gt 0 && -z $name ]] && shift
     name=$(here_name)
