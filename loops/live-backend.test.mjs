@@ -2,11 +2,17 @@
 // temp bare repo standing in for the inbox store, a `pglite:` hub folder reached through
 // hubCall's child, and the degraded mode against a hub that doesn't answer. Temp HOMEs and
 // cache folders; never ~/.risa. All projects, machines and topics are fictional.
+//
+// Where the time goes (RISA-1465): each hub call is a child that starts PGlite (about
+// 0.7 s), and a new PGlite folder's first open about 1.5 s more. So the hub's schema is
+// made once (a template folder each test copies), the hub tests share one marker store
+// (none of them writes it), and a test seeds the rows it only needs as setup in this
+// process rather than through a child.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "./fleet-claims.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
@@ -54,16 +60,37 @@ function storeWith(/** @type {string | null} */ marker) {
   return { store, head };
 }
 
-/** A pglite hub folder migrated to the release's schema; its URL. */
-async function hubUrl() {
-  const folder = join(testTempDir("live-backend-hub-"), "db");
-  const db = await connect(`pglite:${folder}`);
+/** The template hub folder, migrated to the release's schema once (hubTemplate). */
+const TEMPLATE = join(root, "hub-template");
+async function hubTemplate() {
+  const db = await connect(`pglite:${TEMPLATE}`);
   try {
     await migrate(db);
   } finally {
     await db.end();
   }
+}
+
+/** A fresh pglite hub folder at the release's schema (the template's copy); its URL. */
+function hubUrl() {
+  const folder = join(testTempDir("live-backend-hub-"), "db");
+  cpSync(TEMPLATE, folder, { recursive: true });
   return `pglite:${folder}`;
+}
+
+/** Claim each [topic, machine] at T0 in the hub at URL, directly. @param {string} url @param {[string, string][]} claims */
+async function seed(url, claims) {
+  const db = await connect(url);
+  try {
+    for (const [topic, machine] of claims)
+      await OPS["claims.edit"](db, {
+        project: OVEN.project,
+        edit: "claim",
+        args: { topic, machine, at: T0 },
+      });
+  } finally {
+    await db.end();
+  }
 }
 
 /** The hub's rows, read directly. @param {string} url */
@@ -134,9 +161,16 @@ describe("with no marker", () => {
 });
 
 describe("with claims in the marker", () => {
+  /** @type {ReturnType<typeof storeWith>} */
+  let marked;
+  beforeAll(async () => {
+    marked = storeWith(markerText(["claims"]));
+    await hubTemplate();
+  });
+
   it("the wrappers change the hub's rows, the store's file stays untouched, and claimsNow reads the hub", async () => {
-    const url = await hubUrl();
-    const { store, head } = storeWith(markerText(["claims"]));
+    const url = hubUrl();
+    const { store, head } = marked;
     const before = head();
     const opts = { env: envFor(url), dir: cache(), log: () => {} };
     const claimed = claimIn(store, { ...OVEN, machine: "galley", account: "crew", at: T0 }, opts);
@@ -156,15 +190,17 @@ describe("with claims in the marker", () => {
   });
 
   it("with the hub unreachable: nothing written, only this machine's cached claims, one line each way", async () => {
-    const url = await hubUrl();
-    const { store } = storeWith(markerText(["claims"]));
+    const url = hubUrl();
+    const { store } = marked;
+    await seed(url, [
+      [OVEN.topic, "galley"],
+      ["proofer", "pantry"],
+    ]);
     const dir = cache();
     /** @type {string[]} */
     const lines = [];
     const log = (/** @type {string} */ l) => void lines.push(l);
     const up = { env: envFor(url), dir, log, machine: "galley" };
-    claimIn(store, { ...OVEN, machine: "galley", at: T0 }, { ...up, now: NOW });
-    claimIn(store, { project: "bakery", topic: "proofer", machine: "pantry", at: T0 }, { ...up, now: NOW });
     expect(claimsNow({ store, ...up, now: NOW }).claims).toHaveLength(2);
 
     const down = { ...up, env: envFor(DEAD) };
@@ -189,7 +225,7 @@ describe("with claims in the marker", () => {
   });
 
   it("right after a HubDown, a second call answers degraded without calling the hub", () => {
-    const { store } = storeWith(markerText(["claims"]));
+    const { store } = marked;
     let calls = 0;
     const hub = () => {
       calls++;
