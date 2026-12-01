@@ -27,7 +27,7 @@ Each turn costs its whole context:
 - **Long exploration goes to a helper.** Past about 10 reads in unfamiliar code, hand it to one Explore helper (`model: "haiku"` for a plain search, `"sonnet"` for judgement); keep only its conclusion. Long logs: a haiku helper.
 - **Past 175k context** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
 - **Format** changed files before each check (your prompt's command); commit.
-- **Background** all past 2 min (the check too) as `{{prd}} job run --label <what> -- <cmd>` (`run_in_background`); re-attach: `{{prd}} job list --mine`, then `{{prd}} job wait <id>`, in the background too (in the foreground it outlasts the Bash tool's limit). Never end your turn before the hand-off.
+- **Background** all past 2 min (the check too): `{{prd}} job run --label <what> -- <cmd>` (`run_in_background`); re-attach with `{{prd}} job wait <id>` (`job list --mine`), backgrounded too; a repeated `job run` attaches. Never end your turn before the hand-off.
 - **Hand off** after `{{prd}} stack down`, then wait: a CI failure may come back.
 - **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye`; send your orchestrator what it lists.
 - **A fix request is only:** your prompt's steps, one `--no-ff` merge of `prd/<topic>`, a new commit, `{{prd}} check --quick "slice fix"`, a new hand-off line.
