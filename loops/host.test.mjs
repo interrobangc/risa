@@ -3,6 +3,7 @@
 // arguments (never the real ones), and Node in a made-up nvm folder.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -526,6 +527,10 @@ describe("Claude Code's files", () => {
   it("reads the transcripts and the trusted folders from the folder in use", () => {
     expect(claudeProjects({ CLAUDE_CONFIG_DIR: "/acct" })).toBe("/acct/projects");
     expect(claudeState({ CLAUDE_CONFIG_DIR: "/acct" })).toBe("/acct/.claude.json");
+    expect(claudeState({ HOME: "/home/sam" })).toBe("/home/sam/.claude.json");
+    expect(claudeState({ HOME: "/home/sam", CLAUDE_CONFIG_DIR: "/acct" })).toBe("/acct/.claude.json");
+    expect(claudeState({ HOME: "/home/sam", RISA_CLAUDE_CONFIG: "/c.json" })).toBe("/c.json");
+    expect(claudeState({})).toBe(join(homedir(), ".claude.json"));
     expect(claudeProjects({})).toMatch(/\/\.claude\/projects$/);
     const projects = claudeProjects({ CLAUDE_CONFIG_DIR: join(root, "acct") });
     mkdirSync(join(projects, "-w"), { recursive: true });
