@@ -6,7 +6,7 @@
 //   message <project> "<text>" [--session <s>]   send one; prints where it went
 //   message --console                             file one signed console message, the
 //                                                 JSON object { id, to, text, sentAt, sig }
-//                                                 on stdin, in this project's own mailbox
+//                                                 on stdin, for the session TO names
 //   messages [--json]                             the undone messages, oldest first
 //   messages --done <id>                          mark one done
 //   messages --wait                               block until an undelivered one is here,
@@ -31,6 +31,16 @@
 // `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main
 // checkout's .loops/.sessions) prints YIELD_LINE and exits 0, marking nothing delivered,
 // at its start and again before it takes each batch (agent-roles).
+//
+// --console's `to` is a session's record name (sessions.mjs isSessionName; console-direct),
+// resolved by consoleTarget over the main checkout's records: `backlog` files in this
+// project's own mailbox, as before; a live record here, in that session's own
+// (messages.mjs sessionMailbox); an ended one is refused, naming it, unless the fleet
+// claims show another machine running its topic; `slice-<topic>-<n>` with no record while
+// `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
+// mailbox); any other name with no record here is queued to this project, by the store or
+// the hub's outbox as a store send is, carrying `session`, `via` and `console`, for
+// whichever machine runs the session to pick up (no store: refused).
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -38,6 +48,7 @@ import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/i
 import { age } from "./asks.mjs";
 import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
+import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { liveBackend } from "./live-backend.mjs";
 import { MachineConfigError } from "./machine.mjs";
 import {
@@ -53,12 +64,13 @@ import {
   ownMailbox,
   readConsoleKey,
   renderQueue,
+  sessionMailbox,
   speakerOf,
   storeFileFor,
 } from "./messages.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
-import { readRecord, readRecords } from "./sessions.mjs";
+import { SESSION_NAME_RULE, isLive, isSessionName, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { coordinatorLiveIn } from "./coordinator.mjs";
 
 /** --wait's poll, in ms, when the mailbox folder can't be watched. */
@@ -264,7 +276,8 @@ export function parseConsole(raw) {
   const { id, to, text, sentAt, sig } = m;
   if (typeof id !== "string" || !id || id.length > MAX_CONSOLE_ID)
     throw new MessageError(`not filed: id must be a string of 1 to ${MAX_CONSOLE_ID} characters`);
-  if (to !== "backlog") throw new MessageError('not filed: to must be "backlog"');
+  if (!isSessionName(to))
+    throw new MessageError(`not filed: to must be a session's name (${SESSION_NAME_RULE})`);
   if (typeof text !== "string" || !text.trim()) throw new MessageError("not filed: a message needs its text");
   if (text.length > MAX_TEXT)
     throw new MessageError(
@@ -278,13 +291,13 @@ export function parseConsole(raw) {
 }
 
 /**
- * Files a console message (stdin's RAW) in DIR, this project's own mailbox; returns
- * the one line saying so. A console id already there files nothing. Throws a
- * MessageError for a bad shape.
+ * Files a console message (stdin's RAW) in DIR, a mailbox of this project's (its own, or
+ * with SESSION that session's); returns the one line saying so. A console id already
+ * there files nothing. Throws a MessageError for a bad shape.
  * @param {string} dir @param {string} raw
- * @param {{ project: string, machine: string, now?: number }} self
+ * @param {{ project: string, machine: string, now?: number, session?: string | null }} self
  */
-export function fileConsole(dir, raw, { project, machine, now }) {
+export function fileConsole(dir, raw, { project, machine, now, session = null }) {
   const signed = parseConsole(raw);
   const m = createMessage(dir, {
     from: { project, machine, session: "console" },
@@ -292,11 +305,120 @@ export function fileConsole(dir, raw, { project, machine, now }) {
     text: signed.text,
     via: "console",
     console: signed,
+    session,
     now,
   });
   return m
     ? `filed console message ${signed.id} as ${m.id}`
     : `console message ${signed.id} is already in the mailbox: nothing filed`;
+}
+
+/**
+ * @typedef {{ kind: "backlog" } | { kind: "session" } | { kind: "queue" }
+ *   | { kind: "refused", why: string }} ConsoleTarget
+ */
+
+/** A topic's name from a record's (its `topic`, else the name's: `prd-x`, `plan-x`, `slice-x-2`). */
+const topicOf = (/** @type {string} */ name, /** @type {{ topic?: string } | null} */ record) =>
+  record?.topic || (/^(?:prd|plan)-(.+)$/.exec(name)?.[1] ?? /^slice-(.+)-\d+$/.exec(name)?.[1] ?? null);
+
+/**
+ * Where a console message to the session TO goes. Pure over this machine's records
+ * (RECORDS: each by name, with whether it is live) and CLAIMED (whether another machine
+ * runs a topic, asked only for an ended record's).
+ * @param {string} to
+ * @param {{ records: Map<string, { record: { topic?: string }, live: boolean }>,
+ *   claimed: (topic: string) => boolean }} facts
+ * @returns {ConsoleTarget}
+ */
+export function consoleTarget(to, { records, claimed }) {
+  if (to === "backlog") return { kind: "backlog" };
+  const here = records.get(to);
+  if (here?.live) return { kind: "session" };
+  if (here) {
+    const topic = topicOf(to, here.record);
+    if (topic && claimed(topic)) return { kind: "queue" };
+    return { kind: "refused", why: `${to} has ended on this machine, and no other machine runs it` };
+  }
+  const slice = /^slice-(.+)-\d+$/.exec(to);
+  if (slice && records.get(`prd-${slice[1]}`)?.live)
+    return {
+      kind: "refused",
+      why: `${to} has no record while prd-${slice[1]} runs here: it is prd-${slice[1]}'s subagent and can't be addressed; send it to prd-${slice[1]}`,
+    };
+  return { kind: "queue" };
+}
+
+/**
+ * Files or queues a console message (stdin's RAW) for the session its `to` names
+ * (consoleTarget over MAIN's records); returns the one line saying where it went. Throws a
+ * MessageError when refused. The hub options are send's.
+ * @param {string} main @param {string} raw
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
+ *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} [opts]
+ */
+export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
+  const signed = parseConsole(raw);
+  const sessions = join(main, ".loops", ".sessions");
+  const now = hubOpts.now ?? Date.now();
+  const records = new Map(
+    readRecords(sessions).map(({ name, record }) => [
+      name,
+      { record, live: isLive(record, processOf(record.pid ?? 0), now) },
+    ]),
+  );
+  /** @type {ReturnType<typeof gather> | null} */
+  let facts = null;
+  const factsNow = () => (facts ??= gather(main, env));
+  const claimed = (/** @type {string} */ topic) => {
+    const f = factsNow();
+    if (!f.store) return false;
+    let claims;
+    try {
+      claims = claimsNow({ store: f.store, env, machine: f.machine, hub: hubOpts.hub, log: hubOpts.log });
+    } catch (e) {
+      if (e instanceof ClaimsError) return false;
+      throw e;
+    }
+    return claims.claims.some(
+      (c) =>
+        c.project === f.self &&
+        c.topic === topic &&
+        c.machine !== f.machine &&
+        c.state === "running" &&
+        !stale(c, now),
+    );
+  };
+  const target = consoleTarget(signed.to, { records, claimed });
+  if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
+  if (target.kind !== "queue") {
+    const { config } = loadConfig({ env });
+    const self = { project: storeNameOf(config), machine: machineName(env), now: hubOpts.now };
+    if (target.kind === "backlog") return fileConsole(ownMailbox(main, env), raw, self);
+    return `${fileConsole(sessionMailbox(main, signed.to, env), raw, { ...self, session: signed.to })} for ${signed.to}`;
+  }
+  const f = factsNow();
+  if (!f.store)
+    throw new MessageError(
+      `not filed: ${signed.to} has no session on this machine and there is no inbox store to queue it in: a project needs an \`inbox\` key (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    );
+  const home = f.homes[f.self]?.machine ?? null;
+  const message = {
+    id: newStoreId(f.machine, now),
+    from: { project: f.self, machine: f.machine, session: "console" },
+    to: f.self,
+    text: signed.text,
+    sentAt: new Date(now).toISOString(),
+    session: signed.to,
+    via: "console",
+    console: signed,
+  };
+  const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
+  if (liveBackend(f.store, "messages") === "hub")
+    return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env })}`;
+  const file = storeFileFor(f.self);
+  f.store.write(file, (t) => appendQueue(t, message, file), `message: console to ${f.self} for ${signed.to}`);
+  return `${queued}: sent to ${f.self} through the inbox store (home: ${home ?? "no home yet"})`;
 }
 
 /**
@@ -445,8 +567,7 @@ function message(argv, main) {
     // The shape first, so a bad one exits 1 before the config is read.
     const raw = readFileSync(0, "utf8");
     parseConsole(raw);
-    const { config } = loadConfig();
-    console.log(fileConsole(ownMailbox(main), raw, { project: storeNameOf(config), machine: machineName() }));
+    console.log(consoleTo(main, raw));
     return;
   }
   if (rest.length !== 2) fail(`usage: ${toolCmd.prd} message <project> "<text>" (quote the text)`);
