@@ -858,7 +858,7 @@ describe("pnpm prd open", () => {
       expect(calls()).not.toMatch(/^claude/m);
       expect(tabArgs().slice(2, 4)).toEqual(["hotfix-trim", "1"]);
       expect(tabCommand()).toBe(
-        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
+        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --permission-mode auto --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
       );
       // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
       rmSync(log, { force: true });

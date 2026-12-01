@@ -212,6 +212,12 @@ work_switch() {
   node "$loops_lib_dir/machine.mjs" work --main "$main" --who "$1" || rc=$?
   ((rc == 0)) || exit "$rc"
 }
+
+# permission_mode → the permission mode a session starts with (RISA-1391): the
+# machine config's sessions.permissionMode, default auto (machine.mjs
+# permissionModeOf, the one open-session.mjs and session.sh read), for a command
+# that builds its own session line (prd.sh hotfix, RISA-1422). Fails on a bad file.
+permission_mode() { node "$loops_lib_dir/machine.mjs" permission-mode; }
 leases=$loops/.slots
 
 # The project config (risa.json; config.mjs is its loader, and config_where below
