@@ -7,7 +7,9 @@
 # plan/* and hotfix/* → dev); an unmerged branch is kept. A merged branch's
 # leftover branch on origin (a PR's head) is deleted too, when origin's tip is
 # in the parent as well; an unmerged one stays. Refuses uncommitted changes, and a
-# PRD worktree whose slices still have worktrees, unless --force.
+# PRD worktree whose slices still have worktrees, unless --force. Just before the
+# worktree goes (or when it is already gone) its service copies are released
+# (service-release.mjs: units removed, ports freed, a line each; never fails).
 #
 # A PRD worktree whose branch is merged into dev (or landed there, with only
 # docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
@@ -85,6 +87,12 @@ for a in "$@"; do
   esac
 done
 dir=$loops/$name
+# The worktree's service copies (service-release.mjs, the services-3 PRD): their units
+# removed and ports freed just before the worktree goes, or with it already gone. It
+# prints a line per copy and never fails, and a failure here never stops the removal.
+release_services() {
+  node "$(dirname "$0")/service-release.mjs" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
+}
 gone=""
 if [[ -d $dir ]]; then
   branch=$(git -C "$dir" branch --show-current)
@@ -93,6 +101,7 @@ elif git -C "$main" rev-parse --verify --quiet "refs/heads/$prd_prefix$name" >/d
   [[ -z $replan ]] || die "rm --replan: $name has no worktree at $dir (run \`$(tool_command prd) start $name\` first)"
   [[ -n $registry ]] || die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"
 else
+  release_services
   echo "no worktree at $dir" >&2; exit 1
 fi
 # With inbox.planning (the plan's home, backlog/plan-home.mjs), the worktree's topic and
@@ -384,6 +393,7 @@ if [[ -n ${RISA_CONFIG:-} ]]; then
     fi
   fi
 fi
+release_services
 if [[ -z $gone ]]; then
   git -C "$main" worktree remove ${force:+--force} "$dir"
   # The caller was inside it (its own session, above): keep a cwd that exists.
