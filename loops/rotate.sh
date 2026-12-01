@@ -370,22 +370,35 @@ fi
 # session: it outlives this one, so it neither stops a plain rotate nor is held (RISA-912).
 # A merged slice (slice_merged) with a clean tree is done: the handbook keeps its worktree until
 # the wave's run is green, and the context hook says to rotate then, so it counts for nothing
-# (RISA-1338). Unmerged commits or uncommitted changes still count.
-slices="" headless=""
+# (RISA-1338). Unmerged commits or uncommitted changes to tracked files still count; untracked
+# files don't (test output, a copied env file: rotate removes nothing, so nothing is lost), and
+# the refusal names each counted worktree's reason (RISA-1420).
+slices="" headless="" counted=()
 for d in "$loops"/*/; do
   b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
   [[ $b == "$slice_prefix$topic/"* ]] || continue
-  if slice_merged "$d" && [[ -z $(git -C "$d" status --porcelain 2>/dev/null) ]]; then
+  dirty=$(git -C "$d" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')
+  if slice_merged "$d" && ((dirty == 0)); then
     continue
   fi
   if (cd "$main" && node "$bin/slice-session.mjs" live "$topic" "${b##*/}") >/dev/null 2>&1; then
     headless+="${headless:+ }$(basename "$d")"
   else
     slices+="${slices:+ }$(basename "$d")"
+    why=()
+    if ! slice_merged "$d"; then
+      if [[ -n $(git -C "$d" rev-list -n 1 "$(parent_of "$b")..HEAD" 2>/dev/null) ]]; then
+        why+=("unmerged commits")
+      else
+        why+=("no commits yet")
+      fi
+    fi
+    ((dirty == 0)) || why+=("uncommitted changes in $dirty file$( ((dirty == 1)) || echo s)")
+    counted+=("$(basename "$d"): $(IFS=,; echo "${why[*]}" | sed 's/,/, /g')")
   fi
 done
 if [[ -n $slices && -z $mid_wave ]]; then
-  refuse "rotate: slice worktrees of $topic still exist ($slices): merge them first, or pass --mid-wave on the user's word (their agents end too)"
+  refuse "rotate: slice worktrees of $topic still exist ($(IFS=';'; echo "${counted[*]}" | sed 's/;/; /g')): merge them first, or pass --mid-wave on the user's word (their agents end too)"
 fi
 
 # The record's live pid; the ancestor only from the topic's own worktree.
