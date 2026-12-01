@@ -50,9 +50,13 @@
 # prints each file's checks and runs nothing. No checks needed → exit 0.
 #
 # A failed check is retried once (--no-retry, or RISA_BROWSER_RETRY=0, turns
-# it off) when the failure looks like contention: the load was above
-# RISA_BROWSER_BUSY (default 40) at its start or end, or the log shows a
-# timeout, a 401 or PSYNC_S2101. It first waits (up to 5 min) for the load to
+# it off) when the failure shows a sign of contention: the load was above
+# RISA_BROWSER_BUSY (default 40) at its start or end; this gate killed it (its
+# cap or silence); or the log shows a browser launch or navigation timeout, a
+# server that didn't answer (refused, reset, hung up, a 502/503/504) or a 401 or
+# PSYNC_S2101. An assertion's own timeout (expect.poll, waitFor, toBeVisible, the
+# test's) at a load under the limit is the check failing, not contention: run
+# once (RISA-1375). The retry line says why. It first waits (up to 5 min) for the load to
 # drop below that. A pass on the retry is FLAKY: it counts as passing, and is
 # recorded in $main/.loops/.browser-flakes.log so flaky steps can be fixed.
 # Every check's result also goes to the run log (run-log.mjs, RISA_RUN_LOG)
@@ -117,9 +121,17 @@ busy=${RISA_BROWSER_BUSY:-40}
 silence=${RISA_BROWSER_SILENCE:-90}
 suite_cap=${RISA_BROWSER_SUITE_CAP:-}
 flakes_log=${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}
-# Log lines that mean contention more often than a bug (Playwright's included:
-# "Timeout 15000ms exceeded", "Test timeout of 90000ms exceeded").
-transient='(timed out|Timed out|timeout|Timeout [0-9]+ms|TIMEOUT| 401|401 |PSYNC_S2101|ECONNRESET|socket hang up)'
+# Log lines that mean contention more often than a bug, each with the reason the
+# retry line gives. Not an assertion's own timeout ("expect.poll … Timeout 15000ms
+# exceeded", "locator.waitFor: Timeout …", "Test timeout of 90000ms exceeded"):
+# at a low load a check that fails that way fails the same way again (RISA-1375).
+contention_signs=(
+  'a browser launch timeout|(browserType\.launch|launchPersistentContext|launchServer|connectOverCDP)[^ ]*:? .*(Timeout [0-9]+ms|timed out)'
+  'a navigation timeout|(page\.(goto|reload|goBack|goForward)|waitForNavigation|waitForLoadState):? .*(Timeout [0-9]+ms|timed out)'
+  'a server that did not answer|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EADDRNOTAVAIL|socket hang up|net::ERR_[A-Z_]+|config\.webServer|(status|HTTP|code)[ :]+50[234]([^0-9]|$)'
+  'a 401| 401|401 '
+  'PSYNC_S2101|PSYNC_S2101'
+)
 # transient_lines LOG → the log without Playwright's call-log lines ("… with
 # timeout 10000ms"), which every locator failure prints, a timeout or not.
 transient_lines() { grep -Ev 'with timeout [0-9]+ms' "$1" 2>/dev/null || true; }
@@ -478,14 +490,30 @@ run_once() {
 # load1 "1m 5m 15m" → the 1-minute load as a whole number.
 load1() { local l=${1%% *}; echo "${l%%.*}"; }
 
-# looks_transient → whether the last run's failure looks like contention.
-looks_transient() {
-  (($(load1 "$load_start") > busy || $(load1 "$load_end") > busy)) && return 0
-  [[ $verdict == TIMEOUT ]] && return 0
-  transient_lines "$log" | grep -Eq "$transient"
+# contention_reason → the sign of contention in the last run's failure, as one
+# phrase for the retry line; fails when it shows none (RISA-1375).
+contention_reason() {
+  local sign label pattern line l0 l1
+  l0=$(load1 "$load_start") l1=$(load1 "$load_end")
+  if ((l0 > busy || l1 > busy)); then
+    echo "load ${l0}→${l1}, over $busy"
+    return 0
+  fi
+  if [[ $verdict == TIMEOUT ]]; then
+    echo "$(grep -E '^TIMEOUT \(' "$log" | tail -1 | sed -E 's/^TIMEOUT \((.*)\)$/\1/'), load ${l0}→${l1}"
+    return 0
+  fi
+  for sign in "${contention_signs[@]}"; do
+    label=${sign%%|*} pattern=${sign#*|}
+    line=$(transient_lines "$log" | grep -Em1 "$pattern" | sed -E 's/^[[:space:]]+//' | cut -c1-100 || true)
+    [[ -n $line ]] || continue
+    echo "$label: $line"
+    return 0
+  done
+  return 1
 }
 
-# run_check CHECK [args…] → run_once, and once more if it failed on contention.
+# run_check CHECK [args…] → run_once, and once more if its failure shows contention.
 run_check() {
   local name=$1 first_log first_elapsed waited=0 why
   retried=0
@@ -496,11 +524,11 @@ run_check() {
     echo "(not retried: the suite cap is reached)"
     return 0
   fi
-  looks_transient || { echo "(not retried: the failure doesn't look like contention)"; return 0; }
+  why=$(contention_reason) || {
+    echo "(not retried: no sign of contention at load $(load1 "$load_start")→$(load1 "$load_end"), under $busy; an assertion's own timeout fails the same way again)"
+    return 0
+  }
   first_log=$log first_elapsed=$elapsed
-  why="load $(load1 "$load_start")→$(load1 "$load_end")"
-  transient_lines "$first_log" | grep -Eq "$transient" &&
-    why+=", $(transient_lines "$first_log" | grep -Eo "$transient" | head -1 | xargs)"
   while (($(load1 "$(load_avg)") > busy && waited < 300)) && [[ -z ${deadline:-} || $(date +%s) -lt $deadline ]]; do
     ((waited == 0)) && echo "Waiting for the load ($(load_avg)) to drop below $busy before retrying…"
     sleep 15; waited=$((waited + 15))

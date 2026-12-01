@@ -9,6 +9,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The state tender:** one process per machine scans what runs on it every 5 s and publishes it to the hub's `machine_facts` (kinds `tender`, `session` for every Claude process, `account` with its login fingerprint, usage and headroom), on a change and every 20 s, each fact expiring 60 s later. Each project's watchdog starts it for a main checkout the machine config names and replaces one from an older release; no config key, `RISA_STATE_TENDER=off` turns it off. It publishes once the hub has the facts table (`risa db migrate`); a project does nothing (RISA-1331).
 - **`risa db state [--json]`:** the fleet's machines and their tender's age, sessions, accounts joined across machines by login fingerprint, and problems (`two-logins`, `shared-login`, `logged-out`), from the hub's facts (RISA-1331).
 - **New section in `hub.md`:** _The state tender_, before _Releases and machines_ (RISA-1331).
+- **Sessions start in an explicit permission mode:** every session Risa starts or reopens (`session.sh`, `risa open`, a rotation, `risa plan --open`) gives claude `--permission-mode`, the machine config's new `sessions.permissionMode` (`auto`, `acceptEdits`, `bypassPermissions`, `manual`, `dontAsk` or `plan`), else `auto`; a headless resume keeps its saved one. Before, a session took whatever mode its tab inherited. Set the key only once every project on the machine pins a release that reads it (RISA-1391).
 
 ## v0.6.3
 

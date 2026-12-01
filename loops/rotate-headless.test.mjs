@@ -184,7 +184,14 @@ describe("rotate-into.sh, headless", () => {
     expect(tab[0]).toBe("--settings");
     expect(tab).not.toContain("--bg");
     expect(tab).not.toContain("--continue");
-    expect(tab.slice(2, 6)).toEqual(["--model", "opus", "--remote-control", shown("prd-w", "prd", "prd-w")]);
+    expect(tab.slice(2, 8)).toEqual([
+      "--permission-mode",
+      "auto",
+      "--model",
+      "opus",
+      "--remote-control",
+      shown("prd-w", "prd", "prd-w"),
+    ]);
     expect(tab.at(-1)).toContain("**You're taking over after an interruption**");
     const rec = record("prd-w");
     expect(rec).toMatchObject({ managed: true, auto: true, exit: 0 });

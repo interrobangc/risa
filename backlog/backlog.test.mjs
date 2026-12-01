@@ -978,6 +978,34 @@ describe("backlog CLI: help and usage (RISA-1346)", () => {
     expect(bogus.stderr).toMatch(/<prd\|plan\|history>/);
   });
 
+  it("add takes --details as the note, and add, set and note refuse an unknown flag, filing nothing (RISA-1377)", () => {
+    const added = cli(prd, "add", "change", "Quokka", "ledger", "--details", "the why", "--anyway");
+    const id = added.replace(/^added /, "");
+    expect(cli(prd, "show", id)).toMatch(/\(prd\/x\): the why/);
+
+    const at = git(main, "rev-parse", "HEAD");
+    const text = file();
+    for (const args of [
+      ["add", "change", "Wombat", "--bogus", "y", "--anyway"],
+      ["add", "change", "Wombat", "--anyway", "--bogus"],
+      ["set", id, "prd=z", "--bogus", "y"],
+      ["note", id, "a", "note", "--details", "y"],
+    ]) {
+      const r = spawnSync("node", [CLI, ...args], { cwd: prd, encoding: "utf8", env });
+      expect(r.status, args.join(" ")).toBe(2);
+      expect(r.stderr).toMatch(new RegExp(`${args[0]} takes no --(bogus|details)`));
+      expect(r.stderr).toMatch(new RegExp(`^ {2}backlog ${args[0]} `, "m"));
+    }
+    const both = spawnSync("node", [CLI, "add", "change", "Wombat", "--note", "a", "--details", "b"], {
+      cwd: prd,
+      encoding: "utf8",
+      env,
+    });
+    expect(both.status).toBe(2);
+    expect(git(main, "rev-parse", "HEAD")).toBe(at);
+    expect(file()).toBe(text);
+  });
+
   it("names risa backlog help in an unknown command's error", () => {
     expect(cliFails(main, "frobnicate")).toMatch(/unknown command "frobnicate" \(.*backlog help/);
   });

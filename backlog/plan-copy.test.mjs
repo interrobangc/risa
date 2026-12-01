@@ -148,9 +148,40 @@ describe("backlog plans", () => {
     const before = storeCommits();
     const r = backlog(["plans", "save", "t", "-m", "mine"]);
     expect(r.status).toBe(1);
-    expect(r.err).toContain("the store's t-plan.md changed since the pull: pull again and redo");
+    expect(r.err).toContain("the store's t-plan.md changed since this copy's pull");
+    expect(r.err).toContain("plans pull t");
     expect(storeCommits()).toBe(before);
     expect(storeFile("sample/t-plan.md")).toBe("# Plan: theirs\n");
+  });
+
+  it("reads a copy equal to the store's current copy as saved, and refuses to save an edit over a newer store copy (RISA-1371)", () => {
+    backlog(["plans", "pull", "t"]);
+    const wt2 = join(root, "wt2");
+    git(dir, "worktree", "add", "-q", "-b", "slice/t/2", wt2);
+    expect(backlog(["plans", "pull", "t"], { cwd: wt2, clones: "clones-b" }).status).toBe(0);
+    const newer = `${PLAN}\n## Status\n\nnewer\n`;
+    writeFileSync(local("plan", wt2), newer);
+    expect(backlog(["plans", "save", "t", "-m", "newer"], { cwd: wt2, clones: "clones-b" }).status).toBe(0);
+
+    // A copy taken byte for byte from the store's current copy, its base still the old pull.
+    writeFileSync(local("plan"), backlog(["plans", "show", "t", "plan"]).out + "\n");
+    expect(readFileSync(local("plan"), "utf8")).toBe(newer);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+    const before = storeCommits();
+    expect(backlog(["plans", "save", "t"]).out).toContain("nothing to save");
+
+    // An edit on that stale base: status names plans pull, and save writes nothing.
+    writeFileSync(local("plan"), `${newer}\nmine\n`);
+    const s = backlog(["plans", "status", "t"]);
+    expect(s.status).toBe(1);
+    expect(s.out.split("\n")[0]).toBe("unsaved: plan");
+    expect(s.out).toContain("plans pull t");
+    const r = backlog(["plans", "save", "t", "-m", "mine"]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain("the store's t-plan.md changed since this copy's pull");
+    expect(r.err).toContain("plans pull t");
+    expect(storeCommits()).toBe(before);
+    expect(storeFile("sample/t-plan.md")).toBe(newer);
   });
 
   it("refuses a pull over an unsaved edit; a repo topic has nothing to pull; show prints the store's text", () => {

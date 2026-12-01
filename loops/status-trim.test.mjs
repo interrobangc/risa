@@ -216,6 +216,42 @@ describe("a fixes plan's Status table keeps its header (B-807)", () => {
   });
 });
 
+describe("a landed wave's unmerged rows stay (RISA-1373)", () => {
+  // Wave 1: slice 1 merged and landed, slice 2 stopped asking, slice 3 merged with no SHA.
+  const rows = [
+    "| 1 | B-1 | merged | aaaa1111 |",
+    "| 2 | B-2 | stopped: denied command, asking | — |",
+    "| 3 | B-3 | merged | — |",
+    "| 6 | B-6 | started | — |",
+    "| 4 | B-4 | started | — |",
+    "| 5 | B-5 | started | — |",
+  ].join("\n");
+
+  it("moves only the merged rows and counts only them", () => {
+    const r = trimStatus(plan(rows), { topic: "fixes-x", isLanded, date: "2026-12-01" });
+    const status = statusOf(r.plan);
+    expect(r.landedWaves).toEqual([1]);
+    expect(status).toContain("| 2 | B-2 | stopped: denied command, asking | — |");
+    expect(status).not.toContain("| 1 |");
+    expect(status).not.toContain("| 3 |");
+    expect(r.rows).toBe(2);
+    expect(r.history).not.toContain("| 2 |");
+  });
+
+  it("a landed wave with one merged and one stopped row moves only the merged row", () => {
+    const two = rows
+      .split("\n")
+      .filter((l) => !l.startsWith("| 3 "))
+      .join("\n");
+    const r = trimStatus(plan(two), { topic: "fixes-x", isLanded, date: "2026-12-01" });
+    expect(r.rows).toBe(1);
+    expect(statusOf(r.plan)).toContain("| 2 | B-2 | stopped: denied command, asking | — |");
+    const again = trimStatus(r.plan, { topic: "fixes-x", historyText: r.history, isLanded });
+    expect(again.rows).toBe(0);
+    expect(again.plan).toBe(r.plan);
+  });
+});
+
 describe("trimStatus elsewhere", () => {
   it("moves only hand-offs in a plan that isn't a fixes plan", () => {
     const r = trimStatus(plan(ROWS).replace("fixes-x", "feature"), { topic: "feature", isLanded });
@@ -363,6 +399,24 @@ describe("the CLI", () => {
     const want = trimStatus(text, { topic: "fixes-w", date: "2026-11-24" });
     expect(readFileSync(file, "utf8")).toBe(want.plan);
     expect(readFileSync(join(repo, "plans", "fixes-w-history.md"), "utf8")).toBe(want.history);
+  });
+
+  it("reports 1 row when a landed wave's other slice stopped unmerged (RISA-1373)", async () => {
+    const file = join(repo, "plans", "fixes-v-plan.md");
+    const landed = g("rev-parse", "--short=8", "dev");
+    writeFileSync(
+      file,
+      plan(`| 1 | B-1 | merged | ${landed} |\n| 2 | B-2 | stopped: denied command, asking | — |`).replace(
+        "fixes-x",
+        "fixes-v",
+      ),
+    );
+    const r = await cli("fixes-v", "--date", "2026-12-01", "--base", "dev");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("and 1 row(s) to plans/fixes-v-history.md; landed waves 1");
+    expect(statusOf(readFileSync(file, "utf8"))).toMatch(
+      /^\| 2 +\| B-2 +\| stopped: denied command, asking/m,
+    );
   });
 
   it("--next counts the plan and its history", async () => {

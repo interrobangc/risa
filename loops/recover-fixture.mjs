@@ -75,8 +75,13 @@ echo "sleep $*" >> "$FAKE_LOG"
 `,
   // The recovery agent (--remote-control): logs one line and records its cwd and
   // args, one per line, in $FAKE_STATE/agent-args. A probe (-p) fails
-  // $FAKE_STATE/claude-fails times, then answers.
+  // $FAKE_STATE/claude-fails times, then answers. The permission mode session.sh
+  // leads with (RISA-1391) must be auto, and is dropped before the rest.
   claude: `#!/usr/bin/env bash
+if [[ $1 == --permission-mode ]]; then
+  [[ $2 == auto ]] || { echo "claude: permission mode $2, not auto" >> "$FAKE_LOG"; exit 1; }
+  shift 2
+fi
 if [[ $1 == --remote-control ]]; then
   lk=""; p=$(cat "$FAKE_DISPATCH_LOCK" 2>/dev/null) && kill -0 "$p" 2>/dev/null && lk=" [dispatcher locked]"
   echo "claude --remote-control $2 (agent)$lk" >> "$FAKE_LOG"
