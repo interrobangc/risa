@@ -140,6 +140,8 @@ ${prd_cmd} <command>
                               alone for 30 minutes; --all lists every live session
     activity [--json] [--session <name>]   each live session's state (working, idle, waiting-on-user, unknown)
                               and since when, its running commands, its waiting or running jobs and userAt;
+                              its subagents, oldest first: { label (the description), type, model (null:
+                              inherits), startedAt, background (async: kept until its completion arrives) };
                               --session: that one alone ([] when it isn't live)
     usage [--json]            the plan's usage limits as the sessions' status lines last read them: the 5-hour
                               and weekly (a gateway's spend limit too) use and reset times, unknown when no
