@@ -8,6 +8,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  symlinkSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -183,7 +184,9 @@ describe("notify", () => {
     });
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
-    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=none\n");
+    expect(r.out).toBe(
+      `notified=sample-old (0.1.0)\nelsewhere=none\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
+    );
     const old = asksIn(join(root, "old"));
     expect(old).toHaveLength(1);
     expect(old[0]).toMatchObject({ kind: "report", topic: NOTIFY_TOPIC });
@@ -230,7 +233,9 @@ describe("notify", () => {
     const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
-    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=faraway\n");
+    expect(r.out).toBe(
+      `notified=sample-old (0.1.0)\nelsewhere=faraway\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
+    );
     const [m, ...more] = queued(remote, "faraway");
     expect(more).toEqual([]);
     expect(m).toMatchObject({
@@ -255,7 +260,9 @@ describe("notify", () => {
     const { remote, clones } = store("faraway.md", "sample-old.md", "sample-bad.md", "sample-ship.md");
     const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
     expect(r.status).toBe(0);
-    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=faraway\n");
+    expect(r.out).toBe(
+      `notified=sample-old (0.1.0)\nelsewhere=faraway\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
+    );
     expect(r.err).toMatch(`ship notify: ${bad} skipped: `);
     expect(r.err).not.toMatch("may be messaged as well");
     expect(queued(remote, "sample-bad")).toEqual([]);
@@ -271,7 +278,9 @@ describe("notify", () => {
     const { clones } = store("faraway.md");
     const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
     expect(r.status).toBe(0);
-    expect(r.out).toBe("notified=sample-old (0.1.0)\nelsewhere=faraway\n");
+    expect(r.out).toBe(
+      `notified=sample-old (0.1.0)\nelsewhere=faraway\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
+    );
     const lines = r.err.split("\n").filter(Boolean);
     expect(lines.filter((l) => l.startsWith(`ship notify: ${bad} skipped: `))).toHaveLength(1);
     expect(lines.filter((l) => l.includes("may be messaged as well"))).toEqual([
@@ -287,7 +296,7 @@ describe("notify", () => {
     rmSync(remote, { recursive: true, force: true });
     const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
     expect(r.status).toBe(1);
-    expect(r.out).toBe("notified=sample-old (0.1.0)\n");
+    expect(r.out).toBe(`notified=sample-old (0.1.0)\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`);
     expect(r.err).toMatch("ship notify: messaging faraway failed: ");
     expect(r.err).toMatch("ship notify: no report or message reached faraway");
     expect(asksIn(join(root, "old"))).toHaveLength(before + 1);
@@ -308,4 +317,47 @@ describe("notify", () => {
     expect(r.status).toBe(1);
     expect(r.err).toMatch(/no install at .*the smoke phase makes it/);
   });
+});
+
+describe("the link step (RISA-1316)", () => {
+  /** HOME's ~/.local/bin/risa, linked to TARGET. */
+  const link = (/** @type {string} */ target) => {
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    symlinkSync(target, join(home, ".local", "bin", "risa"));
+  };
+  /** An older release's install in HOME: its bin/risa and its package.json's version. */
+  const older = (/** @type {string} */ version) => {
+    const dir = installDir(version, home);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+    return dir;
+  };
+  const lines = (/** @type {string} */ out) => out.trimEnd().split("\n");
+
+  it("ends with the step to link the shipped install while the link runs an older one", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const dir = installDir(VERSION, home);
+    link(join(older("9.9.0"), "bin", "risa"));
+    const r = hook("notify", VERSION);
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(lines(r.out).at(-1)).toBe(
+      `step=this machine still runs v9.9.0: ask the user to link v${VERSION}: ln -sf ${dir}/bin/risa ~/.local/bin/risa`,
+    );
+    // The repo pinned below is named, on its one line.
+    expect(lines(r.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
+    git("worktree", "remove", "--force", dir);
+  }, 60_000);
+
+  it("says nothing of the link once it runs the shipped install", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const dir = installDir(VERSION, home);
+    link(join(dir, "bin", "risa"));
+    machine(repo, join(root, "current"));
+    const r = hook("notify", VERSION);
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("elsewhere=none\n");
+    git("worktree", "remove", "--force", dir);
+  }, 60_000);
 });

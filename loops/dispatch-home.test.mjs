@@ -1,11 +1,11 @@
 // The home gate between ticks (RISA-1083): a running dispatcher stats its config each
 // tick and gates a project moved to an inbox store. Pure: no dispatch fixture repo.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 describe("the home gate between ticks (RISA-1083)", () => {
   const STOP = new Error("stop");
@@ -40,7 +40,7 @@ describe("the home gate between ticks (RISA-1083)", () => {
     return { homes, reads };
   };
   beforeEach(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-home-")));
+    dir = realpathSync(tempDir("dispatch-home-"));
     cfg = join(dir, "risa.json");
     env = { ...process.env, RISA_CONFIG: cfg };
   });

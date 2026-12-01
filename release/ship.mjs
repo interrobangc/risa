@@ -48,7 +48,12 @@
 //                     A repo here whose config doesn't load is skipped (a line on
 //                     stderr), and so is the store project its config's name (read
 //                     unvalidated) names; with no name to read, one more line says
-//                     its store project may be messaged as well.
+//                     its store project may be messaged as well. Last, its steps
+//                     (RISA-1316): step=pinned below v<version>: <name> (v<pin>), …
+//                     naming each repo in the machine config (this one too) pinned below
+//                     it, and, when the `risa` link (link-check.mjs's binLink) doesn't run
+//                     the install, step=this machine still runs v<x>: ask the user to
+//                     link v<version>: ln -sf …; the ship's report and output end with them.
 //
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
@@ -76,6 +81,9 @@ import { MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
 import { storeNameOf } from "../loops/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
+import { compareVersions, linkStep, pinnedBelow, versionParts } from "../loops/link-check.mjs";
+
+export { compareVersions };
 
 export const TRUNK = "main";
 /** The backlog's files: commits touching only these don't need CI to pass. */
@@ -83,37 +91,8 @@ export const BACKLOG_PREFIX = "plans/";
 /** How far back origin/main is searched for the release base. */
 const BASE_DEPTH = 200;
 
-/** A version's parts: [major, minor, patch, pre] (pre "" for a release), or null. */
-const parts = (/** @type {string} */ v) => {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?$/.exec(v);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? ""] : null;
-};
-
-/** Below 0 when A is below B, 0 when equal, above 0 when above (a pre-release is below its release). */
-export function compareVersions(/** @type {string} */ a, /** @type {string} */ b) {
-  const [pa, pb] = [parts(a), parts(b)];
-  if (!pa || !pb) throw new Error(`not a version: ${pa ? b : a}`);
-  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return Number(pa[i]) - Number(pb[i]);
-  const [ra, rb] = [String(pa[3]), String(pb[3])];
-  if (ra === rb) return 0;
-  if (!ra) return 1;
-  if (!rb) return -1;
-  return comparePre(ra.split("."), rb.split("."));
-}
-
-/** Semver's pre-release order: identifier by identifier, numbers as numbers and below words, a shorter list below. */
-function comparePre(/** @type {string[]} */ a, /** @type {string[]} */ b) {
-  const numeric = (/** @type {string} */ s) => /^\d+$/.test(s);
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const [x, y] = [a[i], b[i]];
-    if (x === y) continue;
-    if (numeric(x) && numeric(y)) return Number(x) - Number(y);
-    if (numeric(x)) return -1;
-    if (numeric(y)) return 1;
-    return x < y ? -1 : 1;
-  }
-  return a.length - b.length;
-}
+/** A version's parts (link-check.mjs's versionParts). */
+const parts = versionParts;
 
 /**
  * Origin's v* tags from `git ls-remote --tags` output: tag → commit (an annotated
@@ -760,6 +739,10 @@ export function notify(/** @type {string} */ version) {
     }
   }
   notifyElsewhere(version, self, failed, skipped);
+  const pinned = pinnedBelow(version, [self, ...(machine?.repos ?? []).map((r) => r.path)]);
+  if (pinned) say(`step=${pinned}`);
+  const link = linkStep(version, dir);
+  if (link) say(`step=${link}`);
   if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 

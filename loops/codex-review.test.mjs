@@ -12,11 +12,11 @@
 // threads' page saying there's another (built by hand). The carry rule runs against a
 // throwaway repository, with PR states built by hand in the same shape.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { carried, isCodex, outOfCreditsAt, verdict, verdictLine, verdictText } from "./codex-review.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./codex-review.mjs", import.meta.url).pathname;
 const path = (name) => new URL(`./codex-review.fixtures/${name}.json`, import.meta.url).pathname;
@@ -263,7 +263,7 @@ describe("a clean verdict carried over dev merges", () => {
   const check = (json) => carried(json, { repo, trunk: "dev" });
 
   beforeEach(() => {
-    repo = realpathSync(mkdtempSync(join(tmpdir(), "codex-carry-")));
+    repo = realpathSync(tempDir("codex-carry-"));
     execFileSync("git", ["init", "-q", "-b", "dev", repo]);
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "T");

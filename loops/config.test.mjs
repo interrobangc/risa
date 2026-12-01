@@ -13,7 +13,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -35,6 +34,7 @@ import {
   toolCommands,
 } from "./config.mjs";
 import { projectProblems } from "./project-check.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -48,7 +48,7 @@ const FILE = FIXTURE_PROJECT;
 // starts Node for a machine config), would read that one.
 process.env.RISA_CONFIG = FILE;
 process.env.RISA_MACHINE_CONFIG = "";
-const tmp = mkdtempSync(join(tmpdir(), "config-test-"));
+const tmp = tempDir("config-test-");
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** The fixture's config with one change made to a copy. */
@@ -84,7 +84,7 @@ describe("the loader", () => {
   });
 
   it("else, for an installed package, at the root of the current directory's checkout when it has one", () => {
-    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "config-path-")));
+    const tmp = realpathSync(tempDir("config-path-"));
     try {
       const project = join(tmp, "project");
       const pkg = join(project, "node_modules/risa");
@@ -114,7 +114,7 @@ describe("the loader", () => {
   });
 
   it("else, for a release in $HOME/.risa/releases, at the root of the current directory's checkout when it has one", () => {
-    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "config-release-")));
+    const tmp = realpathSync(tempDir("config-release-"));
     try {
       const home = join(tmp, "home");
       const release = join(home, ".risa/releases/v9.9.9");

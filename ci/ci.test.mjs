@@ -3,10 +3,10 @@
 // and what reads as unknown. The verdict is read only as a file; how the
 // project's CI builds one is its own test (verdict.test.mjs).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -31,9 +31,9 @@ import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mj
 import { backlogIds } from "../loops/config.mjs";
 
 // The made-up files sit in the sample project's folders: the check plan reads its rules there.
-const CONFIG_DIR = mkdtempSync(join(tmpdir(), "ci-config-"));
+const CONFIG_DIR = tempDir("ci-config-");
 process.env.RISA_CONFIG = sampleFoldersConfig(CONFIG_DIR);
-afterAll(() => rmSync(CONFIG_DIR, { recursive: true, force: true }));
+afterAll(() => removeTemp(CONFIG_DIR));
 
 const { TIERS, ciRefName, jobsFor, narrowedJobs, parseCiRef } = tierData();
 
@@ -470,7 +470,7 @@ describe("a narrowed run", () => {
 
   it("writes the throwaway file as prettier formats it, short or long, narrowed or forced-flake", () => {
     const prettier = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", ".bin", "prettier");
-    const dir = mkdtempSync(join(tmpdir(), "ci-throwaway-"));
+    const dir = tempDir("ci-throwaway-");
     try {
       const long = Array.from({ length: 6 }, (_, i) => `packages/web/src/features/area-${i}/widget.test.ts`);
       const cases = [
@@ -504,13 +504,13 @@ describe("a narrowed run", () => {
       expect(readFileSync(join(dir, "0", ".ci-narrowed.json"), "utf8")).toContain('"files": ["a.test.ts"]');
       expect(readFileSync(join(dir, "1", ".ci-narrowed.json"), "utf8")).toContain(`\n    "${long[0]}",\n`);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
   it("writes the throwaway file to the target's .prettierrc print width", () => {
     const prettier = join(dirname(fileURLToPath(import.meta.url)), "..", "node_modules", ".bin", "prettier");
-    const dir = mkdtempSync(join(tmpdir(), "ci-throwaway-width-"));
+    const dir = tempDir("ci-throwaway-width-");
     try {
       const rc = JSON.stringify({ printWidth: 110 });
       const files = ["packages/web/src/features/area-one/widget.test.ts", "packages/web/src/b.test.ts"];
@@ -534,7 +534,7 @@ describe("a narrowed run", () => {
         },
       );
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
@@ -661,7 +661,7 @@ describe("ci gate and ci file", () => {
   const flaky = { ...ranUnit, kind: "flake", flaky: [FLAKE] };
 
   it("ci gate lands on a verdict it finds, requests nothing and writes the decision", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ci-gate-"));
+    const dir = tempDir("ci-gate-");
     try {
       const out = join(dir, "decision");
       const w = branchWorld({ runs: [finished], verdict: ranUnit });
@@ -669,7 +669,7 @@ describe("ci gate and ci file", () => {
       expect(w.pushes()).toEqual([]);
       expect(readFileSync(out, "utf8")).toContain("land=1\nkind=green\nranTier=unit");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
@@ -733,7 +733,7 @@ describe("ci gate and ci file", () => {
       }
       return gh(args);
     };
-    const dir = mkdtempSync(join(tmpdir(), "ci-gate-"));
+    const dir = tempDir("ci-gate-");
     try {
       const out = join(dir, "decision");
       const args = ["gate", "slice/t/2", "--tier", "components", "--base", OTHER, "--out", out];
@@ -743,7 +743,7 @@ describe("ci gate and ci file", () => {
       expect(readFileSync(out, "utf8")).toContain("ranTier=components (integration recheck)\n");
       expect(readFileSync(out, "utf8")).toContain("run=8,6\n");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
@@ -820,14 +820,14 @@ describe("ci gate and ci file", () => {
 
     /** @param {any} w */
     const runGate = async (w) => {
-      const dir = mkdtempSync(join(tmpdir(), "ci-gate-"));
+      const dir = tempDir("ci-gate-");
       try {
         const out = join(dir, "decision");
         const args = ["gate", "slice/t/2", "--tier", "components", "--base", OTHER, "--out", out];
         const code = await main(args, w.io);
         return { code, decision: readFileSync(out, "utf8") };
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTemp(dir);
       }
     };
 

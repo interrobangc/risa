@@ -40,7 +40,8 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
 /**
  * The tests' environment from ENV (a new object; ENV is untouched): RISA_CONFIG is the
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
- * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; none of a
+ * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; no `risa`
+ * link (link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; none of a
  * session's state variables. Everything else passes through.
  */
 export function hermeticEnv(env) {
@@ -53,5 +54,6 @@ export function hermeticEnv(env) {
   out.RISA_CONFIG = env.RISA_TEST_CONFIG || FIXTURE_CONFIG;
   out.RISA_MACHINE_CONFIG = "";
   out.RISA_CLAUDE_CONFIG = NO_CLAUDE_STATE;
+  out.RISA_BIN_LINK = "";
   return out;
 }

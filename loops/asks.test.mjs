@@ -22,7 +22,10 @@ import {
   goBetweenLive,
   isArchivable,
   isExpired,
+  isLandedReport,
+  isLandingReport,
   isListed,
+  landingCommitOf,
   listAsks,
   markAskerPush,
   markRelayed,
@@ -35,6 +38,7 @@ import {
   tidyAsks,
   withAskLock,
 } from "./asks.mjs";
+import { toolCmd } from "./config.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const ASKS = new URL("./asks.mjs", import.meta.url).href;
@@ -810,10 +814,99 @@ describe("the tidy: expiry and the archive (asks-relay-2)", () => {
       [old.id, true],
       [fresh.id, false],
     ]);
-    const lines = formatRelay(plan, T).split("\n");
+    const lines = formatRelay(plan, T, { reports: true }).split("\n");
     expect(lines.find((l) => l.startsWith(`${old.id} `))).toBe(
       `${old.id}  demo  2d ago, stale: re-check before passing on: Wave 1 landed.`,
     );
     expect(lines.find((l) => l.startsWith(`${fresh.id} `))).toBe(`${fresh.id}  demo  1h ago: Wave 1 landed.`);
+  });
+});
+
+describe("asks --relay counts the reports; the tidy retires landed waves' reports (RISA-1320)", () => {
+  const T = Date.parse("2026-12-01T10:00:00Z");
+  const hour = 3_600_000;
+  const file = (extra) =>
+    createAsk(dir, { kind: "report", topic: "demo", session: "prd-demo", text: "Wave 1 landed.", ...extra });
+  const landedIn = (shas) => (sha) => shas.includes(sha);
+
+  it("--relay text gives the questions in full and one line counting the reports; --reports gives the digest", () => {
+    question({ now: T - hour });
+    file({ now: T - 30 * hour });
+    file({ now: T - hour });
+    const plan = relayPlan(listAsks(dir), {}, T);
+    const text = formatRelay(plan, T);
+    expect(text).toContain("    Land now?\n    1. yes  (recommended)");
+    expect(text.split("\n").at(-1)).toBe(
+      `reports: 2 (1 stale): ${toolCmd.prd} asks --relay --reports to read them`,
+    );
+    expect(text).not.toContain("Wave 1 landed.");
+    const digest = formatRelay(plan, T, { reports: true });
+    expect(digest).toContain("REPORTS (2; a digest, never pushed)");
+    expect(digest).toContain("a3  demo  1h ago: Wave 1 landed.");
+    expect(digest).not.toContain("reports: 2");
+    // Reports alone still count; nothing at all is nothing to relay.
+    expect(formatRelay({ questions: [], reports: plan.reports }, T)).toBe(
+      `reports: 2 (1 stale): ${toolCmd.prd} asks --relay --reports to read them`,
+    );
+    expect(formatRelay({ questions: [], reports: [] }, T)).toBe("Nothing to relay.");
+  });
+
+  it("knows a landing report and the commit it names, never a run or PR number", () => {
+    const named = file({
+      text: "demo wave 4 landed in main as 0b9c35d0 through PR #161 (CI run 46320740514 green).",
+    });
+    const paren = file({
+      text: "demo wave 5 landed in main through PR #197 (3fd99be, tier unit, run 46389647668).",
+    });
+    const none = file({ text: "demo wave 6 landed in main through PR #164 (tier unit, run 46323910127)." });
+    const planned = file({ session: "plan-demo", text: "demo planned; nothing landed yet as abc1234." });
+    const tidy = file({ session: "tidy", text: "Tidy: worktree deadbee landed nowhere." });
+    expect([named, paren, none].map(isLandingReport)).toEqual([true, true, true]);
+    expect([planned, tidy, question()].map(isLandingReport)).toEqual([false, false, false]);
+    expect([named, paren, none, planned].map(landingCommitOf)).toEqual(["0b9c35d0", "3fd99be", null, null]);
+  });
+
+  it("the tidy dismisses a landed wave's report, keeps an unlanded one, every question and other reports", () => {
+    const landed = file({ text: "demo wave 1 landed in main as 1a2b3c4d through PR #1.", now: T - hour });
+    const unlanded = file({ text: "demo wave 2 landed in main as 5e6f7a8b through PR #2.", now: T - hour });
+    const q = question({ text: "Land wave 3 as 1a2b3c4d now?", now: T - hour });
+    const other = file({
+      session: "tidy",
+      topic: "tidy",
+      text: "Tidy landed 1a2b3c4d's worktree.",
+      now: T - hour,
+    });
+    const plan = file({ session: "plan-demo", text: "demo planned, after 1a2b3c4d landed.", now: T - hour });
+    const facts = { landed: landedIn(["1a2b3c4d"]), settledTopics: new Set(["demo", "tidy"]) };
+    expect(isLandedReport(landed, T, facts)).toBe(true);
+    expect(isLandedReport(unlanded, T, facts)).toBe(false);
+    const { expired } = tidyAsks(dir, { now: T, ...facts });
+    expect(expired.map((a) => a.id)).toEqual([landed.id]);
+    expect(getAsk(dir, landed.id)).toMatchObject({
+      doneAt: new Date(T).toISOString(),
+      expired: true,
+      landed: true,
+    });
+    for (const kept of [unlanded, q, other, plan]) expect(getAsk(dir, kept.id).doneAt).toBeNull();
+    // Its commit reaches the trunk later: the next tidy takes it.
+    const later = tidyAsks(dir, { now: T + hour, landed: landedIn(["1a2b3c4d", "5e6f7a8b"]) });
+    expect(later.expired.map((a) => a.id)).toEqual([unlanded.id]);
+    expect(getAsk(dir, q.id).doneAt).toBeNull();
+  });
+
+  it("a landing report naming no commit goes once over a day old on a done or idle topic", () => {
+    const old = file({ text: "demo wave 1 landed in main through PR #1.", now: T - 25 * hour });
+    const young = file({ text: "demo wave 2 landed in main through PR #2.", now: T - hour });
+    const busy = file({
+      topic: "busy",
+      text: "busy wave 1 landed in main through PR #3.",
+      now: T - 25 * hour,
+    });
+    const settledTopics = new Set(["demo"]);
+    expect(tidyAsks(dir, { now: T, settledTopics }).expired.map((a) => a.id)).toEqual([old.id]);
+    expect(getAsk(dir, young.id).doneAt).toBeNull();
+    expect(getAsk(dir, busy.id).doneAt).toBeNull();
+    // With no facts at all (the default), only the age rule of REPORT_DAYS applies.
+    expect(tidyAsks(dir, { now: T }).expired).toEqual([]);
   });
 });

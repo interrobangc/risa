@@ -75,6 +75,11 @@
 // returns `archived: true`, not on disk), every write reads the folder only and refuses an id
 // found only in the archive, and the id count reads the folder, then the archive, so no id is
 // reused. relayPlan marks a report over STALE_MS old `stale` (re-check it before passing it on).
+// The tidy also retires a landing report (isLandingReport: an orchestrator's `prd-` session
+// reporting its wave landed) once that wave is in the trunk (isLandedReport, RISA-1320): the
+// commit it names (landingCommitOf) is an ancestor of the trunk (the caller's `landed`), or,
+// naming none, it is over STALE_MS old and its topic's row is done or idle. `asks --relay`'s
+// text gives the reports as a count line (formatRelay) unless asked for them (`--reports`).
 import { toolCmd } from "./config.mjs";
 import {
   closeSync,
@@ -633,6 +638,40 @@ export const isExpired = (ask, now = Date.now(), days = REPORT_DAYS, doneTopics 
   (now - Date.parse(ask.askedAt) > days * DAY_MS ||
     (ask.topic !== UPSTREAM_TOPIC && doneTopics.has(ask.topic)));
 
+/** A landing report: an orchestrator's (a `prd-` session's) report that its wave landed. Pure. */
+export const isLandingReport = (ask) =>
+  ask.kind === "report" && /^prd-/.test(ask.session ?? "") && /\blanded\b/i.test(ask.text ?? "");
+
+/**
+ * The landing commit a landing report names: the first hash (7 to 40 hex digits, at least one
+ * a letter, so a CI run or PR number isn't taken) after its "landed"; null when it names none.
+ * Pure.
+ */
+export function landingCommitOf(ask) {
+  if (!isLandingReport(ask)) return null;
+  const text = ask.text.slice(ask.text.search(/\blanded\b/i));
+  return /\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\b/i.exec(text)?.[0].toLowerCase() ?? null;
+}
+
+/**
+ * Whether the tidy retires a landing report because its wave is in the trunk: the commit it
+ * names is landed (`landed(sha)`, the caller's ancestor check), or, naming none, it is over
+ * STALE_MS old and its topic is in settledTopics (its row done or idle). Never a question, a
+ * dismissed ask or a report that isn't a landing's. Pure (but for `landed`).
+ * @param {any} ask @param {number} now
+ * @param {{ landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
+ */
+export function isLandedReport(
+  ask,
+  now = Date.now(),
+  { landed = () => false, settledTopics = new Set() } = {},
+) {
+  if (ask.doneAt || !isLandingReport(ask)) return false;
+  const sha = landingCommitOf(ask);
+  if (sha) return landed(sha) === true;
+  return now - Date.parse(ask.askedAt) > STALE_MS && settledTopics.has(ask.topic);
+}
+
 /** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
 export const UPSTREAM_TOPIC = "upstream";
 
@@ -690,20 +729,37 @@ const tidyEach = (dir, due, write, lockWaitMs) => {
 };
 
 /**
- * Expire each report filed more than days ago, or on a topic in doneTopics (isExpired):
- * dismissed with `doneAt` and `expired: true`, under its lock. Returns the expired asks.
+ * Expire each report filed more than days ago, or on a topic in doneTopics (isExpired), and
+ * each landing report whose wave is in the trunk (isLandedReport, over landed and
+ * settledTopics; marked `landed: true` too): dismissed with `doneAt` and `expired: true`,
+ * under its lock. Returns the expired asks.
  * @param {string} dir
- * @param {{ now?: number, days?: number, doneTopics?: Set<string>, lockWaitMs?: number }} [opts]
+ * @param {{ now?: number, days?: number, doneTopics?: Set<string>, lockWaitMs?: number,
+ *   landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
  */
 export function expireReports(
   dir,
-  { now, days = REPORT_DAYS, doneTopics = new Set(), lockWaitMs = TIDY_LOCK_WAIT_MS } = {},
+  {
+    now,
+    days = REPORT_DAYS,
+    doneTopics = new Set(),
+    lockWaitMs = TIDY_LOCK_WAIT_MS,
+    landed = () => false,
+    settledTopics = new Set(),
+  } = {},
 ) {
   const at = now ?? Date.now();
+  const inTrunk = (a) => isLandedReport(a, at, { landed, settledTopics });
   return tidyEach(
     dir,
-    (a) => isExpired(a, at, days, doneTopics),
-    (a) => save(dir, { ...a, doneAt: nowIso(at), expired: true }),
+    (a) => isExpired(a, at, days, doneTopics) || inTrunk(a),
+    (a) =>
+      save(dir, {
+        ...a,
+        doneAt: nowIso(at),
+        expired: true,
+        ...(!isExpired(a, at, days, doneTopics) ? { landed: true } : {}),
+      }),
     lockWaitMs,
   );
 }
@@ -729,12 +785,13 @@ export function archiveAsks(dir, { now, days = ARCHIVE_DAYS, lockWaitMs = TIDY_L
 }
 
 /**
- * The tidy: expire the old reports and those on a done topic (doneTopics, doneTopicsOf), then
+ * The tidy: expire the old reports, those on a done topic (doneTopics, doneTopicsOf) and the
+ * landing reports whose wave is in the trunk (landed, settledTopics: isLandedReport), then
  * archive what is no longer listed. Returns { expired, archived } (the asks). An expired report
  * is archived archiveDays after it expired.
  * @param {string} dir
  * @param {{ now?: number, reportDays?: number, archiveDays?: number, doneTopics?: Set<string>,
- *   lockWaitMs?: number }} [opts]
+ *   lockWaitMs?: number, landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
  */
 export function tidyAsks(
   dir,
@@ -744,10 +801,19 @@ export function tidyAsks(
     archiveDays = ARCHIVE_DAYS,
     doneTopics = new Set(),
     lockWaitMs = TIDY_LOCK_WAIT_MS,
+    landed,
+    settledTopics,
   } = {},
 ) {
   const at = now ?? Date.now();
-  const expired = expireReports(dir, { now: at, days: reportDays, doneTopics, lockWaitMs });
+  const expired = expireReports(dir, {
+    now: at,
+    days: reportDays,
+    doneTopics,
+    lockWaitMs,
+    landed,
+    settledTopics,
+  });
   const archived = archiveAsks(dir, { now: at, days: archiveDays, lockWaitMs });
   return { expired, archived };
 }
@@ -850,8 +916,13 @@ export function relayPlan(
 /** Whether a report is over a day old (STALE_MS): the go-between re-checks it before passing it on. */
 const isStale = (ask, now) => now - Date.parse(ask.askedAt) > STALE_MS;
 
-/** `asks --relay`'s text: each question in full with its urgency, reasons and push; then the reports' digest. */
-export function formatRelay({ questions, reports }, now = Date.now()) {
+/**
+ * `asks --relay`'s text: each question in full with its urgency, reasons and push; then the
+ * reports as one count line, or (withReports: `--relay --reports`) as the digest.
+ * @param {{ questions: any[], reports: any[] }} plan @param {number} [now]
+ * @param {{ reports?: boolean }} [opts]
+ */
+export function formatRelay({ questions, reports }, now = Date.now(), { reports: withReports = false } = {}) {
   if (!questions.length && !reports.length) return "Nothing to relay.";
   const parts = questions.map((a) => {
     const why = a.reasons.length ? ` (${a.reasons.join("; ")})` : "";
@@ -866,7 +937,12 @@ export function formatRelay({ questions, reports }, now = Date.now()) {
     if (a.pushLine) lines.push(`    ${a.pushLine}`);
     return lines.join("\n");
   });
-  if (reports.length)
+  if (reports.length && !withReports) {
+    const stale = reports.filter((r) => r.stale || isStale(r, now)).length;
+    parts.push(
+      `reports: ${reports.length} (${stale} stale): ${toolCmd.prd} asks --relay --reports to read them`,
+    );
+  } else if (reports.length)
     parts.push(
       [
         `REPORTS (${reports.length}; a digest, never pushed)`,

@@ -46,7 +46,7 @@
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
 //       makes the session's UUID, writes its settings file (a slice's and a
-//       side's from the host layer's prd settings)
+//       side's from the host layer's prd settings; with what its role drops, host.mjs dropsFor)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
 //       --session-id <uuid> --settings <file> <args…>` (no --name of its own
@@ -74,7 +74,15 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { claudeBin, claudeEnv, claudeEnvPrefix, settingsFor as hostSettingsFor } from "./host.mjs";
+import {
+  claudeBin,
+  claudeEnv,
+  claudeEnvPrefix,
+  dropsFor,
+  roleOfKind,
+  settingsFor as hostSettingsFor,
+  withSettings,
+} from "./host.mjs";
 import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord } from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -340,7 +348,11 @@ function launch(
     RISA_SESSION_ID: sessionId,
   };
   const basePath = hostSettingsFor(baseKindOf(kind));
-  const base = basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null;
+  // With what a managed session drops of Claude Code's unused load (RISA-1323).
+  const base = withSettings(
+    basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null,
+    dropsFor(roleOfKind(kind), { env: process.env }),
+  );
   const settings = settingsFor(kind, base, env);
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);

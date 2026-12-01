@@ -2,17 +2,9 @@
 // visibility; temp bare repos stand in for the private store and the project's origin;
 // the clones and the project are the test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
@@ -109,7 +101,7 @@ const pushConfig = (at, config) => {
 const projectConfig = () => JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-move-")));
+  root = realpathSync(tempDir("backlog-move-"));
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   const bin = join(root, "bin");
@@ -149,7 +141,7 @@ beforeEach(() => {
   git(dir, "commit", "-q", "-m", "init");
   git(dir, "push", "-q", "-u", "origin", "dev");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("backlog to-store", () => {
   it("moves origin's backlog and archive to the store and drops them from the trunk in one commit", () => {

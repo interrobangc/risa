@@ -2,13 +2,13 @@
 // choice for a session whose record names one (host.mjs claudeChoiceFor). Every machine
 // config, state file, session record and account here is a temp, fictional one.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { headroomAccount } from "./account.mjs";
 import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -163,7 +163,7 @@ describe("headroomAccount", () => {
 describe("claudeChoiceFor with a session's account", () => {
   let root, home, machine, sessions, state, env;
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "headroom-test-"));
+    root = tempDir("headroom-test-");
     home = join(root, "home");
     sessions = join(root, "sessions");
     for (const d of [home, sessions, join(root, "pinned"), join(root, "free")])
@@ -233,7 +233,7 @@ describe("claudeChoiceFor with a session's account", () => {
 describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
   let root, env, p;
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "headroom-start-"));
+    root = tempDir("headroom-start-");
     const usage = join(root, "usage");
     const sessions = join(root, "sessions");
     for (const d of [usage, sessions, join(root, "home")]) mkdirSync(d, { recursive: true });

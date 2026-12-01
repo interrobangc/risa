@@ -21,7 +21,8 @@
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
 // names them: `-p` (--print: print the reply and exit), `--model opus`, `--tools ""` (no
 // built-in tools), `--strict-mcp-config` (no MCP servers: none are given) and
-// `--no-session-persistence` (no session saved to disk). It runs in the temp folder, so no
+// `--no-session-persistence` (no session saved to disk), then `--settings` with what the
+// tender drops (host.mjs dropsFor: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
 // project's CLAUDE.md is read.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,7 +34,7 @@ import { toolCmd } from "./config.mjs";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "./drain.mjs";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
-import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv } from "./host.mjs";
+import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "./host.mjs";
 import { readUsage, staleMsOf } from "./usage.mjs";
 
 /** The stored brief's file. */
@@ -54,6 +55,15 @@ export const CLAUDE_ARGS = [
   "--strict-mcp-config",
   "--no-session-persistence",
 ];
+/**
+ * The print run's args for a claude with ENV: CLAUDE_ARGS, then the settings that drop
+ * the tender's share of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
+ * @param {Record<string, string | undefined>} env
+ */
+export function writerArgs(env) {
+  const drops = dropsFor("tender", { env });
+  return drops ? [...CLAUDE_ARGS, "--settings", JSON.stringify(drops)] : [...CLAUDE_ARGS];
+}
 /** The print run's timeout. */
 export const RUN_TIMEOUT_MS = 5 * 60_000;
 /** Each project's item list in the prompt: its first this many. */
@@ -338,10 +348,11 @@ export function writerDrain(main, env, now) {
  * @param {{ env?: Record<string, string | undefined>, main: string }} opts
  */
 export function runClaude(prompt, { env = process.env, main }) {
-  const r = spawnSync(claudeBin(env), CLAUDE_ARGS, {
+  const run = writerEnv(main, env);
+  const r = spawnSync(claudeBin(env), writerArgs(run), {
     input: prompt,
     encoding: "utf8",
-    env: writerEnv(main, env),
+    env: run,
     cwd: tmpdir(),
     timeout: RUN_TIMEOUT_MS,
     killSignal: "SIGKILL",

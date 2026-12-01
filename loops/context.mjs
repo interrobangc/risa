@@ -12,7 +12,7 @@
 // runs for, a tab's or a headless one's, is heartbeat.mjs sessionPidFor's rule.
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
-// orchestrator, 160k/200k/225k for a planner, 90k/125k and no hard for a backlog or inbox
+// orchestrator, 160k/200k/250k for a planner, 90k/125k and no hard for a backlog or inbox
 // session, 60k soft and 90k hard for the tender). Past soft a reminder comes every further
 // 25k; past urgent (`urgentOverAt`) and past hard (`hardOverAt`) at the crossing and every
 // RISA_CONTEXT_REMIND_MIN (10). An orchestrator: past soft, rotate unasked at the next wave
@@ -119,7 +119,7 @@ const positive = (/** @type {string | undefined} */ value, /** @type {number} */
  */
 const LIMITS = {
   prd: { soft: 120_000, urgent: 175_000, hard: 225_000 },
-  plan: { soft: 160_000, urgent: 200_000, hard: 225_000 },
+  plan: { soft: 160_000, urgent: 200_000, hard: 250_000 },
   inbox: { soft: 90_000, urgent: 125_000, hard: 225_000 },
   backlog: { soft: 90_000, urgent: 125_000, hard: 225_000 },
   tender: { soft: 60_000, urgent: 90_000, hard: 90_000 },

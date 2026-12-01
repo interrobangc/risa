@@ -3,9 +3,9 @@
 // A temp bare repo stands in for the private store; the clones, the machine config and
 // the projects are the test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { keyNote, lineKey, newInboxEntries } from "./format.mjs";
@@ -62,7 +62,7 @@ const onStore = (file) => git(remote, "show", `main:${file}`);
 const storeCommits = () => Number(git(remote, "rev-list", "--count", "main"));
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "inbox-store-cli-")));
+  root = realpathSync(tempDir("inbox-store-cli-"));
   remote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", remote]);
   elsewhere = join(root, "elsewhere");
@@ -83,7 +83,7 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
   };
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("backlog inbox with an inbox store", () => {
   it("adds to the store file, leaving the trunk's history and checkout as they were", () => {

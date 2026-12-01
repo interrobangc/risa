@@ -28,6 +28,7 @@ import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import { displayName } from "./session-names.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 /** The recovery agent's Remote Control name as session.sh shows it (session-names.mjs). */
@@ -191,8 +192,7 @@ function build() {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-    copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+  copyBacklog(main, { cli: false });
   env.RISA_CONFIG = stubHookConfig(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.sample-*\n");
   git(main, "add", ".");

@@ -1,8 +1,8 @@
 // `backlog reopen` end to end, against a throwaway repo with a backlog and an archive.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
@@ -33,7 +33,7 @@ describe("backlog reopen", () => {
   const head = () => git(repo, "rev-parse", "HEAD");
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-reopen-")));
+    root = realpathSync(tempDir("backlog-reopen-"));
     repo = join(root, "repo");
     execFileSync("git", ["init", "-q", "-b", "dev", repo]);
     git(repo, "config", "user.email", "test@example.com");
@@ -66,7 +66,7 @@ describe("backlog reopen", () => {
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "init");
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   it("reopens a landed item to triaged, commit and owner cleared, topic kept, with the note", () => {
     expect(run(repo, "reopen", "B-1", "--why", "seen again on the nightly run")).toMatchObject({

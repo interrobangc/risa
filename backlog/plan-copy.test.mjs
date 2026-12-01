@@ -4,17 +4,9 @@
 // a temp repo with `inbox.planning` and a worktree of its own, and the clones folders are
 // the test's (RISA_INBOX_STORE), so nothing reads ~/.risa or this checkout.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { parse, render } from "./format.mjs";
@@ -65,7 +57,7 @@ const storeCommits = () => Number(git(storeRemote, "rev-list", "--count", BRANCH
 const local = (kind, at = wt) => join(at, "plans", `t-${kind}.md`);
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "plan-copy-")));
+  root = realpathSync(tempDir("plan-copy-"));
   storeRemote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", storeRemote]);
   env = {
@@ -103,7 +95,7 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("backlog plans", () => {
   beforeEach(() => {

@@ -2,12 +2,12 @@
 // temp projects folder (RISA_CLAUDE_PROJECTS) and main checkout (RISA_MAIN). Every
 // transcript here is made up.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CI_COMMAND, attribute, formatCi, mergeRows, parseTranscript, summarise } from "./cost.mjs";
 import { projectFolder } from "./host.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -163,7 +163,7 @@ describe("the CI turns", () => {
   });
 
   it("report --ci on a temp main with one topic prints its line", () => {
-    const root = mkdtempSync(join(tmpdir(), "cost-ci-"));
+    const root = tempDir("cost-ci-");
     try {
       const main = join(root, "main.repo");
       const folder = join(root, "projects", projectFolder(join(main, ".loops", "demo")));
@@ -290,7 +290,7 @@ describe("cost.mjs report and ledger", () => {
   };
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "cost-"));
+    root = tempDir("cost-");
     main = join(root, "main.repo");
     projects = join(root, "projects");
     mkdirSync(main, { recursive: true });
@@ -424,7 +424,7 @@ ${topics.map((t) => `| \`${t}\` | — | — | — | notes |`).join("\n")}
   };
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "cost-plan-"));
+    root = tempDir("cost-plan-");
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
