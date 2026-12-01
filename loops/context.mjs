@@ -100,7 +100,6 @@ import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox, readConsoleKey, speakerOf } from "./messages.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import { coordinatorLiveIn } from "./coordinator.mjs";
 
 const require = createRequire(import.meta.url);
 const MIN_MS = 60_000;
@@ -613,7 +612,7 @@ export function sizeNote(
 // The project's main backlog session (kind `backlog`, named `backlog`) gets the
 // waiting messages of its mailbox (messages.mjs) at its own next tool call, never a
 // subagent's: three at most, then a line naming `messages`. While a coordinator is live
-// (coordinator.mjs coordinatorLiveIn, on this sessions folder) it is the mailbox's one
+// (coordinator-live.mjs coordinatorLiveIn, on this sessions folder) it is the mailbox's one
 // reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
 // instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
 // delivered once it is in the hook's output. A mailbox that can't be read gives none.
@@ -659,6 +658,21 @@ export function messagesNote(list, more, now = Date.now(), key = null) {
 
 const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.text === "string";
 
+/**
+ * Whether a coordinator is live in SESSIONS. Loaded when first used (only with mail
+ * waiting), as slice-handoff.mjs is; a copy of the scripts without it has none.
+ */
+function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
+  /** @type {typeof import("./coordinator-live.mjs")} */
+  let mod;
+  try {
+    mod = require("./coordinator-live.mjs");
+  } catch {
+    return false;
+  }
+  return mod.coordinatorLiveIn(sessions, now);
+}
+
 /** The mailbox reader's undelivered messages (its first few, and how many more), or null. */
 function waitingMessages(
   /** @type {any} */ session,
@@ -676,7 +690,7 @@ function waitingMessages(
     const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
     if (!waiting.length) return null;
     // One reader: the coordinator while it is live, else the backlog session.
-    if (coordinatorLiveIn(sessions, now) !== coordinator) return null;
+    if (coordinatorLiveAt(sessions, now) !== coordinator) return null;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
