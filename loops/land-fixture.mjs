@@ -3,9 +3,23 @@
 // seam stops land before the merge, so nothing is pushed. A test file calls
 // useLandRepo() once; root and repo are each test's own.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -123,15 +137,11 @@ export const land = (...args) => landWith({}, ...args);
 
 /** Each test's throwaway repo: call once at the top of a test file. */
 export function useLandRepo() {
-  // The repo is built once per file, into a template root; each test copies it
-  // into its own root and points the copy's origin at the copy's bare repo.
+  // The repo is built once per run (landTemplate); each test copies it into its
+  // own root and points the copy's origin at the copy's bare repo.
   let template;
   beforeAll(() => {
-    template = realpathSync(tempDir("land-template-"));
-    buildTemplate(template);
-  });
-  afterAll(() => {
-    if (template) removeTemp(template);
+    template = landTemplate();
   });
   beforeEach(() => {
     root = realpathSync(tempDir("land-"));
@@ -152,6 +162,78 @@ export function useLandRepo() {
   });
 }
 
+// What buildTemplate copies from this checkout, beside this file's own code:
+// loops/ and ci/ without their tests, and three backlog/ modules.
+const TEMPLATE_DIRS = ["loops", "ci"];
+const TEMPLATE_BACKLOG = ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"];
+const copied = (src) => !src.endsWith(".test.mjs");
+const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;
+// A template no run has used for a day is an older checkout's: the next build removes it.
+const TEMPLATE_STALE_MS = 24 * 60 * 60 * 1000;
+
+/** The template's key: a hash of every file buildTemplate copies or runs (RISA-1306). */
+export function templateKey() {
+  const hash = createHash("sha256");
+  const top = join(HERE, "..");
+  const add = (file) => {
+    hash.update(`${relative(top, file)}\0${statSync(file).mode & 0o111}\0`);
+    hash.update(readFileSync(file));
+    hash.update("\0");
+  };
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = join(dir, ent.name);
+      if (ent.isDirectory()) walk(path);
+      else if (ent.isFile() && copied(path)) add(path);
+    }
+  };
+  for (const sub of TEMPLATE_DIRS) walk(join(top, sub));
+  for (const file of TEMPLATE_BACKLOG) add(join(top, "backlog", file));
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
+ * The land template for KEY under BASE (the run's temp root), built by BUILD the
+ * first time any test file asks: into a temp dir of its own, then renamed into
+ * place, so a racing builder that loses the rename uses the winner's. It is never
+ * removed by a test file; one no run has used for a day goes at the next build.
+ * @param {{ base?: string, key?: string, build?: (dir: string) => void }} [opts]
+ * @returns {string} the template's path
+ */
+export function landTemplate({ base = tmpdir(), key = templateKey(), build = buildTemplate } = {}) {
+  const dir = join(base, `land-template-${key}`);
+  if (existsSync(dir)) {
+    const now = new Date();
+    utimesSync(dir, now, now);
+    return realpathSync(dir);
+  }
+  const tmp = tempDir("land-template-build-");
+  try {
+    build(tmp);
+    renameSync(tmp, dir);
+  } catch (e) {
+    // Lost the race: the winner's template is complete, so ours goes.
+    if (!existsSync(dir)) throw e;
+  } finally {
+    removeTemp(tmp);
+  }
+  pruneTemplates(base, dir);
+  return realpathSync(dir);
+}
+
+/** Remove BASE's land templates other than KEEP that no run has used for a day. */
+function pruneTemplates(base, keep) {
+  for (const name of readdirSync(base)) {
+    const path = join(base, name);
+    if (!TEMPLATE_NAME.test(name) || path === keep) continue;
+    try {
+      if (Date.now() - statSync(path).mtimeMs > TEMPLATE_STALE_MS) removeTemp(path);
+    } catch {
+      // Another run removed it first.
+    }
+  }
+}
+
 // What every test starts from, built under DIR: the config, the stub gh, the
 // bare origin and the repo with its base commit pushed, on dev.
 function buildTemplate(dir) {
@@ -167,15 +249,11 @@ function buildTemplate(dir) {
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
   git("remote", "add", "origin", join(dir, "origin.git"));
-  for (const sub of ["loops", "ci"])
-    cpSync(join(HERE, "..", sub), join(repo, sub), {
-      recursive: true,
-      filter: (src) => !src.endsWith(".test.mjs"),
-    });
+  for (const sub of TEMPLATE_DIRS)
+    cpSync(join(HERE, "..", sub), join(repo, sub), { recursive: true, filter: copied });
   // The plan's home, which the plan check and the cross gate read through.
   mkdirSync(join(repo, "backlog"), { recursive: true });
-  for (const file of ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"])
-    cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
+  for (const file of TEMPLATE_BACKLOG) cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
   // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
   const items = [
     {

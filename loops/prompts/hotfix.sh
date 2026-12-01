@@ -15,6 +15,7 @@ You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, 
 - **Jobs first on a continue:** a fresh hotfix session for "$topic" (after a restart or a hand-off) runs \`$prd_cmd job list --mine\` before running any check or landing again; re-attach to each \`running\` one with \`$prd_cmd job wait <id>\` in the background, or read an ended one's result with \`$prd_cmd job show <id>\`.
 - Update the docs the fix makes stale on this branch (a hotfix may edit $docs_dir/ and $agents_doc), and write any new hotfix rule you and the user settle on into its file, $(role_file hotfix).
 - Commit on $hotfix_prefix$topic only when the user asks (Conventional Commits; \`fix(<area>): …\` by default). Land on their word: the tip's CI tier first, with no local quick check before it (\`$prd_cmd tier\` proposes the tier and why; \`$prd_cmd ci run <tier> --wait\` runs it; tier none, docs and tooling only, needs just \`$tooling_tests_cmd\`: $(role_doc orchestrator "The check gate")), then ask the user **"PR or local?"** (a PR is reviewed by Codex on GitHub: \`$prd_cmd pr $hotfix_prefix$topic\`, review, then \`land --pr\`; local merges straight into $trunk) and run \`$prd_cmd land $hotfix_prefix$topic --pr\` or \`--local\` with \`-m "fix(<area>): …"\`, and \`$prd_cmd rm hotfix-$topic\`. \`--force\` or \`--no-review\` on the user's word takes \`--by-user\`. A backlog item, if there is one, goes through \`$backlog_cmd\`, never edits on the branch.
+$(report_rule)
 $(bye_line "$(role_doc hotfix)")
 ${fix:+
 The fix: $fix

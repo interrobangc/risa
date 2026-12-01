@@ -115,7 +115,7 @@ function landedTopic(topic, tail) {
   }
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", `docs(${topic}): landed`);
-  const slot = join(loops, ".slots", String(TOPICS.indexOf(topic) + 1));
+  const slot = join(loops, ".slots", String(TOPICS.indexOf(topic) + 1 || topic));
   mkdirSync(slot, { recursive: true });
   writeFileSync(join(slot, "name"), `${topic}\n`);
   return dir;
@@ -327,5 +327,104 @@ describe("prd finish", () => {
     expect(tick.stdout).not.toMatch(/finish: /);
     expect(filedFor("code")).toHaveLength(2);
     expect(filedFor("dirty")).toHaveLength(1);
+  });
+});
+
+// RISA-1293: a done topic's in-progress items land (rm's close-out sweep, prd sweep).
+describe("the close-out sweep", () => {
+  const backlog = (...args) =>
+    spawnSync(process.execPath, [join(main, "backlog/backlog.mjs"), ...args], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
+  const items = (topic) => JSON.parse(backlog("list", "--all", "--prd", topic, "--json").stdout);
+  const item = (topic, id) => items(topic).find((i) => i.id === id);
+  /** Files an item of TOPIC with STATUS, returning its id. */
+  const addItem = (topic, status, title) => {
+    const r = backlog("add", "bug", title, "--prd", topic, "--status", status, "--anyway");
+    expect(r.status, r.stderr).toBe(0);
+    return /added (\S+)/.exec(r.stdout)[1];
+  };
+  const ids = {};
+
+  beforeAll(() => {
+    writeFileSync(join(main, "plans/swp-plan.md"), PLAN);
+    writeFileSync(join(main, "plans/tri-plan.md"), PLAN);
+    writeFileSync(join(main, "plans/sl-plan.md"), `${PLAN}| 2 | 2 | not started | |\n`);
+    git(main, "add", "plans");
+    git(main, "commit", "-q", "-m", "chore: close-out plans");
+    for (const t of ["swp", "tri", "sl"]) {
+      expect(backlog("prd", "add", t).status).toBe(0);
+      landedTopic(t, { [`docs/${t}.md`]: `# ${t}\n` });
+    }
+    ids.swp = addItem("swp", "in-progress", "Close-out sweeps this half-done fix");
+    ids.other = addItem("elsewhere", "in-progress", "Another topic keeps its own work going");
+    ids.triIp = addItem("tri", "in-progress", "Tri topic work underway at close");
+    ids.triT = addItem("tri", "triaged", "Tri topic work not started yet");
+    ids.sl = addItem("sl", "in-progress", "Slice-left topic work still running");
+  }, scaledWait(60_000));
+
+  it("finish --dry-run sweeps nothing", () => {
+    const r = finish(["swp", "--dry-run"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^finish swp: act: /);
+    expect(item("swp", ids.swp).status).toBe("in-progress");
+    expect(existsSync(join(loops, "swp"))).toBe(true);
+  });
+
+  it("prd sweep on a topic with no in-progress item prints swept: none and commits nothing", () => {
+    const head = git(main, "rev-parse", "HEAD");
+    const r = backlog("prd", "sweep", "doc");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe("swept: none");
+    expect(git(main, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  it("finish lands a done topic's in-progress item with the close-out note and marks the topic done; another topic's is left alone", () => {
+    const r = finish(["swp"]);
+    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect(r.stdout).toContain(
+      `Close-out: no slice of swp is left, so its in-progress items landed: ${ids.swp}`,
+    );
+    const it = item("swp", ids.swp);
+    expect(it.status).toBe("landed");
+    expect(backlog("show", ids.swp).stdout).toMatch(
+      /Close-out \(\d{4}-\d\d-\d\d, [^)]+\): its topic is done\./,
+    );
+    expect(flagsOf("swp")).toEqual(["done"]);
+    expect(existsSync(join(loops, "swp"))).toBe(false);
+    expect(item("elsewhere", ids.other).status).toBe("in-progress");
+  });
+
+  it("with a triaged item as well, the in-progress one is swept and the topic stays open naming the triaged one", () => {
+    const d = finish(["tri"]);
+    expect(d.status, d.stderr).toBe(0);
+    expect(d.stdout).toMatch(new RegExp(`^finish tri: running: .*: ${ids.triT} aren't landed yet`));
+    expect(d.stdout).not.toContain(ids.triIp);
+    expect(item("tri", ids.triIp).status).toBe("in-progress");
+
+    const r = spawnSync("bash", [join(main, "loops/rm.sh"), "tri"], { cwd: main, encoding: "utf8", env });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain(
+      `Close-out: no slice of tri is left, so its in-progress items landed: ${ids.triIp}`,
+    );
+    expect(r.stdout).toContain(`Not marking tri done: ${ids.triT} aren't landed yet`);
+    expect(item("tri", ids.triIp).status).toBe("landed");
+    expect(item("tri", ids.triT).status).toBe("triaged");
+    expect(flagsOf("tri")).toEqual([]);
+    expect(existsSync(join(loops, "tri"))).toBe(true);
+  });
+
+  it("with a slice left, nothing is swept", () => {
+    const r = finish(["sl"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^finish sl: running: /);
+    const rm = spawnSync("bash", [join(main, "loops/rm.sh"), "sl"], { cwd: main, encoding: "utf8", env });
+    expect(rm.status).not.toBe(0);
+    expect(rm.stdout).toContain("Not marking sl done: slices 2 are still to run");
+    expect(rm.stdout).not.toMatch(/Close-out/);
+    expect(item("sl", ids.sl).status).toBe("in-progress");
+    expect(flagsOf("sl")).toEqual([]);
   });
 });

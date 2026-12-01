@@ -8,7 +8,9 @@
 //                work left (RISA-1248): a slice its plan still has to run
 //                (landed.mjs planLeft) or an item not landed (itemsLeftOf), as
 //                rm.sh's done check reads them; the why names it, and the
-//                dispatcher reopens the topic rather than finishing it
+//                dispatcher reopens the topic rather than finishing it. With no
+//                slice left, an in-progress item isn't left (RISA-1293): rm's
+//                close-out sweep lands it; inbox and triaged ones still are
 //       clean    landed, and nothing is left: no worktree, no slot, its row done
 //       wait     a recorded session is busy (a running call in any of its
 //                heartbeat records, or an event in the last idle minutes), or a
@@ -64,7 +66,7 @@ import { isMain } from "./is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
-import { doneFlags, itemsLeftOf, landedTopics, planAt, planLeft, tailOf } from "./landed.mjs";
+import { doneFlags, itemsLeft, itemsOf, landedTopics, planAt, planLeft, tailOf } from "./landed.mjs";
 import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -91,6 +93,8 @@ export const IDLE_MIN = 10;
  * @property {string[] | null} [slicesLeft]  the plan's slices still to run (planLeft; null: no
  *   slice table to read); left out: none
  * @property {string[] | null} [itemsLeft]   the topic's items not landed (null: unreadable); left out: none
+ * @property {string[]} [itemsInProgress]   those of them in-progress, which rm's close-out sweep
+ *   lands once no slice is left (RISA-1293); left out: none
  * @property {{ name: string, pid: number, heartbeats: Heartbeat[] }[]} [sessions]   the recorded live ones
  * @property {number[]} [unrecorded]     live claude pids in the worktree no record names
  * @property {{ branch: string, step?: string } | null} [journal]
@@ -186,7 +190,10 @@ export function finishDecision(facts) {
   /** @type {string[]} */ const left = [];
   if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
-  if (facts.itemsLeft?.length) left.push(`${facts.itemsLeft.join(", ")} aren't landed yet`);
+  // No slice left: the in-progress items are the close-out sweep's (rm.sh), not work left (RISA-1293).
+  const sweeps = facts.slicesLeft?.length === 0 ? new Set(facts.itemsInProgress ?? []) : new Set();
+  const items = (facts.itemsLeft ?? []).filter((id) => !sweeps.has(id));
+  if (items.length) left.push(`${items.join(", ")} aren't landed yet`);
   if (left.length)
     return {
       kind: "running",
@@ -342,7 +349,7 @@ function worktreeList(main) {
  * @param {{ main: string, env?: NodeJS.ProcessEnv, now?: number, reported?: string[],
  *   table?: Map<number, { ppid: number, args: string }>, cwdOf?: (pid: number) => string | null,
  *   claude?: string, rows?: { topic: string, flags: string[] }[] | null,
- *   itemsLeft?: (topic: string) => string[] | null }} opts   itemsLeft: a stand-in for itemsLeftOf
+ *   items?: (topic: string) => { id: string, status: string }[] | null }} opts   items: a stand-in for itemsOf
  * @returns {FinishFacts}
  */
 export function gatherFinish(topic, opts) {
@@ -386,9 +393,11 @@ export function gatherFinish(topic, opts) {
     } catch {
       /* no config: the branch's own copy */
     }
+    const items = opts.items ? opts.items(topic) : itemsOf(main, topic, env);
     work = {
       slicesLeft: planLeft(main, branch, trunk, planAt(main, branch, topic, planning)),
-      itemsLeft: opts.itemsLeft ? opts.itemsLeft(topic) : itemsLeftOf(main, topic, env),
+      itemsLeft: items && itemsLeft(items),
+      itemsInProgress: (items ?? []).filter((i) => i.status === "in-progress").map((i) => i.id),
     };
   }
 
