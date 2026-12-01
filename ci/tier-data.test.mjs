@@ -1,10 +1,10 @@
 // The core's tier data reader, on a sample project's data: what it answers, and
 // every shape it refuses.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -287,7 +287,7 @@ describe("tierDataProblems", () => {
 
 describe("tierDataOrExit", () => {
   it("gives a command one line and exit 2 for a broken tier file when it first reads it, never a stack", () => {
-    const root = mkdtempSync(join(tmpdir(), "tier-data-exit-"));
+    const root = tempDir("tier-data-exit-");
     try {
       writeFileSync(join(root, "broken.json"), JSON.stringify({ ...SAMPLE, tiers: [] }));
       const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -306,14 +306,14 @@ describe("tierDataOrExit", () => {
       expect(r.stderr).toMatch(/^ci: .*broken\.json: tiers: must be a list/);
       expect(r.stderr).not.toMatch(/\n\s+at /);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTemp(root);
     }
   });
 });
 
 describe("tierData", () => {
-  const root = mkdtempSync(join(tmpdir(), "tier-data-"));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("tier-data-");
+  afterAll(() => removeTemp(root));
 
   it("reads the file the config names, from the config's root, once", () => {
     writeFileSync(join(root, "sample.json"), JSON.stringify(SAMPLE));

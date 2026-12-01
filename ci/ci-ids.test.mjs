@@ -3,9 +3,9 @@
 // RISA-772). The modules read the config once, so each case runs in a fresh Node
 // on a throwaway config.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ let dir = "";
 let config = "";
 
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), "ci-ids-"));
+  dir = tempDir("ci-ids-");
   const raw = JSON.parse(readFileSync(/** @type {string} */ (process.env.RISA_CONFIG), "utf8"));
   Object.assign(raw.backlog, { idPrefix: "RISA", formerIdPrefix: "B", zoneOverflowItem: "RISA-750" });
   config = join(dir, "risa.json");
@@ -26,7 +26,7 @@ beforeAll(() => {
   raw.paths.tierData = fixtureTierData(dir).path;
   writeFileSync(config, JSON.stringify(raw));
 });
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => removeTemp(dir));
 
 /** What `code` prints (JSON), run as a module beside these files on the throwaway config. */
 const run = (/** @type {string} */ code) => {

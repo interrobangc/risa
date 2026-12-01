@@ -3,17 +3,9 @@
 // origin; the clones and the project are the test's own, never ~/.risa or this
 // checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { ghTarget, withInbox, withoutTrunkInbox } from "./inbox-move.mjs";
@@ -49,7 +41,7 @@ const storeCommits = () => Number(git(store, "rev-list", "--count", "--all") || 
 const originTip = () => git(origin, "rev-parse", "dev");
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "inbox-move-")));
+  root = realpathSync(tempDir("inbox-move-"));
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   const bin = join(root, "bin");
@@ -99,7 +91,7 @@ beforeEach(() => {
   git(dir, "commit", "-q", "-m", "init");
   git(dir, "push", "-q", "origin", "dev");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("backlog inbox to-repo", () => {
   it("refuses a public repo and a missing one, writing nothing", () => {

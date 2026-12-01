@@ -3,9 +3,9 @@
 // short while, and past that the command still succeeds and names the stale
 // entries and their repair. A throwaway repo in the OS temp dir.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
@@ -20,7 +20,7 @@ const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "u
 
 let root, repo, lock;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "backlog-index-lock-")));
+  root = realpathSync(tempDir("backlog-index-lock-"));
   repo = join(root, "repo");
   lock = join(repo, ".git", "index.lock");
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
@@ -33,7 +33,7 @@ beforeEach(() => {
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 /**
  * `backlog add …` in the repo with `lock` held from the start: throughout, or
