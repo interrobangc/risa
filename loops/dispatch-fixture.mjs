@@ -253,6 +253,11 @@ export function useDispatchRepo() {
       "resume.mjs",
       "account.mjs",
       "bye.mjs",
+      // The hub URL the keep-alive reads for the coordinator (live-backend.mjs hubEnv).
+      "live-backend.mjs",
+      "hub.mjs",
+      "hub-db.mjs",
+      "install.mjs",
     ])
       copyFileSync(join(HERE, f), scripts(f));
     // The job modules (the job tick, RISA-1202), whichever there are.
@@ -306,6 +311,8 @@ export function useDispatchRepo() {
       RISA_JOBS_DIR: "",
       // Off unless a test turns it on; never the machine's own inbox folder or Claude Code files.
       RISA_PICKUP_EVERY: "off",
+      // No hub unless a test names one: never the machine config's (no coordinator kept alive).
+      RISA_HUB_URL: "",
       RISA_INBOX_DIR: inboxDir,
       RISA_CLAUDE_PROJECTS: join(root, "projects"),
       RISA_CLAUDE_CONFIG: claudeConfig,
