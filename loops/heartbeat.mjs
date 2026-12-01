@@ -12,7 +12,8 @@
 //   <session>/session.json     the session itself (no agent_id): worktree from its cwd
 //   <session>/<agent id>.json  one subagent of that session
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
-// lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt }:
+// lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt, background,
+// subagents }:
 //   pid        the session's pid; a record whose pid isn't the live session's is stale
 //   worktree   the .loops/<name> worktree the agent works in, or null (unknown):
 //              a subagent's hook input carries the session's cwd, not the agent's,
@@ -36,6 +37,17 @@
 //              start, end, stop, prompt or wake clears it. A subagent's waiting
 //              Notification sets it on the session's own record too, and the
 //              subagent's other events clear it there.
+//   background { <tool_use_id>: { command, at, taskId } }, the Bash calls run with
+//              run_in_background, added at the call's end (taskId: the task id its
+//              response names, or null) and kept past a stop until the wake whose
+//              task notification names its tool-use id or task id
+//   subagents  { <tool_use_id>: { label, type, model, at, background, taskId } }, the
+//              Agent calls (label: its description; type: subagent_type; model: its
+//              model input, or null when it inherits), added at the call's start; a
+//              foreground one ends at the call's end, a background one (its taskId
+//              from the end's response) at its task notification, as background's do.
+//              Both keep at most MAX_RUNNING (the oldest go) and start empty with a
+//              new pid; a failed call adds none.
 //
 // The hook input is read by the host layer (host.mjs claudeInput): the event, the
 // agent and its type, the cwd, the tool, its input and its call's id, the prompt.
@@ -61,6 +73,24 @@ export const heartbeatDirOf = (/** @type {string} */ sessionsDir) => join(dirnam
  * wake-up), another session's or an agent's message, or another system tag. */
 const NOT_TYPED =
   /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b/;
+
+const str = (/** @type {unknown} */ v) => (typeof v === "string" && v.trim() !== "" ? v : null);
+
+/** The tags a task notification names, each occurrence (one wake may carry several). */
+const tagsIn = (/** @type {string} */ text, /** @type {string} */ tag) =>
+  [...text.matchAll(new RegExp(`<${tag}>\\s*([^<\\s]+)\\s*</${tag}>`, "g"))].map((m) => m[1]);
+
+/** Whether a tool input's run_in_background is set (the host may send it as a string). */
+const inBackground = (/** @type {any} */ toolInput) =>
+  toolInput?.run_in_background === true || toolInput?.run_in_background === "true";
+
+/** The task id a background launch's response names (a Bash's backgroundTaskId, an Agent's agentId), or null. */
+function taskIdOf(/** @type {unknown} */ response) {
+  if (!response || typeof response !== "object") return null;
+  const r = /** @type {any} */ (response);
+  const id = r.backgroundTaskId ?? r.agentId ?? r.taskId;
+  return typeof id === "string" && id ? id : null;
+}
 
 /** Whether a Notification of KIND waits on the user: a permission prompt or a dialog
  * (elicitation_dialog, …), never idle_prompt or auth_success. Pure. */
@@ -107,7 +137,9 @@ function pathsOf(/** @type {any} */ toolInput) {
  * @param {string} loops the main checkout's .loops
  * @returns {{ type: "start" | "end" | "stop" | "prompt" | "wake" | "notify", agent: string | null, agentType: string | null,
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
- *   cwdWorktree: string | null, transcript: string | null, prompted: boolean } | null}
+ *   cwdWorktree: string | null, transcript: string | null, prompted: boolean, background: boolean,
+ *   failed: boolean, taskId: string | null, agentCall: { label: string | null, type: string | null, model: string | null } | null,
+ *   closes: { toolUseIds: string[], taskIds: string[] } } | null}
  */
 export function heartbeatEvent(input, loops) {
   if (!input || typeof input !== "object") return null;
@@ -151,7 +183,33 @@ export function heartbeatEvent(input, loops) {
     transcript: rawAgent ? null : (c.transcript ?? null),
     // The user was there: a typed prompt, or a poll the session's own call put to them answered.
     prompted: type === "prompt" || (!rawAgent && c.event === "PostToolUse" && c.tool === "AskUserQuestion"),
+    background: inBackground(toolInput),
+    failed: c.event === "PostToolUseFailure",
+    taskId: type === "end" ? taskIdOf(input.tool_response) : null,
+    agentCall:
+      c.tool === "Agent"
+        ? {
+            label: str(toolInput?.description),
+            type: str(toolInput?.subagent_type),
+            model: str(toolInput?.model),
+          }
+        : null,
+    // The background work a task notification reports done.
+    closes:
+      type === "wake" && /<task-notification>/.test(/** @type {string} */ (c.prompt))
+        ? {
+            toolUseIds: tagsIn(/** @type {string} */ (c.prompt), "tool-use-id"),
+            taskIds: tagsIn(/** @type {string} */ (c.prompt), "task-id"),
+          }
+        : { toolUseIds: [], taskIds: [] },
   };
+}
+
+/** MAP with only its newest MAX_RUNNING entries (by `at`). Mutates and returns it. */
+function capped(/** @type {Record<string, { at: string }>} */ map) {
+  const keys = Object.keys(map).sort((a, b) => String(map[a].at).localeCompare(String(map[b].at)));
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RUNNING))) delete map[k];
+  return map;
 }
 
 /** The name SEEN counts most (the first to reach it on a tie), or null. */
@@ -187,6 +245,8 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     promptAt: base?.promptAt ?? null,
     busyAt: base?.busyAt ?? null,
     waitingAt: base?.waitingAt ?? null,
+    background: { ...(base?.background ?? {}) },
+    subagents: { ...(base?.subagents ?? {}) },
   };
   if (event.agent) {
     for (const w of event.worktrees) r.seen[w] = (r.seen[w] ?? 0) + 1;
@@ -201,6 +261,10 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
   if (event.type === "prompt" || event.type === "wake") {
     // A new turn: promptAt (a typed prompt's, above) and busyAt; no start, no stop.
     r.busyAt = at;
+    const { toolUseIds, taskIds } = event.closes;
+    for (const map of [r.background, r.subagents])
+      for (const k of Object.keys(map))
+        if (toolUseIds.includes(k) || (map[k].taskId && taskIds.includes(map[k].taskId))) delete map[k];
   } else if (event.type === "notify") {
     /* waitingAt alone */
   } else if (event.type === "start") {
@@ -209,12 +273,16 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     r.stoppedAt = null;
     const key = event.id ?? `${event.tool ?? "?"}@${at}`;
     r.running[key] = { tool: event.tool, at, ...(event.command ? { command: event.command } : {}) };
-    const keys = Object.keys(r.running).sort((a, b) =>
-      String(r.running[a].at).localeCompare(String(r.running[b].at)),
-    );
-    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RUNNING))) delete r.running[k];
+    capped(r.running);
+    if (event.agentCall) {
+      const { label, type, model } = event.agentCall;
+      r.subagents[key] = { label, type, model, at, background: event.background, taskId: null };
+      capped(r.subagents);
+    }
   } else if (event.type === "end") {
     r.lastEnd = at;
+    // A background command started when its call did (else, its start missed, now).
+    const startedAt = (event.id && r.running[event.id]?.at) || at;
     if (event.id && r.running[event.id]) delete r.running[event.id];
     else {
       // No id to match: the oldest unfinished call of the same tool ends.
@@ -223,7 +291,20 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
         .sort((a, b) => String(r.running[a].at).localeCompare(String(r.running[b].at)))[0];
       if (k) delete r.running[k];
     }
+    const sub = event.id ? r.subagents[event.id] : undefined;
+    if (sub && (!sub.background || event.failed)) delete r.subagents[/** @type {string} */ (event.id)];
+    else if (sub)
+      r.subagents[/** @type {string} */ (event.id)] = { ...sub, taskId: event.taskId ?? sub.taskId ?? null };
+    if (event.tool === "Bash" && event.background && !event.failed && event.command) {
+      r.background[event.id ?? `Bash@${at}`] = {
+        command: event.command,
+        at: startedAt,
+        taskId: event.taskId,
+      };
+      capped(r.background);
+    }
   } else {
+    // A stop ends the turn's calls; background work outlives it.
     r.stoppedAt = at;
     r.running = {};
   }
