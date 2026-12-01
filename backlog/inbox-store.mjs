@@ -28,6 +28,14 @@
 // `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
 // backlog-home.mjs. `files` lists the root only, so neither is read as a project's inbox.
 //
+// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, while the
+// pushed commit's marker (fleet-live.json, loops/live-backend.mjs) lists `messages`, the
+// write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
+// fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
+// this machine's hub state says down (hubQuiet), every error swallowed and the state never
+// written: it never fails or holds up a write by more than that, and a missed one is only a
+// later fetch. `storeFor`'s `hub` option injects the call.
+//
 // Run directly, it is the store CLI (the inbox session's entry point; see CLI below).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -39,7 +47,9 @@ import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 // A cycle (backlog-home.mjs uses storeFor): neither reads the other as it loads, and a
 // dynamic import here would deadlock on this file's top-level await.
 import { archiveText, backlogText } from "./backlog-home.mjs";
-import { MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
+import { hubCall } from "../loops/hub.mjs";
+import { MARKER_FILE, cacheDir, hubEnv, hubQuiet, parseMarker } from "../loops/live-backend.mjs";
+import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 import { withLock } from "./lock.mjs";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
@@ -59,6 +69,8 @@ export const BRANCH = "main";
 const REMOTE = "origin";
 const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
 const GIT_TIMEOUT_MS = 120_000;
+/** The store-moved wake-up's hub call may take this long. */
+export const MOVED_TIMEOUT_MS = 2_000;
 
 /** A store that can't be cloned, fetched for a write, or pushed to. */
 export class StoreError extends Error {
@@ -112,11 +124,32 @@ export const cloneName = (repo) => {
 };
 
 /**
- * The store for a git URL.
- * @param {string} repo the store repo's URL (a config's `inbox.repo`)
- * @param {{ env?: Record<string, string | undefined> }} [opts]
+ * The store's identity on the hub: a short hash of its remote in a normalised form (no
+ * scheme, user or port; an scp-style `host:path` as `host/path`; the host lower-cased; no
+ * `.git` or trailing slash), so an ssh and an https spelling of one store give one id.
+ * @param {string} repo
  */
-export function storeFor(repo, { env = process.env } = {}) {
+export const storeIdOf = (repo) => {
+  let s = String(repo).trim();
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(s);
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]+@/, "");
+  if (scheme) s = s.replace(/^([^/:]+):\d*(?=\/|$)/, "$1");
+  else s = s.replace(/^([^/:]+):(?!\/)/, "$1/");
+  s = s
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "")
+    .replace(/\/+$/, "");
+  s = s.replace(/^[^/]+/, (host) => host.toLowerCase());
+  return createHash("sha256").update(s).digest("hex").slice(0, 12);
+};
+
+/**
+ * The store for a git URL. HUB is the store-moved wake-up's hub call (default: hubCall
+ * with this machine's hub URL and a 2 s timeout, none with no URL).
+ * @param {string} repo the store repo's URL (a config's `inbox.repo`)
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any }} [opts]
+ */
+export function storeFor(repo, { env = process.env, hub } = {}) {
   const dir = join(storeRoot(env), cloneName(repo));
   /** git in the clone, its output untouched. */
   const run = (
@@ -256,6 +289,28 @@ export function storeFor(repo, { env = process.env } = {}) {
       { Error: StoreError },
     );
   };
+  /**
+   * The store-moved wake-up after a push of COMMIT: only while its marker lists `messages`
+   * and the hub state doesn't say down; every error swallowed, no state written.
+   * @param {string} commit
+   */
+  const moved = (commit) => {
+    try {
+      if (!parseMarker(show(commit, MARKER_FILE)).kinds.includes("messages")) return;
+      const procEnv = /** @type {NodeJS.ProcessEnv} */ (env);
+      if (hubQuiet({ dir: cacheDir(procEnv) })) return;
+      let call = hub;
+      if (!call) {
+        const withUrl = hubEnv(procEnv);
+        if (!withUrl[HUB_VAR]) return;
+        call = (op, args) => hubCall(op, args, { env: withUrl, timeoutMs: MOVED_TIMEOUT_MS });
+      }
+      const r = call("store.moved", { store: storeIdOf(repo) });
+      if (typeof r?.then === "function") r.then(undefined, () => {});
+    } catch {
+      // Only a wake-up: the watcher's next listen or the home's refetch sees the store.
+    }
+  };
   /** writeFiles' fetch-edit-push loop, under the write lock. */
   const writeLocked = (
     /** @type {string[]} */ files,
@@ -301,6 +356,7 @@ export function storeFor(repo, { env = process.env } = {}) {
         try {
           run(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]);
           tryRun(["update-ref", TRACKING, commit]);
+          moved(commit);
           return commit;
         } catch (e) {
           pushError = refusal(e);
