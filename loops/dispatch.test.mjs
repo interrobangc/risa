@@ -429,6 +429,8 @@ describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
           { name: "main", dir: mainDir() },
           { name: "backup", dir: backupDir() },
         ],
+        // The stop line under the swap line (99%), as before RISA-1402: the backup's exemption at the stop.
+        usage: { stop: { fiveHour: 98 } },
       }),
     );
     writeFileSync(stateFile(), JSON.stringify(current));
@@ -536,7 +538,7 @@ describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
 
   it("no usable backup (the backup at its drain line): 99% limits as before, no swap", () => {
     accountReading("reader-main", 99, mainDir());
-    accountReading("reader-backup", 96, backupDir());
+    accountReading("reader-backup", 98.5, backupDir());
     const env = accountsEnv({ account: "main" });
     const out = ok(["--dry-run"], env);
     expect(out).toMatch(/^nothing: usage is limited: 5h 99%, at or over the stop line 98%/);

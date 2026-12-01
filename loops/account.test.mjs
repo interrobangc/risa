@@ -432,7 +432,7 @@ describe("risa account status", () => {
     expect(run(["swap", "--why"]).status).toBe(2);
   });
 
-  it("shows the drain line the gates enforce: RISA_USAGE_DRAIN over the plan's, capped at the stop line", () => {
+  it("shows the drain line the gates enforce: RISA_USAGE_DRAIN over the machine config's, capped at the stop line", () => {
     const machine = {
       path: "/fictional/machine.json",
       repos: [],
@@ -451,14 +451,15 @@ describe("risa account status", () => {
       statusText(s, () => "no reading")
         .split("\n")[1]
         .replace(/^. solo {2}\/acct\/solo {2}/, "");
+    // The lower of the two windows' drain lines (RISA-1402: 98% of the 5-hour, 99% of the weekly), on every plan.
     let s = status({});
-    expect([s.accounts[0].drainLine, shown(s)]).toEqual([90, "Pro: drain line 90%"]);
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([98, "Pro, drain line 98%"]);
     s = status({ RISA_USAGE_DRAIN: "80" });
     expect([s.accounts[0].drainLine, shown(s)]).toEqual([80, "Pro, RISA_USAGE_DRAIN: drain line 80%"]);
     s = status({ RISA_USAGE_STOP: "85" });
-    expect([s.accounts[0].drainLine, shown(s)]).toEqual([85, "Pro: drain line 85%"]);
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([85, "Pro, RISA_USAGE_STOP: drain line 85%"]);
     s = status({}, null);
-    expect([s.accounts[0].drainLine, shown(s)]).toEqual([95, "plan unknown, drain line 95%"]);
+    expect([s.accounts[0].drainLine, shown(s)]).toEqual([98, "plan unknown, drain line 98%"]);
   });
 
   it("is routed from risa account, with a usage line", () => {

@@ -18,16 +18,14 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch-pick.mjs";
 import {
-  DRAIN_PERCENT,
   END_WAIT_MS,
-  PLAN_LINES,
-  STOP_PERCENT,
   SWAP_ERROR,
   SWAP_GRACE_MIN,
   drainDecision,
   drainHolds,
   drainLineFor,
   drainSettings,
+  configuredLines,
   isLanding,
   landingUnder,
   limitActions,
@@ -50,7 +48,8 @@ const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 const STALE = 15 * MIN;
 const iso = (ms) => new Date(ms).toISOString();
-const lines = { drain: DRAIN_PERCENT, stop: STOP_PERCENT };
+/** One line for both windows (drainDecision's `drain` and `stop`, with no per-window `lines`). */
+const lines = { drain: 95, stop: 98 };
 
 /** The merged usage of one session's reading, read just now. */
 const usageOf = (windows, extra = {}) =>
@@ -131,19 +130,27 @@ describe("the drain decision", () => {
   });
 
   it("RISA_USAGE_DRAIN, RISA_USAGE_STOP and RISA_USAGE_WATCH=off", () => {
-    expect(drainSettings({})).toEqual({ drain: 95, stop: 98, off: false, line: null });
+    expect(drainSettings({})).toEqual({
+      drain: 98,
+      stop: 99.5,
+      lines: { drain: { fiveHour: 98, weekly: 99 }, stop: { fiveHour: 99.5, weekly: 99.5 } },
+      off: false,
+      line: null,
+    });
     expect(drainSettings({ RISA_USAGE_DRAIN: "70", RISA_USAGE_STOP: "95" })).toEqual({
       drain: 70,
       stop: 95,
+      lines: { drain: { fiveHour: 70, weekly: 70 }, stop: { fiveHour: 95, weekly: 95 } },
       off: false,
       line: "RISA_USAGE_DRAIN: drain line 70%",
     });
     expect(drainSettings({ RISA_USAGE_DRAIN: "nope", RISA_USAGE_STOP: "-1" })).toMatchObject({
-      drain: 95,
-      stop: 98,
+      drain: 98,
+      stop: 99.5,
     });
     // A drain line over the stop line drains at the stop line.
-    expect(drainSettings({ RISA_USAGE_DRAIN: "99" }).drain).toBe(98);
+    expect(drainSettings({ RISA_USAGE_DRAIN: "99.8" }).lines.drain).toEqual({ fiveHour: 99.5, weekly: 99.5 });
+    expect(drainSettings({ RISA_USAGE_STOP: "98.5" }).lines.drain).toEqual({ fiveHour: 98, weekly: 98.5 });
     const off = drainSettings({ RISA_USAGE_WATCH: "off" });
     expect(decide(usageOf({ fiveHour: { percent: 100 } }), off)).toMatchObject({
       state: "normal",
@@ -570,16 +577,11 @@ describe("the drain line follows the account's plan", () => {
     return dir;
   };
 
-  it("drainLineFor: each tier key, the organization type, and any other plan or none at 95%", () => {
-    const line = (key) => drainLineFor({ key, label: key });
-    expect(line("default_claude_max_20x")).toBe(97);
-    expect(line("default_claude_max_5x")).toBe(95);
-    expect(line("default_claude_pro")).toBe(90);
-    expect(line("claude_pro")).toBe(90);
-    expect(line("claude_max")).toBe(95);
-    for (const key of ["claude_team", "toString", ""]) expect(line(key)).toBe(DRAIN_PERCENT);
-    expect(drainLineFor(null)).toBe(DRAIN_PERCENT);
-    expect(Object.values(PLAN_LINES).every((p) => p.line <= STOP_PERCENT)).toBe(true);
+  it("drainLineFor: the lower drain line, the same on every plan (RISA-1402)", () => {
+    for (const key of ["default_claude_max_20x", "default_claude_max_5x", "claude_pro", "claude_team", ""])
+      expect(drainLineFor({ key, label: key })).toBe(98);
+    expect(drainLineFor(null)).toBe(98);
+    expect(drainLineFor(null, { RISA_USAGE_DRAIN: "90" })).toBe(90);
   });
 
   it("planOf reads the account's .claude.json: the tier, else the organization type; null when missing", () => {
@@ -653,55 +655,94 @@ describe("the drain line follows the account's plan", () => {
     });
   });
 
-  it("drainSettings: the plan's line, RISA_USAGE_DRAIN over every plan, never above the stop line", () => {
+  it("drainSettings: the same lines on every plan; the why names the window's own line", () => {
     const max5 = { key: "default_claude_max_5x", label: "Max 5x" };
-    const max20 = { key: "default_claude_max_20x", label: "Max 20x" };
     const pro = { key: "claude_pro", label: "Pro" };
-    expect(drainSettings({}, max20)).toMatchObject({ drain: 97, line: "Max 20x: drain line 97%" });
-    expect(drainSettings({}, max5)).toMatchObject({ drain: 95, line: "Max 5x: drain line 95%" });
-    expect(drainSettings({}, pro)).toMatchObject({ drain: 90, line: "Pro: drain line 90%" });
-    expect(drainSettings({}, null)).toMatchObject({ drain: 95, line: null });
-    for (const plan of [max20, pro, null])
-      expect(drainSettings({ RISA_USAGE_DRAIN: "80" }, plan)).toMatchObject({
-        drain: 80,
-        line: "RISA_USAGE_DRAIN: drain line 80%",
-      });
-    expect(drainSettings({ RISA_USAGE_STOP: "96" }, max20)).toMatchObject({
-      drain: 96,
-      line: "Max 20x: drain line 96%",
-    });
-    // The why names the plan and its line.
-    const d = decide(usageOf({ fiveHour: { percent: 96 } }), drainSettings({}, max5));
-    expect(d.why).toMatch(/^5h 96%, at or over Max 5x: drain line 95% \(until \d\d:\d\d\)$/);
-    expect(decide(usageOf({ fiveHour: { percent: 96 } }), drainSettings({}, max20)).why).toBe(
-      "under the drain line (Max 20x: drain line 97%)",
+    for (const plan of [max5, pro, null])
+      expect(drainSettings({}, plan)).toMatchObject({ drain: 98, stop: 99.5, line: null });
+    const d = decide(usageOf({ fiveHour: { percent: 98.2 } }), drainSettings({}, max5));
+    expect(d.why).toMatch(/^5h 98.2%, at or over the drain line 98% \(until \d\d:\d\d\)$/);
+    expect(decide(usageOf({ sevenDay: { percent: 98.5 } }), drainSettings({}, max5)).why).toBe(
+      "under the drain line",
     );
   });
 
-  it("sessionDrains: two accounts at 96%, Max 20x normal and Max 5x draining, each why naming its plan", () => {
+  it("sessionDrains: two accounts at 98.5% on the weekly and the 5-hour window, each on its own window's line", () => {
     const [A, B] = ["/tmp/fictional-claude-max20", "/tmp/fictional-claude-max5"];
     const plans = {
       [A]: { key: "default_claude_max_20x", label: "Max 20x" },
       [B]: { key: "default_claude_max_5x", label: "Max 5x" },
     };
-    const at96 = (session, acct) => ({
+    const at = (session, acct, window) => ({
       session,
       account: acct,
-      windows: { fiveHour: { percent: 96, at: iso(NOW - MIN), resetsAt: iso(NOW + 60 * MIN) } },
+      windows: { [window]: { percent: 98.5, at: iso(NOW - MIN), resetsAt: iso(NOW + 60 * MIN) } },
     });
-    const d = sessionDrains([at96("prd-a", A), at96("prd-b", B)], ["prd-a", "prd-b"], {
+    const d = sessionDrains([at("prd-a", A, "sevenDay"), at("prd-b", B, "fiveHour")], ["prd-a", "prd-b"], {
       ...drainSettings({}),
       now: NOW,
       staleMs: STALE,
       env: {},
       planOf: (a) => plans[a] ?? null,
     });
-    expect(d["prd-a"]).toMatchObject({
-      state: "normal",
-      why: "under the drain line (Max 20x: drain line 97%)",
-    });
+    expect(d["prd-a"]).toMatchObject({ state: "normal", why: "under the drain line" });
     expect(d["prd-b"].state).toBe("draining");
-    expect(d["prd-b"].why).toMatch(/^5h 96%, at or over Max 5x: drain line 95% /);
+    expect(d["prd-b"].why).toMatch(/^5h 98.5%, at or over the drain line 98% /);
+  });
+});
+
+describe("the lines per window, from the machine config, read at each call (RISA-1402)", () => {
+  const tmp = tempDir("risa-drain-lines-");
+  afterAll(() => removeTemp(tmp));
+  const settings = (/** @type {Record<string, string>} */ env = {}) => drainSettings(env);
+  const at = (/** @type {Record<string, string>} */ env, window, percent) =>
+    decide(usageOf({ [window]: { percent } }), settings(env)).state;
+
+  it("with no config: the 5-hour window drains from 98%, the weekly from 99%, either stops at 99.5%", () => {
+    expect(at({}, "fiveHour", 97.9)).toBe("normal");
+    expect(at({}, "fiveHour", 98)).toBe("draining");
+    expect(at({}, "sevenDay", 98.9)).toBe("normal");
+    expect(at({}, "sevenDay", 99)).toBe("draining");
+    expect(at({}, "fiveHour", 99.4)).toBe("draining");
+    for (const w of ["fiveHour", "sevenDay"]) expect(at({}, w, 99.5)).toBe("limited");
+    const d = decide(usageOf({ fiveHour: { percent: 99.5 } }), settings());
+    expect(d.why).toMatch(/^5h 99\.5%, at or over the stop line 99\.5% /);
+  });
+
+  it("the machine config's keys move each line; the env overrides them; an edit is read at the next call", () => {
+    const file = join(tmp, "machine.json");
+    const env = { RISA_MACHINE_CONFIG: file };
+    const write = (usage) => writeFileSync(file, JSON.stringify({ repos: [], usage }));
+    write({ drain: { fiveHour: 90, weekly: 95 }, stop: { fiveHour: 96, weekly: 97 } });
+    expect(configuredLines(env)).toEqual({
+      drain: { fiveHour: 90, weekly: 95 },
+      stop: { fiveHour: 96, weekly: 97 },
+    });
+    expect(at(env, "fiveHour", 89.9)).toBe("normal");
+    expect(at(env, "fiveHour", 90)).toBe("draining");
+    expect(at(env, "sevenDay", 94.9)).toBe("normal");
+    expect(at(env, "sevenDay", 95)).toBe("draining");
+    expect(at(env, "fiveHour", 96)).toBe("limited");
+    expect(at(env, "sevenDay", 96)).toBe("draining");
+    expect(at(env, "sevenDay", 97)).toBe("limited");
+    expect(settings(env).line).toBe("machine config: drain lines 5h 90%, 7d 95%");
+    const both = decide(usageOf({ fiveHour: { percent: 96 }, sevenDay: { percent: 97 } }), settings(env));
+    expect(both.why).toContain("at or over the stop lines 5h 96%, 7d 97%");
+    // The env wins, for both windows.
+    expect(at({ ...env, RISA_USAGE_DRAIN: "80" }, "fiveHour", 80)).toBe("draining");
+    expect(at({ ...env, RISA_USAGE_DRAIN: "80" }, "sevenDay", 80)).toBe("draining");
+    expect(at({ ...env, RISA_USAGE_STOP: "99" }, "fiveHour", 98)).toBe("draining");
+    expect(at({ ...env, RISA_USAGE_STOP: "99" }, "sevenDay", 98.9)).toBe("draining");
+    expect(at({ ...env, RISA_USAGE_STOP: "99" }, "sevenDay", 99)).toBe("limited");
+    // An edit counts at the next call, with nothing restarted.
+    write({ drain: { fiveHour: 70 } });
+    expect(at(env, "fiveHour", 75)).toBe("draining");
+    expect(at(env, "sevenDay", 98.9)).toBe("normal");
+    expect(drainLineFor(null, env)).toBe(70);
+    // A config that doesn't load: the defaults (machine.mjs check names its problems).
+    write({ drain: { fiveHour: 120 } });
+    expect(configuredLines(env)).toEqual(configuredLines({}));
+    expect(at(env, "fiveHour", 97.9)).toBe("normal");
   });
 });
 
@@ -974,14 +1015,14 @@ describe("new.sh slice while draining", () => {
   afterAll(() => removeTemp(root));
 
   it("refuses a new slice worktree while draining or limited, with the reason", () => {
-    for (const percent of [96, 99]) {
+    for (const percent of [98, 99.7]) {
       reading(percent);
       try {
         const r = newSlice();
         expect(r.status, r.out).toBe(1);
         expect(r.out).toMatch(
           new RegExp(
-            `refused: slice t-1: usage is ${percent === 96 ? "draining" : "limited"}: 5h ${percent}%`,
+            `refused: slice t-1: usage is ${percent === 98 ? "draining" : "limited"}: 5h ${percent}%`,
           ),
         );
         expect(r.out).toContain("no new slice worktree until it resets");
@@ -1001,7 +1042,7 @@ describe("new.sh slice while draining", () => {
       });
     const allowFile = join(loops, ".drain-allow");
     try {
-      reading(96);
+      reading(98);
       const set = dispatch("--allow", "t");
       expect(set.status, set.stderr).toBe(0);
       expect(set.stdout).toContain(
@@ -1024,7 +1065,7 @@ describe("new.sh slice while draining", () => {
 
       // At the stop the allowance ends.
       dispatch("--allow", "t");
-      reading(99);
+      reading(99.7);
       r = newSlice();
       expect(r.status, r.out).toBe(1);
       expect(r.out).toContain("refused: slice t-1: usage is limited");
@@ -1034,7 +1075,7 @@ describe("new.sh slice while draining", () => {
       const cleared = dispatch("--allow", "none");
       expect(cleared.stdout).toContain("drain allowance: none (was t)");
       expect(existsSync(allowFile)).toBe(false);
-      reading(96);
+      reading(98);
       r = newSlice();
       expect(r.status, r.out).toBe(1);
       fresh();

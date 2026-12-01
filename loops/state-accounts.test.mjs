@@ -4,7 +4,7 @@
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PLAN_LINES } from "./drain.mjs";
+import { drainLineFor } from "./drain.mjs";
 import { LOGIN_TTL_MS, fingerprintOf, loginOf, scanAccounts } from "./state-accounts.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
@@ -212,10 +212,15 @@ describe("scanAccounts: usage and headroom", () => {
       env: w.env,
     });
     expect(ember.plan).toBe("default_claude_max_5x");
-    expect(ember.headroom).toBe(PLAN_LINES.default_claude_max_5x.line - 72);
+    expect(ember.headroom).toBe(drainLineFor(null) - 72);
     expect(ember.stalledUntil).toBe(reset);
     expect(ember.sessions).toBe(2);
-    expect(main).toMatchObject({ plan: "max", headroom: 95 - 30, stalledUntil: null, sessions: 1 });
+    expect(main).toMatchObject({
+      plan: "max",
+      headroom: drainLineFor(null) - 30,
+      stalledUntil: null,
+      sessions: 1,
+    });
     expect(Object.keys(ember).sort()).toEqual(
       [
         "fiveHour",
