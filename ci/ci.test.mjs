@@ -343,6 +343,46 @@ describe("ci run", () => {
     expect(w.pushes()).toHaveLength(1);
   });
 
+  describe("a verdict missing when the run completes (RISA-1434)", () => {
+    const downloads = (/** @type {any} */ w) =>
+      w.calls.filter((/** @type {string} */ c) => c.startsWith("gh run download"));
+    /** A world whose download fails `misses` times before it works. */
+    const lagging = (/** @type {number} */ misses, opts = {}) => {
+      const w = world(opts);
+      const gh = w.io.gh;
+      let failed = 0;
+      w.io.gh = (args) =>
+        args[1] === "download" && failed++ < misses
+          ? (w.calls.push(`gh ${args.join(" ")}`), { ok: false, out: "" })
+          : gh(args);
+      return w;
+    };
+
+    it("rereads a download that fails once and takes the green verdict", async () => {
+      const w = lagging(1);
+      expect(await request(w)).toBe(EXIT.green);
+      expect(downloads(w)).toHaveLength(2);
+      expect(w.lines.at(-1)).not.toMatch(/unknown/);
+    });
+
+    it("reads unknown after a bounded number of tries, a poll apart", async () => {
+      const w = lagging(Infinity);
+      const start = w.io.now();
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(w.lines.at(-1)).toMatch(/no verdict/);
+      expect(downloads(w)).toHaveLength(4);
+      expect(w.io.now() - start).toBe(3 * w.io.pollMs);
+      expect(w.pushes()).toHaveLength(1);
+    });
+
+    it("reads a verdict for another commit as unknown without rereading", async () => {
+      const w = world({ verdict: { ...green, commit: OTHER } });
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(w.lines.at(-1)).toMatch(/another commit/);
+      expect(downloads(w)).toHaveLength(1);
+    });
+  });
+
   it("reads an unreachable GitHub as unknown and pushes nothing", async () => {
     const w = world({ reachable: false });
     expect(await request(w)).toBe(EXIT.unknown);
