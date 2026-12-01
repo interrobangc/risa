@@ -900,6 +900,20 @@ describe("plan and backlog", () => {
     }
   });
 
+  it("both planner prompts send docs, the preferences file and past PRDs to helpers: Sonnet for lookups, Opus allowed", () => {
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      const line = plan.split("\n").find((l) => l.startsWith("- **Research through helpers")) ?? "";
+      expect(line).toContain("code, docs, the preferences file and past PRDs and plans alike");
+      expect(line).toContain("only a quick lookup (one known file and line) stays inline");
+      expect(line).toContain(
+        'on Sonnet (`model: "sonnet"`; the Explore type where you have it) for lookups and surveys',
+      );
+      expect(line).toContain(
+        'Opus (`model: "opus"`) is allowed for research whose answer rests on a long chain of reasoning',
+      );
+    }
+  });
+
   it("both planner prompts land into a log outside the worktree and show only the Landed line", () => {
     for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
       expect(plan).toContain('land-plan-T.log" 2>&1');
@@ -1224,7 +1238,8 @@ describe("plan and backlog", () => {
       "**To triage:** each item you triaged with the topic you proposed and why",
       "Whenever ingest files new items, triage them",
       "one that fits two takes the first that applies in that order, a tie-break for triage only",
-      "Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper",
+      "Hand code and doc research (an answer for the user, a report to check) to a read-only Sonnet helper",
+      "only a quick lookup (one known file and line) stays inline. Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper",
       "Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.",
       // A PRD.
       "ingest, the registry and the waiting items",
