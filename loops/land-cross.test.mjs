@@ -6,7 +6,7 @@
 // topic's landing and release tags. Each refusal, each pass, and a branch with
 // neither, untouched.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -95,9 +95,6 @@ Stack: no · Reads: none · Tests: unit · Repo: side
   let wt = "";
   let env = {};
   const sideBranch = "feature/fixture-throwaway-x";
-  const record = (/** @type {string} */ text) =>
-    writeFileSync(join(gitIn(wt, "rev-parse", "--absolute-git-dir"), "side-checked"), `${text}\n`);
-  const tip = () => gitIn(side, "rev-parse", sideBranch);
   const land = (/** @type {string[]} */ args = [], extra = {}) => landWith({ ...env, ...extra }, ...args);
 
   beforeEach(() => {
@@ -114,24 +111,14 @@ Stack: no · Reads: none · Tests: unit · Repo: side
     branch({ "plans/throwaway-x-plan.md": plan });
   });
 
-  it("refuses while the side's branch has no full check on its tip, naming the side and the step", () => {
-    const risa = join(repo, ".loops", "throwaway-x", "bin", "risa");
-    let r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`land: side side (${wt}) has no full check on its tip ${tip().slice(0, 8)}`);
-    expect(r.stderr).toContain(`\`${risa} check\` there`);
-    record(`${tip()} quick base why`);
-    expect(land().stderr).toContain("has no full check on its tip");
-    record(`${gitIn(side, "rev-parse", "main")} full`);
-    expect(land().stderr).toContain("has no full check on its tip");
-    record(`${tip()} full`);
-    r = land();
+  it("passes a clean, synced side with no full check record: the side's own PR runs its tests", () => {
+    const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(passed(r)).toBe(true);
+    expect(existsSync(join(gitIn(wt, "rev-parse", "--absolute-git-dir"), "side-checked"))).toBe(false);
   });
 
   it("refuses while the side's branch lags its trunk: sync there", () => {
-    record(`${tip()} full`);
     commitIn(side, { "trunk.txt": "t" }, "trunk moves");
     const r = land();
     expect(r.status).toBe(1);
@@ -140,11 +127,11 @@ Stack: no · Reads: none · Tests: unit · Repo: side
   });
 
   it("refuses while the side's worktree is dirty", () => {
-    record(`${tip()} full`);
     writeFileSync(join(wt, "side.txt"), "changed");
     const r = land();
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(`land: side side (${wt}) has uncommitted changes: commit them, then`);
+    expect(r.stderr).not.toContain("check`");
   });
 
   it("refuses a side this machine doesn't list, and a side with no branch yet", () => {
@@ -157,6 +144,7 @@ Stack: no · Reads: none · Tests: unit · Repo: side
   });
 
   it("--force with a skeptic's go keeps the gate; --force --by-user skips it, and says so", () => {
+    writeFileSync(join(wt, "side.txt"), "changed");
     const id = recordVerdict(join(root, "skeptic"), {
       kind: "land",
       verdict: "go",
@@ -168,7 +156,7 @@ Stack: no · Reads: none · Tests: unit · Repo: side
     let r = land(["--force", "--skeptic", id]);
     expect(r.stdout).toContain("--force: skeptic");
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("has no full check on its tip");
+    expect(r.stderr).toContain("has uncommitted changes");
     r = land(["--force"]);
     expect(r.status).toBe(1);
     r = land(["--force", "--by-user"]);

@@ -6,11 +6,11 @@
 //   - homeGate({ homeMain, topic, planText }): the home's prd/ branch, in a
 //     `tool.self` repo, of a plan whose slices name sides. For each side (in plan
 //     order): it is found on this machine (cross.mjs projectNamed), its topic
-//     branch exists, its topic worktree is there and clean, the branch contains
-//     the side's trunk, and the worktree's full-check record (`<git dir>/<side
-//     name>-checked`, `<sha> full`, as `check` writes it and rm reads it) is on
-//     the branch's tip. Otherwise one line naming the side and the step to run
-//     there with the home's Risa command (`<home topic worktree>/bin/risa`).
+//     branch exists, its topic worktree is there and clean, and the branch
+//     contains the side's trunk. No full local check: each side lands by its own
+//     PR, whose CI runs its tests. Otherwise one line naming the side and the
+//     step to run there with the home's Risa command (`<home topic
+//     worktree>/bin/risa`).
 //   - sideGate({ sideMain, branch, releasesDir }): a side's branch, one with a
 //     marker. The home's trunk holds the topic's last landing (landed.mjs's
 //     lastLanding on the home's prd/ branch); the side's `risaVersion` at the
@@ -30,7 +30,7 @@
 //       a usage error or a config that doesn't load. --main defaults to the
 //       current checkout's main one.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -88,24 +88,13 @@ export function homeGate({ homeMain, topic, planText, homeConfig, env = process.
     const wt = join(p.main, names.worktree);
     const at = `side ${name} (${wt})`;
     if (!hasBranch(p.main, names.prd))
-      return `land: ${at} has no branch ${names.prd}: start its slices (\`${risa} slice ${topic} <n>\`), then sync and check there`;
+      return `land: ${at} has no branch ${names.prd}: start its slices (\`${risa} slice ${topic} <n>\`), then sync there`;
     if (!existsSync(wt) || git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]) !== names.prd)
-      return `land: ${at} isn't a worktree on ${names.prd}: put its topic worktree back, then \`${risa} sync\` and \`${risa} check\` there`;
+      return `land: ${at} isn't a worktree on ${names.prd}: put its topic worktree back, then \`${risa} sync\` there`;
     if (git(wt, ["status", "--porcelain"]))
-      return `land: ${at} has uncommitted changes: commit them, then \`${risa} check\` there`;
+      return `land: ${at} has uncommitted changes: commit them, then \`${risa} sync\` there`;
     if (!gitOk(p.main, ["merge-base", "--is-ancestor", trunk, names.prd]))
-      return `land: ${at} lags its trunk ${trunk}: \`${risa} sync\`, then \`${risa} check\` there`;
-    const tip = git(p.main, ["rev-parse", names.prd]);
-    const gitDir = git(wt, ["rev-parse", "--absolute-git-dir"]);
-    let record = "";
-    try {
-      record = gitDir ? readFileSync(join(gitDir, `${p.config.name}-checked`), "utf8").trim() : "";
-    } catch {
-      /* no record: never checked */
-    }
-    const [sha, mode] = record.split(/\s+/);
-    if (sha !== tip || mode !== "full")
-      return `land: ${at} has no full check on its tip ${(tip ?? "").slice(0, 8)}: \`${risa} check\` there (full, not --quick)`;
+      return `land: ${at} lags its trunk ${trunk}: \`${risa} sync\` there`;
   }
   return null;
 }
