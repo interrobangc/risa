@@ -114,6 +114,144 @@ describe("heartbeatEvent and applyHeartbeat", () => {
   });
 });
 
+describe("background commands and subagents", () => {
+  const facts = (min = 0) => ({ session: "prd-topic", pid: PID, now: NOW + min * 60_000 });
+  const at = (min) => new Date(NOW + min * 60_000).toISOString();
+  const ev = (input) => heartbeatEvent({ cwd: `${LOOPS}/topic`, ...input }, LOOPS);
+  const bash = (event, id, extra = {}) =>
+    ev({
+      hook_event_name: event,
+      tool_name: "Bash",
+      tool_use_id: id,
+      tool_input: { command: "risa job run --label check -- risa check", run_in_background: true },
+      ...extra,
+    });
+  const agent = (event, id, input = {}, extra = {}) =>
+    ev({
+      hook_event_name: event,
+      tool_name: "Agent",
+      tool_use_id: id,
+      tool_input: { description: "Find the readers", prompt: "…", subagent_type: "Explore", ...input },
+      ...extra,
+    });
+  // A task notification in the shape the host delivers it.
+  const notification = ({ taskId, toolUseId, summary = "Background command finished" }) =>
+    ev({
+      hook_event_name: "UserPromptSubmit",
+      prompt: [
+        "<task-notification>",
+        `<task-id>${taskId}</task-id>`,
+        ...(toolUseId ? [`<tool-use-id>${toolUseId}</tool-use-id>`] : []),
+        `<output-file>/tmp/fixture/tasks/${taskId}.output</output-file>`,
+        "<status>completed</status>",
+        `<summary>${summary}</summary>`,
+        "</task-notification>",
+      ].join("\n"),
+    });
+  const launched = () => {
+    let r = applyHeartbeat(null, bash("PreToolUse", "toolu_b1"), facts(0));
+    r = applyHeartbeat(
+      r,
+      bash("PostToolUse", "toolu_b1", { tool_response: { stdout: "", backgroundTaskId: "bk1" } }),
+      facts(1),
+    );
+    return r;
+  };
+
+  it("a background Bash stays past its end and a Stop, with its command, until its notification names its tool-use id", () => {
+    let r = launched();
+    expect(r.running).toEqual({});
+    expect(r.background).toEqual({
+      toolu_b1: { command: "risa job run --label check -- risa check", at: at(0), taskId: "bk1" },
+    });
+    r = applyHeartbeat(r, ev({ hook_event_name: "Stop" }), facts(2));
+    expect(Object.keys(r.background)).toEqual(["toolu_b1"]);
+    // Another task's notification leaves it.
+    r = applyHeartbeat(r, notification({ taskId: "bk9", toolUseId: "toolu_b9" }), facts(3));
+    expect(Object.keys(r.background)).toEqual(["toolu_b1"]);
+    r = applyHeartbeat(r, notification({ taskId: "bk1", toolUseId: "toolu_b1" }), facts(4));
+    expect(r.background).toEqual({});
+    expect(r.busyAt).toBe(at(4));
+  });
+
+  it("a notification naming only the task id ends it too; a foreground or failed Bash adds none", () => {
+    let r = applyHeartbeat(launched(), notification({ taskId: "bk1" }), facts(2));
+    expect(r.background).toEqual({});
+    r = applyHeartbeat(
+      r,
+      ev({
+        hook_event_name: "PostToolUse",
+        tool_name: "Bash",
+        tool_use_id: "t2",
+        tool_input: { command: "ls" },
+      }),
+      facts(3),
+    );
+    r = applyHeartbeat(r, bash("PostToolUseFailure", "t3"), facts(4));
+    expect(r.background).toEqual({});
+  });
+
+  it("a foreground Agent is a subagent from its start to its end", () => {
+    let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a1"), facts(0));
+    expect(r.subagents).toEqual({
+      toolu_a1: {
+        label: "Find the readers",
+        type: "Explore",
+        model: null,
+        at: at(0),
+        background: false,
+        taskId: null,
+      },
+    });
+    const sonnet = applyHeartbeat(null, agent("PreToolUse", "toolu_a2", { model: "sonnet" }), facts(0));
+    expect(sonnet.subagents.toolu_a2.model).toBe("sonnet");
+    r = applyHeartbeat(r, agent("PostToolUse", "toolu_a1"), facts(1));
+    expect(r.subagents).toEqual({});
+  });
+
+  it("a background Agent stays past its end and a Stop until its notification", () => {
+    const bg = { run_in_background: "true" };
+    let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a1", bg), facts(0));
+    expect(r.subagents.toolu_a1).toMatchObject({ background: true });
+    r = applyHeartbeat(
+      r,
+      agent("PostToolUse", "toolu_a1", bg, { tool_response: { status: "async_launched", agentId: "a5f1" } }),
+      facts(1),
+    );
+    r = applyHeartbeat(r, ev({ hook_event_name: "Stop" }), facts(2));
+    expect(r.subagents.toolu_a1).toMatchObject({ background: true, taskId: "a5f1", at: at(0) });
+    expect(r.running).toEqual({});
+    const byTask = applyHeartbeat(
+      r,
+      notification({ taskId: "a5f1", summary: 'Agent "x" finished' }),
+      facts(3),
+    );
+    expect(byTask.subagents).toEqual({});
+    r = applyHeartbeat(r, notification({ taskId: "a5f1", toolUseId: "toolu_a1" }), facts(3));
+    expect(r.subagents).toEqual({});
+  });
+
+  it("each keeps at most 20, the oldest going; a new pid starts both empty", () => {
+    let r = null;
+    for (let i = 1; i <= 21; i++) {
+      r = applyHeartbeat(r, agent("PreToolUse", `toolu_a${i}`, { run_in_background: true }), facts(i));
+      r = applyHeartbeat(r, bash("PreToolUse", `toolu_b${i}`), facts(i));
+      r = applyHeartbeat(r, bash("PostToolUse", `toolu_b${i}`), facts(i));
+    }
+    expect(Object.keys(r.subagents)).toHaveLength(20);
+    expect(r.subagents).not.toHaveProperty("toolu_a1");
+    expect(r.subagents).toHaveProperty("toolu_a21");
+    expect(Object.keys(r.background)).toHaveLength(20);
+    expect(r.background).not.toHaveProperty("toolu_b1");
+    expect(r.background).toHaveProperty("toolu_b21");
+    const fresh = applyHeartbeat(r, ev({ hook_event_name: "PreToolUse", tool_name: "Read" }), {
+      ...facts(30),
+      pid: PID + 1,
+    });
+    expect([fresh.background, fresh.subagents]).toEqual([{}, {}]);
+  });
+});
+
 describe("the user's prompts", () => {
   const facts = (min = 0) => ({ session: "backlog", pid: PID, now: NOW + min * 60_000 });
   const at = (min) => new Date(NOW + min * 60_000).toISOString();
