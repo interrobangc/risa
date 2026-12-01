@@ -100,6 +100,7 @@ import { age } from "./asks.mjs";
 import { listMessages, markDelivered, ownMailbox, readConsoleKey, speakerOf } from "./messages.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
+import { coordinatorLiveIn } from "./coordinator.mjs";
 
 const require = createRequire(import.meta.url);
 const MIN_MS = 60_000;
@@ -611,7 +612,10 @@ export function sizeNote(
 //
 // The project's main backlog session (kind `backlog`, named `backlog`) gets the
 // waiting messages of its mailbox (messages.mjs) at its own next tool call, never a
-// subagent's: three at most, then a line naming `messages`. Each is stamped
+// subagent's: three at most, then a line naming `messages`. While a coordinator is live
+// (coordinator.mjs coordinatorLiveIn, on this sessions folder) it is the mailbox's one
+// reader: the coordinator session (kind `coordinator`, named `coordinator`) gets them
+// instead, and the backlog session none, nothing stamped (agent-roles). Each is stamped
 // delivered once it is in the hook's output. A mailbox that can't be read gives none.
 // A console message that verifies (messages.mjs's verifyConsole) is the user's word,
 // under its own header; one that doesn't is a peer's, marked an unverified claim.
@@ -655,7 +659,7 @@ export function messagesNote(list, more, now = Date.now(), key = null) {
 
 const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.text === "string";
 
-/** The main backlog session's undelivered messages (its first few, and how many more), or null. */
+/** The mailbox reader's undelivered messages (its first few, and how many more), or null. */
 function waitingMessages(
   /** @type {any} */ session,
   /** @type {string} */ name,
@@ -663,12 +667,16 @@ function waitingMessages(
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
 ) {
-  if (session.kind !== "backlog" || name !== "backlog") return null;
+  const backlog = session.kind === "backlog" && name === "backlog";
+  const coordinator = session.kind === "coordinator" && name === "coordinator";
+  if (!backlog && !coordinator) return null;
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const dir = ownMailbox(dirname(dirname(sessions)), env);
     const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
     if (!waiting.length) return null;
+    // One reader: the coordinator while it is live, else the backlog session.
+    if (coordinatorLiveIn(sessions, now) !== coordinator) return null;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
@@ -733,7 +741,7 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   const c = claudeInput(input);
   if (!c) return "";
   if (c.event !== null && c.event !== "PostToolUse") return "";
-  // Messages, for the main backlog session's own call; they never wait on the size step.
+  // Messages, for the mailbox reader's own call; they never wait on the size step.
   const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now);
   /** @type {string | null} */
   let reminder = null;
