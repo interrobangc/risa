@@ -6,6 +6,10 @@
 //            joinedAt }, in join order
 //   fallen   `branch@tip` of each member a batch fell back on: that tip lands alone
 //            next time (a new tip of the branch may batch again)
+//   alone    { branch: when } for each branch whose last batch fell back as a batch of
+//            one (RISA-1318): its next landing skips the window once, whatever its tip
+//            (a sync moves it), and lands alone through the gate; a landing that gets
+//            through clears it, and it expires after ALONE_MS. Absent when empty.
 //
 // and each settled batch's outcome is <dir>/<stamp>.json: { stamp, sha?, run?, tier?,
 // members: [{ branch, tip, outcome: "land"|"fallback", why? }] }. Writing an outcome
@@ -14,7 +18,8 @@
 // and are atomic (a temp file renamed in).
 //
 // The rules are pure: eligible, join, windowState, closeTakes, leaderOf, leave,
-// outcomeFor, resumeState and recordOutcome; the file layer and the CLI only call them.
+// outcomeFor, resumeState, recordOutcome, admit and clearAlone; the file layer and the
+// CLI only call them.
 //
 //   node land-batch.mjs join <branch> tip=… [msg=… tier=… pr=… pid=…]
 //       joins the open window (or opens one: RISA_BATCH_WINDOW_MS, else
@@ -27,7 +32,10 @@
 //   node land-batch.mjs leave <branch>            drops it from the queue; left=1|0
 //   node land-batch.mjs eligible <branch> tip=… path=… [force=1 fixes=1 unsynced=1 throwaway=1]
 //       eligible=1 (exit 0) when the config sets land.batchWindow and the landing may
-//       join (eligible), else eligible=0 and exit 1 (land.sh's fork)
+//       join (eligible), else eligible=0 and exit 1 (land.sh's fork); a refusal for the
+//       branch's alone record spends it (admit)
+//   node land-batch.mjs clear <branch>            drops its alone record (land.sh, once
+//       a landing gets through); cleared=1|0
 //   node land-batch.mjs outcome <stamp> [branch]  the outcome as key=value lines (stamp,
 //       sha, run, tier, kind, ranTier, sync, flakes, merged=<branches, space-separated>,
 //       member=…; with a branch, that member's: outcome=, why=, note=); exit 1 when
@@ -64,7 +72,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * @typedef {{ branch: string, tip: string, msg?: string, tier?: string, pr?: string,
  *   pid?: number, joinedAt: string }} Member
  * @typedef {{ stamp: string, opensAt: string, closesAt: string, members: Member[] }} Window
- * @typedef {{ windows: Window[], fallen: string[] }} Queue
+ * @typedef {{ windows: Window[], fallen: string[], alone?: Record<string, string> }} Queue
  * @typedef {{ branch: string, tip?: string, outcome: "land"|"fallback", why?: string, note?: string }} MemberOutcome
  * @typedef {{ stamp: string, sha?: string, run?: string, tier?: string, kind?: string, ranTier?: string,
  *   pending?: boolean, merged?: string[], members: MemberOutcome[], [k: string]: unknown }} Outcome
@@ -77,28 +85,91 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** How many fallen-back tips the queue keeps (the newest). */
 const FALLEN_KEPT = 200;
 
+/** How long a batch of one's alone record lasts: about a day. */
+export const ALONE_MS = 24 * 60 * 60_000;
+
+/** The why a batch of one falls back with (land-batch.sh, land.sh). */
+export const BATCH_OF_ONE = "a batch of one";
+
 /** An empty queue. @returns {Queue} */
 export const emptyQueue = () => ({ windows: [], fallen: [] });
 
+/** ALONE as a queue field: absent when it holds nothing. @param {Record<string, string>} alone */
+const aloneField = (alone) => (Object.keys(alone).length ? { alone } : {});
+
 /** A queue's shape made whole (a missing or damaged file reads as empty). @param {any} q @returns {Queue} */
-const whole = (q) => ({
-  windows: Array.isArray(q?.windows) ? q.windows : [],
-  fallen: Array.isArray(q?.fallen) ? q.fallen : [],
-});
+const whole = (q) => {
+  const a = q?.alone;
+  const alone = a && typeof a === "object" && !Array.isArray(a) ? a : {};
+  return {
+    windows: Array.isArray(q?.windows) ? q.windows : [],
+    fallen: Array.isArray(q?.fallen) ? q.fallen : [],
+    ...aloneField(alone),
+  };
+};
+
+/**
+ * Whether BRANCH's last batch fell back as a batch of one, within ALONE_MS of NOW.
+ * @param {Queue} queue
+ * @param {string|undefined} branch
+ * @param {number} now ms
+ */
+export function aloneNext(queue, branch, now) {
+  const at = branch === undefined ? undefined : whole(queue).alone?.[branch];
+  const ms = at === undefined ? NaN : Date.parse(at);
+  return Number.isFinite(ms) && now - ms < ALONE_MS;
+}
+
+/**
+ * The queue without BRANCH's alone record (and with every expired one gone at NOW).
+ * @param {Queue} queue
+ * @param {string} branch
+ * @param {number} now ms
+ * @returns {Queue}
+ */
+export function clearAlone(queue, branch, now) {
+  const q = whole(queue);
+  const alone = Object.fromEntries(
+    Object.entries(q.alone ?? {}).filter(([b]) => b !== branch && aloneNext(q, b, now)),
+  );
+  return { windows: q.windows, fallen: q.fallen, ...aloneField(alone) };
+}
 
 /**
  * Whether a landing may join a batch: a `prd/` branch on the PR path, not forced,
- * not landing fixes, synced, not a throwaway, and not a tip a batch fell back on.
+ * not landing fixes, synced, not a throwaway, not a tip a batch fell back on, and not a
+ * branch whose last batch fell back as a batch of one (aloneNext; admit spends that).
  * @param {{ branch?: string, tip?: string, path?: string, force?: boolean, fixes?: boolean,
  *   unsynced?: boolean, throwaway?: boolean }} landing
  * @param {Queue} [queue]
  * @param {string} [prdPrefix] the PRD branches' prefix (branches.prefixes.prd)
+ * @param {number} [now] ms
  */
-export function eligible(landing, queue = emptyQueue(), prdPrefix = "prd/") {
+export function eligible(landing, queue = emptyQueue(), prdPrefix = "prd/", now = Date.now()) {
   const { branch, tip, path, force, fixes, unsynced, throwaway } = landing;
   if (!branch || !tip || !branch.startsWith(prdPrefix) || path !== "pr") return false;
   if (force || fixes || unsynced || throwaway) return false;
+  if (aloneNext(queue, branch, now)) return false;
   return !whole(queue).fallen.includes(`${branch}@${tip}`);
+}
+
+/**
+ * eligible, spending the branch's alone record when that is what refuses it: this run
+ * lands alone through the gate, and the next one may join a window again.
+ * @param {Parameters<typeof eligible>[0]} landing
+ * @param {Queue} queue
+ * @param {string} prdPrefix
+ * @param {number} now ms
+ * @returns {{ eligible: boolean, queue: Queue, spent: boolean }}
+ */
+export function admit(landing, queue, prdPrefix, now) {
+  const ok = eligible(landing, queue, prdPrefix, now);
+  const branch = landing.branch;
+  if (ok || !branch || !aloneNext(queue, branch, now)) return { eligible: ok, queue, spent: false };
+  const without = clearAlone(queue, branch, now);
+  return eligible(landing, without, prdPrefix, now)
+    ? { eligible: false, queue: without, spent: true }
+    : { eligible: false, queue, spent: false };
 }
 
 /** A window's stamp from its opening time: 20261129T101500Z. @param {number} ms */
@@ -235,19 +306,30 @@ export function outcomeFor(outcome, branch) {
 }
 
 /**
- * The queue once OUTCOME is written: its window gone, each member it fell back on kept
- * as fallen back (that tip lands alone next time).
+ * The queue once OUTCOME is written at NOW: its window gone, each member it fell back on
+ * kept as fallen back (that tip lands alone next time), each one that fell back as a
+ * batch of one kept as alone (its branch lands alone next time, whatever its tip), and
+ * each one that landed out of alone.
  * @param {Queue} queue
  * @param {Outcome} outcome
+ * @param {number} [now] ms
  * @returns {Queue}
  */
-export function recordOutcome(queue, outcome) {
+export function recordOutcome(queue, outcome, now = Date.now()) {
   const q = whole(queue);
-  const fell = (outcome.members ?? [])
-    .filter((m) => m.outcome !== "land" && m.tip)
-    .map((m) => `${m.branch}@${m.tip}`);
+  const members = outcome.members ?? [];
+  const fell = members.filter((m) => m.outcome !== "land" && m.tip).map((m) => `${m.branch}@${m.tip}`);
   const fallen = [...q.fallen.filter((f) => !fell.includes(f)), ...fell].slice(-FALLEN_KEPT);
-  return { windows: q.windows.filter((w) => w.stamp !== outcome.stamp), fallen };
+  let next = {
+    windows: q.windows.filter((w) => w.stamp !== outcome.stamp),
+    fallen,
+    ...aloneField(q.alone ?? {}),
+  };
+  for (const m of members) if (m.outcome === "land") next = clearAlone(next, m.branch, now);
+  const one = members.filter((m) => m.outcome === "fallback" && m.why === BATCH_OF_ONE);
+  if (!one.length) return next;
+  const stamp = new Date(now).toISOString();
+  return { ...next, alone: { ...next.alone, ...Object.fromEntries(one.map((m) => [m.branch, stamp])) } };
 }
 
 /**
@@ -537,23 +619,36 @@ async function main() {
     const f = fieldsOf(pairs);
     const { config } = loadConfig();
     const on = (/** @type {string|undefined} */ v) => Boolean(v) && v !== "0";
-    const ok =
-      batchWindow(config) !== null &&
-      eligible(
-        {
-          branch,
-          tip: f.tip,
-          path: f.path,
-          force: on(f.force),
-          fixes: on(f.fixes),
-          unsynced: on(f.unsynced),
-          throwaway: on(f.throwaway),
-        },
-        readQueue(dir),
-        config.branches?.prefixes?.prd ?? "prd/",
-      );
+    const landing = {
+      branch,
+      tip: f.tip,
+      path: f.path,
+      force: on(f.force),
+      fixes: on(f.fixes),
+      unsynced: on(f.unsynced),
+      throwaway: on(f.throwaway),
+    };
+    const prefix = config.branches?.prefixes?.prd ?? "prd/";
+    const now = Date.now();
+    let ok = false;
+    if (batchWindow(config) !== null) {
+      ok = eligible(landing, readQueue(dir), prefix, now);
+      // Its last batch was a batch of one: this run lands alone, and spends the record.
+      if (!ok && aloneNext(readQueue(dir), branch, now))
+        updateQueue(dir, (q) => {
+          const r = admit(landing, q, prefix, now);
+          return { queue: r.queue, result: undefined };
+        });
+    }
     console.log(`eligible=${ok ? 1 : 0}`);
     process.exit(ok ? 0 : 1);
+  } else if (cmd === "clear") {
+    const [branch] = rest;
+    if (!branch) throw new Error("clear <branch>");
+    const now = Date.now();
+    const had = aloneNext(readQueue(dir), branch, now);
+    if (had) updateQueue(dir, (q) => ({ queue: clearAlone(q, branch, now), result: undefined }));
+    console.log(`cleared=${had ? 1 : 0}`);
   } else if (cmd === "outcome") {
     const [stamp, branch] = rest;
     if (!stamp) throw new Error("outcome <stamp> [branch]");
@@ -581,7 +676,9 @@ async function main() {
   } else if (LEAD_VERBS[cmd]) {
     await LEAD_VERBS[cmd](dir, rest);
   } else {
-    console.error(`land-batch: join | wait | leave | outcome | ${Object.keys(LEAD_VERBS).join(" | ")}`);
+    console.error(
+      `land-batch: join | wait | leave | eligible | clear | outcome | ${Object.keys(LEAD_VERBS).join(" | ")}`,
+    );
     process.exit(2);
   }
 }

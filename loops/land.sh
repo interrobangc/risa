@@ -60,7 +60,10 @@
 # finishes from mark, its check line and report naming the batch, its members, tier
 # and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
 # again, and that tip lands alone through the gate. A batch of one (no other member
-# at the close, or none other merged) goes on in the same run to land alone.
+# at the close, or none other merged) goes on in the same run to land alone; if that
+# refuses (main moved: sync), the branch's next run skips the window once and lands
+# alone through the gate, at any tip (RISA-1318: land-batch.mjs's alone record, which a
+# landing that gets through clears, and which lasts about a day).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -969,6 +972,8 @@ journal_step merge
 "${merge[@]}" ||
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"
 landed=true
+# Through: a batch of one's alone record for the branch goes (RISA-1318).
+(cd "$main" && node "$(dirname "$0")/land-batch.mjs" clear "$branch") > /dev/null 2>&1 || true
 echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
 [[ -z $tierline ]] || echo "Landed at $tierline"
