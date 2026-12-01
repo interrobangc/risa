@@ -2,3 +2,5 @@ node_modules/
 .loops/
 .DS_Store
 to-test/
+.env
+.env.*

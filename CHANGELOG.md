@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.6
+
 ### Changes a project may need to act on
 
 - **A standing coordinator per project (needs the hub):** with a hub configured, the dispatcher's keep-alive stands a `coordinator` session (a new kind) in each work repo's main checkout beside its backlog session. It takes the backlog session's non-user work and keeps its threads as notes on the hub (new `risa coordinator [--json]`, `coordinator note <text>`, `coordinator done <id>`; migration 005 adds `coordinator_notes`, so run `risa db migrate` first); its open is outside the session cap. While one is live it is the mailbox's one reader: waiting messages go to it, not the backlog session, and orchestrators check in with it first. A project with no hub sees no change; with one, migrate the hub and expect one more open session per project (RISA-1425).
