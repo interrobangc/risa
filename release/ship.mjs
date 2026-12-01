@@ -43,7 +43,8 @@
 //                     link=<the ln line>; ~/.local/bin is never touched.
 //   notify <version>  each other repo in the machine config whose config's risaVersion
 //                     is below the version gets one report (topic risa-release) in its
-//                     own asks, filed by the install's bin/risa run from that repo
+//                     own asks, filed by the install's bin/risa run from that repo (with
+//                     RISA_NO_PIN=1, so never the repo's pinned release: RISA-1362)
 //                     without the ship's STRIP_ENV (which would file it in Risa's).
 //                     Prints notified=<name> (<their version>) each. Then each project
 //                     the message store knows with no checkout in the machine config
@@ -818,6 +819,9 @@ export function notify(/** @type {string} */ version) {
   );
   const env = { ...process.env };
   for (const k of STRIP_ENV) delete env[k];
+  // The shipped release files each report, never the peer's pin (RISA-1362): an
+  // older pinned release may refuse this machine's config.
+  env.RISA_NO_PIN = "1";
   /** @type {string[]} */
   const failed = [];
   /** @type {string[]} the store names of the repos skipped here */

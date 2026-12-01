@@ -82,7 +82,7 @@ const hook = (/** @type {string} */ verb, /** @type {string} */ version, extra =
 };
 const smoke = (/** @type {string} */ version) => hook("smoke", version);
 
-/** The open asks in DIR's repo, read through the install's `risa asks --json`. */
+/** The open asks in DIR's repo, read through the install's `risa asks --json` (never DIR's pin). */
 const asksIn = (/** @type {string} */ dir) =>
   JSON.parse(
     execFileSync(join(installDir(VERSION, home), "bin", "risa"), ["asks", "--json"], {
@@ -93,6 +93,7 @@ const asksIn = (/** @type {string} */ dir) =>
         PATH: `${join(root, "bin")}:${process.env.PATH}`,
         HOME: home,
         RISA_MACHINE_CONFIG: join(root, "machine.json"),
+        RISA_NO_PIN: "1",
       },
     }),
   );
@@ -310,6 +311,44 @@ describe("notify", () => {
     expect(r.err).toMatch("ship notify: messaging faraway failed: ");
     expect(r.err).toMatch("ship notify: no report or message reached faraway");
     expect(asksIn(join(root, "old"))).toHaveLength(before + 1);
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
+
+  /** A fake older release v<VERSION> in HOME whose bin/risa fails on any call. */
+  const failingRelease = (/** @type {string} */ version) => {
+    const dir = installDir(version, home);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\necho 'risa: unknown key hub' >&2\nexit 1\n");
+    chmodSync(join(dir, "bin", "risa"), 0o755);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+  };
+
+  it("files the report with the shipped release in a peer whose pinned release is installed and fails (RISA-1362)", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    failingRelease("0.1.0");
+    const before = asksIn(join(root, "old")).length;
+    const r = hook("notify", VERSION);
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/^notified=sample-old \(0\.1\.0\)\n/);
+    const old = asksIn(join(root, "old"));
+    expect(old).toHaveLength(before + 1);
+    expect(old.at(-1)).toMatchObject({ kind: "report", topic: NOTIFY_TOPIC });
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
+
+  it("names the peer and fails when its report can't be filed (RISA-1362)", () => {
+    expect(smoke(VERSION).status).toBe(0);
+    failingRelease("0.1.0");
+    // A file where the peer's .loops folder goes: its asks folder can't be made.
+    const peer = sample(join(root, `stuck-${Math.random().toString(36).slice(2)}`), "sample-stuck", "0.1.0");
+    writeFileSync(join(peer, ".loops"), "");
+    machine(repo, peer);
+    const r = hook("notify", VERSION);
+    expect(r.status).toBe(1);
+    expect(r.out).not.toMatch("notified=");
+    expect(r.err).toMatch("ship notify: filing sample-stuck's report failed: ");
+    expect(r.err).toMatch("ship notify: no report or message reached sample-stuck");
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
 

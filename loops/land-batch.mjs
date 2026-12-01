@@ -18,7 +18,11 @@
 // and are atomic (a temp file renamed in).
 //
 // The rules are pure: eligible, join, closeTakes, leaderOf, leave, outcomeFor,
-// resumeState and recordOutcome; the file layer and the CLI only call them.
+// resumeState, goneOutcome and recordOutcome; the file layer and the CLI only call them.
+//
+// A taken oldest window with no outcome, no live member and no live leader state (every
+// member's land is gone) would block every batch behind it: `wait` and `take` settle it
+// as a fallback (goneOutcome, RISA-1363), and a member back with --resume reads that.
 //
 //   node land-batch.mjs join <branch> tip=… [msg=… tier=… pr=… pid=…]
 //       joins the open window (or opens one behind the batches in flight); prints
@@ -200,6 +204,30 @@ export function closeTakes(queue, { alive, tipOf, stamp }) {
     else members.push(m);
   }
   return { stamp: w.stamp, members, dropped };
+}
+
+/** The why of a batch settled because every member's land is gone (goneOutcome). */
+export const ALL_GONE = "every member's land is gone";
+
+/**
+ * The fallback outcome for the queue's oldest window when it is taken, has no outcome
+ * (none written, or only a pending one) and nothing alive to write one: no live member
+ * in the window or in its leader's state (LEAD, <stamp>.lead.json). Else null. A member
+ * a close dropped keeps its own why.
+ * @param {Queue} queue
+ * @param {{ alive: (pid: number|undefined) => boolean, lead: Lead|null, outcome: Outcome|null }} facts
+ * @returns {Outcome|null}
+ */
+export function goneOutcome(queue, { alive, lead, outcome }) {
+  const w = whole(queue).windows[0];
+  if (!w?.takenAt || (outcome && !outcome.pending)) return null;
+  const leadOfW = lead?.stamp === w.stamp ? lead : null;
+  if ([...w.members, ...(leadOfW?.members ?? [])].some((m) => alive(m.pid))) return null;
+  if (leadOfW) return leadOutcome(leadOfW, { fallback: ALL_GONE });
+  return {
+    stamp: w.stamp,
+    members: w.members.map((m) => ({ branch: m.branch, tip: m.tip, outcome: "fallback", why: ALL_GONE })),
+  };
 }
 
 /**
@@ -443,6 +471,24 @@ export const writeLead = (dir, lead) => writeJson(leadFile(dir, lead.stamp), lea
 export const writePending = (dir, outcome) =>
   writeJson(joinPath(dir, `${outcome.stamp}.json`), { ...outcome, pending: true });
 
+/**
+ * The queue once its oldest window, if every member's land is gone, is settled as a
+ * fallback (goneOutcome): that outcome written to DIR. Call it under the queue's lock.
+ * @param {string} dir
+ * @param {Queue} queue
+ * @param {(pid: number|undefined) => boolean} isAlive
+ * @returns {Queue}
+ */
+function settleGone(dir, queue, isAlive) {
+  const stamp = queue.windows[0]?.stamp;
+  if (!stamp) return queue;
+  const facts = { alive: isAlive, lead: readLead(dir, stamp), outcome: readOutcome(dir, stamp) };
+  const outcome = goneOutcome(queue, facts);
+  if (!outcome) return queue;
+  writeJson(joinPath(dir, `${stamp}.json`), outcome);
+  return recordOutcome(queue, outcome);
+}
+
 /** Whether PID is a live process. @param {number|undefined} pid */
 export function alive(pid) {
   if (!pid) return false;
@@ -490,7 +536,17 @@ export async function waitFor(dir, branch, { stamp, pollMs = 15_000 } = {}) {
       if (late) return late.outcome === "land" ? `land ${late.stamp}` : `fallback ${late.why}`;
       return `fallback ${branch} is in no batch${mine ? ` (batch ${mine} has no outcome)` : ""}`;
     }
-    const first = queue.windows[0]?.stamp === w.stamp;
+    const head = queue.windows[0];
+    const ahead = head && head.stamp !== w.stamp && head.takenAt ? head.stamp : null;
+    if (
+      ahead &&
+      goneOutcome(queue, { alive, lead: readLead(dir, ahead), outcome: readOutcome(dir, ahead) })
+    ) {
+      // Every land in the batch ahead is gone: settle it, under the lock (RISA-1363).
+      updateQueue(dir, (q) => ({ queue: settleGone(dir, q, alive), result: undefined }));
+      continue;
+    }
+    const first = head?.stamp === w.stamp;
     if (first && leaderOf(w.members, alive)?.branch === branch) return "lead";
     await sleep(pollMs);
   }
@@ -608,7 +664,8 @@ const LEAD_VERBS = {
       const r = gitMain(["rev-parse", "--verify", "--quiet", `refs/heads/${b}`]);
       return r.code === 0 ? r.out : null;
     };
-    const taken = updateQueue(dir, (q) => {
+    const taken = updateQueue(dir, (held) => {
+      const q = settleGone(dir, held, alive);
       const t = closeTakes(q, { alive, tipOf, stamp });
       if (t.waiting) return { queue: q, result: t };
       const w = q.windows.find((x) => x.stamp === stamp);
