@@ -125,8 +125,13 @@ if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
   echo "$dir has uncommitted changes (commit them, or pass --force)" >&2; exit 1
 fi
 # A store topic's pulled copy with edits not saved to the store: no flag drops them, --force neither.
-[[ $plan_status != unsaved:* ]] ||
+# A copy whose pull is behind the store's copy can't be saved over it: status's second
+# line names the safe step (plans pull, RISA-1371).
+if [[ $plan_status == unsaved:* ]]; then
+  [[ $plan_status != *$'\n'* ]] ||
+    die "rm: $name has unsaved plan edits (${plan_status%%$'\n'*}): ${plan_status#*$'\n'}"
   die "rm: $name has unsaved plan edits: $(tool_command backlog) plans save $plan_topic first"
+fi
 if [[ -z $force && $branch == "$prd_prefix"* ]]; then
   for d in "$loops"/*/; do
     [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$slice_prefix${branch#"$prd_prefix"}/"* ]] && {
