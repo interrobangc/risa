@@ -37,7 +37,10 @@
 # options; the only claude arg is the prompt, this script adds no --settings,
 # --name or Remote Control name of its own (any other flag starts a copy
 # without the saved options), and the record keeps its sessionId, bgId,
-# settingsFile, model and remote.
+# settingsFile, model and remote, and gets reopened (the time of the resume, ISO,
+# RISA-1313): its command has no --continue or --resume of claude's, so this
+# marker is what tells the stuck watch (dispatch-stuck.mjs reopenedAtOf) it was
+# reopened. Every other start clears reopened.
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
@@ -253,10 +256,11 @@ fi
 if $headless; then
   if $resume; then
     launch=(launch "$name" --resume)
-    kept=()
+    # Taken before the launch, so the woken session's first heartbeat comes after it.
+    kept=(reopened="$(now)")
   else
     launch=(launch "$name" "$kind" --display "${display:-$name}")
-    kept=(model="$model" remote="$remote" ${persona_field:+"$persona_field"})
+    kept=(model="$model" remote="$remote" reopened= ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
   fields=()
@@ -273,7 +277,7 @@ fi
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"' EXIT
 code=0
-bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= ${13:+"${13}"} ${14:+"${14}"} &&
+bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= reopened= ${13:+"${13}"} ${14:+"${14}"} &&
   echo $$ > "${12}" && shift 14 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
   "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$claude_bin" "$@" || code=$?
 
