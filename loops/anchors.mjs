@@ -32,6 +32,13 @@
 //     clause's conjunction ("`a.json`, and `UPDATED` contains", RISA-1387). Line-number
 //     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
 //     name the function instead.
+//     Also each backticked identifier not beside a path, when code-shaped
+//     (camelCase, snake_case, a call `fn()` or a dotted name, its last name at
+//     least 4 characters), is looked for as a word anywhere in <ref>'s tree
+//     (outside the plans directory, `git grep -w`): one found nowhere is a
+//     warning, likely removed or renamed (RISA-1447). Not one after an adding
+//     word ("add `newThing`"), one an earlier slice of the plan names, or one in
+//     the slice's own Check field.
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
 //     files, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
@@ -48,10 +55,13 @@
 // a git failure leaves just the tables).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "./slice-fields.mjs";
 import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
+
+/** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
+const symbolWord = (/** @type {string} */ symbol) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;
 
 /** The backticked spans of one line: { text, start, end } (end is past the closing tick). */
 export function codeSpans(/** @type {string} */ line) {
@@ -63,7 +73,7 @@ export function codeSpans(/** @type {string} */ line) {
 }
 
 const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
-const NEW_BEFORE = /\b(?:new|adds?|creates?|writes?|makes?)\b[^`).;]{0,16}$/i;
+const NEW_BEFORE = /\b(?:new|adds?|creates?|introduces?|writes?|makes?)\b[^`).;]{0,16}$/i;
 /**
  * A file the slice's code puts somewhere at run time: "`x.json` (…) under
  * `<main>/.loops/.services/`", the directory a placeholder, a home or a runtime dir.
@@ -80,6 +90,13 @@ const CONJUNCTION_GAP = /^\s*(?:and|or|but|while|where|which|then)\b/i;
 /** Words that look like identifiers but name no symbol. */
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
 
+/** An identifier shaped like code: camelCase, snake_case, a call or a dotted name (RISA-1447). */
+const codeShaped = (/** @type {string} */ text) =>
+  IDENT.test(text) &&
+  !NOT_SYMBOLS.has(text) &&
+  /[a-z][A-Z]|[A-Za-z\d]_[A-Za-z\d]|\(\)$|\./.test(text) &&
+  symbolWord(text).length >= 4;
+
 /**
  * A backticked word as a repo path, or null. `tops` holds the base's
  * top-level entries.
@@ -94,13 +111,15 @@ export function asPath(/** @type {string} */ text, /** @type {Set<string>} */ to
 }
 
 /**
- * A slice body's anchors: { paths: [{ path, isNew }], symbols: [{ path, symbol }] }.
+ * A slice body's anchors: { paths: [{ path, isNew }], symbols: [{ path, symbol }], loose: string[] }.
  * A symbol belongs to the path it follows on the same line, across short gaps
- * (`path` plus `fn`, `path` (`fn`, `fn2`)).
+ * (`path` plus `fn`, `path` (`fn`, `fn2`)); a code-shaped identifier beside no
+ * path, and not after an adding word ("add `newThing`"), is loose (RISA-1447).
  */
 export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */ tops) {
   const paths = [];
   const symbols = [];
+  const loose = [];
   let inFence = false;
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -136,23 +155,27 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) && !CONJUNCTION_GAP.test(gap);
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
+        if (
+          codeShaped(span.text) &&
+          !NEW_BEFORE.test(line.slice(0, span.start)) &&
+          !loose.includes(span.text)
+        )
+          loose.push(span.text);
         continue;
       }
       listed++;
       if (!/\bnew\s*$/i.test(gap)) symbols.push({ path: owner, symbol: span.text });
     }
   }
-  return { paths, symbols };
+  return { paths, symbols, loose };
 }
 
 export { mergedSlices };
 
-/** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
-const symbolWord = (/** @type {string} */ symbol) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;
-
 /**
  * Check every unmerged slice's anchors.
- *   base: { files: string[], read(path) → text | null, ignored(path) → boolean }
+ *   base: { files: string[], read(path) → text | null, ignored(path) → boolean,
+ *           grep?(word) → boolean (the word anywhere in the tree; without it, no loose check) }
  *   subjects, topic: the base's commit subjects and the plan's topic (mergedSlices)
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
  *     warnings: [{ slice, text }] }
@@ -181,13 +204,22 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
   const checked = [];
   const misses = [];
   const warnings = [];
+  /** Every name an earlier slice of the plan, merged or not, backticks (RISA-1447). */
+  const earlier = new Set();
+  const nameAll = (/** @type {string} */ body) => {
+    for (const line of body.split(/\r?\n/))
+      for (const { text } of codeSpans(line)) if (IDENT.test(text)) earlier.add(symbolWord(text));
+  };
   for (const { n, body } of sliceSections(planText)) {
-    if (merged.has(n)) continue;
+    if (merged.has(n)) {
+      nameAll(body);
+      continue;
+    }
     checked.push(n);
     for (const a of lineAnchors(body))
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
     const own = sliceFields(planText, n).check; // the slice's own test files, likely new
-    const { paths, symbols } = anchorsOf(body, tops);
+    const { paths, symbols, loose } = anchorsOf(body, tops);
     // its own test files, and every mention of a file the slice says it creates
     const makes = paths.filter((p) => p.isNew).map((p) => p.path);
     for (const p of paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
@@ -210,6 +242,12 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
       if (!r.files.some((f) => re.test(base.read(f) ?? "")) && !named.has(word))
         misses.push({ slice: n, kind: "symbol", path, symbol });
     }
+    for (const id of loose) {
+      if (!base.grep || earlier.has(symbolWord(id)) || own.some((c) => c.includes(id))) continue;
+      if (!base.grep(symbolWord(id)))
+        warnings.push({ slice: n, text: `\`${id}\` is found nowhere in the tree: removed or renamed?` });
+    }
+    nameAll(body);
     for (const { path, isNew } of paths) if (isNew) created.add(path);
     for (const line of body.split(/\r?\n/))
       for (const { text } of codeSpans(line)) if (IDENT.test(text)) named.add(symbolWord(text));
@@ -268,11 +306,12 @@ export function summaryLine({ ref, checked, misses, budget }) {
 }
 
 /** A view of `ref`'s files in `repo`, through git. */
-export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref) {
+export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref, { exclude = [] } = {}) {
   const git = (/** @type {string[]} */ args) =>
     execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
   const files = git(["ls-tree", "-r", "--name-only", "-z", ref]).split("\0").filter(Boolean);
   const cache = new Map();
+  const found = new Map();
   return {
     files,
     read(/** @type {string} */ p) {
@@ -284,6 +323,28 @@ export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref) {
         cache.set(p, r.status === 0 ? r.stdout : null);
       }
       return cache.get(p);
+    },
+    /** The word anywhere in the tree but `exclude`'s directories; a git failure counts as found. */
+    grep(/** @type {string} */ word) {
+      if (!found.has(word)) {
+        const skip = exclude.map((d) => `:(exclude)${d.replace(/\/+$/, "")}/`);
+        const r = spawnSync("git", [
+          "-C",
+          repo,
+          "grep",
+          "-q",
+          "-w",
+          "-F",
+          "-e",
+          word,
+          ref,
+          "--",
+          ".",
+          ...skip,
+        ]);
+        found.set(word, r.status !== 1);
+      }
+      return found.get(word);
     },
     ignored(/** @type {string} */ p) {
       return spawnSync("git", ["-C", repo, "check-ignore", "-q", "--no-index", p]).status === 0;
@@ -299,6 +360,9 @@ export function gitSubjects(/** @type {string} */ repo, /** @type {string} */ re
   });
   return r.status === 0 ? r.stdout : "";
 }
+
+/** A directory as a pathspec inside the repo, or none: the plans dir, when relative and inside. */
+const inRepo = (/** @type {string} */ dir) => (isAbsolute(dir) || /^\.\.(?:\/|$)/.test(dir) ? [] : [dir]);
 
 function refExists(/** @type {string} */ repo, /** @type {string} */ ref) {
   return spawnSync("git", ["-C", repo, "rev-parse", "--verify", "-q", `${ref}^{commit}`]).status === 0;
@@ -333,7 +397,13 @@ function main(/** @type {string[]} */ argv) {
   const planText = readFileSync(planFile, "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
   const subjects = gitSubjects(repo, ref);
-  const r = checkAnchors({ planText, historyText, subjects, topic, base: gitBase(repo, ref) });
+  const r = checkAnchors({
+    planText,
+    historyText,
+    subjects,
+    topic,
+    base: gitBase(repo, ref, { exclude: inRepo(opts.plans) }),
+  });
   const budget = planBudget(planText, { merged: mergedSlices([planText, historyText], { subjects, topic }) });
   for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
   for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);
