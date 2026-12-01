@@ -29,7 +29,9 @@
 //                                release's) is judged by its pid alone.
 //                                A rewound record (--from, or a finished one) is
 //                                written before the first hook runs.
-//   reportText(record, project)  pure: the report's text, finished or stopped
+//   reportText(record, project)  pure: the report's text, finished or stopped; a
+//                                finished one ends with the hooks' step= facts (stepsOf),
+//                                as the command's output does
 //   runShip(version, { dryRun, from })   the command; resolves to its exit code
 //
 // CLI: node ship.mjs <version> [--dry-run] [--from <phase>]   (prd ship; prd.sh sets
@@ -229,6 +231,13 @@ export function releaseLock(/** @type {string} */ dir, pid = process.pid) {
 /** A hook's facts: its key=value lines, in order (a key may repeat). */
 const factLines = (/** @type {string} */ out) => out.split("\n").filter((l) => /^[A-Za-z][\w.-]*=/.test(l));
 
+/** A step a hook leaves the user (RISA-1316): its `step=` facts end the report and the output. */
+const STEP = "step=";
+
+/** The steps in RECORD's phases, in order. @param {ShipRecord} record */
+export const stepsOf = (record) =>
+  record.phases.flatMap((p) => p.facts.filter((f) => f.startsWith(STEP)).map((f) => f.slice(STEP.length)));
+
 /**
  * The report's text.
  * @param {ShipRecord} record
@@ -238,7 +247,8 @@ export function reportText(record, { name, cmd }) {
   const hookOf = (/** @type {string} */ n) => PHASES.find((p) => p.name === n)?.hook;
   const line = (/** @type {PhaseResult} */ p) => {
     if (p.skipped) return `- ${p.name}: skipped (no hooks.${hookOf(p.name)})`;
-    const facts = p.facts.length ? `: ${p.facts.join(", ")}` : "";
+    const kept = p.facts.filter((f) => !f.startsWith(STEP));
+    const facts = kept.length ? `: ${kept.join(", ")}` : "";
     return `- ${p.name}: ${p.ok ? "ok" : "failed"}${facts}`;
   };
   if (record.doneAt) {
@@ -247,6 +257,7 @@ export function reportText(record, { name, cmd }) {
       `${name} ${record.version} shipped.`,
       ...record.phases.map(line),
       ...(skipped.length ? [`Skipped: ${skipped.join(", ")}.`] : []),
+      ...stepsOf(record),
     ].join("\n");
   }
   const failed = record.phases.find((p) => !p.ok);
@@ -357,6 +368,7 @@ export async function runShip(version, { dryRun = false, from } = {}) {
       text: reportText(rec, project),
     });
     say(`ship ${version}: shipped (report ${ask.id})`);
+    for (const step of stepsOf(rec)) say(step);
     return 0;
   } finally {
     releaseLock(dir);

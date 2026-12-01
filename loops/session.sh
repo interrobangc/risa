@@ -215,9 +215,10 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # Claude Code's side, from the host layer (host.mjs claude-session): the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
-# or left as it is when nothing names one), and the settings file its
-# kind runs with; the session's name, so its record's account (the dispatcher's
-# headroom pick) opens every launch of it. The context watch (context.mjs) comes in through that file:
+# or left as it is when nothing names one), the settings its kind runs with
+# (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
+# account (the dispatcher's headroom pick) opens every launch of it. The context watch
+# (context.mjs) comes in through those settings:
 # orchestrators, planners, backlog, tender and inbox sessions get its hook, so the user's own
 # sessions never run it. Any other kind clears what it could inherit from a
 # session that started it. The tender goes as the role backlog: the backlog
@@ -225,7 +226,7 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 host_kind=$kind
 [[ $kind != tender ]] || host_kind=backlog
 claude_lines=$(node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name") || exit 2
-{ read -r claude_env || true; read -r settings || true; } <<< "$claude_lines"
+{ read -r claude_env || true; read -r settings || true; read -r hooks || true; } <<< "$claude_lines"
 case $claude_env in
   "") ;;
   *=*) export "${claude_env?}" ;;
@@ -247,7 +248,7 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
   CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
-if [[ -n $settings ]] && ! $headless; then
+if [[ -n $hooks ]] && ! $headless; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
@@ -257,8 +258,10 @@ if [[ -n $settings ]] && ! $headless; then
   if [[ -n $risa_link && -n $own_risa && $(readlink -f "$risa_link" 2> /dev/null || true) == "$own_risa" ]]; then
     export RISA_CONTEXT_LINK=$risa_link
   fi
-  set -- --settings "$settings" "$@"
 fi
+# The settings as JSON (claude --settings takes it as is): the hooks above, and what a
+# managed session drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
+if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
 
 # Headless: the background launch, then the record from what it printed, and done.
 if $headless; then
