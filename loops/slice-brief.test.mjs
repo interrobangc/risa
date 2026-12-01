@@ -5,7 +5,14 @@ import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "./config.mjs";
-import { citations, citedParts, sliceBrief, sliceSection, squeezeTables } from "./slice-brief.mjs";
+import {
+  citations,
+  citedParts,
+  DECISIONS_WHOLE,
+  sliceBrief,
+  sliceSection,
+  squeezeTables,
+} from "./slice-brief.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./slice-brief.mjs", import.meta.url).pathname;
@@ -117,18 +124,41 @@ Store text.
 
   it("embeds a cited heading whole, cited bullets with their lines, and no part twice", () => {
     const parts = citedParts(prd, citations("_The store_, _Nested_ and _Asking_"));
-    expect(parts.map((p) => p.label)).toEqual(["_The store_", "_Asking_"]);
-    expect(parts[0].text).toContain("- **Nested** bullet");
-    expect(parts[1].text).toBe("- **Asking:** asks first.\n  and its second line.");
+    expect(parts.map((p) => p.label)).toEqual(["_Decisions_", "_The store_", "_Asking_"]);
+    expect(parts[1].text).toContain("- **Nested** bullet");
+    expect(parts[2].text).toBe("- **Asking:** asks first.\n  and its second line.");
   });
 
-  it("embeds the decision rows cited by lead or by item, with the header, squeezed", () => {
-    const [rows] = citedParts(prd, citations("_Kept_ (B-3)"));
-    expect(rows.label).toBe("_Decisions_ rows");
-    expect(rows.text).toBe(
-      "| Decision | Why | Source |\n| --- | --- | --- |\n| **Kept:** a rule | x | assumed |\n| Another rule | y | item B-3 |",
+  it("embeds the whole Decisions table, squeezed, though the section names none of its rows", () => {
+    const whole =
+      "| Decision | Why | Source |\n| --- | --- | --- |\n| **Kept:** a rule | x | assumed |\n| Another rule | y | item B-3 |";
+    expect(citedParts(prd, citations("nothing cited"))).toEqual([{ label: "_Decisions_", text: whole }]);
+    expect(citedParts(prd, citations("_Kept_ (B-3)"))).toEqual([{ label: "_Decisions_", text: whole }]);
+  });
+
+  it("a long table: the rows named or sourced in full, the rest by their leads", () => {
+    const filler = "z".repeat(200);
+    const many = Array.from({ length: 40 }, (_, k) => `| **Rule ${k}:** ${filler} | why | assumed |`);
+    const long = `# PRD\n\n## Decisions\n\n| Decision | Why | Source |\n| --- | --- | --- |\n${many.join(
+      "\n",
+    )}\n| Plain row ${filler} | why | item B-3 |\n| Plain other | why | assumed |\n\n## After\n\nText.\n`;
+    expect(long.length).toBeGreaterThan(DECISIONS_WHOLE);
+    const [dec] = citedParts(long, citations("_Rule 7_ (B-3)"));
+    expect(dec.label).toBe("_Decisions_ (the rows it names in full, the rest by lead)");
+    expect(dec.text).toMatch(
+      /^\| Decision \| Why \| Source \|\n\| --- \| --- \| --- \|\n\| \*\*Rule 7:\*\* z+ \| why/,
     );
-    expect(citedParts(prd, citations("nothing cited"))).toEqual([]);
+    expect(dec.text).toContain(`| Plain row ${filler} | why | item B-3 |`);
+    expect(dec.text).toContain("each in full in the PRD's _Decisions_");
+    expect(dec.text).toContain("\n- **Rule 0**\n");
+    expect(dec.text).toContain("\n- **Plain other**");
+    expect(dec.text).not.toContain("- **Rule 7**");
+    expect(dec.text.match(/z{200}/g)).toHaveLength(2);
+
+    const [none] = citedParts(long, citations("nothing cited"));
+    expect(none.label).toBe("_Decisions_ (by lead)");
+    expect(none.text).not.toContain("| Decision |");
+    expect(none.text.split("\n").filter((l) => l.startsWith("- **"))).toHaveLength(42);
   });
 
   it("the whole table when _Decisions_ is cited", () => {
