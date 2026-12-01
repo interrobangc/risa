@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.2
+
 ### Changes a project may need to act on
 
 - **Declared services (`risa service restart|stop|status`):** `risa.json` takes `services.<name>.command`, `health` and `needs`; a machine opts in to each in `~/.risa/services.json` (`RISA_SERVICES_CONFIG`) with `port`, `serve` and `atLogin`. Risa runs it under launchd or systemd, rerunning `needs` on every start; `risa status` shows each one, with tailscale serve warnings. Nothing runs until a machine opts in (RISA-1245).
