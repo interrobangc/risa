@@ -8,6 +8,7 @@ import {
   asPath,
   checkAnchors,
   codeSpans,
+  gitBase,
   mergedSlices,
   missLines,
   summaryLine,
@@ -363,6 +364,48 @@ describe("the command line", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
     expect(r.stderr).not.toMatch(/error/);
+  });
+
+  it("warns about a backticked identifier found nowhere in the tree, exiting 0 (RISA-1447)", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `# Plan\n\n## Wave 1\n\n${withCheck("Call `goneHelper()` and then `here()` from the loop.")}`,
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe(
+      "warning: slice 1: `goneHelper()` is found nowhere in the tree: removed or renamed?\n",
+    );
+    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
+  });
+
+  it("warns about no added, plain or earlier-named identifier, nor one in its own Check field (RISA-1447)", () => {
+    const body = (/** @type {string} */ text, n = 1, check = `scripts/a${n}.test.mjs`) =>
+      `### Slice ${n}: thing\n\nStack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: ${check}\n\n${text}\n`;
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      [
+        "# Plan\n\n## Wave 1\n",
+        body("Add `newThing` and a new `other_thing`; keep `gone` and `plain`; call `laterGone`."),
+        body("Then `laterGone()` and `newThing.run`.", 2),
+        body("Run `gone_case` once.", 3, "scripts/a3.test.mjs -t gone_case"),
+      ].join("\n"),
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe(
+      "warning: slice 1: `laterGone` is found nowhere in the tree: removed or renamed?\n",
+    );
+  });
+
+  it("greps a word through the base's tree, outside the excluded directories (RISA-1447)", () => {
+    const b = gitBase(repo, "dev", { exclude: ["scripts"] });
+    expect(b.grep("here")).toBe(false);
+    expect(b.grep("goneHelper")).toBe(false);
+    const all = gitBase(repo, "dev");
+    expect(all.grep("here")).toBe(true);
+    expect(all.grep("her")).toBe(false);
+    expect(all.grep("goneHelper")).toBe(false);
   });
 
   it("skips a slice the base's history names merged for this topic", () => {

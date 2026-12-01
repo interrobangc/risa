@@ -565,6 +565,73 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
   });
 });
 
+describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
+  it("gives the freed slots to the waiters in the order they queued, whatever their poll's phase", async () => {
+    const extra = { RISA_FIFO_SLOTS: "1" };
+    const h = await hold("fifo", "holder", extra);
+    // A queues first but polls slowly; B, queued after it, polls fast and so
+    // sees each freed slot first.
+    const a = start(["hold", "fifo", "--label", "a"], { ...extra, RISA_FIFO_POLL: "2" });
+    await until(() => a.err.includes("All 1 fifo leases are taken; waiting"));
+    const b = start(["hold", "fifo", "--label", "b"], { ...extra, RISA_FIFO_POLL: "0.05" });
+    await until(() => b.err.includes("All 1 fifo leases are taken; waiting"));
+    const waiting = join(env[ROOT_VAR], "fifo", ".waiting");
+    const order = (p) =>
+      /^order=(\d+)$/m.exec(readFileSync(join(waiting, String(p.child.pid), "name"), "utf8"))[1];
+    expect(BigInt(order(a)) < BigInt(order(b))).toBe(true);
+
+    h.child.stdin.end();
+    await until(() => holdLine(a), 8000);
+    await sleep(POLLS);
+    expect(holdLine(b)).toBeNull();
+    a.child.stdin.end();
+    await until(() => holdLine(b), 8000);
+    b.child.stdin.end();
+    await Promise.all([h.exit, a.exit, b.exit]);
+  });
+
+  it("lets a dead waiter, ordinary or a landing's, block no one queued after it", async () => {
+    const extra = { RISA_GONE_SLOTS: "1" };
+    const h = await hold("gone", "holder", extra);
+    const waiting = join(env[ROOT_VAR], "gone", ".waiting");
+    for (const priority of [false, true]) {
+      const dead = spawn("sleep", ["30"]);
+      dead.kill("SIGKILL");
+      await new Promise((r) => dead.once("exit", r));
+      mkdirSync(join(waiting, String(dead.pid)), { recursive: true });
+      writeFileSync(
+        join(waiting, String(dead.pid), "name"),
+        `kind=gone\nworktree=wt-dead\ncheck=dead (waiting for a lease)\npid=${dead.pid}\ncmd=sleep\nstarted=1\norder=1\n${priority ? "priority=1\n" : ""}`,
+      );
+    }
+    const b = start(["hold", "gone", "--label", "b"], extra);
+    await until(() => b.err.includes("All 1 gone leases are taken; waiting"));
+    h.child.stdin.end();
+    await until(() => holdLine(b), 8000);
+    expect(b.err).not.toContain("Yielding");
+    b.child.stdin.end();
+    await Promise.all([h.exit, b.exit]);
+  });
+
+  it("keys waiters by seconds and a counter where the time has no nanoseconds", () => {
+    const here = realpathSync(tempDir("lease-order-"));
+    const mark = join(here, "leases", "k", ".waiting", "7");
+    mkdirSync(mark, { recursive: true });
+    const script = [
+      'source "$1"; unset EPOCHREALTIME',
+      'date() { case $1 in +%s%N) echo 1800000000N ;; +%s) echo 1800000000 ;; *) command date "$@" ;; esac; }',
+      'lease_order_key k; printf "order=1800000000000000005\\n" > "$2/name"; lease_order_key k',
+    ].join("\n");
+    const r = spawnSync("bash", ["-c", script, "order", LEASE_SH, mark], {
+      env: { ...env, [ROOT_VAR]: join(here, "leases") },
+      encoding: "utf8",
+    });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("1800000000000000000\n1800000000000000006\n");
+    removeTemp(here);
+  });
+});
+
 describe("pnpm prd check's check lease", SLOW, () => {
   it("wraps the check (quick or full: the project's hook, then the tooling tests) in `lease.sh run check`", () => {
     expect(readFileSync(PRD_SH, "utf8")).toMatch(
