@@ -2,18 +2,22 @@
 // state_): its pid from the host, its state file from the wrapper, its code against the
 // main checkout's HEAD, and its health command.
 //
-// - stateOf(svc, { host, env, boundMs }): { up, pid, startedAt, sha, current, healthy,
-//   waitingOn }. Synchronous, every child bounded, since the status parts are.
+// - stateOf(svc, { host, env, boundMs, now }): { up, pid, startedAt, sha, current,
+//   healthy, waitingOn, backoffUntil }. Synchronous, every child bounded, since the
+//   status parts are.
 // - serviceLine(svc, state, now): the one status line `risa service status` and
 //   `risa status` print.
-// - isFailing(state): down, waiting or unhealthy (`risa service status` exits 1).
+// - isFailing(state): down, waiting, backing off or unhealthy (`risa service status`
+//   exits 1).
 //
 // The host is anything with pidOf(label) (a number, or null when not running). The
 // state file is <main>/.loops/.services/<name>.json: { startedAt, sha } once the wrapper
-// has started the command, or { waitingOn, at } while a `needs` command fails.
+// has started the command, or { waitingOn, at } while a `needs` command fails, each with
+// `starts`; and `backoffUntil` (epoch ms) while the wrapper sleeps out a crash loop.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { serviceEnv } from "./service-config.mjs";
 
 /** The default bound on a health command, in ms. */
 export const HEALTH_BOUND_MS = 5000;
@@ -41,11 +45,11 @@ function headOf(main) {
   return r.status === 0 ? r.stdout.trim() || null : null;
 }
 
-/** Whether SVC's health command exits 0 within BOUNDMS, with PORT set. */
+/** Whether SVC's health command exits 0 within BOUNDMS, with serviceEnv's env. */
 function runHealth(svc, env, boundMs) {
   const r = spawnSync("/bin/sh", ["-c", svc.health], {
     cwd: svc.main,
-    env: { ...env, PORT: String(svc.port), RISA_SERVICE: svc.name },
+    env: { ...env, ...serviceEnv(svc) },
     stdio: "ignore",
     timeout: boundMs,
     killSignal: "SIGKILL",
@@ -55,14 +59,17 @@ function runHealth(svc, env, boundMs) {
 
 /**
  * What SVC is doing now.
- * @param {{ name: string, label: string, main: string, port: number, health?: string | null }} svc
- * @param {{ host: { pidOf: (label: string) => number | null | undefined }, env?: NodeJS.ProcessEnv, boundMs?: number }} opts
+ * @param {{ name: string, label: string, main: string, port: number, health?: string | null, env: Record<string, string> }} svc
+ * @param {{ host: { pidOf: (label: string) => number | null | undefined }, env?: NodeJS.ProcessEnv, boundMs?: number, now?: number }} opts
  */
-export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_MS }) {
+export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_MS, now = Date.now() }) {
   const pid = host.pidOf(svc.label) || null;
   const file = readState(svc);
-  const waitingOn = typeof file.waitingOn === "string" ? file.waitingOn : null;
-  const up = pid !== null && waitingOn === null;
+  const backoffUntil =
+    typeof file.backoffUntil === "number" && file.backoffUntil > now ? file.backoffUntil : null;
+  const waitingOn = backoffUntil === null && typeof file.waitingOn === "string" ? file.waitingOn : null;
+  // The wrapper's pid lives on while it sleeps out a backoff: that is not up.
+  const up = pid !== null && waitingOn === null && backoffUntil === null;
   const startedAt = up && file.startedAt != null ? file.startedAt : null;
   const sha = up && typeof file.sha === "string" && file.sha ? file.sha : null;
   let current = null;
@@ -71,7 +78,7 @@ export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_M
     current = head === null ? null : head === sha;
   }
   const healthy = up && svc.health ? runHealth(svc, env, boundMs) : null;
-  return { up, pid, startedAt, sha, current, healthy, waitingOn };
+  return { up, pid, startedAt, sha, current, healthy, waitingOn, backoffUntil };
 }
 
 /** MS as a short uptime: 45s, 12m, 3h12m, 2d5h. */
@@ -93,16 +100,24 @@ function startMs(startedAt) {
   return Number.isNaN(ms) ? null : ms;
 }
 
+/** MS as local HH:MM. */
+const clock = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
 /**
  * The status line of SVC in STATE: `<name>  :<port>  up 3h12m  healthy  current`, or
- * `down`, `waiting on <cmd>`, `unhealthy`, `behind <short sha>` in their places.
- * @param {{ name: string, port: number }} svc
+ * `down`, `backing off until HH:MM`, `waiting on <cmd>`, `unhealthy`, `behind <short
+ * sha>` in their places, then the first of the machine's origins when there is one.
+ * @param {{ name: string, port: number, origins?: string[] }} svc
  * @param {ReturnType<typeof stateOf>} state
  * @param {number} [now] epoch ms
  */
 export function serviceLine(svc, state, now = Date.now()) {
   const parts = [svc.name, `:${svc.port}`];
-  if (state.waitingOn) parts.push(`waiting on ${state.waitingOn}`);
+  if (state.backoffUntil) parts.push(`backing off until ${clock(state.backoffUntil)}`);
+  else if (state.waitingOn) parts.push(`waiting on ${state.waitingOn}`);
   else if (!state.up) parts.push("down");
   else {
     const start = startMs(state.startedAt);
@@ -112,8 +127,10 @@ export function serviceLine(svc, state, now = Date.now()) {
     if (state.current === true) parts.push("current");
     else if (state.current === false && state.sha) parts.push(`behind ${state.sha.slice(0, 7)}`);
   }
+  if (svc.origins?.length) parts.push(svc.origins[0]);
   return parts.join("  ");
 }
 
-/** Whether STATE is down, waiting or unhealthy. */
-export const isFailing = (state) => !state.up || Boolean(state.waitingOn) || state.healthy === false;
+/** Whether STATE is down, waiting, backing off or unhealthy. */
+export const isFailing = (state) =>
+  !state.up || Boolean(state.waitingOn) || Boolean(state.backoffUntil) || state.healthy === false;
