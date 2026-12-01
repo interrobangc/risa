@@ -871,7 +871,20 @@ describe("a verdict from the shards' reports", () => {
     expect(buildVerdict({ ...base, ...flaky, shards: 2, staticOutcome: "success" }).kind).toBe("flake");
     const broken = buildVerdict({ ...base, ...flaky, shards: 2, staticOutcome: "failure" });
     expect(broken.kind).toBe("file");
-    expect(broken.failed.unnamedJobs).toEqual(["check"]);
+    expect(broken.failed.unnamedJobs).toEqual(["static"]);
     expect(buildVerdict({ ...base, ...flaky, shards: 3 }).kind).toBe("file");
+  });
+
+  it("names the failed job test or static from the static job's outcome, else the tier's first job", () => {
+    const base = { commit: SHA, runId: "11", tier: "unit", jobs: ["check"], outcome: "failure", shards: 2 };
+    const tested = buildVerdict({ ...base, report: [failing, clean], staticOutcome: "success" });
+    expect(tested.failed.jobs).toEqual(["test"]);
+    expect(tested.failed.tests.map((/** @type {{ job: string }} */ t) => t.job)).toEqual(["test"]);
+    const statik = buildVerdict({ ...base, report: [clean, clean], staticOutcome: "failure" });
+    expect(statik.failed.jobs).toEqual(["static"]);
+    expect(statik.failed.unnamedJobs).toEqual(["static"]);
+    expect(buildVerdict({ ...base, report: [failing, clean] }).failed.jobs).toEqual(["check"]);
+    const never = buildVerdict({ ...base, outcome: "cancelled", staticOutcome: "success" });
+    expect(never.infra.jobs).toEqual(["test"]);
   });
 });
