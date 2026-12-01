@@ -21,7 +21,19 @@
 // dispatcher's side, beside applyRanks and applyBudget: another machine's running claim
 // reads as a running row, its landed claim on a non-standing row as a done row; a standing
 // row ignores a landed claim, and this machine's own claims are left to its own records.
-// claimsNow reads the store's last fetched copy (no network).
+// claimsNow reads the store's last fetched copy (no network). With the marker naming
+// "claims" (live-backend.mjs), the wrappers and claimsNow go to the hub instead (below).
+
+import {
+  cacheDir,
+  cachedOwnClaims,
+  defaultHub,
+  defaultLog,
+  liveBackend,
+  saveClaims,
+  thisMachine,
+  viaHub,
+} from "./live-backend.mjs";
 
 /** The claims file's store name. */
 export const CLAIMS_FILE = "fleet-claims.json";
@@ -219,39 +231,98 @@ function writeClaims(store, edit, message) {
   return { holder, written };
 }
 
-/**
- * claimTopic in one store write. The claim holds when `holder.machine` is MACHINE.
- * @param {WriteStore} store @param {Parameters<typeof claimTopic>[1]} args
- */
-export const claimIn = (store, args) =>
-  writeClaims(store, (c) => claimTopic(c, args), `fleet: claim ${claimName(args)} on ${args.machine}`);
-
-/** renew in one store write. @param {WriteStore} store @param {Parameters<typeof renew>[1]} args */
-export const renewIn = (store, args) =>
-  writeClaims(store, (c) => renew(c, args), `fleet: renew ${claimName(args)} on ${args.machine}`);
-
-/** land in one store write. @param {WriteStore} store @param {Parameters<typeof land>[1]} args */
-export const landIn = (store, args) =>
-  writeClaims(store, (c) => land(c, args), `fleet: ${claimName(args)} landed on ${args.machine}`);
+// ---- the backend switch (fleet-state, RISA-1325) ---------------------------------
+//
+// Each wrapper and claimsNow ask live-backend.mjs liveBackend(store, "claims"): on "git"
+// they do as above; on "hub" the wrappers run claims.edit and claimsNow claims.list (the
+// list saved to the cache) through viaHub. With the hub down or old, a wrapper writes
+// nothing and returns NOT_WRITTEN (no holder: homeStep starts nothing, saying no claim was
+// written), and claimsNow returns this machine's own claims from the cache. OPTS inject
+// the hub call, the logger, the cache folder, the clock, this machine's name and the env;
+// callers pass none.
 
 /**
- * drop in one store write; BY names who dropped it in the commit.
- * @param {WriteStore} store @param {Parameters<typeof drop>[1] & { by?: string }} args
+ * @typedef {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   dir?: string, now?: number, machine?: string, env?: NodeJS.ProcessEnv }} HubOpts
  */
-export const dropIn = (store, args) =>
-  writeClaims(
-    store,
-    (c) => drop(c, args),
-    `fleet: drop the claim on ${claimName(args)}${args.by ? ` from ${args.by}` : ""}`,
+
+/** A wrapper's result when the hub can't serve: no holder, nothing written. */
+const notWritten = () => ({ holder: null, written: /** @type {null | false} */ (false) });
+
+/** The viaHub options from OPTS. @param {HubOpts} opts */
+const hubOpts = (opts) => ({
+  log: opts.log ?? defaultLog,
+  dir: opts.dir ?? cacheDir(opts.env),
+  now: opts.now ?? Date.now(),
+});
+
+/**
+ * EDIT (claim, renew, land, drop) on the hub, or on the store with GIT on git.
+ * @param {WriteStore & { read?: any }} store @param {string} edit
+ * @param {{ project: string, topic: string, by?: string } & Record<string, any>} args
+ * @param {HubOpts} opts @param {() => { holder: Claim | null, written: string | null }} git
+ * @returns {{ holder: Claim | null, written: string | number | null | false }}
+ */
+function routed(store, edit, args, opts, git) {
+  if (liveBackend(store, "claims") !== "hub") return git();
+  const hub = opts.hub ?? defaultHub(opts.env);
+  const { project, by: _, ...rest } = args;
+  const r = viaHub(() => hub("claims.edit", { project, edit, args: rest }), hubOpts(opts));
+  return r.down ? notWritten() : r.result;
+}
+
+/**
+ * claimTopic in one store write (or on the hub). The claim holds when `holder.machine` is
+ * MACHINE.
+ * @param {WriteStore} store @param {Parameters<typeof claimTopic>[1]} args @param {HubOpts} [opts]
+ */
+export const claimIn = (store, args, opts = {}) =>
+  routed(store, "claim", args, opts, () =>
+    writeClaims(store, (c) => claimTopic(c, args), `fleet: claim ${claimName(args)} on ${args.machine}`),
+  );
+
+/** renew in one store write (or on the hub). @param {WriteStore} store @param {Parameters<typeof renew>[1]} args @param {HubOpts} [opts] */
+export const renewIn = (store, args, opts = {}) =>
+  routed(store, "renew", args, opts, () =>
+    writeClaims(store, (c) => renew(c, args), `fleet: renew ${claimName(args)} on ${args.machine}`),
+  );
+
+/** land in one store write (or on the hub). @param {WriteStore} store @param {Parameters<typeof land>[1]} args @param {HubOpts} [opts] */
+export const landIn = (store, args, opts = {}) =>
+  routed(store, "land", args, opts, () =>
+    writeClaims(store, (c) => land(c, args), `fleet: ${claimName(args)} landed on ${args.machine}`),
   );
 
 /**
- * The claims from the store's last fetched copy (no fetch); the empty value with no file.
- * Throws a ClaimsError naming the file when it can't be read.
- * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null } }} opts
+ * drop in one store write (or on the hub); BY names who dropped it in the commit.
+ * @param {WriteStore} store @param {Parameters<typeof drop>[1] & { by?: string }} args @param {HubOpts} [opts]
+ */
+export const dropIn = (store, args, opts = {}) =>
+  routed(store, "drop", args, opts, () =>
+    writeClaims(
+      store,
+      (c) => drop(c, args),
+      `fleet: drop the claim on ${claimName(args)}${args.by ? ` from ${args.by}` : ""}`,
+    ),
+  );
+
+/**
+ * The claims: on git from the store's last fetched copy (no fetch), the empty value with
+ * no file, a ClaimsError naming the file when it can't be read; on the hub its list
+ * (saved to the cache), or with the hub down this machine's own cached claims.
+ * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null } } & HubOpts} opts
  * @returns {Claims}
  */
-export const claimsNow = ({ store }) => parseClaims(store.read(CLAIMS_FILE, { fetch: false }));
+export function claimsNow({ store, ...opts }) {
+  if (liveBackend(store, "claims") !== "hub") return parseClaims(store.read(CLAIMS_FILE, { fetch: false }));
+  const hub = opts.hub ?? defaultHub(opts.env);
+  const o = hubOpts(opts);
+  const r = viaHub(() => hub("claims.list", null), o);
+  if (r.down)
+    return /** @type {Claims} */ (cachedOwnClaims(opts.machine ?? thisMachine(opts.env), { dir: o.dir }));
+  saveClaims(r.result, { dir: o.dir });
+  return r.result;
+}
 
 // ---- the home's starts and the lane step (slice 6) ------------------------------
 //
