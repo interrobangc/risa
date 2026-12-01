@@ -82,7 +82,7 @@ const hook = (/** @type {string} */ verb, /** @type {string} */ version, extra =
 };
 const smoke = (/** @type {string} */ version) => hook("smoke", version);
 
-/** The open asks in DIR's repo, read through the install's `risa asks --json`. */
+/** The open asks in DIR's repo, read through the install's `risa asks --json` (never DIR's pin). */
 const asksIn = (/** @type {string} */ dir) =>
   JSON.parse(
     execFileSync(join(installDir(VERSION, home), "bin", "risa"), ["asks", "--json"], {
@@ -93,6 +93,7 @@ const asksIn = (/** @type {string} */ dir) =>
         PATH: `${join(root, "bin")}:${process.env.PATH}`,
         HOME: home,
         RISA_MACHINE_CONFIG: join(root, "machine.json"),
+        RISA_NO_PIN: "1",
       },
     }),
   );
