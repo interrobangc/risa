@@ -10,6 +10,9 @@
 //   tend --mark <key> nudged|answered|restarted|handed
 //                                     record what the tender did for an item, in
 //                                     .loops/.tender.json (written atomically: tmp, then rename)
+//   tend --stop-stuck <pid>           stop a stuck dispatcher (TERM, KILL after the grace:
+//                                     dispatch-tick.mjs stopPid), only while its lock still
+//                                     names PID and its tick is still past the stale limit
 //   tend --watch                      poll every RISA_TEND_POLL seconds (30) and exit 0 printing
 //                                     the keys of items new since it started (a stall that
 //                                     appeared, a nudged stall whose wait has passed, a dead
@@ -35,7 +38,11 @@
 //     tender files it past its skeptic).
 //   - restart: the dispatcher's lock names a gone pid (key `dispatch:<pid>`) with no stop
 //     mark for it (it died, RISA-1030): `line` is `dispatch --restart`. One stopped on
-//     purpose is never restarted.
+//     purpose is never restarted. A live lock pid whose last tick (.dispatch.json
+//     lastTickAt) is older than the stale limit (RISA_DISPATCH_STALE, dispatch-tick.mjs) is
+//     stuck (key `dispatch-stuck:<pid>`, RISA-1461): `line` is `tend --stop-stuck <pid>`,
+//     then `dispatch --restart`; a repeat within a day says "stuck again", and past
+//     RESTART_MAX restarts it goes to the user as a death does. An unknown age is never stuck.
 // Never `rotate it now`: a stall that outlasts its nudge goes to the user. A stall whose
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
@@ -44,6 +51,7 @@ import { awaitsAnswer, factsPaths, listAsks, tenderLive } from "./asks.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { toolCmd } from "./config.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.mjs";
 import { isMain } from "./is-main.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { lockPid } from "./status-extra.mjs";
@@ -64,8 +72,10 @@ export const POLL_S = 30;
 /**
  * @typedef {{ pid?: number, since: number, askId?: string, idle?: boolean, answer?: string }} Stall
  * @typedef {{ stuck?: Record<string, Stall>, asks?: any[], lock?: { pid: number | null, alive: boolean },
- *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null }} TendFacts
- *   `asks`: the open asks of STUCK_SESSION
+ *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null,
+ *   tickAge?: number | null, staleS?: number }} TendFacts
+ *   `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
+ *   seconds (null: unknown); `staleS`: the stale limit
  * @typedef {{ marks?: Record<string, { mark: string, at: string }>, restarts?: string[] }} TendState
  * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "restart", session?: string,
  *   askId?: string, line: string, why: string }} TendItem
@@ -131,15 +141,46 @@ export function tendPlan(facts, state, now, { nudgeMin = NUDGE_MIN, cmd = "risa"
       });
   }
   const pid = facts.lock?.pid ?? null;
+  const recentRestarts = () =>
+    (state?.restarts ?? []).filter((t) => {
+      const ms = Date.parse(t);
+      return !Number.isNaN(ms) && now - ms < RESTART_WINDOW_MS && ms <= now;
+    });
+  const age = facts.tickAge;
+  if (pid !== null && isStuck(facts.lock?.alive === true, age, facts.staleS ?? STALE_S)) {
+    const key = `dispatch-stuck:${pid}`;
+    const mark = marks[key]?.mark;
+    if (mark !== "handed" && mark !== "restarted") {
+      const recent = recentRestarts();
+      const ago = minutesOf(/** @type {number} */ (age));
+      const again = recent.length
+        ? ` again, after ${recent.length} restart${recent.length > 1 ? "s" : ""} by the tender within a day`
+        : "";
+      items.push(
+        recent.length >= RESTART_MAX
+          ? {
+              key,
+              step: "to-user",
+              line:
+                `The dispatcher is stuck again (pid ${pid} alive, last ticked ${ago} min ago) after ${recent.length} ` +
+                `restarts by the tender within a day. Stop and restart it once more, or leave it to look into why?`,
+              why: `a third stuck dispatcher within 24 hours: the tender's restarts didn't hold`,
+            }
+          : {
+              key,
+              step: "restart",
+              line: `${cmd} tend --stop-stuck ${pid} && ${cmd} dispatch --restart`,
+              why: `the dispatcher's pid ${pid} is alive but last ticked ${ago} min ago: stuck${again}`,
+            },
+      );
+    }
+  }
   const stopped = facts.stopped && typeof facts.stopped.why === "string" ? facts.stopped : null;
   if (pid !== null && !facts.lock?.alive && !(stopped && stopped.pid === pid)) {
     const key = `dispatch:${pid}`;
     const mark = marks[key]?.mark;
     if (mark !== "handed" && mark !== "restarted") {
-      const recent = (state?.restarts ?? []).filter((t) => {
-        const ms = Date.parse(t);
-        return !Number.isNaN(ms) && now - ms < RESTART_WINDOW_MS && ms <= now;
-      });
+      const recent = recentRestarts();
       items.push(
         recent.length >= RESTART_MAX
           ? {
@@ -223,7 +264,7 @@ const pidAlive = (/** @type {number} */ pid) => {
 };
 
 /** The facts and the tender's liveness, gathered from the files. */
-function gather(/** @type {ReturnType<typeof tendPaths>} */ p) {
+function gather(/** @type {ReturnType<typeof tendPaths>} */ p, env = process.env) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
   const pid = lockPid(p.lock);
@@ -249,6 +290,8 @@ function gather(/** @type {ReturnType<typeof tendPaths>} */ p) {
     asks,
     lock: { pid, alive: pid !== null && pidAlive(pid) },
     stopped: ds.stopped ?? null,
+    tickAge: tickAgeS(ds, now),
+    staleS: staleLimitS(env),
   };
   return { facts, live: tenderLive({ sessions }) };
 }
@@ -288,6 +331,27 @@ async function main(/** @type {string[]} */ argv) {
       return 2;
     }
     console.log(`${key} ${mark}`);
+    return 0;
+  }
+  if (argv[0] === "--stop-stuck") {
+    const pid = Number(argv[1]);
+    if (!Number.isInteger(pid) || pid <= 0 || argv.length !== 2) {
+      console.error("usage: tend --stop-stuck <pid>");
+      return 2;
+    }
+    // Only the one still stuck: the lock still names it, alive, its tick still stale.
+    const { facts } = gather(p);
+    if (facts.lock?.pid !== pid || !isStuck(facts.lock.alive, facts.tickAge, facts.staleS)) {
+      console.error(
+        `tend: pid ${pid} isn't a stuck dispatcher now (its lock or its tick says otherwise): left alone`,
+      );
+      return 1;
+    }
+    if (!(await stopPid(pid))) {
+      console.error(`tend: the stuck dispatcher (pid ${pid}) didn't stop after TERM and KILL`);
+      return 1;
+    }
+    console.log(`stopped the stuck dispatcher (pid ${pid})`);
     return 0;
   }
   if (argv[0] === "--watch" && argv.length === 1) {

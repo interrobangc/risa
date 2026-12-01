@@ -15,6 +15,11 @@
 // crash or a reboot:
 //   - a down record older than the last boot (down, then a restart);
 //   - the dispatcher's lock with its pid gone, or its kept intent to reopen;
+//   - the dispatcher's lock with its pid alive but its last tick (.dispatch.json
+//     lastTickAt) older than the stale limit (dispatch-tick.mjs, RISA_DISPATCH_STALE):
+//     stuck (RISA-1461). Its recover first keeps the intent to reopen, then stops the
+//     stuck one (TERM, KILL after the grace: stopPid), and runs recover only once it's
+//     gone, so there are never two; an unknown tick age is never stuck;
 //   - a hand-opened orchestrator or planner record with no end and its pid gone,
 //     started after the last good recover (an older one is history the last
 //     recover already saw; a managed one is the dispatcher's to reopen).
@@ -39,7 +44,8 @@
 // lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain.mjs),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
-// RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_STATE_TENDER (off: no state tender).
+// RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_STATE_TENDER (off: no state tender),
+// RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch-tick.mjs).
 import { toolCmd } from "./config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -47,6 +53,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { probeAllowed, readDrain } from "./drain.mjs";
+import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.mjs";
 
 const MIN_MS = 60_000;
 /** Back-off after the nth failed recover, in minutes: 10, 20, then 30. */
@@ -63,13 +70,16 @@ const RECOVERED_KINDS = new Set(["prd", "plan"]);
  * @typedef {{ now: number, bootAt: number | null,
  *   stayDown: { at?: string, why?: string } | null,
  *   downRecord: { at?: string } | null,
- *   dispatcher: { lock: "none" | "live" | "stale", pid: number | null, paused: { at?: string, why?: string } | null },
+ *   dispatcher: { lock: "none" | "live" | "stale", pid: number | null, paused: { at?: string, why?: string } | null,
+ *     tickAge?: number | null, staleS?: number },
  *   intent: boolean,
  *   recover: { running: boolean, pid: number | null },
  *   sessions: SessionFact[],
  *   usage: { limited: boolean, why: string },
  *   state: WatchdogState }} WatchdogFacts
- * @typedef {{ action: "recover" | "nothing", reason: string, report?: boolean, healthy?: boolean }} Decision
+ *   dispatcher.tickAge: its last tick's age in seconds (null: unknown); staleS: the stale limit
+ * @typedef {{ action: "recover" | "nothing", reason: string, report?: boolean, healthy?: boolean,
+ *   stop?: number }} Decision  stop: a stuck dispatcher's pid, stopped before recover runs
  */
 
 const ms = (/** @type {unknown} */ v) => {
@@ -119,7 +129,14 @@ export function decide(f) {
   /** @type {string[]} */
   const evidence = [];
   if (rebootedSinceDown) evidence.push(`a reboot since ${toolCmd.prd} down`);
+  const age = f.dispatcher.tickAge;
+  const stuck =
+    f.dispatcher.pid !== null && isStuck(f.dispatcher.lock === "live", age, f.dispatcher.staleS ?? STALE_S);
   if (f.dispatcher.lock === "stale") evidence.push(`the dispatcher's pid ${f.dispatcher.pid ?? "?"} is gone`);
+  else if (stuck)
+    evidence.push(
+      `the dispatcher's pid ${f.dispatcher.pid} is alive but last ticked ${minutesOf(/** @type {number} */ (age))} min ago`,
+    );
   else if (f.intent && f.dispatcher.lock !== "live") evidence.push("the dispatcher's kept intent to reopen");
   const baseline = Math.max(s.since ?? f.now, s.lastSuccess ?? 0);
   const crashed = f.sessions
@@ -141,7 +158,12 @@ export function decide(f) {
       action: "nothing",
       reason: `backing off after ${failures} failed recover${failures > 1 ? "s" : ""}, until ${hhmm(next)} (${evidence.join("; ")})`,
     };
-  return { action: "recover", reason: evidence.join("; "), report: !s.incident?.reported };
+  return {
+    action: "recover",
+    reason: evidence.join("; "),
+    report: !s.incident?.reported,
+    ...(stuck ? { stop: /** @type {number} */ (f.dispatcher.pid) } : {}),
+  };
 }
 
 /**
@@ -211,6 +233,7 @@ export function pathsOf(/** @type {string} */ main, env = process.env) {
     state: join(loops, ".watchdog.json"),
     stayDown: join(loops, ".stay-down.json"),
     dispatchState: join(loops, ".dispatch.json"),
+    intent: join(loops, ".dispatch-intent.json"),
     sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
     usage: env.RISA_USAGE_DIR || join(loops, ".usage"),
   };
@@ -228,6 +251,7 @@ export async function collect(main, env = process.env) {
   const { readRecords, isLive, processOf } = await import("./sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks.find((l) => l.kind === "dispatch");
+  const ds = readObject(p.dispatchState);
   return {
     now,
     bootAt: bootTime(env),
@@ -236,7 +260,9 @@ export async function collect(main, env = process.env) {
     dispatcher: {
       lock: lock ? (lock.alive ? "live" : "stale") : "none",
       pid: inv.dispatcher.pid,
-      paused: readObject(p.dispatchState)?.paused ?? null,
+      paused: ds?.paused ?? null,
+      tickAge: tickAgeS(ds, now),
+      staleS: staleLimitS(env),
     },
     intent: inv.dispatchIntent !== null,
     recover: { running: inv.recover.running, pid: inv.recover.pid },
@@ -306,7 +332,29 @@ async function main() {
   const line = `${d.action}: ${d.reason}`;
   if (line !== facts.state.lastLine || d.action === "recover") console.log(`${stamp(facts.now)} ${line}`);
   let code = null;
-  if (d.action === "recover") {
+  // A stuck dispatcher: keep the intent to reopen (recover's own file), then stop it, so
+  // recover reopens one and there are never two. One that won't stop is a failed recover.
+  if (d.action === "recover" && d.stop) {
+    try {
+      writeState(
+        p.intent,
+        /** @type {any} */ ({ at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" }),
+      );
+    } catch (e) {
+      console.log(
+        `${stamp(nowOf(env))} couldn't keep the dispatcher's intent: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      code = 1;
+    }
+    if (code === null) {
+      const gone = await stopPid(d.stop, { env });
+      console.log(
+        `${stamp(nowOf(env))} ${gone ? `stopped the stuck dispatcher (pid ${d.stop})` : `the stuck dispatcher (pid ${d.stop}) didn't stop`}`,
+      );
+      if (!gone) code = 1;
+    }
+  }
+  if (d.action === "recover" && code === null) {
     const recover = env.RISA_RECOVER_BIN || join(here, "recover.sh");
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,

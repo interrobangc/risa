@@ -3,11 +3,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { markState, tendPlan, tenderLive } from "./tend.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { alive, runGroup, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -102,6 +102,31 @@ describe("tendPlan", () => {
     // The restart of this pid marked, or the death handed: nothing.
     expect(tendPlan(dead, marked("dispatch:777", "restarted", 1), NOW)).toEqual([]);
     expect(tendPlan(dead, markState(twice, "dispatch:777", "handed", NOW), NOW)).toEqual([]);
+  });
+
+  it("a live lock pid whose tick is past the stale limit: stop and restart; a repeat says stuck again (RISA-1461)", () => {
+    const stuck = { lock: { pid: 888, alive: true }, tickAge: 20 * 60 };
+    const items = tendPlan(stuck, {}, NOW);
+    expect(items).toEqual([expect.objectContaining({ key: "dispatch-stuck:888", step: "restart" })]);
+    expect(items[0].line).toBe("risa tend --stop-stuck 888 && risa dispatch --restart");
+    expect(items[0].why).toBe("the dispatcher's pid 888 is alive but last ticked 20 min ago: stuck");
+    // Ticking, unknown, or under its own limit: nothing.
+    expect(tendPlan({ ...stuck, tickAge: 2 * 60 }, {}, NOW)).toEqual([]);
+    expect(tendPlan({ ...stuck, tickAge: null }, {}, NOW)).toEqual([]);
+    expect(tendPlan({ lock: stuck.lock }, {}, NOW)).toEqual([]);
+    expect(tendPlan({ ...stuck, staleS: 30 * 60 }, {}, NOW)).toEqual([]);
+    // Restarted once already today (another pid): a second time says stuck again.
+    const once = marked("dispatch-stuck:700", "restarted", 60);
+    const again = tendPlan(stuck, once, NOW);
+    expect(again).toEqual([expect.objectContaining({ key: "dispatch-stuck:888", step: "restart" })]);
+    expect(again[0].why).toMatch(/stuck again, after 1 restart by the tender within a day$/);
+    // Twice: to the user, stuck again.
+    const twice = markState(once, "dispatch:600", "restarted", NOW - 30 * MIN);
+    const third = tendPlan(stuck, twice, NOW);
+    expect(third).toEqual([expect.objectContaining({ key: "dispatch-stuck:888", step: "to-user" })]);
+    expect(third[0].line).toMatch(/^The dispatcher is stuck again \(pid 888 alive, last ticked 20 min ago\)/);
+    // This one's restart marked: nothing.
+    expect(tendPlan(stuck, marked("dispatch-stuck:888", "restarted", 1), NOW)).toEqual([]);
   });
 
   it("no input ever gives rotate it now", () => {
@@ -208,6 +233,35 @@ describe("tend through prd.sh", () => {
     expect(json().items).toEqual([]);
     expect(run(["--mark", key, "nudged", "extra"]).status).toBe(2);
     expect(run(["--mark", key, "bogus"]).status).toBe(2);
+  });
+
+  it("--stop-stuck stops a stuck dispatcher (TERM, then KILL) and leaves a ticking one alone (RISA-1461)", () => {
+    // A stand-in that ignores TERM, as a dispatcher whose event loop is stuck would.
+    const g = runGroup(
+      "bash",
+      ["-c", "trap '' TERM; (while :; do sleep 0.2; done) </dev/null >/dev/null 2>&1 & echo $!"],
+      { encoding: "utf8", hold: true, limit: 60 },
+    );
+    onTestFinished(() => g.stopGroup());
+    const pid = Number(String(g.stdout).trim());
+    expect(alive(pid)).toBe(true);
+    writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 2 * MIN }));
+    env.RISA_DISPATCH_STOP_SECS = "0.3";
+    expect(json().items).toEqual([]);
+    const left = run(["--stop-stuck", String(pid)]);
+    expect(left.status).toBe(1);
+    expect(left.stderr).toMatch(/isn't a stuck dispatcher now/);
+    expect(alive(pid)).toBe(true);
+
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 20 * MIN }));
+    expect(json().items).toEqual([
+      expect.objectContaining({ key: `dispatch-stuck:${pid}`, step: "restart" }),
+    ]);
+    const r = run(["--stop-stuck", String(pid)]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe(`stopped the stuck dispatcher (pid ${pid})\n`);
+    expect(alive(pid)).toBe(false);
   });
 
   it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {
