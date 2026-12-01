@@ -496,6 +496,26 @@ describe("releasing", SLOW, () => {
     }, 3000);
     expect(err).not.toMatch(/Terminated/);
   });
+
+  // RISA-1389: a waiter's folder going between the test and the read prints no grep error.
+  it("lease_field reads a name file that vanishes mid-read as nothing, with nothing on stderr", () => {
+    const dir = realpathSync(tempDir("lease-field-"));
+    writeFileSync(join(dir, "name"), "pid=1\n");
+    const r = spawnSync(
+      "bash",
+      [
+        "-c",
+        'source "$1"; grep() { rm -f "$2"; command grep "$@"; }; lease_field "$2" pid',
+        "field",
+        LEASE_SH,
+        dir,
+      ],
+      { env, encoding: "utf8" },
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe("");
+  });
 });
 
 describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () => {
