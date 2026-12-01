@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { ConfigError, loadConfig } from "./config.mjs";
-import { loadServicesFile, servicesFor, servicesPath } from "./service-config.mjs";
+import { loadServicesFile, serviceEnv, servicesFor, servicesPath } from "./service-config.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const MAIN = "/tmp/fictional/main";
@@ -80,9 +80,13 @@ describe("servicesFor", () => {
           command: "pnpm docs:serve",
           health: null,
           needs: [],
+          preflight: null,
           port: 5176,
           serve: [],
           atLogin: false,
+          origins: [],
+          restartOnLand: false,
+          env: {},
           main: MAIN,
         },
         {
@@ -91,9 +95,13 @@ describe("servicesFor", () => {
           command: "pnpm dev",
           health: "curl -fs http://127.0.0.1:5175",
           needs: ["pnpm db:ready"],
+          preflight: null,
           port: 5175,
           serve: [SERVE],
           atLogin: true,
+          origins: [],
+          restartOnLand: false,
+          env: {},
           main: MAIN,
         },
       ],
@@ -136,6 +144,18 @@ describe("servicesFor", () => {
       /services\.web\.serve:/,
     ],
     [
+      "an origins entry that isn't a URL",
+      { web: { port: 5175, origins: ["web.example.test"] } },
+      DECLARED,
+      /services\.web\.origins: must be a list of http:\/\/ or https:\/\/ URLs/,
+    ],
+    [
+      "a non-boolean restartOnLand",
+      { web: { port: 5175, restartOnLand: "yes" } },
+      DECLARED,
+      /services\.web\.restartOnLand: must be true or false/,
+    ],
+    [
       "a shared port",
       { web: { port: 5175 }, docs: { port: 5175 } },
       DECLARED,
@@ -159,6 +179,91 @@ describe("servicesFor", () => {
   });
 });
 
+describe("servicesFor's env, origins and preflight", () => {
+  const ORIGIN = "https://web.example.test";
+
+  it("expands the env lines' placeholders from the entry, and carries origins, restartOnLand and preflight", () => {
+    const config = configWith({
+      web: {
+        command: "pnpm dev",
+        preflight: "pnpm build",
+        env: ["API=http://127.0.0.1:{port}", "ORIGIN={origin}", "WHERE={main}/{name}", "PLAIN=a=b {}"],
+      },
+    });
+    const file = fileWith({
+      web: { port: 5175, origins: [ORIGIN, "http://web.local"], restartOnLand: true },
+    });
+    const got = servicesFor({ config, file, main: MAIN });
+    expect(got.problems).toEqual([]);
+    expect(got.services[0]).toMatchObject({
+      preflight: "pnpm build",
+      origins: [ORIGIN, "http://web.local"],
+      restartOnLand: true,
+      env: {
+        API: "http://127.0.0.1:5175",
+        ORIGIN,
+        WHERE: `${MAIN}/web`,
+        PLAIN: "a=b {}",
+      },
+    });
+  });
+
+  it.each([
+    ["a bad name", ["api=1"], {}, /services\.web\.env: api=1: must be NAME=value/],
+    ["a line with no =", ["API"], {}, /services\.web\.env: API: must be NAME=value/],
+    ["a reserved name", ["PORT=1"], {}, /services\.web\.env: PORT=1: PORT is set by Risa/],
+    [
+      "an unknown placeholder",
+      ["X={nope}"],
+      {},
+      /services\.web\.env: X=\{nope\}: \{nope\} is not a placeholder/,
+    ],
+    [
+      "{origin} with no origins",
+      ["X={origin}"],
+      {},
+      /services\.web\.env: X=\{origin\}: \{origin\} needs origins/,
+    ],
+  ])(
+    "gives %s as one problem naming the service and the line, and drops only that service",
+    (_, env, entry, problem) => {
+      const config = configWith({ web: { command: "pnpm dev", env }, docs: { command: "pnpm docs:serve" } });
+      const file = fileWith({ web: { port: 5175, ...entry }, docs: { port: 5176 } });
+      const got = servicesFor({ config, file, main: MAIN });
+      expect(got.problems).toHaveLength(1);
+      expect(got.problems[0]).toMatch(problem);
+      expect(got.services.map((s) => s.name)).toEqual(["docs"]);
+    },
+  );
+
+  it("drops a service with a bad origins entry or restartOnLand while a second one loads", () => {
+    const config = configWith(DECLARED);
+    for (const web of [
+      { port: 5175, origins: ["ftp://web.example.test"] },
+      { port: 5175, origins: "https://web.example.test" },
+      { port: 5175, restartOnLand: 1 },
+    ]) {
+      const got = servicesFor({ config, file: fileWith({ web, docs: { port: 5176 } }), main: MAIN });
+      expect(got.problems).toHaveLength(1);
+      expect(got.services.map((s) => s.name)).toEqual(["docs"]);
+    }
+  });
+});
+
+describe("serviceEnv", () => {
+  const svc = { name: "web", port: 5175, env: { API: "http://127.0.0.1:5175" } };
+
+  it("gives PORT, RISA_SERVICE and the expanded env", () => {
+    expect(serviceEnv(svc)).toEqual({ PORT: "5175", RISA_SERVICE: "web", API: "http://127.0.0.1:5175" });
+  });
+
+  it("leaves PORT out and sets RISA_PREFLIGHT=1 for a preflight", () => {
+    const env = serviceEnv(svc, { preflight: true });
+    expect(env).not.toHaveProperty("PORT");
+    expect(env).toEqual({ RISA_SERVICE: "web", RISA_PREFLIGHT: "1", API: "http://127.0.0.1:5175" });
+  });
+});
+
 describe("loadConfig's services keys", () => {
   /** Write the fixture config with these services; returns loadConfig's result or its error. */
   const load = (/** @type {Record<string, any>} */ services) => {
@@ -176,6 +281,20 @@ describe("loadConfig's services keys", () => {
     const got = load(DECLARED);
     expect(got).not.toBeInstanceOf(ConfigError);
     expect(/** @type {any} */ (got).config.services).toEqual(DECLARED);
+  });
+
+  it("accepts env and preflight", () => {
+    const services = {
+      x: { command: "true", env: ["API=http://127.0.0.1:{port}"], preflight: "node --check x.mjs" },
+    };
+    const got = load(services);
+    expect(got).not.toBeInstanceOf(ConfigError);
+    expect(/** @type {any} */ (got).config.services).toEqual(services);
+  });
+
+  it("rejects an env that isn't a list of one-line text", () => {
+    const got = load({ x: { command: "true", env: "API=1" } });
+    expect(got).toBeInstanceOf(ConfigError);
   });
 
   it("rejects an unknown key under a service", () => {

@@ -6,13 +6,21 @@
 // - loadServicesFile({ path, env }): { repos, problems }, never a throw on content. A
 //   missing file is no services; unreadable JSON or a wrong shape is a problem.
 // - servicesFor({ config, file, main }): { services, problems }. Each record holds
-//   name, label, command, health (or null), needs, port, serve, atLogin and main,
-//   sorted by name. An entry with a problem is skipped and the rest load. The file's
-//   own problems stay in file.problems: a caller prints both.
+//   name, label, command, health (or null), needs, preflight (or null), port, serve,
+//   atLogin, origins, restartOnLand, env and main, sorted by name. An entry with a
+//   problem is skipped and the rest load. The file's own problems stay in
+//   file.problems: a caller prints both.
+// - serviceEnv(svc, { preflight }): the env a service, its health check and its
+//   preflight run with. Pure; the one place that env is built.
+//
+// `env` comes from risa.json's `services.<name>.env`, `NAME=template` lines read with
+// {port}, {origin} (the first of the machine's origins), {main} and {name}. Values come
+// only from config, never from .env or secrets. A bad line drops its service.
 //
 // The machine file's shape:
 //   { "repos": [ { "path": "<main checkout>", "services": { "<name>":
-//       { "port": 5175, "serve": ["https:443 -> http://127.0.0.1:5175"], "atLogin": false } } } ] }
+//       { "port": 5175, "serve": ["https:443 -> http://127.0.0.1:5175"], "atLogin": false,
+//         "origins": ["https://web.example.test"], "restartOnLand": false } } } ] }
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,13 +30,29 @@ export const SERVICES_DIR = ".risa";
 export const SERVICES_NAME = "services.json";
 
 /** The keys a machine's service entry may hold. */
-const ENTRY_KEYS = ["port", "serve", "atLogin"];
+const ENTRY_KEYS = ["port", "serve", "atLogin", "origins", "restartOnLand"];
+
+/** Env names Risa sets itself, which a service's env lines may not. */
+const RESERVED_ENV = ["PATH", "PORT", "RISA_SERVICE", "RISA_PREFLIGHT"];
+
+/** The placeholders an env line's template may read. */
+const PLACEHOLDERS = ["port", "origin", "main", "name"];
 
 /** @param {unknown} v */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** @param {unknown} v */
 const oneLine = (v) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
+
+/** @param {unknown} v an http:// or https:// URL on one line */
+const isOrigin = (v) => {
+  if (!oneLine(v) || !/^https?:\/\//.test(/** @type {string} */ (v))) return false;
+  try {
+    return ["http:", "https:"].includes(new URL(/** @type {string} */ (v)).protocol);
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Where the machine's services file is, or null when RISA_SERVICES_CONFIG is set empty.
@@ -44,7 +68,8 @@ export function servicesPath(env = process.env) {
  * @typedef {{ path: string, services: Record<string, Record<string, unknown>> }} ServicesRepo
  * @typedef {{ repos: ServicesRepo[], problems: string[] }} ServicesFile
  * @typedef {{ name: string, label: string, command: string, health: string | null,
- *   needs: string[], port: number, serve: string[], atLogin: boolean, main: string }} Service
+ *   needs: string[], preflight: string | null, port: number, serve: string[], atLogin: boolean,
+ *   origins: string[], restartOnLand: boolean, env: Record<string, string>, main: string }} Service
  */
 
 /**
@@ -110,7 +135,71 @@ function entryProblems(entry, at) {
     problems.push(`${at}.atLogin: must be true or false`);
   if (e.serve !== undefined && !(Array.isArray(e.serve) && e.serve.every(oneLine)))
     problems.push(`${at}.serve: must be a list of one-line strings`);
+  if (e.origins !== undefined && !(Array.isArray(e.origins) && e.origins.every(isOrigin)))
+    problems.push(`${at}.origins: must be a list of http:// or https:// URLs`);
+  if (e.restartOnLand !== undefined && typeof e.restartOnLand !== "boolean")
+    problems.push(`${at}.restartOnLand: must be true or false`);
   return problems;
+}
+
+/**
+ * A service's env lines expanded, or the problems with them, each naming the service
+ * and the line.
+ * @param {unknown} lines risa.json's services.<name>.env
+ * @param {{ name: string, port: number, origins: string[], main: string }} svc
+ * @returns {{ env: Record<string, string>, problems: string[] }}
+ */
+function expandEnv(lines, { name, port, origins, main }) {
+  /** @type {Record<string, string>} */
+  const env = {};
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {Record<string, string | undefined>} */
+  const values = { port: String(port), origin: origins[0], main, name };
+  for (const line of /** @type {string[]} */ (lines ?? [])) {
+    const at = `${CONFIG_NAME}: services.${name}.env: ${line}`;
+    const eq = line.indexOf("=");
+    const key = eq < 0 ? line : line.slice(0, eq);
+    if (eq < 0 || !/^[A-Z_][A-Z0-9_]*$/.test(key)) {
+      problems.push(`${at}: must be NAME=value, the name in A-Z, 0-9 and _`);
+      continue;
+    }
+    if (RESERVED_ENV.includes(key)) {
+      problems.push(`${at}: ${key} is set by Risa`);
+      continue;
+    }
+    /** @type {string[]} */
+    const bad = [];
+    const value = line.slice(eq + 1).replace(/\{([A-Za-z_]\w*)\}/g, (whole, p) => {
+      if (!PLACEHOLDERS.includes(p))
+        bad.push(`{${p}} is not a placeholder (${PLACEHOLDERS.map((x) => `{${x}}`).join(", ")})`);
+      else if (values[p] === undefined) bad.push(`{${p}} needs origins in this machine's entry`);
+      return values[p] ?? whole;
+    });
+    if (bad.length) {
+      problems.push(`${at}: ${[...new Set(bad)].join("; ")}`);
+      continue;
+    }
+    env[key] = value;
+  }
+  return { env, problems };
+}
+
+/**
+ * The env a service, its health check and its preflight run with: PORT (not for a
+ * preflight, which must never bind the live port), RISA_SERVICE, RISA_PREFLIGHT=1 for
+ * a preflight, then the service's expanded env lines. Pure.
+ * @param {Pick<Service, "name" | "port" | "env">} svc
+ * @param {{ preflight?: boolean }} [opts]
+ * @returns {Record<string, string>}
+ */
+export function serviceEnv(svc, { preflight = false } = {}) {
+  return {
+    ...(preflight ? {} : { PORT: String(svc.port) }),
+    RISA_SERVICE: svc.name,
+    ...(preflight ? { RISA_PREFLIGHT: "1" } : {}),
+    ...svc.env,
+  };
 }
 
 /**
@@ -147,15 +236,25 @@ export function servicesFor({ config, file, main }) {
         continue;
       }
       const e = /** @type {Record<string, any>} */ (entry);
+      const origins = e.origins ?? [];
+      const expanded = expandEnv(decl.env, { name, port: e.port, origins, main: home });
+      if (expanded.problems.length) {
+        problems.push(...expanded.problems);
+        continue;
+      }
       wanted.push({
         name,
         label: serviceLabel(name),
         command: decl.command,
         health: decl.health ?? null,
         needs: decl.needs ?? [],
+        preflight: decl.preflight ?? null,
         port: e.port,
         serve: e.serve ?? [],
         atLogin: e.atLogin ?? false,
+        origins,
+        restartOnLand: e.restartOnLand ?? false,
+        env: expanded.env,
         main: home,
       });
     }
