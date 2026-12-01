@@ -28,17 +28,10 @@ import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { COORDINATOR, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
 
-/** The coordinator's record name and kind. */
-export const COORDINATOR = "coordinator";
-
-/**
- * Whether a coordinator is live: a live session record named `coordinator`, kind
- * `coordinator` (asks.mjs tenderLive's test). Pure.
- * @param {{ sessions?: { name: string, kind?: string, live: boolean }[] }} [facts]
- */
-export const coordinatorLive = (facts = {}) =>
-  (facts.sessions ?? []).some((s) => s.name === COORDINATOR && s.kind === COORDINATOR && s.live);
+// The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
+export { COORDINATOR, coordinatorLive, coordinatorLiveIn };
 
 /**
  * The bare command's text: the live line, then each note (id, age, text), or `notes: none`,
