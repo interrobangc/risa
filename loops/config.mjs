@@ -250,6 +250,12 @@ export const SHAPE = [
   // Landings: set, prd/ landings batch (none: every landing runs its own CI, as before). The
   // minutes are only the switch: no landing waits on a timer (RISA-1340).
   ["land.batchWindow", "minutes?"],
+  // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
+  // its command (required in a declared service, which service-config.mjs checks), its health
+  // check, and the prechecks it waits on.
+  ["services.*.command", "command?"],
+  ["services.*.health", "command?"],
+  ["services.*.needs", "command[]?"],
 ];
 
 /** A problem with the config: `problems` has one line per field. */
@@ -830,6 +836,8 @@ export function sharedNames(config = loadConfig().config) {
     unsyncedMerge: `${name}-unsynced-merge`,
     /** the watchdog's launchd job */
     launchdLabel: `com.${name}.prd-watchdog`,
+    /** a service's launchd job or systemd unit (service-config.mjs) */
+    serviceLabel: (/** @type {string} */ service) => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */
     ciContext: `${name}-ci`,
   };
