@@ -6,10 +6,13 @@
 #
 # 1. Under <main>/.loops/.services/ it moves <name>.log to <name>.log.1 when the log
 #    is over 5 MB, then sends its own output to <name>.log.
-# 2. It runs each --need command (bash -c, in this folder) with a 10 s bound. On the
-#    first failure it writes <name>.json as { "waitingOn": <cmd>, "at": <ISO> } and
-#    exits 1: the host starts it again after its throttle (10 s).
-# 3. Otherwise it writes { "startedAt": <ISO>, "sha": <main's HEAD> } and execs
+# 2. It records this start in <name>.json's `starts` (service-backoff.mjs, with the
+#    unit's node) and, at 5 or more starts in 5 minutes, logs and sleeps the backoff
+#    first (RISA_SERVICE_BACKOFF_SLEEP=0 logs it without sleeping).
+# 3. It runs each --need command (bash -c, in this folder) with a 10 s bound. On the
+#    first failure it writes <name>.json as { "waitingOn": <cmd>, "at": <ISO>, "starts" }
+#    and exits 1: the host starts it again after its throttle (10 s).
+# 4. Otherwise it writes { "startedAt": <ISO>, "sha": <main's HEAD>, "starts" } and execs
 #    `bash -c <command>`, so the host owns the command's process (there is no pidfile).
 #
 # PORT and RISA_SERVICE come from the unit's environment.
@@ -89,16 +92,32 @@ bounded() {
   wait "$p"
 }
 
+# This start in the state file, and the backoff before it (service-backoff.mjs). The
+# later writes keep `starts` and drop `backoffUntil`. With no node, no backoff.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+starts='[]'
+if backoff=$(node "$here/service-backoff.mjs" record "$state" 2> /dev/null); then
+  delay=$(printf '%s\n' "$backoff" | sed -n 1p)
+  starts=$(printf '%s\n' "$backoff" | sed -n 2p)
+  [ -n "$starts" ] || starts='[]'
+  if [ "${delay:-0}" -gt 0 ] 2> /dev/null; then
+    echo "service-run: $name backs off $delay s after repeated starts ($(now))"
+    [ "${RISA_SERVICE_BACKOFF_SLEEP:-}" = 0 ] || sleep "$delay"
+  fi
+else
+  echo "service-run: $name could not record its start (no backoff)"
+fi
+
 for need in ${needs[@]+"${needs[@]}"}; do
   if ! bounded "$need"; then
     echo "service-run: $name waits on: $need ($(now))"
-    put "{ \"waitingOn\": $(json "$need"), \"at\": $(json "$(now)") }"
+    put "{ \"waitingOn\": $(json "$need"), \"at\": $(json "$(now)"), \"starts\": $starts }"
     exit 1
   fi
 done
 
 sha=$(git -C "$main" rev-parse HEAD 2> /dev/null) || sha=
 at=$(now)
-put "{ \"startedAt\": $(json "$at"), \"sha\": $(json "$sha") }"
+put "{ \"startedAt\": $(json "$at"), \"sha\": $(json "$sha"), \"starts\": $starts }"
 echo "service-run: $name starts at ${sha:-no commit} ($at)"
 exec bash -c "$command"
