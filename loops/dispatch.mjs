@@ -76,10 +76,13 @@
 // tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
 // Each tick first takes the drain decision (drain.mjs) from the usage readings
-// (usage.mjs, .loops/.usage/): draining (RISA_USAGE_DRAIN, 85%) holds starts,
+// (usage.mjs, .loops/.usage/), at the lines read from the machine config each tick (its
+// `usage`, so an edit counts at the next tick; RISA-1402): draining (98% of the 5-hour
+// window or 99% of the weekly by default; RISA_USAGE_DRAIN overrides both) holds starts,
 // plans, reopens and the keep-alive (--resume doesn't override it; --allow <topic> lets that
 // one topic start, plan, reopen and resume, .loops/.drain-allow); limited
-// (RISA_USAGE_STOP, 98%, overage, or a session stopped on a limit) also ends
+// (99.5% of either window by default, RISA_USAGE_STOP overriding both; overage; or a
+// session stopped on a limit) also ends
 // each managed prd or plan session not running a landing (marked stalled; KILL a tick
 // later if it ignored TERM), files one report naming the live hand-opened, backlog and
 // inbox ones (never ended), and opens no

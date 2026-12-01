@@ -118,7 +118,7 @@ describe("the job tick", () => {
     lostRecord("j-other");
     // Normal: the agent job would be re-armed.
     expect(ok(["--dry-run"], extra)).toMatch(/jobs: job tick: would re-arm j-agent/);
-    // Limited (a current 5-hour reading at 99%): it waits; the tick still ran.
+    // Limited (a current 5-hour reading at 99.7%): it waits; the tick still ran.
     const usage = join(loops, ".usage");
     mkdirSync(usage, { recursive: true });
     writeFileSync(
@@ -127,7 +127,7 @@ describe("the job tick", () => {
         session: "reader",
         windows: {
           fiveHour: {
-            percent: 99,
+            percent: 99.7,
             at: new Date(T0 * 1000).toISOString(),
             resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
           },

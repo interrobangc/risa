@@ -40,6 +40,13 @@
 // with one string field, a `postgres://…` URL (or `pglite:<folder>` in dev). hubUrlOf
 // reads it: RISA_HUB_URL overrides it (set empty: no hub). Set it on a machine only once
 // every project there pins a release that reads it; an older release rejects the key.
+// `usage` (optional, top level; RISA-1402): the dispatcher's usage lines, in percent of each
+// plan window, `{ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5,
+// "weekly": 99.5 } }`, any part left out taking USAGE_LINES' (those values): at a drain line
+// nothing new starts, at a stop line the managed lanes end (drain.mjs). Each a number over 0,
+// up to 100, a drain line never above its window's stop line. The dispatcher reads them every
+// tick (usageLinesOf), so an edit counts at the next one; RISA_USAGE_DRAIN and
+// RISA_USAGE_STOP override them for both windows.
 // `sessions` (optional, top level; RISA-1391): `{ "permissionMode": "<mode>" }`, the
 // Claude Code permission mode every session Risa starts or reopens is given
 // (`--permission-mode`, session.sh and open-session.mjs), one of PERMISSION_MODES;
@@ -180,6 +187,63 @@ function hubProblems(v) {
   return problems;
 }
 
+/**
+ * The usage lines with no `usage` key, in percent: the drain line (no start, plan or reopen)
+ * and the stop line (managed lanes end) of the 5-hour and weekly windows (RISA-1402).
+ */
+export const USAGE_LINES = Object.freeze({
+  drain: Object.freeze({ fiveHour: 98, weekly: 99 }),
+  stop: Object.freeze({ fiveHour: 99.5, weekly: 99.5 }),
+});
+const USAGE_KINDS = /** @type {const} */ (["drain", "stop"]);
+const USAGE_WINDOWS = /** @type {const} */ (["fiveHour", "weekly"]);
+const USAGE_SHAPE =
+  '{ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5, "weekly": 99.5 } }';
+
+/**
+ * @typedef {{ fiveHour: number, weekly: number }} WindowLines
+ * @typedef {{ drain?: Partial<WindowLines>, stop?: Partial<WindowLines> }} MachineUsage
+ */
+
+/**
+ * The usage lines MACHINE sets (`usage`), each part it leaves out USAGE_LINES'.
+ * @param {{ usage?: MachineUsage } | null | undefined} machine
+ * @returns {{ drain: WindowLines, stop: WindowLines }}
+ */
+export const usageLinesOf = (machine) => ({
+  drain: { ...USAGE_LINES.drain, ...machine?.usage?.drain },
+  stop: { ...USAGE_LINES.stop, ...machine?.usage?.stop },
+});
+
+/** The problems with the `usage` value, one line per field. @param {unknown} v */
+function usageProblems(v) {
+  if (!isObject(v)) return [`usage: must be an object (${USAGE_SHAPE})`];
+  const u = /** @type {Record<string, unknown>} */ (v);
+  /** @type {string[]} */
+  const problems = [];
+  for (const [kind, lines] of Object.entries(u)) {
+    if (!(/** @type {readonly string[]} */ (USAGE_KINDS).includes(kind))) {
+      problems.push(`usage.${kind}: unknown key`);
+      continue;
+    }
+    if (!isObject(lines)) {
+      problems.push(`usage.${kind}: must be an object ({ "fiveHour": <percent>, "weekly": <percent> })`);
+      continue;
+    }
+    for (const [w, n] of Object.entries(/** @type {Record<string, unknown>} */ (lines)))
+      if (!(/** @type {readonly string[]} */ (USAGE_WINDOWS).includes(w)))
+        problems.push(`usage.${kind}.${w}: unknown key`);
+      else if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n > 100)
+        problems.push(`usage.${kind}.${w}: must be a percent over 0, up to 100`);
+  }
+  if (problems.length) return problems;
+  const lines = usageLinesOf({ usage: /** @type {MachineUsage} */ (u) });
+  for (const w of USAGE_WINDOWS)
+    if (lines.drain[w] > lines.stop[w])
+      problems.push(`usage.drain.${w}: ${lines.drain[w]} is above its stop line ${lines.stop[w]}`);
+  return problems;
+}
+
 /** The modes `claude --permission-mode` takes (Claude Code 2.1), and the one sessions get by default. */
 export const PERMISSION_MODES = /** @type {const} */ ([
   "auto",
@@ -245,7 +309,7 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub", "sessions"].includes(k))
+    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub", "usage", "sessions"].includes(k))
       problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
@@ -257,6 +321,7 @@ export function machineProblems(raw) {
     problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
   if ("tags" in top) problems.push(...tagProblems(top.tags));
   if ("hub" in top) problems.push(...hubProblems(top.hub));
+  if ("usage" in top) problems.push(...usageProblems(top.usage));
   if ("sessions" in top) problems.push(...sessionsProblems(top.sessions));
   if (
     "headless" in top &&
@@ -317,7 +382,8 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
- *   hub?: { url: string }, sessions?: { permissionMode?: string } }} Machine
+ *   hub?: { url: string }, usage?: MachineUsage,
+ *   sessions?: { permissionMode?: string } }} Machine
  */
 
 /**
@@ -355,6 +421,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("lanes" in raw ? { lanes: raw.lanes } : {}),
     ...("tags" in raw ? { tags: raw.tags } : {}),
     ...("hub" in raw ? { hub: raw.hub } : {}),
+    ...("usage" in raw ? { usage: raw.usage } : {}),
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
   };
 }

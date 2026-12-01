@@ -173,7 +173,7 @@ describe("the tick pushes a headless session's question", () => {
         session: "reader",
         windows: {
           fiveHour: {
-            percent: 99,
+            percent: 99.7,
             at: new Date(T0 * 1000).toISOString(),
             resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
           },
