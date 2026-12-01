@@ -228,7 +228,7 @@ case $claude_env in
   *=*) export "${claude_env?}" ;;
   *) unset "$claude_env" ;;
 esac
-unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK
+unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK RISA_CONTEXT_LINK
 # Nor the Claude Code session it was started from (RISA-1187): every shell a
 # claude session runs carries that session's identity (CLAUDECODE,
 # CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_CHILD_SESSION, ...), and a claude started
@@ -246,6 +246,14 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
 if [[ -n $settings ]] && ! $headless; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
+  # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
+  # release it links to then (context-link.sh), so a relink moves this session's hook.
+  # A pin or a dev checkout `risa` doesn't link to keeps this release's.
+  risa_link=$(command -v risa 2> /dev/null || true)
+  own_risa=$(readlink -f "$bin/../bin/risa" 2> /dev/null || true)
+  if [[ -n $risa_link && -n $own_risa && $(readlink -f "$risa_link" 2> /dev/null || true) == "$own_risa" ]]; then
+    export RISA_CONTEXT_LINK=$risa_link
+  fi
   set -- --settings "$settings" "$@"
 fi
 

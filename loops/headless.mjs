@@ -27,7 +27,8 @@
 //       settings file from the host layer, parsed) plus an `env` block of
 //       RISA_SESSION_NAME, RISA_SESSIONS_DIR, RISA_CONTEXT_HOOK, RISA_SESSION_ID,
 //       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
-//       is never this one's), every other RISA_* (a side's RISA_JOB_ID among them)
+//       is never this one's), every other RISA_* (a side's RISA_JOB_ID among them,
+//       and launch's RISA_CONTEXT_LINK: contextLink(here, path), the `risa` the hooks follow)
 //       and PATH of ENV. Only plan, prd, slice and side run headless; any other
 //       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
 //       beside BASE's own (`node <loops>/slice-handoff.mjs`, the hand-off writer)
@@ -68,7 +69,7 @@
 //       attach <bgId>` (`env -u CLAUDE_CONFIG_DIR …` for Claude Code's default)
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -294,6 +295,33 @@ function start(
   return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
 }
 
+/** A path with its symlinks resolved, or null when it doesn't resolve. @param {string} p */
+const realOrNull = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The session's RISA_CONTEXT_LINK (RISA-1315): the first `risa` on PATH when it
+ * resolves to HERE's release (HERE/../bin/risa), else "" (a pin, a dev checkout, no
+ * `risa`). The hooks run the release that link resolves to when they run
+ * (context-link.sh), so a relink moves a running session's hook.
+ * @param {string} here @param {string | undefined} path
+ */
+export function contextLink(here, path) {
+  const own = realOrNull(join(here, "..", "bin", "risa"));
+  if (!own) return "";
+  for (const dir of (path ?? "").split(":")) {
+    if (!dir) continue;
+    const risa = join(dir, "risa");
+    if (existsSync(risa)) return realOrNull(risa) === own ? risa : "";
+  }
+  return "";
+}
+
 /** A fresh headless session: the settings file, `--bg` and the row. */
 function launch(
   /** @type {string} */ name,
@@ -308,6 +336,7 @@ function launch(
     RISA_SESSION_NAME: name,
     RISA_SESSIONS_DIR: dir,
     RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
+    RISA_CONTEXT_LINK: contextLink(HERE, process.env.PATH),
     RISA_SESSION_ID: sessionId,
   };
   const basePath = hostSettingsFor(baseKindOf(kind));
