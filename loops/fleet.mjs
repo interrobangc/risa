@@ -23,9 +23,12 @@
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
 // `ready`: each repo's readiness on this machine (ready.mjs). `machines`: each machine's
 // record (fleet-machine.mjs), one past its 60 minutes marked stale; `claims`: the claims
-// (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write). `queue`: the
+// (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write); once the
+// claims live on the hub (live-backend.mjs), both go to the hub, the view falling back to
+// the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
 // offered starts across projects in placement's order, each with this machine's verdict
 // (fleet-queue.mjs), from the store's last fetched copy.
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
@@ -92,6 +95,8 @@ import { STALE_MS as MACHINE_STALE_MS, MachineRecordError, parseMachineRecord } 
 import { machineName } from "./home.mjs";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "./is-main.mjs";
+import { HubDown, HubOld } from "./hub-db.mjs";
+import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "./live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { readyCli } from "./ready.mjs";
 import { storeNameOf } from "./peers.mjs";
@@ -157,9 +162,11 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 every reason; one not written for 60 minutes marked stale
   fleet claims [--json] [--no-fetch]
                                 which machine runs each topic (running or landed, its account, when
-                                claimed and renewed); a running one unrenewed for 20 minutes marked stale
+                                claimed and renewed); a running one unrenewed for 20 minutes marked stale;
+                                once the claims live on the hub, its list (the hub down: the cached one, aged)
   fleet claims drop <project>/<topic>
-                                drop a topic's claim, whoever holds it (a dead machine's, say)
+                                drop a topic's claim, whoever holds it (a dead machine's, say); on the hub
+                                once they live there
   fleet queue [--json]          the offered starts across projects, the one least running for its share
                                 first (then the oldest offer): each with its age, needs, share and running
                                 lanes, and whether this machine could run it, else why not; from the store's
@@ -1218,7 +1225,73 @@ export function formatClaims(claims, { now }) {
 }
 
 /**
- * `claims [--json] [--no-fetch]` and `claims drop <project>/<topic>`, one store write.
+ * The claims the view lists: before the cutover the store's file (FETCH: fetch first); on
+ * the hub its list (saved to the dispatcher's cache), or with the hub unable to serve the
+ * cache's last list, `cachedAt` its write time (null with none saved) and `why` the hub's
+ * error. OPTS inject the hub call, the cache folder and the env.
+ * @param {{ names: (opts?: { fetch?: boolean }) => string[], read: (file: string, opts?: { fetch?: boolean }) => string | null }} store
+ * @param {{ fetch?: boolean, hub?: (op: string, args?: any) => any, dir?: string,
+ *   env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {{ from: "git" | "hub" | "cache", claims: import("./fleet-claims.mjs").Claims,
+ *   cachedAt?: number | null, why?: string }}
+ */
+export function claimsListed(store, { fetch = true, hub, dir, env = process.env } = {}) {
+  const names = store.names({ fetch });
+  if (liveBackend(store, "claims") !== "hub") {
+    try {
+      return {
+        from: "git",
+        claims: parseClaims(names.includes(CLAIMS_FILE) ? store.read(CLAIMS_FILE, { fetch: false }) : null),
+      };
+    } catch (e) {
+      if (e instanceof ClaimsError) throw new FleetError(e.message);
+      throw e;
+    }
+  }
+  const folder = dir ?? cacheDir(env);
+  try {
+    const got = (hub ?? defaultHub(env))("claims.list", null);
+    saveClaims(got, { dir: folder });
+    return { from: "hub", claims: got };
+  } catch (e) {
+    if (!(
+      e instanceof HubDown ||
+      e instanceof HubOld ||
+      ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name)
+    ))
+      throw e;
+    const file = join(folder, CLAIMS_CACHE);
+    let raw = null;
+    let cachedAt = null;
+    try {
+      raw = JSON.parse(readFileSync(file, "utf8"));
+      cachedAt = statSync(file).mtimeMs;
+    } catch {
+      // No cache saved (or none that reads): an empty list, said so.
+    }
+    const list = Array.isArray(raw?.claims) ? raw.claims : [];
+    return {
+      from: "cache",
+      claims: { v: 1, claims: list },
+      cachedAt,
+      why: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
+/** The cache line of a LISTED from the cache, else null. Pure. @param {ReturnType<typeof claimsListed>} listed @param {{ now: number }} opts */
+export function cacheNote(listed, { now }) {
+  if (listed.from !== "cache") return null;
+  const age =
+    listed.cachedAt === null || listed.cachedAt === undefined
+      ? "none saved on this machine"
+      : `saved ${span(Math.max(0, now - listed.cachedAt))} ago`;
+  return `the hub can't serve the claims (${listed.why}): the dispatcher's last list, ${age}`;
+}
+
+/**
+ * `claims [--json] [--no-fetch]` and `claims drop <project>/<topic>`, one store write (or
+ * one hub edit after the cutover).
  * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  */
 function claims({ main, args, env }) {
@@ -1227,31 +1300,34 @@ function claims({ main, args, env }) {
     const m = rest.length === 1 ? /^([^/\s]+)\/([^/\s]+)$/.exec(rest[0]) : null;
     if (!m) throw new UsageError("fleet claims drop needs one <project>/<topic>");
     const { store, by } = recordsStore(main, env);
+    store.names({ fetch: true });
     let r;
     try {
-      r = dropIn(store, { project: m[1], topic: m[2], by: by.machine });
+      r = dropIn(store, { project: m[1], topic: m[2], by: by.machine }, { env, log: () => {} });
     } catch (e) {
       if (e instanceof ClaimsError) throw new FleetError(e.message);
       throw e;
     }
+    if (r.written === false)
+      throw new FleetError(
+        `the claims live on the hub and it can't serve them: nothing dropped; see \`${toolCmd.prd} db status\`, then run \`${toolCmd.prd} fleet claims drop ${rest[0]}\` again`,
+      );
     if (!r.holder) throw new FleetError(`no claim on ${rest[0]}`);
     console.log(`dropped the claim on ${rest[0]} (${r.holder.state} on ${r.holder.machine})`);
     return;
   }
   const { json, fetch, rest } = viewOptions("fleet claims", args);
   if (rest.length) throw new UsageError(`fleet claims: unexpected ${rest.join(" ")}`);
-  const store = viewStore(main, env);
-  let got;
-  try {
-    got = parseClaims(
-      store.names({ fetch }).includes(CLAIMS_FILE) ? store.read(CLAIMS_FILE, { fetch: false }) : null,
+  const listed = claimsListed(viewStore(main, env), { fetch, env });
+  const now = Date.now();
+  const note = cacheNote(listed, { now });
+  if (json) {
+    if (note) console.error(note);
+    console.log(JSON.stringify(listed.claims.claims, null, 2));
+  } else
+    console.log(
+      note ? `${note}\n${formatClaims(listed.claims, { now })}` : formatClaims(listed.claims, { now }),
     );
-  } catch (e) {
-    if (e instanceof ClaimsError) throw new FleetError(e.message);
-    throw e;
-  }
-  if (json) console.log(JSON.stringify(got.claims, null, 2));
-  else console.log(formatClaims(got, { now: Date.now() }));
 }
 
 /**
