@@ -23,21 +23,17 @@ Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and sl
 
 ## Recorded sessions
 
-A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goes; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` loop only reports) and lists what's open (exit 3), or releases its leases and ends it.
+A `session.sh` session has `.loops/.sessions/<name>.json` till its worktree goes; live is its pid. Console mail to one but `backlog`: `.loops/.messages-to/<name>/`, next call. `{{prd}} bye` finds the caller's role there (a `slice/` loop only reports), lists what's open (exit 3) or ends it, leases freed.
 
-**Its mailbox:** a console message to any session but `backlog` waits in `.loops/.messages-to/<name>/` (`messages.mjs` `sessionMailbox`); the hook gives it at the session's own next call, stamped done.
-
-**`{{prd}} activity --json`** gives each live one's state, commands, subagents, jobs and `userAt` (hook heartbeat).
-
-**Headless** (`claude --bg`): `loops/headless.mjs`'s header.
+**`{{prd}} activity --json`**: live ones' state, commands, subagents, jobs, `userAt` (heartbeat). Headless (`claude --bg`): `loops/headless.mjs`.
 
 ### Allowed commands
 
-`loops/context-settings.json` (the inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (it pushes the trunk): auto mode would stall a session's lifecycle. Headless slices inherit it.
+`loops/context-settings.json` (inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (it pushes the trunk), or auto mode stalls; headless slices inherit it.
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes the safe (never dirty or unmerged work, main, sessions).
+- **`{{prd}} tidy`** lists leftovers **safe** or **ask**; `--yes` removes safe ones (never dirty/unmerged work, main, sessions).
 - `rm.sh <name>` removes worktree, stack, DB, slot, merged branch; dirty: `--force`.
 - **A cross-repo side**: worktrees `<home>-<topic>[-<n>]`, its slices note the home's backlog; the home's `rm` ends both.
 - **`{{prd}} cost [<topic>]`**: tokens by model per slice (`.loops/.cost/`).
