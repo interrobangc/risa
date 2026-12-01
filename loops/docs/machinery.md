@@ -13,7 +13,7 @@ What runs `{{prd}}` (`loops/`).
 - **The tender** (off: `RISA_TENDER=off`) acts on `{{prd}} tend`.
 - **Fixes lanes** start on 1 waiting (`RISA_FIXES_MIN`); land-idle closes one idle since land/start.
 - **The stuck watch** asks once per stalled run-through orchestrator: **quiet** (no heartbeat 30 min), an unhandled watch action, or **notified** (notice, no turn 10 min).
-- **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims or offers; claims renew, land, drop; inbox keeper: the machine's. Away: claimed lanes rotate, reopen, resume; places offers. `{{prd}} fleet`; `fleet queue`: offers, run here?
+- **The fleet,** at home: answers, ranks, budget, claims shape picks; a start claims/offers; claims renew/land/drop; inbox keeper: per machine. Away: claimed prd/plan lanes rotate/reopen/resume; places offers. `{{prd}} fleet`; `fleet queue`: offers, run here?
 - **A start's account:** most headroom; a dry one moves.
 - **The stop mark:** `--stop`, `--restart` mark `stopped` (`.dispatch.json`); ends in `.dispatch.log`; a gone pid unmarked crashed.
 

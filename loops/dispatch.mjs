@@ -108,6 +108,9 @@
 // (open-session.sh --carry-on), one per tick, taking the tick's action, never counted
 // toward the reopen limit. Never while paused, draining or limited, during a prd
 // command or with a landing marker; a hand-opened session's mark is only reported.
+// It runs after the home step and the claims read: away from the home with placement on,
+// it takes only this machine's claimed lanes' marks, claims and sessions (prd-<topic> and
+// plan-<topic>), leaving every other mark and claim as it was for their home (RISA-1220).
 //
 // After the pick, the finish of a landed topic (finish.mjs, finishStep): a non-standing
 // topic landed in the trunk (landedTopics or landedWithCode) with a worktree, a slot or a
@@ -2837,14 +2840,38 @@ function resumePrep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {import("./drain.mjs").Drain} */ drain,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
+  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, lanes?: string[] }} */ {
+    dryRun,
+    env,
+    out,
+    lanes,
+  },
 ) {
   const now = g.facts.now;
-  const claimed = readState(p.state).resume?.claimed ?? {};
+  // Away from the home (lanes given): this machine's claimed lanes' sessions only; every other
+  // mark and claim is left as it was, for the home to resume.
+  const mine = (/** @type {string} */ s) =>
+    !lanes || lanes.some((t) => s === `prd-${t}` || s === `plan-${t}`);
+  const allClaimed = readState(p.state).resume?.claimed ?? {};
+  const claimed = Object.fromEntries(Object.entries(allClaimed).filter(([s]) => mine(s)));
   const marks = readReadings(p.usage)
-    .filter((r) => r?.stalled && typeof r.stalled === "object")
+    .filter((r) => r?.stalled && typeof r.stalled === "object" && mine(String(r.session)))
     .map((r) => ({ session: String(r.session), stalled: r.stalled }));
-  if (!marks.length && !Object.keys(claimed).length) return null;
+  if (!marks.length && !Object.keys(claimed).length)
+    return Object.keys(allClaimed).length
+      ? {
+          decision: /** @type {import("./resume.mjs").ResumeDecision} */ ({
+            claim: [],
+            clear: [],
+            report: null,
+            drop: [],
+            acts: [],
+            waits: [],
+            reports: [],
+          }),
+          resuming: new Set(Object.keys(allClaimed)),
+        }
+      : null;
   /** @type {Map<number, { ppid: number, args: string }> | null} */
   let table = null;
   try {
@@ -2876,15 +2903,17 @@ function resumePrep(
   }
   const d = resumeDecision({
     marks,
-    sessions: g.records.map((r) => ({
-      name: r.name,
-      live: r.live,
-      managed: r.record.managed === true,
-      pid: r.record.pid ?? null,
-      started: r.record.started ?? null,
-      rotating: r.record.rotating === true,
-      rotatingAt: r.rotatingAt,
-    })),
+    sessions: g.records
+      .filter((r) => mine(r.name))
+      .map((r) => ({
+        name: r.name,
+        live: r.live,
+        managed: r.record.managed === true,
+        pid: r.record.pid ?? null,
+        started: r.record.started ?? null,
+        rotating: r.record.rotating === true,
+        rotatingAt: r.rotatingAt,
+      })),
     worktrees: g.facts.worktrees,
     rows: g.facts.rows,
     claimed,
@@ -2945,7 +2974,10 @@ function resumePrep(
     }
   }
   for (const w of d.waits) out(`resume: ${w.session} waits (${w.why})`);
-  return { decision: d, resuming: resumingOf(claimed, d) };
+  // The claims left aside stay the resume's: the pick leaves those sessions to it as before.
+  const resuming = resumingOf(claimed, d);
+  for (const s of Object.keys(allClaimed)) if (!mine(s)) resuming.add(s);
+  return { decision: d, resuming };
 }
 
 /** The resume's acts: TERM or KILL a live stalled session, or reopen one. Returns whether it acted. */
@@ -3878,39 +3910,6 @@ export function tick(
       allow: null,
     };
   const limited = drain.state === "limited";
-  // The resume after a limit: its claims before the pick, so the pick never counts them.
-  /** @type {ReturnType<typeof resumePrep>} */
-  let resume;
-  // Its lines follow the pick's head.
-  /** @type {string[]} */
-  const resumeLines = [];
-  const resumeOut = (/** @type {string} */ l) => void resumeLines.push(l);
-  try {
-    // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
-    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...facts.drain } : drain, {
-      dryRun,
-      env,
-      out: resumeOut,
-    });
-  } catch (e) {
-    resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    // Whatever was claimed before stays the resume's.
-    resume = {
-      decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
-      resuming: new Set(Object.keys(readState(p.state).resume?.claimed ?? {})),
-    };
-  }
-  for (const s of facts.sessions) if (resume?.resuming.has(s.name)) s.resuming = true;
-  // A dead session stalled on a limit still ahead (its own account's) waits for the resume;
-  // with the usage watch off (RISA_USAGE_WATCH=off) none does: the pick reopens it.
-  /** @type {Set<string>} */
-  let stalls = new Set();
-  try {
-    if (p.usage && !drainSettings(env).off) stalls = stalledSessions(readReadings(p.usage), facts.now);
-  } catch {
-    /* no readings: none stalled */
-  }
-  for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
   /** @type {string[]} */
   const homeLines = [];
@@ -4120,6 +4119,41 @@ export function tick(
     pickFacts = r.facts;
     if (dryRun) homeLines.push(...r.notes.map((n) => `fleet: ${n}`));
   }
+  // The resume after a limit: its claims before the pick, so the pick never counts them; after
+  // the home step and the claims read, so away from the home it takes this machine's lanes only.
+  /** @type {ReturnType<typeof resumePrep>} */
+  let resume;
+  // Its lines follow the pick's head.
+  /** @type {string[]} */
+  const resumeLines = [];
+  const resumeOut = (/** @type {string} */ l) => void resumeLines.push(l);
+  try {
+    // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
+    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...facts.drain } : drain, {
+      dryRun,
+      env,
+      out: resumeOut,
+      lanes: placing && away && claimsTarget && claimsRead ? lanes : undefined,
+    });
+  } catch (e) {
+    resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
+    // Whatever was claimed before stays the resume's.
+    resume = {
+      decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
+      resuming: new Set(Object.keys(readState(p.state).resume?.claimed ?? {})),
+    };
+  }
+  for (const s of facts.sessions) if (resume?.resuming.has(s.name)) s.resuming = true;
+  // A dead session stalled on a limit still ahead (its own account's) waits for the resume;
+  // with the usage watch off (RISA_USAGE_WATCH=off) none does: the pick reopens it.
+  /** @type {Set<string>} */
+  let stalls = new Set();
+  try {
+    if (p.usage && !drainSettings(env).off) stalls = stalledSessions(readReadings(p.usage), facts.now);
+  } catch {
+    /* no readings: none stalled */
+  }
+  for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(pickFacts);
   // A resume takes the tick's action: the pick's waits a tick.
@@ -4141,7 +4175,8 @@ export function tick(
   // (awayFacts); its reopen or reopen ask of a claimed topic passes the home gate, as does the
   // resume of a claimed lane's session. laneCare: the tick takes one (placement waits on it).
   let laneCare = false;
-  const laneSession = (/** @type {string | undefined} */ s) => lanes.some((t) => s === `prd-${t}`);
+  const laneSession = (/** @type {string | undefined} */ s) =>
+    lanes.some((t) => s === `prd-${t}` || s === `plan-${t}`);
   if (homeBlocked && lanes.length) {
     if (choice.action === "resume" && laneSession(choice.session)) laneCare = true;
     else if (fleet?.awayFacts) {
