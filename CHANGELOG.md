@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`risa install` fetches a release's runtime dependencies:** after the clone (and for a release already installed without them), it runs `pnpm install --prod --frozen-lockfile` in the release folder when its `package.json` lists any, so an install now needs the network for them, and pnpm for the hub's database client. A missing pnpm or a failed run is a warning naming the command and the folder; the install still succeeds, and the release runs on git as before. **Bootstrap:** the first release with a dependency is installed by an older release, which runs no pnpm: after installing it, run its own `risa install <same version>` once. A pnpm other than the `packageManager` pin may fail there, which is that warning: run the command it names with the pinned pnpm.
+
 ## v0.5.7
 
 ### Changes a project may need to act on
