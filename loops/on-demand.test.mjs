@@ -242,14 +242,14 @@ describe("the tick, off the front door", () => {
     ok(["--resume"]);
     rmSync(join(loops, ".dispatch.json"));
     deadRecord("backlog", { kind: "backlog" });
-    reading(96);
+    reading(98.5);
     ok(["--once"], { ...env, RISA_USAGE_WATCH: "" });
     expect(dstate().drain).toMatchObject({ state: "draining" });
     expect(keptOpens()).toHaveLength(2);
 
     rmSync(join(loops, ".dispatch.json"));
     deadRecord("backlog", { kind: "backlog" });
-    reading(99);
+    reading(99.7);
     ok(["--once"], { ...env, RISA_USAGE_WATCH: "" });
     expect(keptOpens()).toHaveLength(2);
   });
