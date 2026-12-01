@@ -305,7 +305,14 @@ describe("hookDecision", () => {
 
   describe("a planner's limits", () => {
     const planner = (current, size, extra = {}) =>
-      hookDecision(current, { ...facts, size, limit: 160_000, plan: { topic: "t" }, ...extra });
+      hookDecision(current, {
+        ...facts,
+        size,
+        limit: 160_000,
+        hard: 250_000,
+        plan: { topic: "t" },
+        ...extra,
+      });
 
     it("tells it to head for landing past soft, then only every further 25k, never an orchestrator's rotate", () => {
       expect(planner(null, 150_000).message).toBeNull();
@@ -321,18 +328,19 @@ describe("hookDecision", () => {
     });
 
     it("tells it to land or hand over past hard, at the crossing and after the repeat time", () => {
-      const first = planner(null, 240_000);
-      expect(first.message).toContain("past the hard limit of 225k");
+      expect(planner(null, 240_000).message).not.toContain("hard limit of");
+      const first = planner(null, 260_000);
+      expect(first.message).toContain("past the hard limit of 250k");
       expect(first.message).toContain("hand over now");
       expect(first.message).toContain(`\`${toolCmd.prd} plan t --open\``);
       expect(first.message).toContain(`\`${toolCmd.prd} end\``);
       expect(first.message).not.toContain("rotate");
-      expect(planner(first.record, 241_000, { now: NOW + MIN }).message).toBeNull();
-      expect(planner(first.record, 241_000, { now: NOW + 11 * MIN }).message).toContain("hand over now");
+      expect(planner(first.record, 261_000, { now: NOW + MIN }).message).toBeNull();
+      expect(planner(first.record, 261_000, { now: NOW + 11 * MIN }).message).toContain("hand over now");
     });
 
     it("has an unattended planner report its hand-over and wait, not end", () => {
-      const m = planner(null, 240_000, { plan: { topic: "t", auto: true } }).message;
+      const m = planner(null, 260_000, { plan: { topic: "t", auto: true } }).message;
       expect(m).toContain(`\`${toolCmd.prd} ask --topic t --report`);
       expect(m).toContain("without ending the session");
     });
@@ -341,7 +349,7 @@ describe("hookDecision", () => {
   describe("the urgent limit", () => {
     const kinds = {
       orchestrator: { limit: 120_000, urgent: 175_000, hard: 225_000 },
-      planner: { limit: 160_000, urgent: 200_000, hard: 225_000, plan: { topic: "t" } },
+      planner: { limit: 160_000, urgent: 200_000, hard: 250_000, plan: { topic: "t" } },
       backlog: { limit: 160_000, urgent: 200_000, hard: 225_000, backlog: true },
       inbox: { limit: 160_000, urgent: 200_000, hard: 225_000, inbox: inboxRotate("/m") },
     };
@@ -393,7 +401,8 @@ describe("hookDecision", () => {
       const o = hookDecision(null, { ...facts, ...kinds.orchestrator, size: 230_000 });
       expect(o.message).toContain("past the hard limit of 225k");
       expect(o.record.urgentOverAt).toBe(iso(NOW));
-      const p = hookDecision(null, { ...facts, ...kinds.planner, size: 230_000 });
+      const p = hookDecision(null, { ...facts, ...kinds.planner, size: 255_000 });
+      expect(p.message).toContain("past the hard limit of 250k");
       expect(p.message).toContain("hand over now");
     });
   });
@@ -511,7 +520,7 @@ describe("limitsFor", () => {
 
   it("gives each kind its defaults: an orchestrator lower, a backlog or inbox session no hard", () => {
     expect(limitsFor("prd", none)).toEqual({ soft: 120_000, urgent: 175_000, hard: 225_000 });
-    expect(limitsFor("plan", none)).toEqual({ soft: 160_000, urgent: 200_000, hard: 225_000 });
+    expect(limitsFor("plan", none)).toEqual({ soft: 160_000, urgent: 200_000, hard: 250_000 });
     expect(limitsFor("inbox", none)).toEqual({ soft: 90_000, urgent: 125_000, hard: null });
     expect(limitsFor("backlog", none)).toEqual({ soft: 90_000, urgent: 125_000, hard: null });
     expect(limitsFor(undefined, none)).toEqual(limitsFor("plan", none));
@@ -525,6 +534,13 @@ describe("limitsFor", () => {
     const planner = roles({ planner: { context: { urgent: 210_000 } } });
     expect(limitsFor("plan", { env: {}, config: planner }).urgent).toBe(210_000);
     expect(limitsFor("prd", { env: {}, config: planner })).toEqual(limitsFor("prd", none));
+    const lower = roles({ planner: { context: { hard: 210_000 } } });
+    expect(limitsFor("plan", { env: {}, config: lower })).toEqual({
+      soft: 160_000,
+      urgent: 200_000,
+      hard: 210_000,
+    });
+    expect(limitsFor("prd", { env: {}, config: lower })).toEqual(limitsFor("prd", none));
   });
 
   it("lets env beat the config, for every kind, hard never below soft", () => {
@@ -547,7 +563,7 @@ describe("limitsFor", () => {
       120_000,
     );
     const config = roles({ planner: { context: { soft: 210_000 } } });
-    expect(limitsFor("plan", { env: {}, config })).toEqual({ soft: 210_000, urgent: 210_000, hard: 225_000 });
+    expect(limitsFor("plan", { env: {}, config })).toEqual({ soft: 210_000, urgent: 210_000, hard: 250_000 });
   });
 
   it("falls back to the defaults when the config doesn't load or holds no numbers", () => {
@@ -754,9 +770,9 @@ describe("the hook as a command", () => {
     const soft = contextOf(hook({ transcript_path: transcript }, asPlanner).stdout).additionalContext;
     expect(soft).toContain("planning session is at 170k");
     expect(soft).toContain("Head for landing");
-    writeFileSync(transcript, assistant(1, 240_000));
+    writeFileSync(transcript, assistant(1, 260_000));
     const hard = contextOf(hook({ transcript_path: transcript }, asPlanner).stdout).additionalContext;
-    expect(hard).toContain("past the hard limit of 225k");
+    expect(hard).toContain("past the hard limit of 250k");
     expect(hard).toContain("--report");
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
@@ -969,7 +985,8 @@ describe("pnpm prd context", () => {
       writeFileSync(join(sessions, "prd-big.json"), JSON.stringify({ pid: child.pid, started }));
       writeFileSync(join(context, "prd-live.json"), JSON.stringify({ pid: child.pid, size: 165_000 }));
       writeFileSync(join(context, "prd-stale.json"), JSON.stringify({ pid: 1, size: 199_000 }));
-      writeFileSync(join(context, "prd-big.json"), JSON.stringify({ pid: child.pid, size: 230_000 }));
+      // No kind: a planner's limits (limitsFor), hard 250k.
+      writeFileSync(join(context, "prd-big.json"), JSON.stringify({ pid: child.pid, size: 260_000 }));
       writeFileSync(join(context, "backlog.json"), JSON.stringify({ pid: child.pid, size: 230_000 }));
       const rows = JSON.parse(cli(["--all", "--json"]).stdout);
       const byName = Object.fromEntries(rows.map((r) => [r.name, r]));
@@ -984,7 +1001,7 @@ describe("pnpm prd context", () => {
         note: "165k over soft",
       });
       expect(byName["prd-stale"]).toMatchObject({ size: null, over: false, note: "no size yet" });
-      expect(byName["prd-big"]).toMatchObject({ over: true, overHard: true, note: "230k OVER hard" });
+      expect(byName["prd-big"]).toMatchObject({ over: true, overHard: true, note: "260k OVER hard" });
       expect(byName.backlog).toMatchObject({
         limit: 90_000,
         hard: null,
@@ -992,7 +1009,7 @@ describe("pnpm prd context", () => {
         overHard: false,
         note: "230k over soft",
       });
-      expect(cli(["--all"]).stdout).toContain("prd-big  230k OVER hard\n");
+      expect(cli(["--all"]).stdout).toContain("prd-big  260k OVER hard\n");
     } finally {
       child.kill();
     }
