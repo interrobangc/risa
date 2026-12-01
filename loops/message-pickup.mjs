@@ -25,6 +25,16 @@
 // that fails waits longer each time, up to BACKOFF_MAX_SEC. A marker that changes moves it
 // to the other mode, closing or opening the connection.
 //
+// A session-addressed entry (console-direct: `session` names a record other than
+// `backlog`) goes to that session's own mailbox (messages.mjs sessionMailbox), and only
+// when this machine's records hold that session live; otherwise it stays: left in the
+// queue file, or untaken on the hub, for whichever machine runs the session. The home drops
+// one sent more than SESSION_KEEP_MS ago, with one line: removed from the queue file, or
+// stamped taken on the hub, with no copy. Every copy keeps `via`, `console` and `session`.
+// The decision for each entry, copy, leave or drop, is pure (entryStep); with `home` false
+// (a machine that isn't the project's home) only a live session's entries are copied and
+// none is dropped.
+//
 //   node message-pickup.mjs watch --main <main>
 //
 // Its lock is `.loops/.messages-watch.lock` (its pid, taken exclusively: a live
@@ -55,9 +65,11 @@ import {
   ownMailbox,
   parseQueue,
   removeFromQueue,
+  sessionMailbox,
   storeFileFor,
 } from "./messages.mjs";
 import { drain } from "./outbox.mjs";
+import { isLive, processOf, readRecords } from "./sessions.mjs";
 
 /** Seconds between polls of the store's head. */
 export const WATCH_SEC = 2;
@@ -67,6 +79,8 @@ export const BACKOFF_MAX_SEC = 60;
 export const PICKUP_SEC = 60;
 /** On the hub: seconds between fetches of the store (its head check). */
 export const HEAD_SEC = 30;
+/** How long the home keeps a session-addressed entry no machine has taken. */
+export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 
 /**
  * The poll interval in seconds: RISA_MESSAGES_WATCH_SEC (a number above 0, fractions
@@ -82,18 +96,23 @@ export const storeName = (config) => (inboxStore(config)?.file ?? `${config.name
 
 /**
  * One pickup: reads the project's queue (with a fetch), creates a mailbox file for
- * each entry (by its store id: one already there writes nothing), then one store
- * write removing exactly the ids it copied (those already in the mailbox included).
- * A dry run reads and prints, writing neither side. A StoreError propagates; an
- * unreadable queue throws a MessageError. An entry the mailbox refuses (no text, too
- * long) is reported and left in the store.
+ * each entry entryStep copies (by its store id: one already there writes nothing), then
+ * one store write removing exactly the ids it copied (those already in the mailbox
+ * included) and those it dropped. A dry run reads and prints, writing neither side. A
+ * StoreError propagates; an unreadable queue throws a MessageError. An entry the mailbox
+ * refuses (no text, too long) is reported and left in the store.
+ *
+ * LIVE is the names of the sessions live on this machine (default: liveSessions, read only
+ * when an entry names a session), NOW the time in ms, HOME whether this is the project's
+ * home (entryStep).
  *
  * With `messages` on the hub (the store's marker) it reads the hub instead (pickupFromHub):
  * HUB is the hub call (default: hubCall with this machine's hub URL), STATEDIR viaHub's
  * state folder (default ~/.risa). A hub call that returns a promise makes the result one.
  * @param {{ main: string, store: ReturnType<typeof storeFor>, project: string, dryRun?: boolean,
  *   out?: (line: string) => void, env?: Record<string, string | undefined>,
- *   hub?: (op: string, args?: any) => any, stateDir?: string }} opts
+ *   hub?: (op: string, args?: any) => any, stateDir?: string, live?: Set<string>, now?: number,
+ *   home?: boolean }} opts
  * @returns {PickupResult}
  */
 export function pickup({
@@ -105,31 +124,108 @@ export function pickup({
   env = process.env,
   hub,
   stateDir,
+  live,
+  now,
+  home = true,
 }) {
   if (liveBackend(store, "messages") === "hub")
-    return /** @type {any} */ (pickupFromHub({ main, project, dryRun, out, env, hub, stateDir }));
+    return /** @type {any} */ (
+      pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, live, now, home })
+    );
   const file = storeFileFor(project);
   const queue = parseQueue(store.read(file), file);
-  const dir = ownMailbox(main, env);
+  const r = sortEntries(queue, { main, env, live, now, home, dryRun, out, left: "left in the store" });
+  const gone = [...r.copied, ...r.dropped];
+  const result = { delivered: r.delivered, already: r.already, removed: [], dropped: [], commit: null };
+  if (dryRun || !gone.length) return result;
+  const what = r.dropped.length
+    ? `picked up ${r.copied.length}, dropped ${r.dropped.length}`
+    : `picked up ${r.copied.length}`;
+  const commit = store.write(
+    file,
+    (text) => removeFromQueue(text, gone, file),
+    `messages: ${project}'s ${home ? "home" : "machine"} ${what}`,
+    { log: out },
+  );
+  return { ...result, removed: gone, dropped: r.dropped, commit };
+}
+
+/**
+ * `removed`: the ids taken out of the queue (or stamped taken), copied or dropped;
+ * `dropped`: those of them dropped uncopied.
+ * @typedef {{ delivered: object[], already: string[], removed: string[], dropped: string[],
+ *   commit: string | null }} PickupResult
+ */
+
+/** Whether M is addressed to a recorded session other than the backlog. @param {any} m */
+export const forSession = (m) =>
+  typeof m?.session === "string" && m.session !== "" && m.session !== "backlog";
+
+/**
+ * The names of the sessions MAIN's records hold live on this machine (a record whose pid
+ * runs, started when the record says).
+ * @param {string} main @param {number} [now]
+ */
+export function liveSessions(main, now = Date.now()) {
+  return new Set(
+    readRecords(join(main, ".loops", ".sessions"))
+      .filter(({ record }) => isLive(record, processOf(record.pid ?? 0, now), now))
+      .map(({ name }) => name),
+  );
+}
+
+/**
+ * Acts on entryStep's decisions for ENTRIES (the queue's, or the hub's rows): creates the
+ * mailbox file of each one copied (in its session's mailbox, or the project's), keeping
+ * `via`, `console` and `session`; names each dropped one in a line. LEFT says where a
+ * refused one stays.
+ * @param {any[]} entries
+ * @param {{ main: string, env: Record<string, string | undefined>, live?: Set<string>, now?: number,
+ *   home: boolean, dryRun: boolean, out: (line: string) => void, left: string }} opts
+ */
+function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun, out, left }) {
+  const here = live ?? (entries.some(forSession) ? liveSessions(main, now) : new Set());
+  const steps = entryStep(entries, { live: here, now, home });
   /** @type {object[]} */
   const delivered = [];
   /** @type {string[]} */
   const already = [];
   /** @type {string[]} */
   const copied = [];
-  for (const m of queue) {
+  /** @type {string[]} */
+  const dropped = [];
+  entries.forEach((m, i) => {
     const who = `${m.from.project} on ${m.from.machine}`;
+    const step = steps[i];
+    if (step === "leave") return;
+    if (step === "drop") {
+      out(
+        `pickup: ${m.id} from ${who} for ${m.session} ${dryRun ? "would be" : "is"} dropped: no machine took it within 24 hours`,
+      );
+      if (!dryRun) dropped.push(m.id);
+      return;
+    }
     if (dryRun) {
       out(`pickup: would deliver ${m.id} from ${who}`);
-      continue;
+      return;
     }
     let record;
     try {
-      record = createMessage(dir, { from: m.from, to: m.to, text: m.text, sentAt: m.sentAt, storeId: m.id });
+      const dir = forSession(m) ? sessionMailbox(main, m.session, env) : ownMailbox(main, env);
+      record = createMessage(dir, {
+        from: m.from,
+        to: m.to,
+        text: m.text,
+        sentAt: m.sentAt,
+        storeId: m.id,
+        via: m.via,
+        console: m.console,
+        session: m.session,
+      });
     } catch (e) {
       if (!(e instanceof MessageError)) throw e;
-      out(`pickup: ${m.id} from ${who} left in the store: ${e.message}`);
-      continue;
+      out(`pickup: ${m.id} from ${who} ${left}: ${e.message}`);
+      return;
     }
     copied.push(m.id);
     if (record) {
@@ -139,18 +235,9 @@ export function pickup({
       already.push(m.id);
       out(`pickup: ${m.id} from ${who} was in the mailbox already`);
     }
-  }
-  if (dryRun || !copied.length) return { delivered, already, removed: [], commit: null };
-  const commit = store.write(
-    file,
-    (text) => removeFromQueue(text, copied, file),
-    `messages: ${project}'s home picked up ${copied.length}`,
-    { log: out },
-  );
-  return { delivered, already, removed: copied, commit };
+  });
+  return { delivered, already, copied, dropped };
 }
-
-/** @typedef {{ delivered: object[], already: string[], removed: string[], commit: string | null }} PickupResult */
 
 /** F applied to V, or to what V resolves to. @template T, U @param {T | Promise<T>} v @param {(t: T) => U} f */
 const after = (v, f) =>
@@ -164,66 +251,50 @@ const isRecord = (r) =>
   typeof r.from?.machine === "string";
 
 /**
- * The pickup on the hub: PROJECT's untaken rows (messages.untaken) into the mailbox, as the
- * queue's entries are (an id the mailbox holds is not created again; a refused one is left
- * untaken), then one messages.taken with the ids copied. Both calls go through viaHub: a hub
- * that can't serve picks up nothing (the empty result), and a taken call that can't leaves
- * the rows untaken, so the next pickup finds them in the mailbox and stamps them then.
- * `removed` is the ids stamped taken; `commit` is always null.
+ * The pickup on the hub: PROJECT's untaken rows (messages.untaken) into the mailboxes, as the
+ * queue's entries are (an id the mailbox holds is not created again; a refused one, or one
+ * entryStep leaves, stays untaken), then one messages.taken with the ids copied and those
+ * dropped. Both calls go through viaHub: a hub that can't serve picks up nothing (the empty
+ * result), and a taken call that can't leaves the rows untaken, so the next pickup finds them
+ * in the mailbox and stamps them then. `removed` is the ids stamped taken; `commit` is always
+ * null.
  * @param {{ main: string, project: string, dryRun: boolean, out: (line: string) => void,
- *   env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any, stateDir?: string }} opts
+ *   env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any, stateDir?: string,
+ *   live?: Set<string>, now?: number, home?: boolean }} opts
  * @returns {PickupResult | Promise<PickupResult>}
  */
-export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir }) {
+export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, live, now, home = true }) {
   const call = hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env));
   const dir = stateDir ?? cacheDir(/** @type {NodeJS.ProcessEnv} */ (env));
   const via = (/** @type {string} */ op, /** @type {any} */ args) =>
     viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
   return after(via("messages.untaken", { project }), (r) => {
     /** @type {PickupResult} */
-    const none = { delivered: [], already: [], removed: [], commit: null };
+    const none = { delivered: [], already: [], removed: [], dropped: [], commit: null };
     if (r.down) return none;
-    const records = Array.isArray(r.result?.records) ? r.result.records : [];
-    const mailbox = ownMailbox(main, env);
-    /** @type {string[]} */
-    const copied = [];
-    for (const m of records) {
-      if (!isRecord(m)) {
-        out(`pickup: a row on the hub for ${project} is not a message, left untaken: ${JSON.stringify(m)}`);
-        continue;
-      }
-      const who = `${m.from.project} on ${m.from.machine}`;
-      if (dryRun) {
-        out(`pickup: would deliver ${m.id} from ${who}`);
-        continue;
-      }
-      let record;
-      try {
-        record = createMessage(mailbox, {
-          from: m.from,
-          to: m.to,
-          text: m.text,
-          sentAt: m.sentAt,
-          storeId: m.id,
-        });
-      } catch (e) {
-        if (!(e instanceof MessageError)) throw e;
-        out(`pickup: ${m.id} from ${who} left untaken on the hub: ${e.message}`);
-        continue;
-      }
-      copied.push(m.id);
-      if (record) {
-        none.delivered.push(record);
-        out(`pickup: ${m.id} from ${who} is ${record.id}`);
-      } else {
-        none.already.push(m.id);
-        out(`pickup: ${m.id} from ${who} was in the mailbox already`);
-      }
-    }
-    if (dryRun || !copied.length) return none;
-    return after(via("messages.taken", { ids: copied }), (t) => ({
-      ...none,
-      removed: t.down ? [] : copied,
+    const rows = Array.isArray(r.result?.records) ? r.result.records : [];
+    const records = rows.filter((/** @type {any} */ m) => {
+      if (isRecord(m)) return true;
+      out(`pickup: a row on the hub for ${project} is not a message, left untaken: ${JSON.stringify(m)}`);
+      return false;
+    });
+    const s = sortEntries(records, {
+      main,
+      env,
+      live,
+      now,
+      home,
+      dryRun,
+      out,
+      left: "left untaken on the hub",
+    });
+    const result = { ...none, delivered: s.delivered, already: s.already };
+    const gone = [...s.copied, ...s.dropped];
+    if (dryRun || !gone.length) return result;
+    return after(via("messages.taken", { ids: gone }), (t) => ({
+      ...result,
+      removed: t.down ? [] : gone,
+      dropped: t.down ? [] : s.dropped,
     }));
   });
 }
@@ -289,6 +360,25 @@ export function pickedStep(state, { head, ok, now, every }) {
     line:
       n === 1 ? `the pickup failed; retrying, waiting longer each time (up to ${BACKOFF_MAX_SEC}s)` : null,
   };
+}
+
+/**
+ * The pickup's decision for each of ENTRIES (queued entries or hub rows), in order: "copy"
+ * (into its mailbox), "leave" (in the queue, untaken) or "drop" (out of the queue, stamped
+ * taken, uncopied). An entry for a session (forSession) is copied when LIVE (this machine's
+ * live session names) holds its session; else the home drops it once sent more than
+ * SESSION_KEEP_MS before NOW, and leaves it before that. Any other entry is the home's: it
+ * copies it, any other machine (HOME false) leaves it.
+ * @param {any[]} entries @param {{ live: Set<string>, now: number, home?: boolean }} facts
+ * @returns {("copy" | "leave" | "drop")[]}
+ */
+export function entryStep(entries, { live, now, home = true }) {
+  return entries.map((m) => {
+    if (!forSession(m)) return home ? "copy" : "leave";
+    if (live.has(m.session)) return "copy";
+    const sent = Date.parse(m.sentAt ?? "");
+    return home && !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS ? "drop" : "leave";
+  });
 }
 
 // ---- the watcher on the hub (pure) ----------------------------------------------

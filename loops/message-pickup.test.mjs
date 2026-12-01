@@ -18,13 +18,24 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { BACKOFF_MAX_SEC, WATCH_SEC, pickedStep, pickup, watchSec, watchStep } from "./message-pickup.mjs";
+import {
+  BACKOFF_MAX_SEC,
+  SESSION_KEEP_MS,
+  WATCH_SEC,
+  entryStep,
+  pickedStep,
+  pickup,
+  pickupFromHub,
+  watchSec,
+  watchStep,
+} from "./message-pickup.mjs";
 import {
   appendQueue,
   createMessage,
   listMessages,
   mailboxDir,
   parseQueue,
+  sessionMailbox,
   storeFileFor,
 } from "./messages.mjs";
 import { scaledWait } from "./test-limits.mjs";
@@ -57,13 +68,14 @@ const env = () => ({ RISA_MESSAGES_DIR: undefined });
 
 let seq = 0;
 /** A message a peer sends: appended to the store queue from the peer's own clone. */
-function send(text, from = "other") {
+function send(text, from = "other", extra = {}) {
   const message = {
     id: `mac-b-${Date.now()}-${String(++seq).padStart(6, "0")}`,
     from: { project: from, machine: "mac-b", session: "backlog" },
     to: PROJECT,
     text,
     sentAt: new Date().toISOString(),
+    ...extra,
   };
   store("peer").write(FILE, (t) => appendQueue(t, message, FILE), `message to ${PROJECT}`, { log: quiet });
   return message;
@@ -157,7 +169,7 @@ describe("the pickup", () => {
       out: (l) => lines.push(l),
       env: env(),
     });
-    expect(r).toEqual({ delivered: [], already: [], removed: [], commit: null });
+    expect(r).toEqual({ delivered: [], already: [], removed: [], dropped: [], commit: null });
     expect(lines).toEqual([`pickup: would deliver ${a.id} from other on mac-b`]);
     expect(commits()).toBe(before);
     expect(existsSync(mailboxDir(main))).toBe(false);
@@ -184,6 +196,157 @@ describe("the pickup", () => {
       StoreError,
     );
     expect(queued()).toHaveLength(1);
+  });
+});
+
+/** The signed fields a console message for SESSION carries (the signature's value is the test's own). */
+const signed = (session, sentAt = new Date().toISOString()) => ({
+  id: `c-${++seq}`,
+  to: session,
+  sentAt,
+  sig: "fictional-signature",
+});
+/** A console message queued for SESSION, sent AGO ms before now. */
+const forSession = (session, text, ago = 0) => {
+  const sentAt = new Date(Date.now() - ago).toISOString();
+  return send(text, "console", { via: "console", console: signed(session, sentAt), session, sentAt });
+};
+/** A live record for NAME on this machine: this test's own process. */
+function liveRecord(name) {
+  const dir = join(main, ".loops/.sessions");
+  mkdirSync(dir, { recursive: true });
+  const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "prd", pid: process.pid, started }));
+}
+
+describe("the pickup of session-addressed messages", () => {
+  it("files an entry for a live session in its own mailbox, keeping console, and removes it from the queue", () => {
+    liveRecord("prd-alpha");
+    const a = forSession("prd-alpha", "for alpha");
+    const b = send("for the backlog");
+    const r = pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() });
+    expect(r.removed).toEqual([a.id, b.id]);
+    const box = listMessages(sessionMailbox(main, "prd-alpha"));
+    expect(box.map((m) => [m.storeId, m.text, m.via, m.session, m.console])).toEqual([
+      [a.id, "for alpha", "console", "prd-alpha", a.console],
+    ]);
+    expect(listMessages(mailboxDir(main)).map((m) => [m.storeId, m.text, m.session])).toEqual([
+      [b.id, "for the backlog", undefined],
+    ]);
+    expect(queued()).toEqual([]);
+  });
+
+  it("leaves an entry for a session with no record here queued across two pickups", () => {
+    const a = forSession("prd-beta", "for beta");
+    const before = commits();
+    for (let i = 0; i < 2; i++) {
+      const r = pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() });
+      expect(r).toMatchObject({ removed: [], dropped: [], commit: null });
+    }
+    expect(commits()).toBe(before);
+    expect(queued().map((m) => m.id)).toEqual([a.id]);
+    expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
+  });
+
+  it("drops one older than 24 hours, with its line, keeping a younger one", () => {
+    const old = forSession("prd-beta", "too old", SESSION_KEEP_MS + 60_000);
+    const young = forSession("prd-beta", "still young", SESSION_KEEP_MS - 60_000);
+    const lines = [];
+    const r = pickup({ main, store: store(), project: PROJECT, out: (l) => lines.push(l), env: env() });
+    expect(r.removed).toEqual([old.id]);
+    expect(r.dropped).toEqual([old.id]);
+    expect(lines).toEqual([
+      `pickup: ${old.id} from console on mac-b for prd-beta is dropped: no machine took it within 24 hours`,
+    ]);
+    expect(queued().map((m) => m.id)).toEqual([young.id]);
+    expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
+  });
+
+  it("on the hub: copies the live session's row, stamps the old one taken uncopied, leaves the rest untaken", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const at = (ago) => new Date(now - ago).toISOString();
+    const row = (id, session, ago = 0) => ({
+      id,
+      from: { project: "console", machine: "mac-b", session: null },
+      to: PROJECT,
+      text: `text of ${id}`,
+      sentAt: at(ago),
+      ...(session ? { via: "console", console: signed(session, at(ago)), session } : {}),
+    });
+    const rows = [
+      row("r-alpha", "prd-alpha"),
+      row("r-beta", "prd-beta", 60_000),
+      row("r-old", "prd-beta", SESSION_KEEP_MS + 1),
+      row("r-backlog", null),
+    ];
+    const calls = [];
+    const hub = (op, args) => {
+      calls.push([op, args]);
+      return op === "messages.untaken" ? { records: rows } : { taken: args.ids.length };
+    };
+    const lines = [];
+    const r = pickupFromHub({
+      main,
+      project: PROJECT,
+      dryRun: false,
+      out: (l) => lines.push(l),
+      env: env(),
+      hub,
+      stateDir: join(root, "state"),
+      live: new Set(["prd-alpha"]),
+      now,
+    });
+    expect(r.removed).toEqual(["r-alpha", "r-backlog", "r-old"]);
+    expect(r.dropped).toEqual(["r-old"]);
+    expect(calls.at(-1)).toEqual(["messages.taken", { ids: ["r-alpha", "r-backlog", "r-old"] }]);
+    expect(
+      listMessages(sessionMailbox(main, "prd-alpha"), { now }).map((m) => [
+        m.storeId,
+        m.session,
+        m.console?.to,
+      ]),
+    ).toEqual([["r-alpha", "prd-alpha", "prd-alpha"]]);
+    expect(listMessages(mailboxDir(main), { now }).map((m) => m.storeId)).toEqual(["r-backlog"]);
+    expect(lines.filter((l) => /dropped/.test(l))).toEqual([
+      "pickup: r-old from console on mac-b for prd-beta is dropped: no machine took it within 24 hours",
+    ]);
+  });
+});
+
+describe("entryStep", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const entry = (session, ago = 0) => ({
+    id: `e-${session ?? "backlog"}-${ago}`,
+    sentAt: new Date(now - ago).toISOString(),
+    ...(session ? { session } : {}),
+  });
+  const entries = [
+    entry(null),
+    entry("backlog"),
+    entry("prd-alpha"),
+    entry("prd-alpha", SESSION_KEEP_MS + 1),
+    entry("prd-beta", SESSION_KEEP_MS - 1),
+    entry("prd-beta", SESSION_KEEP_MS + 1),
+  ];
+  const live = new Set(["prd-alpha"]);
+
+  it("at the home: copies the backlog's and a live session's, drops a dead session's past 24 hours, leaves the rest", () => {
+    expect(entryStep(entries, { live, now })).toEqual(["copy", "copy", "copy", "copy", "leave", "drop"]);
+  });
+
+  it("on another machine: copies only a live session's entries and drops none", () => {
+    expect(entryStep(entries, { live, now, home: false })).toEqual([
+      "leave",
+      "leave",
+      "copy",
+      "copy",
+      "leave",
+      "leave",
+    ]);
+  });
+
+  it("leaves a session's entry with no readable time", () => {
+    expect(entryStep([{ id: "x", session: "prd-beta", sentAt: "never" }], { live, now })).toEqual(["leave"]);
   });
 });
 
