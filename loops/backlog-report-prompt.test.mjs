@@ -42,7 +42,7 @@ describe("the backlog prompt's receiver rule", () => {
     expect(line).toContain('`risa report "<what>" --risa');
     expect(line).toContain("filed nothing here; your own Risa faults go up the same way");
     expect(line).toContain("`--upstream` report is already in the user's digest");
-    expect(line).not.toContain('"Fix topics"');
+    expect(line).not.toContain("_Fix topics_");
   });
 
   it("in Risa's own repo (tool.self): a Risa fault is filed locally, into the urgency fix topics", () => {
@@ -53,6 +53,6 @@ describe("the backlog prompt's receiver rule", () => {
     expect(line).not.toContain('report "<what>" --risa');
     expect(line).toContain("`risa backlog similar <what>`");
     expect(line).toContain("`risa backlog reopen <id> --why");
-    expect(line).toContain('`risa doc backlog "Fix topics"`');
+    expect(line).toContain("(_Fix topics_ in `risa doc backlog`)");
   });
 });
