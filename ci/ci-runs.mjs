@@ -1,6 +1,7 @@
 // ci-runs.mjs: part of `ci` (ci.mjs has the map). Runs on GitHub:
 // requesting one (a push to its ci/ ref), waiting for it (an infra verdict is
-// rerun once), reading its verdict artifact, writing the commit status, and
+// rerun once; a verdict missing when the run completes is reread a few times, as
+// the artifact can lag the run), reading its verdict artifact, writing the commit status, and
 // finding a commit's verdict (findVerdict, latestVerdict, findTipVerdict,
 // findTrunkVerdict).
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -20,6 +21,8 @@ import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
 const START_WAIT_MS = 120_000;
 /** Polls in a row GitHub may fail before the run reads as unknown. */
 const MAX_POLL_FAILURES = 3;
+/** Reads of a completed run's verdict before it reads as missing, a poll apart. */
+const VERDICT_TRIES = 4;
 const COMMIT_STATE = /** @type {Record<string, string>} */ ({
   green: "success",
   flake: "success",
@@ -176,7 +179,12 @@ async function awaitRun(
       failures = 0;
       if (state.status === "completed" && (state.attempt ?? 1) >= minAttempt) {
         if (state.conclusion === "cancelled") return unknown(io, "the run was cancelled");
-        const verdict = readVerdict(io, run.databaseId);
+        let verdict = readVerdict(io, run.databaseId);
+        // The artifact can show up after the run completes (RISA-1434): reread it.
+        for (let tries = 1; !verdict && tries < VERDICT_TRIES; tries++) {
+          await io.sleep(io.pollMs);
+          verdict = readVerdict(io, run.databaseId);
+        }
         if (!verdict) return unknown(io, "the run left no verdict");
         if (verdict.commit !== sha) return unknown(io, "the verdict is for another commit");
         for (const line of verdictLines(verdict)) io.log(line);
