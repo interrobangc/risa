@@ -136,6 +136,9 @@ ${prd_cmd} <command>
                               session (a slice only reports); else it lists each open thing and exits 3, closing nothing
     context [--keep "<why>" | --all [--json]]   this session's context size and the limit; --keep leaves it
                               alone for 30 minutes; --all lists every live session
+    activity [--json] [--session <name>]   each live session's state (working, idle, waiting-on-user, unknown)
+                              and since when, its running commands, its waiting or running jobs and userAt;
+                              --session: that one alone ([] when it isn't live)
     usage [--json]            the plan's usage limits as the sessions' status lines last read them: the 5-hour
                               and weekly (a gateway's spend limit too) use and reset times, unknown when no
                               reading is newer than \$RISA_USAGE_STALE_MIN (15) min, and the sessions
@@ -356,7 +359,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
-known_cmds+=" message messages fleet job db "
+known_cmds+=" message messages fleet job db activity "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -839,6 +842,7 @@ case $cmd in
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   job) exec node "$bin/job.mjs" "$@" ;;
+  activity) RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} exec node "$bin/activity.mjs" "$@" ;;
   usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
   account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
   message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
