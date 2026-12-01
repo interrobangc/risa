@@ -155,7 +155,8 @@ lease_here() {
   if [[ $top == "$main" ]]; then echo main; else basename "$top"; fi
 }
 
-lease_field() { env_get "$1/name" "$2"; }
+# A waiter's folder can go between the test and the read (RISA-1389); a missing file reads as nothing.
+lease_field() { env_get "$1/name" "$2" 2>/dev/null; }
 
 # lease_mtime PATH → its modification time (epoch seconds), or 0.
 lease_mtime() { file_mtime "$1" || echo 0; }

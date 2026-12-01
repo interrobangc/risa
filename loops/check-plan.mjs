@@ -492,7 +492,8 @@ export const declaredStatus = (proposed, declared) => checkPlan().declaredStatus
 /** @param {string[]} changed */
 export const planToolingLint = (changed) => checkPlan().planToolingLint(changed);
 
-// A plan's slice budget (`doc planner`, The plan's shape): about 4 files, one
+// A plan's slice budget (`doc planner`, The plan's shape): about 4 changed
+// files (a file named only as read, imported or from doesn't count, RISA-1386), one
 // test file named by the slice's Check field, and no Check file shared by two
 // slices of one wave. It only warns: an old plan without Check still passes. A
 // fields line slice-fields.mjs refuses (an unknown Model) is an error.
@@ -551,6 +552,29 @@ export function workFiles(/** @type {string} */ body) {
     sentences
       .flatMap(clauses)
       .filter((t) => !KEEP_OUT.test(t))
+      .join("\n"),
+  );
+}
+
+/** A clause naming its files only as context: what the work reads, imports or calls. */
+const CONTEXT = /\b(?:imports?|imported|reads?|read|from|see|as in|like|via|calls?|unchanged|untouched)\b/i;
+
+/** A clause that changes what it names (it counts whole, whatever context words it holds). */
+const CHANGE =
+  /\b(?:adds?|added|edits?|change[sd]?|updates?|creates?|new|renames?|removes?|deletes?|drops?|replaces?|moves?|writes?|becomes|gains?|sets?|touch)\b/i;
+
+/**
+ * The files a slice's Build paragraph changes (planBudget's count): its clauses
+ * (split at sentences, line breaks and `;`) less those that keep the slice away
+ * from what they name (KEEP_OUT) and those that name files only as context: a
+ * context word ("imports", "reads", "from") and no change word (RISA-1386).
+ */
+export function changedFiles(/** @type {string} */ body) {
+  const pieces = buildParagraph(body).split(/(?<=[.!?])\s+|\n+|;\s*/);
+  return filesIn(
+    pieces
+      .flatMap(clauses)
+      .filter((t) => !KEEP_OUT.test(t) && !(CONTEXT.test(t) && !CHANGE.test(t)))
       .join("\n"),
   );
 }
@@ -698,11 +722,11 @@ export function planBudget(planText, { merged = mergedSlices([planText]) } = {})
     const f = sliceFields(planText, n);
     for (const text of f.errors) errors.push({ slice: n, text });
     slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check });
-    const files = buildFiles(body);
+    const files = changedFiles(body);
     if (files.length > BUILD_FILES)
       warnings.push({
         slice: n,
-        text: `Build names ${files.length} files (budget: about ${BUILD_FILES}): split it`,
+        text: `Build changes ${files.length} files (budget: about ${BUILD_FILES}): split it`,
       });
     if (!f.given.includes("check")) warnings.push({ slice: n, text: "no Check field (its one test file)" });
     else if (f.check.length !== 1)
