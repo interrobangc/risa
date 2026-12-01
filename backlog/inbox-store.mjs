@@ -34,7 +34,10 @@
 // fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
 // this machine's hub state says down (hubQuiet), every error swallowed and the state never
 // written: it never fails or holds up a write by more than that, and a missed one is only a
-// later fetch. `storeFor`'s `hub` option injects the call.
+// later fetch. `storeFor`'s `hub` option injects the call. Its modules (loops/hub.mjs,
+// loops/live-backend.mjs) load at the top, optionally: a test's temp repo that copies the
+// store's files but not those gets no wake-up, not an import error. Neither reaches this
+// file, so the await can't deadlock as backlog-home.mjs's would.
 //
 // Run directly, it is the store CLI (the inbox session's entry point; see CLI below).
 import { execFileSync } from "node:child_process";
@@ -47,8 +50,6 @@ import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 // A cycle (backlog-home.mjs uses storeFor): neither reads the other as it loads, and a
 // dynamic import here would deadlock on this file's top-level await.
 import { archiveText, backlogText } from "./backlog-home.mjs";
-import { hubCall } from "../loops/hub.mjs";
-import { MARKER_FILE, cacheDir, hubEnv, hubQuiet, parseMarker } from "../loops/live-backend.mjs";
 import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
 import { withLock } from "./lock.mjs";
 
@@ -71,6 +72,17 @@ const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
 const GIT_TIMEOUT_MS = 120_000;
 /** The store-moved wake-up's hub call may take this long. */
 export const MOVED_TIMEOUT_MS = 2_000;
+
+/** A missing module is no wake-up; any other failure to load is thrown. @param {unknown} e */
+const absent = (e) => {
+  if (/** @type {NodeJS.ErrnoException} */ (e)?.code === "ERR_MODULE_NOT_FOUND") return null;
+  throw e;
+};
+/** The wake-up's modules, or null where they aren't (a test's partial copy). */
+const wakeUp = await Promise.all([import("../loops/live-backend.mjs"), import("../loops/hub.mjs")]).then(
+  ([live, hub]) => ({ ...live, hubCall: hub.hubCall }),
+  absent,
+);
 
 /** A store that can't be cloned, fetched for a write, or pushed to. */
 export class StoreError extends Error {
@@ -295,15 +307,17 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
    * @param {string} commit
    */
   const moved = (commit) => {
+    const w = wakeUp;
+    if (!w) return;
     try {
-      if (!parseMarker(show(commit, MARKER_FILE)).kinds.includes("messages")) return;
+      if (!w.parseMarker(show(commit, w.MARKER_FILE)).kinds.includes("messages")) return;
       const procEnv = /** @type {NodeJS.ProcessEnv} */ (env);
-      if (hubQuiet({ dir: cacheDir(procEnv) })) return;
+      if (w.hubQuiet({ dir: w.cacheDir(procEnv) })) return;
       let call = hub;
       if (!call) {
-        const withUrl = hubEnv(procEnv);
+        const withUrl = w.hubEnv(procEnv);
         if (!withUrl[HUB_VAR]) return;
-        call = (op, args) => hubCall(op, args, { env: withUrl, timeoutMs: MOVED_TIMEOUT_MS });
+        call = (op, args) => w.hubCall(op, args, { env: withUrl, timeoutMs: MOVED_TIMEOUT_MS });
       }
       const r = call("store.moved", { store: storeIdOf(repo) });
       if (typeof r?.then === "function") r.then(undefined, () => {});
