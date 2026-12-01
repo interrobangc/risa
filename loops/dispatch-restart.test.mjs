@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lockHolder, supersededOf } from "./dispatch.mjs";
 import { dispatcherPart } from "./status-extra.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import "./config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -148,8 +149,7 @@ beforeAll(() => {
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
-  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-    copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+  copyBacklog(main, { cli: false });
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");

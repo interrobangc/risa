@@ -24,6 +24,7 @@ import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tid
 import { collectFacts } from "./inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -473,17 +474,7 @@ describe("tidy archives finished items", () => {
   // (about 0.5 s alone, several seconds at load 40), which pushed this hook past
   // its 10 s (B-461, B-732). The tests below still run the real backlog.mjs.
   beforeAll(() => {
-    for (const f of [
-      "backlog.mjs",
-      "amend.mjs",
-      "format.mjs",
-      "inbox-edit.mjs",
-      "inbox-merge.mjs",
-      "lock.mjs",
-      "origin.mjs",
-      "registry.mjs",
-    ])
-      copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+    copyBacklog(main);
     const sha = git(main, "rev-parse", "--short", "HEAD");
     writeFileSync(backlogFile(), backlogFixture(sha));
     git(main, "add", "backlog", "plans/backlog.md");

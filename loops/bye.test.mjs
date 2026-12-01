@@ -22,6 +22,7 @@ import { byeLines, byeVerdict } from "./bye.mjs";
 import { createNotice } from "./notices.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
@@ -223,8 +224,7 @@ beforeAll(() => {
     copyFileSync(join(HERE, f), scripts(f));
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
   mkdirSync(join(main, "backlog"));
-  for (const f of ["registry.mjs", "format.mjs", "backlog-home.mjs", "inbox-store.mjs"])
-    copyFileSync(join(HERE, "../backlog", f), join(main, "backlog", f));
+  copyBacklog(main, { cli: false });
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), "# Backlog\n");
   writeFileSync(join(main, "notes.md"), "mine\n");

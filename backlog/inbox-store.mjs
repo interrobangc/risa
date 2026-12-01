@@ -37,19 +37,7 @@ import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 // dynamic import here would deadlock on this file's top-level await.
 import { archiveText, backlogText } from "./backlog-home.mjs";
 import { MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
-/**
- * backlog/lock.mjs's withLock. The tests' temp repos copy a few backlog/ modules beside
- * loops/ without it: there a write runs unlocked, as before the lock (RISA-1295).
- * @type {typeof import("./lock.mjs").withLock}
- */
-const withLock = await import("./lock.mjs").then(
-  (m) => m.withLock,
-  (e) => {
-    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes("lock.mjs"))
-      return (_dir, fn) => fn();
-    throw e;
-  },
-);
+import { withLock } from "./lock.mjs";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
