@@ -174,10 +174,6 @@ settings:
 importers:
 
   .:
-    dependencies:
-      postgres:
-        specifier: 4.1.1
-        version: 4.1.1
     devDependencies:
       '@electric-sql/pglite':
         specifier: 0.6.1
@@ -191,6 +187,9 @@ importers:
       globals:
         specifier: 17.14.0
         version: 17.14.0
+      postgres:
+        specifier: 4.1.1
+        version: 4.1.1
       prettier:
         specifier: 3.10.1
         version: 3.10.1

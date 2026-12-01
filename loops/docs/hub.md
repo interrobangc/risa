@@ -21,7 +21,7 @@ On the machine that hosts it, by hand:
 
 ## Releases and machines
 
-- **Bootstrap:** the first release with dependencies is installed by an older one, which installs no dependencies. Install it, then run its own `risa install <same version>` once (it installs the release's runtime dependencies; a failure or a missing package manager is a warning naming the command to run, not a failed install). Only then set `hub` or run `risa db migrate`.
+- **Bootstrap:** `postgres` is an optional peer, not a dependency: a project's lockfile drops it once it pins 0.6.0. `risa install` fetches it into the release's `loops/node_modules`, its `package.json` and lockfile untouched. An older release installs a newer one without it: run the new one's `risa install <same version>` (a failure warns). Then set `hub` or run `risa db migrate`.
 - **`hub` in a machine's config** (`"hub": { "url": "postgres://fleet:<password>@<tailnet ip>:5432/fleet" }`) only once every project on that machine pins a release that reads it: an older one rejects the unknown key and stops. `RISA_HUB_URL` serves until then.
 - **`risa db migrate [--dry-run]`** applies the pending files; `risa db status` prints the URL (password masked), reachable, the schema, the lowest needed, the pending files, and the kinds the marker puts on the hub. No hub: exit 1; a bad config or usage: 2.
 
