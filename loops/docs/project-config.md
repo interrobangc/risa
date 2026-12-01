@@ -4,7 +4,7 @@ A project's config and hooks.
 
 **Where:** `.risa/config.json`, else `risa.json` (not both); in `.risa/`, unset `paths.{tierData,checkPlanRules,brakeList,quarantine}` are `tiers.json`, `check-plan.json`, `brake-list.txt`, `quarantine.txt` there.
 
-**Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on `Check:` files and the diff, else `testFile` on `Check:`.
+**Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`).
 
 **Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run).
 
