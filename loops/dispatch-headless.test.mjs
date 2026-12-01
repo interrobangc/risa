@@ -190,7 +190,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     });
 
     it("the usage kill stops a headless record with the stub's stop and signals no pid; a tab record is signalled", async () => {
-      writeReading("reader", { windows: window(99) });
+      writeReading("reader", { windows: window(99.7) });
       const x = liveSession("prd-x", { kind: "prd", topic: "x", ...headless("abcd1234") });
       const y = liveSession("prd-y", { kind: "prd", topic: "y" });
       const out = ok(["--once"], { RISA_USAGE_WATCH: "", RISA_CLAUDE_BIN: join(root, "claude-log") });
