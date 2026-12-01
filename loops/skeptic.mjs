@@ -157,12 +157,26 @@ function list(argv) {
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
 }
 
+/** The backlog's lines for a project with no registry: no backlog file, or no PRD table (backlog.prdsHeading). */
+const NO_REGISTRY = [/ doesn't exist \(is .* checked out there\?\)$/m, /has no ".+" table$/m];
+
 /** Exit 0 when TOPIC may start by its design review; else print why and exit 1 (RISA-1412). */
 function gate(argv) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
   const topic = rest[0];
-  const row = JSON.parse(backlog(["prd", "show", topic, "--json"]));
+  // No backlog, no registry table or no row for the topic: not a design topic, it starts as
+  // before. A registry there but unreadable fails closed (--by-user starts it).
+  const shown = spawnSync(process.execPath, [BACKLOG, "prd", "show", topic, "--json"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (shown.status !== 0) {
+    const err = (shown.stderr || shown.error?.message || "failed").trim();
+    if (NO_REGISTRY.some((re) => re.test(err)) || err.includes(`no PRD row "${topic}"`)) return;
+    fail(`${toolCmd.backlog} prd show ${topic} --json: ${err}`);
+  }
+  const row = JSON.parse(shown.stdout);
   if (!row.flags?.includes("design")) return;
   const plan = planOf(topic, "plan");
   const hash = plan?.trim() ? planHash(plan) : null;
