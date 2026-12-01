@@ -361,11 +361,14 @@ function remove(env = process.env) {
     rmSync(f, { force: true });
     rmSync(`${f}.tmp`, { force: true });
   }
+  // systemd keeps a deleted unit loaded until a daemon-reload (RISA-1468); not fatal.
+  const forgot = had || was ? w.forget(LABEL) : { ok: true, out: "" };
   console.log(
     had || was
       ? `Removed the watchdog's ${w.what} (${w.files.join(", ")}).`
       : `No watchdog ${w.what} ${w.kind === "launchd" ? "was" : "were"} installed.`,
   );
+  if (!forgot.ok) console.log(`  ${forgot.out}`);
 }
 
 const readObject = (/** @type {string} */ p) => {
