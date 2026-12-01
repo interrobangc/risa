@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { backlogIds } from "./config.mjs";
-import { listedTests, skipsTest } from "./test-quarantine.mjs";
+import { listedTests, runFiles, skipsTest } from "./test-quarantine.mjs";
 
 const ids = backlogIds();
 const list = `# header\n\na/b.test.mjs\tsuite breaks\t${ids.id(1)}\na/c.test.mjs\tother one\t${ids.id(2)}\n`;
@@ -29,5 +29,14 @@ describe("the quarantine setup", () => {
     const listed = listedTests(list);
     expect(skipsTest(listed, "/other", "/repo/a/b.test.mjs", "suite breaks")).toBe(false);
     expect(skipsTest(listed, "/repo/a", "/repo/a/b.test.mjs", "suite breaks")).toBe(false);
+  });
+
+  it("runs a listed test whose file RISA_QUARANTINE_RUN names, and skips the others (RISA-1409)", () => {
+    const listed = listedTests(list);
+    const run = runFiles(" a/b.test.mjs  x/y.test.mjs ");
+    expect([...run]).toEqual(["a/b.test.mjs", "x/y.test.mjs"]);
+    expect(skipsTest(listed, "/repo", "/repo/a/b.test.mjs", "suite breaks", run)).toBe(false);
+    expect(skipsTest(listed, "/repo", "/repo/a/c.test.mjs", "other one", run)).toBe(true);
+    expect(runFiles(undefined).size).toBe(0);
   });
 });
