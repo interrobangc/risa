@@ -7,8 +7,10 @@
 //   → three lines: mode, tooling (2 with the browser harness test, 1 without, 0
 //     for none), the diff's own integration and component test files (space-separated)
 //   node check-plan.mjs --script-tests [--repo DIR] < changed-files
-//   → three lines (scriptTests, below): narrow or full, the test files naming a changed
-//     script (space-separated), and the changed scripts no test names
+//   → three lines (scriptTests, below): narrow or full, the test files running a changed
+//     script and the guard tests listing a changed file's folder (GUARD_TESTS)
+//     (space-separated), and the changed scripts no test runs; on stderr a line per
+//     script some tests only mention ("N tests only mention <script>: left to CI")
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
@@ -403,17 +405,67 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
 }
 
 /**
+ * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
+ * not by import or by name, so neither `vitest related` nor a test's text finds them
+ * for a changed file. Each with the paths it reads; a changed file matching one selects
+ * the guard (guardTests). Risa's own: a project without the test file selects none.
+ * @type {{ test: string, reads: RegExp }[]}
+ */
+export const GUARD_TESTS = [
+  // Every mktemp in loops/*.sh and bin/risa names a TMPDIR template (RISA-1307).
+  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/[^/]+\.sh|bin\/risa)$/ },
+  // lib.sh is the only stat -f %m in loops/*.sh.
+  { test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ },
+  // Every module's main guard goes through isMain (RISA-1093).
+  { test: "loops/is-main-guards.test.mjs", reads: /^(loops|ci|backlog|release)\/[^/]+(?<!\.test)\.mjs$/ },
+  // The core's CI modules name no backlog id.
+  { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/ },
+  // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs).
+  { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.mjs$/ },
+  // Each generic doc's pinned last heading, and the section references in the docs and prompts.
+  {
+    test: "loops/doc-sections.test.mjs",
+    reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts)\/[^/]+\.(md|sh))$/,
+  },
+  // The generic docs' command placeholders.
+  { test: "loops/doc.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
+  // The generic docs' byte budgets.
+  { test: "loops/exports.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
+];
+
+/**
+ * The guard tests a diff needs (GUARD_TESTS): those among the repo's test files whose
+ * paths a changed file matches, less the changed files themselves.
+ * @param {string[]} changed files changed against the base
+ * @param {string[]} tracked the repo's test files
+ * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @returns {string[]}
+ */
+export function guardTests(changed, tracked, guards = GUARD_TESTS) {
+  const own = new Set(changed);
+  const have = new Set(tracked);
+  return guards
+    .filter((g) => have.has(g.test) && !own.has(g.test) && changed.some((f) => g.reads.test(f)))
+    .map((g) => g.test)
+    .sort();
+}
+
+/**
  * The tests of the changed files an import doesn't reach (RISA-1284): the affected-only
  * slice check (check-hook.sh) runs `vitest related`, which follows imports, so a changed
  * shell script or other file under loops/, ci/ or bin/ that isn't a module or Markdown
- * is mapped to the test files whose text names it: its basename (`land.sh`), or its
- * path when it has no extension (`bin/risa`), as a whole word. A script no test names
- * makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
+ * is mapped to the test files that run it (RISA-1440; runsScript): one named for it, or
+ * one whose text spawns, joins, sources or copies it into a fixture. A test that only
+ * mentions it (its basename, `land.sh`, or its path when it has no extension, `bin/risa`,
+ * as a whole word) is left to the wave's CI and counted in `mentioned`. A script no test
+ * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
+ * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
- * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[] }}
+ * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(changed, tests) {
+export function scriptTests(changed, tests, guards = GUARD_TESTS) {
   const own = new Set(changed);
   const scripts = changed.filter(
     (f) =>
@@ -426,16 +478,114 @@ export function scriptTests(changed, tests) {
   const picked = new Set();
   /** @type {string[]} */
   const unnamed = [];
+  /** @type {{ script: string, count: number }[]} */
+  const mentioned = [];
   for (const script of scripts) {
     const base = basename(script);
     const name = base.includes(".") ? base : script;
-    const re = new RegExp(`(^|[^\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
-    const hits = tests.filter((t) => re.test(t.text)).map((t) => t.file);
+    const re = new RegExp(`(^|[^\\w.-])${escapeRe(name)}(?![\\w-])`);
+    const hits = tests.filter((t) => runsScript(t, script));
+    const only = tests.filter((t) => !own.has(t.file) && !hits.includes(t) && re.test(t.text)).length;
+    if (only) mentioned.push({ script, count: only });
     if (!hits.length) unnamed.push(script);
-    for (const f of hits) if (!own.has(f)) picked.add(f);
+    for (const t of hits) if (!own.has(t.file)) picked.add(t.file);
   }
-  return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed };
+  for (const f of guardTests(
+    changed,
+    tests.map((t) => t.file),
+    guards,
+  ))
+    picked.add(f);
+  return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned };
 }
+
+/** @param {string} s */
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The calls whose string argument naming a script runs it, builds its path or copies it into a fixture. */
+const RUNNER_CALL = /spawn|exec|join|resolve|URL|run|sh$|bash|fixture|script|cop(y|ies)|^cp|link|write/i;
+/** The calls whose array argument is test data, not a fixture's files. */
+const DATA_CALL = /^(expect|each|to[A-Z]\w*|describe|it|test)$/;
+
+/**
+ * Whether a test runs SCRIPT (RISA-1440), not just mentions it: its file is named for the
+ * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/land.sh), or its text
+ * sources it (`source loops/lib.sh`), or has a string ending in its path (`"lib.sh"`,
+ * `"./prd.sh"`, `"bin/risa"`) as an argument of a spawn, exec, join, URL, run or copy
+ * call, or among a fixture's file list (an array of two or more file names, not inside an
+ * `expect` or `it.each`, however deep). A mention in a comment, a test title or a command line held as
+ * text isn't one.
+ * @param {{ file: string, text: string }} test
+ * @param {string} script
+ */
+export function runsScript(test, script) {
+  const base = basename(script);
+  const stem = base.replace(/\.[^.]*$/, "");
+  const own = basename(test.file).replace(TEST_FILE, "");
+  if (own === stem || own.startsWith(`${stem}-`)) return true;
+  const name = base.includes(".") ? base : script;
+  const path = escapeRe(name);
+  if (new RegExp(`\\bsource\\s+["']?[^\\s"';&|]*?(?<![\\w.-])${path}(?![\\w-])`).test(test.text)) return true;
+  const literal = new RegExp(`(["'\`])([^"'\`\\n]*?)(?<![\\w.-])${path}\\1`, "g");
+  for (const m of test.text.matchAll(literal)) {
+    if (m[2] && !/(^|\/)$/.test(m[2]) && !m[2].endsWith("}")) continue; // a longer word or a command line
+    if (argumentRuns(test.text, m.index ?? 0, m.index + m[0].length)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the string literal at TEXT[start, end) is a runner call's argument or a
+ * fixture list's file name.
+ * @param {string} text
+ * @param {number} start
+ * @param {number} end
+ */
+function argumentRuns(text, start, end) {
+  const before = text.slice(0, start).trimEnd().at(-1);
+  if (!before || !"([,".includes(before)) return false;
+  const open = opener(text, start);
+  if (open < 0) return false;
+  if (text[open] === "(") return RUNNER_CALL.test(callee(text, open));
+  if (text[open] !== "[") return false;
+  const after = text.slice(end).trimStart()[0];
+  if (after !== "," && after !== "]") return false;
+  const close = closer(text, open);
+  const files = text.slice(open, close).match(/["'`][^"'`\n]*\.(sh|[cm]?js|json)["'`]/g) ?? [];
+  if (files.length < 2) return false;
+  let outer = opener(text, open);
+  while (outer >= 0 && text[outer] === "[") outer = opener(text, outer);
+  return !(outer >= 0 && text[outer] === "(" && DATA_CALL.test(callee(text, outer)));
+}
+
+/** The index of the unmatched bracket enclosing AT, or -1 (bounded scan; strings not skipped). */
+function opener(/** @type {string} */ text, /** @type {number} */ at) {
+  let depth = 0;
+  for (let i = at - 1; i >= Math.max(0, at - 4000); i--) {
+    const c = text[i];
+    if (c === ")" || c === "]" || c === "}") depth++;
+    else if (c === "(" || c === "[" || c === "{") {
+      if (!depth) return i;
+      depth--;
+    }
+  }
+  return -1;
+}
+
+/** The index of the bracket closing the one at OPEN, or the text's end. */
+function closer(/** @type {string} */ text, /** @type {number} */ open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") if (!--depth) return i;
+  }
+  return text.length;
+}
+
+/** The name called at the `(` at OPEN (`spawnSync`, `URL`, `each`), or "". */
+const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
+  /([\w$]+)\s*$/.exec(text.slice(Math.max(0, open - 80), open))?.[1] ?? "";
 
 /** `--script-tests`: scriptTests on the repo's tracked test files, read once each. */
 function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ changed) {
@@ -444,7 +594,9 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
     console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
     process.exit(2);
   }
-  const files = changed.some((f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? ""))
+  const files = changed.some(
+    (f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.reads.test(f)),
+  )
     ? ls.stdout.split("\0").filter((f) => TEST_FILE.test(f))
     : [];
   /** @type {{ file: string, text: string }[]} */
@@ -455,7 +607,9 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
     } catch {
       // deleted in the working tree
     }
-  const { mode, tests: picked, unnamed } = scriptTests(changed, tests);
+  const { mode, tests: picked, unnamed, mentioned } = scriptTests(changed, tests);
+  for (const { script, count } of mentioned)
+    console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
   console.log([mode, picked.join(" "), unnamed.join(" ")].join("\n"));
 }
 
@@ -642,7 +796,7 @@ function openSlices(planText, merged) {
  * open slice with no `Blocked by` field, and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: `backlog prd list --json` rows, read by
  * runningTopics: not the plan's own topic, nor one its row is After, which is done
- * before the plan starts). Pure.
+ * before the plan starts; the line names that After fix, RISA-1376). Pure.
  * @param {string} planText
  * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
  * @returns {{ slice: number, text: string }[]}
@@ -658,7 +812,7 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
         if (hot)
           out.push({
             slice: n,
-            text: `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave`,
+            text: `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave, or, when this topic starts only after ${r.topic}, give its row after=${r.topic} and check again`,
           });
       }
   }

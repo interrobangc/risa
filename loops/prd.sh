@@ -40,7 +40,9 @@ ${prd_cmd} <command>
     backlog <command>         the backlog and the PRD registry: ${backlog_cmd} help lists its commands
 
   Start and stop work
-    start <topic>             create (or resume) a PRD's worktree and stack; prints how to open its orchestrator
+    start <topic> [--by-user]   create (or resume) a PRD's worktree and stack; prints how to open its orchestrator;
+                              a design topic needs a design review's go for its current plan (--by-user: the
+                              user's word starts it anyway)
     anchors [topic] [--base <ref>]   the plan's anchors on <ref> (default $trunk), run at PRD start: every
                               backticked path in an unmerged slice exists there and every symbol named
                               beside a path is in that file; warns (exit 0) on misses and line numbers,
@@ -57,7 +59,8 @@ ${prd_cmd} <command>
     queue <topic>             put the topic first in the PRD registry and return: the dispatcher takes it next
                               (or, with none running, says to start one or ${prd_cmd} start <topic>)
     plan <topic> [--open] [${backlog_id_prefix}n …]   a docs-only worktree for writing a PRD and plan; --open starts its
-                              planning session here (it decides, writes both, lands them; few questions)
+                              planning session here (from a tool call, with no terminal: in a background tab)
+                              (it decides, writes both, lands them; few questions)
     plan                      no topic: a backlog and inbox planning session in the main checkout, here
                               (on opus, a \`design\` row's planner on Fable; --model <m> runs that one session on model m)
                               (it reads the backlog and helps you decide what's next; its Remote Control
@@ -222,13 +225,17 @@ ${prd_cmd} <command>
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
-    skeptic record --kind ask|land|plan|stall|hard --verdict <v> --why "<one line>" [--option <a>]
+    prompt skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its
+                              planner; a conflict reruns on Fable, a second goes to the user)
+    skeptic record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
-                              stall: restart, leave, ask; hard: decide, user);
+                              design: go, findings, conflict; stall: restart, leave, ask; hard: decide, user);
+                              design takes --hash <h> (its brief's) and refuses a go once the plan changed;
+                              a design go also sets the topic's registry review (its plan's hash), the others clear it;
                               prints the id; counts for \$RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
 
@@ -349,6 +356,7 @@ ${prd_cmd} <command>
                      recover: the recovery agent (${prd_cmd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
                      skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
+                     skeptic design --topic <t> --evidence <file>: a design topic's plan review
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 USAGE
@@ -398,7 +406,7 @@ case $cmd in
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
         plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
-        slice:--restart | slice:--continue) ;;
+        slice:--restart | slice:--continue | start:--by-user) ;;
         plan:--model | hotfix:--model) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac
@@ -556,6 +564,17 @@ case $cmd in
     [[ -d $dir ]] || "$bin/new.sh" plan "$topic"
     cmd_line="cd $dir && $bin/session.sh plan-$topic -- --model $(printf %q "$model") --remote-control plan-$topic \"\$($bin/prompt.sh plan $topic ${items[*]:-})\""
     if ((open)); then
+      if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
+        # No terminal (a tool call, RISA-1421): as hotfix --open (RISA-1418), claude
+        # here would run one turn inline and exit, so open a background tab instead.
+        # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
+        line="cd $(printf %q "$dir") && $(printf %q "$(cd "$bin" && pwd)/session.sh") plan-$topic --kind plan --topic $(printf %q "$topic") --"
+        line+=" --model $(printf %q "$model") --remote-control plan-$topic"
+        line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") plan $(printf %q "$topic")"
+        for a in ${items[@]+"${items[@]}"}; do line+=" $(printf %q "$a")"; done
+        line+=")\""
+        exec "$bin/open-session.sh" --command "$line" --title "plan-$topic" --background
+      fi
       cd "$dir" && exec "$bin/session.sh" "plan-$topic" --kind plan --topic "$topic" -- \
         ${model_args[@]+"${model_args[@]}"} --remote-control "plan-$topic" "$("$bin/prompt.sh" plan "$topic" ${items[@]+"${items[@]}"})"
     fi
@@ -634,6 +653,8 @@ case $cmd in
     done
     dir=$loops/hotfix-$name
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
+    pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
     if ((open)); then
       wrapper=$(cd "$bin" && pwd)/session.sh
       if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
@@ -641,19 +662,23 @@ case $cmd in
         # and exit. Open a background tab instead, as `open --background` does.
         # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
-        line+=" --model $(printf %q "$model") --remote-control hotfix-$name"
+        line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
         exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background
       fi
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
-        --model "$model" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
+        --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
     fi
     echo
     echo "Start its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):"
-    echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
+    echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
     ;;
   start)
     topic=${1:?topic}
+    # --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
+    by_user=0 args=()
+    for a in "$@"; do if [[ $a == --by-user ]]; then by_user=1; else args+=("$a"); fi; done
+    set -- "${args[@]}"
     work_switch start
     if [[ -d $loops/$topic ]]; then
       echo "Worktree $topic already exists at $loops/$topic."
@@ -661,6 +686,12 @@ case $cmd in
       echo "Open its orchestrator in a new terminal:"
       echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --model $agent_model --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
     else
+      # A design topic starts only on a design review's go for its current plan.
+      if ! why=$(RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} node "$bin/skeptic.mjs" gate "$topic"); then
+        [[ -n $why ]] || die "start: the design review gate failed for $topic (above), so it didn't start"
+        ((by_user)) || die "start: $topic: $why (--by-user starts it anyway, on the user's word)"
+        echo "$topic: $why: starting it anyway, on the user's word (--by-user)."
+      fi
       exec "$bin/new.sh" prd "$@"
     fi
     ;;

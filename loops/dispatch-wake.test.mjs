@@ -1,5 +1,5 @@
-// The wake (RISA-1169): a new message in the dispatcher's own mailbox ends its sleep
-// between ticks within a second. Unit: on-demand.mjs newMail and dispatch.mjs runLoop
+// The wake: a new message in the dispatcher's own mailbox ends its sleep
+// between ticks within a second. Unit: dispatch.mjs newMail and dispatch.mjs runLoop
 // with an injected sleep and `woken`. Integration: a temp main checkout whose mailbox
 // gets one message by the local route (createMessage, as a local `message` send
 // writes it) and one by message-pickup.mjs pickup from a temp bare store; the loop is
@@ -9,10 +9,9 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { runLoop, undeliveredIds } from "./dispatch.mjs";
+import { newMail, runLoop, undeliveredIds } from "./dispatch.mjs";
 import { pickup } from "./message-pickup.mjs";
 import { appendQueue, createMessage, mailboxDir, markDelivered, storeFileFor } from "./messages.mjs";
-import { newMail } from "./on-demand.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const STOP = new Error("stop");

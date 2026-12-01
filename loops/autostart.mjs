@@ -16,6 +16,9 @@
 //       job needs resolving on its PATH, the stay-down mark, the watchdog's
 //       last decision and attempt; exit 1 when something is off
 //
+// otherRelease (RISA-1436): the installed job when it runs another release's
+// watchdog, for `status --short`, `tend` and `db state` to flag (otherReleaseLine).
+//
 // The job: /bin/bash <the tool's own loops/prd.sh> watchdog, in DIR (the tool lives
 // outside the project, so the job runs the release it was installed from), with a PATH of
 // Node 24's folder first, then the folders of docker, gh, git, claude, the host's
@@ -33,12 +36,16 @@
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
+  closeSync,
   constants,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
@@ -211,6 +218,98 @@ export function render(
   return [service, timer];
 }
 
+/** Whether a job's text (where's first file) runs TOOL's prd.sh: this release's by default. Pure. */
+export function runsRelease(
+  /** @type {"launchd" | "systemd"} */ kind,
+  /** @type {string} */ text,
+  tool = HERE,
+) {
+  return kind === "systemd"
+    ? text.split("\n").includes(execStart(tool))
+    : text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`);
+}
+
+const unxml = (/** @type {string} */ s) =>
+  s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+
+/** The prd.sh a job's text runs, or null. Pure. */
+export function jobToolOf(/** @type {"launchd" | "systemd"} */ kind, /** @type {string} */ text) {
+  if (kind === "systemd") {
+    const m = /^ExecStart=\/bin\/bash "((?:[^"\\]|\\.)*)" watchdog$/m.exec(text);
+    return m ? m[1].replaceAll("%%", "%").replaceAll("$$", "$").replace(/\\(.)/g, "$1") : null;
+  }
+  const m = /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text);
+  return m ? unxml(m[1]) : null;
+}
+
+/** The log a job's text writes to, or null. Pure. */
+function jobLogOf(/** @type {"launchd" | "systemd"} */ kind, /** @type {string} */ text) {
+  if (kind === "systemd") {
+    const m = /^StandardOutput=append:(.*)$/m.exec(text);
+    return m ? m[1].replaceAll("%%", "%") : null;
+  }
+  const m = /<key>StandardOutPath<\/key>\s*<string>([^<]*)<\/string>/.exec(text);
+  return m ? unxml(m[1]) : null;
+}
+
+/** The last non-empty line of FILE's last 4 KB when it is an unknown-key error, else null. */
+function unknownKeyTail(/** @type {string | null} */ file) {
+  if (!file) return null;
+  try {
+    const size = statSync(file).size;
+    const fd = openSync(file, "r");
+    try {
+      const n = Math.min(size, 4096);
+      const buf = Buffer.alloc(n);
+      readSync(fd, buf, 0, n, size - n);
+      const last = buf.toString("utf8").trimEnd().split("\n").pop()?.trim() ?? "";
+      return /unknown key/i.test(last) ? last.slice(0, 160) : null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The installed watchdog job when it runs another release's watchdog than TOOL's (this
+ * release's by default; RISA-1436): such a job exits on each machine-config key its
+ * release doesn't know, so recovery and the state tender stop with nothing said. Its
+ * file, the prd.sh it runs, and its log's last line when that is an unknown-key error.
+ * Null when none is installed, it runs this release's, or the host can't be told
+ * (no autostart host; under a test, one not named). Reads files only: no launchctl or
+ * systemctl.
+ * @param {{ env?: NodeJS.ProcessEnv, tool?: string }} [opts]
+ * @returns {{ file: string, runs: string | null, log: string | null } | null}
+ */
+export function otherRelease({ env = process.env, tool = HERE } = {}) {
+  let w;
+  try {
+    w = where(env);
+  } catch {
+    return null;
+  }
+  let text;
+  try {
+    text = readFileSync(w.file, "utf8");
+  } catch {
+    return null;
+  }
+  if (runsRelease(w.kind, text, tool)) return null;
+  return { file: w.file, runs: jobToolOf(w.kind, text), log: unknownKeyTail(jobLogOf(w.kind, text)) };
+}
+
+/** The one warning line for otherRelease's answer, with the fix. Pure. */
+export function otherReleaseLine(
+  /** @type {{ file: string, runs: string | null, log: string | null }} */ r,
+  cmd = toolCmd.prd,
+) {
+  return `watchdog: the autostart job runs another release's watchdog (${r.runs ?? r.file})${
+    r.log ? `, its log ends "${r.log}"` : ""
+  }, so recovery may have stopped: ${cmd} autostart install`;
+}
+
 const same = (/** @type {string} */ file, /** @type {string} */ text) =>
   existsSync(file) && readFileSync(file, "utf8") === text;
 
@@ -295,10 +394,7 @@ async function status(/** @type {string} */ main, env = process.env) {
   const text = readFileSync(w.file, "utf8");
   const systemd = w.kind === "systemd";
   const path = (systemd ? unitPathOf(text) : pathOf(text)) ?? "";
-  const release = systemd
-    ? text.split("\n").includes(execStart(HERE))
-    : text.includes(`<string>${xml(join(HERE, "prd.sh"))}</string>`);
-  if (!release) {
+  if (!runsRelease(w.kind, text)) {
     ok = false;
     console.log(`  it runs another release's watchdog, not ${HERE}'s: ${toolCmd.prd} autostart install`);
   }

@@ -268,7 +268,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -295,7 +295,16 @@ import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
-import { DISPATCH_SESSION, KEEP_SESSION, REOPEN_OPTIONS, formatPick, pick } from "./dispatch-pick.mjs";
+import {
+  DISPATCH_SESSION,
+  KEEP_SESSION,
+  REOPEN_OPTIONS,
+  designFindings,
+  designNotes,
+  formatPick,
+  pick,
+} from "./dispatch-pick.mjs";
+import { listRecords, planHash } from "./skeptics.mjs";
 import {
   STUCK_SESSION,
   busyUnder,
@@ -328,7 +337,6 @@ import {
   headlessKinds,
   laneCapOf,
   loadMachineConfig,
-  repoEntry,
   tagsOf,
   workSwitch,
 } from "./machine.mjs";
@@ -348,19 +356,15 @@ import { briefProblem } from "./rotate.mjs";
 import {
   START_GRACE_MS,
   clearKeepStops,
-  hasRemoteControl,
   keepAliveDecision,
   TENDER_KIND,
   keepAnswerAction,
   keptKinds,
-  remoteNamesOf,
 } from "./keep-alive.mjs";
-import { backlogDirty, openAsksOf } from "./bye.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
-import { listMessages, ownMailbox } from "./messages.mjs";
-import { frontDoor, idleDecision, idleMinOf, newMail, wakeOf } from "./on-demand.mjs";
+import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -398,7 +402,7 @@ import {
 } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -629,7 +633,7 @@ export const staleCode = (
  * hash) is compared with STARTED: changed, it returns { stale: true } without
  * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
  * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
- * message in the mailbox, RISA-1169); without it the sleep is one call.
+ * message in the mailbox); without it the sleep is one call.
  */
 export async function runLoop(
   /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
@@ -660,6 +664,16 @@ export async function runLoop(
       if (left > 1000 && woken()) break;
     }
   }
+}
+
+/**
+ * Whether the mailbox holds a message the last tick didn't see: any id in UNDELIVERED
+ * not in SEEN. @param {Iterable<string>} seen @param {Iterable<string>} undelivered
+ */
+export function newMail(seen, undelivered) {
+  const known = new Set(seen);
+  for (const id of undelivered) if (!known.has(id)) return true;
+  return false;
 }
 
 /**
@@ -751,7 +765,8 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *   code?: { hash: string | null, pid: number, at: string, root?: string, follows?: boolean,
  *     every?: number },
  *   stopped?: { pid: number, stoppedAt: string, why: string } | null,
- *   stopRequest?: { pid: number, by: string } | null }} DispatchState */
+ *   stopRequest?: { pid: number, by: string } | null,
+ *   designSent?: Record<string, string> }} DispatchState */
 
 /** @returns {DispatchState} */
 export function readState(/** @type {string} */ file) {
@@ -1457,8 +1472,73 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
+      design: designFacts(p, rows, env),
     },
   };
+}
+
+/**
+ * Each planned `design` row's plan hash (the text `plans show` prints, as the design brief
+ * and `skeptic record` hash it) and whether its latest design record is findings for that
+ * plan: the pick's facts for its design gate (RISA-1412).
+ * @param {ReturnType<typeof pathsOf>} p @param {{ topic: string, state: string, flags?: string[] }[]} rows
+ * @param {NodeJS.ProcessEnv} env
+ */
+function designFacts(p, rows, env) {
+  /** @type {Record<string, import("./dispatch-pick.mjs").DesignFact>} */
+  const out = {};
+  const dir = env.RISA_SKEPTIC_DIR || join(p.loops, ".skeptic");
+  for (const r of rows) {
+    if (r.state !== "planned" || !r.flags?.includes("design")) continue;
+    let text = null;
+    try {
+      text = execFileSync(
+        process.execPath,
+        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", r.topic, "plan"],
+        {
+          cwd: p.main,
+          env,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 30_000,
+        },
+      );
+    } catch {
+      /* no plan text: no go can match */
+    }
+    const hash = text?.trim() ? planHash(text) : null;
+    out[r.topic] = { hash, findings: designFindings(listRecords(dir, { topic: r.topic }), hash) };
+  }
+  return out;
+}
+
+/**
+ * The design topics waiting only on their review (the pick's reasons): one message to this
+ * project's backlog session (its own mailbox) per topic and plan hash, findings its own, the
+ * key kept in the state so a tick never repeats it (RISA-1412). Returns the lines it printed.
+ * @param {ReturnType<typeof pathsOf>} p @param {import("./dispatch-pick.mjs").Pick} choice
+ * @param {{ design?: Record<string, import("./dispatch-pick.mjs").DesignFact> }} facts
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
+ */
+export function designStep(p, choice, facts, { dryRun, env, now }) {
+  const sent = readState(p.state).designSent ?? {};
+  const notes = designNotes(choice.reasons, facts.design, sent);
+  if (!notes.length) return [];
+  if (dryRun) return notes.map((n) => `design: would tell the backlog session: ${n.text}`);
+  // The project's store name (peers.mjs storeNameOf) and this machine's (home.mjs machineName),
+  // without loading either module: home.mjs loads only for a project with `inbox`.
+  const config = loadConfig({ env }).config;
+  const store = inboxStore(config);
+  const project = store ? store.file.replace(/\.md$/, "") : config.name;
+  const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
+  const from = { project, machine, session: DISPATCH_SESSION };
+  const lines = [];
+  for (const n of notes) {
+    createMessage(ownMailbox(p.main, env), { from, to: project, text: n.text, now });
+    updateState(p.state, (s) => void ((s.designSent ??= {})[n.topic] = n.key));
+    lines.push(`design: told the backlog session: ${n.text}`);
+  }
+  return lines;
 }
 
 // ---- the context follow-up -------------------------------------------------------
@@ -1969,164 +2049,6 @@ export function processLines(env = process.env) {
   } catch {
     return null;
   }
-}
-
-/**
- * The backlog kind's on-demand facts (keep-alive.mjs `onDemand`): the front door from the
- * machine config, each listed repo's config and store name, the homes the home step read
- * (HOMES, null: none read; then a repo with a store ahead keeps this one standing), and the
- * wake from MAIL, the undelivered messages the tick listed in its own mailbox (null,
- * unreadable: none).
- * Undefined when the machine config doesn't load: the keep-alive runs as before.
- */
-function onDemandOf(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ env: NodeJS.ProcessEnv, homes: Record<string, { machine: string }> | null, me: string,
-   *   mail: string[] | null }} */ { env, homes, me, mail },
-) {
-  let machineConfig;
-  try {
-    machineConfig = loadMachineConfig({ env });
-  } catch {
-    return undefined;
-  }
-  /** @type {Record<string, Record<string, any> | null>} */
-  const configs = {};
-  /** @type {Record<string, string | null>} */
-  const projects = {};
-  for (const r of machineConfig?.repos ?? []) {
-    let config = null;
-    try {
-      const file = configIn(r.path);
-      config = file ? loadConfig({ path: file, env }).config : null;
-    } catch {
-      /* unreadable: its `work` alone decides */
-    }
-    configs[r.path] = config;
-    projects[r.path] = config ? (inboxStore(config)?.file.replace(/\.md$/, "") ?? null) : null;
-  }
-  // This checkout's own config is the one the dispatcher runs on.
-  const self = machineConfig ? repoEntry(machineConfig, p.main) : null;
-  if (self)
-    try {
-      const own = loadConfig({ env }).config;
-      configs[self.path] = own;
-      projects[self.path] = inboxStore(own)?.file.replace(/\.md$/, "") ?? null;
-    } catch {
-      /* as read above */
-    }
-  const door = frontDoor({
-    main: p.main,
-    machineConfig,
-    env,
-    record: g.records.some((r) => r.name === CAPTAIN_SESSION),
-    configs,
-    projects,
-    homes,
-    me,
-  });
-  return { ...door, wake: wakeOf({ undelivered: mail?.length ?? 0 }) };
-}
-
-/**
- * The idle close (on-demand.mjs idleDecision): the backlog session the keep-alive opened on
- * demand (its entry marked `onDemand`) is ended through the end command once it is idle, and
- * its entry cleared, so the close is no death. A mark whose session is gone (no live record,
- * no process, past the start grace) is dropped: a session opened by hand later is never
- * closed. ONDEMAND: this tick's front door facts (none: it stands); MAIL: the undelivered ids
- * (null: unreadable). A dry run prints the decision and ends nothing. Returns whether it acted.
- */
-function idleStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
-   *   onDemand: { standing: boolean } | undefined, mail: string[] | null, bin: string }} */ {
-    dryRun,
-    env,
-    out,
-    onDemand,
-    mail,
-    bin,
-  },
-) {
-  const kind = CAPTAIN_SESSION;
-  const entry = readState(p.state).keepAlive?.[kind];
-  if (!entry?.onDemand) return false;
-  const now = g.facts.now;
-  const rec = g.records.find((r) => r.name === kind);
-  if (!rec?.live) {
-    const processes = processLines(env);
-    const gone =
-      rec?.record.rotating !== true &&
-      processes !== null &&
-      !processes.some((a) =>
-        remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env), projectName(env))),
-      ) &&
-      now - (entry.openedAt ?? 0) >= START_GRACE_MS;
-    if (!gone) return false;
-    if (dryRun) {
-      out(`keep-alive ${kind}: would drop its on-demand mark (its session is gone)`);
-      return false;
-    }
-    updateState(p.state, (s) => {
-      if (s.keepAlive?.[kind]) delete s.keepAlive[kind].onDemand;
-    });
-    out(`keep-alive ${kind}: its on-demand session is gone: mark dropped`);
-    return true;
-  }
-  const pid = rec.record.pid ?? 0;
-  const heartbeat =
-    readHeartbeats(heartbeatDirOf(p.sessions), (s, hpid) => s === kind && hpid === pid).find(
-      (h) => !h.agent,
-    ) ?? null;
-  // An unreadable process table holds it: busy.
-  let busy = true;
-  try {
-    busy = busyUnder(pid, processTable());
-  } catch {
-    /* held */
-  }
-  const d = idleDecision({
-    entry,
-    record: {
-      name: rec.name,
-      live: true,
-      started: rec.record.started,
-      rotating: rec.record.rotating === true,
-    },
-    standing: onDemand?.standing ?? true,
-    heartbeat,
-    busy,
-    undelivered: mail === null ? null : mail.length,
-    dirty: backlogDirty(p.main),
-    openAsks: openAsksOf(p.asks, kind),
-    now,
-    idleMin: idleMinOf(env),
-  });
-  if (d.action === "none") {
-    if (dryRun) out(`keep-alive ${kind}: stays open (${d.why})`);
-    return false;
-  }
-  if (dryRun) {
-    out(`keep-alive ${kind}: would close (${d.why})`);
-    return false;
-  }
-  const r = run("bash", [join(bin, "end-session.sh"), kind], {
-    cwd: p.main,
-    env: { ...env, RISA_SESSIONS_DIR: p.sessions },
-  });
-  if (!r.ok) {
-    out(
-      `keep-alive ${kind}: closing failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`,
-    );
-    return false;
-  }
-  updateState(p.state, (s) => {
-    delete s.keepAlive?.[kind];
-  });
-  out(`keep-alive ${kind}: closed (${d.why})`);
-  return true;
 }
 
 /** Applies the answers to the keep-alive's own questions. */
@@ -3924,9 +3846,6 @@ export function tick(
   let holds = null;
   /** This machine's name, as the home step has it. */
   let homeMe = "unknown";
-  /** The homes file's claims, as the home step read them (null: unreadable or no home step). */
-  /** @type {Record<string, { machine: string }> | null} */
-  let homeClaims = null;
   /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
   let keepsInbox = false;
   /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
@@ -3964,7 +3883,6 @@ export function tick(
         homeInbox = h.inboxWhy;
         holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
         homeMe = h.me ?? homeMe;
-        homeClaims = h.homes ?? null;
         keepsInbox = h.keepsInbox === true;
         away = Boolean(h.away?.[h.name]);
         if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
@@ -4159,6 +4077,12 @@ export function tick(
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   /** @type {import("./dispatch-pick.mjs").Pick} */
   let choice = pick(pickFacts);
+  // A design topic waiting only on its review: its backlog session hears, once per plan.
+  try {
+    for (const l of designStep(p, choice, pickFacts, { dryRun, env, now: facts.now })) out(l);
+  } catch (e) {
+    out(`design: ${e instanceof Error ? e.message : String(e)}`);
+  }
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
@@ -4513,12 +4437,8 @@ export function tick(
       out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  // On demand (on-demand.mjs): off the front door, the backlog session opens for a message.
-  // Not while limited: the pause gate holds it then, as any kept session.
-  const onDemand = limited ? undefined : onDemandOf(p, g, { env, homes: homeClaims, me: homeMe, mail });
   const keepDecisions = keepAliveDecision({
     kinds: keptKinds(env),
-    onDemand,
     unready,
     sessions: facts.sessions,
     processes: processLines(env),
@@ -4555,19 +4475,7 @@ export function tick(
     }
   };
 
-  // The idle close: after the keep-alive's opens, never while limited or draining.
-  const idle = (/** @type {boolean} */ dry, /** @type {string} */ bin) => {
-    if (limited || drain.state !== "normal") return false;
-    try {
-      return idleStep(p, g, { dryRun: dry, env, out, onDemand, mail, bin });
-    } catch (e) {
-      out(`keep-alive backlog: the idle close: ${e instanceof Error ? e.message : String(e)}`);
-      return false;
-    }
-  };
-
   if (dryRun) {
-    idle(true, launchBin({ main: p.main, env }));
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
@@ -4592,10 +4500,7 @@ export function tick(
   for (const d of keepDecisions) {
     if (d.reset)
       updateState(p.state, (s) => {
-        // The on-demand mark and its open's time stay: they make the session closable.
-        const e = s.keepAlive?.[d.kind];
-        if (e?.onDemand) s.keepAlive[d.kind] = { deaths: 0, openedAt: e.openedAt, onDemand: true };
-        else delete s.keepAlive?.[d.kind];
+        delete s.keepAlive?.[d.kind];
       });
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
@@ -4618,7 +4523,7 @@ export function tick(
       updateState(p.state, (s) => {
         s.keepAlive = {
           ...s.keepAlive,
-          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now, ...(d.onDemand ? { onDemand: true } : {}) },
+          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now },
         };
       });
       const r = run("bash", [join(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
@@ -4673,7 +4578,6 @@ export function tick(
     }
   }
 
-  if (idle(false, bin)) keptActed = true;
   if (requested(false)) keptActed = true;
 
   // The resume's acts: ending a live stalled session, or this tick's one resume. Another
@@ -5191,7 +5095,7 @@ async function main() {
   let last = "";
   /** @type {ReturnType<typeof staleness> | null} */
   let check = null;
-  // The undelivered message ids the last tick saw: one it didn't wakes the sleep (RISA-1169).
+  // The undelivered message ids the last tick saw: one it didn't wakes the sleep, so a message is seen at once.
   /** @type {string[]} */
   let seen = [];
   const end = await runLoop({

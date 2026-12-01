@@ -4,7 +4,9 @@
 //   tend [--json]                     first line `tender: live` or `tender: none` (a live
 //                                     record named `tender`, kind `tender`); then each item:
 //                                     its step, key, session and ask, the line to run or send,
-//                                     and why. --json: { tender, items }
+//                                     and why; last, a `watchdog:` line when the autostart
+//                                     job runs another release's watchdog (RISA-1436).
+//                                     --json: { tender, items }
 //   tend --mark <key> nudged|answered|restarted|handed
 //                                     record what the tender did for an item, in
 //                                     .loops/.tender.json (written atomically: tmp, then rename)
@@ -39,6 +41,7 @@
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { awaitsAnswer, factsPaths, listAsks, tenderLive } from "./asks.mjs";
+import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { toolCmd } from "./config.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { isMain } from "./is-main.mjs";
@@ -309,6 +312,8 @@ async function main(/** @type {string[]} */ argv) {
   console.log(
     json ? JSON.stringify({ tender: live ? "live" : "none", items }, null, 2) : formatPlan(live, items),
   );
+  const other = json ? null : otherRelease();
+  if (other) console.log(otherReleaseLine(other));
   return 0;
 }
 

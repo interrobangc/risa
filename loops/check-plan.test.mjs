@@ -7,14 +7,17 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CheckPlanRulesError,
+  GUARD_TESTS,
   buildFiles,
   changedFiles,
   checkPlanFor,
   checkPlanRulesProblems,
+  guardTests,
   hotTopics,
   parseArgs,
   planBudget,
   planRules,
+  runsScript,
   scriptTests,
   sliceWaves,
   workFiles,
@@ -768,25 +771,35 @@ describe("parseArgs", () => {
 
 describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)", () => {
   const TESTS = [
-    { file: "loops/land.test.mjs", text: 'spawnSync("bash", [join(HERE, "land.sh")]);\n' },
-    { file: "loops/ready.test.mjs", text: "// runs land.sh's ready step\n" },
+    { file: "loops/land.test.mjs", text: "// land.sh's PR path\n" },
+    { file: "loops/ready.test.mjs", text: 'spawnSync("bash", [join(HERE, "land.sh"), "ready"]);\n' },
     { file: "loops/island.test.mjs", text: "// island.sh and pre-land.sh, not the landing\n" },
     { file: "loops/risa.test.mjs", text: 'run(join(ROOT, "bin/risa"), ["status"]);\n' },
+    {
+      file: "loops/notes.test.mjs",
+      text: 'it("names land.sh in its title", () => run("bash loops/land.sh x"));\n',
+    },
   ];
 
-  it("a diff changing only loops/land.sh picks the test files that mention land.sh", () => {
+  it("a change to a script selects the test named for it and the one spawning it, not one only mentioning it (RISA-1440)", () => {
     expect(scriptTests(["loops/land.sh"], TESTS)).toEqual({
       mode: "narrow",
       tests: ["loops/land.test.mjs", "loops/ready.test.mjs"],
       unnamed: [],
+      mentioned: [{ script: "loops/land.sh", count: 1 }],
     });
   });
 
-  it("a changed script no test names gives the full tooling run", () => {
-    expect(scriptTests(["loops/land.sh", "loops/lease.sh"], TESTS)).toEqual({
+  it("a changed script no test runs gives the full tooling run, however many mention it", () => {
+    const tests = [...TESTS, { file: "loops/other.test.mjs", text: "// lease.sh, by name only\n" }];
+    expect(scriptTests(["loops/land.sh", "loops/lease.sh"], tests)).toEqual({
       mode: "full",
       tests: ["loops/land.test.mjs", "loops/ready.test.mjs"],
       unnamed: ["loops/lease.sh"],
+      mentioned: [
+        { script: "loops/land.sh", count: 1 },
+        { script: "loops/lease.sh", count: 1 },
+      ],
     });
   });
 
@@ -796,7 +809,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
 
   it("leaves modules, Markdown, test files and files outside loops/, ci/ and bin/ to imports", () => {
     const changed = ["loops/land.mjs", "loops/docs/loop.md", "loops/land.test.mjs", "web/run.sh", "README"];
-    expect(scriptTests(changed, TESTS)).toEqual({ mode: "narrow", tests: [], unnamed: [] });
+    expect(scriptTests(changed, TESTS)).toEqual({ mode: "narrow", tests: [], unnamed: [], mentioned: [] });
   });
 
   it("doesn't add a changed test file again", () => {
@@ -805,20 +818,85 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ]);
   });
 
+  it.each([
+    ["named for it", "loops/lib.test.mjs", "// nothing"],
+    ["named for it, with more after", "loops/lib-start.test.mjs", ""],
+    [
+      "a source in a shell line",
+      "loops/a.test.mjs",
+      'spawnSync("bash", ["-c", `source "${main}/loops/lib.sh" && f`]);',
+    ],
+    ["a bare source", "loops/a.test.mjs", 'execFileSync("bash", ["-c", "source loops/lib.sh && f"]);'],
+    ["a URL", "loops/a.test.mjs", 'const LIB = new URL("./lib.sh", import.meta.url).pathname;'],
+    ["a run helper's argument", "loops/a.test.mjs", 'const r = run("lib.sh", ["x"]);'],
+    [
+      "a fixture's file list",
+      "loops/a.test.mjs",
+      'for (const f of [\n  "lib.sh",\n  "config.mjs",\n])\n  copyFileSync(f, d);',
+    ],
+    ["a copy's argument list", "loops/a.test.mjs", 'for (const f of ["lib.sh", "config.mjs"]) cp(f);'],
+  ])("runsScript: %s runs it", (_, file, text) => {
+    expect(runsScript({ file, text }, "loops/lib.sh")).toBe(true);
+  });
+
+  it.each([
+    ["a comment", "// lib.sh's run_log"],
+    ["a test title", 'describe("run_log in lib.sh", () => {});'],
+    ["a command line held as text", 'expect(isLanding("bash /r/loops/lib.sh land")).toBe(true);'],
+    ["a matcher's string", 'expect(r.stderr).toContain("lib.sh");'],
+    ["a list of one file", 'const cases = [["loops/lib.sh"], "test"];'],
+    ["an it.each's data", 'it.each([["loops/lib.sh", "loops/pr.sh"]])("x", () => {});'],
+    ["a longer name", 'spawnSync("bash", [join(HERE, "stack-lib.sh")]);'],
+    ["a sourced longer name", 'spawnSync("bash", ["-c", "source loops/stack-lib.sh"]);'],
+  ])("runsScript: %s only mentions it", (_, text) => {
+    expect(runsScript({ file: "loops/a.test.mjs", text }, "loops/lib.sh")).toBe(false);
+  });
+
+  it("a .sh change still selects the mktemp guard, whether or not it names the script", () => {
+    const tests = [...TESTS, { file: "loops/mktemp-template.test.mjs", text: "// readdirSync(loops)\n" }];
+    expect(scriptTests(["loops/land.sh"], tests).tests).toEqual([
+      "loops/land.test.mjs",
+      "loops/mktemp-template.test.mjs",
+      "loops/ready.test.mjs",
+    ]);
+  });
+
+  it("a change to loops/pr.sh selects the guard that globs loops/*.sh (RISA-1439)", () => {
+    const tests = [...TESTS, { file: "loops/mktemp-template.test.mjs", text: "// readdirSync(loops)\n" }];
+    expect(scriptTests(["loops/pr.sh"], tests).tests).toEqual(["loops/mktemp-template.test.mjs"]);
+    expect(guardTests(["loops/pr.sh"], ["loops/mktemp-template.test.mjs"])).toEqual([
+      "loops/mktemp-template.test.mjs",
+    ]);
+  });
+
+  it("a change to a file no guard reads selects no guard", () => {
+    const tracked = GUARD_TESTS.map((g) => g.test);
+    expect(guardTests(["web/run.sh", "README.md", "loops/sub/x.sh", "plans/x-plan.md"], tracked)).toEqual([]);
+  });
+
+  it("selects a guard only when the repo has it, and not a changed guard again", () => {
+    expect(guardTests(["loops/pr.sh"], ["loops/land.test.mjs"])).toEqual([]);
+    expect(
+      guardTests(["loops/pr.sh", "loops/mktemp-template.test.mjs"], ["loops/mktemp-template.test.mjs"]),
+    ).toEqual([]);
+  });
+
   it("the CLI reads the repo's tracked test files", () => {
     const repo = tempDir("check-plan-scripts-");
     try {
       mkdirSync(join(repo, "loops"));
       writeFileSync(join(repo, "loops/land.sh"), "echo land\n");
       writeFileSync(join(repo, "loops/land.test.mjs"), "// drives land.sh\n");
-      writeFileSync(join(repo, "loops/other.test.mjs"), "// nothing\n");
+      writeFileSync(join(repo, "loops/other.test.mjs"), "// land.sh, by name only\n");
       execFileSync("git", ["-C", repo, "init", "-q"]);
       execFileSync("git", ["-C", repo, "add", "."]);
       const run = (input) =>
-        spawnSync("node", [CLI, "--script-tests", "--repo", repo], { input, encoding: "utf8" }).stdout;
-      expect(run("loops/land.sh\n")).toBe("narrow\nloops/land.test.mjs\n\n");
-      expect(run("loops/gone.sh\nsrc/a.mjs\n")).toBe("full\n\nloops/gone.sh\n");
-      expect(run("src/a.mjs\n")).toBe("narrow\n\n\n");
+        spawnSync("node", [CLI, "--script-tests", "--repo", repo], { input, encoding: "utf8" });
+      const land = run("loops/land.sh\n");
+      expect(land.stdout).toBe("narrow\nloops/land.test.mjs\n\n");
+      expect(land.stderr).toBe("1 test only mentions loops/land.sh: left to CI\n");
+      expect(run("loops/gone.sh\nsrc/a.mjs\n").stdout).toBe("full\n\nloops/gone.sh\n");
+      expect(run("src/a.mjs\n").stdout).toBe("narrow\n\n\n");
     } finally {
       removeTemp(repo);
     }
@@ -1048,10 +1126,13 @@ describe("planRules and --plan before the skeptic", () => {
       { slice: 1, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" },
       {
         slice: 2,
-        text: "names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave",
+        text: "names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
       },
       // A hot entry is a path prefix: web/x covers web/xy.js.
-      { slice: 4, text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave" },
+      {
+        slice: 4,
+        text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+      },
     ]);
     expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
   });
@@ -1077,7 +1158,7 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(budgetPlan(plain), { running: docsHot })).toEqual([
       {
         slice: 1,
-        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave",
+        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave, or, when this topic starts only after usage-aware-drain, give its row after=usage-aware-drain and check again",
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
@@ -1146,7 +1227,7 @@ describe("planRules and --plan before the skeptic", () => {
       expect(r.status).toBe(1);
       expect(r.stderr.trim().split("\n")).toEqual([
         "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
-        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave",
+        "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
         "slice 3: Build changes 5 files (budget: about 4): split it",
       ]);
       expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");

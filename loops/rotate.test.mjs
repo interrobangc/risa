@@ -201,6 +201,41 @@ describe("the pure part", () => {
       );
     });
 
+    it("closes one past the fixes share, or whose lane fixes-urgent waits for (the user, 2026-12-01)", () => {
+      const run = (t, extra = {}) => row(t, { flags: ["standing"], state: "running", waiting: 2, ...extra });
+      const three = { prds: 3, planners: 1, fixesMin: 1 };
+      const facts = (rows, names) => ({
+        rows,
+        worktrees: names.map((t) => ({ name: t, branch: `prd/${t}` })),
+        caps: three,
+      });
+      const all = ["fixes-a", "fixes-b", "fixes-c"];
+      const rows = all.map((t) => run(t));
+      expect(standingClose(facts(rows, all), "fixes-c")).toBe(
+        "fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)",
+      );
+      // Under the share, it rotates as before.
+      expect(standingClose(facts(rows.slice(1), all.slice(1)), "fixes-c")).toBeNull();
+      // fixes-urgent waiting with no lane free: the next fixes hand-over gives it its lane.
+      const urgent = row("fixes-urgent", { flags: ["standing"], waiting: 1 });
+      const two = ["fixes-c", "big"];
+      const withBig = [run("fixes-c"), row("big", { state: "running" }), urgent];
+      expect(standingClose({ ...facts(withBig, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
+        "fixes-urgent waits for a lane: it takes this one",
+      );
+      // fixes-urgent itself rotates past the share.
+      const u = ["fixes-a", "fixes-b", "fixes-urgent"];
+      expect(
+        standingClose(
+          facts(
+            u.map((t) => run(t)),
+            u,
+          ),
+          "fixes-urgent",
+        ),
+      ).toBeNull();
+    });
+
     it("rotates one whose wave's items are still claimed, though none waits", () => {
       expect(
         standingClose({ rows: [fx({ waiting: 0 })], worktrees: wts, caps }, "fx", { claimed: ["B-1"] }),

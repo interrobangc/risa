@@ -17,6 +17,11 @@
 #      topic's ready backlog items, the tier and its CI verdict on the tip (ci_verdict,
 #      read only: the landing requests the run), and that plans
 #      and the backlog are written outside review. Rerun it after every push.
+#      A transient GitHub error (GraphQL's "Something went wrong", an HTTP 5xx,
+#      a timeout) on the create or the edit is tried again, 3 tries in all
+#      (RISA_PR_RETRY_SLEEP sets the backoff's seconds; the tests' 0); before
+#      each new create it looks for the PR again, so a create that succeeded
+#      despite its error is reused, never doubled. Any other error stops at once.
 # It prints the PR's URL. Codex reviews each push by itself: then
 # `review <topic> --wait`.
 #
@@ -97,14 +102,50 @@ Opened by \`${prd_cmd} pr\`; it merges with \`${prd_cmd} land\` on the dev keepe
 BODY
 )
 
+# gh_once ARGS… → runs gh ARGS: its stdout in $out; on failure its stderr is shown
+# and kept in $err.
+gh_once() {
+  local f
+  f=$(mktemp "${TMPDIR:-/tmp}/risa-pr-gh.XXXXXX")
+  out=$(host_cli gh "$@" 2>"$f") && { rm -f "$f"; return 0; }
+  err=$(<"$f")
+  rm -f "$f"
+  [[ -z $err ]] || printf '%s\n' "$err" >&2
+  return 1
+}
+# retry_after TRY → true, after a backoff, when the last gh error ($err) was
+# transient (GraphQL's "Something went wrong", an HTTP 5xx, a timeout) and TRY
+# is below pr_tries; false for any other error and on the last try.
+pr_tries=3
+retry_after() {
+  (($1 < pr_tries)) || return 1
+  grep -Eqi 'Something went wrong|HTTP 5[0-9][0-9]|\b5[0-9][0-9] (Internal|Bad Gateway|Service|Gateway)|timed? ?out|timeout' <<<"$err" || return 1
+  echo "a transient GitHub error: trying again ($(($1 + 1))/$pr_tries)" >&2
+  sleep "${RISA_PR_RETRY_SLEEP:-$((2 * $1))}"
+}
+
 number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs"
+try=1
 if [[ -n $number ]]; then
-  host_cli gh pr edit "$number" -R "$repo" --title "$msg" --body "$body" >/dev/null || die "couldn't update PR #$number"
+  until gh_once pr edit "$number" -R "$repo" --title "$msg" --body "$body"; do
+    retry_after "$try" || die "couldn't update PR #$number"
+    try=$((try + 1))
+  done
   url=$(host_cli gh pr view "$number" -R "$repo" --json url -q .url 2>/dev/null)
   echo "updated PR #$number: $url"
 else
-  url=$(host_cli gh pr create -R "$repo" --base "$trunk" --head "$branch" --title "$msg" --body "$body") ||
-    die "couldn't open a PR from $branch into $trunk"
+  until gh_once pr create -R "$repo" --base "$trunk" --head "$branch" --title "$msg" --body "$body"; do
+    retry_after "$try" || die "couldn't open a PR from $branch into $trunk"
+    try=$((try + 1))
+    # A create can succeed despite its error: reuse that PR, never open a second.
+    number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs"
+    if [[ -n $number ]]; then
+      out=$(host_cli gh pr view "$number" -R "$repo" --json url -q .url 2>/dev/null)
+      echo "PR #$number was opened despite GitHub's error"
+      break
+    fi
+  done
+  url=$out
   echo "opened $url"
 fi
 echo "Codex reviews each push by itself (a clean verdict carries over a plain dev merge); then: ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background)"

@@ -153,7 +153,7 @@ export const land = (...args) => landWith({}, ...args);
 export function useLandRepo() {
   // The repo is built once per run (landTemplate); each test copies it into its
   // own root and points the copy's origin at the copy's bare repo.
-  let template;
+  let template, servicesConfig;
   beforeAll(() => {
     template = landTemplate();
   });
@@ -169,9 +169,15 @@ export function useLandRepo() {
     process.env.RISA_LANDING_DIR = join(root, "landing");
     // The scripts land runs read the config through RISA_CONFIG (they pass process.env on).
     config = process.env.RISA_CONFIG = join(root, "config", "risa.json");
+    // No services (service-config.mjs): no landing reads the machine's real
+    // ~/.risa/services.json or asks for a restart. land-services.test.mjs sets its own.
+    servicesConfig = process.env.RISA_SERVICES_CONFIG;
+    process.env.RISA_SERVICES_CONFIG = "";
   });
   afterEach(() => {
     process.env.RISA_CONFIG = FIXTURE_CONFIG;
+    if (servicesConfig === undefined) delete process.env.RISA_SERVICES_CONFIG;
+    else process.env.RISA_SERVICES_CONFIG = servicesConfig;
     removeTemp(root);
   });
 }

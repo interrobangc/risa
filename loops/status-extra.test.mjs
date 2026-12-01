@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
+import { LABEL, plist } from "./autostart.mjs";
 import { codeHash, codeTarget } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { createRequest } from "./session-requests.mjs";
@@ -837,6 +838,30 @@ describe("status --short (RISA-1322)", () => {
         short: "sessions live: 0\n",
       }),
     ).toBe("sessions live: 0\nDISPATCHER: running (pid 7), code current\n");
+  });
+
+  it("prints the watchdog line with autostart install when the job runs another release's (RISA-1436)", () => {
+    const dir = join(root, "short-watchdog");
+    mkdirSync(dir, { recursive: true });
+    const env = {
+      VITEST: "true",
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCH_AGENTS_DIR: dir,
+      RISA_LAUNCHCTL: join(dir, "no-launchctl"),
+    };
+    const full = "DISPATCHER: running (pid 7), code current\n";
+    const shortOf = () => `sessions live: 0\n${SHORT_PARTS.watchdog(env)}`;
+    expect(SHORT_PARTS.watchdog(env)).toBe(""); // nothing installed
+    expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}`);
+    const file = join(dir, `${LABEL}.plist`);
+    writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin" }));
+    expect(SHORT_PARTS.watchdog(env)).toBe(""); // this release's
+    writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));
+    const line = SHORT_PARTS.watchdog(env);
+    expect(line).toMatch(
+      /^watchdog: .*another release's watchdog \(\/old\/risa\/loops\/prd\.sh\).* autostart install\n$/,
+    );
+    expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}${line}`);
   });
 
   it("reads the stuck watch's sessions from the dispatcher's state, and counts the live sessions", () => {
