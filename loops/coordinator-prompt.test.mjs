@@ -1,0 +1,147 @@
+// The coordinator's prompt (prompt.sh coordinator, prompts/coordinator.sh) against a
+// throwaway repo with the scripts copied in, on the fixture project's config
+// (RISA_CONFIG, from the test setup), and on the sample project's with
+// roles.coordinator.additions set: its start, the mailbox, reports, self-healing,
+// releases, notes, the never list, its questions and how it ends. Nothing here starts a session.
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
+
+const HERE = new URL(".", import.meta.url).pathname;
+let root, main;
+const prompt = (args, env = {}) =>
+  spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
+    cwd: main,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+
+beforeAll(() => {
+  root = realpathSync(tempDir("coordinator-prompt-"));
+  main = join(root, "main");
+  mkdirSync(join(main, "loops"), { recursive: true });
+  for (const f of [
+    "prompt.sh",
+    "lib.sh",
+    "config.mjs",
+    "is-main.mjs",
+    "cross.mjs",
+    "machine.mjs",
+    "flavor.mjs",
+  ])
+    copyFileSync(join(HERE, f), join(main, "loops", f));
+  cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  execFileSync("git", ["-C", main, "add", "."]);
+  execFileSync("git", [
+    "-C",
+    main,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-q",
+    "--no-verify",
+    "-m",
+    "init",
+  ]);
+});
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe("prompt.sh coordinator", () => {
+  const text = (env) => {
+    const r = prompt(["coordinator"], env);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return r.stdout;
+  };
+
+  it("names the mailbox, notes, jobs, hotfix, ship, the report per act and bye", () => {
+    const t = text();
+    expect(t).toMatch(/^You are the coordinator of /);
+    expect(t).toContain(`you're in the main checkout (${main}), on dev.`);
+    for (const name of [
+      "`pnpm prd messages --wait`",
+      "`pnpm prd messages --done <id>`",
+      "`pnpm prd coordinator`",
+      '`pnpm prd coordinator note "<text>"`',
+      "`pnpm prd coordinator done <id>`",
+      "`pnpm prd job list --mine`",
+      "`pnpm prd hotfix <name> --open`",
+      "`pnpm prd ship <version>`",
+      '`pnpm prd ask --topic coordinator --report "',
+      "`pnpm prd bye`",
+      "`pnpm backlog prd list`",
+      "`pnpm backlog prd move <topic>",
+      "`pnpm prd status`",
+      "`rotate it now`",
+      "SendMessage",
+      "`from the user (console)`",
+    ])
+      expect(t, name).toContain(name);
+    expect(t).toContain("start it again each time it exits");
+  });
+
+  it("files reports with the backlog session's rule text", () => {
+    const t = text();
+    expect(t).toContain("- **Reports** (a message opening `Report (<kind>) from <session> in <project>`");
+    expect(t).toContain("`pnpm backlog similar <what>`");
+    expect(t).toContain('is forwarded with `pnpm prd report "<what>" --risa');
+  });
+
+  it("says never AskUserQuestion, never rotate --self, and names the never list", () => {
+    const t = text();
+    expect(t).toContain("Never use AskUserQuestion");
+    expect(t).toContain("no `pnpm prd rotate --self`");
+    for (const word of [
+      "dropped work",
+      "discarded commits or branches",
+      "a forced step",
+      "data changed in place",
+      "money",
+      "a new dependency",
+      "a release whose hooks deploy to staging or production",
+      "another project's work",
+      "never lift a hold",
+      "Never a hold lifted, never a start of your own",
+    ])
+      expect(t, word).toContain(word);
+    expect(t).toContain("never wait on it in the foreground");
+  });
+
+  it("sends its own questions past a skeptic and through ask, on its own topic", () => {
+    const t = text();
+    expect(t).toContain("goes past a skeptic and through `pnpm prd ask`");
+    expect(t).toContain("`pnpm prd prompt skeptic ask --evidence <file>`");
+    expect(t).toContain("--topic coordinator --question");
+    expect(t).not.toContain("<topic> --question");
+    expect(t).toContain("Pass `--defaults` on it");
+    expect(t).toContain("send no PushNotification for it");
+  });
+
+  it("names no additions file unless the config sets one", () => {
+    expect(text()).not.toContain("adds rules of its own");
+    const config = join(root, "risa.json");
+    const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    sample.roles.coordinator = { additions: "handbook/roles/coordinator.md" };
+    writeFileSync(config, JSON.stringify(sample, null, 2));
+    const t = text({ RISA_CONFIG: config });
+    expect(t).toContain("This project adds rules of its own: read handbook/roles/coordinator.md first.");
+    expect(t).toContain("`risa coordinator`");
+  });
+
+  it("takes no flavor line and no arguments", () => {
+    const t = text();
+    expect(t.trimEnd().split("\n").at(-1)).toBe(
+      "Run `pnpm prd coordinator`, re-attach your jobs, then start the mailbox watch.",
+    );
+    const r = prompt(["coordinator", "extra"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("coordinator takes no topic or options");
+  });
+});
