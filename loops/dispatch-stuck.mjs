@@ -29,8 +29,11 @@
 //     (`actions[n].since`) older than the limit, with no mark for that slice since.
 // Nothing running: no unfinished call of its own (an Agent call aside: its agent's
 // heartbeat speaks for it) and no `prd` or `backlog` command under its
-// pid, `watch --wait` and `ask --wait` aside (they wait for days). And no open
-// question of its topic (anyone's, the context question too).
+// pid, `watch --wait` and `ask --wait` aside (they wait for days). And no `running`
+// job of its topic (RISA-1469: a slice's check under `risa job` runs outside both
+// sessions' process trees; topicJob says which job is its, liveJobs reads a record
+// whose runner is gone as lost, so a stale one doesn't count). And no open question
+// of its topic (anyone's, the context question too).
 //
 // Never: a session opened by hand (not managed, or not run-through), one rotating,
 // or one with no heartbeat of its own ever (unknown: left alone; a reopened one
@@ -61,6 +64,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer } from "./asks.mjs";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.mjs";
+import { jobState } from "./job.mjs";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
 export const STUCK_SESSION = "dispatch-stuck";
@@ -123,6 +127,45 @@ export function busyUnder(pid, table) {
     todo.push(...(children.get(p) ?? []));
   }
   return false;
+}
+
+/**
+ * Job records (job.mjs) with their state read: a `waiting` or `running` one whose runner
+ * ALIVE says is gone reads `lost` (jobState). Pure, given ALIVE.
+ * @param {any[]} records @param {(record: any) => boolean} alive
+ * @returns {{ id: string, owner?: string, label?: string, topic?: string, state: string }[]}
+ */
+export const liveJobs = (records, alive) =>
+  records.map((r) => ({
+    id: String(r?.id ?? ""),
+    owner: r?.owner,
+    label: r?.label,
+    topic: r?.topic,
+    state: jobState(r, r?.state === "running" || r?.state === "waiting" ? alive(r) : true),
+  }));
+
+const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A `running` job of session S's topic (RISA-1469), or null: its `topic`, its owner
+ * (the session's name, which its slice agents share), its id (named after the topic's
+ * worktree, `<topic>[-<n>]-<yyyymmdd>-<hhmmss>-<hex>`) or its label (the topic as a
+ * whole word) names it. Pure.
+ * @param {{ name: string, topic?: string }} s @param {ReturnType<typeof liveJobs>} jobs
+ */
+export function topicJob(s, jobs) {
+  const topic = s.topic ?? "";
+  if (!topic) return null;
+  const t = escapeRe(topic);
+  const id = new RegExp(`^${t}(?:-\\d+)?-\\d{8}-\\d{6}-[0-9a-f]+$`);
+  const label = new RegExp(`(?:^|[^\\w-])${t}(?![\\w-])`);
+  return (
+    jobs.find(
+      (j) =>
+        j.state === "running" &&
+        (j.topic === topic || j.owner === s.name || id.test(j.id) || label.test(String(j.label ?? ""))),
+    ) ?? null
+  );
 }
 
 /** This tick's clock reset: now after a gap since the last tick, else the last reset. Pure. */
@@ -251,7 +294,7 @@ export function reopenedAtOf(
 export function stallOf(
   /** @type {StuckSession} */ s,
   /** @type {any[]} */ beats,
-  /** @type {{ busy: boolean, openAsk: boolean, watch: WatchState, marks: { slice: string, at: string }[],
+  /** @type {{ busy: boolean, job?: boolean, openAsk: boolean, watch: WatchState, marks: { slice: string, at: string }[],
    *   eff: (t: number | null) => number | null, limitMs: number, notifiedMs?: number, now: number }} */ f,
 ) {
   const own = beats.find((h) => !h.agent);
@@ -288,7 +331,7 @@ export function stallOf(
   const calls = Object.values(own.running ?? {}).filter(
     (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
   );
-  if (f.busy || calls.length || f.openAsk) return null;
+  if (f.busy || f.job || calls.length || f.openAsk) return null;
   const last = f.eff(latest([own.lastStart, own.lastEnd, own.stoppedAt]));
   const agentRecent = beats.some((h) => {
     if (!h.agent) return false;
@@ -319,14 +362,16 @@ export function stallOf(
 
 /**
  * This tick's stuck actions, in the order to apply them. Pure.
- * @param {{ sessions: StuckSession[], heartbeats?: any[], running?: Set<string>, asks?: any[],
+ * @param {{ sessions: StuckSession[], heartbeats?: any[], running?: Set<string>,
+ *   jobs?: ReturnType<typeof liveJobs>, asks?: any[],
  *   watch?: Record<string, { state: WatchState, marks: { slice: string, at: string }[] }>,
  *   entries?: Record<string, StuckEntry>, reported?: string[], paused?: boolean,
  *   clockFrom?: number | null, limitMs: number, notifiedMs?: number, now: number,
  *   gates?: import("./dispatch-context.mjs").RotationGates,
  *   idleWhy?: (topic: string) => string | null }} facts `heartbeats`: every
  *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
- *   them; `asks`: every ask; `watch`: each topic's watch state and marks; `gates`: what stops
+ *   them; `jobs`: every job record, its state read (liveJobs; a running one of a
+ *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks; `gates`: what stops
  *   a rotation on this machine (rotationGate); `idleWhy`: why a standing topic sits idle
  *   (land-idle.mjs standingIdleWhy), or null; asked only for a question about to be filed
  * @returns {StuckAction[]}
@@ -335,6 +380,7 @@ export function stuckDecision({
   sessions,
   heartbeats = [],
   running = new Set(),
+  jobs = [],
   asks = [],
   watch = {},
   entries = {},
@@ -373,6 +419,7 @@ export function stuckDecision({
       heartbeats.filter((h) => h.session === s.name && h.pid === s.pid),
       {
         busy: running.has(s.name),
+        job: topicJob(s, jobs) !== null,
         openAsk: asks.some((a) => a.topic === topic && a.id !== e?.askId && awaitsAnswer(a)),
         watch: watch[topic]?.state ?? null,
         marks: watch[topic]?.marks ?? [],
