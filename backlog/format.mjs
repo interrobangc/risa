@@ -293,6 +293,21 @@ export function reopen(b, id, a) {
 }
 
 /**
+ * The close-out sweep (RISA-1293): the topic's `in-progress` items become `landed`, each with
+ * the note `Close-out (<date>, <by>): its topic is done.`; returns the swept ids.
+ * @param {Backlog} b @param {string} topic @param {{ date: string, by: string }} a
+ * @returns {string[]}
+ */
+export function sweepDone(b, topic, a) {
+  const swept = b.items.filter((it) => it.prd === topic && it.status === "in-progress");
+  for (const it of swept) {
+    it.status = "landed";
+    it.notes = [it.notes, `- Close-out (${a.date}, ${a.by}): its topic is done.`].filter(Boolean).join("\n");
+  }
+  return swept.map((it) => it.id);
+}
+
+/**
  * Move an archived item back into the backlog, its id and notes unchanged.
  * @param {Backlog} b @param {Backlog} archive @param {string} id @returns {Item}
  */

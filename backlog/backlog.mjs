@@ -149,6 +149,8 @@
 //   backlog prd move <topic> --first|--last|--before T|--after T
 //   backlog prd archive                 move done rows (but one with a prd/ worktree) to the archive's
 //                                            PRD table; the rows left drop them from After
+//   backlog prd sweep <topic>           its in-progress items to landed with a close-out note, one
+//                                            commit; prints "swept: <ids>" or "swept: none" (no write)
 //
 // Env: BACKLOG_BY (who's writing; default your branch, or git user.name on dev),
 // BACKLOG_BRANCH (default the config's trunk), BACKLOG_REMOTE (default origin).
@@ -1735,8 +1737,21 @@ function prd(pos, opts) {
       writeRegistry("prd move", `prd move ${topic} ${where}`, (rows) => reg.moveRow(rows, topic, p));
       return console.log(`moved ${topic} ${where}`);
     }
+    case "sweep": {
+      // The close-out (RISA-1293): a done topic's in-progress items land. Nothing to sweep: no write.
+      if (!topic || pairs.length) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd sweep <topic>`);
+      const some = read().items.some((it) => it.prd === topic && it.status === "in-progress");
+      const swept = some
+        ? write(
+            "prd sweep",
+            (ids) => ({ ids, text: `${amend.idList(ids)}: prd sweep ${topic}: its topic is done` }),
+            (b) => fmt.sweepDone(b, topic, { by: who(), date: today() }),
+          )
+        : [];
+      return console.log(`swept: ${swept.length ? swept.join(", ") : "none"}`);
+    }
     default:
-      throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive)`);
+      throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive, sweep)`);
   }
 }
 

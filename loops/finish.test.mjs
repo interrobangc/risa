@@ -71,6 +71,27 @@ describe("finishDecision", () => {
     expect(d).toMatchObject({ kind: "act", end: ["prd-t"], rm: true });
   });
 
+  // RISA-1293: with no slice left, an in-progress item is the close-out sweep's (rm.sh), not work left.
+  it("hands a topic whose only open items are in-progress to rm once no slice is left", () => {
+    const d = finishDecision(
+      facts({ tail: "merged", slicesLeft: [], itemsLeft: ["RC-14"], itemsInProgress: ["RC-14"] }),
+    );
+    expect(d).toMatchObject({ kind: "act", rm: true });
+  });
+
+  it.each([
+    [
+      "a triaged item as well",
+      { slicesLeft: [], itemsLeft: ["RC-14", "RC-15"] },
+      /: RC-15 aren't landed yet$/,
+    ],
+    ["a slice left", { slicesLeft: ["5"], itemsLeft: ["RC-14"] }, /slices 5 are still to run; RC-14 aren't/],
+  ])("still counts work left with %s, naming it", (_, over, why) => {
+    const d = finishDecision(facts({ tail: "merged", itemsInProgress: ["RC-14"], ...over }));
+    expect(d.kind).toBe("running");
+    expect(d.why).toMatch(why);
+  });
+
   it("waits while the topic's items can't be read", () => {
     const d = finishDecision(facts({ tail: "merged", slicesLeft: [], itemsLeft: null }));
     expect(d.kind).toBe("wait");
