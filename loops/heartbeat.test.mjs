@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { activityOf } from "./activity.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -228,6 +229,46 @@ describe("background commands and subagents", () => {
     );
     expect(byTask.subagents).toEqual({});
     r = applyHeartbeat(r, notification({ taskId: "a5f1", toolUseId: "toolu_a1" }), facts(3));
+    expect(r.subagents).toEqual({});
+  });
+
+  it("an Agent with no run_in_background whose end says it launched async stays until its notification; activity lists it", () => {
+    // The host runs it async with no such input (RISA-1392): its response, an object or text, says so.
+    const responses = [
+      { status: "async_launched", agentId: "a7c2" },
+      [{ type: "text", text: "Async agent launched successfully.\nagentId: a7c2 (internal ID)" }],
+    ];
+    for (const tool_response of responses) {
+      let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a1"), facts(0));
+      expect(r.subagents.toolu_a1).toMatchObject({ background: false });
+      r = applyHeartbeat(r, agent("PostToolUse", "toolu_a1", {}, { tool_response }), facts(1));
+      r = applyHeartbeat(r, ev({ hook_event_name: "Stop" }), facts(2));
+      expect(r.subagents.toolu_a1).toEqual({
+        label: "Find the readers",
+        type: "Explore",
+        model: null,
+        at: at(0),
+        background: true,
+        taskId: "a7c2",
+      });
+      expect(activityOf(r).subagents).toEqual([
+        { label: "Find the readers", type: "Explore", model: null, startedAt: at(0), background: true },
+      ]);
+      r = applyHeartbeat(r, notification({ taskId: "a7c2", summary: 'Agent "x" finished' }), facts(3));
+      expect(r.subagents).toEqual({});
+    }
+    // A finished one, naming its agent id too, ends at its end.
+    let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a2"), facts(0));
+    r = applyHeartbeat(
+      r,
+      agent(
+        "PostToolUse",
+        "toolu_a2",
+        {},
+        { tool_response: { status: "completed", agentId: "a9", content: [] } },
+      ),
+      facts(1),
+    );
     expect(r.subagents).toEqual({});
   });
 

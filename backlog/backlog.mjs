@@ -95,7 +95,8 @@
 //   backlog similar <text…>             open and archived items that look like it (read only)
 //   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--anyway]
 //                                            a look-alike prints it and files nothing (exit 3)
-//                                            unless --anyway; ingest always files, and notes them
+//                                            unless --anyway; ingest always files, and notes them;
+//                                            --details TEXT is --note's other name (inbox add's)
 //   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit
 //                                            --note: each item gets the note, in the same commit
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
@@ -1983,11 +1984,26 @@ function printUsage(cmd) {
 
 const HELP = ["help", "--help", "-h"];
 
+/** The flags each checked command takes: any other is a usage error, never dropped (RISA-1377). */
+const FLAGS = {
+  add: ["prd", "status", "note", "details", "anyway"],
+  set: ["note", "archived"],
+  note: ["archived"],
+};
+
+/** Refuses a `--flag` that `cmd` doesn't take (exit 2, with its usage lines). */
+function refuseUnknownFlags(cmd, argv) {
+  const bad = argv.find((a) => a.startsWith("--") && !FLAGS[cmd].includes(a.slice(2)));
+  if (bad === undefined) return;
+  throw new UsageError([`${cmd} takes no ${bad}; usage:`, ...usageLines(cmd)].join("\n"));
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   // Help goes before parseArgs, which would take `--help` for an option needing a value.
   if (cmd === undefined || HELP.includes(cmd)) return printUsage(HELP.includes(rest[0]) ? "" : rest[0]);
   if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
+  if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
   const { pos, opts } = parseArgs(rest);
   const ctx = () => ({ by: who(), date: today() });
   switch (cmd) {
@@ -2058,6 +2074,9 @@ function main() {
     case "add": {
       const [type, ...words] = pos;
       if (!type) throw new fmt.BacklogError("usage: add <type> <title…>");
+      if (opts.note !== undefined && opts.details !== undefined)
+        throw new UsageError("add: --note and --details are one flag; give one");
+      const note = opts.note ?? opts.details;
       const it = write(
         "add",
         (item) => ({ ids: [item.id], text: `add ${item.id} (${item.type}) ${item.title}` }),
@@ -2072,7 +2091,7 @@ function main() {
             title: words.join(" "),
             prd: opts.prd,
             status: opts.status,
-            note: opts.note,
+            note,
             ...ctx(),
           });
         },

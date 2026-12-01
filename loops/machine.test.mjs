@@ -18,6 +18,7 @@ import {
   loadMachineConfig,
   machineConfigPath,
   machineProblems,
+  permissionModeOf,
   repoEntry,
   usageLinesOf,
   workOffLine,
@@ -177,6 +178,26 @@ describe("the usage lines (RISA-1402)", () => {
     expect(() => loadMachineConfig({ path: machineFile({ repos, usage: { stop: { weekly: 0 } } }) })).toThrow(
       MachineConfigError,
     );
+  });
+});
+
+describe("the sessions' permission mode (RISA-1391)", () => {
+  it("is auto without sessions.permissionMode, else the one it names; anything else is refused", () => {
+    expect(permissionModeOf(null)).toBe("auto");
+    expect(permissionModeOf(loadMachineConfig({ path: machineFile({ repos: [] }) }))).toBe("auto");
+    const m = loadMachineConfig({
+      path: machineFile({ repos: [], sessions: { permissionMode: "acceptEdits" } }),
+    });
+    expect(permissionModeOf(m)).toBe("acceptEdits");
+    expect(machineProblems({ repos: [], sessions: { permissionMode: "yolo" } })).toEqual([
+      expect.stringMatching(/^sessions\.permissionMode: must be one of auto, /),
+    ]);
+    expect(machineProblems({ repos: [], sessions: { mode: "auto" } })).toEqual([
+      "sessions.mode: unknown key",
+    ]);
+    expect(machineProblems({ repos: [], sessions: "auto" })).toEqual([
+      expect.stringMatching(/^sessions: must be an object/),
+    ]);
   });
 });
 

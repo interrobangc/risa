@@ -47,6 +47,11 @@
 // up to 100, a drain line never above its window's stop line. The dispatcher reads them every
 // tick (usageLinesOf), so an edit counts at the next one; RISA_USAGE_DRAIN and
 // RISA_USAGE_STOP override them for both windows.
+// `sessions` (optional, top level; RISA-1391): `{ "permissionMode": "<mode>" }`, the
+// Claude Code permission mode every session Risa starts or reopens is given
+// (`--permission-mode`, session.sh and open-session.mjs), one of PERMISSION_MODES;
+// permissionModeOf reads it, `auto` without it. Explicit, so a session never takes
+// whatever mode its tab or Claude Code's settings would give it. The same caveat as hub's.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -73,6 +78,8 @@
 //                                           config in either form, else the main
 //                                           checkout's); exit 1 when it doesn't; 2,
 //                                           one line, when a checkout has both forms
+//   node machine.mjs permission-mode       prints the sessions' permission mode
+//                                           (permissionModeOf); exit 2 on a bad file
 //   node machine.mjs work --main <m> [--who <cmd>]   exit 0 when the switch is on;
 //                                           off: one line naming the switch and the
 //                                           variable on stderr, exit 3
@@ -237,6 +244,32 @@ function usageProblems(v) {
   return problems;
 }
 
+/** The modes `claude --permission-mode` takes (Claude Code 2.1), and the one sessions get by default. */
+export const PERMISSION_MODES = /** @type {const} */ ([
+  "auto",
+  "acceptEdits",
+  "bypassPermissions",
+  "manual",
+  "dontAsk",
+  "plan",
+]);
+export const DEFAULT_PERMISSION_MODE = "auto";
+
+/** The problems with the `sessions` value, one line per field. @param {unknown} v */
+function sessionsProblems(v) {
+  if (!isObject(v)) return ['sessions: must be an object ({ "permissionMode": "auto" })'];
+  const o = /** @type {Record<string, unknown>} */ (v);
+  /** @type {string[]} */
+  const problems = [];
+  for (const k of Object.keys(o)) if (k !== "permissionMode") problems.push(`sessions.${k}: unknown key`);
+  if (
+    "permissionMode" in o &&
+    !(/** @type {readonly unknown[]} */ (PERMISSION_MODES).includes(o.permissionMode))
+  )
+    problems.push(`sessions.permissionMode: must be one of ${PERMISSION_MODES.join(", ")}`);
+  return problems;
+}
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -276,7 +309,7 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub", "usage"].includes(k))
+    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub", "usage", "sessions"].includes(k))
       problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
@@ -289,6 +322,7 @@ export function machineProblems(raw) {
   if ("tags" in top) problems.push(...tagProblems(top.tags));
   if ("hub" in top) problems.push(...hubProblems(top.hub));
   if ("usage" in top) problems.push(...usageProblems(top.usage));
+  if ("sessions" in top) problems.push(...sessionsProblems(top.sessions));
   if (
     "headless" in top &&
     !(
@@ -348,7 +382,8 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
- *   hub?: { url: string }, usage?: MachineUsage }} Machine
+ *   hub?: { url: string }, usage?: MachineUsage,
+ *   sessions?: { permissionMode?: string } }} Machine
  */
 
 /**
@@ -387,6 +422,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("tags" in raw ? { tags: raw.tags } : {}),
     ...("hub" in raw ? { hub: raw.hub } : {}),
     ...("usage" in raw ? { usage: raw.usage } : {}),
+    ...("sessions" in raw ? { sessions: raw.sessions } : {}),
   };
 }
 
@@ -417,6 +453,13 @@ export const laneCapOf = (machine) => machine?.lanes ?? null;
  * @returns {string[]}
  */
 export const tagsOf = (machine) => machine?.tags ?? [];
+
+/**
+ * The permission mode Risa's sessions are given (`sessions.permissionMode`), `auto` without one.
+ * @param {Machine | null | undefined} machine
+ * @returns {string}
+ */
+export const permissionModeOf = (machine) => machine?.sessions?.permissionMode ?? DEFAULT_PERMISSION_MODE;
 
 /** The variable that names the hub's URL over the machine config's `hub.url`. */
 export const HUB_VAR = "RISA_HUB_URL";
@@ -564,7 +607,9 @@ if (isMain()) {
     return i >= 0 ? args[i + 1] : undefined;
   };
   const usage = () => {
-    console.error("usage: machine.mjs check | repo --cwd <dir> | work --main <main> [--who <cmd>]");
+    console.error(
+      "usage: machine.mjs check | repo --cwd <dir> | permission-mode | work --main <main> [--who <cmd>]",
+    );
     process.exit(2);
   };
   if (verb === "check") {
@@ -595,6 +640,8 @@ if (isMain()) {
       process.stderr.write(`machine.mjs: ${e.problems.join("; ")}\n`);
       process.exit(2);
     }
+  } else if (verb === "permission-mode") {
+    console.log(permissionModeOf(loadOrExit()));
   } else if (verb === "work") {
     const main = opt("--main") ?? usage();
     const m = loadOrExit();

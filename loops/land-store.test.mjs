@@ -117,7 +117,10 @@ describe("land.sh on a store topic", () => {
     expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
     let r = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("nothing on plan/throwaway-x to land: throwaway-x's plan is in the store");
+    expect(r.stdout).toContain(
+      "Landed already: throwaway-x's plan is in the store, and plan/throwaway-x has nothing more to land",
+    );
+    expect(r.stdout).toMatch(/^Landed /m);
 
     writeFileSync(join(wt, "plans", "throwaway-x-plan.md"), PLAN("| 1 | 1 | in progress | |"));
     r = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");

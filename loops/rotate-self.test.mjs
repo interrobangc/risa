@@ -106,9 +106,11 @@ describe("pnpm prd rotate --self", () => {
       expect(atStart.pid).not.toBe(old.pid);
       expect(atStart).not.toHaveProperty("rotating");
       const args = newArgs();
-      expect(args.slice(0, 6)).toEqual([
+      expect(args.slice(0, 8)).toEqual([
         "--settings",
         SETTINGS,
+        "--permission-mode",
+        "auto",
         "--model",
         "sonnet",
         "--remote-control",
@@ -133,7 +135,12 @@ describe("pnpm prd rotate --self", () => {
     await s.done;
     expect(stubPid()).not.toBe(pid);
     const args = newArgs();
-    expect(args.slice(2, 4)).toEqual(["--remote-control", shown("backlog-tax", "backlog", "backlog - tax")]);
+    expect(args.slice(2, 6)).toEqual([
+      "--permission-mode",
+      "auto",
+      "--remote-control",
+      shown("backlog-tax", "backlog", "backlog - tax"),
+    ]);
   });
 
   it("leads the new prompt with the brief and deletes the file", async () => {
@@ -259,6 +266,73 @@ describe("pnpm prd rotate --self", () => {
     expect(briefed.code).toBe("1");
     expect(briefed.out).toContain("an orchestrator hands over through _Status_");
     await finish(briefed);
+  });
+
+  describe("a planner (RISA-1395)", () => {
+    const planDir = () => join(loops, "plan-w");
+    beforeEach(() => {
+      if (!existsSync(planDir())) git(main, "worktree", "add", "-q", "-b", "plan/w", planDir(), "dev");
+    });
+
+    it("ends the plan session and opens a fresh (not resumed) planner of the same topic", async () => {
+      const old = await selfSession("plan-w", { cwd: planDir() });
+      expect(old.code).toBe("0");
+      expect(old.out).toContain(
+        `Rotating plan-w: pid ${old.pid} (the calling session): a new planner of w opens`,
+      );
+      const line = printedLine(old.out);
+      expect(line).toBe(`cd ${planDir()} && ${scripts("rotate-into.sh")} plan-w ${old.pid}`);
+      expect(runInto(line, "plan-w").status).toBe(0);
+      expect((await old.s.done).code).toBe(143);
+      expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
+      const atStart = JSON.parse(stateFile("record-at-start"));
+      expect(atStart).toMatchObject({ kind: "plan", topic: "w", model: "sonnet", dir: planDir() });
+      expect(atStart.pid).not.toBe(old.pid);
+      expect(atStart).not.toHaveProperty("rotating");
+      const args = newArgs();
+      expect(args.slice(0, 8)).toEqual([
+        "--settings",
+        SETTINGS,
+        "--permission-mode",
+        "auto",
+        "--model",
+        "sonnet",
+        "--remote-control",
+        shown("plan-w", "plan", "plan-w"),
+      ]);
+      // Fresh: the planning prompt, never a resume of the old conversation.
+      expect(args).not.toContain("--continue");
+      expect(args).not.toContain("--resume");
+      const prompt = promptOf(args);
+      expect(prompt.startsWith('You are the planning agent for "w".')).toBe(true);
+      expect(prompt).not.toContain("Brief from the session before");
+    });
+
+    it("leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends", async () => {
+      const pathRun = await selfSession("plan-w", { cwd: planDir(), args: "--brief-path" });
+      expect(pathRun.out.trim()).toBe(briefFile("plan-w"));
+      await finish(pathRun);
+
+      rmSync(state, { recursive: true, force: true });
+      const text = "Fictional hand-over: the slice split is decided.";
+      // Beside the repo: session.sh deletes a stale brief at the session's own path as it starts.
+      const file = join(root, "plan-brief.md");
+      writeFileSync(file, `${text}\n`);
+      const old = await selfSession("plan-w", { cwd: planDir(), args: `--brief ${file}` });
+      expect(old.code).toBe("0");
+      expect(runInto(printedLine(old.out), "plan-w").status).toBe(0);
+      await old.s.done;
+      const prompt = promptOf(newArgs());
+      expect(prompt.startsWith("## Brief from the session before")).toBe(true);
+      expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w".'));
+      expect(existsSync(file)).toBe(false);
+
+      rmSync(state, { recursive: true, force: true });
+      const mid = await selfSession("plan-w", { cwd: planDir(), args: "--mid-wave" });
+      expect(mid.code).toBe("1");
+      expect(mid.out).toContain("--mid-wave is for an orchestrator; plan-w is a planner");
+      await finish(mid);
+    });
   });
 
   it("goes ahead with the old wording when the fresh session's name can't be worked out (RISA-1131)", async () => {
@@ -422,9 +496,11 @@ describe("pnpm prd rotate --self", () => {
       expect(atStart.pid).not.toBe(oldPid);
       expect(atStart).not.toHaveProperty("rotating");
       const args = newArgs();
-      expect(args.slice(0, 6)).toEqual([
+      expect(args.slice(0, 8)).toEqual([
         "--settings",
         SETTINGS,
+        "--permission-mode",
+        "auto",
         "--model",
         "opus",
         "--remote-control",
@@ -587,8 +663,8 @@ describe("pnpm prd rotate --self", () => {
   });
 
   it.each([
-    ["hotfix-x", /hotfix-x is a hotfix session: only backlog and inbox sessions and orchestrators/],
-    ["recover", /recover is a recovery session: only backlog and inbox sessions and orchestrators/],
+    ["hotfix-x", /hotfix-x is a hotfix session: only backlog, inbox and plan sessions and orchestrators/],
+    ["recover", /recover is a recovery session: only backlog, inbox and plan sessions and orchestrators/],
   ])("refuses %s, saying why", async (name, why) => {
     const old = await selfSession(name);
     expect(old.code).toBe("1");

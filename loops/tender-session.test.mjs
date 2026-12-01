@@ -124,7 +124,7 @@ describe("session.sh tender", () => {
 describe("opening the tender", () => {
   const wrapper = join("/o", "session.sh");
   const line = (/** @type {string} */ model, managed = " --managed") =>
-    `cd /m && ${wrapper} tender --kind tender${managed} -- --model ${model} --remote-control tender "$(/o/prompt.sh tender)"`;
+    `cd /m && ${wrapper} tender --kind tender${managed} -- --model ${model} --permission-mode auto --remote-control tender "$(/o/prompt.sh tender)"`;
 
   it("opens fresh in the main checkout as tender on sonnet, whatever its record says", () => {
     const record = { kind: "tender", managed: true, model: "opus", remote: "elsewhere" };
@@ -155,7 +155,7 @@ describe("opening the tender", () => {
     const choice = chooseMainFor("tender", "/m", sessions);
     expect(choice).toMatchObject({ session: "tender", kind: "tender", mode: "fresh", managed: true });
     expect(choice.command).toMatch(
-      /^cd \/m && \S+\/session\.sh tender --kind tender --managed -- --model \S+ --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
+      /^cd \/m && \S+\/session\.sh tender --kind tender --managed -- --model \S+ --permission-mode auto --remote-control tender "\$\(\S+\/prompt\.sh tender\)"$/,
     );
   });
 });

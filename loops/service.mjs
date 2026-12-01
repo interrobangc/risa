@@ -6,8 +6,8 @@
 // The unit runs loops/service-run.sh from this release with the main checkout, the
 // name, each `needs` command and the command (see that script: the log, the needs
 // at every start, the state file), in the main checkout, with PATH (the watchdog's:
-// autostart.mjs jobPath over Node 24's folder and the tools' folders), PORT and
-// RISA_SERVICE set.
+// autostart.mjs jobPath over Node 24's folder, the risa command's folder and the
+// tools' folders), PORT and RISA_SERVICE set.
 //
 // A service is the record the services module builds: { name, label, command,
 // health, needs, port, serve, atLogin, main }.
@@ -118,15 +118,21 @@ ${Object.entries(vars)
 `;
 }
 
-/** The unit's PATH: the watchdog's (Node 24's folder, the tools' folders, the system's). */
+/**
+ * The unit's PATH: the watchdog's (Node 24's folder, the tools' folders, the system's),
+ * with the risa command's folder ahead of the tools' so a service can run `risa`: the
+ * folder of the `risa` link on the writer's PATH (it follows `risa install`), else this
+ * release's bin/. Node's folder stays first, so no other `node` shadows Node 24.
+ */
 export function servicePath(env = process.env) {
   const node = nodeBin(env);
   if (!node) throw new Error("service: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
+  const risa = which("risa", env.PATH ?? "");
   const dirs = TOOLS(env).map((t) => {
     const p = which(t, env.PATH ?? "");
     return p ? dirname(p) : null;
   });
-  return jobPath(dirname(node), dirs);
+  return jobPath(dirname(node), [risa ? dirname(risa) : join(ROOT, "bin"), ...dirs]);
 }
 
 /** CMD under bash in DIR, killed after NEED_SECS: whether it exited 0. */

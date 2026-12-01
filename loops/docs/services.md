@@ -9,7 +9,7 @@ Long-lived processes (a console server, a dev app) that Risa runs under the host
 
 ## Running
 
-- The label is `com.<project>.service-<name>`. launchd keeps it alive (`KeepAlive`, 10 s throttle; the plist sits in `~/Library/LaunchAgents` only with `atLogin`, else `~/.risa/services/`); systemd runs `Restart=always` from the user unit folder, enabled only with `atLogin`. The PATH is the watchdog's.
+- The label is `com.<project>.service-<name>`. launchd keeps it alive (`KeepAlive`, 10 s throttle; the plist sits in `~/Library/LaunchAgents` only with `atLogin`, else `~/.risa/services/`); systemd runs `Restart=always` from the user unit folder, enabled only with `atLogin`. The PATH is the watchdog's plus risa's folder.
 - `loops/service-run.sh` runs the `needs` on **every** start (a crash, a self-exit, a login): the first failure writes `waitingOn` and exits, so the host's throttle makes a wait loop. Otherwise it writes `startedAt` and `sha` to `<main>/.loops/.services/<name>.json` and execs the command in the main checkout with `PORT` and `RISA_SERVICE`. The log is `<name>.log` there, one 5 MB `.log.1` kept. No pidfile: the host owns the process.
 
 ## The command

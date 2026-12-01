@@ -133,6 +133,34 @@ describe("scanAccounts: logins", () => {
     expect(kept.fingerprint).toBe(fingerprintOf({ email: EMAIL, orgId: "org-1" }));
   });
 
+  it("asks the default account's login again when ~/.claude.json in the given HOME changes, with no RISA_CLAUDE_CONFIG", () => {
+    const w = world();
+    const state = join(w.home, ".claude.json");
+    writeFileSync(state, "{}");
+    utimesSync(state, new Date(NOW - HOUR), new Date(NOW - HOUR));
+    const account = w.machine.accounts[0];
+    const { run, calls } = stub({ default: login(EMAIL, "org-1") });
+    const cache = new Map();
+    loginOf(account, { run, cache, now: NOW, env: w.env });
+    loginOf(account, { run, cache, now: NOW + 4 * MIN, env: w.env });
+    expect(calls).toHaveLength(1);
+
+    utimesSync(state, new Date(NOW), new Date(NOW));
+    loginOf(account, { run, cache, now: NOW + 4 * MIN, env: w.env });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("reads the default account's plan from ~/.claude.json in the given HOME", () => {
+    const w = world();
+    writeFileSync(
+      join(w.home, ".claude.json"),
+      JSON.stringify({ oauthAccount: { organizationRateLimitTier: "default_claude_max_5x" } }),
+    );
+    const { run } = stub({ default: login(EMAIL, "org-1"), [w.other]: login(EMAIL, "org-2") });
+    const [main] = scanAccounts({ machine: w.machine, now: NOW, run, env: w.env });
+    expect(main.plan).toBe("default_claude_max_5x");
+  });
+
   it("gives all nulls for a failed or unparsable first call", () => {
     const w = world();
     const failed = loginOf(w.machine.accounts[1], {

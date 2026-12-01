@@ -78,21 +78,10 @@ function accountEnv(/** @type {Account} */ account, /** @type {Record<string, st
   return built;
 }
 
-/**
- * The environment ACCOUNT's `.claude.json` is read with: its folder's, or the default
- * account's `~/.claude.json` from ENV's HOME (host.mjs claudeState takes the process's).
- */
-function stateEnv(/** @type {Account} */ account, /** @type {Record<string, string | undefined>} */ env) {
-  const built = accountEnv(account, env);
-  if (!built.CLAUDE_CONFIG_DIR && !built.RISA_CLAUDE_CONFIG && env.HOME)
-    built.RISA_CLAUDE_CONFIG = join(env.HOME, ".claude.json");
-  return built;
-}
-
 /** ACCOUNT's `.claude.json` modification time, null when it is missing. */
 function stateTime(/** @type {Account} */ account, /** @type {Record<string, string | undefined>} */ env) {
   try {
-    return statSync(claudeState(stateEnv(account, env))).mtimeMs;
+    return statSync(claudeState(accountEnv(account, env))).mtimeMs;
   } catch {
     return null;
   }
@@ -188,7 +177,7 @@ export function scanAccounts({
     const stalls = merged.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS));
     const until = stalls.filter((t) => t !== null);
     const percents = [merged.fiveHour, merged.sevenDay].filter((w) => w !== null).map((w) => w.percent);
-    const plan = planOf(a.dir, stateEnv(a, env));
+    const plan = planOf(a.dir, env);
     const login = loginOf(a, { run, cache, now, env });
     return {
       name: a.name,

@@ -61,8 +61,15 @@ describe("rotate-into.sh", () => {
     const [settingsFlag, settingsFile, ...args] = stateFile("args").split("\n");
     expect(settingsFlag).toBe("--settings");
     expect(JSON.parse(settingsFile ?? "")).toMatchObject({ disableClaudeAiConnectors: true });
-    expect(args.slice(0, 4)).toEqual(["--model", "opus", "--remote-control", shown("prd-w", "prd", "prd-w")]);
-    const prompt = args.slice(4).join("\n");
+    expect(args.slice(0, 6)).toEqual([
+      "--permission-mode",
+      "auto",
+      "--model",
+      "opus",
+      "--remote-control",
+      shown("prd-w", "prd", "prd-w"),
+    ]);
+    const prompt = args.slice(6).join("\n");
     expect(prompt).toContain('You are the PRD orchestrator for "w".');
     expect(prompt).toContain("**You're taking over after an interruption**");
     expect(prompt).not.toContain("**Landing mode: run everything through.**");
@@ -117,7 +124,9 @@ describe("rotate-into.sh", () => {
     await first.s.done;
     expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ model: "fable" });
     const args = stateFile("args").split("\n");
-    expect(args.slice(2, 6)).toEqual([
+    expect(args.slice(2, 8)).toEqual([
+      "--permission-mode",
+      "auto",
       "--model",
       "fable",
       "--remote-control",
@@ -130,7 +139,7 @@ describe("rotate-into.sh", () => {
     const second = await liveSession();
     expect(runLine(printedLine(run("prd.sh", ["rotate", "w"]).stdout)).status).toBe(0);
     await second.s.done;
-    expect(stateFile("args").split("\n").slice(2, 4)).toEqual(["--model", "opus"]);
+    expect(stateFile("args").split("\n").slice(4, 6)).toEqual(["--model", "opus"]);
   });
 
   it("kills a session that ignores TERM after the wait, making a record when there was none", async () => {
@@ -145,8 +154,11 @@ describe("rotate-into.sh", () => {
     expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", pid: stubPid(), exit: 0 });
   });
 
-  it("refuses a name that isn't an orchestrator's, or no pid", () => {
-    expect(run("rotate-into.sh", ["plan-w", "123"]).stderr).toMatch(/usage: rotate-into\.sh prd-<topic>/);
+  it("refuses a name it doesn't rotate, a planner with no worktree, or no pid", () => {
+    expect(run("rotate-into.sh", ["hotfix-w", "123"]).stderr).toMatch(/usage: rotate-into\.sh prd-<topic>/);
+    expect(run("rotate-into.sh", ["plan-w", "123"]).stderr).toMatch(
+      /no worktree plan-w in .*; nothing was ended/,
+    );
     expect(run("rotate-into.sh", ["prd-w"]).status).toBe(1);
     expect(run("rotate-into.sh", ["prd-nope", "123"]).stderr).toMatch(/no worktree nope/);
   });

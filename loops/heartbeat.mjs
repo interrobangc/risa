@@ -46,6 +46,9 @@
 //              model input, or null when it inherits), added at the call's start; a
 //              foreground one ends at the call's end, a background one (its taskId
 //              from the end's response) at its task notification, as background's do.
+//              Background is its input's run_in_background, or its end's response
+//              saying it launched async (a status naming async or a launch, or a text
+//              saying "launched"; RISA-1392: a host may run every agent async).
 //              Both keep at most MAX_RUNNING (the oldest go) and start empty with a
 //              new pid; a failed call adds none.
 //
@@ -84,12 +87,38 @@ const tagsIn = (/** @type {string} */ text, /** @type {string} */ tag) =>
 const inBackground = (/** @type {any} */ toolInput) =>
   toolInput?.run_in_background === true || toolInput?.run_in_background === "true";
 
-/** The task id a background launch's response names (a Bash's backgroundTaskId, an Agent's agentId), or null. */
+/** The text of a tool response: a string, or the text of its content blocks. */
+function responseText(/** @type {unknown} */ response) {
+  if (typeof response === "string") return response;
+  const blocks = Array.isArray(response) ? response : /** @type {any} */ (response)?.content;
+  if (typeof blocks === "string") return blocks;
+  if (!Array.isArray(blocks)) return "";
+  return blocks
+    .map((b) => (typeof b === "string" ? b : typeof b?.text === "string" ? b.text : ""))
+    .join("\n");
+}
+
+/** The task id a background launch's response names (a Bash's backgroundTaskId, an
+ * Agent's agentId, or an `agentId: <id>` line in its text), or null. */
 function taskIdOf(/** @type {unknown} */ response) {
-  if (!response || typeof response !== "object") return null;
+  if (!response) return null;
   const r = /** @type {any} */ (response);
-  const id = r.backgroundTaskId ?? r.agentId ?? r.taskId;
-  return typeof id === "string" && id ? id : null;
+  const id = typeof response === "object" ? (r.backgroundTaskId ?? r.agentId ?? r.taskId) : null;
+  if (typeof id === "string" && id) return id;
+  return /\bagentId:\s*([\w-]+)/.exec(responseText(response))?.[1] ?? null;
+}
+
+/** Whether an Agent call's response says it launched async (RISA-1392: a host may run
+ * every agent async with no run_in_background input): a status naming async, a launch
+ * or the background, or a text saying it launched; never a finished one. */
+function launchedAsync(/** @type {unknown} */ response) {
+  if (!response) return false;
+  const status = typeof response === "object" ? /** @type {any} */ (response).status : null;
+  if (typeof status === "string") {
+    if (/async|launch|background/i.test(status)) return true;
+    if (/complete|fail|error|done|finish/i.test(status)) return false;
+  }
+  return /\blaunched\b/i.test(responseText(response));
 }
 
 /** Whether a Notification of KIND waits on the user: a permission prompt or a dialog
@@ -138,7 +167,7 @@ function pathsOf(/** @type {any} */ toolInput) {
  * @returns {{ type: "start" | "end" | "stop" | "prompt" | "wake" | "notify", agent: string | null, agentType: string | null,
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
  *   cwdWorktree: string | null, transcript: string | null, prompted: boolean, background: boolean,
- *   failed: boolean, taskId: string | null, agentCall: { label: string | null, type: string | null, model: string | null } | null,
+ *   failed: boolean, taskId: string | null, launched: boolean, agentCall: { label: string | null, type: string | null, model: string | null } | null,
  *   closes: { toolUseIds: string[], taskIds: string[] } } | null}
  */
 export function heartbeatEvent(input, loops) {
@@ -186,6 +215,8 @@ export function heartbeatEvent(input, loops) {
     background: inBackground(toolInput),
     failed: c.event === "PostToolUseFailure",
     taskId: type === "end" ? taskIdOf(input.tool_response) : null,
+    // An Agent call's end that says it launched async: background whatever its input said.
+    launched: type === "end" && c.tool === "Agent" && launchedAsync(input.tool_response),
     agentCall:
       c.tool === "Agent"
         ? {
@@ -292,9 +323,14 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
       if (k) delete r.running[k];
     }
     const sub = event.id ? r.subagents[event.id] : undefined;
-    if (sub && (!sub.background || event.failed)) delete r.subagents[/** @type {string} */ (event.id)];
+    if (sub && (event.failed || !(sub.background || event.launched)))
+      delete r.subagents[/** @type {string} */ (event.id)];
     else if (sub)
-      r.subagents[/** @type {string} */ (event.id)] = { ...sub, taskId: event.taskId ?? sub.taskId ?? null };
+      r.subagents[/** @type {string} */ (event.id)] = {
+        ...sub,
+        background: true,
+        taskId: event.taskId ?? sub.taskId ?? null,
+      };
     if (event.tool === "Bash" && event.background && !event.failed && event.command) {
       r.background[event.id ?? `Bash@${at}`] = {
         command: event.command,

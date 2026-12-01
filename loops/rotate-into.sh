@@ -6,6 +6,7 @@
 #   rotate-into.sh backlog[-<name>] <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
+#   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
 #
 # A backlog session needs its live record at that pid (else nothing is ended).
 # It reopens fresh in the main checkout with the backlog prompt, on the record's
@@ -47,7 +48,14 @@
 # brief leading its prompt (deleted once it started). A start that fails clears
 # rotating and leaves its reason in the refusal file, as a refusal before step 1
 # does, and keeps the brief: `risa slice <topic> <n> --restart` starts it again.
-# (A planner, plan-<topic>, is never rotated here.)
+# A planner (plan-<topic>, RISA-1395: rotate --self from its own session) needs
+# its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
+# session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
+# (prompt.sh plan <topic>, --auto when the record was run-through), --managed when
+# the record is the dispatcher's, on the record's model (none: planner-model.mjs's)
+# and Remote Control name: always fresh, never --continue. --brief leads the prompt
+# under "Brief from the session before" and is deleted once read. A headless one
+# rotates headless, as an orchestrator does.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -55,9 +63,9 @@ bin=$(cd "$(dirname "$0")" && pwd)
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]"
 name=${1:-} old=${2:-}
-[[ ($name == prd-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
+[[ ($name == prd-?* || $name == plan-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
 shift 2
 # A refusal before step 1 is also left where `rotate --self` reads it (rotate.mjs refusalFile):
 # its tab is in the background, so no one sees this shell's last line (RISA-1082).
@@ -90,6 +98,10 @@ if [[ $name == slice-* ]]; then
   [[ -d $dir ]] || die "rotate-into: no worktree $topic-$slice_n in $loops; nothing was ended"
 elif [[ $kind == inbox ]]; then
   [[ -z $brief && -z $no_brief ]] || die "rotate-into: the inbox session hands off with no brief"
+elif [[ $name == plan-* ]]; then
+  kind=plan topic=${name#plan-} dir=$loops/$name
+  [[ -z $no_brief ]] || die "rotate-into: --no-brief is for a backlog session"
+  [[ -d $dir ]] || die "rotate-into: no worktree $name in $loops; nothing was ended"
 elif [[ $name == prd-* ]]; then
   kind=prd topic=${name#prd-} dir=$loops/${name#prd-}
   [[ -z $brief && -z $no_brief ]] || die "rotate-into: an orchestrator hands over through _Status_, not a brief"
@@ -103,7 +115,7 @@ before=$(sessions get "$name" 2>/dev/null || true)
 auto=""
 [[ $(field "$before" auto) == true ]] && auto=1
 [[ $kind != prd ]] || ! node "$bin/rotate.mjs" run-through "$dir/plans/$topic-plan.md" || auto=1
-if [[ $kind == backlog || $kind == inbox || $kind == slice ]]; then
+if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; then
   [[ $(field "$before" kind) == "$kind" ]] || die "rotate-into: $name has no $kind record; nothing was ended"
   [[ $(sessions live "$name" 2>/dev/null || true) == "$old" ]] || die "rotate-into: pid $old isn't $name's live session; nothing was ended"
   if [[ -n $brief ]]; then
@@ -114,7 +126,7 @@ managed=""
 [[ $(field "$before" managed) == true ]] && managed=1
 # A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
 headless=""
-[[ ($kind == prd || $kind == slice) && $(field "$before" headless) == true && $(field "$before" pid) == "$old" ]] && headless=1
+[[ ($kind == prd || $kind == slice || $kind == plan) && $(field "$before" headless) == true && $(field "$before" pid) == "$old" ]] && headless=1
 [[ $kind != slice || -n $headless ]] || die "rotate-into: $name isn't a headless slice at pid $old; nothing was ended"
 # Its session.sh will write ended when the old pid exits (only when the record is its).
 wrapped=""
@@ -126,6 +138,7 @@ case $kind in
   prd) what="the resume prompt" ;;
   inbox) what="the inbox prompt" ;;
   slice) what="the --continue prompt${brief:+ and the brief}, headless" ;;
+  plan) what="the planning prompt${brief:+ and the brief}" ;;
   *) what="the backlog prompt${brief:+ and the brief}" ;;
 esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
@@ -210,12 +223,30 @@ if [[ $kind == backlog ]]; then
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
 model=$(field "$before" model)
-args=(--model "${model:-opus}")
-args+=(--remote-control "$name" "$("$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
+if [[ $kind == plan ]]; then
+  # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
+  [[ -n $model ]] || model=$(node "$bin/planner-model.mjs" "$topic" "$main" 2>/dev/null) || model=""
+  prompt=$("$bin/prompt.sh" plan "$topic" ${auto:+--auto})
+  if [[ -n $brief ]]; then
+    if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
+      prompt=$(printf '## Brief from the session before\n\nThe last session wrote this for you.\n\n%s\n\n---\n\n%s' "$text" "$prompt")
+      rm -f "$brief"
+    else
+      echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
+    fi
+  fi
+  remote=$(field "$before" remote)
+  args=(--model "${model:-opus}" --remote-control "${remote:-$name}" "$prompt")
+  set -- --kind plan --topic "$topic"
+else
+  args=(--model "${model:-opus}")
+  args+=(--remote-control "$name" "$("$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
+  set --
+fi
 if [[ -n $headless ]]; then
   # Run, not exec'd: on success this tab closes; on failure the session opens here.
   code=0
-  out=$("$bin/session.sh" "$name" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
+  out=$("$bin/session.sh" "$name" "$@" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
   if ((code == 0)); then
     echo "$name rotated into a fresh headless session."
     exit 0
@@ -224,4 +255,4 @@ if [[ -n $headless ]]; then
   echo "rotate-into: the headless start failed (${why:-exit $code}): opening $name in this tab."
   sessions set "$name" headless= sessionId= bgId= configDir= settingsFile= > /dev/null
 fi
-exec "$bin/session.sh" "$name" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
+exec "$bin/session.sh" "$name" "$@" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
