@@ -873,9 +873,11 @@ function cli(/** @type {string[]} */ args) {
     return 2;
   }
   const name = process.env.RISA_SESSION_NAME;
-  const pid = Number(process.env.RISA_SESSION_PID);
   const session = name ? readRecord(sessions, name) : null;
-  if (!name || !pid || session?.pid !== pid) {
+  // The hooks' rule (sessionPidFor): a tab's RISA_SESSION_PID, else a headless record's
+  // pid by RISA_SESSION_ID (its shell carries no pid; RISA-1191). The keep keys on it.
+  const pid = sessionPidFor(process.env, session, { session_id: process.env.RISA_SESSION_ID ?? "" });
+  if (!name || !pid || !session) {
     console.error("context: this shell isn't in a session the wrapper started with the context watch");
     return keeping ? 1 : 0;
   }
