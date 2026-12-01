@@ -110,7 +110,7 @@ case $kind in
       echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
       exit 1
     fi
-    # The plan's Stack field (`doc planner "Slice fields"`) decides: a stack only
+    # The plan's Stack field (`doc planner "The plan's shape"`) decides: a stack only
     # for Stack: yes, or --stack. Missing, or no plan: no stack.
     if [[ -n $plan_file ]]; then
       [[ -r $plan_file ]] || { echo "--plan-file $plan_file: no such file" >&2; exit 1; }
