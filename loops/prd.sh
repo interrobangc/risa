@@ -724,10 +724,38 @@ case $cmd in
     # taking only the list would run the old, unfixed file unquarantined, so these
     # make a merge, as --force does (RISA-1287).
     unquarantined=$(trunk_unquarantined "$branch")
+    # sync_merge MESSAGE [MOVED PLAN FILES] → merge dev into the branch. A CI list
+    # the branch only took from dev in an earlier skip-merge sync takes dev's side
+    # (trunk_list_taken, RISA-1299); any other conflict stops it. Git's output stays
+    # in a variable, so only a failure prints it.
+    sync_merge() {
+      local out f
+      out=$(git -C "$dir" merge --no-ff --no-commit -m "$1" "$trunk" 2>&1) || true
+      if ! git -C "$dir" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+        printf '%s\n' "$out"
+        [[ -z ${2:-} ]] || node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
+        die "the merge of $trunk into $branch didn't start"
+      fi
+      if [[ -n ${2:-} ]]; then
+        # The plan files' CONFLICT lines are resolved here: the merge takes the
+        # deletion, and the branch's copies go back as the worktree's pulled copy.
+        # shellcheck disable=SC2086
+        git -C "$dir" rm -q --cached --ignore-unmatch -- $2
+        node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
+      fi
+      for f in ${ci_lists[@]+"${ci_lists[@]}"}; do
+        if trunk_list_taken "$branch" "$f"; then git -C "$dir" checkout "$trunk" -- "$f"; fi
+      done
+      if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
+        printf '%s\n' "$out"
+        die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"
+      fi
+      git -C "$dir" commit -q --no-edit
+    }
     if [[ -z $(trunk_drift "$branch") && -z $lists ]]; then
       echo "$branch is up to date with $trunk (only backlog commits are newer, if any)"
     elif [[ -z $(trunk_drift "$branch") ]]; then
-      git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch (CI lists)" "$trunk"
+      sync_merge "chore(${branch#*/}): merge $trunk into $branch (CI lists)"
       echo "Merged $trunk's CI lists into $branch (nothing else but backlog commits). No recheck needed"
     elif [[ -z $sync_force && -z $unquarantined ]] && unsynced_safe "$branch" "$trunk"; then
       if [[ -n $lists ]]; then
@@ -751,26 +779,7 @@ case $cmd in
         "$sync_plans/$sync_topic-prd.md" "$sync_plans/$sync_topic-plan.md" "$sync_plans/$sync_topic-history.md") ]]; then
         plans_moved=$(node "$bin/../backlog/plan-sync.mjs" aside "$sync_topic" "$dir" "$trunk")
       fi
-      if [[ -z $plans_moved ]]; then
-        git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk"
-      else
-        # git's output stays in a variable: its CONFLICT lines for the moved plan files
-        # are resolved below, so only a failure prints it.
-        merge_out=$(git -C "$dir" merge --no-ff --no-commit -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk" 2>&1) || true
-        if ! git -C "$dir" rev-parse -q --verify MERGE_HEAD >/dev/null; then
-          printf '%s\n' "$merge_out"
-          node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
-          die "the merge of $trunk into $branch didn't start"
-        fi
-        # shellcheck disable=SC2086
-        git -C "$dir" rm -q --cached --ignore-unmatch -- $plans_moved
-        node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
-        if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
-          printf '%s\n' "$merge_out"
-          die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"
-        fi
-        git -C "$dir" commit -q --no-edit
-      fi
+      sync_merge "chore(${branch#*/}): merge $trunk into $branch" "$plans_moved"
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
     ;;

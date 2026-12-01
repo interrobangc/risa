@@ -577,6 +577,39 @@ exit 0
     expect(inWt("show", "HEAD:quarantine.txt")).toBe("");
   });
 
+  // RISA-1299: an earlier skip-merge sync took dev's list as its own commit; dev
+  // then edits it again (here the very line the branch took), which git would stop on.
+  const TAKEN = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
+  const takeList = () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": TAKEN, "web/dev.ts": "d" });
+    const took = syncIt();
+    expect(took.status, took.stdout + took.stderr).toBe(0);
+    expect(took.stdout).toContain("Took dev's CI lists (quarantine.txt)");
+  };
+  const EDITED = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\nweb/third.test.ts\tthird\tB-8\n`;
+
+  it("sync merges over a quarantine list an earlier skip-merge sync took", () => {
+    takeList();
+    toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(r.stdout + r.stderr).not.toContain("CONFLICT");
+    expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+    expect(inWt("status", "--porcelain")).toBe("");
+  });
+
+  it("sync still stops on a list the branch edited itself", () => {
+    commit({ "quarantine.txt": QUARANTINED }, "quarantine a flake");
+    started({ [OWN]: "own", "quarantine.txt": `${QUARANTINED}web/mine.test.ts\tmine\tB-9\n` });
+    toDev({ "quarantine.txt": `${QUARANTINED}web/theirs.test.ts\ttheirs\tB-10\n`, "web/dev.ts": "d" });
+    const r = syncIt();
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("stopped on conflicts");
+  });
+
   it("sync treats a backlog archive commit as no drift", () => {
     started();
     toDev({ "plans/backlog-archive.md": "archived" });
