@@ -15,7 +15,10 @@
 // than the one last raised for that slice (state.json's `handoffs`) is action
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
-// `head` and text (exit 1 with none).
+// `head` and text (exit 1 with none). A final one whose `head` is already in
+// `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
+// is never raised: the slice merged at or past it, so a re-sent hand-off wakes no one
+// (action none, `hand-off of <short head> already merged`; RISA-1443).
 //
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
 // workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
@@ -144,10 +147,12 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
 /**
  * The watch's facts for TOPIC, from the worker reader's. Pure.
  * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
- *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any> }} input
- *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number
+ *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any>,
+ *   handoffsMerged?: Record<string, boolean> }} input
+ *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
+ *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number
  */
-export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = {} }) {
+export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = {}, handoffsMerged = {} }) {
   const re = new RegExp(`^${topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`);
   const workers = [];
   /** @type {{ lastActivityAt: string | null, stopped: boolean, running: boolean } | null} */
@@ -183,6 +188,7 @@ export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = 
         : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
       headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
       handoff: handoffs[n] ?? null,
+      handoffMerged: handoffsMerged[n] === true,
       // The latest agent's first call: a restarted agent starts its own clocks.
       firstAt: firsts.length ? iso(Math.max(...firsts)) : null,
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
@@ -295,6 +301,9 @@ export function decide({
 
     // A final hand-off newer than the one last raised comes before anything else.
     const h = w.handoff;
+    // A hand-off of a commit already merged into the PRD branch is a re-send (RISA-1443).
+    if (h?.final === true && w.handoffMerged)
+      return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
     if (h?.final === true) {
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
@@ -522,6 +531,22 @@ function mergingIn(/** @type {string} */ dir) {
   }
 }
 
+/** Whether HEAD is already in the topic's PRD branch (read in DIR); false on any error. */
+function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @type {string} */ topic) {
+  try {
+    execFileSync(
+      "git",
+      ["-C", dir, "merge-base", "--is-ancestor", head, branchKinds().branch("prd", topic)],
+      {
+        stdio: "ignore",
+      },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One reading: gather, decide, write the state. Never throws on a failed write.
  * @param {{ topic: string, env: NodeJS.ProcessEnv, now?: number, raise?: boolean }} opts
@@ -568,13 +593,25 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     if (f.branch.startsWith(branchKinds().branch("slice", topic, ""))) merging[f.name] = mergingIn(f.dir);
   /** @type {Record<string, any>} */
   const handoffs = {};
+  /** @type {Record<string, boolean>} */
+  const handoffsMerged = {};
   for (const f of facts) {
     const n = f.branch.startsWith(branchKinds().branch("slice", topic, ""))
       ? /-(\d+)$/.exec(f.name)?.[1]
       : undefined;
     if (n) handoffs[n] = readHandoff(dirname(loops), topic, n);
+    const head = n ? handoffs[n]?.head : null;
+    if (n && handoffs[n]?.final === true && head) handoffsMerged[n] = mergedInto(f.dir, head, topic);
   }
-  const { workers, orchestrator } = watchFacts({ topic, facts, plan, asks, merging, handoffs });
+  const { workers, orchestrator } = watchFacts({
+    topic,
+    facts,
+    plan,
+    asks,
+    merging,
+    handoffs,
+    handoffsMerged,
+  });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),

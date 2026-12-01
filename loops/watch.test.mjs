@@ -229,6 +229,50 @@ describe("decide", () => {
   });
 });
 
+describe("a re-sent hand-off (RISA-1443)", () => {
+  const handoff = { at: at(1), head: "abcdef0123456789", final: true, text: "done" };
+
+  it("a final hand-off whose head is merged into the PRD branch gets none, naming the merge", () => {
+    const w = one(worker(4, { handoff, handoffMerged: true }));
+    expect(w).toMatchObject({ action: "none" });
+    expect(w.reason).toMatch(/hand-off of abcdef0 already merged/);
+    expect(w).not.toHaveProperty("handoffAt");
+  });
+
+  it("one whose head is past the merge (a fix's new commit) is raised", () => {
+    const w = one(worker(4, { handoff, handoffMerged: false }));
+    expect(w).toMatchObject({ action: "handoff", handoffAt: handoff.at });
+  });
+
+  it("watchFacts carries each slice's merged flag, false when unread", () => {
+    const f = (name) => ({
+      name,
+      dir: `/fixture/${name}`,
+      branch: `slice/topic/${name.split("-")[1]}`,
+      agents: [],
+      unknown: false,
+      lastActivityAt: null,
+      stopped: false,
+      running: [],
+      leases: [],
+      changes: [],
+      lastProgressAt: null,
+    });
+    const out = watchFacts({
+      topic: "topic",
+      facts: [f("topic-4"), f("topic-5")],
+      plan: {},
+      asks: [],
+      handoffs: { 4: handoff, 5: handoff },
+      handoffsMerged: { 4: true },
+    });
+    expect(out.workers.map((w) => [w.n, w.handoffMerged])).toEqual([
+      ["4", true],
+      ["5", false],
+    ]);
+  });
+});
+
 describe("watchFacts and the state", () => {
   it("picks the topic's slices, their _Status_ state and the orchestrator", () => {
     const f = (name, branch, agents, extra = {}) => ({

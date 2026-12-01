@@ -222,6 +222,35 @@ describe("risa job", () => {
     removeTemp(root);
   });
 
+  it("a second run of a running command in the same checkout attaches to it (RISA-1443)", () => {
+    const marker = join(dir, "starts");
+    const cmd = ["bash", "-c", `echo x >> ${marker}; echo hi; sleep 1; exit 4`];
+    const first = startJob(["--label", "slice check", "--", ...cmd]);
+    const t = cli(["start", "--", ...cmd]);
+    expect(t.status).toBe(0);
+    expect(t.out.trim()).toBe(first);
+    expect(t.err).toBe(`job ${first} (already running: attached)`);
+    const r = cli(["run", "--label", "slice check", "--", ...cmd]);
+    expect(r.err).toBe(`job ${first} (already running: attached)`);
+    expect(r.out).toBe("hi\n");
+    expect(r.status).toBe(4);
+    expect(readRecords(dir).map((j) => j.id)).toEqual([first]);
+    expect(readFileSync(marker, "utf8")).toBe("x\n");
+    // Ended: the same command starts a new job.
+    const again = startJob(["--", ...cmd]);
+    expect(again).not.toBe(first);
+  });
+
+  it("a different command, follow-up or --rearm starts its own job beside a running one", () => {
+    const first = startJob(["--", "sleep", "30"]);
+    const ids = [
+      startJob(["--", "sleep", "31"]),
+      startJob(["--then", "true", "--", "sleep", "30"]),
+      startJob(["--rearm", "--", "sleep", "30"]),
+    ];
+    expect(new Set([first, ...ids]).size).toBe(4);
+  });
+
   it("gives its usage on no or an unknown subcommand", () => {
     for (const args of [[], ["nope"], ["start", "true"]]) {
       const r = cli(args);
