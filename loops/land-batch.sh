@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# The batch's leader (RISA-1118): the landings a closed window queued (land-batch.mjs)
-# merged into one candidate on the trunk and judged by one CI run.
+# The batch's leader (RISA-1118): the landings queued together in its window
+# (land-batch.mjs), taken at once when no batch is ahead (no timed wait, RISA-1340),
+# merged into one candidate on the trunk and judged by one CI run. A batch of one falls
+# back without a gate, and its landing goes on alone through its own.
 #
 #   land-batch.sh lead <stamp>
 #

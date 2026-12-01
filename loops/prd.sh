@@ -766,6 +766,10 @@ case $cmd in
       for f in ${ci_lists[@]+"${ci_lists[@]}"}; do
         if trunk_list_taken "$branch" "$f"; then git -C "$dir" checkout "$trunk" -- "$f"; fi
       done
+      # A CHANGELOG.md the trunk changed is rebuilt, conflicted or not: the trunk's
+      # released sections as it has them, the branch's own lines under Unreleased
+      # (sync-changelog.mjs, RISA-1339).
+      if [[ -f $dir/CHANGELOG.md ]]; then node "$bin/sync-changelog.mjs" apply "$dir"; fi
       if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
         printf '%s\n' "$out"
         die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"

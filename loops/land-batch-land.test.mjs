@@ -2,13 +2,15 @@
 // origin, a stubbed `gh` (each branch its own PR, merged by a merge commit pushed to
 // origin; a PR reads merged once origin's trunk holds its head) and the repo's ci/ci.mjs
 // stubbed (`gate` lands, except a batch/ ref when $BATCH_GATE_CODE is set; every call
-// logged). The window and the polls take short values through their seams.
+// logged). The polls take short values through their seams; there is no window to wait
+// out (RISA-1340): two landings batch by queueing behind a batch in flight, which the
+// test seeds and settles.
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readOutcome } from "./land-batch.mjs";
+import { readOutcome, readQueue, writeOutcome, writeQueue } from "./land-batch.mjs";
 import { commit, config, git, repo, root, useLandRepo } from "./land-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
@@ -98,7 +100,41 @@ const notices = () => {
         .map((f) => JSON.parse(readFileSync(join(d, f), "utf8")))
     : [];
 };
-/** The config with land.batchWindow set (the env seam gives the window its length). */
+/** A batch in flight ahead of the test's landings: taken, its leader alive (this test). */
+const AHEAD = "20260302T095900Z";
+const AHEAD_TIP = "c".repeat(40);
+const inFlight = () =>
+  writeQueue(dir(), {
+    windows: [
+      {
+        stamp: AHEAD,
+        opensAt: "2026-03-02T09:59:00Z",
+        takenAt: "2026-03-02T09:59:00Z",
+        members: [
+          { branch: "prd/ahead", tip: AHEAD_TIP, pid: process.pid, joinedAt: "2026-03-02T09:59:00Z" },
+        ],
+      },
+    ],
+    fallen: [],
+  });
+/** Once N landings queued behind it, the batch in flight settles. */
+const settleAhead = async (n) => {
+  const until = Date.now() + scaledWait(60_000);
+  while ((readQueue(dir()).windows[1]?.members.length ?? 0) < n) {
+    if (Date.now() > until)
+      throw new Error(`${n} landings never queued: ${JSON.stringify(readQueue(dir()))}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  writeOutcome(dir(), { stamp: AHEAD, members: [{ branch: "prd/ahead", tip: AHEAD_TIP, outcome: "land" }] });
+};
+/** Land alpha and beta queued together behind the batch in flight. */
+const landTogether = async (args, extra) => {
+  inFlight();
+  const landings = [land("prd/alpha", args, extra), land("prd/beta", args, extra)];
+  await settleAhead(2);
+  return Promise.all(landings);
+};
+/** The config with land.batchWindow set (its minutes only turn batching on). */
 const batching = () => {
   const raw = JSON.parse(readFileSync(config, "utf8"));
   writeFileSync(config, JSON.stringify({ ...raw, land: { ...raw.land, batchWindow: 1 } }, null, 2) + "\n");
@@ -124,7 +160,6 @@ const land = (branch, args = [], extra = {}) =>
           ...process.env,
           PATH: `${join(root, "bin")}:${process.env.PATH}`,
           RISA_BATCH_DIR: dir(),
-          RISA_BATCH_WINDOW_MS: String(scaledWait(4000)),
           RISA_BATCH_POLL_MS: "100",
           RISA_BATCH_MERGED_WAIT: "0.3",
           RISA_BATCH_MERGED_POLL: "0.1",
@@ -159,10 +194,10 @@ beforeEach(() => {
 });
 
 describe("land.sh in a batch", () => {
-  it("two prd/ landings at once land in one batch, each with its merge, to-test file and notice", async () => {
+  it("two prd/ landings queued together land in one batch, each with its merge, to-test file and notice", async () => {
     batching();
     const base = originDev();
-    const [a, b] = await Promise.all([land("prd/alpha", reviewless), land("prd/beta", reviewless)]);
+    const [a, b] = await landTogether(reviewless);
     expect(a.status, a.out).toBe(0);
     expect(b.status, b.out).toBe(0);
 
@@ -214,10 +249,7 @@ describe("land.sh in a batch", () => {
     batching();
     const base = originDev();
     const fail = { BATCH_GATE_CODE: "2" };
-    const [a, b] = await Promise.all([
-      land("prd/alpha", reviewless, fail),
-      land("prd/beta", reviewless, fail),
-    ]);
+    const [a, b] = await landTogether(reviewless, fail);
     for (const r of [a, b]) {
       expect(r.status, r.out).toBe(75);
       expect(r.stdout).toContain(
@@ -246,12 +278,13 @@ describe("land.sh in a batch", () => {
     expect(ghMerges()).toEqual(["prd/alpha"]);
   });
 
-  it("a landing alone at the window's close lands in the same run through its own gate", async () => {
+  it("a lone landing goes at once, as a batch of one, through its own gate in the same run", async () => {
     batching();
     const r = await land("prd/alpha", reviewless);
     expect(r.status, r.out).toBe(0);
     const stamp = /joined batch (\S+)/.exec(r.stdout)[1];
-    expect(r.stdout).toContain(`batch ${stamp} closed with no other landing: landing alone through the gate`);
+    expect(r.stdout).toContain(`joined batch ${stamp} with no batch ahead: it goes now`);
+    expect(r.stdout).toContain(`batch ${stamp} has no other landing: landing alone through the gate`);
     expect(r.stdout).not.toContain("nothing landed");
     expect(r.stdout).toContain("Landed prd/alpha in dev through PR #11");
     expect(gates()).toEqual(["prd/alpha"]);
