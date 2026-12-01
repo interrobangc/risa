@@ -2,11 +2,13 @@
 // tend: the lane problems the tender acts on, and the step for each (queue-tender).
 //
 //   tend [--json]                     first line `tender: live` or `tender: none` (a live
-//                                     record named `tender`, kind `tender`); then each item:
+//                                     record named `tender`, kind `tender`), second line
+//                                     `coordinator: live` or `coordinator: none`
+//                                     (coordinator-live.mjs coordinatorLive); then each item:
 //                                     its step, key, session and ask, the line to run or send,
 //                                     and why; last, a `watchdog:` line when the autostart
 //                                     job runs another release's watchdog (RISA-1436).
-//                                     --json: { tender, items }
+//                                     --json: { tender, coordinator, items }
 //   tend --mark <key> nudged|answered|restarted|handed
 //                                     record what the tender did for an item, in
 //                                     .loops/.tender.json (written atomically: tmp, then rename)
@@ -24,7 +26,9 @@
 // stop mark), its lock (.dispatch.lock, status-extra's lockPid; alive or not), the open asks
 // of the dispatcher's stall session (STUCK_SESSION), the session records (RISA_SESSIONS_DIR)
 // and the tender's own state (.loops/.tender.json: { marks: { <key>: { mark, at } },
-// restarts: [<ISO>…] }). It reads the dispatcher's files and never writes them.
+// restarts: [<ISO>…] }), whether a coordinator is live (the same records) and the project's
+// name as `message` takes it (the config's store name, as report.mjs reportTarget finds it).
+// It reads the dispatcher's files and never writes them.
 //
 // The steps:
 //   - nudge: a stall (key `stall:<session>:<since>`) whose question is open, not an idle
@@ -32,10 +36,13 @@
 //   - answer: an idle standing topic's stall (StuckEntry `idle`) with its question open, at
 //     once: `line` is the `answer <id> "close it out"` (STUCK_IDLE_OPTIONS[0]) to run, then
 //     the report to file.
-//   - to-user: a nudged stall whose question is still open RISA_TENDER_NUDGE_MIN (10) minutes
-//     after the nudge: `line` is `asks --to-user <id>`; or a dead dispatcher after two
-//     restarts by the tender within 24 hours: `line` is what the question should say (the
-//     tender files it past its skeptic).
+//   - to-user: with no coordinator live, a nudged stall whose question is still open
+//     RISA_TENDER_NUDGE_MIN (10) minutes after the nudge: `line` is `asks --to-user <id>`; or
+//     a dead dispatcher after two restarts by the tender within 24 hours: `line` is what the
+//     question should say (the tender files it past its skeptic).
+//   - to-coordinator: the same two with a coordinator live (agent-roles-tender): the stall's
+//     `line` is `asks --to-coordinator <id>`; the dead dispatcher's is a `message <project>
+//     "The tender: …"` saying it died again and wasn't restarted. Marked `handed`, as to-user.
 //   - restart: the dispatcher's lock names a gone pid (key `dispatch:<pid>`) with no stop
 //     mark for it (it died, RISA-1030): `line` is `dispatch --restart`. One stopped on
 //     purpose is never restarted. A live lock pid whose last tick (.dispatch.json
@@ -43,17 +50,19 @@
 //     stuck (key `dispatch-stuck:<pid>`, RISA-1461): `line` is `tend --stop-stuck <pid>`,
 //     then `dispatch --restart`; a repeat within a day says "stuck again", and past
 //     RESTART_MAX restarts it goes to the user as a death does. An unknown age is never stuck.
-// Never `rotate it now`: a stall that outlasts its nudge goes to the user. A stall whose
+// Never `rotate it now`: a stall that outlasts its nudge goes to the user (or the coordinator). A stall whose
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { awaitsAnswer, factsPaths, listAsks, tenderLive } from "./asks.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
-import { toolCmd } from "./config.mjs";
+import { loadConfig, toolCmd } from "./config.mjs";
+import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.mjs";
 import { isMain } from "./is-main.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { storeNameOf } from "./peers.mjs";
 import { lockPid } from "./status-extra.mjs";
 
 /** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
@@ -73,11 +82,12 @@ export const POLL_S = 30;
  * @typedef {{ pid?: number, since: number, askId?: string, idle?: boolean, answer?: string }} Stall
  * @typedef {{ stuck?: Record<string, Stall>, asks?: any[], lock?: { pid: number | null, alive: boolean },
  *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null,
- *   tickAge?: number | null, staleS?: number }} TendFacts
+ *   tickAge?: number | null, staleS?: number, coordinator?: boolean, project?: string }} TendFacts
  *   `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
- *   seconds (null: unknown); `staleS`: the stale limit
+ *   seconds (null: unknown); `staleS`: the stale limit; `coordinator`: whether one is live;
+ *   `project`: the project's name as `message` takes it
  * @typedef {{ marks?: Record<string, { mark: string, at: string }>, restarts?: string[] }} TendState
- * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "restart", session?: string,
+ * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart", session?: string,
  *   askId?: string, line: string, why: string }} TendItem
  */
 
@@ -133,10 +143,10 @@ export function tendPlan(facts, state, now, { nudgeMin = NUDGE_MIN, cmd = "risa"
     if (Number.isNaN(at) || now - at >= nudgeMin * 60_000)
       items.push({
         key,
-        step: "to-user",
+        step: facts.coordinator ? "to-coordinator" : "to-user",
         session,
         askId: ask.id,
-        line: `${cmd} asks --to-user ${ask.id}`,
+        line: `${cmd} asks --${facts.coordinator ? "to-coordinator" : "to-user"} ${ask.id}`,
         why: `${session} is still stalled ${nudgeMin}+ minutes after its nudge; ${ask.id} is still open`,
       });
   }
@@ -181,16 +191,22 @@ export function tendPlan(facts, state, now, { nudgeMin = NUDGE_MIN, cmd = "risa"
     const mark = marks[key]?.mark;
     if (mark !== "handed" && mark !== "restarted") {
       const recent = recentRestarts();
+      const died = `The dispatcher died again (pid ${pid} gone, no clean stop) after ${recent.length} restarts by the tender within a day`;
       items.push(
         recent.length >= RESTART_MAX
-          ? {
-              key,
-              step: "to-user",
-              line:
-                `The dispatcher died again (pid ${pid} gone, no clean stop) after ${recent.length} ` +
-                `restarts by the tender within a day. Restart it once more, or leave it stopped to look into why?`,
-              why: `a third death within 24 hours: the tender's restarts didn't hold`,
-            }
+          ? facts.coordinator
+            ? {
+                key,
+                step: "to-coordinator",
+                line: `${cmd} message ${facts.project ?? "<project>"} "The tender: ${died}; I haven't restarted it. Restart it once more, or leave it stopped to look into why?"`,
+                why: `a third death within 24 hours: the tender's restarts didn't hold`,
+              }
+            : {
+                key,
+                step: "to-user",
+                line: `${died}. Restart it once more, or leave it stopped to look into why?`,
+                why: `a third death within 24 hours: the tender's restarts didn't hold`,
+              }
           : {
               key,
               step: "restart",
@@ -219,9 +235,13 @@ export function markState(state, key, mark, now) {
   };
 }
 
-/** The items as text: the tender line, then one block per item. Pure. */
-export function formatPlan(/** @type {boolean} */ live, /** @type {TendItem[]} */ items) {
-  const head = `tender: ${live ? "live" : "none"}`;
+/** The items as text: the tender and coordinator lines, then one block per item. Pure. */
+export function formatPlan(
+  /** @type {boolean} */ live,
+  /** @type {boolean} */ coordinator,
+  /** @type {TendItem[]} */ items,
+) {
+  const head = `tender: ${live ? "live" : "none"}\ncoordinator: ${coordinator ? "live" : "none"}`;
   if (!items.length) return `${head}\nnothing to do`;
   const blocks = items.map(
     (i) =>
@@ -284,6 +304,12 @@ function gather(/** @type {ReturnType<typeof tendPaths>} */ p, env = process.env
   } catch {
     // no asks folder: no open questions
   }
+  let project;
+  try {
+    project = storeNameOf(loadConfig({ env }).config);
+  } catch {
+    // no loadable config: the line names a placeholder
+  }
   /** @type {TendFacts} */
   const facts = {
     stuck: ds.stuck?.sessions ?? {},
@@ -292,20 +318,22 @@ function gather(/** @type {ReturnType<typeof tendPaths>} */ p, env = process.env
     stopped: ds.stopped ?? null,
     tickAge: tickAgeS(ds, now),
     staleS: staleLimitS(env),
+    coordinator: coordinatorLive({ sessions }),
+    project,
   };
-  return { facts, live: tenderLive({ sessions }) };
+  return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
 }
 
 const minutes = (/** @type {string | undefined} */ v, /** @type {number} */ d) =>
   Number(v) > 0 ? Number(v) : d;
 
 function plan(/** @type {ReturnType<typeof tendPaths>} */ p) {
-  const { facts, live } = gather(p);
+  const { facts, live, coordinator } = gather(p);
   const items = tendPlan(facts, readJson(p.state), Date.now(), {
     nudgeMin: minutes(process.env.RISA_TENDER_NUDGE_MIN, NUDGE_MIN),
     cmd: toolCmd.prd,
   });
-  return { live, items };
+  return { live, coordinator, items };
 }
 
 async function main(/** @type {string[]} */ argv) {
@@ -372,9 +400,15 @@ async function main(/** @type {string[]} */ argv) {
     console.error(`tend: unexpected ${argv.join(" ")}`);
     return 2;
   }
-  const { live, items } = plan(p);
+  const { live, coordinator, items } = plan(p);
   console.log(
-    json ? JSON.stringify({ tender: live ? "live" : "none", items }, null, 2) : formatPlan(live, items),
+    json
+      ? JSON.stringify(
+          { tender: live ? "live" : "none", coordinator: coordinator ? "live" : "none", items },
+          null,
+          2,
+        )
+      : formatPlan(live, coordinator, items),
   );
   const other = json ? null : otherRelease();
   if (other) console.log(otherReleaseLine(other));

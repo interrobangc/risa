@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { STUCK_SESSION } from "./dispatch-stuck.mjs";
-import { markState, tendPlan, tenderLive } from "./tend.mjs";
+import { NUDGE_MIN, formatPlan, markState, tendPlan, tenderLive } from "./tend.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { alive, runGroup, tempDir } from "./test-temp.mjs";
 
@@ -129,6 +129,51 @@ describe("tendPlan", () => {
     expect(tendPlan(stuck, marked("dispatch-stuck:888", "restarted", 1), NOW)).toEqual([]);
   });
 
+  it("with a coordinator live a nudged stall past its wait goes to it: asks --to-coordinator", () => {
+    const f = { ...stall(), coordinator: true, project: "demo-app" };
+    const items = tendPlan(f, marked(KEY, "nudged", NUDGE_MIN), NOW);
+    expect(items).toEqual([expect.objectContaining({ key: KEY, step: "to-coordinator", askId: "a3" })]);
+    expect(items[0].line).toBe("risa asks --to-coordinator a3");
+    expect(tendPlan(f, marked(KEY, "nudged", NUDGE_MIN - 1), NOW)).toEqual([]);
+    expect(tendPlan(f, markState(marked(KEY, "nudged", 30), KEY, "handed", NOW), NOW)).toEqual([]);
+    // None live: today's to-user item.
+    const none = tendPlan({ ...f, coordinator: false }, marked(KEY, "nudged", NUDGE_MIN), NOW);
+    expect(none).toEqual([expect.objectContaining({ step: "to-user", line: "risa asks --to-user a3" })]);
+  });
+
+  it("with a coordinator live a dead dispatcher after two restarts is a message to it opening The tender:", () => {
+    const dead = { lock: { pid: 777, alive: false }, coordinator: true, project: "demo-app" };
+    const twice = markState(
+      marked("dispatch:500", "restarted", 600),
+      "dispatch:600",
+      "restarted",
+      NOW - 60 * MIN,
+    );
+    const items = tendPlan(dead, twice, NOW);
+    expect(items).toEqual([expect.objectContaining({ key: "dispatch:777", step: "to-coordinator" })]);
+    expect(items[0].line.startsWith('risa message demo-app "The tender: ')).toBe(true);
+    expect(items[0].line).toMatch(/died again .* after 2 restarts .*haven't restarted it/);
+    expect(items[0].line.endsWith('"')).toBe(true);
+    expect(tendPlan(dead, markState(twice, "dispatch:777", "handed", NOW), NOW)).toEqual([]);
+    // None live: today's to-user question.
+    const none = tendPlan({ ...dead, coordinator: false }, twice, NOW);
+    expect(none).toEqual([expect.objectContaining({ key: "dispatch:777", step: "to-user" })]);
+    expect(none[0].line).toMatch(
+      /^The dispatcher died again \(pid 777 gone, no clean stop\) after 2 restarts/,
+    );
+  });
+
+  it("formatPlan: the tender line, then coordinator live or none", () => {
+    expect(formatPlan(true, true, [])).toBe("tender: live\ncoordinator: live\nnothing to do");
+    const items = tendPlan({ ...stall(), coordinator: true }, marked(KEY, "nudged", 30), NOW);
+    expect(formatPlan(false, false, items).split("\n").slice(0, 4)).toEqual([
+      "tender: none",
+      "coordinator: none",
+      `to-coordinator  ${KEY}  prd-demo  a3`,
+      "    risa asks --to-coordinator a3",
+    ]);
+  });
+
   it("no input ever gives rotate it now", () => {
     const states = [{}, marked(KEY, "nudged", 1), marked(KEY, "nudged", 30), marked(KEY, "restarted", 1)];
     const factsList = [
@@ -220,7 +265,34 @@ describe("tend through prd.sh", () => {
     liveTender();
     expect(json().tender).toBe("live");
     const text = run([]);
-    expect(text.stdout.split("\n")[0]).toBe("tender: live");
+    expect(text.stdout.split("\n").slice(0, 2)).toEqual(["tender: live", "coordinator: none"]);
+  });
+
+  it("tend --json says coordinator live with a live coordinator record and lists to-coordinator", () => {
+    fileStall();
+    const key = `stall:prd-demo:${since}`;
+    expect(run(["--mark", key, "nudged"]).status).toBe(0);
+    env.RISA_TENDER_NUDGE_MIN = "0.0001";
+    const none = json();
+    expect(none.coordinator).toBe("none");
+    expect(none.items).toEqual([expect.objectContaining({ key, step: "to-user" })]);
+    writeFileSync(
+      join(sessions, "coordinator.json"),
+      JSON.stringify({
+        kind: "coordinator",
+        pid: process.pid,
+        started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      }),
+    );
+    const out = json();
+    expect(out.coordinator).toBe("live");
+    expect(out.items).toEqual([
+      expect.objectContaining({
+        key,
+        step: "to-coordinator",
+        line: expect.stringMatching(/asks --to-coordinator a1$/),
+      }),
+    ]);
   });
 
   it("--mark writes the state and a second tend reflects it", () => {
