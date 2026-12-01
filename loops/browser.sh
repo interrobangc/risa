@@ -4,6 +4,8 @@
 # each other.
 #
 #   browser.sh [--timeout S] <check> [args…]   one check (sign-in, sign-in.spec.mjs, or a path)
+#   browser.sh <check> <check>… [-- args…]      each check the manifest names, in turn, each with
+#                                              its own ■ line; fails if any fails (RISA-1366)
 #   browser.sh --suite [--timeout S]           the lean end-to-end set (the manifest's e2e checks),
 #                                              one at a time, then a table
 #   browser.sh --changed [--base REF] [--list] only the checks the changed files need
@@ -18,9 +20,12 @@
 # This gate's options (--dev, --smoke, --timeout, --verbose, --no-retry, --list,
 # --base, --head, --suite, --changed) are read wherever they stand, before the
 # check or after it: `browser.sh sign-in --dev` runs sign-in against the dev
-# server. Every other word after the check goes to the runner, and so does
-# everything after a `--`, untouched: `browser.sh sign-in -- --dev` hands the
-# runner its own --dev.
+# server. A later word the manifest names as a check is another check to run
+# (`browser.sh roundtrip first-sync` runs both, one after the other, under one
+# lease, and exits non-zero if either fails). Every other word after the check
+# goes to the runner, and so does everything after a `--`, untouched (a check's
+# name there too): `browser.sh sign-in -- --dev` hands the runner its own --dev.
+# With several checks, each gets those same arguments.
 #
 # The checks are the project's: its browser hook (the config's hooks.browser, a
 # plain runner) lists them and runs one at a time; everything below is this
@@ -121,7 +126,7 @@ transient_lines() { grep -Ev 'with timeout [0-9]+ms' "$1" 2>/dev/null || true; }
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
-mode=one timeout="" check="" args=() base_ref="" head_ref="" list_only="" use_dev="" smoke="" verbose=""
+mode=one timeout="" check="" args=() bare_at=() base_ref="" head_ref="" list_only="" use_dev="" smoke="" verbose=""
 while (($#)); do
   case $1 in
     --) shift; args+=("$@"); break ;;
@@ -139,7 +144,9 @@ while (($#)); do
     --timeout=*) timeout=${1#*=}; shift ;;
     -h | --help) usage; exit 0 ;;
     -*) [[ -n $check ]] || die "unknown option $1 (${prd_cmd} browser --help)"; args+=("$1"); shift ;;
-    *) if [[ -z $check && $mode == one ]]; then check=$1; else args+=("$1"); fi; shift ;;
+    # A bare word after the check: its place in args is kept, for the manifest's
+    # check names to be taken out once the manifest is read.
+    *) if [[ -z $check && $mode == one ]]; then check=$1; else bare_at+=(${#args[@]}); args+=("$1"); fi; shift ;;
   esac
 done
 [[ -z $timeout || $timeout =~ ^[0-9]+$ ]] || die "--timeout takes whole seconds"
@@ -522,12 +529,40 @@ log_result() {
 }
 
 if [[ $mode == one ]]; then
-  name=$(resolve_check "$check") || die "no check $check (the browser hook lists: $(cut -f1 <<< "$checks_list" | xargs))"
+  # The checks: the first bare word, then every later one before a `--` that the
+  # manifest names (RISA-1366: `browser roundtrip first-sync` used to run only
+  # roundtrip, first-sync an argument to it, and pass). The rest stay arguments.
+  checks=("$check")
+  if ((${#bare_at[@]})); then
+    kept=()
+    for i in "${!args[@]}"; do
+      if [[ " ${bare_at[*]} " == *" $i "* && -n $(manifest_get "${args[i]}" 1) ]]; then
+        checks+=("${args[i]}")
+      else
+        kept+=("${args[i]}")
+      fi
+    done
+    args=(${kept[@]+"${kept[@]}"})
+  fi
+  names=()
+  for c in "${checks[@]}"; do
+    name=$(resolve_check "$c") || die "no check $c (the browser hook lists: $(cut -f1 <<< "$checks_list" | xargs))"
+    names+=("$name")
+  done
   start_server
-  acquire "$(shown "$name")"
-  run_check "$name" "${args[@]}"
-  log_result "$name"
-  done_with "$rc"
+  acquire "$(shown "${names[0]}")"
+  first_rc=0 i=0
+  for name in "${names[@]}"; do
+    i=$((i + 1))
+    if ((${#names[@]} > 1)); then
+      ((i > 1)) && sleep "$pause"
+      write_lease "$i/${#names[@]}: $(shown "$name")"
+    fi
+    run_check "$name" ${args[@]+"${args[@]}"}
+    log_result "$name"
+    ((first_rc != 0 || rc == 0)) || first_rc=$rc
+  done
+  done_with "$first_rc"
 fi
 
 # --changed: the checks the changed files need, from the rules in the config's
