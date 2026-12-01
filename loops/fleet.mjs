@@ -91,11 +91,18 @@ import {
   setRank,
   settingsOf,
 } from "./fleet-records.mjs";
-import { STALE_MS as MACHINE_STALE_MS, MachineRecordError, parseMachineRecord } from "./fleet-machine.mjs";
+import {
+  MACHINE_SUFFIX,
+  STALE_MS as MACHINE_STALE_MS,
+  MachineRecordError,
+  machineFileFor,
+  parseMachineRecord,
+} from "./fleet-machine.mjs";
 import { machineName } from "./home.mjs";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "./is-main.mjs";
 import { HubDown, HubOld } from "./hub-db.mjs";
+import { listRecords } from "./hub-records.mjs";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "./live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { readyCli } from "./ready.mjs";
@@ -1119,15 +1126,49 @@ function viewOptions(/** @type {string} */ verb, /** @type {string[]} */ args) {
  *   problem: string | null }} MachineFile
  */
 
-/** Every machine record file in the store, read or with its problem, by file name. */
-export function machineFiles(
-  /** @type {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} */ store,
-  /** @type {boolean} */ fetch,
-) {
+/**
+ * Every machine record, read or with its problem, by file name: before the cutover the
+ * store's files (FETCH: fetch first); with `machines` in the marker the hub's rows, each
+ * under the file name it would have. A hub that can't serve is a FleetError naming it.
+ * OPTS inject the hub call, its env and log (hub-records.mjs).
+ * @param {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} store
+ * @param {boolean} fetch
+ * @param {{ hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv,
+ *   log?: (line: string) => void, fresh?: number }} [opts]
+ * @returns {MachineFile[]}
+ */
+export function machineFiles(store, fetch, opts = {}) {
+  const names = store.names({ fetch });
+  /** @type {ReturnType<typeof listRecords>} */
+  let listed;
+  try {
+    listed = listRecords({
+      store,
+      markerKind: "machines",
+      kind: "machine",
+      ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
+    });
+  } catch (e) {
+    if (
+      e instanceof HubDown ||
+      e instanceof HubOld ||
+      ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name)
+    )
+      throw new FleetError(
+        `the hub is down, and the machine records are read from it (${e instanceof Error ? e.message : e})`,
+      );
+    throw e;
+  }
+  /** @type {{ file: string, text: string | null }[]} */
+  const texts =
+    "rows" in listed
+      ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
+      : names
+          .filter((n) => n.endsWith(MACHINE_SUFFIX))
+          .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
   /** @type {MachineFile[]} */
   const out = [];
-  for (const file of store.names({ fetch }).filter((n) => n.endsWith(".machine.json"))) {
-    const text = store.read(file, { fetch: false });
+  for (const { file, text } of texts) {
     if (text === null) continue;
     try {
       out.push({ file, record: parseMachineRecord(text, file), problem: null });
@@ -1193,7 +1234,7 @@ export function formatMachines(files, { now }) {
 function machines({ main, args, env }) {
   const { json, fetch, rest } = viewOptions("fleet machines", args);
   if (rest.length) throw new UsageError(`fleet machines: unexpected ${rest.join(" ")}`);
-  const files = machineFiles(viewStore(main, env), fetch);
+  const files = machineFiles(viewStore(main, env), fetch, { env });
   if (json)
     console.log(
       JSON.stringify(
