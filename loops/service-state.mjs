@@ -1,6 +1,9 @@
 // What a service is doing now, read without the runner (the services PRD, _Service
 // state_): its pid from the host, its state file from the wrapper, its code against the
-// main checkout's HEAD, and its health command.
+// HEAD of the checkout it runs in, and its health command.
+//
+// Every path, working directory and HEAD is taken from `svc.dir ?? svc.main`: the main
+// checkout for a main service, the worktree for a copy (the services-3 PRD).
 //
 // - stateOf(svc, { host, env, boundMs, now }): { up, pid, startedAt, sha, current,
 //   healthy, waitingOn, backoffUntil }. Synchronous, every child bounded, since the
@@ -11,7 +14,7 @@
 //   exits 1).
 //
 // The host is anything with pidOf(label) (a number, or null when not running). The
-// state file is <main>/.loops/.services/<name>.json: { startedAt, sha } once the wrapper
+// state file is <dir>/.loops/.services/<name>.json: { startedAt, sha } once the wrapper
 // has started the command, or { waitingOn, at } while a `needs` command fails, each with
 // `starts`; and `backoffUntil` (epoch ms) while the wrapper sleeps out a crash loop.
 import { spawnSync } from "node:child_process";
@@ -23,8 +26,11 @@ import { serviceEnv } from "./service-config.mjs";
 export const HEALTH_BOUND_MS = 5000;
 const GIT_BOUND_MS = 5000;
 
-/** The state file of SVC: <main>/.loops/.services/<name>.json. */
-export const stateFile = (svc) => join(svc.main, ".loops", ".services", `${svc.name}.json`);
+/** Where SVC runs and keeps its state: its `dir`, else its main checkout. */
+const dirOf = (svc) => svc.dir ?? svc.main;
+
+/** The state file of SVC: <dir>/.loops/.services/<name>.json. */
+export const stateFile = (svc) => join(dirOf(svc), ".loops", ".services", `${svc.name}.json`);
 
 /** The state file's object, or {} when it is missing or unreadable. */
 function readState(svc) {
@@ -36,9 +42,9 @@ function readState(svc) {
   }
 }
 
-/** The main checkout's HEAD, or null. */
-function headOf(main) {
-  const r = spawnSync("git", ["-C", main, "rev-parse", "HEAD"], {
+/** The HEAD of the checkout at DIR, or null. */
+function headOf(dir) {
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], {
     encoding: "utf8",
     timeout: GIT_BOUND_MS,
   });
@@ -48,7 +54,7 @@ function headOf(main) {
 /** Whether SVC's health command exits 0 within BOUNDMS, with serviceEnv's env. */
 function runHealth(svc, env, boundMs) {
   const r = spawnSync("/bin/sh", ["-c", svc.health], {
-    cwd: svc.main,
+    cwd: dirOf(svc),
     env: { ...env, ...serviceEnv(svc) },
     stdio: "ignore",
     timeout: boundMs,
@@ -59,7 +65,7 @@ function runHealth(svc, env, boundMs) {
 
 /**
  * What SVC is doing now.
- * @param {{ name: string, label: string, main: string, port: number, health?: string | null, env: Record<string, string> }} svc
+ * @param {{ name: string, label: string, main: string, dir?: string, port: number, health?: string | null, env: Record<string, string> }} svc
  * @param {{ host: { pidOf: (label: string) => number | null | undefined }, env?: NodeJS.ProcessEnv, boundMs?: number, now?: number }} opts
  */
 export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_MS, now = Date.now() }) {
@@ -74,7 +80,7 @@ export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_M
   const sha = up && typeof file.sha === "string" && file.sha ? file.sha : null;
   let current = null;
   if (sha) {
-    const head = headOf(svc.main);
+    const head = headOf(dirOf(svc));
     current = head === null ? null : head === sha;
   }
   const healthy = up && svc.health ? runHealth(svc, env, boundMs) : null;
