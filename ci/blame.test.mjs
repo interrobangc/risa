@@ -395,6 +395,95 @@ describe("the split", () => {
   });
 });
 
+describe("blame says what it waits for (RISA-1365)", () => {
+  /** The lines printed when the trunk run is pushed, the start of its wait. */
+  const atPush = (/** @type {any} */ w) => {
+    /** @type {string[] | null} */ let seen = null;
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) => {
+      if (args[0] === "push" && !seen) seen = [...w.lines];
+      return git(args);
+    };
+    return () => seen;
+  };
+
+  it("prints the header, then what it runs on the trunk and how long it may wait, before the wait", async () => {
+    const w = world({ branchVerdict: verdict({ tests: [test1, test2] }) });
+    const before = atPush(w);
+    expect(await run(w)).toBe(2);
+    const seen = before() ?? [];
+    expect(seen[0]).toBe(`blame: slice/t/5 at ${SHA.slice(0, 8)} against dev ${DEV.slice(0, 8)}`);
+    expect(seen[1]).toBe(
+      `  running 2 failing test files (unit) on dev ${DEV.slice(0, 8)} to compare, waiting up to 30 min`,
+    );
+    expect(seen).toHaveLength(2);
+    const ended = w.lines.findIndex((l) => /^ {2}dev's run ended after \d+m\d\ds: green$/.test(l));
+    expect(ended).toBeGreaterThan(1);
+    expect(w.lines.findIndex((l) => l.includes("the branch's"))).toBeGreaterThan(ended);
+  });
+
+  it("keeps --json to one JSON line on stdout", async () => {
+    const w = world();
+    const before = atPush(w);
+    expect(await run(w, true)).toBe(2);
+    expect(before()).toEqual([]);
+    expect(w.lines).toHaveLength(1);
+    expect(JSON.parse(w.lines[0] ?? "")).toMatchObject({ dev: DEV });
+  });
+
+  it("starts no run when every failing test file is absent on the trunk, and says so", async () => {
+    const w = world({ absent: [UNIT] });
+    expect(await run(w)).toBe(2);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.lines[1]).toBe(`  no run on dev ${DEV.slice(0, 8)}: no failing test file is there`);
+  });
+
+  /** A world whose trunk tip has its own push run with this verdict. */
+  const trunkHas = (/** @type {any} */ devVerdict, /** @type {any} */ o = {}) => {
+    const w = world({ branchVerdict: verdict({ tests: [test1, test2] }), dev: devVerdict, ...o });
+    const gh = w.io.gh;
+    w.io.gh = (/** @type {string[]} */ args) => {
+      if (args[1] === "list" && args.includes("--commit") && args.includes(DEV)) {
+        w.calls.push(`gh ${args.join(" ")}`);
+        const own = {
+          databaseId: 3,
+          headSha: DEV,
+          headBranch: "dev",
+          workflowName: "CI",
+          status: "completed",
+          conclusion: "success",
+          createdAt: "2026-11-22T09:00:00Z",
+        };
+        return { ok: true, out: JSON.stringify([own]) };
+      }
+      return gh(args);
+    };
+    return w;
+  };
+
+  it("reads the trunk's own verdict for its tip instead of starting a run when it covers the files", async () => {
+    const w = trunkHas(verdict({ commit: DEV, kind: "file", tests: [test1] }));
+    expect(await run(w)).toBe(2);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.lines[1]).toBe(`  dev ${DEV.slice(0, 8)} already has a file unit verdict: no run`);
+    expect(w.lines.some((l) => l.startsWith("  dev's:") && l.includes(UNIT))).toBe(true);
+    expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT2))).toBe(true);
+  });
+
+  it("still runs when the trunk's own verdict ran a lower tier, or another commit", async () => {
+    const intTest = { job: "integration", file: INT, name: "i" };
+    const low = trunkHas(verdict({ commit: DEV, kind: "green", tier: "unit" }), {
+      branchVerdict: verdict({ tests: [intTest] }),
+      dev: verdict({ commit: DEV, kind: "green", tier: "unit" }),
+    });
+    await run(low);
+    expect(low.calls.some((c) => c.startsWith("git push"))).toBe(true);
+    const other = trunkHas(verdict({ commit: SHA, kind: "green" }));
+    await run(other);
+    expect(other.calls.some((c) => c.startsWith("git push"))).toBe(true);
+  });
+});
+
 describe("a browser check's failure", () => {
   const spec = SPEC;
   const failed = {
