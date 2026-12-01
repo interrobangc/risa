@@ -7,7 +7,7 @@
 // throws or times out leaves nothing running; the fake checks also end themselves
 // once this test process is gone (B-704). A project's own runner and checks have
 // their own tests.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -20,7 +20,8 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { makeRepo } from "./sample-project/repo.mjs";
+import { stubHookConfig } from "./config-fixture.mjs";
+import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
@@ -509,6 +510,77 @@ describe("the hook's run", SLOW, () => {
     const { out, status } = await run(["nosuch"]);
     expect(status).not.toBe(0);
     expect(out).toMatch(/no check nosuch \(the browser hook lists: spec/);
+  });
+});
+
+// RISA-1335: the gate's own options stand anywhere, so the handbook's order
+// (`browser <check> --dev`) works; only what follows a `--` is the runner's.
+describe("the gate's options after the check", SLOW, () => {
+  // A .loops worktree with a stack (the sample stub's .sample-stack), so --dev
+  // picks the server: the stub logs each serve call.
+  let wt, devEnv, calls;
+  beforeAll(() => {
+    wt = join(repo, ".loops", "dev-1");
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "slice/dev/1", wt]);
+    writeFileSync(
+      join(wt, ".sample-stack"),
+      "slot=1\nproject=sample-loop1\nweb_port=5991\nurl=http://localhost:5991\n",
+    );
+    // In the repo (ignored, under .loops), since the stub finds the worktrees from its config's folder.
+    const cfgDir = join(repo, ".loops", "dev-config");
+    mkdirSync(cfgDir);
+    const config = stubHookConfig(cfgDir, { base: SAMPLE_CONFIG });
+    calls = join(root, "dev-calls.log");
+    devEnv = { RISA_CONFIG: config, SAMPLE_STACK_STATE: join(root, "dev-stack"), SAMPLE_STACK_LOG: calls };
+  });
+  const runIn = async (args, extra) => {
+    const child = spawn("bash", [BROWSER, ...args], {
+      cwd: wt,
+      env: { ...env, ...devEnv, ...extra },
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    groups.add(child.pid);
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stderr.setEncoding("utf8").on("data", (d) => (out += d));
+    const status = await new Promise((resolve) =>
+      child.once("close", (code, signal) => resolve(code ?? signal)),
+    );
+    return { out, status };
+  };
+
+  for (const args of [
+    ["specpass", "--dev"],
+    ["--dev", "specpass"],
+  ]) {
+    it(`runs \`${args.join(" ")}\` against the dev server, no --dev reaching the runner`, async () => {
+      const log = join(root, `dev-hook-${args[0]}.log`);
+      rmSync(calls, { force: true });
+      const { out, status } = await runIn(args, { SAMPLE_BROWSER_LOG: log });
+      expect(status, out).toBe(0);
+      expect(out).toMatch(/■ specpass\.mjs: pass/);
+      expect(readFileSync(calls, "utf8")).toMatch(/^serve dev-1 --dev$/m);
+      expect(readFileSync(calls, "utf8")).not.toMatch(/--built/);
+      expect(readFileSync(log, "utf8")).toBe("run specpass\n");
+    });
+  }
+
+  it("passes everything after -- to the runner untouched", async () => {
+    const log = join(root, "dev-hook-dashdash.log");
+    const { out, status } = await run(["specpass", "--", "--dev", "x"], { SAMPLE_BROWSER_LOG: log });
+    expect(status, out).toBe(0);
+    expect(readFileSync(log, "utf8")).toBe("run specpass --dev x\n");
+  });
+
+  it("reads its other options after the check too", async () => {
+    const log = join(root, "dev-hook-opts.log");
+    const { out, status } = await run(["specpass", "--smoke", "--no-retry", "--timeout", "20", "a.mjs"], {
+      SAMPLE_BROWSER_LOG: log,
+    });
+    expect(status, out).toBe(0);
+    expect(out).toMatch(/cap 20s/);
+    expect(readFileSync(log, "utf8")).toBe("run specpass a.mjs\n");
   });
 });
 

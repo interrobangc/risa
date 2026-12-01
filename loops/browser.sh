@@ -15,6 +15,13 @@
 #                                              checks run in full (SMOKE=0)
 #   browser.sh --verbose …                     any of the above, printing each check's whole output
 #
+# This gate's options (--dev, --smoke, --timeout, --verbose, --no-retry, --list,
+# --base, --head, --suite, --changed) are read wherever they stand, before the
+# check or after it: `browser.sh sign-in --dev` runs sign-in against the dev
+# server. Every other word after the check goes to the runner, and so does
+# everything after a `--`, untouched: `browser.sh sign-in -- --dev` hands the
+# runner its own --dev.
+#
 # The checks are the project's: its browser hook (the config's hooks.browser, a
 # plain runner) lists them and runs one at a time; everything below is this
 # gate's, around it.
@@ -115,6 +122,7 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 mode=one timeout="" check="" args=() base_ref="" head_ref="" list_only="" use_dev="" smoke="" verbose=""
 while (($#)); do
   case $1 in
+    --) shift; args+=("$@"); break ;;
     --suite) mode=suite; shift ;;
     --changed) mode=changed; shift ;;
     --base) base_ref=${2:?--base needs a ref}; shift 2 ;;
@@ -128,8 +136,8 @@ while (($#)); do
     --timeout) timeout=${2:?--timeout needs seconds}; shift 2 ;;
     --timeout=*) timeout=${1#*=}; shift ;;
     -h | --help) usage; exit 0 ;;
-    -*) die "unknown option $1 (${prd_cmd} browser --help)" ;;
-    *) check=$1; shift; args=("$@"); break ;;
+    -*) [[ -n $check ]] || die "unknown option $1 (${prd_cmd} browser --help)"; args+=("$1"); shift ;;
+    *) if [[ -z $check && $mode == one ]]; then check=$1; else args+=("$1"); fi; shift ;;
   esac
 done
 [[ -z $timeout || $timeout =~ ^[0-9]+$ ]] || die "--timeout takes whole seconds"
