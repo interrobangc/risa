@@ -33,7 +33,9 @@ const bash = (/** @type {string} */ script) =>
 
 describe("the shared names on the fixture project's config", () => {
   it("come from its name in Node", () => {
-    expect(sharedNames(loadConfig({ path: FIXTURE_CONFIG }).config)).toEqual(TODAY);
+    const { serviceLabel, ...names } = sharedNames(loadConfig({ path: FIXTURE_CONFIG }).config);
+    expect(names).toEqual(TODAY);
+    expect(serviceLabel("web")).toBe("com.fixture.service-web");
     expect(LABEL).toBe(TODAY.launchdLabel);
   });
 

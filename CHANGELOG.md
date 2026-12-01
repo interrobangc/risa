@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.1
+
 ### Changes a project may need to act on
 
 - **Pin this release before the messages move to the hub:** `risa db cutover messages` refuses while any project's digest names a release below this one (`FIRST_MESSAGES_RELEASE` in `loops/db-cutover.mjs`, set to the release that ships it), the first that reads messages on the hub. Every project pins it first, `risa db migrate` runs (Risa's ship does it), every dispatcher stops, then the cutover: it carries every queued message in `<project>.messages.json` to the hub, and `--back` writes the untaken ones back into the queue files. Nothing changes for a project until then (RISA-1329).

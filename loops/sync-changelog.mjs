@@ -13,7 +13,8 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+
+import { isMain } from "./is-main.mjs";
 
 const UNRELEASED = "## Unreleased";
 
@@ -140,7 +141,7 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
   return true;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
   const [cmd, dir] = process.argv.slice(2);
   if (cmd !== "apply" || !dir) {
     console.error("usage: sync-changelog.mjs apply <dir>");
