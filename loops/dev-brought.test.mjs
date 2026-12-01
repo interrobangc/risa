@@ -171,6 +171,16 @@ describe("devBrought", () => {
     expect(v.refusal).toBe("dev changed shared.ts, which the branch touches");
   });
 
+  it("still calls a CI list shared when the branch edited it itself", () => {
+    on("branch");
+    commit("ci/q.txt");
+    on("dev");
+    commit("ci/q.txt", "theirs.ts");
+    const v = devBrought(repo, "dev", "branch");
+    expect(v.shared).toEqual(["ci/q.txt"]);
+    expect(v.refusal).toBe("dev changed ci/q.txt, which the branch touches");
+  });
+
   it("treats dev renaming a file the branch edits as shared", () => {
     write("big.ts", Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n"));
     git("add", "-A");
