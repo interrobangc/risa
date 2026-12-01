@@ -1083,6 +1083,83 @@ describe("planBudget", () => {
     expect(planBudget(wide).warnings).toEqual([]);
   });
 
+  it("counts a file a change clause only cites, in a parenthetical or as not changed, as no change (RISA-1452)", () => {
+    const build = (/** @type {string} */ text) => `**Build:** ${text}\n\n**Acceptance criteria:** \`e.mjs\``;
+    // A parenthetical source.
+    expect(
+      changedFiles(
+        build("In `web/a.js`: new `held(facts)`, true when `live(facts)` (imported from `web/live.js`) is."),
+      ),
+    ).toEqual(["web/a.js"]);
+    expect(
+      changedFiles(
+        build("Update `web/a.js` to create one message (`web/msg.js` `create` on `own`, from the sample)."),
+      ),
+    ).toEqual(["web/a.js"]);
+    expect(changedFiles(build("`web/a.js` gains a call to `create` on `own` (`web/msg.js`)."))).toEqual([
+      "web/a.js",
+    ]);
+    expect(
+      changedFiles(
+        build("`web/a.js` gains a sender with the names the command's `send` uses (`web/send.js`)."),
+      ),
+    ).toEqual(["web/a.js"]);
+    // A parenthetical naming the file a change word governs still counts.
+    expect(changedFiles(build("Update the dispatcher (`web/d.js`) and `web/a.js`."))).toEqual([
+      "web/d.js",
+      "web/a.js",
+    ]);
+    expect(changedFiles(build("`web/a.js` gains `f` (new, in `web/f.js`)."))).toEqual([
+      "web/a.js",
+      "web/f.js",
+    ]);
+    // A keep-out pointing back at a file named earlier.
+    expect(
+      changedFiles(
+        build(
+          "`web/a.js` gains a default, so the dispatcher (`web/d.js`) takes it: the dispatcher is not changed.",
+        ),
+      ),
+    ).toEqual(["web/a.js"]);
+    expect(changedFiles(build("Update `web/a.js`; the dispatcher (`web/d.js`) is not changed."))).toEqual([
+      "web/a.js",
+    ]);
+    expect(changedFiles(build("Update `web/a.js`, which `web/d.js` calls; leave that file alone."))).toEqual([
+      "web/a.js",
+    ]);
+    expect(changedFiles(build("Update `web/a.js`; `web/b.js` stays unchanged."))).toEqual(["web/a.js"]);
+    // A name that isn't a file kept out takes no file with it.
+    expect(changedFiles(build("Update `web/a.js`. `handToUser` is not changed."))).toEqual(["web/a.js"]);
+  });
+
+  it("keeps a slice changing four files and citing more within budget, and flags one changing five (RISA-1452)", () => {
+    const plan = (/** @type {string} */ build) =>
+      budgetPlan(
+        `## Slice 1: sample\n\nStack: no · Reads: none · Tests: unit · Blocked by: none · Check: web/1.test.js\n\n**Build:** ${build}\n\n**Acceptance criteria:**\n\n- Unit test.\n`,
+      );
+    // The shapes of agent-roles-tender's slices 1 and 5 (report m278): two changed, the rest cited.
+    const askShape = [
+      "In `web/asks.js`: new `heldFor(ask, facts)`, true when `live(facts)` (imported from `web/live.js`) holds;",
+      "`relayPlan` takes a `min` option (so the dispatcher (`web/dispatch.js`) takes the default: the dispatcher is not changed).",
+      "In `web/ask.js`: when handed, it creates one message in the own mailbox (`web/messages.js` `create` on `own`, with the names the command's `send` uses (`web/message.js`)).",
+    ].join(" ");
+    expect(changedFiles(plan(askShape))).toEqual(["web/asks.js", "web/ask.js"]);
+    const tendShape = [
+      "In `web/tend.js`: `gather` sets `reports` to the messages (`web/messages.js` `list` on `own`);",
+      "it gains a wait like the coordinator's (see `web/coordinator.sh`), and keeps the clock `web/prompt.test.js` pins: leave that file alone.",
+      "Update `web/tend.test.js`.",
+    ].join(" ");
+    expect(changedFiles(plan(tendShape))).toEqual(["web/tend.js", "web/tend.test.js"]);
+
+    const four = "Update `web/f1.js`, `web/f2.js`, `web/f3.js` and `web/f4.js`";
+    const cites = " (imported from `web/c1.js`); `web/f1.js` calls `make` on `own` (`web/c2.js`).";
+    expect(changedFiles(plan(four + cites))).toHaveLength(4);
+    expect(planBudget(plan(four + cites)).warnings).toEqual([]);
+    expect(planBudget(plan(`${four} and \`web/f5.js\`${cites}`)).warnings).toEqual([
+      { slice: 1, text: "Build changes 5 files (budget: about 4): split it" },
+    ]);
+  });
+
   it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
     const dir = tempDir("check-plan-budget-");
     try {

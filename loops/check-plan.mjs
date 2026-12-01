@@ -647,7 +647,8 @@ export const declaredStatus = (proposed, declared) => checkPlan().declaredStatus
 export const planToolingLint = (changed) => checkPlan().planToolingLint(changed);
 
 // A plan's slice budget (`doc planner`, The plan's shape): about 4 changed
-// files (a file named only as read, imported or from doesn't count, RISA-1386), one
+// files (a file named only as read, imported or from, cited in a parenthetical or
+// said to be not changed doesn't count, RISA-1386, RISA-1452), one
 // test file named by the slice's Check field, and no Check file shared by two
 // slices of one wave. It only warns: an old plan without Check still passes. A
 // fields line slice-fields.mjs refuses (an unknown Model) is an error.
@@ -717,20 +718,88 @@ const CONTEXT = /\b(?:imports?|imported|reads?|read|from|see|as in|like|via|call
 const CHANGE =
   /\b(?:adds?|added|edits?|change[sd]?|updates?|creates?|new|renames?|removes?|deletes?|drops?|replaces?|moves?|writes?|becomes|gains?|sets?|touch)\b/i;
 
+/** A parenthetical citing where a thing comes from: "(imported from `x`)", "(`x` `f` on `y`)". */
+const CITE = /\b(?:imports?|imported|from|on|in|see|uses?|via|calls?)\b/i;
+
+/** Words before a bare "(`x`)" that make it the source of what they name: "`f` on `y` (`x`)", "`send` uses (`x`)". */
+const CITE_BEFORE = /\b(?:imports?|imported|from|on|see|uses?|via|calls?|reads?)\b/i;
+
+/** A clause saying the slice leaves a thing as it is ("the dispatcher is not changed", "leave that file alone"). */
+const NOT_CHANGED = /(?:\s+(?:is|are|stays?|remains?))?\s+(?:not changed|unchanged|untouched)\b/i;
+const LEAVE_THAT = /\bleave (?:that file|it|that one) alone\b/i;
+
+/** A text with its parentheticals that only cite a file's source taken out (RISA-1452). */
+function dropCitations(/** @type {string} */ text) {
+  const once = (/** @type {string} */ t) =>
+    t.replace(/\(([^()]*)\)/g, (paren, inner, at) => {
+      if (!filesIn(inner).length) return paren;
+      const words = inner.replace(/`[^`]*`/g, " ");
+      if (CITE.test(words) && !CHANGE.test(words)) return " ";
+      const bare = !inner.replace(/`[^`]*`|[\s,]|\band\b/g, "");
+      const before =
+        t
+          .slice(0, at)
+          .split(/[,;:(]/)
+          .pop() ?? "";
+      return bare && CITE_BEFORE.test(before.replace(/`[^`]*`/g, " ")) ? " " : paren;
+    });
+  // Innermost first, then the parentheticals around them.
+  for (let next = once(text); next !== text; next = once(text)) text = next;
+  return text;
+}
+
+/**
+ * The files a sentence says the slice leaves alone: the one just before "is not
+ * changed" ("`x` is not changed", "the dispatcher (`x`) is not changed"), or,
+ * when that's a name ("the dispatcher is not changed"), the file in its earlier
+ * "the dispatcher (`x`)"; and the last one before "leave that file alone".
+ */
+function keptOut(/** @type {string} */ sentence) {
+  /** @type {string[]} */
+  const out = [];
+  for (const m of sentence.matchAll(new RegExp(NOT_CHANGED.source, "gi"))) {
+    const before = sentence.slice(0, m.index).replace(/[\s)]+$/, "");
+    const tick = /`([^`\s]+)`$/.exec(before);
+    if (tick) {
+      out.push(tick[1]);
+      continue;
+    }
+    const name = /(?:^|[\s,:;(])(?:the |that |this )?([\w'’-]+(?: [\w'’-]+)?)$/i.exec(before)?.[1];
+    if (!name) continue;
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const named = new RegExp(`\\b${esc}\\s*\\(\\s*\`([^\`\\s]+)\`\\s*\\)`, "i").exec(before);
+    if (named) out.push(named[1]);
+  }
+  const leave = LEAVE_THAT.exec(sentence);
+  if (leave) {
+    const last = [...sentence.slice(0, leave.index).matchAll(/`([^`\s]+)`/g)]
+      .map((t) => t[1])
+      .filter((f) => FILE_EXT.test(f))
+      .pop();
+    if (last) out.push(last);
+  }
+  return out.filter((f) => FILE_EXT.test(f));
+}
+
 /**
  * The files a slice's Build paragraph changes (planBudget's count): its clauses
  * (split at sentences, line breaks and `;`) less those that keep the slice away
  * from what they name (KEEP_OUT) and those that name files only as context: a
- * context word ("imports", "reads", "from") and no change word (RISA-1386).
+ * context word ("imports", "reads", "from") and no change word (RISA-1386). A
+ * file cited in a parenthetical as a source ("(imported from `x`)", "`f` on
+ * `y` (`x`)") doesn't count, nor one a sentence says is "not changed",
+ * "unchanged", "untouched" or to "leave that file alone" (RISA-1452).
  */
 export function changedFiles(/** @type {string} */ body) {
-  const pieces = buildParagraph(body).split(/(?<=[.!?])\s+|\n+|;\s*/);
+  const sentences = dropCitations(buildParagraph(body)).split(/(?<=[.!?])\s+|\n+/);
+  const out = new Set(sentences.flatMap(keptOut));
+  const pieces = sentences.flatMap((t) => t.split(/;\s*/));
   return filesIn(
     pieces
       .flatMap(clauses)
       .filter((t) => !KEEP_OUT.test(t) && !(CONTEXT.test(t) && !CHANGE.test(t)))
       .join("\n"),
-  );
+  ).filter((f) => !out.has(f));
 }
 
 /**
