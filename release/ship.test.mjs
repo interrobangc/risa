@@ -7,8 +7,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -683,6 +685,58 @@ describe("ship: a release branch (RISA-1165)", () => {
     await expect(ship("0.3.0", fakeCi().deps)).rejects.toThrow(
       /v0\.3\.0 is on origin at \w+, whose package\.json says 0\.2\.0/,
     );
+  });
+});
+
+describe("notify's link (RISA-1456)", () => {
+  /** A release's install in HOME's releases folder: its bin/risa and package.json; its bin/risa. */
+  const release = (/** @type {string} */ version) => {
+    const dir = join(root, "home", ".risa", "releases", `v${version}`);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+    return join(dir, "bin", "risa");
+  };
+  /** The link, at a temp path, to the older 0.2.0; the 0.2.1 install made. */
+  const setUp = () => {
+    const link = join(root, "local-bin", "risa");
+    mkdirSync(dirname(link));
+    symlinkSync(release("0.2.0"), link);
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: repo }] }));
+    return { link, shipped: release("0.2.1") };
+  };
+  const steps = (/** @type {string} */ out) => out.split("\n").filter((l) => l.startsWith("step="));
+
+  it("relinks a link to an older release and says so instead of the ask", () => {
+    const { link, shipped } = setUp();
+    const r = hook("notify", "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "" });
+    expect(steps(r.out)).toEqual([`step=relinked ${link}: v0.2.0 → v0.2.1`]);
+    expect(r.out).not.toContain("ask the user");
+    expect(readlinkSync(link)).toBe(shipped);
+  });
+
+  it("with --no-link keeps the ask and the link", () => {
+    const { link, shipped } = setUp();
+    const r = spawnSync(process.execPath, [SCRIPT, "notify", "0.2.1", "--no-link"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HOME: join(root, "home"),
+        RISA_MACHINE_CONFIG: join(root, "machine.json"),
+        RISA_BIN_LINK: link,
+      },
+    });
+    expect(steps(r.stdout)).toEqual([
+      `step=this machine still runs v0.2.0: ask the user to link v0.2.1: ln -sf ${dirname(dirname(shipped))}/bin/risa ${link}`,
+    ]);
+    expect(readlinkSync(link)).toBe(release("0.2.0"));
+  });
+
+  it("RISA_NO_LINK=1 (risa ship --no-link) keeps the ask too", () => {
+    const { link } = setUp();
+    const r = hook("notify", "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "1" });
+    expect(steps(r.out)).toEqual([expect.stringContaining("ask the user to link v0.2.1")]);
   });
 });
 
