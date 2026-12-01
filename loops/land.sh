@@ -391,7 +391,7 @@ run_gate() {
   local out code=0 tip0 key value land_ok="" kind="" ran="" at=""
   tip0=$(git -C "$main" rev-parse "$branch")
   gate_base=$(git -C "$main" rev-parse "$drift_ref")
-  out=$(mktemp)
+  out=$(mktemp "${TMPDIR:-/tmp}/risa-land-gate.XXXXXX")
   (cd "$main" && node "$ci_bin" gate "$branch" --tier "$tier" --base "$gate_base" --out "$out" \
     ${fixes:+--fixes "$fixes"}) || code=$?
   while IFS='=' read -r key value; do
@@ -538,7 +538,7 @@ render_to_test() {
   slug=${topic//\//-}
   file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug.md"
   while [[ -e $file ]]; do n=$((n + 1)); file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug-$n.md"; done
-  mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp)
+  mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
   [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
   [[ -z $head_pushed ]] || unchecked+=("$head_pushed")

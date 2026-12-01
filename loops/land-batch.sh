@@ -175,7 +175,7 @@ if ((n < 2)); then settle fallback "a batch of one"; exit 0; fi
 if ! (land_push_trunk); then settle fallback "the trunk moved"; exit 0; fi
 base=$(git -C "$main" rev-parse "refs/heads/$trunk")
 batch note "$stamp" base="$base"
-built=$(mktemp)
+built=$(mktemp "${TMPDIR:-/tmp}/risa-batch-built.XXXXXX")
 if ! node "$candidate_bin" build "$stamp" base="$base" repo="$main" < <(batch members "$stamp") > "$built"; then
   rm -f "$built"
   settle fallback "the candidate couldn't be built"
@@ -189,7 +189,7 @@ if ((merged < 2)); then settle fallback "a batch of one"; exit 0; fi
 echo "batch $stamp: ${merged} landings in one candidate (${sha:0:7}) at $tier"
 
 batch note "$stamp" state=gating
-gate_out=$(mktemp)
+gate_out=$(mktemp "${TMPDIR:-/tmp}/risa-batch-gate.XXXXXX")
 code=0
 (cd "$main" && node "$ci_bin" gate "batch/$stamp" --tier "$tier" --base "$base" --out "$gate_out") || code=$?
 land_ok=""

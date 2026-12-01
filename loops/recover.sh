@@ -244,7 +244,7 @@ stack_up() {
   else
     mkdir -p "$loops/.migrate" && date -u +%Y-%m-%dT%H:%M:%SZ >"$marker" || echo "  couldn't write the migrate marker" >&2
   fi
-  err=$(mktemp)
+  err=$(mktemp "${TMPDIR:-/tmp}/risa-recover-err.XXXXXX")
   facts=$(stack_hook stackStart "$dir" </dev/null 2>"$err") || rc=$?
   [[ ! -s $err ]] || sed 's/^/  /' "$err"
   rm -f "$err"
