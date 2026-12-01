@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Landing syncs a drift itself:** when the trunk moved and a sync clears it, `risa land` syncs the branch in its worktree, pushes it on the PR path and gates the synced tip in CI, instead of sending the agent to `risa sync --force` and a local `risa check`. While the gate waits, a watcher reads the trunk every `RISA_LAND_WATCH` seconds; a move a sync fixes cancels the run (new `risa ci cancel <sha>`), syncs and asks for a fresh one, at most `RISA_LAND_SYNC_MAX` (3) times. Conflicts, a dirty or missing worktree, a brake, `--force` and tier none still refuse. A project does nothing (RISA-1437).
+- **The slice check runs fewer tests for a changed script:** it selects a test named for the script or one that spawns, joins, sources or copies it, and leaves a test that only mentions it to the wave's CI, counted on stderr. A project does nothing (RISA-1440).
+
+### Fixes
+
+- `risa ci blame` takes a failed check job's tier from the tier data (RISA-1432); check-plan's hot-file line says an After row clears it (RISA-1376); the planner prompt cites only handbook sections `risa doc` can print (RISA-1435); a store fetch that finds no branch fetches again once the branch exists (RISA-1441).
+
 ## v0.6.5
 
 ### Changes a project may need to act on
