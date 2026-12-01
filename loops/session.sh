@@ -42,6 +42,10 @@
 # marker is what tells the stuck watch (dispatch-stuck.mjs reopenedAtOf) it was
 # reopened. Every other start clears reopened.
 #
+# claude is always given --permission-mode (RISA-1391): the args' own, else the
+# machine config's sessions.permissionMode (machine.mjs permission-mode, default
+# auto); --headless --resume adds none (its saved options keep the mode).
+#
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
 # tender, recover: kind recovery). A side's host kind is its own (side), so no
@@ -105,6 +109,21 @@ if $headless; then
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
+
+# The permission mode, always explicit (RISA-1391): the args' own --permission-mode,
+# else the machine config's sessions.permissionMode (machine.mjs, default auto), so a
+# session never takes whatever mode its tab inherits. Not for --headless --resume,
+# whose saved options carry the mode it was launched with.
+if ! $resume; then
+  given_mode=false
+  for a in "$@"; do
+    case $a in --permission-mode | --permission-mode=*) given_mode=true; break ;; esac
+  done
+  if ! $given_mode; then
+    permission_mode=$(node "$bin/machine.mjs" permission-mode) || die "session.sh: the machine config didn't load"
+    set -- --permission-mode "$permission_mode" "$@"
+  fi
+fi
 
 # The command as a line, each long argument (the prompt) cut short.
 command=$claude_bin
