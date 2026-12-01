@@ -900,6 +900,8 @@ const RATE_WINDOWS = /** @type {const} */ ([
  *   tool hooks   tool_name, tool_input, tool_use_id
  *   UserPromptSubmit  prompt (its text only: nothing marks a task notification or
  *                another session's message apart from a typed prompt), permission_mode
+ *   Notification  notification_type (permission_prompt, idle_prompt, auth_success,
+ *                elicitation_dialog, …), message
  *   StopFailure  error (authentication_failed, billing_error, rate_limit, overloaded,
  *                server_error, unknown, …), error_details?: no reset time of its own
  *   status line  session_id, transcript_path, cwd, model, …, rate_limits?: { five_hour?:
@@ -948,6 +950,9 @@ export function claudeInput(input) {
     toolUseId: str(o.tool_use_id) || null,
     /** A UserPromptSubmit's prompt text. */
     prompt: str(o.prompt),
+    /** A Notification's kind (`notification_type`) and its message. */
+    notificationType: str(o.notification_type),
+    message: str(o.message),
     error: str(o.error),
     errorDetails: str(o.error_details),
     /** Reset times a StopFailure may carry, as given (no documented one). */

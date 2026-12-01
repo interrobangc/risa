@@ -75,6 +75,17 @@
         ]
       }
     ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$RISA_CONTEXT_HOOK\" ] && sh \"$(dirname \"$RISA_CONTEXT_HOOK\")/context-link.sh\" \"$RISA_CONTEXT_HOOK\" hook 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "StopFailure": [
       {
         "hooks": [
