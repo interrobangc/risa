@@ -100,6 +100,10 @@ ${prd_cmd} <command>
                               transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
                               --ci: the CI turns' tokens, their share, the runs and the tokens per run
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree, :5436)
+    db migrate [--dry-run]    bring the fleet hub's schema up to date (safe twice, and from two machines at
+                              once; a contract file waits for every project's pin); --dry-run lists what's pending
+    db status                 the hub's URL (no password), reachable or not, its schema, the lowest this release
+                              needs and the pending files; with no hub (machine.json hub.url, RISA_HUB_URL): exit 1
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background
@@ -350,7 +354,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
-known_cmds+=" message messages fleet job "
+known_cmds+=" message messages fleet job db "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -837,6 +841,7 @@ case $cmd in
     export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
     exec node "$bin/fleet.mjs" "$@" --main "$main"
     ;;
+  db) exec node "$bin/db-cli.mjs" "$@" --main "$main" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

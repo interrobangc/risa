@@ -36,6 +36,10 @@
 // (laneCapOf; absent: no machine-wide cap). `tags` (optional, top level): what this
 // machine offers placement, a list of `[a-z0-9-]+` with no repeats (tagsOf; absent: none).
 // Both go into the machine's record in the inbox store (fleet-machine.mjs).
+// `hub` (optional, top level; fleet-state): the fleet hub's database, `{ "url": "…" }`
+// with one string field, a `postgres://…` URL (or `pglite:<folder>` in dev). hubUrlOf
+// reads it: RISA_HUB_URL overrides it (set empty: no hub). Set it on a machine only once
+// every project there pins a release that reads it; an older release rejects the key.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -157,6 +161,18 @@ function tagProblems(v) {
   return problems;
 }
 
+/** The problems with the `hub` value, one line each. @param {unknown} v */
+function hubProblems(v) {
+  if (!isObject(v)) return ['hub: must be an object ({ "url": "postgres://…" })'];
+  const h = /** @type {Record<string, unknown>} */ (v);
+  /** @type {string[]} */
+  const problems = [];
+  for (const k of Object.keys(h)) if (k !== "url") problems.push(`hub.${k}: unknown key`);
+  if (typeof h.url !== "string" || !h.url.trim())
+    problems.push("hub.url: must be a string (the hub's database URL, postgres://…)");
+  return problems;
+}
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -196,7 +212,7 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags"].includes(k))
+    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub"].includes(k))
       problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
@@ -207,6 +223,7 @@ export function machineProblems(raw) {
   )
     problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
   if ("tags" in top) problems.push(...tagProblems(top.tags));
+  if ("hub" in top) problems.push(...hubProblems(top.hub));
   if (
     "headless" in top &&
     !(
@@ -265,7 +282,8 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
- *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[] }} Machine
+ *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
+ *   hub?: { url: string } }} Machine
  */
 
 /**
@@ -302,6 +320,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...(raw.headless ? { headless: raw.headless } : {}),
     ...("lanes" in raw ? { lanes: raw.lanes } : {}),
     ...("tags" in raw ? { tags: raw.tags } : {}),
+    ...("hub" in raw ? { hub: raw.hub } : {}),
   };
 }
 
@@ -332,6 +351,20 @@ export const laneCapOf = (machine) => machine?.lanes ?? null;
  * @returns {string[]}
  */
 export const tagsOf = (machine) => machine?.tags ?? [];
+
+/** The variable that names the hub's URL over the machine config's `hub.url`. */
+export const HUB_VAR = "RISA_HUB_URL";
+
+/**
+ * The hub's database URL: RISA_HUB_URL when set (empty: none), else `hub.url`, else null.
+ * @param {Machine | null | undefined} machine
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string | null}
+ */
+export function hubUrlOf(machine, env = process.env) {
+  if (env[HUB_VAR] !== undefined) return env[HUB_VAR] || null;
+  return machine?.hub?.url ?? null;
+}
 
 /** A path with its symlinks resolved, when it exists. @param {string} p */
 const real = (p) => {
