@@ -222,7 +222,7 @@ if ((narrow)); then
     echo "The slice changed no test file, so the tooling step runs no tooling test."
     exit 0
   }
-  echo "The tooling step runs only the slice's own test file(s) among the tooling tests, but none the unit step ran: ${own_files[*]}."
+  echo "The tooling step runs only the slice's own test file(s) among the tooling tests, those the unit step didn't run: ${own_files[*]}."
   for f in "${own_files[@]}"; do only+=(--file "$f"); done
   only+=(--ran)
 elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/projects ]]; then
