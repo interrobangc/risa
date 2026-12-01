@@ -1,11 +1,21 @@
 // `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { exitOf, jobState, listed, newId, ownerOf, readRecord, readRecords, runnerAlive } from "./job.mjs";
+import {
+  exitOf,
+  jobState,
+  listed,
+  newId,
+  ownerOf,
+  readRecord,
+  readRecords,
+  runnerAlive,
+  writeRecord,
+} from "./job.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
 const RISA = new URL("../bin/risa", import.meta.url).pathname;
@@ -13,12 +23,16 @@ const RISA = new URL("../bin/risa", import.meta.url).pathname;
 /** @type {string} */ let dir;
 /** @type {Record<string, string | undefined>} */ let env;
 
-const cli = (/** @type {string[]} */ args, extra = {}) => {
-  const r = spawnSync("node", [CLI, ...args], { encoding: "utf8", env: { ...env, ...extra } });
+const cli = (/** @type {string[]} */ args, extra = {}, /** @type {string | undefined} */ cwd = undefined) => {
+  const r = spawnSync("node", [CLI, ...args], { encoding: "utf8", env: { ...env, ...extra }, cwd });
   return { status: r.status, out: r.stdout, err: r.stderr.trim() };
 };
-const startJob = (/** @type {string[]} */ args, extra = {}) => {
-  const r = cli(["start", ...args], extra);
+const startJob = (
+  /** @type {string[]} */ args,
+  extra = {},
+  /** @type {string | undefined} */ cwd = undefined,
+) => {
+  const r = cli(["start", ...args], extra, cwd);
   expect(r.status, r.err).toBe(0);
   return r.out.trim();
 };
@@ -161,6 +175,41 @@ describe("risa job", () => {
     expect(out).toContain("mine");
     expect(out).not.toContain(theirs);
     expect(cli(["list"]).out).toContain(theirs);
+  });
+
+  it("list --mine keeps to the caller's checkout under a shared owner, and shows each job's checkout", () => {
+    const root = tempDir("risa-jobs-checkouts-");
+    const main = join(root, "main");
+    mkdirSync(main);
+    const git = (/** @type {string[]} */ args) =>
+      expect(spawnSync("git", args, { cwd: main, encoding: "utf8" }).status).toBe(0);
+    git(["init", "-q"]);
+    git(["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+    const [a, b] = ["fixes-1", "fixes-2"].map((n) => {
+      git(["worktree", "add", "-q", "-b", n, join(root, n)]);
+      return join(root, n);
+    });
+    const owner = { RISA_SESSION_NAME: "prd-fixes" };
+    const inA = startJob(["--label", "slice check", "--", "true"], owner, a);
+    const inB = startJob(["--label", "slice check", "--", "true"], owner, b);
+    const mineA = cli(["list", "--mine"], owner, a).out;
+    expect(mineA).toContain(inA);
+    expect(mineA).not.toContain(inB);
+    expect(mineA).toMatch(/ {2}fixes-1 {2}slice check/);
+    expect(cli(["list", "--mine"], owner, b).out).toContain(inB);
+    expect(cli(["list", "--mine"], owner, b).out).not.toContain(inA);
+    // A record from before `checkout` was kept matches on its cwd.
+    const old = readRecord(dir, inA);
+    delete old.checkout;
+    writeRecord(dir, old);
+    expect(cli(["list", "--mine"], owner, a).out).toContain(inA);
+    expect(cli(["list", "--mine"], owner, b).out).not.toContain(inA);
+    const all = cli(["list"], {}, a).out;
+    expect(all).toMatch(/ {2}fixes-2 {2}slice check/);
+    startJob(["--label", "trunk", "--", "true"], owner, main);
+    expect(cli(["list"], {}, main).out).toMatch(/ {2}main {2}trunk/);
+    expect(cli(["list", "--mine"], owner, main).out).not.toContain(inA);
+    removeTemp(root);
   });
 
   it("gives its usage on no or an unknown subcommand", () => {
