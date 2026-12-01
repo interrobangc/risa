@@ -20,6 +20,7 @@ import {
   hookDecision,
   inboxRotate,
   limitsFor,
+  liveSizes,
   messagesNote,
   sizeFromTranscript,
 } from "./context.mjs";
@@ -999,6 +1000,7 @@ describe("pnpm prd context", () => {
         over: true,
         overHard: false,
         note: "165k over soft",
+        userAt: null,
       });
       expect(byName["prd-stale"]).toMatchObject({ size: null, over: false, note: "no size yet" });
       expect(byName["prd-big"]).toMatchObject({ over: true, overHard: true, note: "260k OVER hard" });
@@ -1044,6 +1046,44 @@ describe("pnpm prd context", () => {
       const rest = (/** @type {any} */ r) => ({ ...r, label: undefined });
       for (const name of ["backlog", "prd-x"]) expect(rest(none[name])).toEqual(rest(starfleet[name]));
       expect(starfleet["prd-x"]).toMatchObject({ size: 50_000, limit: 120_000, hard: 225_000, over: false });
+    } finally {
+      child.kill();
+    }
+  });
+
+  it("gives each live row userAt: its own heartbeat record's promptAt under its pid, never an agent's", () => {
+    const child = spawn("sleep", ["600"], { stdio: "ignore" });
+    try {
+      const started = new Date().toISOString();
+      for (const name of ["prd-typed", "prd-other-pid", "prd-none", "prd-agent-only"])
+        writeFileSync(
+          join(sessions, `${name}.json`),
+          JSON.stringify({ pid: child.pid, kind: "prd", started }),
+        );
+      const beat = (name, file, record) => {
+        const dir = join(root, ".heartbeat", name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, file), JSON.stringify(record));
+      };
+      const typed = "2026-11-22T11:58:00.000Z";
+      beat("prd-typed", "session.json", { pid: child.pid, agent: null, promptAt: typed });
+      // An agent's later promptAt under the same pid never counts.
+      beat("prd-typed", "agent-1.json", {
+        pid: child.pid,
+        agent: "agent-1",
+        promptAt: "2026-11-22T11:59:00.000Z",
+      });
+      // A record left by an earlier session under the name: another pid.
+      beat("prd-other-pid", "session.json", { pid: PID, agent: null, promptAt: typed });
+      beat("prd-agent-only", "agent-2.json", { pid: child.pid, agent: "agent-2", promptAt: typed });
+      const rows = liveSizes(sessions, { flavor: "none" });
+      const byName = Object.fromEntries(rows.map((r) => [r.name, r.userAt]));
+      expect(byName).toEqual({
+        "prd-agent-only": null,
+        "prd-none": null,
+        "prd-other-pid": null,
+        "prd-typed": typed,
+      });
     } finally {
       child.kill();
     }
