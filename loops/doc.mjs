@@ -14,6 +14,8 @@
 // from the merged doc. The tool's own commands are `{{prd}}` and `{{backlog}}` in the
 // generic docs, filled from the config's tool names (the additions may use them too).
 //
+// `--additions-section <role> <heading>` prints that section of the role's additions
+// file alone (exit 1 when it has none): how a prompt tells a project replaces a part.
 // Exit 2 on an unknown role or section, a named file that is missing, or a role
 // that names both. Every prompt and core file names a role's doc through this
 // command, never by its path.
@@ -229,6 +231,22 @@ export function roleDoc(role, { config, root, section, genericDir = GENERIC_DIR 
   return part;
 }
 
+/**
+ * One ## section of a role's additions file alone, as roleDoc reads that file (its
+ * leading comment and pointer left out), or undefined when the role has no additions
+ * or they have no such section: whether a project replaces part of a generic doc, such
+ * as the backlog's _Fix topics_ (RISA-1324). A named file that is missing throws.
+ * @param {string} role
+ * @param {string} heading the heading's text, without its #s
+ * @param {{ config: Record<string, any>, root: string }} opts
+ */
+export function additionsSection(role, heading, { config, root }) {
+  const file = config.roles?.[role]?.additions;
+  if (!file) return undefined;
+  const additions = read(join(root, file), `the ${role} role's additions, ${file},`);
+  return sectionOf(dropPointer(additions.replace(LEADING_COMMENT, ""), role), heading);
+}
+
 /** The doc command, as its errors name it: the config's tool name, or the subcommand alone when the config won't load. */
 const docCommand = () => {
   try {
@@ -242,6 +260,14 @@ if (isMain(import.meta.url)) {
   const [role, ...rest] = process.argv.slice(2);
   try {
     const { config, root } = loadConfig();
+    // --additions-section <role> <heading>: that section of the role's additions alone,
+    // exit 1 when there is none (the prompts' own_fix_topics in prompts/shared.sh).
+    if (role === "--additions-section") {
+      const part = additionsSection(rest[0] ?? "", rest.slice(1).join(" "), { config, root });
+      if (part === undefined) process.exit(1);
+      process.stdout.write(part);
+      process.exit(0);
+    }
     if (!role || role === "help" || role === "--help") {
       process.stderr.write(
         `usage: ${toolCommands(config).prd} doc <role> [section]\n  the roles: ${knownRoles(config).join(", ")}\n`,
