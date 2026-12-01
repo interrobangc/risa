@@ -7,6 +7,7 @@ import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   exitOf,
+  idNameOf,
   jobState,
   listed,
   newId,
@@ -92,6 +93,12 @@ describe("ownerOf and newId", () => {
     expect(ownerOf({}, "/r/.loops/x-1", "/r")).toBe("x-1");
     expect(ownerOf({}, "/r", "/r")).toBe("main");
     expect(ownerOf({ RISA_SESSION_NAME: " " }, "/r", "/r")).toBe("main");
+  });
+
+  it("names the id after the linked worktree, else the owner (RISA-1361)", () => {
+    expect(idNameOf({ RISA_SESSION_NAME: "prd-x" }, "/r/.loops/x-1", "/r")).toBe("x-1");
+    expect(idNameOf({ RISA_SESSION_NAME: "prd-x" }, "/r", "/r")).toBe("prd-x");
+    expect(idNameOf({}, "/r", "/r")).toBe("main");
   });
 
   it("is <owner>-<yyyymmdd-hhmmss>-<4 hex>", () => {
@@ -192,6 +199,9 @@ describe("risa job", () => {
     const owner = { RISA_SESSION_NAME: "prd-fixes" };
     const inA = startJob(["--label", "slice check", "--", "true"], owner, a);
     const inB = startJob(["--label", "slice check", "--", "true"], owner, b);
+    // The id names the slice's worktree; the owner stays the shared session name (RISA-1361).
+    expect(inA).toMatch(/^fixes-1-\d{8}-\d{6}-[0-9a-f]{4}$/);
+    expect(readRecord(dir, inA).owner).toBe("prd-fixes");
     const mineA = cli(["list", "--mine"], owner, a).out;
     expect(mineA).toContain(inA);
     expect(mineA).not.toContain(inB);
@@ -206,7 +216,7 @@ describe("risa job", () => {
     expect(cli(["list", "--mine"], owner, b).out).not.toContain(inA);
     const all = cli(["list"], {}, a).out;
     expect(all).toMatch(/ {2}fixes-2 {2}slice check/);
-    startJob(["--label", "trunk", "--", "true"], owner, main);
+    expect(startJob(["--label", "trunk", "--", "true"], owner, main)).toMatch(/^prd-fixes-\d{8}-/);
     expect(cli(["list"], {}, main).out).toMatch(/ {2}main {2}trunk/);
     expect(cli(["list", "--mine"], owner, main).out).not.toContain(inA);
     removeTemp(root);
