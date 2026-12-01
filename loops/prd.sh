@@ -634,6 +634,8 @@ case $cmd in
     done
     dir=$loops/hotfix-$name
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
+    pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
     if ((open)); then
       wrapper=$(cd "$bin" && pwd)/session.sh
       if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
@@ -641,16 +643,16 @@ case $cmd in
         # and exit. Open a background tab instead, as `open --background` does.
         # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
-        line+=" --model $(printf %q "$model") --remote-control hotfix-$name"
+        line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
         exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background
       fi
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
-        --model "$model" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
+        --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
     fi
     echo
     echo "Start its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):"
-    echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
+    echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
     ;;
   start)
     topic=${1:?topic}
