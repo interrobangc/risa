@@ -27,14 +27,19 @@
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (`fleet` in .dispatch.json). A dry run prints
 // what it would write; a store failure is one line and a retry at the next due tick.
+// Once the inbox store's marker lists `digests` (fleet-state-2-2), the write is a row on
+// the hub (hub-records.mjs putRecord, kind `digest`, key the project) and no store commit;
+// a hub that is down or too old is that same failed-write line, the state unchanged.
 //
 // parseDigest is the readers' parser: a file that isn't JSON, or carries another `v`,
-// is an error naming the file, never a guess.
+// is an error naming the file, never a guess. digestsFromRows parses the hub's rows as
+// the files' texts are, each under the file name its project's digest would have.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { inboxStore } from "./config.mjs";
+import { putRecord } from "./hub-records.mjs";
 import { storeNameOf } from "./peers.mjs";
 
 /** The digest's format version. */
@@ -67,8 +72,11 @@ export class DigestError extends Error {
   }
 }
 
+/** A digest file's suffix in the store: `<project>.status.json`. */
+export const STATUS_SUFFIX = ".status.json";
+
 /** The store file of PROJECT's digest. @param {string} project */
-export const statusFileFor = (project) => `${project}.status.json`;
+export const statusFileFor = (project) => `${project}${STATUS_SUFFIX}`;
 
 const cap = (/** @type {unknown} */ s, /** @type {number} */ n) => {
   const t = typeof s === "string" ? s : s == null ? "" : String(s);
@@ -300,6 +308,28 @@ export function parseDigest(text, file) {
   return raw;
 }
 
+/**
+ * The hub's digest rows by project, each parsed as its file's text is (parseDigest, under
+ * the file name statusFileFor gives); a row that doesn't parse is a problem line instead.
+ * @param {{ key: string, record: unknown }[]} rows
+ * @returns {{ digests: Record<string, Digest>, problems: string[] }}
+ */
+export function digestsFromRows(rows) {
+  /** @type {Record<string, Digest>} */
+  const digests = {};
+  /** @type {string[]} */
+  const problems = [];
+  for (const { key, record } of rows) {
+    try {
+      digests[key] = parseDigest(String(JSON.stringify(record)), statusFileFor(key));
+    } catch (e) {
+      if (!(e instanceof DigestError)) throw e;
+      problems.push(e.message);
+    }
+  }
+  return { digests, problems };
+}
+
 const hash = (/** @type {unknown} */ x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 
 /** The urgent parts' hash and the whole digest's but `at`. Pure. @param {Digest} d */
@@ -338,14 +368,17 @@ export function digestDue(state, digest, now) {
 
 /**
  * One tick's digest step: builds the digest only when a write may be due by time, and
- * writes it through the store when one is. Returns the lines and the next state (a dry
- * run, a store failure and no write: the state as it was).
+ * writes it when one is: on the hub when the store's marker lists `digests`, else through
+ * the store. Returns the lines and the next state (a dry run, a failed write and no write:
+ * the state as it was). HUB, ENV and LOG go to putRecord (its defaults when absent).
  * @param {{ store: { write: (file: string, edit: (t: string | null) => string | null, message: string,
- *   opts?: { log?: (l: string) => void }) => string | null }, project: string,
- *   state?: DigestState, build: () => Digest, now: number, dryRun?: boolean }} opts
+ *   opts?: { log?: (l: string) => void }) => string | null,
+ *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, project: string,
+ *   state?: DigestState, build: () => Digest, now: number, dryRun?: boolean,
+ *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
  * @returns {{ lines: string[], state: DigestState }}
  */
-export function digestStep({ store, project, state = {}, build, now, dryRun = false }) {
+export function digestStep({ store, project, state = {}, build, now, dryRun = false, hub, env, log }) {
   const since = typeof state.at === "number" ? now - state.at : Infinity;
   if (since < URGENT_MS) return { lines: [], state };
   const digest = build();
@@ -355,8 +388,22 @@ export function digestStep({ store, project, state = {}, build, now, dryRun = fa
   const text = digestText(digest);
   const what = `${file} (${why}, ${Buffer.byteLength(text)} bytes${digest.cut.length ? `, cut: ${digest.cut.join(", ")}` : ""})`;
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
+  /** @type {boolean} */
+  let onHub;
   try {
-    store.write(file, () => text, `fleet: ${project}'s digest (${why})`, { log: () => {} });
+    const put = putRecord({
+      store,
+      markerKind: "digests",
+      kind: "digest",
+      key: project,
+      record: JSON.parse(text),
+      at: digest.at,
+      hub,
+      env,
+      log,
+    });
+    onHub = !("backend" in put);
+    if (!onHub) store.write(file, () => text, `fleet: ${project}'s digest (${why})`, { log: () => {} });
   } catch (e) {
     return {
       lines: [
@@ -365,7 +412,10 @@ export function digestStep({ store, project, state = {}, build, now, dryRun = fa
       state,
     };
   }
-  return { lines: [`fleet: wrote ${what}`], state: { at: now, ...digestHashes(digest) } };
+  return {
+    lines: [`fleet: wrote ${what}${onHub ? " to the hub" : ""}`],
+    state: { at: now, ...digestHashes(digest) },
+  };
 }
 
 /**

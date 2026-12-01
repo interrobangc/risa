@@ -17,10 +17,13 @@
 // reserved sums, over the account's other projects with a fresh digest (under 60 minutes),
 // the larger of each one's running lanes and its share. It only lowers: it never raises a
 // cap, stops a running lane or changes a row. budgetsNow and digestsNow read the store's
-// last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off.
+// last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off. Once the
+// marker lists `digests`, digestsNow reads the hub's rows (hub-records.mjs listRecords)
+// and lets its HubDown through: nothing stands in for a down hub.
 import { DEFAULT_CAPS, worktreeKind } from "./dispatch-pick.mjs";
-import { DigestError, parseDigest } from "./fleet-digest.mjs";
+import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.mjs";
+import { listRecords } from "./hub-records.mjs";
 
 /** The budgets file's store name. */
 export const BUDGET_FILE = "fleet-budget.json";
@@ -249,20 +252,25 @@ export function budgetsNow({ store, env = process.env }) {
 }
 
 /**
- * The digests by project from the store's last fetched copy (no fetch), as fleet.mjs
- * fleetOf reads them; a digest that doesn't read is left out.
+ * The digests by project, as fleet.mjs fleetOf reads them: the hub's rows when the store's
+ * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
+ * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
+ * listRecords (its defaults when absent).
  * @param {{ store: { names: (opts?: { fetch?: boolean }) => string[],
- *   read: (file: string, opts?: { fetch?: boolean }) => string | null } }} opts
+ *   read: (file: string, opts?: { fetch?: boolean }) => string | null },
+ *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
  * @returns {Record<string, import("./fleet-digest.mjs").Digest>}
  */
-export function digestsNow({ store }) {
+export function digestsNow({ store, hub, env, log }) {
+  const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
+  if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
   /** @type {Record<string, import("./fleet-digest.mjs").Digest>} */
   const out = {};
-  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(".status.json"))) {
+  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
     const text = store.read(file, { fetch: false });
     if (text === null) continue;
     try {
-      out[file.slice(0, -".status.json".length)] = parseDigest(text, file);
+      out[file.slice(0, -STATUS_SUFFIX.length)] = parseDigest(text, file);
     } catch (e) {
       if (!(e instanceof DigestError)) throw e;
     }

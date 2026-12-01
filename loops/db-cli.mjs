@@ -4,7 +4,9 @@
 //       migrations (hub-db.mjs migrate), one line each, or says nothing is pending;
 //       --dry-run lists them and applies nothing. A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
-//       digests name (fleet-budget.mjs digestsNow, the last fetched copy), none with no store.
+//       digests name (fleet-budget.mjs digestsNow, the last fetched copy), none with no store;
+//       once the marker lists `digests`, the hub's rows, and a hub that can't serve them is
+//       one line, exit 1, nothing migrated.
 //   node db-cli.mjs status [--main <main>]   the URL (its password masked), reachable or
 //       not, the schema, the lowest this release needs and the pending files; with an
 //       inbox store, the kinds its marker (fleet-live.json) puts on the hub.
@@ -28,7 +30,16 @@ import { configIn, inboxStore, loadConfig } from "./config.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { cutover, dispatchersHere } from "./db-cutover.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
-import { HubDown, LOWEST_SCHEMA, connect, migrate, migrationFiles, redact, schemaOf } from "./hub-db.mjs";
+import {
+  HubDown,
+  HubOld,
+  LOWEST_SCHEMA,
+  connect,
+  migrate,
+  migrationFiles,
+  redact,
+  schemaOf,
+} from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
@@ -67,16 +78,22 @@ function storeOf(main, env) {
   }
 }
 
+/** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
+const unserved = (e) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+
 /**
- * The pins from the inbox store's last fetched copy; none when there is no store or it
- * can't be read.
+ * The pins from the inbox store's digests (digestsNow: the hub's rows once the marker lists
+ * `digests`, else the last fetched copy); none when there is no store or it can't be read.
+ * A hub that can't serve the digests throws its HubDown or HubOld: never "no pins".
  * @param {string | undefined} main @param {Record<string, string | undefined>} env
  */
-function storePins(main, env) {
+export function storePins(main, env) {
   try {
     const store = storeOf(main, env);
-    return store ? pinsOf(digestsNow({ store })) : [];
-  } catch {
+    return store ? pinsOf(digestsNow({ store, env: /** @type {NodeJS.ProcessEnv} */ (env) })) : [];
+  } catch (e) {
+    if (unserved(e)) throw e;
     return [];
   }
 }
@@ -193,6 +210,18 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
       err,
     });
   }
+  /** @type {string[]} */
+  let pins = [];
+  // Read before connecting: the pins may be a hub call of their own.
+  if (verb === "migrate")
+    try {
+      pins = storePins(main, env);
+    } catch (e) {
+      err(
+        `db migrate: the hub is down or too old, so the pins (the digests' releases) could not be read: nothing migrated (${maskUrl(e instanceof Error ? e.message : String(e))})`,
+      );
+      return 1;
+    }
   let db;
   try {
     db = await connect(hub.url);
@@ -215,7 +244,6 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
       if (marker) out(marker);
       return 0;
     }
-    const pins = storePins(main, env);
     let got;
     try {
       got = await migrate(db, { pins, dryRun });
