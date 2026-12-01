@@ -35,10 +35,16 @@
     "@eslint/js": "10.0.1",
     "eslint": "10.15.0",
     "globals": "17.14.0",
+    "postgres": "4.1.1",
     "prettier": "3.10.1",
     "vitest": "5.1.0"
   },
-  "dependencies": {
+  "peerDependencies": {
     "postgres": "4.1.1"
+  },
+  "peerDependenciesMeta": {
+    "postgres": {
+      "optional": true
+    }
   }
 }

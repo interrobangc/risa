@@ -8,7 +8,8 @@
 //   tx(fn) runs fn({ query, exec }) in one transaction; end() closes.
 //   Both packages are imported here, inside connect, never at the top: a release without
 //   node_modules loads this module and every module importing it. A client that can't be
-//   loaded, or a server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
+//   loaded (HubDown names install.mjs's command for it, the one `risa install` runs), or a
+//   server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
 // - migrate(db, { dir, pins, dryRun }): under an advisory lock, applies each numbered file
 //   in dir (NNN-<name>.sql) not yet recorded in schema_migrations, each in a transaction of
 //   its own that records it, in number order. A file opening with `-- contract: <version>`
@@ -21,6 +22,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { peerInstallLine } from "./install.mjs";
 
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
@@ -77,7 +79,7 @@ export async function connect(url) {
 }
 
 async function connectPostgres(url) {
-  const { default: postgres } = await load("postgres", "pnpm install --prod --frozen-lockfile");
+  const { default: postgres } = await load("postgres", peerInstallLine(RELEASE_DIR, "postgres"));
   const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
   const face = (s) => ({
     query: async (text, params = []) => [...(await s.unsafe(text, params))],
