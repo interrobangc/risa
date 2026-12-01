@@ -819,6 +819,20 @@ describe("risa start's design gate (RISA-1412)", () => {
     expect(branched()).toBe(true);
   });
 
+  it("a topic with no row, or a project with no registry, isn't a design topic: it starts as before", () => {
+    const { repo, prd } = project();
+    expect(prd("start", "plain").err).not.toMatch(/design review|gate failed/);
+    expect(git(repo, "branch", "--list", "prd/plain").stdout.trim()).not.toBe("");
+    writeFileSync(join(repo, "plans/backlog.md"), "# Backlog tracker\n\n## Items\n");
+    git(repo, "commit", "-q", "-am", "no registry");
+    expect(prd("start", "d").err).not.toMatch(/design review|gate failed/);
+    expect(git(repo, "branch", "--list", "prd/d").stdout.trim()).not.toBe("");
+    rmSync(join(repo, "plans/backlog.md"));
+    git(repo, "commit", "-q", "-am", "no backlog");
+    expect(prd("start", "other").err).not.toMatch(/design review|gate failed/);
+    expect(git(repo, "branch", "--list", "prd/other").stdout.trim()).not.toBe("");
+  });
+
   it("names findings recorded for the current plan", () => {
     const { prd } = project();
     prd(
