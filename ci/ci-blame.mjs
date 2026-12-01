@@ -19,6 +19,7 @@ import {
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
+import { keepsVerdict } from "../loops/check-plan.mjs";
 import { backlogIds, branchKinds } from "../loops/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
@@ -255,17 +256,58 @@ export async function splitAgainstDev({ branch, verdict, run, waitMin, trunk = t
   return { devSha, failures, split, ids, code: blameExit(split, failures.partial) };
 }
 
+/** How many first-parent commits blame looks back for a verdict behind the tip. */
+const BLAME_WALK = 20;
+
 /**
- * `ci blame`: split the latest file or brake verdict against the trunk's tip.
+ * The newest verdict behind a tip that has none (RISA-1378): back along the first
+ * parent, past only commits whose own files keep a verdict (keepsVerdict: docs,
+ * tooling or CI's lists), as the gate's walk does without its syncs. Null when
+ * GitHub can't be read; a null verdict when none is found.
+ * @param {Io} io
+ * @param {string} tip
+ * @returns {{ sha: string, verdict: any, run: Run | null } | null}
+ */
+function verdictBehind(io, tip) {
+  const none = { sha: tip, verdict: null, run: null };
+  const log = io.git(["rev-list", "--first-parent", `--max-count=${BLAME_WALK}`, tip]);
+  if (!log.ok || !log.out) return none;
+  const commits = log.out.split("\n");
+  for (let i = 1; i < commits.length; i++) {
+    const after = /** @type {string} */ (commits[i - 1]);
+    const diff = io.git(["diff", "--name-only", "--no-renames", `${after}^1`, after]);
+    if (!diff.ok || !keepsVerdict(diff.out ? diff.out.split("\n") : [])) return none;
+    const sha = /** @type {string} */ (commits[i]);
+    const found = findVerdict({ sha }, io);
+    if (found === null) return null;
+    if (found.verdict) return { sha, ...found };
+  }
+  return none;
+}
+
+/**
+ * `ci blame`: split the latest file or brake verdict against the trunk's tip, or,
+ * with none on the tip, the verdict behind only docs, tooling or CI lists.
  * @param {{ branch: string, sha: string, json?: boolean, waitMin?: number }} request
  * @param {Io} realLog
  */
-export async function blame({ branch, sha, json = false, waitMin = DEFAULT_WAIT_MIN }, realLog) {
+export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_WAIT_MIN }, realLog) {
   const io = json ? { ...realLog, log: () => {} } : realLog;
-  const found = findVerdict({ sha }, io);
+  let found = findVerdict({ sha: tip }, io);
+  let sha = tip;
+  if (found && !found.verdict) {
+    const behind = verdictBehind(io, tip);
+    if (behind?.verdict) {
+      sha = behind.sha;
+      io.log(
+        `blame: no verdict on ${tip.slice(0, 8)}; reading ${sha.slice(0, 8)}'s (only docs, tooling or CI lists since)`,
+      );
+    }
+    found = behind && { verdict: behind.verdict, run: behind.run };
+  }
   if (found === null) return unknown(realLog, "GitHub can't be reached");
   const { verdict, run } = found;
-  if (!verdict) return unknown(realLog, `no verdict for ${sha.slice(0, 8)}`);
+  if (!verdict) return unknown(realLog, `no verdict for ${tip.slice(0, 8)}`);
   if (verdict.kind !== "file" && verdict.kind !== "brake")
     return unknown(realLog, `blame reads a file or brake verdict; this one is ${verdict.kind}`);
   const trunk = trunkBranch();
