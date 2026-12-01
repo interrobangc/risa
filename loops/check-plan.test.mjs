@@ -1006,6 +1006,22 @@ describe("planBudget", () => {
     expect(planBudget(two).warnings).toEqual([{ slice: 1, text: "Check names 2 test files, not one" }]);
   });
 
+  it("takes Check: none with Tests: none as no test file on purpose, and warns when Tests names a tier", () => {
+    const docs = budgetPlan(
+      slice(
+        1,
+        " · Blocked by: none · Check: none (docs: pnpm format:check, pnpm docs:budget, pnpm docs:headings)",
+      ).replace("Tests: unit", "Tests: none"),
+    );
+    expect(planBudget(docs).warnings).toEqual([]);
+    const bare = budgetPlan(
+      slice(1, " · Blocked by: none · Check: none").replace("Tests: unit", "Tests: none"),
+    );
+    expect(planBudget(bare).warnings).toEqual([]);
+    const tested = budgetPlan(slice(1, " · Blocked by: none · Check: none (docs only)"));
+    expect(planBudget(tested).warnings).toEqual([{ slice: 1, text: "Check names 0 test files, not one" }]);
+  });
+
   it("reads waves from Blocked by, then the Status table, then the slices after the last merged one", () => {
     // Blocked by: slice 4 waits for 3, so they never run at once.
     const chained = budgetPlan([shareA, shareB.replace("Blocked by: none", "Blocked by: 3")].join("\n"));

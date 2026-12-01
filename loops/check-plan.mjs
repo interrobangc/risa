@@ -66,7 +66,16 @@ import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { branchKinds, loadConfig } from "./config.mjs";
 import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
-import { FILE_EXT, mergedSlices, sliceFields, sliceRows, sliceSections } from "./slice-fields.mjs";
+import {
+  FILE_EXT,
+  NO_CHECK,
+  isFieldsLine,
+  mergedSlices,
+  parseFieldsLine,
+  sliceFields,
+  sliceRows,
+  sliceSections,
+} from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
@@ -953,6 +962,22 @@ export function runningTopics(cwd, own) {
 }
 
 /**
+ * Does a slice's fields line give `Check: none`, alone or then a parenthesised note
+ * (`none (docs: pnpm format:check, …)`)? With `Tests: none` too, that is a slice with
+ * no test file on purpose, not a Check naming 0 files (RISA-1467).
+ * @param {string} body a slice section's body (sliceSections)
+ */
+function checkIsNone(body) {
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    if (!isFieldsLine(line)) return false;
+    const { values } = parseFieldsLine(line);
+    if ("check" in values) return NO_CHECK.test(values.check.trim());
+  }
+  return false;
+}
+
+/**
  * The budget warnings for a plan's open slices (openSlices). `errors` are the fields
  * errors sliceFields gives those slices (an unknown Model), its own messages.
  * @param {string} planText
@@ -976,7 +1001,7 @@ export function planBudget(planText, { merged = mergedSlices([planText]) } = {})
         text: `Build changes ${files.length} files (budget: about ${BUILD_FILES}): split it`,
       });
     if (!f.given.includes("check")) warnings.push({ slice: n, text: "no Check field (its one test file)" });
-    else if (f.check.length !== 1)
+    else if (f.check.length !== 1 && !(checkIsNone(body) && !f.tests.length))
       warnings.push({ slice: n, text: `Check names ${f.check.length} test files, not one` });
   }
   const { waves, wavesFrom } = sliceWaves(planText, slices, merged);
