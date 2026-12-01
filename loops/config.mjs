@@ -188,6 +188,9 @@ export const SHAPE = [
   ["commands.projectTests", "command?"],
   ["commands.typecheck", "command"],
   ["commands.typegen", "command"],
+  // Lints the whole checkout: an unsynced landing runs it on the temporary merge when dev
+  // brought only files of `"unsynced": "lint"` rules (none: such a landing syncs).
+  ["commands.lint", "command?"],
   // Commands the prompts name: the tooling tests (else the check), the log (else git's) and
   // the docs' size budget (else none).
   ["commands.toolingTests", "command?"],

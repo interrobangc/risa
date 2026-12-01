@@ -37,7 +37,8 @@
 # The unsynced landing: when dev's commits since the last sync share no file with
 # the branch and bring no risky one (dev-brought.mjs), land typechecks a temporary
 # merge in the branch's worktree (unsynced.sh, in a check lease; none for a
-# Markdown-only diff) and lands the unsynced tip, saying so in the merge body and
+# Markdown-only diff; a typecheck and lint when dev's only risky files are of rules
+# with `"unsynced": "lint"`) and lands the unsynced tip, saying so in the merge body and
 # the report. Never with --fixes, with --force unless --by-user, on the branch's own brake verdict,
 # on a known dev brake (a brake verdict on the tip of dev it measures against or
 # on origin/dev's tip after a fetch, or a live dev-brake notice; no verdict is not
@@ -514,16 +515,18 @@ run_gate() {
   checkline="CI $kind at $ran on ${at:0:7} (run $gate_run)"
   echo "check: $checkline"
 }
-# typecheck_merge DEV → the temporary merge's typecheck, in a check lease taken
+# typecheck_merge DEV [lint] → the temporary merge's typecheck (and lint, with
+# `lint`: the verdict asked for it), in a check lease taken
 # (a failed or lease-less one sets resync_why; other failures refuse),
 # from the main checkout (so the worktree's own leases can be told apart). TERM
 # and INT reach it: a background job ignores INT, so both go on as TERM. A
 # landing's check: it takes a freed slot ahead of slice checks (RISA_LEASE_PRIORITY).
 typecheck_merge() {
-  local here pid rc=0
+  local here pid rc=0 what=typecheck
+  [[ -z ${2:-} ]] || what="typecheck and lint"
   here=$(cd "$(dirname "$0")" && pwd)
-  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
-    "$here/unsynced.sh" typecheck "$dir" "$(git -C "$main" rev-parse "$branch")" "$1") &
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/lease.sh" run check --label "unsynced $what of $branch" -- \
+    "$here/unsynced.sh" typecheck "$dir" "$(git -C "$main" rev-parse "$branch")" "$1" ${2:+"$2"}) &
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
   wait "$pid" || rc=$?
@@ -532,7 +535,11 @@ typecheck_merge() {
   case $rc in
     0) ;;
     3) drift_refusal "the merge with $drift_ref conflicts" ;;
-    4) resync_why="the merged result doesn't typecheck"; return 0 ;;
+    4)
+      resync_why="the merged result doesn't typecheck"
+      [[ -z ${2:-} ]] || resync_why="the merged result doesn't pass its typecheck and lint"
+      return 0
+      ;;
     5) drift_refusal "its worktree holds a check or browser lease" ;;
     6) drift_refusal "$dir isn't clean at $branch's tip" ;;
     75) resync_why="no check lease came free for the typecheck"; return 0 ;;
@@ -570,13 +577,13 @@ refuse_dev_brake() {
 land_unsynced() {
   [[ -n $unsynced ]] || return 0
   [[ $gate_kind != brake ]] || drift_refusal "CI reads a brake, so it lands only synced"
-  local tip0 pass go now base n ran
+  local tip0 pass go now base lint n ran
   tip0=$(git -C "$main" rev-parse "$branch")
   for pass in 1 2; do
-    IFS=$'\t' read -r go now base <<< "$(unsynced_verdict "$drift_ref" "$branch")"
+    IFS=$'\t' read -r go now base lint <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$now; return 0; fi
     refuse_dev_brake "$now"
-    [[ -z $unsynced_tc ]] || typecheck_merge "$now"
+    [[ -z $unsynced_tc ]] || typecheck_merge "$now" "$lint"
     [[ -z $resync_why ]] || return 0
     if [[ $drift_ref == origin/* ]]; then
       git -C "$main" fetch --quiet origin "$trunk" || drift_refusal "couldn't read origin/$trunk again"
@@ -592,9 +599,12 @@ land_unsynced() {
   [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || die "$branch's tip moved during the typecheck: nothing landed"
   n=$(unsynced_commits "$base" "$now")
   ran="only the merged result's typecheck ran"
+  [[ -z $lint ]] || ran="only the merged result's typecheck and lint ran"
   [[ -n $unsynced_tc ]] || ran="Markdown only, so no typecheck ran"
   ((n == 1)) && n="1 commit" || n="$n commits"
   unsynced_line="Landed on an unsynced tip: $trunk had $n since the last sync, sharing no file with it"
+  # Dev brought lint rules: the body says the merge was linted under them.
+  [[ -z $lint || -z $unsynced_tc ]] || unsynced_line+="; only the merged result's typecheck and lint ran"
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, sharing no file with it; $ran"
   echo "$unsynced_report"
 }

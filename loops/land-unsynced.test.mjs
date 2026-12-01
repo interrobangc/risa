@@ -91,6 +91,7 @@ if [[ $1 == typecheck ]]; then
   [[ -z "\${PNPM_HANG:-}" ]] || { touch "$PNPM_HANG"; sleep 30; }
   [[ -z "\${PNPM_FAIL:-}" ]] || { echo "a type error" >&2; exit 2; }
 fi
+if [[ $1 == lint && -n "\${PNPM_LINT_FAIL:-}" ]]; then echo "a lint error" >&2; exit 1; fi
 exit 0
 `,
     );
@@ -150,6 +151,43 @@ exit 0
     const r = go(conf);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(steps()).toEqual(["gen:types", "tsc"]);
+    atTip();
+  });
+
+  // RISA-1455: the ESLint config's rule says "unsynced": "lint", and the config has a lint command.
+  const lintRule = () => {
+    const conf = sample((c) => (c.commands.lint = "pnpm lint"));
+    const rules = join(root, JSON.parse(readFileSync(conf.RISA_CONFIG, "utf8")).paths.checkPlanRules);
+    const raw = JSON.parse(readFileSync(rules, "utf8"));
+    for (const r of raw.reachesCode) if (r.match.includes("eslint")) r.unsynced = "lint";
+    writeFileSync(rules, JSON.stringify(raw));
+    return conf;
+  };
+
+  it("lands over a lint rule's file once the merge typechecks and lints, and says so", () => {
+    started();
+    toDev({ "eslint.config.js": "export default [];" });
+    const r = go(lintRule());
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(steps()).toEqual(["typegen", "typecheck", "lint"]);
+    expect(r.stdout).toContain(
+      "landed on an unsynced tip: `dev` had 1 commit since the last sync, sharing no file with it; only the merged result's typecheck and lint ran",
+    );
+    expect(r.stdout).toMatch(
+      /--body Landed\\? on\\? an\\? unsynced\\? tip:.*typecheck\\? and\\? lint\\? ran/,
+    );
+    atTip();
+  });
+
+  it("refuses a lint rule's file with the drift refusal when the merge doesn't lint", () => {
+    started();
+    toDev({ "eslint.config.js": "export default [];" });
+    const r = go({ ...lintRule(), PNPM_LINT_FAIL: "1" });
+    expect(r.status).not.toBe(0);
+    expect(steps()).toEqual(["typegen", "typecheck", "lint"]);
+    expect(r.stderr).toContain("has moved since prd/throwaway-x last synced");
+    expect(r.stderr).toContain("the merged result doesn't pass its typecheck and lint");
+    expect(r.stdout).not.toContain("landed on an unsynced tip");
     atTip();
   });
 
