@@ -14,7 +14,11 @@
 //   killed, so a child it left in the background can't outlive the test; a watchdog
 //   inside the group kills it at the limit even when this process dies first.
 //   opts.hold keeps the group alive for the caller to inspect; r.stopGroup() ends it
-//   (this process's exit does too).
+//   (this process's exit does too). Neither the wrapper shell nor a bash -c the
+//   caller runs reads an rc file (RISA-1415): bash -c with a socket on stdin and no
+//   SHLVL takes itself for an ssh session and sources ~/.bashrc, which can rewrite
+//   PATH. The wrapper runs with --norc --noprofile, and the env gets SHLVL=1 unless
+//   the caller's env sets it.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,13 +98,18 @@ const WRAP = '( sleep "$1"; kill -KILL -- -$$ ) </dev/null >/dev/null 2>&1 & shi
  * @param {import("node:child_process").SpawnSyncOptions & { limit?: number, hold?: boolean }} [opts]
  */
 export function runGroup(cmd, args = [], opts = {}) {
-  const { limit = 120, hold = false, ...rest } = opts;
-  const r = spawnSync("bash", ["-c", WRAP, "risa-test-group", String(limit + 5), cmd, ...args], {
-    ...rest,
-    detached: true,
-    timeout: limit * 1000,
-    killSignal: "SIGKILL",
-  });
+  const { limit = 120, hold = false, env = process.env, ...rest } = opts;
+  const r = spawnSync(
+    "bash",
+    ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit + 5), cmd, ...args],
+    {
+      ...rest,
+      env: env.SHLVL === undefined ? { ...env, SHLVL: "1" } : env,
+      detached: true,
+      timeout: limit * 1000,
+      killSignal: "SIGKILL",
+    },
+  );
   const pgid = r.pid;
   const stopGroup = () => pgid && killGroup(pgid);
   if (hold && pgid) groups.add(pgid);
