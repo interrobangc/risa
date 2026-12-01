@@ -5,10 +5,9 @@
 // no digest or no store the render is byte-equal to one whose block's command prints
 // nothing. Never ~/.risa, never the network. All projects, machines and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { digestOf, digestText } from "./fleet-digest.mjs";
@@ -23,6 +22,7 @@ import {
   setRank,
 } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-prompt-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -110,10 +110,7 @@ const project = (/** @type {string} */ name, /** @type {Record<string, any>} */ 
   const path = join(root, `${name}.json`);
   writeFileSync(path, JSON.stringify({ ...sample, name, ...config }));
   makeRepo(main, { config: path });
-  cpSync(fileURLToPath(new URL("../backlog", import.meta.url)), join(main, "backlog"), {
-    recursive: true,
-    filter: (src) => !src.endsWith(".test.mjs"),
-  });
+  copyBacklog(main);
   return main;
 };
 const bakery = project("bakery", { inbox: { repo: remote } });

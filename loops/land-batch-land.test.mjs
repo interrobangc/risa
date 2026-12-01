@@ -4,15 +4,7 @@
 // stubbed (`gate` lands, except a batch/ ref when $BATCH_GATE_CODE is set; every call
 // logged). The window and the polls take short values through their seams.
 import { execFileSync, spawn } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -159,9 +151,7 @@ beforeEach(() => {
   writeFileSync(join(root, "bin", "gh"), GH);
   writeFileSync(join(root, "bin", "pnpm"), PNPM);
   chmodSync(join(root, "bin", "pnpm"), 0o755);
-  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\nbacklog/lock.mjs\n");
-  // The queue's lock (land-batch.mjs's one import outside loops/).
-  copyFileSync(new URL("../backlog/lock.mjs", import.meta.url), join(repo, "backlog", "lock.mjs"));
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
   commit({ "ci/ci.mjs": CI }, "chore: the stubbed CI command");
   git("push", "-q", "origin", "dev");
   alpha = member("prd/alpha", { "web/alpha.ts": "a" });
