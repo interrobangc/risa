@@ -36,6 +36,9 @@ ${prd_cmd} <command>
                               dispatcher) and its step (nudge, answer, to-user, restart) with the line to run
     tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
     tend --watch              exit printing the keys of items new since it started (every \$RISA_TEND_POLL s, 30)
+    coordinator [--json]      the coordinator: live or none, then each open note on the hub (its id, age, text)
+    coordinator note <text>   file a thread in flight as a note on the hub (at most 500 characters); prints its id
+    coordinator done <id>...  remove those notes (a thread closed)
     ready [topic]             the ready-to-land report: link, what it addresses, blockers
     backlog <command>         the backlog and the PRD registry: ${backlog_cmd} help lists its commands
 
@@ -373,6 +376,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
 known_cmds+=" message messages fleet job db activity "
+known_cmds+=" coordinator "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -856,6 +860,7 @@ case $cmd in
     fi
     ;;
   tend) RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} exec node "$bin/tend.mjs" "$@" ;;
+  coordinator) exec node "$bin/coordinator.mjs" "$@" --main "$main" ;;
   ask | asks | answer)
     # The asking session and topic default to the worktree's: plan-<t> → plan-<t>, else prd-<topic>.
     export RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks}

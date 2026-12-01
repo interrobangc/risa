@@ -24,6 +24,10 @@
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
 //       cd <main> && <this checkout>/loops/session.sh tender --kind tender [--managed] -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
+//   - the coordinator (the project's standing session, kind and name
+//     `coordinator`), always fresh in the main checkout under the Remote Control
+//     name `coordinator (<project>)` (risa.json's name), on opus whatever the record says:
+//       cd <main> && <this checkout>/loops/session.sh coordinator --kind coordinator [--managed] -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
 //   - the inbox session, always fresh through `prd.sh inbox` (which checks its
 //     bare directory and gives it its settings), in its recorded directory, on
 //     prd.sh's inbox model (Opus at low effort) whatever the record says, so
@@ -73,19 +77,19 @@
 // CLI: node open-session.mjs <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
 //      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
 //      a headless launch adds headless: true and fallback)
-//      node open-session.mjs --main <name> <main checkout>   the same, for a backlog, recovery, inbox or tender record
+//      node open-session.mjs --main <name> <main checkout>   the same, for a backlog, recovery, inbox, tender or coordinator record
 // Env: the Claude folders' stand-ins for tests (host.mjs); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_TENDER_MODEL (the tender's model, default sonnet); RISA_SESSIONS_DIR (default .sessions beside the worktree).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.mjs";
 import { isLive, processOf, readRecord } from "./sessions.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, configIn, loadConfig, toolCmd } from "./config.mjs";
 import { DEFAULT_PERMISSION_MODE, loadMachineConfig, permissionModeOf } from "./machine.mjs";
 import {
   claudeChoiceFor,
@@ -127,11 +131,15 @@ const MAIN_PROMPTS = /** @type {Record<string, string>} */ ({
   recovery: "recover",
   inbox: "inbox",
   tender: "tender",
+  coordinator: "coordinator",
 });
 
 /** The tender's session and Remote Control name, and its model when RISA_TENDER_MODEL names none. */
 const TENDER = "tender";
 const TENDER_MODEL = "sonnet";
+/** The coordinator's session name and model, whatever its record says. */
+const COORDINATOR = "coordinator";
+const COORDINATOR_MODEL = "opus";
 
 /** The inbox session's directory: its record's, else RISA_INBOX_DIR, else ~/.risa/inbox (prd.sh's). */
 export function inboxDirOf(/** @type {{ dir?: string } | null | undefined} */ record, env = process.env) {
@@ -282,17 +290,20 @@ export function chooseCommand({
 }
 
 /**
- * A backlog, recovery, inbox or tender session's command: always fresh, under its own
+ * A backlog, recovery, inbox, tender or coordinator session's command: always fresh, under its own
  * name; the main checkout on its recorded model, or the inbox's own directory
  * on prd.sh's inbox model. The tender: the main checkout, Remote Control name
  * `tender`, on ENV's RISA_TENDER_MODEL (default sonnet), whatever its record says.
+ * The coordinator: the main checkout, Remote Control name `coordinator (<PROJECT>)`
+ * (PROJECT: risa.json's name, default the main checkout's folder name), on opus,
+ * whatever its record says.
  * The main backlog session (backlog) comes back under a new captain's name
  * (captain.mjs: CAPTAIN, else one unlike its record's remote), which is also
  * its tab's `title`; every other one keeps its recorded Remote Control name.
  * @param {{ name: string, main: string,
  *   record: { kind?: string, managed?: boolean, model?: string, remote?: string, dir?: string },
  *   wrapper?: string, inboxDir?: string, captain?: string, env?: NodeJS.ProcessEnv,
- *   permissionMode?: string }} s
+ *   permissionMode?: string, project?: string }} s
  */
 export function chooseMainCommand({
   name,
@@ -303,12 +314,13 @@ export function chooseMainCommand({
   captain,
   env = process.env,
   permissionMode = DEFAULT_PERMISSION_MODE,
+  project = basename(main),
 }) {
   const kind = record.kind ?? "";
   const role = MAIN_PROMPTS[kind];
   if (!role)
     throw new Error(
-      `open: ${name} is a ${kind || "kindless"} record, not a backlog, recovery or inbox one, nor the tender`,
+      `open: ${name} is a ${kind || "kindless"} record, not a backlog, recovery or inbox one, nor the tender or the coordinator`,
     );
   const managed = record.managed === true;
   if (kind === "inbox")
@@ -324,15 +336,20 @@ export function chooseMainCommand({
         `${managed ? " --managed" : ""}`,
     };
   const tender = kind === "tender";
+  const coordinator = kind === COORDINATOR;
   const model = tender
     ? env.RISA_TENDER_MODEL || TENDER_MODEL
-    : (record.model ?? (kind === "recovery" ? null : DEFAULT_MODEL));
+    : coordinator
+      ? COORDINATOR_MODEL
+      : (record.model ?? (kind === "recovery" ? null : DEFAULT_MODEL));
   const captained = kind === "backlog" && name === CAPTAIN_SESSION;
   const remote = tender
     ? TENDER
-    : captained
-      ? (captain ?? pickCaptain(record.remote))
-      : record.remote || name;
+    : coordinator
+      ? `${COORDINATOR} (${project})`
+      : captained
+        ? (captain ?? pickCaptain(record.remote))
+        : record.remote || name;
   return {
     session: name,
     ...(captained ? { title: remote } : {}),
@@ -364,10 +381,19 @@ export function chooseMainFor(
   const record = readRecord(sessions, name);
   if (!record || !MAIN_PROMPTS[record.kind ?? ""])
     throw new Error(
-      `open: no worktree ${name}, and no recorded backlog, recovery, inbox or tender session of that name`,
+      `open: no worktree ${name}, and no recorded backlog, recovery, inbox, tender or coordinator session of that name`,
     );
   refuseLive(name, record);
-  return chooseMainCommand({ name, main, record, permissionMode: permissionModeOf(loadMachineConfig()) });
+  // The coordinator's Remote Control name carries the project's name (risa.json's, else the folder's).
+  const file = record.kind === COORDINATOR ? configIn(main) : null;
+  const project = file ? loadConfig({ path: file }).config.name : undefined;
+  return chooseMainCommand({
+    name,
+    main,
+    record,
+    permissionMode: permissionModeOf(loadMachineConfig()),
+    ...(project ? { project } : {}),
+  });
 }
 
 /** The main checkout of DIR's repository: its first worktree. */

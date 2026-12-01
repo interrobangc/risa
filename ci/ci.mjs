@@ -29,6 +29,9 @@
 //       dev brought, carrying the pre-sync verdict), requests the run when there is
 //       none, and decides (gate.mjs). Exit 0 lands; else the verdict kind's code. --out writes
 //       key=value lines for land.sh; --peek reads only: no run, no blame, no filing.
+//   ci cancel <sha>
+//       cancels the commit's live runs on ci/ refs and deletes those refs (land's
+//       watcher, when the trunk moves under a landing's run): exit 0, or 5.
 //   ci status <branch>…
 //       each branch's latest whole-tier verdict, cached, for the status command.
 //   ci candidate cut [<commit>] | fix <commit> | status
@@ -80,6 +83,7 @@ import { fileFlakes, fileSecondZone, fileZoneVerdict } from "./ci-file.mjs";
 import { gate } from "./ci-gate.mjs";
 import { EXIT, WORKFLOW_NAME, exitFor, realIo } from "./ci-io.mjs";
 import {
+  cancelRuns,
   deleteRef,
   findTipVerdict,
   findVerdict,
@@ -181,13 +185,17 @@ export async function main(/** @type {string[]} */ argv, io = realIo()) {
         ? await blame({ branch, sha, json }, io)
         : fileFlakes({ branch, sha, base, runId, noPush }, io);
     }
+    if (argv[0] === "cancel") {
+      if (argv.length !== 2) throw new Error("usage: ci cancel <sha>");
+      return cancelRuns({ sha: resolve(io, argv[1]).sha }, io);
+    }
     if (argv[0] === "gate") {
       const { ref, ...request } = parseGateArgs(argv.slice(1));
       return await gate({ ...resolve(io, ref), ...request }, io);
     }
     if (argv.length > 1 || argv[0]?.startsWith("-"))
       throw new Error(
-        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
+        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
       );
     return latestVerdict({ sha: resolve(io, argv[0] ?? null).sha }, io);
   } catch (e) {

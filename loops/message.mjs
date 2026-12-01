@@ -26,6 +26,11 @@
 // (outbox.mjs; queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
 // watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
+// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the mailbox's
+// one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
+// `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main
+// checkout's .loops/.sessions) prints YIELD_LINE and exits 0, marking nothing delivered,
+// at its start and again before it takes each batch (agent-roles).
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -53,7 +58,8 @@ import {
 } from "./messages.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
-import { readRecords } from "./sessions.mjs";
+import { readRecord, readRecords } from "./sessions.mjs";
+import { coordinatorLiveIn } from "./coordinator.mjs";
 
 /** --wait's poll, in ms, when the mailbox folder can't be watched. */
 export const POLL_MS = 1000;
@@ -337,14 +343,28 @@ function parse(argv, valued, flags = []) {
   return { opts, rest };
 }
 
+/** What `messages --wait` prints, as the main backlog session, while a coordinator is live. */
+export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
+
+/**
+ * The caller's yield test: for the main backlog session, a check of whether a coordinator
+ * is live now; for any other caller null (it never yields).
+ * @param {string} main @param {NodeJS.ProcessEnv} env
+ */
+function yieldTest(main, env) {
+  const sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  if (env.RISA_SESSION_NAME !== "backlog" || readRecord(sessions, "backlog")?.kind !== "backlog") return null;
+  return () => coordinatorLiveIn(sessions);
+}
+
 /**
  * Blocks until DIR holds an undelivered message, then prints them and marks them
- * delivered. Reads on each change in the folder (one watch, closed on return) and
+ * delivered; with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing. Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way.
- * @param {string} dir @param {NodeJS.ProcessEnv} env
+ * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
  */
-async function waitForMessages(dir, env) {
+async function waitForMessages(dir, env, yields = null) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   /** @type {(() => void) | null} */
   let wake = null;
@@ -369,6 +389,10 @@ async function waitForMessages(dir, env) {
     for (;;) {
       const waiting = listMessages(dir).filter((m) => !m.deliveredAt);
       if (waiting.length) {
+        if (yields?.()) {
+          console.log(YIELD_LINE);
+          return;
+        }
         console.log(formatMessages(waiting, Date.now(), readConsoleKey()));
         markDelivered(
           dir,
@@ -402,7 +426,12 @@ async function messages(argv, main) {
     return;
   }
   if (opts.wait) {
-    await waitForMessages(dir, process.env);
+    const yields = yieldTest(main, process.env);
+    if (yields?.()) {
+      console.log(YIELD_LINE);
+      return;
+    }
+    await waitForMessages(dir, process.env, yields);
     return;
   }
   const list = listMessages(dir);
