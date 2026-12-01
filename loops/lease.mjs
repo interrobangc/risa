@@ -8,7 +8,8 @@
 //   try { … } finally { await lease.release(); }
 //
 // It waits while every lease of the kind is taken (lease.sh's messages go to
-// stderr), and rejects if lease.sh gives up (exit 75). The env (default
+// this process's stderr, or with `stderr: "pipe"` onto a rejection's `stderr`),
+// and rejects if lease.sh gives up (exit 75). The env (default
 // process.env) sets the limits and directories, as for lease.sh; with
 // RISA_LEASES=off it takes nothing and resolves at once.
 import { spawn } from "node:child_process";
@@ -17,10 +18,12 @@ export const LEASE_SH = new URL("./lease.sh", import.meta.url).pathname;
 
 /**
  * @param {string} kind  browser, check, …
- * @param {{ label?: string, wait?: number, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ label?: string, wait?: number, env?: NodeJS.ProcessEnv, stderr?: "inherit" | "pipe" }} [options]
+ *   stderr: lease.sh's stderr, inherited (the default) or piped: read for the
+ *   child's whole life and put on a rejection's error as `stderr`.
  * @returns {Promise<{ n: number, path: string | null, release: () => Promise<void> }>}
  */
-export function takeLease(kind, { label, wait, env = process.env } = {}) {
+export function takeLease(kind, { label, wait, env = process.env, stderr = "inherit" } = {}) {
   if (env.RISA_LEASES === "off") return Promise.resolve({ n: 0, path: null, release: async () => {} });
   const args = [
     LEASE_SH,
@@ -32,7 +35,13 @@ export function takeLease(kind, { label, wait, env = process.env } = {}) {
     String(process.pid),
   ];
   if (wait != null) args.push("--wait", String(wait));
-  const child = spawn("bash", args, { env, stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn("bash", args, { env, stdio: ["pipe", "pipe", stderr] });
+  let err = "";
+  // Read for the child's whole life, so a full pipe never blocks lease.sh.
+  if (child.stderr) {
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => (err += chunk));
+  }
   let exited = false;
   const gone = new Promise((resolve) => child.once("exit", () => resolve(undefined)));
   void gone.then(() => (exited = true));
@@ -53,13 +62,14 @@ export function takeLease(kind, { label, wait, env = process.env } = {}) {
         resolve({ n: Number(m[1]), path: m[2] === "(off)" ? null : m[2], release });
       }
     });
-    child.once("exit", (code, signal) => {
+    child.once("close", (code, signal) => {
       if (done) return;
       done = true;
       // Its pid goes with it: lease.sh has exited by now, leaving nothing running (RISA-1278).
       reject(
         Object.assign(new Error(`no ${kind} lease: lease.sh exited with ${code ?? signal}`), {
           pid: child.pid,
+          ...(child.stderr ? { stderr: err } : {}),
         }),
       );
     });
