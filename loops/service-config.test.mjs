@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { ConfigError, loadConfig } from "./config.mjs";
-import { loadServicesFile, serviceEnv, servicesFor, servicesPath } from "./service-config.mjs";
+import {
+  copyOf,
+  loadServicesFile,
+  serviceEnv,
+  servicesFor,
+  servicesPath,
+  worktreeName,
+} from "./service-config.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const MAIN = "/tmp/fictional/main";
@@ -86,8 +93,11 @@ describe("servicesFor", () => {
           atLogin: false,
           origins: [],
           restartOnLand: false,
+          worktreePorts: null,
           env: {},
+          envLines: [],
           main: MAIN,
+          dir: MAIN,
         },
         {
           name: "web",
@@ -101,8 +111,11 @@ describe("servicesFor", () => {
           atLogin: true,
           origins: [],
           restartOnLand: false,
+          worktreePorts: null,
           env: {},
+          envLines: [],
           main: MAIN,
+          dir: MAIN,
         },
       ],
       problems: [],
@@ -213,6 +226,12 @@ describe("servicesFor's env, origins and preflight", () => {
     ["a line with no =", ["API"], {}, /services\.web\.env: API: must be NAME=value/],
     ["a reserved name", ["PORT=1"], {}, /services\.web\.env: PORT=1: PORT is set by Risa/],
     [
+      "RISA_WORKTREE",
+      ["RISA_WORKTREE=x"],
+      {},
+      /services\.web\.env: RISA_WORKTREE=x: RISA_WORKTREE is set by Risa/,
+    ],
+    [
       "an unknown placeholder",
       ["X={nope}"],
       {},
@@ -247,6 +266,154 @@ describe("servicesFor's env, origins and preflight", () => {
       expect(got.problems).toHaveLength(1);
       expect(got.services.map((s) => s.name)).toEqual(["docs"]);
     }
+  });
+});
+
+describe("servicesFor's worktreePorts", () => {
+  const config = configWith(DECLARED);
+  const OTHER = "/tmp/fictional/other";
+
+  it("joins a good range to the record", () => {
+    const got = servicesFor({
+      config,
+      file: fileWith({ web: { port: 5175, worktreePorts: [5300, 5309] } }),
+      main: MAIN,
+    });
+    expect(got.problems).toEqual([]);
+    expect(got.services[0]).toMatchObject({ name: "web", worktreePorts: [5300, 5309], dir: MAIN });
+  });
+
+  it.each([
+    ["a reversed range", [5309, 5300]],
+    ["a range below 1024", [80, 5300]],
+    ["a range above 65535", [5300, 70000]],
+    ["one number", [5300]],
+    ["a non-integer", [5300, 5309.5]],
+    ["not a list", "5300-5309"],
+  ])("gives %s as a problem and drops the entry", (_, worktreePorts) => {
+    const got = servicesFor({
+      config,
+      file: fileWith({ web: { port: 5175, worktreePorts }, docs: { port: 5176 } }),
+      main: MAIN,
+    });
+    expect(got.problems).toEqual([
+      `${MAIN}: services.web.worktreePorts: must be [from, to], whole numbers from 1024 to 65535, from <= to`,
+    ]);
+    expect(got.services.map((s) => s.name)).toEqual(["docs"]);
+  });
+
+  it("drops an entry whose range holds another entry's port, naming both", () => {
+    const got = servicesFor({
+      config,
+      file: fileWith({ web: { port: 5175, worktreePorts: [5170, 5179] }, docs: { port: 5176 } }),
+      main: MAIN,
+    });
+    expect(got.problems).toEqual([
+      `${MAIN}: services.web.worktreePorts: [5170, 5179] holds ${MAIN}: services.web.port 5175; it doesn't run`,
+      `${MAIN}: services.web.worktreePorts: [5170, 5179] holds ${MAIN}: services.docs.port 5176; it doesn't run`,
+    ]);
+    expect(got.services.map((s) => s.name)).toEqual(["docs"]);
+  });
+
+  it("drops an entry whose range holds a port or overlaps a range in another repo", () => {
+    const file = {
+      repos: [
+        {
+          path: MAIN,
+          services: {
+            web: { port: 5175, worktreePorts: [5300, 5309] },
+            docs: { port: 5176, worktreePorts: [5400, 5409] },
+          },
+        },
+        { path: OTHER, services: { web: { port: 5405, worktreePorts: [5305, 5320] } } },
+      ],
+      problems: [],
+    };
+    const got = servicesFor({ config, file, main: MAIN });
+    expect(got.problems).toEqual([
+      `${MAIN}: services.web.worktreePorts: [5300, 5309] overlaps ${OTHER}: services.web.worktreePorts [5305, 5320]; it doesn't run`,
+      `${MAIN}: services.docs.worktreePorts: [5400, 5409] holds ${OTHER}: services.web.port 5405; it doesn't run`,
+    ]);
+    expect(got.services).toEqual([]);
+    const other = servicesFor({ config, file, main: OTHER });
+    expect(other.problems).toEqual([
+      `${OTHER}: services.web.worktreePorts: [5305, 5320] overlaps ${MAIN}: services.web.worktreePorts [5300, 5309]; it doesn't run`,
+    ]);
+    expect(other.services).toEqual([]);
+  });
+});
+
+describe("worktreeName", () => {
+  it("is the directory's name, lowercased, each run outside a-z0-9 made -", () => {
+    expect(worktreeName("/tmp/fictional/.loops/Slice_Foo.2")).toBe("slice-foo-2");
+    expect(worktreeName("/tmp/fictional/.loops/services-3-2/")).toBe("services-3-2");
+    expect(worktreeName("/tmp/fictional/a  +b")).toBe("a-b");
+  });
+});
+
+describe("copyOf", () => {
+  const WT = "/tmp/fictional/main/.loops/Slice_Foo.2";
+  const config = configWith({
+    web: {
+      command: "pnpm dev",
+      health: "curl -fs http://127.0.0.1:5175",
+      env: ["API=http://127.0.0.1:{port}", "ORIGIN={origin}", "WHERE={main}/{name}"],
+    },
+  });
+  const file = fileWith({
+    web: {
+      port: 5175,
+      serve: [SERVE],
+      atLogin: true,
+      origins: ["https://web.example.test"],
+      restartOnLand: true,
+      worktreePorts: [5300, 5309],
+    },
+  });
+  const [web] = servicesFor({ config, file, main: MAIN }).services;
+
+  it("gives the copy's name, base, label, dir and port, and empties serve, origins, atLogin, restartOnLand", () => {
+    const copy = copyOf(web, { worktree: WT, port: 5301 });
+    expect(copy).toEqual({
+      ...web,
+      name: "web@slice-foo-2",
+      base: "web",
+      label: "com.fixture.service-web.slice-foo-2",
+      dir: WT,
+      main: MAIN,
+      port: 5301,
+      serve: [],
+      origins: [],
+      atLogin: false,
+      restartOnLand: false,
+      env: copy.env,
+    });
+    expect(web).toMatchObject({ name: "web", dir: MAIN, port: 5175, atLogin: true });
+  });
+
+  it("fills the env lines in again: {port} the copy's, {origin} the local URL, {main} still main", () => {
+    expect(web.env).toEqual({
+      API: "http://127.0.0.1:5175",
+      ORIGIN: "https://web.example.test",
+      WHERE: `${MAIN}/web`,
+    });
+    expect(copyOf(web, { worktree: WT, port: 5301 }).env).toEqual({
+      API: "http://127.0.0.1:5301",
+      ORIGIN: "http://127.0.0.1:5301",
+      WHERE: `${MAIN}/web`,
+    });
+  });
+
+  it("gives serviceEnv the copy's PORT, RISA_WORKTREE and the base RISA_SERVICE", () => {
+    expect(serviceEnv(copyOf(web, { worktree: WT, port: 5301 }))).toEqual({
+      PORT: "5301",
+      RISA_SERVICE: "web",
+      RISA_WORKTREE: "slice-foo-2",
+      API: "http://127.0.0.1:5301",
+      ORIGIN: "http://127.0.0.1:5301",
+      WHERE: `${MAIN}/web`,
+    });
+    expect(serviceEnv(web)).not.toHaveProperty("RISA_WORKTREE");
   });
 });
 
