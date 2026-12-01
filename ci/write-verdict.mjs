@@ -20,6 +20,8 @@
 //   VERDICT_RERUN    the reports of each shard's one rerun of its failed test files,
 //                    read the same way (none when the check passed or named no failed
 //                    test): every failed test passing there makes the run a flake
+// Each failed test keeps its first failure message (failureMessage: the error's message,
+// then its stack, capped at MAX_MESSAGE), which blame and filing quote in its note.
 // And from the checkout (the run's cwd): the quarantine, the file risa.json's
 // paths.quarantine names (loops/test-quarantine.mjs skips its tests). Its parse is the
 // verdict's quarantineList, each listed test's status in the report its quarantined
@@ -34,23 +36,65 @@ import { VERDICT_VERSION } from "./ci-runs.mjs";
 
 /** Failed tests named before the rest are left to the run's log. */
 export const MAX_TESTS = 50;
+/** A failure message's cap: enough for an assertion's numbers and a locator's error, small for a verdict. */
+export const MAX_MESSAGE = 500;
+
+const plain = (/** @type {unknown} */ text) =>
+  // eslint-disable-next-line no-control-regex -- the colour codes themselves
+  typeof text === "string" ? text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim() : "";
 
 /**
- * The failed files and tests in vitest's JSON report, paths relative to `root`.
+ * One error's text: its message first, then its stack, unless the stack already
+ * opens with the message (Node's `Error: message` line). A browser locator's stack
+ * is a bare `Error: STACK_TRACE_ERROR` with no message in it, so the message goes
+ * first; an error with only a stack keeps the stack (RISA-1410).
+ * @param {unknown} error a string (vitest's failureMessages entry) or { message, stack }
+ */
+function errorText(error) {
+  if (typeof error === "string") return plain(error);
+  const e = /** @type {{ message?: unknown, stack?: unknown }} */ (error ?? {});
+  const message = plain(e.message);
+  const stack = plain(e.stack);
+  if (!message) return stack;
+  if (!stack) return message;
+  const first = message.split("\n")[0];
+  return stack.includes(first) ? stack : `${message}\n${stack}`;
+}
+
+/**
+ * A failed test's first failure message, ANSI codes stripped, capped at MAX_MESSAGE,
+ * or "" with none. Read from the assertion's `failureDetails` ({ message, stack }
+ * each, as a reporter keeping the error's message writes them) when it has any, else
+ * vitest's `failureMessages`, which carry each error's stack alone.
+ * @param {{ failureDetails?: unknown, failureMessages?: unknown }} a
+ */
+export function failureMessage(a) {
+  const details = Array.isArray(a?.failureDetails) ? a.failureDetails : [];
+  const messages = Array.isArray(a?.failureMessages) ? a.failureMessages : [];
+  const text = [...details, ...messages].map(errorText).find(Boolean) ?? "";
+  return text.length > MAX_MESSAGE ? `${text.slice(0, MAX_MESSAGE - 1)}…` : text;
+}
+
+/**
+ * The failed files and tests in vitest's JSON report, paths relative to `root`, each
+ * test with its first failure message (failureMessage) when it has one.
  * @param {any} report
  * @param {string} job
  * @param {string} root
  */
 export function failuresOf(report, job, root) {
   /** @type {string[]} */ const files = [];
-  /** @type {{ job: string, file: string, name: string }[]} */ const tests = [];
+  /** @type {{ job: string, file: string, name: string, message?: string }[]} */ const tests = [];
   for (const result of report?.testResults ?? []) {
     const name = String(result.name ?? "");
     const file = isAbsolute(name) ? relative(root, name) : name;
     const failed = (result.assertionResults ?? []).filter((/** @type {any} */ a) => a.status === "failed");
     if (result.status !== "failed" && !failed.length) continue;
     files.push(file);
-    for (const a of failed) tests.push({ job, file, name: String(a.fullName ?? a.title ?? "") });
+    for (const a of failed) {
+      const message = failureMessage(a);
+      tests.push({ job, file, name: String(a.fullName ?? a.title ?? ""), ...(message ? { message } : {}) });
+    }
   }
   return { files, tests };
 }

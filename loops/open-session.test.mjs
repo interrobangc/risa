@@ -838,6 +838,33 @@ describe("pnpm prd open", () => {
     }
   });
 
+  it("hotfix <name> --open with no terminal opens a background tab and runs no claude inline (RISA-1418)", () => {
+    const bin = join(root, "bin");
+    writeFileSync(join(bin, "claude"), `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n`);
+    chmodSync(join(bin, "claude"), 0o755);
+    try {
+      // spawnSync's stdin and stdout are pipes, as in a tool call.
+      const r = spawnSync(
+        "bash",
+        [join(main, "loops/prd.sh"), "hotfix", "trim", "--open", "trim the 'x' rows"],
+        {
+          cwd: main,
+          encoding: "utf8",
+          env,
+        },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
+      expect(calls()).not.toMatch(/^claude/m);
+      expect(tabArgs().slice(2, 4)).toEqual(["hotfix-trim", "1"]);
+      expect(tabCommand()).toBe(
+        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
+      );
+    } finally {
+      rmSync(join(bin, "claude"), { force: true });
+    }
+  });
+
   it("refuses a slice, a missing worktree and unknown options", () => {
     expect(open(["auto-1"]).stderr).toMatch(/only prd\/, plan\/ and hotfix\/ worktrees have sessions/);
     expect(open(["nope"]).stderr).toMatch(/no worktree nope/);

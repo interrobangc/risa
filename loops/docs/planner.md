@@ -8,14 +8,16 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 1. **Explore:** the items, area docs, code and preferences doc (what the user settled).
 2. **Ask once, if at all** (_What to ask_), then decide everything else yourself.
-3. **PRD:** `plans/<topic>-prd.md`, opening with a _Decisions_ table (below), then _The PRD's shape_. No GitHub issues: the PRD, plan and backlog are the record.
+3. **PRD:** `plans/<topic>-prd.md`, opening with a _Decisions_ table (below), then _The PRD's shape_. No GitHub issues.
 4. **Plan:** cut it into tracer-bullet slices in `plans/<topic>-plan.md`.
 5. **The skeptic pass** (below), then land and report.
 6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
 
-**Exploring (step 1) through helpers.** Code, docs, preferences, past PRDs and plans go to one or two read-only helpers, one narrow question each: Sonnet (Explore where the host has it) for lookups and surveys, Opus allowed for reasoning you must trust; only a one-line lookup stays inline. Each survey (about 40 lines citing `path` and functions) is saved with `{{prd}} research append plan-<topic>` (skipped with no store) for a successor or replan. Read only the files it cites. Decisions, asks, the skeptic pass and the writing stay yours; never run the planner as a subagent: it holds the slot, waits on asks and rotates.
+**Exploring (step 1) through helpers.** Code, docs, preferences, past PRDs and plans go to one or two read-only helpers, one narrow question each: Sonnet (Explore where the host has it) for lookups and surveys, Opus allowed for reasoning you must trust; only a one-line lookup stays inline. Each survey (about 40 lines citing `path` and functions) is saved with `{{prd}} research append plan-<topic>` for a successor or replan. Read only the files it cites. Decisions, asks, the skeptic pass and the writing stay yours; never run the planner as a subagent: it holds the slot, waits on asks and rotates.
 
-**Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills:** they interview and wait; this handbook replaces them.
+**Past the context watch's hard limit:** commit the PRD and plan with a _Hand-over_ section atop the plan, write a brief where `{{prd}} rotate --self --brief-path` says, run `{{prd}} rotate --self --brief <file>`.
+
+**Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills:** this handbook replaces them.
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
@@ -50,12 +52,12 @@ Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief
 
 ## Landing a plan branch
 
-After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Send its output to `${TMPDIR:-/tmp}/land-plan-<topic>.log` (outside the worktree, so `rm` finds nothing uncommitted) and show only its `Landed …` line, or the whole log on a refusal. Then the report, then `{{prd}} rm`.
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Its output goes to a log outside the worktree; show only its `Landed …` line, or the whole log on a refusal. Then the report, then `{{prd}} rm`.
 
 ## The plan's shape
 
 - A _Status_ table (slice, wave, state, merge SHAs) the orchestrator keeps current; the decisions every slice follows; _How to run this plan_ (waves, gates, what each slice owns).
 - Each slice: its fields line (`Stack: no · Reads: … · Tests: unit · Blocked by: 2 · Check: <test file>`; `Model: sonnet` for no logic to work out (a rename, moving files), else opus; `Repo: <project>` puts it in another configured repo, for Risa's own topics only), user stories, what to build, acceptance criteria, and what it **Blocks**, so independent slices run at once.
 - **A slice is a tracer bullet:** a thin, complete path through every layer it needs (schema, service, API, screen, tests), checkable alone, never one layer across the feature. Name the files and functions it changes in backticks (`path/file.mjs` `fnName`; new ones marked new), never line numbers. Cite PRD parts by exact heading: the slice's prompt embeds them.
-- **Size each slice to finish in one context (under ~100k tokens):** a cold start costs ~31k, so splitting one that would pass 100k is cheaper than letting it grow. About 4 files, one test file; split a bigger one or one touching a running topic's hot file. `Check:` names its one test file (its narrow check), a command, or `none (…)`; no two slices in a wave share one. Never split below a real change (each has a fixed cost). `{{prd}} anchors` warns on stale anchors and on these.
+- **Size each slice to finish in one context (under ~100k tokens):** splitting beats growing past it (a cold start costs ~31k). About 4 files, one test file; split a bigger one or one touching a running topic's hot file. `Check:` names its one test file (its narrow check), a command, or `none (…)`; no two slices in a wave share one. Never split below a real change. `{{prd}} anchors` warns on stale anchors and on these.
 - **Keep a PRD small: about six slices at most.** Cut a bigger one into follow-on topics (`<topic>-2`) that each land something usable. The report says what you cut.

@@ -38,7 +38,17 @@
 # and a failure goes into `failed` as the command's text; the tooling step then
 # has no Check files to narrow to and runs as for a slice with none. No such
 # field or no testFile: the hook, as above. The full check stays at the wave's
-# gate.
+# gate. With commands.affectedTests set too (RISA-1404), a Check field of files
+# runs, as its `unit` step, affectedTests with the Check files and the changed
+# files (and the tests naming changed scripts, below) appended, each once: a
+# changed module's own test runs though the Check field names another; a failure
+# goes into `failed` as the command's text, and the tooling step narrows to the
+# Check files and the changed test files. A Check file the project's quarantine
+# list (paths.quarantine) names runs its quarantined tests (RISA-1409): the slice
+# is their fix. The check says so and exports RISA_QUARANTINE_RUN, the files
+# space-separated, which a project's quarantine setup honours by skipping none of
+# their tests (loops/test-quarantine.mjs); a quarantined test the Check field
+# doesn't name stays skipped.
 #
 # The affected tests (RISA-1254): on a slice branch, a slice check whose plan
 # slice has no Check field, in a config that sets commands.affectedTests, runs
@@ -147,6 +157,51 @@ names_files() {
     [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
   done
 }
+# changed_files: the files the slice changed against BASE (deleted ones dropped)
+# into `changed`, and the tests naming the scripts among them, which no import
+# reaches (RISA-1284), into `named`; `script_mode` is full when one is a script no
+# test names, `unnamed` those scripts.
+changed_files() {
+  local diff f scripts script_tests
+  diff=$(git -C "$top" diff --name-only --diff-filter=d "$base...HEAD") || {
+    echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
+    exit 2
+  }
+  changed=() named=() script_mode="" unnamed=""
+  while IFS= read -r f; do [[ -z $f ]] || changed+=("$f"); done <<< "$diff"
+  ((${#changed[@]})) || return 0
+  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top") || {
+    echo "The slice check can't tell which tests name the scripts the slice changed." >&2
+    exit 2
+  }
+  { read -r script_mode; read -r script_tests; read -r unnamed; } <<< "$scripts"
+  [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
+}
+# changed_tests: the changed files that are tests.
+changed_tests() {
+  local f
+  for f in ${changed[@]+"${changed[@]}"}; do
+    [[ $f != *.test.* && $f != *.spec.* ]] || echo "$f"
+  done
+}
+# dedup ENTRY…: each entry once, in its first place.
+dedup() {
+  local f seen=" "
+  for f; do
+    [[ $seen == *" $f "* ]] || { echo "$f"; seen+="$f "; }
+  done
+}
+# quarantined FILE…: those of FILE… the project's quarantine list
+# (paths.quarantine: <file><TAB><test><TAB><id> lines) names.
+quarantined() {
+  local list listed f
+  list=$(config_get paths.quarantine 2>/dev/null) || return 0
+  [[ -f $top/$list ]] || return 0
+  listed=$(grep -Ev '^[[:space:]]*(#|$)' "$top/$list" | cut -f1)
+  for f; do
+    ! grep -qxF -- "$f" <<< "$listed" || echo "$f"
+  done
+}
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
 narrow=0 own_files=() unit=()
@@ -154,34 +209,46 @@ if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"
   if names_files "${entries[@]}"; then
     narrow=1 own_files=("${entries[@]}")
-    echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
-    unit=(run_project testFile "${own_files[@]}")
-    failed=("${own_files[@]}")
+    # A quarantined test the Check field names runs: the slice is its fix
+    # (RISA-1409). The projects' quarantine setups (loops/test-quarantine.mjs
+    # here) skip none of RISA_QUARANTINE_RUN's files' tests.
+    held=()
+    while IFS= read -r f; do [[ -z $f ]] || held+=("$f"); done <<< "$(quarantined "${own_files[@]}")"
+    if ((${#held[@]})); then
+      export RISA_QUARANTINE_RUN="${held[*]}"
+      echo "The quarantine list names ${held[*]}, which the slice's Check field names: the slice is its fix, so its quarantined tests run, and their failure fails the check."
+    fi
+    if config_get commands.affectedTests > /dev/null 2>&1; then
+      # The Check files and the affected tests of the changed files (RISA-1404):
+      # a changed module's own test runs though the Check field names another.
+      changed_files
+      while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
+      own_files+=(${named[@]+"${named[@]}"})
+      uniq=$(dedup "${own_files[@]}")
+      own_files=()
+      while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$uniq"
+      args=()
+      while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" ${changed[@]+"${changed[@]}"} ${named[@]+"${named[@]}"})"
+      echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
+      ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      unit=(run_project affectedTests "${args[@]}")
+      failed=("$(config_get commands.affectedTests)")
+    else
+      echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
+      unit=(run_project testFile "${own_files[@]}")
+      failed=("${own_files[@]}")
+    fi
   else
     echo "The slice's Check field is a command, $own: the slice check runs the project's check without its tests, then that command."
     unit=(eval "$own")
     failed=("$own")
   fi
 elif affected_check; then
-  diff=$(git -C "$top" diff --name-only --diff-filter=d "$base...HEAD") || {
-    echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
-    exit 2
-  }
-  changed=()
-  while IFS= read -r f; do [[ -z $f ]] || changed+=("$f"); done <<< "$diff"
+  changed_files
   narrow=1
-  for f in ${changed[@]+"${changed[@]}"}; do
-    [[ $f != *.test.* && $f != *.spec.* ]] || own_files+=("$f")
-  done
+  while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
   if ((${#changed[@]})); then
     echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
-    scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top") || {
-      echo "The slice check can't tell which tests name the scripts the slice changed." >&2
-      exit 2
-    }
-    { read -r script_mode; read -r script_tests; read -r unnamed; } <<< "$scripts"
-    named=()
-    [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
     if ((${#named[@]})); then
       echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
       own_files+=("${named[@]}")

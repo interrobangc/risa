@@ -4,7 +4,9 @@
 // space-joined), is skipped, so a known flake buys no rerun (RISA-1119). The list is
 // read once, at load, from this checkout's risa.json by its path, never through
 // RISA_CONFIG: the hermetic environment points that at the fixture project. A missing
-// key or file skips nothing.
+// key or file skips nothing. A file RISA_QUARANTINE_RUN names (space-separated, relative
+// to the repo root) has none of its tests skipped: a slice check sets it to the quarantined
+// files its slice's Check field names, the slice being their fix (check-hook.sh, RISA-1409).
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,15 +33,23 @@ export function listedTests(text, ids) {
 }
 
 /**
- * Whether the test is listed.
+ * The files whose quarantined tests run (RISA_QUARANTINE_RUN's), relative to the root.
+ * @param {string | undefined} value the variable's value
+ * @returns {Set<string>}
+ */
+export const runFiles = (value) => new Set((value ?? "").split(/\s+/).filter(Boolean));
+
+/**
+ * Whether the test is skipped: listed, and its file not one whose quarantined tests run.
  * @param {Set<string>} listed listedTests' keys
  * @param {string} root the repo's root
  * @param {string} file the test file, absolute or relative to the root
  * @param {string} fullName the test's full name
+ * @param {Set<string>} [run] runFiles' files
  */
-export function skipsTest(listed, root, file, fullName) {
+export function skipsTest(listed, root, file, fullName, run = new Set()) {
   const rel = (isAbsolute(file) ? relative(root, file) : file).split(sep).join("/");
-  return listed.has(key(rel, fullName));
+  return listed.has(key(rel, fullName)) && !run.has(rel);
 }
 
 /** This checkout's list, or none. */
@@ -64,8 +74,9 @@ function fullName(/** @type {{ name: string, suite?: { name: string, suite?: any
 }
 
 const LISTED = checkoutList();
+const RUN = runFiles(process.env.RISA_QUARANTINE_RUN);
 
 if (LISTED.size)
   beforeEach((ctx) => {
-    if (skipsTest(LISTED, ROOT, ctx.task.file.filepath, fullName(ctx.task))) ctx.skip();
+    if (skipsTest(LISTED, ROOT, ctx.task.file.filepath, fullName(ctx.task), RUN)) ctx.skip();
   });
