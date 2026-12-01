@@ -157,6 +157,7 @@ describe("connect", () => {
   it("imports with no node_modules, and connect there rejects with HubDown naming the install", () => {
     const dir = testTempDir("hub-db-bare-");
     copyFileSync(HUB_DB, join(dir, "hub-db.mjs"));
+    copyFileSync(join(HUB_DB, "..", "install.mjs"), join(dir, "install.mjs"));
     const script = `import("./hub-db.mjs").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
     const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
@@ -166,7 +167,7 @@ describe("connect", () => {
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(
-      /^HubDown: the postgres package isn't installed: run `pnpm install --prod --frozen-lockfile`/,
+      /^HubDown: the postgres package isn't installed: run `npm install --prefix loops .* postgres`/,
     );
   });
 

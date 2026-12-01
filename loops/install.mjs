@@ -4,12 +4,16 @@
 // tag's commit is read first (a source without the tag is refused before cloning), and
 // a fresh clone at any other commit (`--branch` takes a same-named branch over the tag)
 // is removed and refused (RISA-1162).
-// Then the release's runtime dependencies (installDeps): `pnpm install --prod
-// --frozen-lockfile` in the folder when its package.json lists any and it has no
-// node_modules yet, on a fresh clone and a reused folder alike (the first release
-// with a dependency is cloned by an older release's install, which runs no pnpm, so
-// its own `risa install <same version>` fetches them). A missing pnpm or a failed run
-// is a warning naming the command and the folder; the install still succeeds.
+// Then the release's optional peers (installDeps): Risa has no runtime dependencies,
+// only optional peers (the hub's `postgres` client), which a consumer project's
+// package manager never installs. For each one the folder lacks (no node_modules/<name>
+// in it or in loops/), one PEERS_COMMAND run in the folder installs that exact version
+// into loops/node_modules, where Node finds it from loops/*.mjs, and changes neither
+// the folder's package.json nor its lockfile: the release's git tree stays clean. It
+// runs on a fresh clone and a reused folder alike (the first release with a peer is
+// cloned by an older release's install, which installs nothing, so its own
+// `risa install <same version>` fetches them). A missing npm or a failed run is a
+// warning naming the command and the folder; the install still succeeds.
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
 // machine config). It prints the folder and the line that links it, and never
 // touches ~/.local/bin: relinking moves every running session, so that is the user's
@@ -95,35 +99,83 @@ const refuse = (line) => {
   process.exit(2);
 };
 
-/** The command that installs a release's runtime dependencies, run in its folder. */
-export const DEPS_COMMAND = ["pnpm", "install", "--prod", "--frozen-lockfile"];
+/**
+ * The command, run in a release folder, that installs PEERS ({ name, version }) at
+ * their exact versions into loops/node_modules. npm ships with node; `--prefix loops`
+ * keeps it off the release's own package.json, which would install the whole dev tree
+ * (`--omit=dev` would then drop a peer also listed as a dev dependency), and
+ * `--no-save --no-package-lock` write no package.json or lockfile there. The one
+ * definition: hub-db.mjs names the same command when the client is missing.
+ * @param {{ name: string, version: string }[]} peers
+ */
+export const peersCommand = (peers) => [
+  "npm",
+  "install",
+  "--prefix",
+  "loops",
+  "--no-save",
+  "--no-package-lock",
+  "--ignore-scripts",
+  "--no-audit",
+  "--no-fund",
+  ...peers.map((p) => (p.version ? `${p.name}@${p.version}` : p.name)),
+];
+
+/**
+ * The optional peers in DIR's package.json (`peerDependencies` marked optional in
+ * `peerDependenciesMeta`), each with the version it pins; none when it has no
+ * readable package.json.
+ * @param {string} dir @returns {{ name: string, version: string }[]}
+ */
+export function optionalPeers(dir) {
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  } catch {
+    return [];
+  }
+  const peers = pkg?.peerDependencies;
+  if (!peers || typeof peers !== "object") return [];
+  return Object.entries(peers)
+    .filter(
+      ([name, version]) => typeof version === "string" && pkg.peerDependenciesMeta?.[name]?.optional === true,
+    )
+    .map(([name, version]) => ({ name, version }));
+}
+
+/** Whether DIR has NAME installed where Node finds it from loops/. */
+const hasPeer = (/** @type {string} */ dir, /** @type {string} */ name) =>
+  existsSync(join(dir, "node_modules", name)) || existsSync(join(dir, "loops", "node_modules", name));
+
+/**
+ * The command line that installs NAME in the release at DIR: its pinned version from
+ * DIR's package.json, else the bare name. hub-db.mjs names it.
+ * @param {string} dir @param {string} name
+ */
+export const peerInstallLine = (dir, name) =>
+  peersCommand([optionalPeers(dir).find((p) => p.name === name) ?? { name, version: "" }]).join(" ");
 
 /**
  * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, error?: Error & { code?: string } }} DepsRunner
  */
 
-/** @type {DepsRunner} pnpm's output goes to stderr: stdout carries install's own lines. */
+/** @type {DepsRunner} npm's output goes to stderr: stdout carries install's own lines. */
 const runDeps = (cmd, args, { cwd }) => spawnSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
 
 /**
- * Install the runtime dependencies of the release in DIR: DEPS_COMMAND in DIR when its
- * package.json has a non-empty `dependencies` and DIR has no node_modules. A missing
- * pnpm or a failed run logs one warning naming the command and the folder, and never
- * throws. RUN and LOG are injected for tests.
+ * Install the optional peers the release in DIR lacks: one peersCommand run in DIR for
+ * all of them. A missing npm or a failed run logs one warning naming the command and
+ * the folder, and never throws. RUN and LOG are injected for tests.
  * @param {string} dir
  * @param {{ run?: DepsRunner, log?: (line: string) => void }} [opts]
  * @returns {"none" | "present" | "installed" | "failed"}
  */
 export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) } = {}) {
-  let deps;
-  try {
-    deps = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies ?? {};
-  } catch {
-    return "none";
-  }
-  if (typeof deps !== "object" || !Object.keys(deps).length) return "none";
-  if (existsSync(join(dir, "node_modules"))) return "present";
-  const [cmd, ...args] = DEPS_COMMAND;
+  const peers = optionalPeers(dir);
+  if (!peers.length) return "none";
+  const missing = peers.filter((p) => !hasPeer(dir, p.name));
+  if (!missing.length) return "present";
+  const [cmd, ...args] = peersCommand(missing);
   let r;
   try {
     r = run(cmd, args, { cwd: dir });
@@ -133,12 +185,12 @@ export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) 
   if (r.status === 0 && !r.error) return "installed";
   const why =
     r.error?.code === "ENOENT"
-      ? "pnpm isn't installed"
+      ? "npm isn't installed"
       : r.error
         ? r.error.message
-        : `pnpm exited ${r.status ?? "on a signal"}`;
+        : `npm exited ${r.status ?? "on a signal"}`;
   log(
-    `risa install: warning: the release's runtime dependencies aren't installed (${why}): run \`${DEPS_COMMAND.join(" ")}\` in ${dir}`,
+    `risa install: warning: the release's optional peers aren't installed (${why}): run \`${[cmd, ...args].join(" ")}\` in ${dir}`,
   );
   return "failed";
 }

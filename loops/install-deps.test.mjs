@@ -1,45 +1,51 @@
-// `installDeps` and `install()`'s dependency step (loops/install.mjs): the runner is
-// injected, so no pnpm runs and nothing reaches the network. The release source is a
-// temp repo tagged v9.9.9 whose package.json lists one fictional dependency and whose
-// loops/machine.mjs passes; HOME is a temp folder.
+// `installDeps` and `install()`'s optional-peer step (loops/install.mjs), and Risa's own
+// package.json: the runner is injected, so no installer runs and nothing reaches the
+// network. The release source is a temp repo tagged v9.9.9 whose package.json lists one
+// fictional optional peer and whose loops/machine.mjs passes; HOME is a temp folder.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { DEPS_COMMAND, install, installDeps } from "./install.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { install, installDeps, peersCommand } from "./install.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
-const COMMAND = "pnpm install --prod --frozen-lockfile";
+const COMMAND =
+  "npm install --prefix loops --no-save --no-package-lock --ignore-scripts --no-audit --no-fund db-client@1.0.0";
+/** A package.json naming db-client as an optional peer. */
+const PEER = {
+  peerDependencies: { "db-client": "1.0.0" },
+  peerDependenciesMeta: { "db-client": { optional: true } },
+};
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** A runner that records each call and, like pnpm, leaves a node_modules behind. */
+/** A runner that records each call and, like npm, leaves loops/node_modules/<peer> behind. */
 const recorder = () => {
   /** @type {{ line: string, cwd: string }[]} */
   const calls = [];
   /** @type {import("./install.mjs").DepsRunner} */
   const run = (cmd, args, { cwd }) => {
     calls.push({ line: [cmd, ...args].join(" "), cwd });
-    mkdirSync(join(cwd, "node_modules"), { recursive: true });
+    for (const spec of args.filter((a) => /@\d/.test(a)))
+      mkdirSync(join(cwd, "loops", "node_modules", spec.replace(/@[^@]*$/, "")), { recursive: true });
     return { status: 0 };
   };
   return { calls, run };
 };
 
-/** A release folder whose package.json has DEPS. */
-const release = (/** @type {object | undefined} */ deps) => {
+/** A release folder whose package.json is { name, ...FIELDS }. */
+const release = (/** @type {object} */ fields = {}) => {
   const dir = realpathSync(testTempDir("install-deps-"));
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", dependencies: deps }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", ...fields }));
   return dir;
 };
 
-/** A source repo tagged v9.9.9 with one dependency and a passing machine check. */
+/** A source repo tagged v9.9.9 with one optional peer and a passing machine check. */
 const source = (/** @type {string} */ root) => {
   const src = join(root, "src");
   mkdirSync(join(src, "loops"), { recursive: true });
-  writeFileSync(
-    join(src, "package.json"),
-    JSON.stringify({ name: "fixture", dependencies: { "db-client": "1.0.0" } }),
-  );
+  writeFileSync(join(src, "package.json"), JSON.stringify({ name: "fixture", ...PEER }));
   writeFileSync(join(src, "loops", "machine.mjs"), "process.exit(0);\n");
   const g = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", src, ...a], { stdio: "pipe" });
   execFileSync("git", ["init", "-q", "-b", "main", src]);
@@ -52,26 +58,51 @@ const source = (/** @type {string} */ root) => {
   return src;
 };
 
+describe("Risa's own package.json", () => {
+  it("has no dependencies, and postgres as an optional peer at the exact version it holds as a dev dependency", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    expect(pkg.dependencies).toBeUndefined();
+    expect(pkg.peerDependencies.postgres).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.peerDependenciesMeta.postgres).toEqual({ optional: true });
+    expect(pkg.devDependencies.postgres).toBe(pkg.peerDependencies.postgres);
+  });
+});
+
 describe("installDeps", () => {
-  it("runs nothing for a release with no dependencies", () => {
+  it("runs nothing for a release with no optional peer", () => {
     const { calls, run } = recorder();
-    expect(installDeps(release(undefined), { run })).toBe("none");
-    expect(installDeps(release({}), { run })).toBe("none");
+    expect(installDeps(release(), { run })).toBe("none");
+    expect(installDeps(release({ peerDependencies: {} }), { run })).toBe("none");
+    // A required peer, or a runtime dependency, isn't one it installs.
+    expect(installDeps(release({ peerDependencies: { "db-client": "1.0.0" } }), { run })).toBe("none");
+    expect(installDeps(release({ dependencies: { "db-client": "1.0.0" } }), { run })).toBe("none");
     expect(calls).toEqual([]);
   });
 
   it("runs the exact command in the release folder once; a second install runs nothing", () => {
-    const dir = release({ "db-client": "1.0.0" });
+    const dir = release(PEER);
     const { calls, run } = recorder();
-    expect(DEPS_COMMAND.join(" ")).toBe(COMMAND);
+    expect(peersCommand([{ name: "db-client", version: "1.0.0" }]).join(" ")).toBe(COMMAND);
     expect(installDeps(dir, { run })).toBe("installed");
     expect(installDeps(dir, { run })).toBe("present");
     expect(calls).toEqual([{ line: COMMAND, cwd: dir }]);
   });
 
-  it("warns naming the command and the folder when pnpm is missing or fails, and doesn't throw", () => {
-    const dir = release({ "db-client": "1.0.0" });
-    const missing = Object.assign(new Error("spawnSync pnpm ENOENT"), { code: "ENOENT" });
+  it("installs only the peers the folder lacks, and counts one installed in node_modules as there", () => {
+    const dir = release({
+      peerDependencies: { "db-client": "1.0.0", "queue-client": "2.0.0" },
+      peerDependenciesMeta: { "db-client": { optional: true }, "queue-client": { optional: true } },
+    });
+    mkdirSync(join(dir, "node_modules", "db-client"), { recursive: true });
+    const { calls, run } = recorder();
+    expect(installDeps(dir, { run })).toBe("installed");
+    expect(calls.map((c) => c.line)).toEqual([COMMAND.replace("db-client@1.0.0", "queue-client@2.0.0")]);
+    expect(installDeps(dir, { run })).toBe("present");
+  });
+
+  it("warns naming the command and the folder when npm is missing or fails, and doesn't throw", () => {
+    const dir = release(PEER);
+    const missing = Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" });
     /** @type {import("./install.mjs").DepsRunner[]} */
     const runners = [
       () => ({ status: null, error: missing }),
@@ -92,7 +123,7 @@ describe("installDeps", () => {
 });
 
 describe("install()", () => {
-  it("installs a fresh clone's dependencies once, and a reinstall runs nothing", () => {
+  it("installs a fresh clone's optional peers once, and a reinstall runs nothing", () => {
     const root = realpathSync(testTempDir("install-deps-"));
     const src = source(root);
     const home = join(root, "home");
@@ -102,12 +133,12 @@ describe("install()", () => {
     expect(calls).toEqual([{ line: COMMAND, cwd: join(home, ".risa", "releases", "v9.9.9") }]);
   });
 
-  it("installs the dependencies of a release already there without node_modules (the reused path)", () => {
+  it("installs the optional peers of a release already there without them (the reused path)", () => {
     const root = realpathSync(testTempDir("install-deps-"));
     const src = source(root);
     const home = join(root, "home");
     const folder = join(home, ".risa", "releases", "v9.9.9");
-    // An older release's install: the clone, no pnpm.
+    // An older release's install: the clone, no installer.
     execFileSync("git", [
       "clone",
       "-q",
@@ -122,5 +153,28 @@ describe("install()", () => {
     const { calls, run } = recorder();
     install(["9.9.9", "--from", `file://${src}`], root, { home, run });
     expect(calls).toEqual([{ line: COMMAND, cwd: folder }]);
+  });
+});
+
+describe("hub-db's HubDown", () => {
+  it("names the same command and folder when a copy with no node_modules connects to a postgres URL", () => {
+    const dir = realpathSync(testTempDir("install-deps-bare-"));
+    mkdirSync(join(dir, "loops"));
+    for (const f of ["hub-db.mjs", "install.mjs"])
+      copyFileSync(join(ROOT, "loops", f), join(dir, "loops", f));
+    copyFileSync(join(ROOT, "package.json"), join(dir, "package.json"));
+    const script = `import("./loops/hub-db.mjs").then((m) => m.connect("postgres://fleet:secret@127.0.0.1:1/fleet")).then(
+      () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
+    const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 30,
+    });
+    const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).peerDependencies.postgres;
+    const command = peersCommand([{ name: "postgres", version }]).join(" ");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(
+      `HubDown: the postgres package isn't installed: run \`${command}\` in ${dir}/`,
+    );
   });
 });

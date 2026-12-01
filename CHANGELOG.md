@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Pin 0.6.0 before the claims move to the hub:** `risa db cutover claims` refuses while any project's digest names a release below 0.6.0, the first that reads the store's `fleet-live.json` marker (the orchestrator checks this against the release that actually ships). Every project pins 0.6.0 or later first; `--back` undoes the move. `hub` goes into a machine's config only once every project on it pins a release that reads the key; `RISA_HUB_URL` serves until then. Nothing changes for a project until the cutover (RISA-1325).
+- **New role doc `hub.md`** (`risa doc hub`): its sections _The code_, _Standing it up_, _Releases and machines_, _The cutover_, _Degraded mode_ and _Moving the hub_ (the last): standing up the hub, `risa db migrate|status|cutover`, and moving it (RISA-1325).
+- **`postgres` is no longer a dependency of Risa, and `risa install` fetches it:** Risa lists it as an optional peer (0.5.8 listed it under `dependencies`, so a project's lockfile took it and re-resolved packages for which it is an optional peer, such as drizzle-orm). A project's lockfile drops it once the project pins 0.6.0: run its install once after the pin. After the clone (and for a release already installed without it), `risa install` runs `npm install --prefix loops --no-save --no-package-lock --ignore-scripts --no-audit --no-fund postgres@<version>` in the release folder, so an install now needs npm and the network for the hub's database client; the release's `package.json` and lockfile stay as they were. A missing npm or a failed run is a warning naming the command and the folder; the install still succeeds, and the release runs on git as before. **Bootstrap:** a release that needs it is installed by an older release, which fetches nothing: after installing it, run its own `risa install <same version>` once.
+
 ## v0.5.8
 
 ### Changes a project may need to act on
