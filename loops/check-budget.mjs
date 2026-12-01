@@ -18,6 +18,13 @@
 // matches no check's steps, so each set of steps starts again at the hard
 // limit. No steps given (the CLI without --steps): every step set counts.
 //
+// The files to run (RISA-1462): given the count of test files this check will
+// run (`files`, the CLI's --files), the usual budget is also at least twice
+// that count at the samples' median seconds per test file (of those that logged
+// how many they ran, `filesRun`), so a slice whose change reaches every test
+// file isn't held to the budget of slices that ran ten. Still within the hard
+// limit. No count, or no sample that logged one: as above.
+//
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
 // The silence limit is RISA_CHECK_SILENCE (480 s) scaled the same way.
@@ -75,9 +82,11 @@ export function hardLimit(mode, env = process.env) {
  * @param {import("./check-times.mjs").Run[]} runs the check log's runs, in any order
  * @param {{ mode: string, branch: string, steps?: string[] | null, load?: number | null, ceiling: number,
  *   floor?: number, silence?: number, last?: number, minSamples?: number, refLoad?: number,
- *   maxScale?: number }} query `steps`: the steps the check will run (none: any steps count)
+ *   maxScale?: number, files?: number | null }} query `steps`: the steps the check will run (none: any
+ *   steps count); `files`: the test files it will run (none: unknown)
  * @returns {{ budget: number, silence: number, samples: number, medianSeconds: number | null,
- *   slowestSeconds: number | null, scale: number, steps: string[] | null, from: "history" | "hard limit" }}
+ *   slowestSeconds: number | null, scale: number, steps: string[] | null, files: number | null,
+ *   rate: number | null, from: "history" | "hard limit" }} `rate`: the samples' median seconds a test file
  */
 export function checkBudget(runs, query) {
   const o = { ...DEFAULTS, ...query };
@@ -96,9 +105,12 @@ export function checkBudget(runs, query) {
   const medianSeconds = median(secs);
   const slowestSeconds = secs.length ? Math.max(...secs) : null;
   const steps = want ? want.split(",") : null;
-  const base = { samples: secs.length, medianSeconds, slowestSeconds, scale, silence, steps };
+  const files = Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
+  const rate = median(samples.filter((r) => r.filesRun > 0).map((r) => r.seconds / r.filesRun));
+  const base = { samples: secs.length, medianSeconds, slowestSeconds, scale, silence, steps, files, rate };
   if (secs.length < o.minSamples) return { ...base, budget: o.ceiling, from: "hard limit" };
-  const usual = Math.max(2 * medianSeconds, 1.2 * slowestSeconds) * scale;
+  const forFiles = files !== null && rate !== null ? 2 * rate * files : 0;
+  const usual = Math.max(2 * medianSeconds, 1.2 * slowestSeconds, forFiles) * scale;
   const budget = Math.round(Math.min(o.ceiling, Math.max(Math.min(o.floor, o.ceiling), usual)));
   return { ...base, budget, from: "history" };
 }
@@ -113,14 +125,26 @@ export function describeBudget(b, { mode, branch }) {
   const why =
     b.from === "hard limit"
       ? `the hard limit: ${b.samples} passing ${mode} run(s) on ${kind} branches${ran}, under the 5 it needs`
-      : `from ${b.samples} passing ${mode} runs on ${kind} branches${ran}, median ${m(b.medianSeconds)}, slowest ${m(b.slowestSeconds)}${load}`;
-  return `Check budget ${m(b.budget)} (${why}); silence limit ${m(b.silence)}.`;
+      : `from ${b.samples} passing ${mode} runs on ${kind} branches${ran}, median ${m(b.medianSeconds)}, slowest ${m(b.slowestSeconds)}${perFile(b)}${load}`;
+  return `Check budget ${m(b.budget)} (${why}); silence limit ${m(b.silence)}${toRun(b)}.`;
+}
+
+/** ", <s> s a test file" when the samples logged their files and the count is known. */
+const perFile = (b) => (b.files !== null && b.rate !== null ? `, ${b.rate.toFixed(1)} s a test file` : "");
+/** "; <n> test files to run" when the count is known. */
+const toRun = (b) => (b.files !== null ? `; ${b.files} test files to run` : "");
+
+/** The budget's basis in a few words, for the hang message: "budget 600 s from history; 310 files to run". */
+export function budgetBasis(b) {
+  return `budget ${b.budget} s from ${b.from}${b.files !== null ? `; ${b.files} files to run` : ""}`;
 }
 
 if (isMain(import.meta.url)) {
-  // node check-budget.mjs --mode M --branch B [--log F] [--load L] [--steps S1,S2…]
-  //   → "<budget> <silence>" on the first line, the description on the second.
+  // node check-budget.mjs --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
+  //   → "<budget> <silence>" on the first line, the description on the second, the
+  //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
+  //   --files: the test files it will run (check-hook.sh --files); empty or none: unknown.
   const args = process.argv.slice(2);
   const opt = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
@@ -139,10 +163,12 @@ if (isMain(import.meta.url)) {
     branch: opt.branch ?? "",
     steps: (opt.steps ?? "").split(",").filter(Boolean),
     load: num(opt.load, null),
+    files: num(opt.files, null),
     ceiling,
     floor: num(env.RISA_CHECK_BUDGET_FLOOR, DEFAULTS.floor),
     silence: num(env.RISA_CHECK_SILENCE, DEFAULTS.silence),
   });
   console.log(`${b.budget} ${b.silence}`);
   console.log(describeBudget(b, { mode, branch: opt.branch ?? "" }));
+  console.log(budgetBasis(b));
 }
