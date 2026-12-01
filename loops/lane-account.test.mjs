@@ -3,9 +3,9 @@
 // (dispatch.mjs laneAccountsTick), and the context hook tells it once per move to hand off
 // (context.mjs swapNotice). Every machine config, state file, session record and account here
 // is a temp, fictional one.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { handOffLine, laneAccountStep } from "./account.mjs";
@@ -118,7 +118,7 @@ describe("laneAccountStep", () => {
 describe("swapNotice with a record's account", () => {
   let root, sessions, env;
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "lane-account-"));
+    root = tempDir("lane-account-");
     sessions = join(root, "repo", ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
     mkdirSync(join(root, "home"), { recursive: true });
@@ -137,7 +137,7 @@ describe("swapNotice with a record's account", () => {
       RISA_SESSIONS_DIR: sessions,
     };
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   const record = (/** @type {string} */ name, /** @type {any} */ fields) => {
     writeFileSync(join(sessions, `${name}.json`), JSON.stringify(fields));
@@ -200,7 +200,7 @@ describe("swapNotice with a record's account", () => {
 describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
   let root, env, p;
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "lane-account-tick-"));
+    root = tempDir("lane-account-tick-");
     const usage = join(root, "usage");
     const sessions = join(root, "sessions");
     for (const d of [usage, sessions, join(root, "home")]) mkdirSync(d, { recursive: true });
@@ -236,7 +236,7 @@ describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
     };
     p = { usage, sessions };
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   const recordOf = (/** @type {string} */ name) =>
     JSON.parse(readFileSync(join(p.sessions, `${name}.json`), "utf8"));

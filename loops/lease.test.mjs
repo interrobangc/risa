@@ -5,15 +5,14 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./lease.mjs";
 
@@ -34,7 +33,7 @@ let root, env;
 const children = [];
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "lease-test-")));
+  root = realpathSync(tempDir("lease-test-"));
   env = {
     ...process.env,
     [ROOT_VAR]: join(root, "leases"),
@@ -53,7 +52,7 @@ beforeAll(() => {
 afterEach(() => {
   for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

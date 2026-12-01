@@ -2,17 +2,9 @@
 // status line take the session's pid from its record (heartbeat.mjs sessionPidFor)
 // when the daemon's environment has none. Fictional records in temporary folders: no
 // real session, transcript or .loops.
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { runHook } from "./context.mjs";
 import { sessionPidFor } from "./heartbeat.mjs";
@@ -32,7 +24,7 @@ const assistant = (input, read) =>
 const roots = [];
 let main, sessions, transcript;
 beforeEach(() => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "headless-hooks-")));
+  const root = realpathSync(tempDir("headless-hooks-"));
   roots.push(root);
   main = join(root, "main", ".loops");
   sessions = join(main, ".sessions");
@@ -41,7 +33,7 @@ beforeEach(() => {
   writeFileSync(transcript, assistant(100, 50_000));
 });
 afterAll(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
+  for (const r of roots) removeTemp(r);
 });
 
 const record = (fields) =>

@@ -2,9 +2,9 @@
 // throwaway repo: the landing found through a later dev sync, each tail kind,
 // the dispatcher's landed topics (B-431), and the items left.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { itemsLeft, landedTopics, lastLanding, tailOf } from "./landed.mjs";
 
@@ -39,7 +39,7 @@ const onBranch = (branch, files, msg = "docs: landed") => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "landed-test-")));
+  root = realpathSync(tempDir("landed-test-"));
   repo = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
   for (const [k, v] of [
@@ -51,7 +51,7 @@ beforeAll(() => {
     git("config", k, v);
   commit({ "README.md": "r\n" }, "chore: init");
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("lastLanding and tailOf", () => {
   it("finds no landing for a branch that never landed", () => {

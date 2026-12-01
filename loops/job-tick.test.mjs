@@ -2,9 +2,9 @@
 // RISA_JOBS_DIR (and RISA_ASKS_DIR, with stub notifiers) with short shell commands as
 // jobs (no Claude session).
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readRecord, readRecords } from "./job.mjs";
 import { due, parseAt, tickActions } from "./job-tick.mjs";
@@ -43,7 +43,7 @@ const reports = () =>
     .filter((t) => t.includes('"report"'));
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "risa-jobs-tick-"));
+  root = tempDir("risa-jobs-tick-");
   dir = join(root, "jobs");
   asks = join(root, "asks");
   sessions = join(root, "sessions");
@@ -69,7 +69,7 @@ afterEach(() => {
     if (r.pid) kill(-r.pid);
     if (r.runnerPid) kill(r.runnerPid);
   }
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("parseAt", () => {

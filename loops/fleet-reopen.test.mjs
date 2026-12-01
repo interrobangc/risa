@@ -8,15 +8,14 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -110,7 +109,7 @@ describe("the tick away from home", () => {
   const ME = "mac-a";
   const HOME = "mac-b";
   const PROJECT = "fixture";
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-reopen-")));
+  const root = realpathSync(tempDir("fleet-reopen-"));
   const remote = join(root, "store.git");
   const config = {
     ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")),
@@ -151,7 +150,7 @@ describe("the tick away from home", () => {
       ),
     );
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
   beforeEach(() => {
     saved = { ...process.env };
     Object.assign(process.env, fixtureEnv, IDENTITY);
