@@ -40,7 +40,9 @@ ${prd_cmd} <command>
     backlog <command>         the backlog and the PRD registry: ${backlog_cmd} help lists its commands
 
   Start and stop work
-    start <topic>             create (or resume) a PRD's worktree and stack; prints how to open its orchestrator
+    start <topic> [--by-user]   create (or resume) a PRD's worktree and stack; prints how to open its orchestrator;
+                              a design topic needs a design review's go for its current plan (--by-user: the
+                              user's word starts it anyway)
     anchors [topic] [--base <ref>]   the plan's anchors on <ref> (default $trunk), run at PRD start: every
                               backticked path in an unmerged slice exists there and every symbol named
                               beside a path is in that file; warns (exit 0) on misses and line numbers,
@@ -230,6 +232,7 @@ ${prd_cmd} <command>
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
                               design: go, findings, conflict; stall: restart, leave, ask; hard: decide, user);
+                              design takes --hash <h> (its brief's) and refuses a go once the plan changed;
                               a design go also sets the topic's registry review (its plan's hash), the others clear it;
                               prints the id; counts for \$RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
@@ -401,7 +404,7 @@ case $cmd in
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
         plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
-        slice:--restart | slice:--continue) ;;
+        slice:--restart | slice:--continue | start:--by-user) ;;
         plan:--model | hotfix:--model) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac
@@ -648,6 +651,10 @@ case $cmd in
     ;;
   start)
     topic=${1:?topic}
+    # --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
+    by_user=0 args=()
+    for a in "$@"; do if [[ $a == --by-user ]]; then by_user=1; else args+=("$a"); fi; done
+    set -- "${args[@]}"
     work_switch start
     if [[ -d $loops/$topic ]]; then
       echo "Worktree $topic already exists at $loops/$topic."
@@ -655,6 +662,12 @@ case $cmd in
       echo "Open its orchestrator in a new terminal:"
       echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --model $agent_model --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
     else
+      # A design topic starts only on a design review's go for its current plan.
+      if ! why=$(RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} node "$bin/skeptic.mjs" gate "$topic"); then
+        [[ -n $why ]] || die "start: the design review gate failed for $topic (above), so it didn't start"
+        ((by_user)) || die "start: $topic: $why (--by-user starts it anyway, on the user's word)"
+        echo "$topic: $why: starting it anyway, on the user's word (--by-user)."
+      fi
       exec "$bin/new.sh" prd "$@"
     fi
     ;;
