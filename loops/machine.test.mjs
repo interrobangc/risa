@@ -10,6 +10,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import {
   GIT_FLOOR,
   MachineConfigError,
+  USAGE_LINES,
   accountsOf,
   claudeConfigDirOf,
   configFor,
@@ -19,6 +20,7 @@ import {
   machineProblems,
   permissionModeOf,
   repoEntry,
+  usageLinesOf,
   workOffLine,
   workSwitch,
 } from "./machine.mjs";
@@ -115,6 +117,67 @@ describe("the loader", () => {
     expect(() => loadMachineConfig({ path: bad })).toThrow(MachineConfigError);
     expect(() => loadMachineConfig({ path: bad })).toThrow(`${bad}: repos.0.path: must be an absolute path`);
     expect(() => loadMachineConfig({ path: machineFile("{") })).toThrow(/: not JSON/);
+  });
+});
+
+describe("the usage lines (RISA-1402)", () => {
+  const repos = [{ path: "/a" }];
+
+  it("absent is fine, and gives the defaults: drain 98% of the 5-hour window, 99% of the weekly, stop 99.5%", () => {
+    expect(machineProblems({ repos })).toEqual([]);
+    expect(usageLinesOf(null)).toEqual({
+      drain: { fiveHour: 98, weekly: 99 },
+      stop: { fiveHour: 99.5, weekly: 99.5 },
+    });
+    expect(usageLinesOf({ usage: {} })).toEqual(usageLinesOf(null));
+    expect(USAGE_LINES.drain.fiveHour).toBe(98);
+  });
+
+  it("takes any part set, the rest the defaults, and the loader keeps it", () => {
+    const usage = { drain: { weekly: 97 }, stop: { fiveHour: 99 } };
+    expect(machineProblems({ repos, usage })).toEqual([]);
+    expect(usageLinesOf({ usage })).toEqual({
+      drain: { fiveHour: 98, weekly: 97 },
+      stop: { fiveHour: 99, weekly: 99.5 },
+    });
+    expect(loadMachineConfig({ path: machineFile({ repos, usage }) })?.usage).toEqual(usage);
+    expect(
+      machineProblems({
+        repos,
+        usage: { drain: { fiveHour: 100, weekly: 100 }, stop: { fiveHour: 100, weekly: 100 } },
+      }),
+    ).toEqual([]);
+  });
+
+  it("an out-of-range line, a wrong shape and a drain line above its stop line are problems", () => {
+    expect(machineProblems({ repos, usage: 98 })).toEqual([
+      'usage: must be an object ({ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5, "weekly": 99.5 } })',
+    ]);
+    expect(
+      machineProblems({
+        repos,
+        usage: { hold: {}, drain: { fiveHour: 0, weekly: 100.5, daily: 90 }, stop: { fiveHour: "99" } },
+      }),
+    ).toEqual([
+      "usage.hold: unknown key",
+      "usage.drain.fiveHour: must be a percent over 0, up to 100",
+      "usage.drain.weekly: must be a percent over 0, up to 100",
+      "usage.drain.daily: unknown key",
+      "usage.stop.fiveHour: must be a percent over 0, up to 100",
+    ]);
+    expect(machineProblems({ repos, usage: { stop: [] } })).toEqual([
+      'usage.stop: must be an object ({ "fiveHour": <percent>, "weekly": <percent> })',
+    ]);
+    // Above its own stop line, or above the default one when the stop isn't set.
+    expect(machineProblems({ repos, usage: { drain: { fiveHour: 99 }, stop: { fiveHour: 98.5 } } })).toEqual([
+      "usage.drain.fiveHour: 99 is above its stop line 98.5",
+    ]);
+    expect(machineProblems({ repos, usage: { drain: { weekly: 99.8 } } })).toEqual([
+      "usage.drain.weekly: 99.8 is above its stop line 99.5",
+    ]);
+    expect(() => loadMachineConfig({ path: machineFile({ repos, usage: { stop: { weekly: 0 } } }) })).toThrow(
+      MachineConfigError,
+    );
   });
 });
 

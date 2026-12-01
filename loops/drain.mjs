@@ -2,13 +2,13 @@
 //
 // drainDecision (pure) turns the usage reading (usage.mjs mergeReadings) into one of
 //   normal    nothing held;
-//   draining  a plan window (5-hour or weekly) at the drain line or more: RISA_USAGE_DRAIN
-//             when set, else the account's plan's (PLAN_LINES: Max 20x 97%, Max 5x 95%,
-//             Pro 90%, any other or unknown 95%; planOf reads it from the account's
-//             .claude.json):
+//   draining  a plan window at its drain line or more (RISA-1402: 98% of the 5-hour window,
+//             99% of the weekly, on every plan; the machine config's `usage.drain` moves
+//             either, machine.mjs USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
 //             and a new slice worktree is refused (new.sh slice runs `drain.mjs check`);
-//   limited   a plan window at RISA_USAGE_STOP (98%) or more, a reading showing overage
+//   limited   a plan window at its stop line or more (99.5% of either by default; the
+//             machine config's `usage.stop`; RISA_USAGE_STOP, when set, is both), a reading showing overage
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
 //             stopped on a limit whose reset hasn't passed: as draining, and the tick ends
 //             each managed session (marked stalled, error "limited"), except one running a
@@ -20,11 +20,12 @@
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
 //             reading's reset time. With a usable backup account (`backup`: account.mjs
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
-//             the automatic swap (99%) moves the work; a stall or overage still limits, and
+//             the automatic swap moves the work; a stall or overage still limits, and
 //             so does the stop line for a session pinned to its folder (a swap never moves it);
 // with the reset time. An unknown reading (none, or all over RISA_USAGE_STALE_MIN old)
 // never drains: with a session live longer than that, it files one report per incident.
-// RISA_USAGE_WATCH=off: always normal.
+// RISA_USAGE_WATCH=off: always normal. The lines are read from the machine config at each
+// call (drainSettings), so the dispatcher takes an edit at its next tick, with no restart.
 // The allowance (`dispatch --allow <topic>`, .loops/.drain-allow, read every tick): while
 // draining, that one topic still starts, plans, reopens, resumes and makes slice worktrees
 // (drainHolds); at the stop (limited) it ends like the rest.
@@ -46,7 +47,7 @@
 // among its descendants).
 //
 //   node drain.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
-//                             plan's drain line ("Max 5x: drain line 95%")
+//                             lines ("drain lines 5h 98%, 7d 99%; stop lines 5h 99.5%, 7d 99.5%")
 //   node drain.mjs check [<topic> [<allow-file>]]
 //                             new.sh slice's gate: exit 3 with the reason while draining (unless
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
@@ -59,10 +60,9 @@ import { toolCmd } from "./config.mjs";
 import { claudeAccount, claudeState } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { KEPT_KINDS } from "./keep-alive.mjs";
+import { loadMachineConfig, usageLinesOf } from "./machine.mjs";
 import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "./usage.mjs";
 
-export const DRAIN_PERCENT = 95;
-export const STOP_PERCENT = 98;
 /** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
 export const END_WAIT_MS = 10_000;
 /** The stall error the dispatcher's own stop writes. */
@@ -84,24 +84,28 @@ const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d)
 };
 
 /**
- * The drain line by plan: the key is the account's rate-limit tier (`.claude.json`
- * `oauthAccount.organizationRateLimitTier`), else its organization type. Any other plan,
- * or none known, drains at DRAIN_PERCENT.
- * @type {Record<string, { label: string, line: number }>}
+ * A plan's name by its key: the account's rate-limit tier (`.claude.json`
+ * `oauthAccount.organizationRateLimitTier`), else its organization type. Any other plan is
+ * named by its key. The lines no longer follow the plan (RISA-1402): every plan drains and
+ * stops at the same lines (drainSettings).
+ * @type {Record<string, string>}
  */
-export const PLAN_LINES = {
-  default_claude_max_20x: { label: "Max 20x", line: 97 },
-  default_claude_max_5x: { label: "Max 5x", line: 95 },
-  default_claude_pro: { label: "Pro", line: 90 },
-  claude_pro: { label: "Pro", line: 90 },
-  claude_max: { label: "Max", line: DRAIN_PERCENT },
+export const PLAN_LABELS = {
+  default_claude_max_20x: "Max 20x",
+  default_claude_max_5x: "Max 5x",
+  default_claude_pro: "Pro",
+  claude_pro: "Pro",
+  claude_max: "Max",
 };
 
 /** @typedef {{ key: string, label: string }} Plan an account's plan (planOf) */
 
-/** PLAN's drain line (PLAN_LINES), DRAIN_PERCENT for any other plan or none. Pure. */
-export const drainLineFor = (/** @type {Plan | null | undefined} */ plan) =>
-  (plan && Object.hasOwn(PLAN_LINES, plan.key) ? PLAN_LINES[plan.key].line : null) ?? DRAIN_PERCENT;
+/**
+ * The lower drain line of the two windows (drainSettings' `drain`), now, whatever PLAN: what
+ * state-accounts.mjs takes its headroom from (it reads the machine config, as drainSettings).
+ * @param {Plan | null | undefined} [_plan] @param {Record<string, string | undefined>} [env]
+ */
+export const drainLineFor = (_plan, env = process.env) => drainSettings(env).drain;
 
 /**
  * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
@@ -127,22 +131,72 @@ export function planOf(account, env = process.env) {
   }
   const key = [o?.organizationRateLimitTier, o?.organizationType].find((v) => typeof v === "string" && v);
   if (!key) return null;
-  return { key, label: Object.hasOwn(PLAN_LINES, key) ? PLAN_LINES[key].label : key };
+  return { key, label: Object.hasOwn(PLAN_LABELS, key) ? PLAN_LABELS[key] : key };
 }
 
+/** @typedef {{ fiveHour: number, weekly: number }} WindowLines a line per plan window, in percent */
+/** @typedef {{ drain: WindowLines, stop: WindowLines }} UsageLines */
+
 /**
- * The lines and the switch, from the environment and PLAN (the account's: planOf). The drain
- * line is RISA_USAGE_DRAIN when set, else the plan's (drainLineFor), never above the stop
- * line. `line` names it ("Max 5x: drain line 95%", "RISA_USAGE_DRAIN: drain line 80%"); null
- * for an unknown plan with no override (today's 95%, and today's texts).
- * @param {Record<string, string | undefined>} [env] @param {Plan | null} [plan]
+ * The usage lines the machine config sets (`usage`: machine.mjs usageLinesOf), read now, so
+ * an edit counts at the next call; the defaults (machine.mjs USAGE_LINES) with none, or with
+ * one that doesn't load (`machine.mjs check` names its problems). ENV names the file
+ * (RISA_MACHINE_CONFIG, HOME) over the process's own.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {UsageLines}
  */
-export function drainSettings(env = process.env, plan = null) {
+export function configuredLines(env = process.env) {
+  try {
+    return usageLinesOf(loadMachineConfig({ env: { ...process.env, ...env } }));
+  } catch {
+    return usageLinesOf(null);
+  }
+}
+
+/** "5h 98%, 7d 99%", or "98%" when both windows' lines are the same. */
+const sayLines = (/** @type {WindowLines} */ w) =>
+  w.fiveHour === w.weekly ? `${w.fiveHour}%` : `5h ${w.fiveHour}%, 7d ${w.weekly}%`;
+
+/**
+ * The lines and the switch, from the environment and LINES (default: the machine config's,
+ * read now: configuredLines). Each window has its own drain and stop line; RISA_USAGE_DRAIN
+ * and RISA_USAGE_STOP, when set, are both windows' and win over the config. A drain line is
+ * never above its window's stop line. `drain` and `stop` are the lower of the two windows'
+ * (what a caller with one number reads); `lines` each window's; `line` names a line that isn't
+ * the default ("RISA_USAGE_DRAIN: drain line 80%", "machine config: drain lines 5h 97%, 7d
+ * 99%"), else null. The plan no longer moves the lines (RISA-1402): PLAN is ignored.
+ * @param {Record<string, string | undefined>} [env] @param {Plan | null} [_plan]
+ * @param {UsageLines} [lines]
+ */
+export function drainSettings(env = process.env, _plan = null, lines = configuredLines(env)) {
   const set = percentOf(env.RISA_USAGE_DRAIN, 0);
-  const stop = percentOf(env.RISA_USAGE_STOP, STOP_PERCENT);
-  const drain = Math.min(set || drainLineFor(plan), stop);
-  const by = set ? "RISA_USAGE_DRAIN" : plan ? plan.label : null;
-  return { drain, stop, off: env.RISA_USAGE_WATCH === "off", line: by && `${by}: drain line ${drain}%` };
+  const setStop = percentOf(env.RISA_USAGE_STOP, 0);
+  const stop = {
+    fiveHour: setStop || lines.stop.fiveHour,
+    weekly: setStop || lines.stop.weekly,
+  };
+  const drain = {
+    fiveHour: Math.min(set || lines.drain.fiveHour, stop.fiveHour),
+    weekly: Math.min(set || lines.drain.weekly, stop.weekly),
+  };
+  const preset = usageLinesOf(null);
+  const moved = (/** @type {WindowLines} */ a, /** @type {WindowLines} */ b) =>
+    a.fiveHour !== b.fiveHour || a.weekly !== b.weekly;
+  const by = set
+    ? "RISA_USAGE_DRAIN"
+    : moved(drain, preset.drain) || moved(stop, preset.stop)
+      ? setStop
+        ? "RISA_USAGE_STOP"
+        : "machine config"
+      : null;
+  const word = drain.fiveHour === drain.weekly ? "drain line" : "drain lines";
+  return {
+    drain: Math.min(drain.fiveHour, drain.weekly),
+    stop: Math.min(stop.fiveHour, stop.weekly),
+    lines: { drain, stop },
+    off: env.RISA_USAGE_WATCH === "off",
+    line: by && `${by}: ${word} ${sayLines(drain)}`,
+  };
 }
 
 /** The topic name an allowance may hold (a registry topic: letters, digits, dashes). */
@@ -184,9 +238,10 @@ export function drainHolds(drain, topic) {
 /**
  * The drain state. Pure.
  * @param {ReturnType<typeof import("./usage.mjs").mergeReadings>} usage
- * @param {{ drain: number, stop: number, off?: boolean, now: number, staleMs: number,
+ * @param {{ drain: number, stop: number, lines?: UsageLines, off?: boolean, now: number, staleMs: number,
  *   sessions?: { live: boolean, startedMs?: number | null }[], timeZone?: string,
  *   allow?: string | null, line?: string | null, backup?: boolean }} opts
+ *   drain, stop: both windows' lines; lines: each window's (drainSettings'), over them;
  *   allow: the stored allowance (readAllowance): kept only while draining;
  *   line: the drain line named (drainSettings' `line`), in the draining and normal whys;
  *   backup: another account is usable (account.mjs usableTarget): the stop line drains
@@ -197,6 +252,7 @@ export function drainDecision(
   {
     drain,
     stop,
+    lines,
     off = false,
     now,
     staleMs,
@@ -234,10 +290,23 @@ export function drainDecision(
     ["5h", usage.fiveHour],
     ["7d", usage.sevenDay],
   ];
-  const over = (/** @type {number} */ line) =>
-    plan.flatMap(([label, w]) => (w && w.percent >= line ? [{ label, ...w }] : []));
+  /** The line of KIND for the window LABEL: its own (LINES), else the one for both. */
+  const lineOf = (/** @type {"drain" | "stop"} */ kind, /** @type {string} */ label) =>
+    lines ? lines[kind][label === "5h" ? "fiveHour" : "weekly"] : kind === "drain" ? drain : stop;
+  const over = (/** @type {number | "drain" | "stop"} */ line) =>
+    plan.flatMap(([label, w]) =>
+      w && w.percent >= (typeof line === "number" ? line : lineOf(line, label)) ? [{ label, ...w }] : [],
+    );
+  /** "the stop line 99.5%", or "the stop lines 5h 99.5%, 7d 99%" for windows on lines of their own. */
+  const named = (/** @type {"drain" | "stop"} */ kind, /** @type {{ label: string }[]} */ ws) => {
+    const at = [...new Set(ws.map((w) => lineOf(kind, w.label)))];
+    return at.length === 1
+      ? `the ${kind} line ${at[0]}%`
+      : `the ${kind} lines ${ws.map((w) => `${w.label} ${lineOf(kind, w.label)}%`).join(", ")}`;
+  };
   const say = (/** @type {{ label: string, percent: number }[]} */ ws) =>
-    ws.map((w) => `${w.label} ${Math.round(w.percent)}%`).join(", ");
+    // To a tenth, down (99.5 at a 99.5% stop line, never 100 short of the limit).
+    ws.map((w) => `${w.label} ${Math.floor(w.percent * 10 + 1e-9) / 10}%`).join(", ");
   const latest = (/** @type {{ resetsAt: number | null }[]} */ ws) => {
     const r = ws.map((w) => w.resetsAt).filter((t) => t !== null);
     return r.length ? Math.max(...r) : null;
@@ -252,13 +321,13 @@ export function drainDecision(
       unknown: false,
     };
   }
-  const stopped = over(stop);
+  const stopped = over("stop");
   if (stopped.length && backup) {
     const resetsAt = latest(stopped);
     return {
       state: "draining",
       resetsAt,
-      why: `${say(stopped)}, at or over the stop line ${stop}%, a backup account usable: draining until the automatic swap (${until(resetsAt)})`,
+      why: `${say(stopped)}, at or over ${named("stop", stopped)}, a backup account usable: draining until the automatic swap (${until(resetsAt)})`,
       unknown: false,
       allow: null,
     };
@@ -269,21 +338,21 @@ export function drainDecision(
       state: "limited",
       resetsAt,
       why:
-        `${say(stopped)}, at or over the stop line ${stop}% (${until(resetsAt)})` +
+        `${say(stopped)}, at or over ${named("stop", stopped)} (${until(resetsAt)})` +
         (allow ? `; the allowance for ${allow} ends here` : ""),
       unknown: false,
     };
   }
-  const draining = over(drain);
+  const draining = over("drain");
   if (draining.length) {
     const resetsAt = latest(draining);
     return {
       state: "draining",
       resetsAt,
       why:
-        `${say(draining)}, at or over ${line ?? `the drain line ${drain}%`} (${until(resetsAt)})` +
+        `${say(draining)}, at or over ${line ?? named("drain", draining)} (${until(resetsAt)})` +
         (allow
-          ? `; ${allow} is allowed past it (${toolCmd.prd} dispatch --allow), until the stop ${stop}%`
+          ? `; ${allow} is allowed past it (${toolCmd.prd} dispatch --allow), until ${named("stop", draining)}`
           : ""),
       unknown: false,
       allow,
@@ -311,9 +380,9 @@ export function sessionAccount(readings, session, fallback) {
 /**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: host.mjs claudeAccount). With PLANOF, each account drains at its
- * own plan's line (drainSettings over ENV and that plan), its whys naming it. Pure but for
- * what PLANOF reads.
+ * (the dispatcher's own: host.mjs claudeAccount). With PLANOF, each account's lines are
+ * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
+ * and drainSettings read.
  * @param {any[]} readings every session's (usage.mjs readReadings)
  * @param {string[]} names the sessions
  * @param {{ drain: number, stop: number, off?: boolean, now: number, staleMs: number,
@@ -344,7 +413,7 @@ export function sessionDrains(
       const own = planFor ? drainSettings(env, planFor(a)) : null;
       d = drainDecision(mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }), {
         ...opts,
-        ...(own ? { drain: own.drain, line: own.line } : {}),
+        ...(own ? { drain: own.drain, stop: own.stop, lines: own.lines, line: own.line } : {}),
         ...(backup ? { backup: true } : {}),
       });
       byAccount.set(key, d);
@@ -588,18 +657,13 @@ export function swapActions({
   return { holding: names.length > 0, why, held: names, old, actions };
 }
 
-/** The drain state from the readings in DIR, for scripts, at the plan's line (ENV's account's: planOf). */
+/** The drain state from the readings in DIR, for scripts, at the lines read now (drainSettings). */
 export function readDrain(
   /** @type {string | null} */ dir,
-  {
-    now = Date.now(),
-    env = process.env,
-    allow = /** @type {string | null} */ (null),
-    plan = /** @type {Plan | null | undefined} */ (undefined),
-  } = {},
+  { now = Date.now(), env = process.env, allow = /** @type {string | null} */ (null) } = {},
 ) {
   const staleMs = staleMsOf(env);
-  const settings = drainSettings(env, plan === undefined ? planOf(claudeAccount(env), env) : plan);
+  const settings = drainSettings(env);
   return drainDecision(readUsage(dir, { now, env }), { ...settings, now, staleMs, allow });
 }
 
@@ -619,16 +683,12 @@ if (isMain(import.meta.url)) {
     process.exit(3);
   }
   const plan = planOf(claudeAccount());
-  const { drain, line } = drainSettings(process.env, plan);
-  const d = readDrain(usageDirOf(), { plan });
+  const { lines, line } = drainSettings(process.env, plan);
+  const d = readDrain(usageDirOf());
+  const said = `${line ? `${line}; ` : ""}drain lines ${sayLines(lines.drain)}; stop lines ${sayLines(lines.stop)}`;
   if (cmd === "--json")
-    process.stdout.write(
-      `${JSON.stringify({ ...d, plan, line: line ?? `plan unknown: drain line ${drain}%` }, null, 2)}\n`,
-    );
-  else if (cmd === "")
-    process.stdout.write(
-      `Drain: ${d.state}: ${d.why}\nLine: ${line ?? `plan unknown: drain line ${drain}%`}\n`,
-    );
+    process.stdout.write(`${JSON.stringify({ ...d, plan, lines, line: said }, null, 2)}\n`);
+  else if (cmd === "") process.stdout.write(`Drain: ${d.state}: ${d.why}\nLine: ${said}\n`);
   else {
     console.error("usage: drain.mjs [--json] | check [<topic> [<allow-file>]]");
     process.exit(2);

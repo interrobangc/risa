@@ -236,7 +236,7 @@ describe("limitedOf", () => {
   it("is limited at the stop line, on overage, or with a session stalled, in the drain's words", () => {
     expect(limitedOf(drainOf(u({ fiveHour: win(98.2) })))).toEqual({
       limited: true,
-      why: "5h 98%, at or over the stop line 98% (until 13:00)",
+      why: "5h 98.2%, at or over the stop line 98% (until 13:00)",
     });
     expect(limitedOf(drainOf(u({ sevenDay: win(100), overage: true }))).why).toMatch(/^over the plan limit/);
     expect(
@@ -378,7 +378,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
       join(loops, ".usage", "prd-a.json"),
       JSON.stringify({
         session: "prd-a",
-        windows: { fiveHour: { percent: 99, at: iso(NOW), resetsAt: iso(NOW + 60 * MIN) } },
+        windows: { fiveHour: { percent: 99.6, at: iso(NOW), resetsAt: iso(NOW + 60 * MIN) } },
       }),
     );
     try {
