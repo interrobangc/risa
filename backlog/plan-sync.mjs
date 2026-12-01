@@ -7,8 +7,14 @@
 //                                 base and DIR's HEAD still tracks, one per line, when the
 //                                 topic's plan home is the store (else nothing: the merge
 //                                 runs as before). Those the branch changed since the merge
-//                                 base are copied aside, into the worktree's git dir.
-//   restore <topic> <dir>         after the merge took the deletion: the copies back into
+//                                 base are copied aside, into the worktree's git dir. The
+//                                 plan home comes from the trunk's config (its copy of the
+//                                 config file in use, read as loadConfig reads it), as the
+//                                 merge will make it: the branch's own may predate
+//                                 `inbox.planning` (RISA-1314). No trunk copy, or none
+//                                 that reads, falls back to the worktree's.
+//   restore <topic> <dir>         after the merge took the deletion (the merged config, as
+//                                 loaded): the copies back into
 //                                 the worktree as its pulled copy (plan-copy.mjs's pull
 //                                 --keep), saved to the store when they differ from it; one
 //                                 line naming what moved and the store commit. A pull
@@ -26,13 +32,26 @@
 // A file the branch didn't change since the merge base is no edit: the merge deletes it
 // and the pull writes the store's copy.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { loadConfig } from "../loops/config.mjs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { checkoutRoot, ConfigError, loadConfig } from "../loops/config.mjs";
 import { exclude, pull, save, status } from "./plan-copy.mjs";
 import { PLAN_KINDS, planHome } from "./plan-home.mjs";
 
 /** @typedef {{ env?: Record<string, string | undefined> }} Opts */
+/**
+ * @typedef {Opts & { configFile?: string }} AsideOpts `configFile`: the config file in
+ *   use (loadConfig's path), whose trunk copy decides the plan home
+ */
 
 const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
   execFileSync("git", ["-C", dir, ...args], {
@@ -51,16 +70,47 @@ const asideDir = (dir, topic) =>
   resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.aside`]).trim());
 
 /**
+ * The trunk's copy of the config file in use, loaded as loadConfig loads it (RISA-1314):
+ * FILE's path in its own checkout, read at TRUNK in DIR. FALLBACK when FILE lies in no
+ * checkout, the trunk has no copy, or its copy doesn't load.
+ * @param {string} dir the worktree
+ * @param {string} trunk
+ * @param {Record<string, any>} fallback the worktree's config
+ * @param {string | undefined} file
+ * @returns {Record<string, any>}
+ */
+export function trunkConfig(dir, trunk, fallback, file) {
+  const top = file && checkoutRoot(dirname(file));
+  if (!file || !top) return fallback;
+  const rel = relative(top, resolve(file));
+  const text = show(dir, trunk, rel.split(sep).join("/"));
+  if (text === null) return fallback;
+  const tmp = mkdtempSync(join(tmpdir(), "risa-trunk-config-"));
+  try {
+    const copy = join(tmp, rel);
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, text);
+    return loadConfig({ path: copy }).config;
+  } catch (e) {
+    if (e instanceof ConfigError) return fallback;
+    throw e;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/**
  * The topic's plan files the trunk deleted and DIR's HEAD tracks (repo-relative), for a
- * store topic; the ones the branch changed since the merge base copied aside.
- * @param {Record<string, any>} config a valid config
+ * store topic (by the trunk's config, trunkConfig); the ones the branch changed since the
+ * merge base copied aside.
+ * @param {Record<string, any>} config a valid config, the worktree's
  * @param {string} topic
  * @param {string} dir the worktree
  * @param {string} trunk
- * @param {Opts} [opts]
+ * @param {AsideOpts} [opts]
  * @returns {string[]}
  */
-export function aside(config, topic, dir, trunk, { env = process.env } = {}) {
+export function aside(config, topic, dir, trunk, { env = process.env, configFile } = {}) {
   const rels = PLAN_KINDS.map((kind) => `${config.paths.plans}/${topic}-${kind}.md`);
   const deleted = new Set(
     git(dir, ["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...rels])
@@ -68,7 +118,8 @@ export function aside(config, topic, dir, trunk, { env = process.env } = {}) {
       .filter(Boolean),
   );
   const moved = rels.filter((rel) => deleted.has(rel) && show(dir, "HEAD", rel) !== null);
-  if (!moved.length || planHome(config, topic, { env }) !== "store") return [];
+  if (!moved.length || planHome(trunkConfig(dir, trunk, config, configFile), topic, { env }) !== "store")
+    return [];
   const base = git(dir, ["merge-base", "HEAD", trunk]).trim();
   const to = asideDir(dir, topic);
   rmSync(to, { recursive: true, force: true });
@@ -154,8 +205,9 @@ export function drop(topic, dir) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [cmd, topic, dir, trunk] = process.argv.slice(2);
   try {
-    const config = loadConfig().config;
-    if (cmd === "aside") for (const rel of aside(config, topic, dir, trunk)) console.log(rel);
+    const { config, path } = loadConfig();
+    if (cmd === "aside")
+      for (const rel of aside(config, topic, dir, trunk, { configFile: path })) console.log(rel);
     else if (cmd === "restore") console.log(restore(config, topic, dir));
     else if (cmd === "drop") drop(topic, dir);
     else if (cmd === "retry") {
