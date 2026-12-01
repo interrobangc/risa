@@ -22,7 +22,11 @@ backlog_config() {
         # 2: both forms (config.mjs printed the line); 1: none.
         ((rc != 1)) || echo "risa: no project config in $(sed -n 1p <<< "$listed")" >&2
         ((rc == 0)) || return 2
+        # Unmarked: the main checkout's config is chosen, not found from the current
+        # directory, so config.mjs's ownConfigElsewhere (RISA-1356) never trades it
+        # for a worktree's own.
         export RISA_CONFIG=$found
+        unset RISA_CONFIG_FOUND
         ;;
       1) ;;
       *) return 2 ;;
