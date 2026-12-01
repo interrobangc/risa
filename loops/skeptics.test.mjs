@@ -17,6 +17,7 @@ import {
   getRecord,
   listRecords,
   maxAgeMin,
+  planHash,
   questionHash,
   readRules,
   recordVerdict,
@@ -24,6 +25,7 @@ import {
   useRecord,
 } from "./skeptics.mjs";
 import { tempDir } from "./test-temp.mjs";
+import { planHash as regPlanHash } from "../backlog/registry.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.
@@ -116,11 +118,28 @@ describe("the store", () => {
     ["land", "ask"],
     ["plan", "decide"],
     ["plan", "no"],
+    ["design", "send-back"],
+    ["design", "no"],
+    ["design", "ask"],
   ])("refuses a %s verdict of %s", (kind, verdict) => {
     expect(VERDICTS[kind]).not.toContain(verdict);
     expect(() => recordVerdict(dir, { kind, verdict, why: "x", topic: "t" })).toThrow(/answers/);
     expect(listRecords(dir)).toEqual([]);
   });
+
+  it.each(["go", "findings", "conflict"])(
+    "a design skeptic answers %s, and nothing else rides on it",
+    (verdict) => {
+      expect(VERDICTS.design).toEqual(["go", "findings", "conflict"]);
+      const r = recordVerdict(dir, { kind: "design", verdict, why: "x", topic: "t", now: NOW });
+      expect(getRecord(dir, r.id)).toMatchObject({ kind: "design", verdict, tip: null, slice: null });
+      expect(() =>
+        recordVerdict(dir, { kind: "design", verdict, why: "x", topic: "t", tip: TIP, action: "force" }),
+      ).toThrow(/only a land verdict/);
+      // only a conflict lets the user be asked
+      expect(check(getRecord(dir, r.id), wantAsk()).ok).toBe(verdict === "conflict");
+    },
+  );
 
   it("needs a one-line why, a topic and a known kind", () => {
     expect(() => land({ why: " " })).toThrow(/why/);
@@ -451,10 +470,54 @@ describe("the brief", () => {
     for (const kind of ["ask", "land"]) expect(brief(kind)).not.toContain(SLICE_SIZE_RULE);
   });
 
+  it("the design brief carries the plan, its hash, the preferences, all seven checks and the Fable rerun", () => {
+    const plan = { topic: "d", text: "# d plan\n\nPLAN-LINE\n", prd: "# d PRD\n\nPRD-LINE\n" };
+    const brief = skepticBrief("design", { evidence: "EVIDENCE-LINE", rules: rules(), plan });
+    for (const word of [
+      "EVIDENCE-LINE",
+      "PLAN-LINE",
+      "PRD-LINE",
+      `hash ${planHash(plan.text)}`,
+      "never the topic's planner",
+      "fresh Opus",
+      "### The standing preferences",
+      rules().preferences,
+      "**The standing preferences**",
+      "_Where data lives_",
+      "no fallback for a down hub",
+      "**Stale premises:**",
+      "**Follow-through that hangs on someone remembering:**",
+      "**Every project, Risa's own included**",
+      "`tool.self`",
+      "**Fallbacks, modes and options nobody asked for.**",
+      "**Where each piece of data lives, and for how long.**",
+      "**Clashes with neighbouring topics:**",
+      "prd list",
+      "**go**",
+      "**findings**",
+      "**conflict**",
+      "the plan section, the problem, the fix it would take",
+      'reruns this review on Fable (`model: "fable"`)',
+      "a second conflict goes to the user",
+      "`go | findings | conflict`",
+    ])
+      expect(brief).toContain(word);
+    expect(
+      skepticBrief("design", { evidence: "x", rules: rules(), plan: { ...plan, prd: null } }),
+    ).not.toContain("## The PRD");
+    expect(() => skepticBrief("design", { evidence: "x", rules: rules() })).toThrow(/--topic/);
+    expect(() =>
+      skepticBrief("design", { evidence: "x", rules: rules(), plan: { topic: "d", text: null } }),
+    ).toThrow(/has none/);
+    expect(() => skepticBrief("land", { evidence: "x", rules: rules(), plan })).toThrow(/only a design/);
+    expect(skepticBrief("land", { evidence: "x", rules: rules() })).not.toContain("standing preferences");
+    expect(planHash(plan.text)).toBe(regPlanHash(plan.text));
+  });
+
   it("refuses an empty evidence or another kind", () => {
     expect(() => skepticBrief("ask", { evidence: " \n", rules: rules() })).toThrow(/empty/);
     expect(() => skepticBrief("other", { evidence: "x", rules: rules() })).toThrow(
-      /ask, land, plan or stall/,
+      /ask, land, plan, design or stall/,
     );
   });
 
@@ -596,5 +659,72 @@ describe("the commands", () => {
     expect(missing.code).toBe(1);
     expect(missing.err).toMatch(/can't read the evidence/);
     expect(prd("prompt", "skeptic", "land").code).toBe(1);
+  });
+});
+
+describe("a design review end to end (RISA-1412)", () => {
+  const SKEPTIC = join(HERE, "skeptic.mjs");
+  const PLAN = "# Plan: d\n\n## Slice 1: a thing\n";
+  const git = (cwd, ...a) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8" });
+  let repo;
+  beforeAll(() => {
+    // A throwaway main checkout on the fixture's trunk with a design row and its plan.
+    repo = mkdtempSync(join(root, "repo-"));
+    git(repo, "init", "-q", "-b", "dev");
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(repo, "config", k, v);
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(
+      join(repo, "plans/backlog.md"),
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `d` | design | — | — | notes |\n\n## Items\n",
+    );
+    writeFileSync(join(repo, "plans/d-plan.md"), PLAN);
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "init");
+  });
+  const run = (...args) => {
+    const env = { ...process.env, RISA_SKEPTIC_DIR: dir, BACKLOG_BY: "" };
+    const r = spawnSync(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const row = () => {
+    const text = readFileSync(join(repo, "plans/backlog.md"), "utf8");
+    return text.split("\n").find((l) => l.startsWith("| `d`"));
+  };
+
+  it("briefs on the topic's plan, a go writes its hash onto the row, and findings clear it", () => {
+    const evidence = join(dir, "evidence.md");
+    writeFileSync(evidence, "the planner's notes\n");
+    const brief = run("brief", "design", "--topic", "d", "--evidence", evidence);
+    expect(brief.err).toBe("");
+    expect(brief.out).toContain("## Slice 1: a thing");
+    expect(brief.out).toContain(`hash ${planHash(PLAN)}`);
+    expect(run("brief", "design", "--evidence", evidence).err).toMatch(/--topic/);
+
+    const go = run("record", "--kind", "design", "--verdict", "go", "--why", "holds up", "--topic", "d");
+    expect(go.err).toBe("");
+    expect(go.out.trim()).toBe("s1");
+    expect(row()).toMatch(
+      new RegExp(`\\| notes \\[review ${planHash(PLAN)} s1 \\d{4}-\\d{2}-\\d{2}\\] \\|$`),
+    );
+
+    const findings = run(
+      "record",
+      ...["--kind", "design", "--verdict", "findings", "--why", "a stale premise", "--topic", "d"],
+    );
+    expect(findings.err).toBe("");
+    expect(row()).toBe("| `d` | design | — | — | notes |");
+    expect(getRecord(dir, "s2")).toMatchObject({ kind: "design", verdict: "findings" });
+  });
+
+  it("refuses a go on a topic with no plan, and records nothing", () => {
+    const r = run("record", "--kind", "design", "--verdict", "go", "--why", "x", "--topic", "none");
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/needs none's plan/);
+    expect(listRecords(dir)).toEqual([]);
   });
 });

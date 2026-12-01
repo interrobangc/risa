@@ -4,7 +4,7 @@
 // (`ask`, `land`) check that record with checkRecord. `skeptic.mjs` is the
 // command line.
 //
-// A record: { id, kind: "ask" | "land" | "plan" | "stall" | "hard", verdict, why, option,
+// A record: { id, kind: "ask" | "land" | "plan" | "design" | "stall" | "hard", verdict, why, option,
 // session, topic, tip, action, questionHash, askerClass, slice, trigger, at }, one JSON file per verdict
 // (`.loops/.skeptic/<id>.json` in the main checkout; machine local, untracked).
 // Ids are s1, s2, …, taken exclusively by link(2) of a fully written temp file.
@@ -20,7 +20,9 @@
 // `ask` lets `ask` file a question naming that slice. A hard record is Fable's
 // answer on a HARD fleet call: an ask record (`user` in place of `ask`) plus the
 // trigger that sent it there; a filed `decide` lets a fleet write say
-// `--source fable` (checkFable).
+// `--source fable` (checkFable). A design record is a fresh reviewer's verdict on
+// a `design` topic's plan (RISA-1412): `skeptic record` also writes a go onto the
+// topic's registry row (registry.mjs's review), which a findings or conflict clears.
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -37,6 +39,9 @@ import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 
+/** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
+export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
 const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
@@ -48,6 +53,7 @@ export const VERDICTS = {
   ask: ["decide", "ask"],
   land: ["go", "no"],
   plan: ["go", "send-back"],
+  design: ["go", "findings", "conflict"],
   stall: ["restart", "leave", "ask"],
   hard: ["decide", "user"],
 };
@@ -85,7 +91,8 @@ function validate({
   slice,
   trigger,
 }) {
-  if (!VERDICTS[kind]) throw new SkepticError(`unknown kind ${kind} (ask, land, plan, stall or hard)`);
+  if (!VERDICTS[kind])
+    throw new SkepticError(`unknown kind ${kind} (ask, land, plan, design, stall or hard)`);
   if (!VERDICTS[kind].includes(verdict))
     throw new SkepticError(
       `a ${kind} skeptic answers ${VERDICTS[kind].join(", ").replace(/, (?=[^,]*$)/, " or ")}, not ${verdict}`,
@@ -254,6 +261,12 @@ function checkLand(record, wanted) {
 function checkAsk(record, wanted) {
   if (record.kind === "land")
     return record.verdict === "no" ? { ok: true } : no(`${record.id} is a land go: nothing to ask the user`);
+  if (record.kind === "design")
+    return record.verdict === "conflict"
+      ? { ok: true }
+      : no(
+          `${record.id} is a design ${record.verdict}: nothing to ask the user (only a conflict, twice, is theirs)`,
+        );
   if (record.kind === "plan")
     return record.verdict === "send-back"
       ? { ok: true }
@@ -453,6 +466,7 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
   const never = /Never \(`--waits`\):\s*(.+?)\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/.exec(silence)?.[1];
   if (!never) throw new SkepticError(`${prefsPath} has no never list to brief from`);
   return {
+    preferences: preferences.trim(),
     neverList: never,
     whatToAsk: section("planner", "What to ask", config, root).split("**Unattended**")[0].trim(),
     skepticPass: section("planner", "The skeptic pass", config, root),
@@ -499,6 +513,22 @@ Never list (an assumed decision here must be a question): ${r.neverList}.`,
 Answer **restart** only when the agent is really stuck and a fresh \`--continue\` agent in the same worktree is safe: its old agent is gone (a stop recorded, or no call for long), and its uncommitted work stays as it is (a restart never resets, cleans or removes a worktree). A slice is restarted once: one already restarted can't be again. Answer **leave** when it is plausibly working (a long debug, a slow check) and should get more time. Answer **ask** when it is the user's: two agents might end up in one worktree, work could be lost, or you can't tell.
 
 **A step on the never list is always ask** (the session records it with \`--waits\`). Never list: ${r.neverList}.`,
+  design: (r, { plan }) =>
+    `You review the plan of \`${plan.topic}\`, a topic flagged \`design\`: it starts only once a fresh reviewer gives this plan a go. You are a fresh Opus agent, never the topic's planner. Read the plan below (and its PRD when there is one), the standing preferences, the neighbouring topics (\`${toolCmd.backlog} prd list\`: their After, hot files, and their plans by \`${toolCmd.backlog} plans show <topic> plan\`) and the evidence, then the code the plan names.
+
+Check the plan against each of these:
+
+1. **The standing preferences**, above all _Where data lives_: ephemeral data in the hub, and no fallback for a down hub.
+2. **Stale premises:** a fact the plan assumes that the code, or a topic landed since, has changed.
+3. **Follow-through that hangs on someone remembering:** a step no command, gate or row enforces.
+4. **Every project, Risa's own included** (\`tool.self\`: no \`risaVersion\` pin, its own \`package.json\`).
+5. **Fallbacks, modes and options nobody asked for.**
+6. **Where each piece of data lives, and for how long.**
+7. **Clashes with neighbouring topics:** their After, hot files and plans.
+
+Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't: after the verdict line, one line per finding: the plan section, the problem, the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. On a conflict the caller reruns this review on Fable (\`model: "fable"\`); a second conflict goes to the user.
+
+Never list (an assumed decision here must be a question): ${r.neverList}.`,
   hard: (r) =>
     `A backlog session hands you a HARD call: one the fleet rule says the session may not make alone (two charters conflict and the ledger doesn't settle it, a call would stop a running lane, or a skeptic sent the call back twice). The evidence names the trigger, the question, its options, and the charters, ledger entries and digests the session read. Make the call the evidence asks for.
 
@@ -511,27 +541,55 @@ const ANSWER = {
   ask: "decide <option> | ask",
   land: "go | no",
   plan: "go | send-back",
+  design: "go | findings | conflict",
   stall: "restart | leave | ask",
   hard: "decide <option> | user",
 };
 
 /**
  * The brief for a fresh skeptic. Pure.
- * @param {"ask" | "land" | "plan" | "stall" | "hard"} kind
- * @param {{ evidence: string, rules: ReturnType<typeof readRules> }} input
+ * @param {"ask" | "land" | "plan" | "design" | "stall" | "hard"} kind
+ * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
+ *   plan?: { topic: string, text: string | null, prd?: string | null } }} input
+ *   plan: a design brief's topic and the texts it judges (its hash is the one a go records)
  */
-export function skepticBrief(kind, { evidence, rules }) {
+export function skepticBrief(kind, { evidence, rules, plan }) {
   if (!JOB[kind])
-    throw new SkepticError(`the skeptic's brief is ask, land, plan or stall (or hard, Fable's), not ${kind}`);
+    throw new SkepticError(
+      `the skeptic's brief is ask, land, plan, design or stall (or hard, Fable's), not ${kind}`,
+    );
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty");
+  if (kind === "design" && !plan?.topic)
+    throw new SkepticError("a design brief names its topic: --topic <t>");
+  if (kind === "design" && !plan.text?.trim())
+    throw new SkepticError(`a design brief needs ${plan.topic}'s plan, and it has none`);
+  if (kind !== "design" && plan) throw new SkepticError("only a design brief names a topic");
+  const design =
+    kind === "design"
+      ? `
+### The standing preferences
+
+${rules.preferences}
+`
+      : "";
+  const planned =
+    kind === "design"
+      ? `
+## The plan
+
+\`${plan.topic}\`'s plan (hash ${planHash(plan.text)}: a go is recorded against this text, and a change to it needs a new review):
+
+${plan.text.trim()}
+${plan.prd?.trim() ? `\n## The PRD\n\n${plan.prd.trim()}\n` : ""}`
+      : "";
   return `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
 
 ## Your job
 
-${JOB[kind](rules)}
+${JOB[kind](rules, { plan })}
 
 ## The rules you judge by
-
+${design}
 ### What is worth asking
 
 ${rules.whatToAsk}
@@ -543,7 +601,7 @@ ${rules.fixesRules}
 ## The evidence
 
 ${evidence.trim()}
-
+${planned}
 ## Your answer
 
 The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why. The session records it with \`${toolCmd.prd} skeptic record\`.
