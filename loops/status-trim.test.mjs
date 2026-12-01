@@ -257,6 +257,53 @@ describe("a landed wave's unmerged rows stay (RISA-1373)", () => {
   });
 });
 
+describe("the newest landed wave's paragraph stays (RISA-1454)", () => {
+  // Waves 83 and 84 both landed: wave 83's lead names wave 84 and says hand-off; wave 84's doesn't.
+  const text = (extra = "") => `# Plan: Fixes (y)
+
+## Status
+
+**Landing mode: run everything through** (land each green wave).
+
+**Wave 83 (2026-12-01): landed; hand-off: wave 84 next.** Wave 83's notes.
+
+**Wave 84 (2026-12-01) landed, next: wave 85.** Next-wave notes:
+
+- keep this note
+${extra}
+| Slice | Wave | Item | State | Merge |
+| ----- | ---- | ---- | ----- | ----- |
+| 1 | 83 | B-1 | merged | aaaa1111 |
+| 2 | 84 | B-2 | merged | bbbb2222 |
+
+## Slice 1: one (B-1)
+`;
+
+  it("keeps the Wave 84 paragraph and moves the Wave 83 one", () => {
+    const r = trimStatus(text(), { topic: "fixes-y", isLanded, date: "2026-12-01" });
+    const status = statusOf(r.plan);
+    expect(r.landedWaves).toEqual([83, 84]);
+    expect(status).toContain("**Wave 84 (2026-12-01) landed, next: wave 85.**");
+    expect(status).toContain("- keep this note");
+    expect(status).not.toContain("Wave 83 (2026-12-01)");
+    expect(r.history).toContain("Wave 83's notes.");
+    expect(r.history).not.toContain("Next-wave notes");
+    expect(r.paragraphs).toBe(1);
+  });
+
+  it("keeps an idle hand-over dated later than both and moves both wave paragraphs", () => {
+    const idle = "\n**Hand-over (2026-12-02, idle).** Nothing in flight.\n";
+    const r = trimStatus(text(idle), { topic: "fixes-y", isLanded, date: "2026-12-02" });
+    const status = statusOf(r.plan);
+    expect(status).toContain("**Hand-over (2026-12-02, idle).**");
+    expect(status).not.toContain("Wave 83 (2026-12-01)");
+    expect(status).not.toContain("Wave 84 (2026-12-01)");
+    expect(status).not.toContain("- keep this note");
+    expect(r.paragraphs).toBe(3); // two wave paragraphs and the list after the colon
+    expect(r.history.indexOf("Wave 84 (2026-12-01)")).toBeLessThan(r.history.indexOf("Wave 83 (2026-12-01)"));
+  });
+});
+
 describe("trimStatus elsewhere", () => {
   it("moves only hand-offs in a plan that isn't a fixes plan", () => {
     const r = trimStatus(plan(ROWS).replace("fixes-x", "feature"), { topic: "feature", isLanded });
