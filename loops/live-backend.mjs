@@ -28,7 +28,7 @@ export const MARKER_FILE = "fleet-live.json";
 /** The marker's format version. */
 export const MARKER_V = 1;
 /** The first release that reads the marker. */
-export const FIRST_MARKER_RELEASE = "0.5.8";
+export const FIRST_MARKER_RELEASE = "0.6.0";
 /** After a HubDown, calls answer degraded without trying the hub for this long. */
 export const QUIET_MS = 30_000;
 /** The claims cache and the hub state file, in the cache folder. */
