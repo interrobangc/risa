@@ -26,6 +26,7 @@
 #   prompt.sh tender                   the tender, in the main checkout (open-session.mjs opens it): the
 #     lanes kept moving on `tend`'s list, every act reported; it never talks to the user
 #   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (skeptic.mjs; hard: Fable)
+#   prompt.sh skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its planner)
 #
 # Where each part lives: this file only picks the kind's part and sources it,
 # so open just the one you change.

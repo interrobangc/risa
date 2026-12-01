@@ -221,13 +221,16 @@ ${prd_cmd} <command>
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
-    skeptic record --kind ask|land|plan|stall|hard --verdict <v> --why "<one line>" [--option <a>]
+    prompt skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its
+                              planner; a conflict reruns on Fable, a second goes to the user)
+    skeptic record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
-                              stall: restart, leave, ask; hard: decide, user);
+                              design: go, findings, conflict; stall: restart, leave, ask; hard: decide, user);
+                              a design go also sets the topic's registry review (its plan's hash), the others clear it;
                               prints the id; counts for \$RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
 
@@ -348,6 +351,7 @@ ${prd_cmd} <command>
                      recover: the recovery agent (${prd_cmd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
                      skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
+                     skeptic design --topic <t> --evidence <file>: a design topic's plan review
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 USAGE

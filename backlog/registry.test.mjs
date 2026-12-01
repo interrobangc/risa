@@ -186,6 +186,56 @@ describe("a hold's reason", () => {
   });
 });
 
+describe("a design review's go (RISA-1412)", () => {
+  const PLAN = "# Plan\n\n## Slice 1\n";
+  const go = { verdict: "go", id: "s12" };
+  const today = "2026-12-01";
+  const record = (r, rec, text = PLAN) => reg.updateRow([r], r.topic, [reg.reviewPair(rec, text, today)])[0];
+
+  it("a go sets the review with the plan's hash, kept on the row's notes cell and read back", () => {
+    const set = record(row("d", { flags: ["design"], notes: "the notes" }), go);
+    expect(set.review).toEqual({ hash: reg.planHash(PLAN), id: "s12", date: today });
+    expect(reg.planHash(PLAN)).toMatch(/^[0-9a-f]{12}$/);
+    const preamble = reg.withRows(NEW, [set, record(row("e"), go)]);
+    expect(preamble).toContain(
+      `| \`d\` | design | — | — | the notes [review ${reg.planHash(PLAN)} s12 ${today}] |`,
+    );
+    expect(preamble).toContain(`| \`e\` | — | — | — | [review ${reg.planHash(PLAN)} s12 ${today}] |`);
+    const back = reg.rowsOf(preamble);
+    expect(back[0]).toEqual(set);
+    expect(back[1]).toEqual(row("e", { review: set.review }));
+    expect(reg.withRows(preamble, back)).toBe(preamble);
+    // notes= leaves the review alone
+    expect(reg.setRow(set, ["notes=other"]).review).toEqual(set.review);
+  });
+
+  it("findings or conflict clears it", () => {
+    const set = record(row("d", { flags: ["design"] }), go);
+    for (const verdict of ["findings", "conflict"]) {
+      const cleared = record(set, { verdict, id: "s13" }, null);
+      expect("review" in cleared).toBe(false);
+      expect(cleared).toEqual(row("d", { flags: ["design"] }));
+    }
+    expect(() => reg.reviewPair(go, null, today)).toThrow(/plan text/);
+    expect(() => reg.setRow(row("d"), ["review=abc s1 2026-12-01"])).toThrow(/a review is/);
+  });
+
+  it("designReview is ok only for a go whose hash matches the current plan", () => {
+    const set = record(row("d", { flags: ["design"] }), go);
+    expect(reg.designReview(set, PLAN)).toEqual({ ok: true, why: `s12 gave the plan a go on ${today}` });
+    expect(reg.designReview(set, PLAN + "\nA change.\n")).toMatchObject({
+      ok: false,
+      why: expect.stringMatching(/plan changed/),
+    });
+    expect(reg.designReview(row("d", { flags: ["design"] }), PLAN)).toEqual({
+      ok: false,
+      why: "no design review go",
+    });
+    expect(reg.designReview(undefined, PLAN).ok).toBe(false);
+    expect(reg.designReview(set, null).ok).toBe(false);
+  });
+});
+
 describe("stateOf", () => {
   const facts = {
     plans: new Set(["planned", "held", "running", "replan-planned"]),
