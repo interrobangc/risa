@@ -1602,6 +1602,22 @@ function position(opts, fallback) {
   return given[0] ?? fallback;
 }
 
+/**
+ * The topic a set's `prd=<topic>` names when the registry (PREAMBLE's, in the new form)
+ * has no row for it, else null (RISA-1291).
+ * @param {string} preamble @param {string[]} pairs
+ */
+function topicWithNoRow(preamble, pairs) {
+  const topic = pairs
+    .filter((p) => p.startsWith("prd="))
+    .map((p) => p.slice("prd=".length).trim())
+    .pop();
+  if (!topic) return null;
+  const registry = reg.parseRegistry(preamble);
+  if (registry.format !== "new") return null;
+  return registry.rows.some((r) => r.topic === topic) ? null : topic;
+}
+
 /** One locked write of the registry: `edit` gets the rows and returns the new ones. */
 function writeRegistry(tool, text, edit) {
   write(tool, { ids: [], text }, (b) => {
@@ -1981,7 +1997,10 @@ function main() {
       const note = opts.note;
       if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
       const what = `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`;
+      // A topic with no PRD row: the item would wait unseen (RISA-1291). Warned, still set.
+      let noRow = null;
       write("set", about(list, what), (b, c) => {
+        noRow = topicWithNoRow(b.preamble, pairs);
         for (const id of list) {
           const it = target(b, c, id, opts.archived);
           for (const p of pairs) {
@@ -1992,6 +2011,10 @@ function main() {
           if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
         }
       });
+      if (noRow)
+        console.error(
+          `warning: ${noRow} has no PRD row, so nothing picks ${list.length === 1 ? "this item" : "these items"} up; add one: ${toolCmd.backlog} prd add ${noRow}`,
+        );
       return console.log(`updated ${list.join(", ")}`);
     }
     case "note": {
