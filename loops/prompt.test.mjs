@@ -137,6 +137,10 @@ const ok = (...args) => {
   expect(r.code).toBe(0);
   return r.out;
 };
+// The backlog guide's task parts (RISA-1321), and the guide with all of them.
+const GUIDE_TASKS = ["prd", "run", "issue", "handoff", "session", "directive"];
+const guideAll = () =>
+  [ok("backlog", "--guide"), ...GUIDE_TASKS.map((t) => ok("backlog", "--guide", t))].join("\n");
 
 beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-test-")));
@@ -802,10 +806,12 @@ describe("plan and backlog", () => {
   });
 
   it("backlog without a dispatcher: as before, it prints start commands for the user", () => {
-    const text = ok("backlog", "--guide");
+    const text = guideAll();
     expect(text).not.toContain(".queue");
     expect(text).toContain("the dispatcher: none is running, so nothing starts a topic unless the user does");
-    expect(text).toContain("What to run: start, queue or wait for each ready PRD.");
+    expect(ok("backlog", "--guide", "run")).toContain(
+      "The next question: start, queue or wait for each ready PRD.",
+    );
     expect(text).toContain("- No dispatcher is running. To run a planned one, never run `pnpm prd start`");
     expect(text).toContain("print the commands as options for the user to run themselves");
     expect(text).toContain("(the user runs `! pnpm prd plan <topic> --open [B-n …]` themselves)");
@@ -817,7 +823,7 @@ describe("plan and backlog", () => {
     mkdirSync(loops, { recursive: true });
     writeFileSync(lock, `${process.pid}\n`);
     try {
-      const text = ok("backlog", "--guide");
+      const text = guideAll();
       expect(text).toContain(`the dispatcher: it is running (pid ${process.pid})`);
       expect(text).toContain(
         "**The dispatcher is running, so deciding what runs next is moving and holding rows**",
@@ -828,7 +834,7 @@ describe("plan and backlog", () => {
       );
       expect(text).not.toContain("flags=hold");
       expect(text).toContain("**Print no start commands**");
-      expect(text).toContain("What to run: move up, hold or leave each topic.");
+      expect(text).toContain("The next question: move up, hold or leave each topic.");
       expect(text).toContain("leave it to the dispatcher (move it first;");
       expect(text).not.toContain("(the user runs `! pnpm prd plan <topic> --open");
       expect(text).not.toContain("No dispatcher is running");
@@ -838,7 +844,7 @@ describe("plan and backlog", () => {
     // A lock whose pid is gone is no running dispatcher.
     writeFileSync(lock, "999999\n");
     try {
-      expect(ok("backlog", "--guide")).toContain("No dispatcher is running");
+      expect(ok("backlog", "--guide", "run")).toContain("No dispatcher is running");
     } finally {
       rmSync(lock);
     }
@@ -1020,7 +1026,7 @@ describe("plan and backlog", () => {
   });
 
   it("backlog's hand-off paragraph asks nothing: the brief is the session's call, opening with _From the user_", () => {
-    const text = ok("backlog", "--guide");
+    const text = ok("backlog", "--guide", "handoff");
     const bullet = text.split("\n").find((l) => l.startsWith('- **When the user says "hand off"**')) ?? "";
     expect(bullet).toContain("ask nothing: whether to write a brief is your call");
     expect(bullet).not.toContain("AskUserQuestion");
@@ -1097,7 +1103,7 @@ describe("plan and backlog", () => {
   });
 
   it("backlog has the request paragraph: a brief, the request, the name, and no tab of its own", () => {
-    const text = ok("backlog", "--guide");
+    const text = ok("backlog", "--guide", "session");
     expect(text).toContain("**When the user asks for another backlog session for a task**");
     expect(text).toContain("`pnpm prd session request backlog <name> --brief <file>`");
     expect(text).toContain("`backlog - <name>`");
@@ -1109,7 +1115,7 @@ describe("plan and backlog", () => {
   });
 
   it("backlog relays a directive for a running topic to its orchestrator, quoted and dated", () => {
-    const text = ok("backlog", "--guide");
+    const text = guideAll();
     const relay = text.split("\n").find((l) => l.startsWith("- **A directive for a running topic**")) ?? "";
     expect(relay).toContain("relay it to that orchestrator with SendMessage");
     expect(relay).toContain("as a _From the user_ line: the user's words quoted, dated, never paraphrased");
@@ -1132,12 +1138,12 @@ describe("plan and backlog", () => {
       mkdirSync(loops, { recursive: true });
       writeFileSync(lock, `${process.pid}\n`);
       try {
-        return ok("backlog", "--guide");
+        return guideAll();
       } finally {
         rmSync(lock);
       }
     };
-    for (const text of [ok("backlog", "--guide"), withDispatcher()]) {
+    for (const text of [guideAll(), withDispatcher()]) {
       const lines = text.split("\n");
       const at = lines.findIndex((l) => l.startsWith("- **The tender**"));
       const rule = lines[at] ?? "";
@@ -1154,7 +1160,7 @@ describe("plan and backlog", () => {
       expect(lines[at - 1]).toMatch(/^- (\*\*The dispatcher is running|No dispatcher is running)/);
       // The catch-up: a live tender takes a stall first; with none, the lane actions as today.
       expect(text).toContain(
-        'A "looks stuck" ask is a lane check, never stale noise: while a tender is live (below), it handles it first; with none, read that PRD\'s last commit',
+        'A "looks stuck" ask is a lane check, never stale noise: while a tender is live (its rule: `--guide run`), it handles it first; with none, read that PRD\'s last commit',
       );
       expect(text).toContain("propose closing it out (`pnpm prd rm <topic>`, sent to its session)");
       expect(text).toContain("check the dispatcher's dry run for topics passed over with no free slot");
@@ -1172,6 +1178,73 @@ describe("plan and backlog", () => {
     expect(text).toContain("**Decide what to run next**");
     expect(text).toContain("**Triage a new issue or idea**");
     expect(ok("backlog", "--guide")).toContain("Never ask about a task they didn't pick");
+  });
+
+  // RISA-1321: the guide every start reads holds only the standing rules and the
+  // catch-up's reads; each task's rules are its own part. A fragment of each rule the
+  // old one-part guide held (7071 bytes on this fixture, no dispatcher) lands in
+  // exactly one part.
+  it("backlog's --guide is the catch-up and an index, under half its old size; each task's part holds its rules", () => {
+    const OLD_GUIDE_BYTES = 7071;
+    const core = ok("backlog", "--guide");
+    expect(Buffer.byteLength(core)).toBeLessThan(OLD_GUIDE_BYTES / 2);
+    const index = core.trimEnd().split("\n").at(-1) ?? "";
+    expect(index).toMatch(/^- \*\*Each task's rules:\*\* .*`pnpm prd prompt backlog --guide <task>`/);
+    for (const t of GUIDE_TASKS) {
+      expect(index).toContain(`\`${t}\``);
+      expect(ok("backlog", "--guide", t)).toMatch(/^# Backlog session guide: /);
+    }
+    const parts = [core, ...GUIDE_TASKS.map((t) => ok("backlog", "--guide", t))];
+    const OLD_RULES = [
+      // The catch-up's reads and overview, the triage, the helper and the question rules.
+      "reading your handbook (`pnpm prd doc backlog`: the backlog, triage, and _Deciding what's next_) once a pick needs the backlog",
+      "`pnpm prd messages` (the peers' messages), `pnpm backlog ingest`, `pnpm backlog list`",
+      "the dispatcher: none is running, so nothing starts a topic unless the user does",
+      "`pnpm backlog prd list` (the PRD registry: order, after, hot files, flags) and `git log` since the last landing",
+      "**Catch up prints an overview** from what it collected, as three short parts",
+      "open asks (in `--relay`'s order, each with its age) and any PRD on hold in the registry",
+      "propose closing it out (`pnpm prd rm <topic>`, sent to its session)",
+      "**Backlog:** nothing new or what ingest filed",
+      "**Orchestrators:** each running PRD by what it does",
+      "**To triage:** each item you triaged with the topic you proposed and why",
+      "Whenever ingest files new items, triage them",
+      "one that fits two takes the first that applies in that order, a tie-break for triage only",
+      "Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper",
+      "Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.",
+      // A PRD.
+      "ingest, the registry and the waiting items",
+      "which topic (your recommendation first), then terminal or inline (below)",
+      "- To plan a topic, first ask with AskUserQuestion:",
+      "Never run `--open` from your own shell: it runs the planner inside your command instead of opening a tab.",
+      // What to run.
+      "`pnpm prd status`, the dispatcher and the registry",
+      "start, queue or wait for each ready PRD",
+      "- No dispatcher is running. To run a planned one",
+      "- **The tender** (a session of its own, `tender`)",
+      "- **The lanes** (how many PRDs run at once)",
+      // A new issue.
+      "ingest, and the list to check for a duplicate",
+      "ask them to describe it, then file and triage it",
+      // Hand off, another session, a directive.
+      '- **When the user says "hand off"** (from the phone too), ask nothing',
+      "Research worth keeping goes to `pnpm prd research`",
+      "- **When the user asks for another backlog session for a task**",
+      "It posts the outcome as a notice",
+      "- **A directive for a running topic**",
+      "Tell the user you passed it on.",
+    ];
+    for (const rule of OLD_RULES) expect(parts.filter((p) => p.includes(rule)).length, rule).toBe(1);
+    // A task the guide doesn't have, or two, is refused.
+    expect(prompt("backlog", "--guide", "bogus").err).toContain("--guide takes one of prd run issue");
+    expect(prompt("backlog", "--guide", "prd", "run").code).not.toBe(0);
+  });
+
+  it("the backlog start reads the short status and the counted relay", () => {
+    const core = ok("backlog", "--guide");
+    expect(core).toContain("`pnpm prd status --short` (what's running)");
+    expect(core).toContain("then a count of the reports, which `--relay --reports` reads)");
+    expect(core).not.toMatch(/`pnpm prd status`/);
+    expect(ok("backlog")).toContain("run `--guide handoff` or `--guide session`");
   });
 });
 
@@ -1202,7 +1275,7 @@ describe("the go-between", () => {
       // A stale report is re-checked against the live state; one moved past is dismissed, not passed on.
       const relay = text.split("\n").find((l) => l.startsWith("- **The go-between**")) ?? "";
       expect(relay).toContain(
-        "Check a report `--relay` marks stale against `pnpm prd status` and the registry (`pnpm backlog prd list`) before you pass it on: one the state has moved past, dismiss with `pnpm prd asks --done <id>` and don't pass on.",
+        "Check a report `--relay --reports` marks stale against `pnpm prd status` and the registry (`pnpm backlog prd list`) before you pass it on: one the state has moved past, dismiss with `pnpm prd asks --done <id>` and don't pass on.",
       );
       // Beside the messages watch, the main backlog session only.
       expect(text.indexOf("- **Messages from peers:**")).toBeLessThan(text.indexOf("- **The go-between**"));

@@ -1,10 +1,15 @@
 # shellcheck shell=bash
-# prompts/backlog.sh: prompt.sh backlog [--brief <file> | --no-brief | --guide],
-# the backlog/inbox planning session in the main checkout, and its --guide
-# (what each pick collects). Sourced by prompt.sh after shared.sh; it exits.
-guide=0 directives=0
+# prompts/backlog.sh: prompt.sh backlog [--brief <file> | --no-brief | --guide [<task>]],
+# the backlog/inbox planning session in the main checkout, and its --guide: the
+# standing rules and the catch-up's reads, with an index of each task's rules, which
+# --guide <task> prints (RISA-1321). Sourced by prompt.sh after shared.sh; it exits.
+guide=0 directives=0 guide_task=""
+guide_tasks="prd run issue handoff session directive"
 if [[ ${2:-} == --guide ]]; then
-  guide=1
+  guide=1 guide_task=${3:-}
+  (($# <= 3)) || die "prompt: backlog --guide takes at most one task ($guide_tasks)"
+  [[ -z $guide_task || " $guide_tasks " == *" $guide_task "* ]] ||
+    die "prompt: backlog --guide takes one of $guide_tasks, not $guide_task"
 elif [[ ${2:-} == --brief ]]; then
   brief_text=$(cat "${3:?--brief <file>}") || die "prompt: can't read the brief $3"
   [[ -n ${brief_text//[[:space:]]/} ]] || die "prompt: the brief $3 is empty"
@@ -20,11 +25,11 @@ elif [[ ${2:-} == --brief ]]; then
 elif [[ ${2:-} == --no-brief ]]; then
   printf '## No brief from the session before\n\nThe context watch rotated the last session and it wrote no brief, so nothing was handed over.\n\n---\n\n'
 elif (($# > 1)); then
-  die "prompt: backlog takes only --brief <file>, --no-brief or --guide"
+  die "prompt: backlog takes only --brief <file>, --no-brief or --guide [<task>]"
 fi
 cap_line="- **The lanes** (how many PRDs run at once): on the user's word, from the phone too (\"after this, only 3 lanes\", \"go to 6\"), run \`$prd_cmd dispatch --cap <n>\` (1 to 19) or \`--cap default\` (back to \`RISA_MAX_PRDS\`, else 4) yourself and say what it printed. The dispatcher reads it on its next tick and \`$prd_cmd start\` obeys it; lowering ends nothing: running PRDs finish and new starts wait until fewer run. \`$prd_cmd status\` shows the cap and what set it."
 if dpid=$(dispatch_pid); then
-  dispatch_read="the dispatcher: it is running (pid $dpid), so it plans and starts topics itself, one at a time, in the registry's row order (\`$prd_cmd status\` shows whether it is paused and its last line; \`$prd_cmd dispatch --dry-run\` shows what it would do next and why it passes each topic over). Name it in your report"
+  dispatch_read="the dispatcher: it is running (pid $dpid), so it plans and starts topics itself, one at a time, in the registry's row order (\`$prd_cmd status --short\` shows whether it is paused and its last line; \`$prd_cmd dispatch --dry-run\` shows what it would do next and why it passes each topic over). Name it in your report"
   run_what="move up, hold or leave each topic"
   plan_line="- To plan a topic, first ask with AskUserQuestion: leave it to the dispatcher (move it first; its planner runs unattended and files its questions and report as asks) or plan inline here (\`$prd_cmd plan <topic> [B-n …]\`, no \`--open\`, then work in its worktree), never on $trunk."
   run_line="- **The dispatcher is running, so deciding what runs next is moving and holding rows**, not starting anything: on the user's pick, \`$backlog_cmd prd move <topic> --first|--before <t>|--after <t>\` (\`$prd_cmd queue <topic>\` is the same as \`--first\`), \`$backlog_cmd prd set <topic> flags+=hold\` to keep it back (\`flags-=hold\` releases it; both keep its other flags), and \`$prd_cmd dispatch --pause\`/\`--resume\` for everything. You may run these yourself (they are backlog writes). **Print no start commands**: no \`$prd_cmd start\`, \`$prd_cmd queue\` or \`$prd_cmd plan <topic> --open\` for the user to run; a topic still to write gets its planner from the dispatcher once it comes first."
@@ -37,23 +42,63 @@ fi
 # The tender (queue-tender): one owner for each lane move. Live or not is read at run time
 # (tend's first line), so the prompt is the same either way.
 tender_line="- **The tender** (a session of its own, \`tender\`): while \`$prd_cmd tend\`'s first line says \`tender: live\`, leave the lane moves to it: no nudges, close-out proposals, dispatcher restarts or priority moves of your own (a move on the user's pick is still yours). Read its reports in the catch-up, and relay the stall questions it hands over like any other. With \`tender: none\`, keep the queues moving yourself, as these rules say."
-if ((guide)); then
+guide_ref="\`$prd_cmd prompt backlog --guide\`"
+if ((guide)) && [[ -z $guide_task ]]; then
   cat <<EOF
 # Backlog session guide
 
-- **Collect for the picks only**, reading your handbook ($(role_doc backlog): the backlog, triage, and _Deciding what's next_) once a pick needs the backlog. Catch up: \`$prd_cmd asks --relay\` (the questions waiting on the user, ranked and in full, then the reports), \`$prd_cmd messages\` (the peers' messages), \`$backlog_cmd ingest\`, \`$backlog_cmd list\`, \`$prd_cmd status\` (what's running), $dispatch_read, \`$backlog_cmd prd list\` (the PRD registry: order, after, hot files, flags) and \`git log\` since the last landing. A PRD: ingest, the registry and the waiting items. What to run: \`$prd_cmd status\`, the dispatcher and the registry. A new issue: ingest, and the list to check for a duplicate.
-- **Catch up prints an overview** from what it collected, as three short parts. Start it with what waits on the user: open asks (in \`--relay\`'s order, each with its age) and any PRD on hold in the registry. A "looks stuck" ask is a lane check, never stale noise: while a tender is live (below), it handles it first; with none, read that PRD's last commit, its _Status_ hand-over and its items; a topic idle with nothing runnable (a standing one whose items are all held) still holds a lane, so propose closing it out (\`$prd_cmd rm <topic>\`, sent to its session) and check the dispatcher's dry run for topics passed over with no free slot. **Backlog:** nothing new or what ingest filed; the item counts by status; the topics with the most waiting items; the PRDs written but not run and those still to write. **Orchestrators:** each running PRD by what it does, how far ahead of $trunk it is and its slices in flight; planning worktrees; the PRD worktrees used of the cap (\`$prd_cmd status\`); the dispatcher (running, paused or stopped) and the topics first in the registry's order; the load if it's high. **To triage:** each item you triaged with the topic you proposed and why, any item still untriaged, and anything waiting on the user's review; say "nothing" when there is nothing.
+- **Collect for the picks only**, reading your handbook ($(role_doc backlog): the backlog, triage, and _Deciding what's next_) once a pick needs the backlog. Catch up: \`$prd_cmd asks --relay\` (the questions waiting on the user, ranked and in full, then a count of the reports, which \`--relay --reports\` reads), \`$prd_cmd messages\` (the peers' messages), \`$backlog_cmd ingest\`, \`$backlog_cmd list\`, \`$prd_cmd status --short\` (what's running), $dispatch_read, \`$backlog_cmd prd list\` (the PRD registry: order, after, hot files, flags) and \`git log\` since the last landing.
+- **Catch up prints an overview** from what it collected, as three short parts. Start it with what waits on the user: open asks (in \`--relay\`'s order, each with its age) and any PRD on hold in the registry. A "looks stuck" ask is a lane check, never stale noise: while a tender is live (its rule: \`--guide run\`), it handles it first; with none, read that PRD's last commit, its _Status_ hand-over and its items; a topic idle with nothing runnable (a standing one whose items are all held) still holds a lane, so propose closing it out (\`$prd_cmd rm <topic>\`, sent to its session) and check the dispatcher's dry run for topics passed over with no free slot. **Backlog:** nothing new or what ingest filed; the item counts by status; the topics with the most waiting items; the PRDs written but not run and those still to write. **Orchestrators:** each running PRD by what it does, how far ahead of $trunk it is and its slices in flight; planning worktrees; the PRD worktrees used of the cap (\`$prd_cmd status --short\`); the dispatcher (running, paused or stopped) and the topics first in the registry's order; the load if it's high. **To triage:** each item you triaged with the topic you proposed and why, any item still untriaged, and anything waiting on the user's review; say "nothing" when there is nothing.
 - Whenever ingest files new items, triage them (\`set ${backlog_id_prefix}<n> prd=<topic> status=triaged --note "<why>"\`; several ids in one write) and say so; the user reviews. A small fix is \`prd=fixes-<cat>\` (never \`quick-fixes\`): \`fixes-bug\` (wrong behaviour or data), \`fixes-perf\` (speed and load), \`fixes-ui\` (look, layout, wording, flow), \`fixes-tooling\` (scripts, checks, tests, flakes) or \`fixes-nit\` (a small tidy users won't notice); one that fits two takes the first that applies in that order, a tie-break for triage only ($plans_dir/fixes-rules.md).
 - Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper that returns a short summary ($(role_doc orchestrator Models)); keep the proposals and the talk with the user yourself.
-- The next question follows only from what they picked. A PRD: which topic (your recommendation first), then terminal or inline (below). What to run: $run_what. A new issue: ask them to describe it, then file and triage it. Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.
+- The next question follows only from what they picked (each task's part says which). Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.
+- **Each task's rules:** before acting on one, run \`$prd_cmd prompt backlog --guide <task>\` once and follow it: \`prd\` (write a PRD), \`run\` (what to run, the tender, the lanes), \`issue\` (a new issue), \`handoff\`, \`session\` (another backlog session), \`directive\` (for a running topic).
+EOF
+  exit 0
+fi
+if ((guide)); then
+  case $guide_task in
+    prd) cat <<EOF
+# Backlog session guide: write a PRD
+
+- **Collect:** ingest, the registry and the waiting items. The next question: which topic (your recommendation first), then terminal or inline (below).
 $plan_line Never run \`--open\` from your own shell: it runs the planner inside your command instead of opening a tab.
+EOF
+      ;;
+    run) cat <<EOF
+# Backlog session guide: decide what to run next
+
+- **Collect:** \`$prd_cmd status\`, the dispatcher and the registry. The next question: $run_what.
 $run_line
 $tender_line
 $cap_line
+EOF
+      ;;
+    issue) cat <<EOF
+# Backlog session guide: a new issue
+
+- **Collect:** ingest, and the list to check for a duplicate. The next question: ask them to describe it, then file and triage it (the triage rule in $guide_ref).
+EOF
+      ;;
+    handoff) cat <<EOF
+# Backlog session guide: hand off
+
 - **When the user says "hand off"** (from the phone too), ask nothing: whether to write a brief is your call. Write a short one (what's in hand, what was decided and what's next, at most about 40 lines) when you have work in hand or the user gave instructions with the hand-off; otherwise none, and the new session starts blank. Open the brief with a \`## From the user\` heading when the user gave you any directives (in that message or still standing from before): each line a quote of the user, dated, never paraphrased; drop a line the user has since overridden. The next session carries them out first, before any poll. For a brief, run \`$prd_cmd rotate --self --brief-path\` for where to write it (\`.loops/.briefs/<this session's name>.md\`), write it, then run \`$prd_cmd rotate --self --brief <that file>\`; for none, \`$prd_cmd rotate --self\`. A fresh session opens under the same name, model and Remote Control and this one ends, so say your last line and do nothing after it. Research worth keeping goes to \`$prd_cmd research\` (\`edit\` or \`append\` a topic); the brief names each note it rests on (\`$prd_cmd research show <topic>\`), never pastes one.
+EOF
+      ;;
+    session) cat <<EOF
+# Backlog session guide: another backlog session
+
 - **When the user asks for another backlog session for a task**, write a short brief to a file (the task, what's decided, at most about 40 lines; open it with a \`## From the user\` heading when the user gave directives for the task: each line a quote of the user, dated, never paraphrased), run \`$prd_cmd session request backlog <name> --brief <file>\` (the name is lowercase words and dashes) and tell the user the session will be \`backlog - <name>\`. Never open a tab yourself: the dispatcher's next tick opens it, and a paused or stopped dispatcher leaves it pending, so say so. It posts the outcome as a notice: read it with \`$prd_cmd notices\` or \`$prd_cmd session requests\`, then message the session by that name.
+EOF
+      ;;
+    directive) cat <<EOF
+# Backlog session guide: a directive for a running topic
+
 - **A directive for a running topic** (the user tells you what one PRD's orchestrator should do): relay it to that orchestrator with SendMessage (find it with ListAgents by its topic), as a _From the user_ line: the user's words quoted, dated, never paraphrased, so it records them in its _Status_ as the user's word. Tell the user you passed it on.
 EOF
+      ;;
+  esac
   exit 0
 fi
 # The go-between's first read (both openings), and the question it asks before its poll.
@@ -63,10 +108,10 @@ opening="Ask what this session is for first, then collect only what that answer 
 if ((directives)); then
   opening="The brief above quotes the user under _From the user_: carry those lines out first, then collect only what they need: a fresh session stays small."
   first_line="- **First, and nothing else:** run \`$prd_cmd asks --short\` and print its one line on what waits on the user. $relay_read With questions open, first ask one AskUserQuestion: $free_ask. Then, instead of the opening poll, carry out the brief's _From the user_ lines as your first task: they are the user's word, quoted. Ask no poll of what this session is for.
-- **Before acting on them:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, and what each kind of task collects. Run it too before acting on \"hand off\" or a request for another backlog session."
+- **Before acting on them:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, the catch-up's reads and an index of each task's rules (\`--guide <task>\`). Before acting on \"hand off\" or a request for another backlog session, run \`--guide handoff\` or \`--guide session\`."
 else
   first_line="- **First, and nothing else:** run \`$prd_cmd asks --short\` and print its one line on what waits on the user. $relay_read Then ask **one** AskUserQuestion, multi-select: what is this session for? Its four options: **Catch up** (what happened and what waits); **Write a PRD** from the backlog; **Decide what to run next** from the registry's order; **Triage a new issue or idea** now. With questions open, that AskUserQuestion's first question asks $free_ask.
-- **Then collect for the picks only:** run \`$prd_cmd prompt backlog --guide\` once and follow it: what each pick collects, and this session's rules. Run it too before acting on \"hand off\" or a request for another backlog session."
+- **Then collect for the picks only:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, the catch-up's reads and an index of each task's rules (\`--guide <task>\`). Before acting on \"hand off\" or a request for another backlog session, run \`--guide handoff\` or \`--guide session\`."
 fi
 # The peer rule (RISA-984): the machine config's other projects and the inbox store's
 # (peers.mjs), or none. Its fields are fixed, an empty one `-`, mapped back to empty here.
@@ -120,7 +165,7 @@ if [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
   prefs_src="the preferences (\`$backlog_cmd prefs show\` prints them)"
   prefs_line=$'\n'"- **A rule the user states for the preferences** is written with \`$backlog_cmd prefs pull --dir <checkout>\`, an edit of the copy it pulls there, then \`$backlog_cmd prefs save -m \"<subject>\" --dir <checkout>\` (one store commit), never a commit of the file."
 fi
-relay_line="- **The go-between** (the main backlog session only, never a \`backlog - <name>\` one): the other sessions' questions reach the user through you. Keep one \`$prd_cmd asks --watch\` running in the background (\`run_in_background\`) beside the messages watch and start it again each time it exits; when it exits (it prints the new questions' ids), read \`$prd_cmd asks --relay\`. Relay each question verbatim in AskUserQuestion: its text, its options in their order, the recommendation marked; a blocked-now one at once, the rest batched into your next poll. Record the user's pick with \`$prd_cmd answer <id> <option>\`, then \`$prd_cmd asks --relayed <id>\`. **Push only a question \`--relay\` marks push:** send the PushNotification with the push line it prints for it, then \`$prd_cmd asks --relayed <id> --pushed\`; no other push. A question $prefs_src or an earlier answer already settles is a one-tap confirm naming that source, still the user's pick. **Never answer for the user:** no \`answer\` without their pick. The reports \`--relay\` lists are a digest for your next pause, never pushed. Check a report \`--relay\` marks stale against \`$prd_cmd status\` and the registry (\`$backlog_cmd prd list\`) before you pass it on: one the state has moved past, dismiss with \`$prd_cmd asks --done <id>\` and don't pass on. **Console mode:** while the user writes from the console (a message printed \`from the user (console)\`, until they type in this tab again), relay each open question as one line naming its id, in normal text, and mark it relayed (\`$prd_cmd asks --relayed <id>\`); send no PushNotification for it. File your own questions with \`$prd_cmd ask\` after the ask skeptic (\`$prd_cmd prompt skeptic ask\`; \`--skeptic <id>\`, \`--defaults\` with a recommendation, \`--waits\` for the never list), never AskUserQuestion. A \`Picked <n> for <id>\` console message is the user's answer, already recorded; record a pick given in words with \`$prd_cmd answer <id> <option>\`."
+relay_line="- **The go-between** (the main backlog session only, never a \`backlog - <name>\` one): the other sessions' questions reach the user through you. Keep one \`$prd_cmd asks --watch\` running in the background (\`run_in_background\`) beside the messages watch and start it again each time it exits; when it exits (it prints the new questions' ids), read \`$prd_cmd asks --relay\`. Relay each question verbatim in AskUserQuestion: its text, its options in their order, the recommendation marked; a blocked-now one at once, the rest batched into your next poll. Record the user's pick with \`$prd_cmd answer <id> <option>\`, then \`$prd_cmd asks --relayed <id>\`. **Push only a question \`--relay\` marks push:** send the PushNotification with the push line it prints for it, then \`$prd_cmd asks --relayed <id> --pushed\`; no other push. A question $prefs_src or an earlier answer already settles is a one-tap confirm naming that source, still the user's pick. **Never answer for the user:** no \`answer\` without their pick. \`--relay\` only counts the reports; the reports \`$prd_cmd asks --relay --reports\` lists are a digest for your next pause, never pushed. Check a report \`--relay --reports\` marks stale against \`$prd_cmd status\` and the registry (\`$backlog_cmd prd list\`) before you pass it on: one the state has moved past, dismiss with \`$prd_cmd asks --done <id>\` and don't pass on. **Console mode:** while the user writes from the console (a message printed \`from the user (console)\`, until they type in this tab again), relay each open question as one line naming its id, in normal text, and mark it relayed (\`$prd_cmd asks --relayed <id>\`); send no PushNotification for it. File your own questions with \`$prd_cmd ask\` after the ask skeptic (\`$prd_cmd prompt skeptic ask\`; \`--skeptic <id>\`, \`--defaults\` with a recommendation, \`--waits\` for the never list), never AskUserQuestion. A \`Picked <n> for <id>\` console message is the user's answer, already recorded; record a pick given in words with \`$prd_cmd answer <id> <option>\`."
 # The fleet block (RISA-794): the fleet rule and this project's ranks, from the inbox
 # store's last fetched copy (fleet.mjs prompt-lines); empty with no store or no digest,
 # and then it adds no line.
