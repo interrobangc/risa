@@ -18,6 +18,11 @@
 //     that session (under `session.sh <name>`, or running in the record's dir),
 //     else the one live claude under `session.sh <name>` in that dir (a reopen
 //     the record doesn't name), else a refusal: never another process.
+//   - adoptRecord(pid, records, { cwd, live }): the record a claude with no live
+//     record adopts (`caller`, B-1319: a session reopened by hand after its
+//     record ended): the one ended or dead record whose dir is its cwd, the
+//     latest started of one kind; a live record of another claude there, or
+//     candidates of two kinds, are refused.
 //   - liveIn(dir, { table, cwdOf, claude }): the live claude pids whose working
 //     directory is DIR or under it, recorded or not (finish.mjs, tidy).
 //
@@ -49,7 +54,11 @@
 //   node sessions.mjs caller                  the live record of the calling shell's
 //                                             ancestor claude: "<name>\t<kind>\t<pid>\t<topic>"
 //                                             (exit 1, saying why: no ancestor, or
-//                                             it has no live record)
+//                                             it has no live record); with none,
+//                                             it adopts the ended record of its
+//                                             claude's cwd (adoptRecord), set to
+//                                             its pid as target's reopen does,
+//                                             saying so on stderr
 // The claude name is basename($RISA_CLAUDE_BIN), default claude (host.mjs).
 //
 // Under Vitest (VITEST set, and inherited by every script a test runs), a write
@@ -205,6 +214,40 @@ export function endTarget(name, record, { live, table, claude, cwdOf, caller = n
       ? `a claude neither under session.sh ${name}, nor in ${dir ?? "its record's dir"}, nor this shell's own`
       : `it runs ${row.args.slice(0, 80)}`;
   return { refuse: `pid ${pid} in ${name}'s record isn't its claude (${what}): refusing to end it` };
+}
+
+/**
+ * The record a claude with no live record adopts (RISA-1319: a session reopened
+ * by hand after its record ended, so `rotate --self` finds itself). Of the
+ * records whose dir is the claude's cwd: none live of another pid, and the
+ * ended or dead ones all of one kind; the latest started of those. Never a guess.
+ *
+ * @param {number} pid the calling claude
+ * @param {{ name: string, record: SessionRecord }[]} records
+ * @param {{ cwd: string | null, live: (record: SessionRecord) => boolean }} facts
+ * @returns {{ name: string } | { refuse: string } | { none: true }}
+ */
+export function adoptRecord(pid, records, { cwd, live }) {
+  if (!cwd) return { none: true };
+  const here = records.filter(({ record }) => record?.dir === cwd);
+  const taken = here.filter(({ record }) => record.pid !== pid && live(record));
+  if (taken.length)
+    return {
+      refuse: `${cwd} has a live session record of another claude (${taken.map((r) => `${r.name}, pid ${r.record.pid}`).join("; ")}): refusing to adopt one`,
+    };
+  const free = here.filter(({ record }) => !live(record));
+  if (!free.length) return { none: true };
+  const kinds = [...new Set(free.map(({ record }) => record.kind || "unknown"))];
+  if (kinds.length > 1)
+    return {
+      refuse: `${cwd} has ended session records of more than one kind (${free.map((r) => `${r.name}: ${r.record.kind || "unknown"}`).join(", ")}): refusing to guess which to adopt`,
+    };
+  const at = (/** @type {SessionRecord} */ r) => {
+    const t = Date.parse(r.started ?? "");
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  const best = free.reduce((a, b) => (at(b.record) > at(a.record) ? b : a));
+  return { name: best.name };
 }
 
 /**
@@ -497,7 +540,24 @@ if (isMain(import.meta.url)) {
         const p = ancestor(process.pid);
         if (!p) fail("this shell isn't under a claude process");
         const proc = processOf(p ?? 0);
-        const hit = readRecords(dir).find(({ record }) => record?.pid === p && isLive(record, proc));
+        const records = /** @type {{ name: string, record: SessionRecord }[]} */ (readRecords(dir));
+        let hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
+        if (!hit) {
+          // A session reopened by hand after its record ended: adopt that record.
+          const a = adoptRecord(/** @type {number} */ (p), records, {
+            cwd: cwdOf(/** @type {number} */ (p)),
+            live: (r) => isLive(r, processOf(r.pid ?? 0)),
+          });
+          if ("refuse" in a) fail(`its claude (pid ${p}) has no live session record; ${a.refuse}`);
+          else if ("name" in a) {
+            const started = new Date(proc ? proc.startedMs : Date.now())
+              .toISOString()
+              .replace(/\.\d{3}Z$/, "Z");
+            const record = writeRecord(dir, a.name, { pid: p, started, ended: undefined, exit: undefined });
+            console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
+            hit = { name: a.name, record: /** @type {SessionRecord} */ (record) };
+          }
+        }
         if (!hit) fail(`its claude (pid ${p}) has no live session record`);
         else console.log([hit.name, hit.record?.kind || "unknown", p, hit.record?.topic ?? ""].join("\t"));
         break;

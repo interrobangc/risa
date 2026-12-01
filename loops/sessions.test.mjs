@@ -10,7 +10,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -46,6 +45,7 @@ const INBOX_SETTINGS = expect.stringMatching(
   /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
 );
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -116,70 +116,58 @@ describe("the pure part", () => {
   });
 
   it("merges fields into a record and removes empty ones", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sessions-unit-"));
-    try {
-      expect(
-        parseFields(["pid=12", "auto=true", "managed=true", "rotating=", "topic=t", "command=a=b c"]),
-      ).toEqual({
-        pid: 12,
-        auto: true,
-        managed: true,
-        rotating: undefined,
-        topic: "t",
-        command: "a=b c",
-      });
-      writeRecord(dir, "prd-t", { pid: 1, rotating: true, auto: false });
-      writeRecord(dir, "prd-t", { pid: 2, rotating: undefined });
-      expect(readRecord(dir, "prd-t")).toEqual({ pid: 2, auto: false });
-      expect(readRecords(dir).map((r) => r.name)).toEqual(["prd-t"]);
-      expect(readRecord(dir, "plan-none")).toBeNull();
-      expect(() => readRecord(dir, "../x")).toThrow(/not a session name/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = testTempDir("sessions-unit-");
+    expect(
+      parseFields(["pid=12", "auto=true", "managed=true", "rotating=", "topic=t", "command=a=b c"]),
+    ).toEqual({
+      pid: 12,
+      auto: true,
+      managed: true,
+      rotating: undefined,
+      topic: "t",
+      command: "a=b c",
+    });
+    writeRecord(dir, "prd-t", { pid: 1, rotating: true, auto: false });
+    writeRecord(dir, "prd-t", { pid: 2, rotating: undefined });
+    expect(readRecord(dir, "prd-t")).toEqual({ pid: 2, auto: false });
+    expect(readRecords(dir).map((r) => r.name)).toEqual(["prd-t"]);
+    expect(readRecord(dir, "plan-none")).toBeNull();
+    expect(() => readRecord(dir, "../x")).toThrow(/not a session name/);
   });
 
   it("ends a record only while its pid is the ender's (--if-pid)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sessions-unit-"));
-    try {
-      writeRecord(dir, "prd-t", { pid: 20, started: "2026-11-21T12:00:00Z" });
-      // A stale pid (the first session's wrapper, after a second took the name) leaves it live.
-      expect(writeRecord(dir, "prd-t", { ended: "2026-11-21T12:05:00Z", exit: 0 }, { ifPid: 10 })).toBeNull();
-      expect(readRecord(dir, "prd-t")).toEqual({ pid: 20, started: "2026-11-21T12:00:00Z" });
-      // No record at all: nothing to end.
-      expect(writeRecord(dir, "prd-none", { ended: "x" }, { ifPid: 10 })).toBeNull();
-      expect(readRecord(dir, "prd-none")).toBeNull();
-      // The matching pid ends it.
-      expect(writeRecord(dir, "prd-t", { ended: "2026-11-21T12:05:00Z", exit: 0 }, { ifPid: 20 })).toEqual({
-        pid: 20,
-        started: "2026-11-21T12:00:00Z",
-        ended: "2026-11-21T12:05:00Z",
-        exit: 0,
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = testTempDir("sessions-unit-");
+    writeRecord(dir, "prd-t", { pid: 20, started: "2026-11-21T12:00:00Z" });
+    // A stale pid (the first session's wrapper, after a second took the name) leaves it live.
+    expect(writeRecord(dir, "prd-t", { ended: "2026-11-21T12:05:00Z", exit: 0 }, { ifPid: 10 })).toBeNull();
+    expect(readRecord(dir, "prd-t")).toEqual({ pid: 20, started: "2026-11-21T12:00:00Z" });
+    // No record at all: nothing to end.
+    expect(writeRecord(dir, "prd-none", { ended: "x" }, { ifPid: 10 })).toBeNull();
+    expect(readRecord(dir, "prd-none")).toBeNull();
+    // The matching pid ends it.
+    expect(writeRecord(dir, "prd-t", { ended: "2026-11-21T12:05:00Z", exit: 0 }, { ifPid: 20 })).toEqual({
+      pid: 20,
+      started: "2026-11-21T12:00:00Z",
+      ended: "2026-11-21T12:05:00Z",
+      exit: 0,
+    });
   });
 
   it("set --if-pid exits 3 and leaves the record on a stale pid, and writes on the matching one", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sessions-unit-"));
+    const dir = testTempDir("sessions-unit-");
     const node = (...a) =>
       spawnSync("node", [join(HERE, "sessions.mjs"), "set", ...a], {
         encoding: "utf8",
         env: { ...process.env, RISA_SESSIONS_DIR: dir },
       });
-    try {
-      writeRecord(dir, "prd-t", { pid: 20 });
-      const stale = node("prd-t", "--if-pid", "10", "ended=now", "exit=0");
-      expect(stale.status).toBe(3);
-      expect(stale.stderr).toMatch(/pid 20, not 10/);
-      expect(readRecord(dir, "prd-t")).toEqual({ pid: 20 });
-      expect(node("prd-t", "--if-pid", "20", "ended=now", "exit=0").status).toBe(0);
-      expect(readRecord(dir, "prd-t")).toEqual({ pid: 20, ended: "now", exit: 0 });
-      expect(node("prd-t", "--if-pid", "x", "ended=now").status).toBe(2);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    writeRecord(dir, "prd-t", { pid: 20 });
+    const stale = node("prd-t", "--if-pid", "10", "ended=now", "exit=0");
+    expect(stale.status).toBe(3);
+    expect(stale.stderr).toMatch(/pid 20, not 10/);
+    expect(readRecord(dir, "prd-t")).toEqual({ pid: 20 });
+    expect(node("prd-t", "--if-pid", "20", "ended=now", "exit=0").status).toBe(0);
+    expect(readRecord(dir, "prd-t")).toEqual({ pid: 20, ended: "now", exit: 0 });
+    expect(node("prd-t", "--if-pid", "x", "ended=now").status).toBe(2);
   });
 
   // B-871: a test that inherits the session's records' folder (the real one)
@@ -200,16 +188,12 @@ describe("the pure part", () => {
     expect(existsSync(join(real, `${probe}.json`))).toBe(false);
     // Outside Vitest, any folder; under it, a temp dir's .loops/.sessions, or one not named so.
     expect(liveDirRefusal(real, {})).toBeNull();
-    const tmp = mkdtempSync(join(tmpdir(), "sessions-guard-"));
-    try {
-      const temp = join(tmp, "repo", ".loops", ".sessions");
-      expect(liveDirRefusal(temp)).toBeNull();
-      expect(writeRecord(temp, probe, { pid: 1 })).toEqual({ pid: 1 });
-      expect(liveDirRefusal("/nowhere/repo/.loops/.sessions", { VITEST: "true" }, tmp)).toMatch(/refusing/);
-      expect(liveDirRefusal("/nowhere/repo/records", { VITEST: "true" }, tmp)).toBeNull();
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    const tmp = testTempDir("sessions-guard-");
+    const temp = join(tmp, "repo", ".loops", ".sessions");
+    expect(liveDirRefusal(temp)).toBeNull();
+    expect(writeRecord(temp, probe, { pid: 1 })).toEqual({ pid: 1 });
+    expect(liveDirRefusal("/nowhere/repo/.loops/.sessions", { VITEST: "true" }, tmp)).toMatch(/refusing/);
+    expect(liveDirRefusal("/nowhere/repo/records", { VITEST: "true" }, tmp)).toBeNull();
   });
 });
 
@@ -351,7 +335,7 @@ const until = async (what, ms = 10_000) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sessions-test-")));
+  root = realpathSync(tempDir("sessions-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   sessions = join(loops, ".sessions");
@@ -409,7 +393,7 @@ beforeAll(() => {
     PRD_SH: scripts("prd.sh"),
   };
 }, scaledWait(60_000));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 beforeEach(() => {
   rmSync(state, { recursive: true, force: true });
   rmSync(sessions, { recursive: true, force: true });

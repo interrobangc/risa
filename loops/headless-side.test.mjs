@@ -9,19 +9,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
 import { headlessKinds, loadMachineConfig } from "./machine.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -107,9 +106,9 @@ describe("settingsFor a side", () => {
 describe("the machine config's headless", () => {
   /** @type {string} */ let dir;
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), "headless-side-machine-"));
+    dir = tempDir("headless-side-machine-");
   });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTemp(dir));
 
   it("accepts side, and headlessKinds returns it", () => {
     const file = join(dir, "machine.json");
@@ -129,7 +128,7 @@ describe("session.sh side-<id> --headless", () => {
   /** @type {NodeJS.ProcessEnv} */ let runEnv;
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "headless-side-test-")));
+    root = realpathSync(tempDir("headless-side-test-"));
     tool = join(root, "tool");
     project = join(root, "project");
     state = join(root, "state");
@@ -167,7 +166,7 @@ describe("session.sh side-<id> --headless", () => {
   }, scaledWait(60_000));
   afterAll(() => {
     sleeper?.kill();
-    if (root) rmSync(root, { recursive: true, force: true });
+    if (root) removeTemp(root);
   });
 
   /** Runs session.sh NAME --headless under the machine config MACHINE, records in SESSIONS. */

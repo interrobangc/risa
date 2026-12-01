@@ -10,18 +10,16 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -129,6 +127,8 @@ async function idleSession(topic) {
     cwd: join(loops, topic),
     env: { ...env, STUB_NAME: `prd-${topic}` },
     stdio: "ignore",
+    // A group of its own, so afterAll ends the stub with session.sh.
+    detached: true,
   });
   await until(() => existsSync(join(state, `ready-prd-${topic}`)));
   const pid = JSON.parse(readFileSync(join(sessions, `prd-${topic}.json`), "utf8")).pid;
@@ -153,7 +153,7 @@ async function idleSession(topic) {
 }
 
 beforeAll(async () => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "finish-test-")));
+  root = realpathSync(tempDir("finish-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   sessions = join(loops, ".sessions");
@@ -204,6 +204,10 @@ beforeAll(async () => {
     RISA_SESSION: "",
     BACKLOG_BY: "",
     STUB_STATE: state,
+    // session.sh's pidfile (mktemp in $TMPDIR) goes in the test's dir, removed with it
+    // although afterAll kills session.sh before its EXIT trap can remove the file. The
+    // dir itself, so the records' folder is still in the temp dir (sessions.mjs's guard).
+    TMPDIR: root,
     SAMPLE_STACK_STATE: join(root, "stack-state"),
   };
   mkdirSync(env.SAMPLE_STACK_STATE);
@@ -246,14 +250,14 @@ beforeAll(async () => {
 
 afterAll(() => {
   for (const { child, pid } of started) {
-    try {
-      process.kill(pid, "KILL");
-    } catch {
-      /* gone */
-    }
-    child.kill("SIGKILL");
+    for (const target of [-(child.pid ?? 0), pid])
+      try {
+        if (target) process.kill(target, "SIGKILL");
+      } catch {
+        /* gone */
+      }
   }
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 describe("prd finish", () => {
