@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Services, part 2:** `risa.json` takes `services.<name>.env` (`NAME=template` lines: `{port}`, `{origin}`, `{main}`, `{name}`) and `preflight`; a machine's `services.json` entry takes `origins` and `restartOnLand` (default off; set them once the pinned release reads them). The unit, health and preflight share one env; a crash loop backs off (`backing off until HH:MM`); `risa service restart` clears it; status shows the first origin; with `restartOnLand`, a landing restarts the service on the new code once its preflight passes, debounced 60 s, with a notice on a skip or failure (RISA-1298).
+
 ## v0.6.4
 
 ### Changes a project may need to act on
