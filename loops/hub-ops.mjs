@@ -30,6 +30,14 @@
 //   Each refuses a missing project, and each answers HubOld (naming the migrate command) on
 //   a hub below the coordinator-notes migration: LOWEST_SCHEMA stays below it, so every
 //   other caller still works on such a hub.
+// - records.put({ kind, key, record, at }): replaces the row of KIND (digest, machine) and
+//   KEY with RECORD (a JSON document) and AT (the record's own time; default the clock).
+// - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
+// - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
+//   transaction; returns { imported }.
+//   Each refuses a hub below the fleet-records migration with HubOld, as the notes do.
+// - store.moved({ store }): notifies the channel `store` with STORE (the inbox store's
+//   identity), so the watchers fetch it.
 //
 // Claims come back ordered by project and topic; `at` and `renewedAt` as ISO strings
 // (timestamptz, so a time without milliseconds comes back with them).
@@ -263,6 +271,67 @@ async function doneNotes(db, a) {
   return rows.length;
 }
 
+/** The fleet-records migration's number, from the release's files (renumbered at landing). */
+export const recordsSchema = () => migrationFiles().find((f) => f.name === "fleet-records")?.n ?? Infinity;
+
+/** The kinds the records table holds. */
+export const RECORD_KINDS = ["digest", "machine"];
+
+/** NAME's kind, the hub checked to hold the records table first. */
+async function recordsKind(db, name, a) {
+  const kind = a?.kind;
+  if (!RECORD_KINDS.includes(kind))
+    throw new Error(`${name}: no record kind ${JSON.stringify(kind)} (${RECORD_KINDS.join(", ")})`);
+  const schema = await schemaOf(db);
+  const needed = recordsSchema();
+  if (schema < needed) throw new HubOld(schema, needed);
+  return kind;
+}
+
+/** One record row's values, checked: [key, record as JSON text, at]. */
+function recordValues(name, r) {
+  const key = r?.key;
+  if (typeof key !== "string" || !key) throw new Error(`${name}: a record needs a key`);
+  if (r.record === undefined) throw new Error(`${name}: the record for ${key} is missing`);
+  const at = r.at ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(at))) throw new Error(`${name}: the record for ${key} has no time: ${at}`);
+  return [key, JSON.stringify(r.record), iso(at)];
+}
+
+const PUT_RECORD = `insert into records (kind, key, record, at) values ($1, $2, $3::text::jsonb, $4)
+  on conflict (kind, key) do update set record = excluded.record, at = excluded.at`;
+
+async function putRecord(db, a) {
+  const kind = await recordsKind(db, "records.put", a);
+  await db.query(PUT_RECORD, [kind, ...recordValues("records.put", a)]);
+  return { written: true };
+}
+
+async function listRecords(db, a) {
+  const kind = await recordsKind(db, "records.list", a);
+  const rows = await db.query("select key, record from records where kind = $1 order by key", [kind]);
+  return rows.map((r) => ({
+    key: r.key,
+    record: typeof r.record === "string" ? JSON.parse(r.record) : r.record,
+  }));
+}
+
+async function importRecords(db, a) {
+  const kind = await recordsKind(db, "records.import", a);
+  const rows = (Array.isArray(a?.rows) ? a.rows : []).map((r) => recordValues("records.import", r));
+  return db.tx(async (t) => {
+    for (const v of rows) await t.query(PUT_RECORD, [kind, ...v]);
+    return { imported: rows.length };
+  });
+}
+
+async function storeMoved(db, a) {
+  const store = a?.store;
+  if (typeof store !== "string" || !store) throw new Error("store.moved: no store");
+  await db.query("select pg_notify('store', $1)", [store]);
+  return null;
+}
+
 /** The operations, by name: async (db, args) → a JSON value. */
 export const OPS = {
   "claims.list": list,
@@ -277,6 +346,10 @@ export const OPS = {
   "notes.add": addNote,
   "notes.list": listNotes,
   "notes.done": doneNotes,
+  "records.put": putRecord,
+  "records.list": listRecords,
+  "records.import": importRecords,
+  "store.moved": storeMoved,
 };
 
 /** An error as the child prints it. */

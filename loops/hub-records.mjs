@@ -1,0 +1,82 @@
+// The fleet's records on the hub (fleet-state-2-2): digests and machine records, each a
+// whole JSON document replaced on each write, in the hub's `records` table (loops/hub-ops.mjs
+// records.put, records.list).
+//
+// putRecord and listRecords ask live-backend.mjs liveBackend(store, MARKERKIND) (`digests`,
+// `machines`): on "git" they return { backend: "git" } and call nothing, so the caller runs
+// its store code unchanged. On "hub" a put returns { written: true } and a list { rows }
+// ([{ key, record }]). Nothing stands in for a down hub: the call goes through viaHub for
+// its one log line and its quiet period, and viaHub's `down` answer (a HubDown or a HubOld)
+// is thrown as HubDown. No file is written for the records, and nothing is returned in the
+// hub's place.
+//
+// A list is remembered in this process's memory for FRESH ms (default 5 s) per store and
+// kind, so a tick reading one kind twice makes one hub call; a put forgets its kind's. OPTS
+// inject the hub call, the logger, the cache folder (viaHub's state), the clock, FRESH and
+// the env; callers pass none.
+import { HubDown } from "./hub-db.mjs";
+import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
+
+/** How long a list is remembered in memory. */
+export const FRESH_MS = 5_000;
+
+/**
+ * @typedef {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   dir?: string, now?: number, fresh?: number, env?: NodeJS.ProcessEnv }} RecordOpts
+ * @typedef {{ read?: (file: string, opts?: { fetch?: boolean }) => string | null,
+ *   dir?: string, repo?: string }} Store
+ */
+
+/** The lists remembered: memo key → { at, rows }. */
+const memo = new Map();
+
+/** The memo key of STORE's KIND. @param {Store} store @param {string} kind */
+const memoKey = (store, kind) => `${store?.dir ?? store?.repo ?? ""}\0${kind}`;
+
+/** CALL through viaHub, its down answer thrown. */
+function onHub(
+  /** @type {() => any} */ call,
+  /** @type {string} */ markerKind,
+  /** @type {RecordOpts} */ opts,
+) {
+  const r = viaHub(call, {
+    log: opts.log ?? defaultLog,
+    dir: opts.dir ?? cacheDir(opts.env),
+    now: opts.now ?? Date.now(),
+    kind: markerKind,
+  });
+  if (r.down) throw new HubDown(`the hub can't serve the ${markerKind}`);
+  return r.result;
+}
+
+/**
+ * Write one record: on the hub, or { backend: "git" } when MARKERKIND isn't there.
+ * @param {{ store: Store, markerKind: string, kind: string, key: string, record: any, at?: string } & RecordOpts} args
+ * @returns {{ backend: "git" } | { written: true }}
+ */
+export function putRecord({ store, markerKind, kind, key, record, at, ...opts }) {
+  if (liveBackend(store, markerKind) !== "hub") return { backend: "git" };
+  memo.delete(memoKey(store, kind));
+  const hub = opts.hub ?? defaultHub(opts.env);
+  onHub(() => hub("records.put", { kind, key, record, at }), markerKind, opts);
+  return { written: true };
+}
+
+/**
+ * Every record of KIND: on the hub (remembered for FRESH ms), or { backend: "git" } when
+ * MARKERKIND isn't there.
+ * @param {{ store: Store, markerKind: string, kind: string } & RecordOpts} args
+ * @returns {{ backend: "git" } | { rows: { key: string, record: any }[] }}
+ */
+export function listRecords({ store, markerKind, kind, ...opts }) {
+  if (liveBackend(store, markerKind) !== "hub") return { backend: "git" };
+  const now = opts.now ?? Date.now();
+  const fresh = opts.fresh ?? FRESH_MS;
+  const k = memoKey(store, kind);
+  const kept = memo.get(k);
+  if (kept && now - kept.at < fresh) return { rows: kept.rows };
+  const hub = opts.hub ?? defaultHub(opts.env);
+  const rows = onHub(() => hub("records.list", { kind }), markerKind, { ...opts, now });
+  memo.set(k, { at: now, rows });
+  return { rows };
+}
