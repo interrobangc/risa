@@ -2,7 +2,7 @@
 // repo runs `job.mjs tick` each tick, against a temp RISA_JOBS_DIR holding short shell
 // commands as jobs (no Claude session).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,6 +29,15 @@ const kill = (/** @type {number} */ pid) => {
     process.kill(pid, "SIGKILL");
   } catch {
     // gone
+  }
+};
+/** Whether a process (a group, for a negative PID) is still there. */
+const there = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
 };
 /** A pid nothing runs under any more. */
@@ -75,10 +84,15 @@ describe("the job tick", () => {
       "-c",
       `if [ -f ${mark} ]; then echo second; else touch ${mark}; sleep 30; fi`,
     ]);
+    // The first run has made its mark: killed before its `touch` (a loaded machine's slow
+    // bash start), the re-armed run would make it, sleep 30 s and end done with no
+    // `second` inside the scaled wait below (RISA-1277).
+    await until(() => existsSync(mark));
     const { runnerPid, pid } = readRecord(jobs, id);
     kill(runnerPid);
     kill(-pid);
-    spawnSync("sleep", ["0.3"]);
+    // Both gone (reaped), so the tick reads the job lost, not still running.
+    await until(() => !there(runnerPid) && !there(-pid));
 
     const out = ok(["--once"], extra);
     expect(out).toMatch(new RegExp(`jobs: job tick: re-armed ${id}: lost`));

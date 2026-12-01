@@ -56,7 +56,12 @@ export function takeLease(kind, { label, wait, env = process.env } = {}) {
     child.once("exit", (code, signal) => {
       if (done) return;
       done = true;
-      reject(new Error(`no ${kind} lease: lease.sh exited with ${code ?? signal}`));
+      // Its pid goes with it: lease.sh has exited by now, leaving nothing running (RISA-1278).
+      reject(
+        Object.assign(new Error(`no ${kind} lease: lease.sh exited with ${code ?? signal}`), {
+          pid: child.pid,
+        }),
+      );
     });
     child.once("error", (error) => {
       if (done) return;

@@ -631,7 +631,19 @@ describe("the bound on each part (RISA-1031)", () => {
   const gonePid = () =>
     spawnSync("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
 
-  it("skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so", () => {
+  /** Whether PID is a live process: gone or a zombie (killed, not yet reaped) is dead. */
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+    const ps = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+    const stat = ps.stdout.trim();
+    return stat !== "" && !stat.startsWith("Z");
+  };
+
+  it("skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so", async () => {
     const dead = Number(gonePid());
     const loops = join(main, ".loops");
     writeFileSync(join(loops, ".dispatch.lock"), `${dead}\n`);
@@ -667,9 +679,19 @@ describe("the bound on each part (RISA-1031)", () => {
     expect(r.stdout).toContain(`status: workers skipped after ${bound}s\n\n`);
     expect(r.stdout).not.toContain("SESSIONS");
     // The stuck ps went with its part's process group: one that started before the
-    // bound wrote its pid first thing, and any that did is gone.
+    // bound wrote its pid first thing, and any that did is dead. A SIGKILL lands
+    // when the killed process next runs, and its reaper (init, its parent being
+    // killed too) collects it when it next runs: under load either may come after
+    // status has exited (RISA-1286), so this waits for the death itself, gone or a
+    // zombie, rather than looking once.
     const started = existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").filter(Boolean) : [];
-    for (const pid of started.map(Number)) expect(() => process.kill(pid, 0)).toThrow();
+    const end = Date.now() + scaledWait(5000);
+    let live = started.map(Number).filter(alive);
+    while (live.length && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 25));
+      live = live.filter(alive);
+    }
+    expect(live).toEqual([]);
   });
 
   it("prints every part as it would directly when nothing blocks", () => {

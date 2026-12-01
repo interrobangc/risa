@@ -1001,13 +1001,19 @@ _drop_guard() {
   rmdir "$1" 2>/dev/null || true
 }
 # _clear_stale_guard GUARD → removes GUARD when its owner file is older than
-# 10 s, by that owner file's name: a guard made since holds another, so a slower
-# waiter never removes a fresh one (RISA-1211). An empty guard is left: the next
-# taker's rename replaces it.
+# 10 s and the taker it names (owner.<pid>.…) is gone, by that owner file's
+# name: a guard made since holds another, so a slower waiter never removes a
+# fresh one (RISA-1211). A live taker's guard stands however old it looks: one
+# stalled past 10 s between its check and its replace (a loaded machine) would
+# otherwise have its guard taken and a live lock replaced under it (RISA-1286).
+# An empty guard is left: the next taker's rename replaces it.
 _clear_stale_guard() {
-  local f
+  local f pid
   for f in "$1"/owner.*; do
     [[ -e $f ]] && _lock_older "$f" 10 "$1" || continue
+    pid=${f##*/owner.}
+    pid=${pid%%.*}
+    if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then continue; fi
     _backlog_lock_guard_stale
     _drop_guard "$1" "${f##*/}"
   done
