@@ -8,9 +8,20 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
+import { scaledWait } from "./test-limits.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env } = process.env;
+
+// Every wait, in the stub and the releaser, waits on the event it stands for, bounded
+// (RISA-1444): WAIT seconds, a minute scaled for the machine's load (scaledWait), as
+// GEN_TICKS tenths of a second. One that runs out says which event never came (a "ran
+// out: …" line in the log) and fails the run with 8, never going on as if it had: a
+// holder that went on after a fixed 30 s once dropped the lock before a loaded CI's
+// second run had reached it, which then never waited (RISA-1430's "Target cannot be
+// null"). Each run's group may take three waits and some, as a bound only.
+const WAIT = Math.ceil(scaledWait(60_000) / 1000);
+const LIMIT = 3 * WAIT + 30;
 
 // The stub, timed by markers, not sleeps (CI's timing is anyone's). It first waits (a
 // barrier): under the lock, until a run has said it waits for the lock (the "waiting"
@@ -19,7 +30,7 @@ const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env
 // the stub itself (an in.* file each). Then it makes a busy folder in $GEN_DIR, failing
 // when it is there. With GEN_HOLD it keeps the folder until the other run has hit it (an
 // overlap line), so without the lock the overlap always happens. A line in the log per
-// run; each wait gives up after 30 s.
+// run.
 //
 // The locked barrier waits on the waiting line (RISA-1430, reopened): on a started.*
 // marker, made before lib.sh is sourced, the first run could pass it, run and drop the
@@ -29,11 +40,16 @@ const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env
 // lib.sh. The folder is in $GEN_DIR, not the run's working directory, so both runs make
 // the same one whatever lib.sh leaves them in.
 const STUB =
+  "t=${GEN_TICKS:-600}; i=0; " +
   'if [ -n "$GEN_HOLD" ]; then touch "$GEN_DIR/in.$$"; ' +
-  'i=0; while [ "$(ls "$GEN_DIR" | grep -c "^in\\.")" -lt 2 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
-  'else i=0; while ! grep -q waiting "$GEN_DIR/err" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; fi; ' +
+  'while [ "$(ls "$GEN_DIR" | grep -c "^in\\.")" -lt 2 ]; do ' +
+  '[ $i -lt $t ] || { echo "ran out: both in the stub" >> "$GEN_LOG"; exit 8; }; sleep 0.1; i=$((i+1)); done; ' +
+  'else while ! grep -q waiting "$GEN_DIR/err" 2>/dev/null; do ' +
+  '[ $i -lt $t ] || { echo "ran out: a waiting line" >> "$GEN_LOG"; exit 8; }; sleep 0.1; i=$((i+1)); done; fi; ' +
   'mkdir "$GEN_DIR/busy" 2>/dev/null || { echo overlap >> "$GEN_LOG"; exit 9; }; ' +
-  'i=0; while [ -n "$GEN_HOLD" ] && ! grep -q overlap "$GEN_LOG" && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
+  'i=0; while [ -n "$GEN_HOLD" ] && ! grep -q overlap "$GEN_LOG"; do ' +
+  '[ $i -lt $t ] || { echo "ran out: the overlap" >> "$GEN_LOG"; rmdir "$GEN_DIR/busy"; exit 8; }; ' +
+  "sleep 0.1; i=$((i+1)); done; " +
   'rmdir "$GEN_DIR/busy"; echo ran >> "$GEN_LOG"';
 
 /** A sample repo whose typegen is the stub, with a worktree at .loops/w; its paths. */
@@ -71,6 +87,7 @@ function fixture() {
     RISA_MACHINE_CONFIG: machine,
     GEN_LOG: log,
     GEN_DIR: gen,
+    GEN_TICKS: String(WAIT * 10),
   };
   const lock = join(main, ".git", "worktrees", "w", `${config.name}-typegen.lock`);
   return { main, wt, log, lock, gen, runEnv };
@@ -78,14 +95,23 @@ function fixture() {
 
 /** One typegen under the lock (bare: without it), from the worktree, as a bash line; its
  * stderr goes to $GEN_DIR/err (the stub's barrier reads it), and a test may slow the
- * run's start by DELAY seconds. */
+ * run's start by DELAY seconds. Each run first notes its pid and the lock it would take
+ * in $GEN_DIR/trace, for a failure's message. */
 const oneRun = (/** @type {string} */ main, bare = false, delay = 0) =>
   `bash -c '${delay ? `sleep ${delay}; ` : ""}source "${main}/loops/lib.sh" && ` +
+  `echo "$BASHPID $(git rev-parse --absolute-git-dir)/$project_name-typegen.lock" >> "$GEN_DIR/trace" && ` +
   `${bare ? "" : 'with_typegen_lock "$PWD" '}run_project typegen' 2>> "$GEN_DIR/err"`;
 
+/** FILE's text, or nothing when it isn't there. */
+const textOf = (/** @type {string} */ file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+
 /** What the runs wrote to stderr. */
-const errOf = (/** @type {string} */ gen) =>
-  existsSync(join(gen, "err")) ? readFileSync(join(gen, "err"), "utf8") : "";
+const errOf = (/** @type {string} */ gen) => textOf(join(gen, "err"));
+
+/** Everything a failure needs: the runs' stderr, the log, the trace and the markers. */
+const factsOf = (/** @type {string} */ gen, /** @type {string} */ log) =>
+  `stderr:\n${errOf(gen)}\nlog:\n${textOf(log)}\ntrace:\n${textOf(join(gen, "trace"))}\n` +
+  `in ${gen}: ${existsSync(gen) ? readdirSync(gen).join(" ") : "(gone)"}`;
 
 describe("with_typegen_lock", () => {
   it("runs two typegens started at once in one worktree one after the other", () => {
@@ -93,14 +119,14 @@ describe("with_typegen_lock", () => {
     const r = runGroup(
       "bash",
       ["-c", `${oneRun(main)} & a=$!; ${oneRun(main)} & b=$!; wait $a; ra=$?; wait $b; echo "$ra $?"`],
-      { cwd: wt, encoding: "utf8", env: runEnv, limit: 60 },
+      { cwd: wt, encoding: "utf8", env: runEnv, limit: LIMIT },
     );
-    const err = errOf(gen);
-    expect(r.stdout.trim(), err).toBe("0 0");
-    expect(readFileSync(log, "utf8"), err).toBe("ran\nran\n");
+    const facts = factsOf(gen, log);
+    expect(r.stdout.trim(), facts).toBe("0 0");
+    expect(readFileSync(log, "utf8"), facts).toBe("ran\nran\n");
     // The second says it waits, once.
-    expect(err.match(/waiting for the typegen already running in/g), err).toHaveLength(1);
-    expect(existsSync(lock)).toBe(false);
+    expect(errOf(gen).match(/waiting for the typegen already running in/g) ?? [], facts).toHaveLength(1);
+    expect(existsSync(lock), facts).toBe(false);
   });
 
   /** Two bare typegens at once, the second's start slowed by DELAY seconds; the log. */
@@ -110,13 +136,12 @@ describe("with_typegen_lock", () => {
       cwd: wt,
       encoding: "utf8",
       env: { ...runEnv, GEN_HOLD: "1" },
-      limit: 60,
+      limit: LIMIT,
     });
-    expect(r.status).toBe(0);
+    const facts = factsOf(gen, log);
+    expect(r.status, facts).toBe(0);
     // The one that found the folder taken says so, then the holder runs.
-    expect(readFileSync(log, "utf8"), `${errOf(gen)}\nmarkers: ${readdirSync(gen).join(" ")}`).toBe(
-      "overlap\nran\n",
-    );
+    expect(readFileSync(log, "utf8"), facts).toBe("overlap\nran\n");
   }
 
   it("without the lock the stub fails on the overlap (the fault it guards)", () => bareOverlap());
@@ -128,17 +153,25 @@ describe("with_typegen_lock", () => {
     const gone = spawnSync("true").pid;
     mkdirSync(lock);
     writeFileSync(join(lock, "holder"), `${gone}\nMon Jan  1 00:00:00 2001\n`);
-    const r = runGroup("bash", ["-c", oneRun(main)], { cwd: wt, encoding: "utf8", env: runEnv, limit: 60 });
-    expect(r.status, errOf(gen)).toBe(0);
-    expect(errOf(gen)).toContain(`(pid ${gone};`);
-    expect(readFileSync(log, "utf8")).toBe("ran\n");
-    expect(existsSync(lock)).toBe(false);
+    // Its own waiting line is what lets the stub's barrier by.
+    const r = runGroup("bash", ["-c", oneRun(main)], {
+      cwd: wt,
+      encoding: "utf8",
+      env: runEnv,
+      limit: LIMIT,
+    });
+    const facts = factsOf(gen, log);
+    expect(r.status, facts).toBe(0);
+    expect(errOf(gen), facts).toContain(`(pid ${gone};`);
+    expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
+    expect(existsSync(lock), facts).toBe(false);
   });
 
   it("waits on a live holder's lock, however old", () => {
     const { main, wt, log, lock, gen, runEnv } = fixture();
     // This test's own process holds it; the releaser frees it once the run says it
-    // waits, noting "early" when the typegen ran before that.
+    // waits (noting "early" when the typegen ran before that), or once its wait runs out
+    // (noting that), so the run never hangs on it.
     mkdirSync(lock);
     const started = execFileSync("ps", ["-p", String(process.pid), "-o", "lstart="], {
       encoding: "utf8",
@@ -149,12 +182,15 @@ describe("with_typegen_lock", () => {
       [
         "-c",
         `err="${gen}/err"; : > "$err"; ` +
-          `(i=0; until grep -q waiting "$err" || [ $i -ge 300 ]; do sleep 0.1; i=$((i+1)); done; ` +
+          `(i=0; until grep -q waiting "$err"; do ` +
+          `[ $i -lt ${WAIT * 10} ] || { echo "ran out: a waiting line" >> "${log}"; break; }; ` +
+          `sleep 0.1; i=$((i+1)); done; ` +
           `[ -s "${log}" ] && echo early >> "${log}"; rm -rf "${lock}") & ${oneRun(main)} 2>> "$err"; wait`,
       ],
-      { cwd: wt, encoding: "utf8", env: runEnv, limit: 60 },
+      { cwd: wt, encoding: "utf8", env: runEnv, limit: LIMIT },
     );
-    expect(r.status).toBe(0);
-    expect(readFileSync(log, "utf8")).toBe("ran\n");
+    const facts = factsOf(gen, log);
+    expect(r.status, facts).toBe(0);
+    expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
   });
 });
