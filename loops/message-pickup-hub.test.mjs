@@ -229,7 +229,7 @@ describe("hubWatchStep", () => {
       const step = hubWatchStep(s, { ...base, listening: "down", now });
       expect(step.connect).toBe(true);
       s = step.state;
-      waits.push(/** @type {number} */ ((s.retryAt) - now) / 1000);
+      waits.push(/** @type {number} */ (s.retryAt - now) / 1000);
       // Before the wait is over, no connect.
       expect(hubWatchStep(s, { ...base, listening: "down", now: now + 1 }).connect).toBe(false);
       now = /** @type {number} */ (s.retryAt);
