@@ -751,7 +751,7 @@ export function settingsFor(/** @type {string} */ kind) {
 
 // ---- Claude Code's unused load (RISA-1323) ------------------------------------------
 //
-// A managed session (orchestrator, planner, slice, side, backlog, inbox, tender) starts
+// A managed session (orchestrator, planner, slice, side, backlog, inbox, tender, coordinator) starts
 // without Claude Code's fixed load it never uses, about 39k tokens a session:
 //   connectors  the claude.ai connectors (disableClaudeAiConnectors and
 //               ENABLE_CLAUDEAI_MCP_SERVERS=false) and the Artifact tool that comes
@@ -769,7 +769,16 @@ export function settingsFor(/** @type {string} */ kind) {
 /** What a managed session drops. */
 export const SESSION_DROPS = /** @type {const} */ (["connectors", "plugins", "skills"]);
 /** The roles that drop it (roleOfKind's names). */
-const DROPPING_ROLES = new Set(["orchestrator", "planner", "slice", "side", "backlog", "inbox", "tender"]);
+const DROPPING_ROLES = new Set([
+  "orchestrator",
+  "planner",
+  "slice",
+  "side",
+  "backlog",
+  "inbox",
+  "tender",
+  "coordinator",
+]);
 /** The built-in plugins with a tool or skill of their own (`<name>@builtin`). */
 const LOADED_BUILTINS = ["cc-plugin-easel", "cc-plugin-plugin-authoring", "cc-plugin-mermaid"];
 
@@ -857,9 +866,13 @@ export function withSettings(
   return { ...base, ...extra, env: { ...(base.env ?? {}), ...(extra.env ?? {}) } };
 }
 
-/** The role a session KIND named SESSION drops for: the tender runs as the kind backlog. */
+/** The role a session KIND named SESSION drops for: the tender and the coordinator run as the kind backlog. */
 export const dropRoleOf = (/** @type {string} */ kind, /** @type {string | null} */ session = null) =>
-  kind === "backlog" && session === "tender" ? "tender" : roleOfKind(kind);
+  kind === "backlog" && session === "tender"
+    ? "tender"
+    : kind === "backlog" && session === "coordinator"
+      ? "coordinator"
+      : roleOfKind(kind);
 
 /** risa.json's `roles.<ROLE>.session.keep`, or none (no config here: none). */
 function keepOf(/** @type {string} */ role, env = process.env) {
