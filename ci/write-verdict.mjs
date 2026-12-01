@@ -127,6 +127,8 @@ export function joinReports(reports) {
  * `report` and `rerun` may each be a list (one per shard), joined first. A failed
  * static job (`staticOutcome`) or fewer reports than `shards` on a failed run leaves
  * a failure the tests don't name: never a flake, the job in unnamedJobs.
+ * Given `staticOutcome` (the sharded workflow), the failed job is `static` when that
+ * job failed, else `test`; without it, the tier's first job (`check` with none).
  * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1] }} run
  */
 export function buildVerdict({
@@ -145,7 +147,7 @@ export function buildVerdict({
   quarantine,
   ids,
 }) {
-  const job = jobs[0] ?? "check";
+  const job = staticOutcome ? (staticOutcome === "failure" ? "static" : "test") : (jobs[0] ?? "check");
   const report = joinReports(reports);
   const rerun = joinReports(reruns);
   const count = Array.isArray(reports) ? reports.filter(Boolean).length : report ? 1 : 0;
