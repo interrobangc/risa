@@ -25,6 +25,8 @@
 #   prompt.sh tidy                     the cleanup brief for a cheap session (haiku), in the main checkout
 #   prompt.sh tender                   the tender, in the main checkout (open-session.mjs opens it): the
 #     lanes kept moving on `tend`'s list, every act reported; it never talks to the user
+#   prompt.sh coordinator              the coordinator, in the main checkout: the mailbox, reports,
+#     self-healing, releases and row moves, every act reported; it never talks to the user
 #   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (skeptic.mjs; hard: Fable)
 #   prompt.sh skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its planner)
 #
@@ -37,6 +39,7 @@
 #   prompts/recover.sh       recover
 #   prompts/tidy.sh          tidy
 #   prompts/tender.sh        tender
+#   prompts/coordinator.sh   coordinator
 #   prompts/hotfix.sh        hotfix
 #   prompts/topic.sh         the topic's PRD and fixes lines (orchestrator, plan, slice)
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
@@ -49,13 +52,13 @@
 # to: backlog (its admiral, RISA_CAPTAIN), orchestrator, plan, hotfix, inbox and
 # recover, each for its session's name. It goes through this script's exit path,
 # so no part prints it: only on exit 0, and nothing under the `none` flavor or
-# when it doesn't render. Slice, tidy, tender, skeptic and the backlog's --guide get none.
+# when it doesn't render. Slice, tidy, tender, coordinator, skeptic and the backlog's --guide get none.
 # prompt-golden.test.mjs holds every kind's output byte for byte.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy, tender or skeptic}
+kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy, tender, coordinator or skeptic}
 flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
@@ -77,7 +80,7 @@ prompts=$(dirname "$0")/prompts
 # shellcheck source=prompts/shared.sh
 source "$prompts/shared.sh"
 case $kind in
-  backlog | inbox | recover | tidy | tender)
+  backlog | inbox | recover | tidy | tender | coordinator)
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
