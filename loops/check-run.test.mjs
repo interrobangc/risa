@@ -83,6 +83,7 @@ const run = (mode, why, cmd, { clock = "", hold = false, ...extra } = {}) =>
       RISA_CHECK_BUDGET_LOAD: "1",
       RISA_CHECK_BUDGET_FLOOR: "",
       RISA_CHECK_STEPS: "",
+      RISA_CHECK_FILES: "",
       RISA_CLOCK_FILE: clock,
       ...extra,
     },
@@ -191,6 +192,47 @@ describe("check-run.sh budget and silence limit", () => {
       /^Check budget 10m00s \(from 5 passing quick runs on slice branches that ran check,/m,
     );
     expect(said("check,tooling")).toMatch(/^Check budget 20m00s \(the hard limit: 0 passing quick run/m);
+  });
+
+  it("hands the budget the count of test files it will run, RISA_CHECK_FILES, and logs it (RISA-1462)", () => {
+    const log = join(root, "files-log");
+    // Ten-file runs at a second a file, on the throwaway repo's branch.
+    const line = (secs) =>
+      ["2026-11-01T10:00:00Z", "wt", BRANCH, "quick", "", secs, "1", "1", "0", "10", "300"].join("\t");
+    writeFileSync(log, [9, 10, 10, 11, 12].map(line).join("\n") + "\n");
+    const counted = run("quick", "files", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: "310" });
+    expect(counted.status).toBe(0);
+    expect(counted.stdout).toMatch(
+      /^Check budget 10m20s \(from 5 passing quick runs .*; 310 test files to run\.$/m,
+    );
+    // the command reported no count: the log's files run take the counted one
+    expect(parseLog(readFileSync(log, "utf8")).runs.at(-1)).toMatchObject({ reason: "files", filesRun: 310 });
+    // no count, or not a count: the history's budget, as before
+    for (const files of ["", "many"]) {
+      const r = run("quick", "no files", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: files });
+      expect(r.stdout).toMatch(/^Check budget 10m00s \(from \d+ passing quick runs/m);
+      expect(r.stdout).not.toMatch(/files to run/);
+    }
+  });
+
+  it("names the files done and the budget's basis when it stops past its budget (RISA-1462)", () => {
+    const pidFile = join(root, "grandchild-files");
+    const clock = fakeClock("clock-files");
+    const cmd = `echo "Vitest: 206 of 310 test files done after 9m40s."; ${hang(pidFile, clock)}`;
+    const r = run("quick", "hangs with files", cmd, {
+      clock,
+      hold: true,
+      RISA_CHECK_LOG: ownLog("files-hang"),
+      RISA_CHECK_LIMIT: "1",
+      RISA_CHECK_FILES: "310",
+      RISA_CHECK_KILL_GRACE: "0",
+    });
+    onTestFinished(r.stopGroup);
+    expect(r.status).toBe(124);
+    expect(r.stderr).toMatch(
+      /passed its budget of 1s in the unit step and was stopped \(budget 1 s from hard limit; 310 files to run; the hard limit/,
+    );
+    expect(r.stderr).toContain("206 of 310 test files done when it was stopped.");
   });
 
   it("stops past its budget, exits non-zero, leaves no child, prints the last lines and logs why", () => {

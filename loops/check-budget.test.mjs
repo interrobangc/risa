@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { checkBudget, describeBudget, hardLimit } from "./check-budget.mjs";
+import { budgetBasis, checkBudget, describeBudget, hardLimit } from "./check-budget.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -159,6 +159,47 @@ describe("checkBudget with the steps the check will run (RISA-1073)", () => {
   });
 });
 
+describe("checkBudget with the test files the check will run (RISA-1462)", () => {
+  // Ten-file runs at about a second a file: a budget at the floor.
+  const ten = [9, 10, 10, 11, 12].map((s) => run(s, { filesRun: 10 }));
+
+  it("grows to twice the files at the samples' median seconds a file", () => {
+    const b = checkBudget(ten, { ...query, files: 310 });
+    expect(b).toMatchObject({ files: 310, rate: 1, from: "history" });
+    expect(b.budget).toBeGreaterThanOrEqual(620);
+    expect(b.budget).toBe(620);
+  });
+
+  it("stays within the hard limit", () => {
+    expect(checkBudget(ten, { ...query, files: 3000 }).budget).toBe(1200);
+    expect(checkBudget(ten, { ...query, files: 3000, ceiling: 900 }).budget).toBe(900);
+  });
+
+  it("keeps the history's budget for as few files as the samples ran, and without a count", () => {
+    expect(checkBudget(ten, { ...query, files: 10 }).budget).toBe(600);
+    expect(checkBudget(ten, query)).toMatchObject({ budget: 600, files: null });
+    expect(checkBudget(ten, { ...query, files: 10 }).budget).toBe(checkBudget(ten, query).budget);
+  });
+
+  it("learns its rate only from samples that logged their files, and needs one", () => {
+    const mixed = [...ten, ...runs([300, 300], { filesRun: 0 }), ...runs([300, 300])];
+    expect(checkBudget(mixed, { ...query, files: 310 }).rate).toBe(1);
+    const none = runs([9, 10, 10, 11, 12]);
+    expect(checkBudget(none, { ...query, files: 310 })).toMatchObject({ budget: 600, rate: null });
+  });
+
+  it("names the count in its line and its basis", () => {
+    const at = { mode: "slice", branch: "slice/x/1" };
+    const b = checkBudget(ten, { ...query, files: 310 });
+    expect(describeBudget(b, at)).toMatch(
+      /, 1\.0 s a test file\); silence limit 8m00s; 310 test files to run\.$/,
+    );
+    expect(budgetBasis(b)).toBe("budget 620 s from history; 310 files to run");
+    expect(budgetBasis(checkBudget([], query))).toBe("budget 1200 s from hard limit");
+    expect(describeBudget(checkBudget(ten, query), at)).not.toMatch(/files to run|a test file/);
+  });
+});
+
 describe("hardLimit", () => {
   it("is 20 minutes for slice and quick checks, 40 for full, or RISA_CHECK_LIMIT", () => {
     expect(hardLimit("slice", {})).toBe(1200);
@@ -244,7 +285,27 @@ describe("check-budget.mjs CLI", () => {
     expect(at("")).toEqual([
       "600 480",
       expect.stringMatching(/\(from 10 passing slice runs on slice branches, median/),
+      "budget 600 s from history",
     ]);
+  });
+
+  it("grows with --files, from runs that logged their test files, and prints the basis", () => {
+    const log = join(root, "files-log");
+    const line = (secs) =>
+      ["2026-11-01T10:00:00Z", "wt", "slice/x/1", "slice", "", secs, "10", "10", "0", "10", "300"].join("\t");
+    writeFileSync(log, [9, 10, 10, 11, 12].map(line).join("\n") + "\n");
+    const at = (...more) =>
+      cli(["--mode", "slice", "--branch", "slice/y/2", "--log", log, "--load", "10", ...more])
+        .stdout.trim()
+        .split("\n");
+    expect(at("--files", "310")).toEqual([
+      "620 480",
+      expect.stringMatching(/; 310 test files to run\.$/),
+      "budget 620 s from history; 310 files to run",
+    ]);
+    expect(at("--files", "10")[0]).toBe("600 480");
+    expect(at()).toEqual(["600 480", expect.not.stringMatching(/files to run/), "budget 600 s from history"]);
+    expect(at("--files", "")[0]).toBe("600 480");
   });
 
   it("falls back to the hard limit with no log, and takes the settings from env", () => {

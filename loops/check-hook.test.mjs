@@ -21,10 +21,15 @@ let root, repo, calls, state;
 // "<file>:<seconds>" pairs, as passing files with their times. A `list` (the
 // tooling step's own list, unlogged) holds the files of $STUB_LIST it is given,
 // and fails with $STUB_LIST empty, so the tooling step runs its files as before
-// the list (a list that answers runs none after the unit step, RISA-1369).
+// the list (a list that answers runs none after the unit step, RISA-1369). A
+// `list --changed` (check-hook.sh --files) prints $STUB_LIST's files, one a line.
 const STUB = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "list" && args.includes("--changed")) {
+  for (const f of (process.env.STUB_LIST || "").split(",").filter(Boolean)) console.log("[tools:unit] " + f);
+  process.exit(0);
+}
 if (args[0] === "list") {
   if (!process.env.STUB_LIST) process.exit(1);
   const held = (process.env.STUB_LIST || "").split(",").filter((f) => f && args.includes(f));
@@ -328,6 +333,35 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(hook(["--steps", "full", "abc123", "1"], {}, own, own).out).toBe("check,tooling\n");
   });
 
+  it("--files counts the test files the check would run, and runs none (RISA-1462)", () => {
+    const files = (n) => {
+      spawnSync("git", ["-C", own, "checkout", "-q", "-B", `part/t/${n}`]);
+      return hook(["--files", "slice", "abc123", "1"], {}, own, own);
+    };
+    // the Check file through testFile
+    expect(files(3)).toMatchObject({ status: 0, out: "1\n", ran: [], times: [] });
+    // the hook: every tracked test file (two staged here; an untracked one doesn't count)
+    for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) {
+      mkdirSync(join(own, f, ".."), { recursive: true });
+      writeFileSync(join(own, f), "// a test\n");
+    }
+    spawnSync("git", ["-C", own, "add", "loops/b.test.mjs", "src/c.spec.mjs"]);
+    try {
+      const all = spawnSync("git", ["-C", own, "ls-files", "--", "*.test.*", "*.spec.*"], {
+        encoding: "utf8",
+      })
+        .stdout.split("\n")
+        .filter(Boolean).length;
+      expect(all).toBeGreaterThanOrEqual(2);
+      expect(files(4)).toMatchObject({ status: 0, out: `${all}\n`, ran: [] });
+    } finally {
+      spawnSync("git", ["-C", own, "rm", "-q", "--cached", "loops/b.test.mjs", "src/c.spec.mjs"]);
+      for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) rmSync(join(own, f));
+    }
+    // a Check field that is a command: no count
+    expect(files(5)).toMatchObject({ status: 1, out: "" });
+  });
+
   it("starts no Vitest for a Check file outside the tooling tests, which it would find none of (RISA-1369)", () => {
     const r = onSlice(3, "1", { STUB_LIST: "loops/other.test.mjs" });
     expect(r.status, r.err).toBe(0);
@@ -452,6 +486,36 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("static,unit\n");
     expect(on("part/t/4", ["--steps", "slice", base, "1"]).out).toBe("static,unit,tooling\n");
     expect(on("part/t/4", ["--steps", "quick", base, "0"]).out).toBe("check\n");
+  });
+
+  it("--files counts the tests vitest related would reach, or gives no count (RISA-1462)", () => {
+    // affectedTests here isn't `vitest related`: no count, but none to count with no change
+    expect(on("part/t/4", ["--files", "slice", base, "0"])).toMatchObject({ status: 1, out: "" });
+    git("checkout", "-q", "part/t/4");
+    const head = git("rev-parse", "HEAD").stdout.trim();
+    expect(on("part/t/4", ["--files", "slice", head, "0"])).toMatchObject({ status: 0, out: "0\n" });
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    const related = {
+      ...cfg,
+      commands: { ...cfg.commands, affectedTests: "node_modules/.bin/vitest related --run" },
+    };
+    writeFileSync(join(aff, "risa.json"), JSON.stringify(related));
+    try {
+      const list = { STUB_LIST: "src/y.test.mjs,src/z.test.mjs" };
+      // Vitest's list of the tests the changes reach
+      expect(on("part/t/4", ["--files", "slice", base, "0"], list)).toMatchObject({
+        status: 0,
+        out: "2\n",
+        ran: [],
+      });
+      // and the test naming the changed script, once
+      expect(on("part/t/5", ["--files", "slice", base, "0"], list).out).toBe("3\n");
+      // and the Check file
+      git("checkout", "-q", "-B", "part/t/3", "part/t/4");
+      expect(on("part/t/3", ["--files", "slice", base, "0"], list).out).toBe("3\n");
+    } finally {
+      writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    }
   });
 
   it("runs a Check field's files with the changed files' affected tests, each once (RISA-1404)", () => {
