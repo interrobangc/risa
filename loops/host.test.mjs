@@ -6,7 +6,6 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
 import { agentTranscript } from "./context.mjs";
 import {
   CONFIG_DIR_VAR,
@@ -19,9 +18,15 @@ import {
   claudeInput,
   claudeProjects,
   claudeState,
+  SESSION_DROPS,
+  accountLoad,
+  dropsFor,
   hasConversation,
   settingsFor,
+  withSettings,
 } from "./host.mjs";
+import { writerArgs } from "./fleet-brief.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { readUsage, runStatusLine } from "./usage.mjs";
 import {
   CLAUDE,
@@ -503,9 +508,15 @@ describe("Claude Code's files", () => {
     expect(logged()).toBe("dir=/acct\ndir=\n");
     const lines = (/** @type {string} */ kind, extra = {}) =>
       HOST_CLI(["claude-session", kind, join(root, "per-role")], { RISA_MACHINE_CONFIG: machine, ...extra });
-    expect(lines("prd").stdout).toBe(`CLAUDE_CONFIG_DIR=/acct/work\n${settingsFor("prd")}\n`);
-    expect(lines("hotfix").stdout).toBe("CLAUDE_CONFIG_DIR\n\n");
-    expect(lines("inbox", { RISA_MACHINE_CONFIG: "" }).stdout).toBe(`\n${settingsFor("inbox")}\n`);
+    const prd = lines("prd").stdout.split("\n");
+    expect([prd[0], prd[2], prd[3]]).toEqual(["CLAUDE_CONFIG_DIR=/acct/work", "hooks", ""]);
+    expect(JSON.parse(prd[1] ?? "").hooks).toEqual(
+      JSON.parse(readFileSync(settingsFor("prd") ?? "", "utf8")).hooks,
+    );
+    expect(lines("hotfix").stdout).toBe("CLAUDE_CONFIG_DIR\n\n\n");
+    const inbox = lines("inbox", { RISA_MACHINE_CONFIG: "", CLAUDE_CONFIG_DIR: empty }).stdout.split("\n");
+    expect([inbox[0], inbox[2]]).toEqual(["", "hooks"]);
+    expect(JSON.parse(inbox[1] ?? "").effortLevel).toBe("low");
     expect(settingsFor("plan")).toBe(settingsFor("prd"));
     expect(settingsFor("hotfix")).toBeNull();
     const bad = lines("prd", { [CONFIG_DIR_VAR]: "rel" });
@@ -560,5 +571,119 @@ describe("Claude Code's files", () => {
     expect(pct({ CLAUDE_CONFIG_DIR: "/acct/work" })).toBe(90);
     expect(pct({})).toBe(20);
     expect(readUsage(usage, { now, env: at({}), account: "/acct/work" }).fiveHour?.percent).toBe(90);
+  });
+});
+
+describe("Claude Code's unused load (RISA-1323)", () => {
+  const HOST_CLI = (/** @type {string[]} */ args, extra = {}) =>
+    spawnSync(process.execPath, [HOST, ...args], { encoding: "utf8", env: { ...env, ...extra } });
+  /** The account's folder: a plugin it turns on, one it doesn't, its own skill and a synced one. */
+  let home;
+  beforeAll(() => {
+    home = join(root, "acct-load");
+    mkdirSync(join(home, "skills", "own-skill"), { recursive: true });
+    writeFileSync(join(home, "skills", "own-skill", "SKILL.md"), "---\nname: own-skill\n---\n");
+    mkdirSync(join(home, "skills", "synced", "bucket"), { recursive: true });
+    writeFileSync(
+      join(home, "skills", "synced", "bucket", "manifest.json"),
+      JSON.stringify({ skills: [{ name: "docx" }, { name: "pdf" }] }),
+    );
+    writeFileSync(
+      join(home, "settings.json"),
+      JSON.stringify({ enabledPlugins: { "lint@tools": true, "off@tools": false } }),
+    );
+  });
+  const ROLES = ["orchestrator", "planner", "slice", "side", "backlog", "inbox", "tender"];
+  const at = (/** @type {string} */ role, keep = /** @type {string[] | undefined} */ (undefined)) =>
+    dropsFor(role, { env: { CLAUDE_CONFIG_DIR: home }, keep });
+
+  it("reads what the account's folder brings every session", () => {
+    expect(accountLoad(home)).toEqual({ plugins: ["lint@tools"], skills: ["docx", "own-skill", "pdf"] });
+    expect(accountLoad(join(root, "no-such-folder"))).toEqual({ plugins: [], skills: [] });
+  });
+
+  it("drops the claude.ai connectors, the plugins and the skills for every managed role", () => {
+    for (const role of ROLES) {
+      const s = at(role);
+      expect(s?.disableClaudeAiConnectors, role).toBe(true);
+      expect(s?.env).toEqual({
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+        CLAUDE_CODE_DISABLE_ARTIFACT: "1",
+        CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
+      });
+      expect(s?.enabledPlugins).toEqual({
+        "cc-plugin-easel@builtin": false,
+        "cc-plugin-plugin-authoring@builtin": false,
+        "cc-plugin-mermaid@builtin": false,
+        "lint@tools": false,
+      });
+      expect(s?.disableBundledSkills).toBe(true);
+      expect(s?.skillOverrides).toEqual({ docx: "off", "own-skill": "off", pdf: "off" });
+    }
+    // The user's own sessions drop nothing.
+    for (const role of ["hotfix", "recovery"]) expect(at(role)).toBeNull();
+  });
+
+  it("brings one back with a keep, and keeps the project's own MCP servers", () => {
+    const kept = at("orchestrator", ["plugins"]);
+    expect(kept?.enabledPlugins).toBeUndefined();
+    expect(kept?.disableClaudeAiConnectors).toBe(true);
+    expect(at("backlog", ["connectors", "skills"])).toEqual({ enabledPlugins: expect.any(Object), env: {} });
+    expect(at("inbox", [...SESSION_DROPS])).toBeNull();
+    // No MCP setting at all: .mcp.json's servers load as before; the built-in tools stay.
+    for (const role of ROLES) {
+      const keys = Object.keys(at(role) ?? {});
+      expect(
+        keys.filter((k) => /mcp|tools|permissions/i.test(k)),
+        role,
+      ).toEqual([]);
+    }
+  });
+
+  it("carries the drops on each launch: session.sh's settings, headless's and the tender's print run", () => {
+    const cfg = join(root, "keep-config.json");
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(
+      cfg,
+      JSON.stringify({ ...raw, roles: { ...raw.roles, planner: { session: { keep: ["skills"] } } } }),
+    );
+    const lines = (/** @type {string} */ kind, /** @type {string[]} */ rest = []) => {
+      const r = HOST_CLI(["claude-session", kind, root, ...rest], {
+        RISA_MACHINE_CONFIG: "",
+        RISA_CLAUDE_CONFIG_DIR: home,
+        RISA_CONFIG: cfg,
+      });
+      expect(r.stderr).toBe("");
+      return r.stdout.split("\n");
+    };
+    for (const kind of ["prd", "plan", "slice", "side", "backlog", "inbox"]) {
+      const [, settings, hooks] = lines(kind);
+      const s = JSON.parse(settings ?? "");
+      expect(s.disableClaudeAiConnectors, kind).toBe(true);
+      expect(s.enabledPlugins["cc-plugin-easel@builtin"], kind).toBe(false);
+      // risa.json's keep brings the planner's skills back.
+      expect(s.disableBundledSkills, kind).toBe(kind === "plan" ? undefined : true);
+      expect(hooks, kind).toBe(["slice", "side"].includes(kind) ? "" : "hooks");
+    }
+    // The tender goes as the kind backlog, by its name.
+    expect(JSON.parse(lines("backlog", ["tender"])[1] ?? "").disableBundledSkills).toBe(true);
+    expect(lines("hotfix")).toEqual([`CLAUDE_CONFIG_DIR=${home}`, "", "", ""]);
+    // Headless: the kind's settings with the drops over them, the env blocks merged.
+    const merged = withSettings({ env: { RISA_X: "1" }, hooks: { Stop: [] } }, at("slice"));
+    expect(merged?.env).toMatchObject({ RISA_X: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
+    expect(merged?.hooks).toEqual({ Stop: [] });
+    // The tender's print run (fleet-brief.mjs): its settings after the flags it had.
+    const args = writerArgs({ CLAUDE_CONFIG_DIR: home, RISA_CONFIG: cfg });
+    expect(args.slice(0, 7)).toEqual([
+      "-p",
+      "--model",
+      "opus",
+      "--tools",
+      "",
+      "--strict-mcp-config",
+      "--no-session-persistence",
+    ]);
+    expect(args[7]).toBe("--settings");
+    expect(JSON.parse(args[8] ?? "").disableClaudeAiConnectors).toBe(true);
   });
 });

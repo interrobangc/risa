@@ -22,6 +22,9 @@ ${prd_cmd} <command>
                               the dispatcher (running, paused and why, stopped; its last line) and its code (current or
                               stale); lease holders; the load;
                               the workers (each lease, ${prd_cmd} command and slice agent: age, usual time, state)
+    status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
+                              holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
+                              over its usual time, a RISA: flag)
     status-watch [seconds]    status, redrawn every few seconds (default 5) until Ctrl-C
     watch [topic] [--json] [--wait [--timeout <s>]]   each slice agent's state (ok, slow, quiet, no-progress,
                               stopped, unknown) and the next action (none, nudge, restart, skeptic); --wait
@@ -196,7 +199,7 @@ ${prd_cmd} <command>
                               \$RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
                               \$RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
     asks --go-between         live or none: whether the main backlog session relays questions
-    asks --relay [--json]     the go-between's list: unrelayed questions in full, ranked, push yes or no; reports
+    asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --watch              exit printing the ids of questions filed (or overdue) since it started

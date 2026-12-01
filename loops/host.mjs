@@ -20,7 +20,8 @@
 //   Claude Code's files  where it keeps its own: the config folder (which one a
 //                  claude gets: claudeChoiceFor, claudeEnv), the project
 //                  transcripts and the trusted folders (hasConversation,
-//                  folderTrusted), the session settings files (settingsFor), and
+//                  folderTrusted), the session settings (settingsFor, sessionSettings: with
+//                  what a managed session drops, dropsFor), and
 //                  the shape it hands a hook or status line (claudeInput)
 //   hostTools      the host's own commands a background job needs on its PATH
 //                  (the tab tool of tabsHost's kind: osascript or tmux)
@@ -45,11 +46,12 @@
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.mjs node-dir <version>        prints the bin folder of nvm's newest
 //       Node <version> (24, 24.22 or 24.22.3); exit 1 when nvm has none.
-//   node host.mjs claude-session <kind> <main> [<session>]   for session.sh: two lines, the
+//   node host.mjs claude-session <kind> <main> [<session>]   for session.sh: three lines, the
 //       variable that gives the session's claude its config folder (`NAME=<dir>`:
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
-//       nothing names one, leave it as it is), then the settings file its kind
-//       runs with (empty: none). SESSION: the session's name, whose record's `account`
+//       nothing names one, leave it as it is), then the settings its kind runs with
+//       as one line of JSON (sessionSettings; empty: none), then `hooks` when they
+//       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
 //       (a listed one) comes before the current account. Exit 2 on a machine config
 //       that doesn't load or a bad RISA_CLAUDE_CONFIG_DIR.
 //
@@ -672,6 +674,144 @@ export function settingsFor(/** @type {string} */ kind) {
   return null;
 }
 
+// ---- Claude Code's unused load (RISA-1323) ------------------------------------------
+//
+// A managed session (orchestrator, planner, slice, side, backlog, inbox, tender) starts
+// without Claude Code's fixed load it never uses, about 39k tokens a session:
+//   connectors  the claude.ai connectors (disableClaudeAiConnectors and
+//               ENABLE_CLAUDEAI_MCP_SERVERS=false) and the Artifact tool that comes
+//               with them (enableArtifact false, CLAUDE_CODE_DISABLE_ARTIFACT)
+//   plugins     the built-in plugins that add tools or skills (easel's chart tool,
+//               plugin-authoring, mermaid) and every plugin the account's own
+//               settings.json turns on, each `false` in enabledPlugins
+//   skills      Claude Code's bundled skills (disableBundledSkills,
+//               CLAUDE_CODE_DISABLE_BUNDLED_SKILLS) and the account's own and
+//               claude.ai-synced skills (<config folder>/skills), each "off" in
+//               skillOverrides
+// The project's own MCP servers (.mcp.json), plugins and skills (.claude/) and the
+// built-in tools stay. risa.json's `roles.<role>.session.keep` lists the ones a role keeps.
+
+/** What a managed session drops. */
+export const SESSION_DROPS = /** @type {const} */ (["connectors", "plugins", "skills"]);
+/** The roles that drop it (roleOfKind's names). */
+const DROPPING_ROLES = new Set(["orchestrator", "planner", "slice", "side", "backlog", "inbox", "tender"]);
+/** The built-in plugins with a tool or skill of their own (`<name>@builtin`). */
+const LOADED_BUILTINS = ["cc-plugin-easel", "cc-plugin-plugin-authoring", "cc-plugin-mermaid"];
+
+/** FILE's JSON, or null. */
+const jsonOr = (/** @type {string} */ file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The plugins and skills a config folder HOME brings every session: the plugin ids its
+ * settings.json turns on, and the names of its own skills (skills/<name>/SKILL.md) and
+ * its claude.ai-synced ones (skills/synced/<bucket>/manifest.json). Only read.
+ * @param {string} home
+ * @returns {{ plugins: string[], skills: string[] }}
+ */
+export function accountLoad(home) {
+  const on = jsonOr(join(home, "settings.json"))?.enabledPlugins;
+  const plugins =
+    on && typeof on === "object" ? Object.keys(on).filter((id) => on[id] === true && id !== "__proto__") : [];
+  /** @type {Set<string>} */
+  const skills = new Set();
+  const dirs = (/** @type {string} */ dir) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true }).filter(
+        (d) => d.isDirectory() && !d.name.startsWith("."),
+      );
+    } catch {
+      return [];
+    }
+  };
+  const own = join(home, "skills");
+  for (const d of dirs(own))
+    if (d.name !== "synced" && existsSync(join(own, d.name, "SKILL.md"))) skills.add(d.name);
+  for (const b of dirs(join(own, "synced"))) {
+    const listed = jsonOr(join(own, "synced", b.name, "manifest.json"))?.skills;
+    if (Array.isArray(listed))
+      for (const s of listed) if (s && typeof s.name === "string" && s.name) skills.add(s.name);
+  }
+  return { plugins, skills: [...skills].sort() };
+}
+
+/**
+ * The settings that drop DROPS (some of SESSION_DROPS), LOAD the account's own plugins
+ * and skills (accountLoad); null when DROPS is empty. Pure.
+ * @param {readonly string[]} drops
+ * @param {{ plugins: string[], skills: string[] }} load
+ * @returns {Record<string, any> | null}
+ */
+export function dropSettings(drops, load = { plugins: [], skills: [] }) {
+  if (!drops.length) return null;
+  /** @type {Record<string, any>} */
+  const out = {};
+  /** @type {Record<string, string>} */
+  const env = {};
+  if (drops.includes("connectors")) {
+    out.disableClaudeAiConnectors = true;
+    out.enableArtifact = false;
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
+    env.CLAUDE_CODE_DISABLE_ARTIFACT = "1";
+  }
+  if (drops.includes("plugins"))
+    out.enabledPlugins = Object.fromEntries(
+      [...LOADED_BUILTINS.map((p) => `${p}@builtin`), ...load.plugins].map((id) => [id, false]),
+    );
+  if (drops.includes("skills")) {
+    out.disableBundledSkills = true;
+    env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS = "1";
+    if (load.skills.length) out.skillOverrides = Object.fromEntries(load.skills.map((s) => [s, "off"]));
+  }
+  out.env = env;
+  return out;
+}
+
+/** BASE (a settings object, or null) with EXTRA's keys over it, the env blocks merged. Pure. */
+export function withSettings(
+  /** @type {Record<string, any> | null} */ base,
+  /** @type {Record<string, any> | null} */ extra,
+) {
+  if (!extra) return base;
+  if (!base) return extra;
+  return { ...base, ...extra, env: { ...(base.env ?? {}), ...(extra.env ?? {}) } };
+}
+
+/** The role a session KIND named SESSION drops for: the tender runs as the kind backlog. */
+export const dropRoleOf = (/** @type {string} */ kind, /** @type {string | null} */ session = null) =>
+  kind === "backlog" && session === "tender" ? "tender" : roleOfKind(kind);
+
+/** risa.json's `roles.<ROLE>.session.keep`, or none (no config here: none). */
+function keepOf(/** @type {string} */ role, env = process.env) {
+  try {
+    const keep = sibling("./config.mjs")?.loadConfig({ env }).config.roles?.[role]?.session?.keep;
+    return Array.isArray(keep) ? keep : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The settings a ROLE's claude with ENV (its config folder set) drops its unused load
+ * with; null for a role that drops none, or one that keeps it all. KEEP: what it keeps
+ * (default: risa.json's `roles.<role>.session.keep`).
+ * @param {string} role
+ * @param {{ env?: Record<string, string | undefined>, keep?: readonly string[] }} [opts]
+ */
+export function dropsFor(role, { env = process.env, keep } = {}) {
+  if (!DROPPING_ROLES.has(role)) return null;
+  const kept = keep ?? keepOf(role, env);
+  return dropSettings(
+    SESSION_DROPS.filter((d) => !kept.includes(d)),
+    accountLoad(claudeHome(env)),
+  );
+}
+
 /** The status line's windows: Claude Code's key, and ours. */
 const RATE_WINDOWS = /** @type {const} */ ([
   ["five_hour", "fiveHour"],
@@ -778,7 +918,22 @@ function mainOf(/** @type {string} */ dir) {
   return r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") || null : null;
 }
 
-/** session.sh's two lines for a session of KIND in MAIN's repo, named SESSION (the CLI's claude-session). */
+/**
+ * The settings a session of KIND named SESSION runs with, as one line of JSON (claude
+ * --settings takes it as is), or "": its kind's settings file (settingsFor) with what its
+ * role drops (dropsFor) on its claude's ENV.
+ */
+export function sessionSettings(
+  /** @type {string} */ kind,
+  env = process.env,
+  /** @type {string | null} */ session = null,
+) {
+  const file = settingsFor(kind);
+  const settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
+  return settings ? JSON.stringify(settings) : "";
+}
+
+/** session.sh's three lines for a session of KIND in MAIN's repo, named SESSION (the CLI's claude-session). */
 export function sessionLines(
   /** @type {string} */ kind,
   /** @type {string} */ main,
@@ -787,7 +942,8 @@ export function sessionLines(
 ) {
   const choice = claudeChoiceFor({ main, role: roleOfKind(kind), session, env });
   const set = !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${choice.dir}` : CLAUDE_DIR;
-  return `${set}\n${settingsFor(kind) ?? ""}\n`;
+  const settings = sessionSettings(kind, claudeEnv(env, choice), session);
+  return `${set}\n${settings}\n${settingsFor(kind) ? "hooks" : ""}\n`;
 }
 
 if (isMain(import.meta.url)) {

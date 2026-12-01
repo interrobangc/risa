@@ -15,7 +15,7 @@
 #     (either refuses, exit 1, while slice-<topic>-<n>'s record is live and headless:
 #     slice-session.mjs live; that slice is its own session, RISA-912)
 #   prompt.sh hotfix <name> ["<the fix>"]   a hotfix session in .loops/hotfix-<name> (prd hotfix prints it)
-#   prompt.sh backlog [--brief <file> | --no-brief | --guide]   a backlog and inbox planning session in the main checkout (prd plan);
+#   prompt.sh backlog [--brief <file> | --no-brief | --guide [<task>]]   a backlog and inbox planning session in the main checkout (prd plan);
 #     it reads whether the dispatcher runs: then deciding what runs next is moving and holding rows.
 #     --brief puts the file's text at the top, under "Brief from the session before";
 #     --no-brief says at the top that the context watch rotated the last session with none
@@ -31,7 +31,7 @@
 # so open just the one you change.
 #   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289)
-#   prompts/backlog.sh       backlog and its --guide
+#   prompts/backlog.sh       backlog and its --guide (and each task's part)
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
 #   prompts/tidy.sh          tidy

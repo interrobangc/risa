@@ -24,6 +24,9 @@ import { writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { tempDir } from "./test-temp.mjs";
 
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
+
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -99,7 +102,7 @@ describe("session.sh tender", () => {
     expect(record).toMatchObject({ kind: "tender", model: "sonnet", remote: "tender" });
     expect(record.persona).toBeFalsy();
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(args.slice(0, 2)).toEqual(["--settings", join(project, "loops/context-settings.json")]);
+    expect(args.slice(0, 2)).toEqual(["--settings", SETTINGS]);
     const seen = seenEnv();
     expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/context.mjs"));
     expect(seen.RISA_SESSION_NAME).toBe("tender");
