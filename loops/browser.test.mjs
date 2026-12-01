@@ -67,8 +67,15 @@ const SPECS = {
   specflaky: [
     `import { existsSync, writeFileSync } from "node:fs";`,
     `const f = process.env.FAKE_STATE + "/specflaky";`,
-    `if (!existsSync(f)) { writeFileSync(f, "1"); console.log("FAIL flaky\\n  Error: timed out waiting for x\\n0/1 passed"); process.exit(1); }`,
+    `if (!existsSync(f)) { writeFileSync(f, "1"); console.log("FAIL flaky\\n  Error: browserType.launch: Timeout 180000ms exceeded.\\n0/1 passed"); process.exit(1); }`,
     `console.log("PASS flaky (1ms)\\n1/1 passed");`,
+  ].join("\n"),
+  // An assertion's own timeout, every time (RISA-1375): one line per attempt in specpoll.runs.
+  specpoll: [
+    `import { appendFileSync } from "node:fs";`,
+    `appendFileSync(process.env.FAKE_STATE + "/specpoll.runs", "run\\n");`,
+    `console.log("FAIL polls (timed out)\\n  Error: expect(received).toBe(expected)\\n  Timeout 15000ms exceeded while waiting on the predicate\\n  Error: locator.waitFor: Timeout 10000ms exceeded.\\n0/1 passed");`,
+    `process.exitCode = 1;`,
   ].join("\n"),
   // Prints its last line and then never exits: browser.sh stops it (never-exits yes).
   spechang: [`console.log("1/1 passed");`, `await new Promise((r) => setTimeout(r, 60_000));`].join("\n"),
@@ -86,6 +93,7 @@ specfail   30  no   yes
 specbusy   15  no   no
 specsilent 90  no   no
 specflaky  30  no   no
+specpoll   30  no   no
 spechang   30  yes  no
 specslow   60  no   no
 `;
@@ -375,7 +383,7 @@ describe("one spec", SLOW, () => {
     expect(out).toMatch(/^FAIL broken\n {2}Error: soft[\s\S]* {2}Error: the number/m);
     expect(out).toMatch(/^warning: a soft one$/m);
     expect(out).not.toMatch(/PASS fine/);
-    expect(out).toMatch(/not retried: the failure doesn't look like contention/);
+    expect(out).toMatch(/not retried: no sign of contention/);
     expect(out).toMatch(/^■ specfail\.mjs: FAIL \(exit 1\)/m);
   });
 
@@ -418,10 +426,23 @@ describe("one spec", SLOW, () => {
     expect(secs).toBeLessThan(40);
   });
 
-  it("records a spec's pass on the retry as FLAKY", async () => {
+  it("runs a spec failing on an expect.poll timeout at a load under the limit once", async () => {
+    const runs = join(env.FAKE_STATE, "specpoll.runs");
+    rmSync(runs, { force: true });
+    const { out, status } = await run(["specpoll"]);
+    expect(status).toBe(1);
+    expect(readFileSync(runs, "utf8")).toBe("run\n");
+    expect(out).toMatch(/^\(not retried: no sign of contention at load \d+→\d+, under 100000;/m);
+    expect(out).not.toMatch(/↻/);
+  });
+
+  it("retries a launch timeout once, saying why, and records its pass on the retry as FLAKY", async () => {
     const { out, status } = await run(["specflaky"]);
     expect(status).toBe(0);
-    expect(out).toMatch(/^FAIL flaky\n {2}Error: timed out waiting for x/m);
+    expect(out).toMatch(/^FAIL flaky\n {2}Error: browserType\.launch: Timeout 180000ms exceeded/m);
+    expect(out.match(/^↻ .*$/gm)).toEqual([
+      "↻ retrying specflaky.mjs once (a browser launch timeout: Error: browserType.launch: Timeout 180000ms exceeded.)",
+    ]);
     expect(out).toMatch(/^■ specflaky\.mjs: FLAKY/m);
     expect(readFileSync(env.RISA_BROWSER_FLAKES, "utf8")).toMatch(/\tspecflaky\.mjs\t/);
   });
