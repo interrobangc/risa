@@ -290,9 +290,11 @@ describe("pnpm prd rotate --self", () => {
       expect(atStart.pid).not.toBe(old.pid);
       expect(atStart).not.toHaveProperty("rotating");
       const args = newArgs();
-      expect(args.slice(0, 6)).toEqual([
+      expect(args.slice(0, 8)).toEqual([
         "--settings",
         SETTINGS,
+        "--permission-mode",
+        "auto",
         "--model",
         "sonnet",
         "--remote-control",
