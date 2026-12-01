@@ -23,6 +23,13 @@
 //   { stamped, deleted }.
 // - facts.publish, facts.list: the machines' facts (loops/state-facts.mjs publishFacts,
 //   listFacts).
+// - notes.add({ project, text }): files one coordinator note (agent-roles: loops/coordinator.mjs)
+//   and returns its id; refuses an empty text or one over NOTE_MAX characters.
+// - notes.list({ project }): PROJECT's notes, oldest first: [{ id, text, at }].
+// - notes.done({ project, ids }): deletes PROJECT's notes of IDS; returns how many.
+//   Each refuses a missing project, and each answers HubOld (naming the migrate command) on
+//   a hub below the coordinator-notes migration: LOWEST_SCHEMA stays below it, so every
+//   other caller still works on such a hub.
 //
 // Claims come back ordered by project and topic; `at` and `renewedAt` as ISO strings
 // (timestamptz, so a time without milliseconds comes back with them).
@@ -33,7 +40,7 @@
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
-import { HubDown, HubOld, LOWEST_SCHEMA, connect, schemaOf } from "./hub-db.mjs";
+import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
 import { listFacts, publishFacts } from "./state-facts.mjs";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
@@ -206,6 +213,56 @@ async function takenMessages(db, a) {
   });
 }
 
+/** The longest coordinator note's text. */
+export const NOTE_MAX = 500;
+
+/** The coordinator-notes migration's number, from the release's files (renumbered at landing). */
+export const notesSchema = () => migrationFiles().find((f) => f.name === "coordinator-notes")?.n ?? Infinity;
+
+/** NAME's project, the hub checked to hold the notes table first. */
+async function notesProject(db, name, a) {
+  const project = a?.project;
+  if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
+  const schema = await schemaOf(db);
+  const needed = notesSchema();
+  if (schema < needed) throw new HubOld(schema, needed);
+  return project;
+}
+
+async function addNote(db, a) {
+  const project = await notesProject(db, "notes.add", a);
+  const text = typeof a?.text === "string" ? a.text.trim() : "";
+  if (!text) throw new Error("notes.add: a note needs a text");
+  if (text.length > NOTE_MAX)
+    throw new Error(`notes.add: a note is at most ${NOTE_MAX} characters (this one is ${text.length})`);
+  const [r] = await db.query("insert into coordinator_notes (project, text) values ($1, $2) returning id", [
+    project,
+    text,
+  ]);
+  return Number(r.id);
+}
+
+async function listNotes(db, a) {
+  const project = await notesProject(db, "notes.list", a);
+  const rows = await db.query(
+    "select id, text, at from coordinator_notes where project = $1 order by at, id",
+    [project],
+  );
+  return rows.map((r) => ({ id: Number(r.id), text: r.text, at: iso(r.at) }));
+}
+
+async function doneNotes(db, a) {
+  const project = await notesProject(db, "notes.done", a);
+  const ids = (Array.isArray(a?.ids) ? a.ids : []).map(Number).filter(Number.isSafeInteger);
+  if (!ids.length) return 0;
+  const rows = await db.query(
+    `delete from coordinator_notes where project = $1
+       and id in (select (jsonb_array_elements_text($2::text::jsonb))::bigint) returning id`,
+    [project, JSON.stringify(ids)],
+  );
+  return rows.length;
+}
+
 /** The operations, by name: async (db, args) → a JSON value. */
 export const OPS = {
   "claims.list": list,
@@ -217,6 +274,9 @@ export const OPS = {
   "messages.taken": takenMessages,
   "facts.publish": publishFacts,
   "facts.list": listFacts,
+  "notes.add": addNote,
+  "notes.list": listNotes,
+  "notes.done": doneNotes,
 };
 
 /** An error as the child prints it. */
