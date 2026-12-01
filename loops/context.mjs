@@ -89,7 +89,6 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { runSubagentHandoff } from "./slice-handoff.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
 import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
@@ -678,8 +677,13 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
     /* the heartbeat never hurts the size watch */
   }
   try {
-    // An orchestrator's subagent slice ending: its hand-off file (RISA-1352).
-    runSubagentHandoff(input, session, name, sessions, now);
+    // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
+    // when first used, as account.mjs is: a copy of the scripts without it has none.
+    if (input?.hook_event_name === "SubagentStop") {
+      /** @type {typeof import("./slice-handoff.mjs")} */
+      const { runSubagentHandoff } = require("./slice-handoff.mjs");
+      runSubagentHandoff(input, session, name, sessions, now);
+    }
   } catch {
     /* the hand-off never hurts the size watch */
   }
