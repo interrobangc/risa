@@ -18,7 +18,10 @@
 //                         a reopen that fails is retried by the next recover
 //   clear-lock <path>     a lock whose holder is gone (never a live one), or a
 //                         migrate marker whose worktree is gone
-//   test-db up            the shared test Postgres isn't running
+//   test-db up            the shared test Postgres isn't running but was: the
+//                         down record says so or, with none, the hook doesn't
+//                         say it was never set up (installed=no: no Postgres on
+//                         the machine, or no cluster it ever started)
 //   stack up <name>       one at a time: without a down record, prd and active
 //                         worktrees whose stack isn't up; with one, its stacks;
 //                         and any stack whose migrate was cut off (its marker in
@@ -104,7 +107,8 @@ export const DEFAULT_MIN_FREE_GB = 10;
  * @property {{ running: boolean, pid?: number|null }} [recover]  a recover holding its lock
  * @property {string[]} [managed]   session names whose record the dispatcher manages
  * @property {{ running: boolean }} [docker]
- * @property {{ running: boolean }} [testDb]
+ * @property {{ running: boolean, installed?: boolean }} [testDb]  installed false: the hook's
+ *   installed=no (nothing to bring back)
  * @property {{ at?: string, stacks?: string[], servers?: string[], testDb?: boolean, dispatcher?: boolean } | null} [downRecord]
  * @property {string} [downRecordPath]
  * @property {string} [downRecordError]   it exists but can't be read
@@ -202,7 +206,8 @@ export function inventory(facts) {
     warnings.push(`the down record lists ${what} ${name}, which has no worktree now: skipped`);
     return false;
   };
-  const wantTestDb = record ? record.testDb !== false : true;
+  // Only a test Postgres that ran before: the down record's, else one the hook has set up.
+  const wantTestDb = facts.testDb?.installed !== false && (record ? record.testDb === true : true);
   if (wantTestDb && !(dockerUp && facts.testDb?.running))
     add({
       step: "test-db up",
