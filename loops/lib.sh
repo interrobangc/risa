@@ -534,12 +534,18 @@ migrations_current() {
 }
 
 # serve_stack [NAME] [ARG…] → the serve hook for the .loops worktree NAME (else
-# the checkout the shell is in), ARGs passed on as given; refused, the server
-# never started, while its migrations trail (migrations_current). A --stop is
-# never refused. `serve` and the browser checks both start servers through it.
+# the one the shell is in, named to the hook: `serve --restart` in .loops/<topic>
+# acts on <topic>, RISA-1336; in the main checkout the hook gets no name and asks
+# which), ARGs passed on as given; refused, the server never started, while its
+# migrations trail (migrations_current). A --stop is never refused. `serve` and
+# the browser checks both start servers through it.
 serve_stack() {
   local name=${1:-} dir a
-  [[ -z $name || $name == -* ]] && name=$(here_name)
+  if [[ -z $name || $name == -* ]]; then
+    [[ $# -gt 0 && -z $name ]] && shift
+    name=$(here_name)
+    [[ -n $name ]] && set -- "$name" "$@"
+  fi
   if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
   for a in "$@"; do [[ $a == --stop ]] && { stack_hook serve "$@"; return; }; done
   migrations_current "$dir" || return 1
