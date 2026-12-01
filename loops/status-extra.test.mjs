@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -721,5 +722,68 @@ describe("the bound on each part (RISA-1031)", () => {
       .map((name) => partText(name, env()))
       .join("");
     expect(r.stdout).toBe(direct);
+  });
+});
+
+describe("the link part (RISA-1316)", () => {
+  let releases, link;
+  /** An install of VERSION in the releases folder: its bin/risa and package.json. */
+  const install = (/** @type {string} */ version) => {
+    const dir = join(releases, `v${version}`);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+    return dir;
+  };
+  const linkTo = (/** @type {string} */ version) => {
+    rmSync(link, { force: true });
+    symlinkSync(join(releases, `v${version}`, "bin", "risa"), link);
+  };
+  const part = () =>
+    partText("link", {
+      ...process.env,
+      RISA_BIN_LINK: link,
+      RISA_RELEASES_DIR: releases,
+      RISA_MACHINE_CONFIG: "",
+    });
+  beforeAll(() => {
+    releases = join(root, "link", "releases");
+    link = join(root, "link", "risa");
+    install("1.2.0");
+    install("1.10.0");
+  });
+
+  it("flags a link older than the newest install, with the step that links it", () => {
+    linkTo("1.2.0");
+    expect(part()).toBe(
+      `RISA: installed v1.10.0 is newer than the linked v1.2.0: ln -sf ${join(releases, "v1.10.0")}/bin/risa ${link}\n\n`,
+    );
+  });
+
+  it("prints nothing once the link runs the newest install, or with no link", () => {
+    linkTo("1.10.0");
+    expect(part()).toBe("");
+    rmSync(link, { force: true });
+    expect(part()).toBe("");
+  });
+
+  it("names the repos the machine config holds whose pin is below the newest install", () => {
+    linkTo("1.10.0");
+    const repo = join(root, "link", "pinned");
+    mkdirSync(repo, { recursive: true });
+    const raw = JSON.parse(readFileSync(process.env.RISA_CONFIG, "utf8"));
+    writeFileSync(
+      join(repo, "risa.json"),
+      JSON.stringify({ ...raw, name: "sample-pinned", risaVersion: "1.2.0" }),
+    );
+    const machine = join(root, "link", "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
+    const out = partText("link", {
+      ...process.env,
+      RISA_BIN_LINK: link,
+      RISA_RELEASES_DIR: releases,
+      RISA_MACHINE_CONFIG: machine,
+    });
+    expect(out).toBe("pinned below v1.10.0: sample-pinned (v1.2.0)\n\n");
   });
 });

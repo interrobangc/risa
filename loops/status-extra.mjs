@@ -7,7 +7,9 @@
 // holder (and waiter), every `prd` command under a live session and every slice
 // agent, each with its age, its usual time (metrics.mjs) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
-// show; the dispatcher's always prints.
+// show; the dispatcher's always prints. Last, the link part (link-check.mjs's linkPart):
+// a flag while an installed release is newer than the one the `risa` link runs, and the
+// configured repos pinned below it (RISA-1316).
 // Ended sessions older than a day are left out to keep the list short. Each part
 // runs in a child process of its own, side by side: one still running at its bound
 // (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
@@ -39,6 +41,7 @@ import {
 import { branchKind, readData, usualTime } from "./metrics.mjs";
 import { pendingPart } from "./session-requests.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { linkPart } from "./link-check.mjs";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 
@@ -479,6 +482,7 @@ export const PARTS = {
     pendingPart(
       env.RISA_REQUESTS_DIR || join(dirname(/** @type {string} */ (env.RISA_SESSIONS_DIR)), ".requests"),
     ),
+  link: (env) => linkPart(env),
 };
 
 /**
