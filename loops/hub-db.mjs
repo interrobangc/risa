@@ -1,0 +1,198 @@
+// The hub's database (fleet-state, RISA-1325): one small interface over Postgres, and the
+// migrator that brings its schema up to date. Everything reaches the hub's database here.
+//
+// - connect(url): a `postgres:` (or `postgresql:`) URL connects with the `postgres` client,
+//   a `pglite:<folder>` URL opens PGlite on that folder (dev and tests; `pglite:` alone is
+//   in memory). It resolves once the database answers, to { query, exec, tx, end }:
+//   query(text, params) → the rows; exec(script) runs several statements, no params;
+//   tx(fn) runs fn({ query, exec }) in one transaction; end() closes.
+//   Both packages are imported here, inside connect, never at the top: a release without
+//   node_modules loads this module and every module importing it. A client that can't be
+//   loaded, or a server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
+// - migrate(db, { dir, pins, dryRun }): under an advisory lock, applies each numbered file
+//   in dir (NNN-<name>.sql) not yet recorded in schema_migrations, each in a transaction of
+//   its own that records it, in number order. A file opening with `-- contract: <version>`
+//   (it removes or renames something an older release reads) is refused, with every later
+//   file, while any of pins (the releases projects pin) is lower. A failing file rolls back
+//   alone and throws, naming it; the earlier ones stay. Returns { applied, refused }.
+//   Nothing outside the files is created: 001 makes schema_migrations itself.
+// - schemaOf(db): the highest applied number (0 on an empty database).
+// - LOWEST_SCHEMA: the lowest schema this release needs; HubOld says the hub is below it.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The release's own migration files. */
+export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
+/** The lowest schema (migration number) this release needs. */
+export const LOWEST_SCHEMA = 1;
+/** Seconds a `postgres:` connect waits for the server. */
+export const CONNECT_SECONDS = 5;
+// pg_advisory_lock's key for migrate: one migrator at a time, across machines.
+const MIGRATE_LOCK = 1325_0001;
+const FILE = /^(\d+)-(.+)\.sql$/;
+const CONTRACT = /^--\s*contract:\s*v?(\S+)\s*$/;
+
+/** The hub can't be reached: no client package, no server, or no answer. */
+export class HubDown extends Error {
+  name = "HubDown";
+}
+
+/** The hub's schema is below the lowest this release needs. */
+export class HubOld extends Error {
+  name = "HubOld";
+  /** @param {number} schema @param {number} [lowest] */
+  constructor(schema, lowest = LOWEST_SCHEMA) {
+    super(`the hub's schema is ${schema}, below the ${lowest} this release needs: run risa db migrate`);
+    this.schema = schema;
+    this.lowest = lowest;
+  }
+}
+
+/** The URL without its password, for messages. */
+export const redact = (url) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@/i, "$1:***@");
+
+// The release folder (above loops/), for the install command a missing package names.
+const RELEASE_DIR = fileURLToPath(new URL("..", import.meta.url));
+
+async function load(pkg, install) {
+  try {
+    return await import(pkg);
+  } catch (e) {
+    throw new HubDown(`the ${pkg} package isn't installed: run \`${install}\` in ${RELEASE_DIR}`, {
+      cause: e,
+    });
+  }
+}
+
+/**
+ * Connect to the hub's database.
+ * @param {string} url `postgres://…`, `postgresql://…` or `pglite:<folder>`
+ */
+export async function connect(url) {
+  const u = String(url ?? "");
+  if (/^postgres(ql)?:/.test(u)) return connectPostgres(u);
+  if (u.startsWith("pglite:")) return connectPglite(u.slice("pglite:".length));
+  throw new HubDown(`not a hub URL: ${redact(u) || "(none)"} (postgres://… or pglite:<folder>)`);
+}
+
+async function connectPostgres(url) {
+  const { default: postgres } = await load("postgres", "pnpm install --prod --frozen-lockfile");
+  const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
+  const face = (s) => ({
+    query: async (text, params = []) => [...(await s.unsafe(text, params))],
+    exec: async (script) => void (await s.unsafe(script).simple()),
+  });
+  try {
+    await sql.unsafe("select 1");
+  } catch (e) {
+    await sql.end({ timeout: 0 }).catch(() => {});
+    throw new HubDown(`the hub at ${redact(url)} doesn't answer: ${e.message}`, { cause: e });
+  }
+  return {
+    ...face(sql),
+    tx: (fn) => sql.begin((t) => fn(face(t))),
+    end: () => sql.end({ timeout: CONNECT_SECONDS }),
+  };
+}
+
+async function connectPglite(folder) {
+  const { PGlite } = await load("@electric-sql/pglite", "pnpm install --frozen-lockfile");
+  let pg;
+  try {
+    pg = await PGlite.create(folder || undefined);
+  } catch (e) {
+    throw new HubDown(`PGlite can't open ${folder || "(memory)"}: ${e.message}`, { cause: e });
+  }
+  const face = (s) => ({
+    query: async (text, params = []) => (await s.query(text, params)).rows,
+    exec: async (script) => void (await s.exec(script)),
+  });
+  return { ...face(pg), tx: (fn) => pg.transaction((t) => fn(face(t))), end: () => pg.close() };
+}
+
+/** The highest applied migration number; 0 with none. */
+export async function schemaOf(db) {
+  const [{ t }] = await db.query("select to_regclass('schema_migrations') is not null as t");
+  if (!t) return 0;
+  const [{ n }] = await db.query("select coalesce(max(n), 0)::int as n from schema_migrations");
+  return Number(n);
+}
+
+/**
+ * The migration files in DIR, in number order: { n, name, file, sql, contract }.
+ * @param {string} [dir]
+ */
+export function migrationFiles(dir = MIGRATIONS_DIR) {
+  const files = readdirSync(dir)
+    .map((file) => ({ file, m: file.match(FILE) }))
+    .filter(({ m }) => m)
+    .map(({ file, m }) => {
+      const sql = readFileSync(join(dir, file), "utf8");
+      const contract = sql.split("\n", 1)[0].match(CONTRACT)?.[1] ?? null;
+      return { n: Number(m[1]), name: m[2], file, sql, contract };
+    })
+    .sort((a, b) => a.n - b.n);
+  for (let i = 1; i < files.length; i++)
+    if (files[i].n === files[i - 1].n)
+      throw new Error(`two migrations numbered ${files[i].n}: ${files[i - 1].file}, ${files[i].file}`);
+  return files;
+}
+
+const parts = (v) => {
+  const m = String(v).match(/^v?(\d+)\.(\d+)\.(\d+)/);
+  return m ? m.slice(1).map(Number) : null;
+};
+
+/** Whether version A is lower than B (an unreadable A counts as lower). */
+export function versionBelow(a, b) {
+  const x = parts(a);
+  const y = parts(b);
+  if (!y) throw new Error(`not a version: ${b}`);
+  if (!x) return true;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
+/**
+ * Apply the pending migrations. Returns { applied: [{ n, name }], refused: null |
+ * { n, name, contract, below } } (below: the pins lower than its contract); with dryRun,
+ * applied lists what would be, and nothing is written.
+ * @param {{ query: Function, tx: Function }} db
+ * @param {{ dir?: string, pins?: string[], dryRun?: boolean }} [opts]
+ */
+export async function migrate(db, { dir = MIGRATIONS_DIR, pins = [], dryRun = false } = {}) {
+  const files = migrationFiles(dir);
+  await db.query("select pg_advisory_lock($1)", [MIGRATE_LOCK]);
+  try {
+    const done = new Set();
+    if (await schemaOf(db))
+      for (const r of await db.query("select n from schema_migrations")) done.add(Number(r.n));
+    const applied = [];
+    for (const f of files) {
+      if (done.has(f.n)) continue;
+      if (f.contract) {
+        const below = pins.filter((p) => versionBelow(p, f.contract));
+        if (below.length) return { applied, refused: { n: f.n, name: f.name, contract: f.contract, below } };
+      }
+      if (!dryRun) await applyOne(db, f);
+      applied.push({ n: f.n, name: f.name });
+    }
+    return { applied, refused: null };
+  } finally {
+    await db.query("select pg_advisory_unlock($1)", [MIGRATE_LOCK]);
+  }
+}
+
+async function applyOne(db, f) {
+  try {
+    await db.tx(async (t) => {
+      await t.exec(f.sql);
+      await t.query("insert into schema_migrations (n, name) values ($1, $2)", [f.n, f.name]);
+    });
+  } catch (e) {
+    throw Object.assign(new Error(`migration ${f.file} failed: ${e.message}`, { cause: e }), {
+      file: f.file,
+    });
+  }
+}

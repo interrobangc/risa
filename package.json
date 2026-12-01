@@ -31,10 +31,14 @@
     "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm test"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@eslint/js": "10.0.1",
     "eslint": "10.15.0",
     "globals": "17.14.0",
     "prettier": "3.10.1",
     "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "postgres": "4.1.1"
   }
 }
