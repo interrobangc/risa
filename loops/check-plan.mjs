@@ -8,7 +8,8 @@
 //     for none), the diff's own integration and component test files (space-separated)
 //   node check-plan.mjs --script-tests [--repo DIR] < changed-files
 //   → three lines (scriptTests, below): narrow or full, the test files naming a changed
-//     script (space-separated), and the changed scripts no test names
+//     script and the guard tests listing a changed file's folder (GUARD_TESTS)
+//     (space-separated), and the changed scripts no test names
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
@@ -403,17 +404,65 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
 }
 
 /**
+ * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
+ * not by import or by name, so neither `vitest related` nor a test's text finds them
+ * for a changed file. Each with the paths it reads; a changed file matching one selects
+ * the guard (guardTests). Risa's own: a project without the test file selects none.
+ * @type {{ test: string, reads: RegExp }[]}
+ */
+export const GUARD_TESTS = [
+  // Every mktemp in loops/*.sh and bin/risa names a TMPDIR template (RISA-1307).
+  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/[^/]+\.sh|bin\/risa)$/ },
+  // lib.sh is the only stat -f %m in loops/*.sh.
+  { test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ },
+  // Every module's main guard goes through isMain (RISA-1093).
+  { test: "loops/is-main-guards.test.mjs", reads: /^(loops|ci|backlog|release)\/[^/]+(?<!\.test)\.mjs$/ },
+  // The core's CI modules name no backlog id.
+  { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/ },
+  // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs).
+  { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.mjs$/ },
+  // Each generic doc's pinned last heading, and the section references in the docs and prompts.
+  {
+    test: "loops/doc-sections.test.mjs",
+    reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts)\/[^/]+\.(md|sh))$/,
+  },
+  // The generic docs' command placeholders.
+  { test: "loops/doc.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
+  // The generic docs' byte budgets.
+  { test: "loops/exports.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
+];
+
+/**
+ * The guard tests a diff needs (GUARD_TESTS): those among the repo's test files whose
+ * paths a changed file matches, less the changed files themselves.
+ * @param {string[]} changed files changed against the base
+ * @param {string[]} tracked the repo's test files
+ * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @returns {string[]}
+ */
+export function guardTests(changed, tracked, guards = GUARD_TESTS) {
+  const own = new Set(changed);
+  const have = new Set(tracked);
+  return guards
+    .filter((g) => have.has(g.test) && !own.has(g.test) && changed.some((f) => g.reads.test(f)))
+    .map((g) => g.test)
+    .sort();
+}
+
+/**
  * The tests of the changed files an import doesn't reach (RISA-1284): the affected-only
  * slice check (check-hook.sh) runs `vitest related`, which follows imports, so a changed
  * shell script or other file under loops/, ci/ or bin/ that isn't a module or Markdown
  * is mapped to the test files whose text names it: its basename (`land.sh`), or its
  * path when it has no extension (`bin/risa`), as a whole word. A script no test names
  * makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
+ * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @param {{ test: string, reads: RegExp }[]} [guards]
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[] }}
  */
-export function scriptTests(changed, tests) {
+export function scriptTests(changed, tests, guards = GUARD_TESTS) {
   const own = new Set(changed);
   const scripts = changed.filter(
     (f) =>
@@ -434,6 +483,12 @@ export function scriptTests(changed, tests) {
     if (!hits.length) unnamed.push(script);
     for (const f of hits) if (!own.has(f)) picked.add(f);
   }
+  for (const f of guardTests(
+    changed,
+    tests.map((t) => t.file),
+    guards,
+  ))
+    picked.add(f);
   return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed };
 }
 
@@ -444,7 +499,9 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
     console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
     process.exit(2);
   }
-  const files = changed.some((f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? ""))
+  const files = changed.some(
+    (f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.reads.test(f)),
+  )
     ? ls.stdout.split("\0").filter((f) => TEST_FILE.test(f))
     : [];
   /** @type {{ file: string, text: string }[]} */

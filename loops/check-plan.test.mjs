@@ -7,10 +7,12 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CheckPlanRulesError,
+  GUARD_TESTS,
   buildFiles,
   changedFiles,
   checkPlanFor,
   checkPlanRulesProblems,
+  guardTests,
   hotTopics,
   parseArgs,
   planBudget,
@@ -803,6 +805,26 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(scriptTests(["loops/land.sh", "loops/land.test.mjs"], TESTS).tests).toEqual([
       "loops/ready.test.mjs",
     ]);
+  });
+
+  it("a change to loops/pr.sh selects the guard that globs loops/*.sh (RISA-1439)", () => {
+    const tests = [...TESTS, { file: "loops/mktemp-template.test.mjs", text: "// readdirSync(loops)\n" }];
+    expect(scriptTests(["loops/pr.sh"], tests).tests).toEqual(["loops/mktemp-template.test.mjs"]);
+    expect(guardTests(["loops/pr.sh"], ["loops/mktemp-template.test.mjs"])).toEqual([
+      "loops/mktemp-template.test.mjs",
+    ]);
+  });
+
+  it("a change to a file no guard reads selects no guard", () => {
+    const tracked = GUARD_TESTS.map((g) => g.test);
+    expect(guardTests(["web/run.sh", "README.md", "loops/sub/x.sh", "plans/x-plan.md"], tracked)).toEqual([]);
+  });
+
+  it("selects a guard only when the repo has it, and not a changed guard again", () => {
+    expect(guardTests(["loops/pr.sh"], ["loops/land.test.mjs"])).toEqual([]);
+    expect(
+      guardTests(["loops/pr.sh", "loops/mktemp-template.test.mjs"], ["loops/mktemp-template.test.mjs"]),
+    ).toEqual([]);
   });
 
   it("the CLI reads the repo's tracked test files", () => {
