@@ -37,7 +37,14 @@
 //      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
 //      items (1 by default: no minimum, the user's word on RISA-1193; a gate, not
-//      a preference, when RISA_FIXES_MIN sets one). Two may run at once when rule 4 lets them (RISA-1032).
+//      a preference, when RISA_FIXES_MIN sets one). Two may run at once when rule 4 lets them (RISA-1032),
+//      but all fixes topics together hold at most fixesShare lanes: the lane cap - 1, or the one
+//      lane at a cap of 1, so a lane always stays for other work (the user, 2026-12-01). A start
+//      waits while they hold that many; nothing running ends (a reopen keeps its lane).
+//      URGENT_TOPIC (`fixes-urgent`, any work the user or the backlog session deems urgent) goes
+//      first: it starts before every other start and plan, needs no minimum, and the share never
+//      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
+//      for the next fixes hand-over, which closes to give it that lane (rotate.mjs standingClose).
 //   6. A `to-write` topic with waiting items, or a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), may be `plan`ned, in row order, when every
@@ -49,8 +56,8 @@
 //      `replan`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
 //      one early stays possible by hand (`plan`).
-//   7. Starts before plans; within each, row order. `hold`, `done`, `idle` and spent
-//      rows are never picked.
+//   7. Starts before plans; within each, row order, but URGENT_TOPIC starts first (rule 5).
+//      `hold`, `done`, `idle` and spent rows are never picked.
 //   8. A landed topic (facts.landed, landed.mjs's landedTopics: its last
 //      landing is in dev with only docs past it and no slice left in its
 //      plan) is never started or reopened, whatever its row says: the guard
@@ -84,6 +91,12 @@ export const KEEP_SESSION = "dispatch-keep";
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
 /** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, RISA_FIXES_MIN. */
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 1 };
+/** The fixes topic that goes before all other work (rule 5): whatever the user or the backlog session deems urgent. */
+export const URGENT_TOPIC = "fixes-urgent";
+/** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. @param {number} prds */
+export const fixesShare = (prds) => (prds > 1 ? prds - 1 : 1);
+/** The start of the reason a fixes topic waits on the share (rule 5); rotate.mjs reads it. */
+export const SHARE_WHY = "fixes topics hold";
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
@@ -346,6 +359,10 @@ export function pick(facts) {
   // ---- rules 4 and 5: who may start ----
   const aloneRunning = runningRows.find((r) => flags(r).includes("alone"));
   const slotFree = running.size < caps.prds;
+  const standing = (/** @type {PickRow | undefined} */ r) => flags(r).includes("standing");
+  const urgent = (/** @type {PickRow} */ r) => r.topic === URGENT_TOPIC;
+  const share = fixesShare(caps.prds);
+  const fixesHeld = runningRows.filter(standing).length;
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
   /** Why `r` may not start, or null when it may. @param {PickRow} r */
@@ -363,7 +380,10 @@ export function pick(facts) {
     }
     const design = designBlock(r, facts.design?.[r.topic]);
     if (design) return design;
-    if (!slotFree) return `no free slot (${running.size} of ${caps.prds} running)`;
+    if (!slotFree)
+      return `no free slot (${running.size} of ${caps.prds} running)${urgent(r) ? ": the next fixes hand-over gives it a lane" : ""}`;
+    if (standing(r) && !urgent(r) && fixesHeld >= share)
+      return `${SHARE_WHY} ${fixesHeld} of the ${share} lane${share === 1 ? "" : "s"} they may (lane cap ${caps.prds}${caps.prds > 1 ? " - 1" : ""})`;
     if (aloneRunning) return `${aloneRunning.topic} runs alone`;
     if (flags(r).includes("alone") && runningRows.length)
       return `runs alone, and ${runningRows.map((x) => x.topic).join(", ")} ${runningRows.length > 1 ? "are" : "is"} running`;
@@ -379,10 +399,10 @@ export function pick(facts) {
     (r) => r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r),
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
-  const short = (/** @type {PickRow} */ r) =>
-    flags(r).includes("standing") && (r.waiting ?? 0) < caps.fixesMin;
+  const short = (/** @type {PickRow} */ r) => standing(r) && !urgent(r) && (r.waiting ?? 0) < caps.fixesMin;
   const strong = mayStart.filter((r) => !short(r));
-  const startPick = strong[0] ?? null;
+  // The urgent topic first, whatever its row; then row order.
+  const startPick = strong.find(urgent) ?? strong[0] ?? null;
 
   // ---- rule 6: who may be planned ----
   const planners = planWorktrees.filter((w) => {
@@ -469,7 +489,7 @@ export function pick(facts) {
           ? "flagged replan"
           : `${r.waiting} waiting, no plan yet`
         : flags(r).includes("standing")
-          ? `${r.waiting ?? 0} waiting fixes`
+          ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}`
           : "planned, and nothing stops it";
     return { action: chosen.action, topic: r.topic, why, reasons };
   }

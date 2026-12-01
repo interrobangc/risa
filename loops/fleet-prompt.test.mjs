@@ -187,7 +187,7 @@ const expectRule = (/** @type {string} */ out) => {
     "--skeptic <id>` as any question",
     "take `--waits` and are always the user's",
     `goes to that project's backlog session by \`${cmd} message\``,
-    "as the peers line says (a closed one is opened by the message that needs it)",
+    "as the peers line says (each project keeps its own standing on its home machine; a message waits while one reopens)",
   ])
     expect(out).toContain(c);
   // The HARD triggers moved off the user's line onto Fable's.

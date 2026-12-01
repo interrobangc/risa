@@ -19,9 +19,11 @@
 //     waited on another topic). Decided by the dispatcher's own pick
 //     (dispatch-pick.mjs) on the facts as they'd be with the topic closed:
 //     nothing waiting; or the pick wouldn't start it even with a lane free (an
-//     After not done, a hot file a running topic shares, another fixes topic
-//     running, `hold`); or it has fewer than caps.fixesMin waiting and the pick
-//     would start another topic in its place. A non-standing topic: null. Both
+//     After not done, a hot file a running topic shares, `hold`); or, with the
+//     real caps, fixes-urgent waits and would take the lane it frees, or the
+//     other fixes topics already hold the fixes share (rule 5: the lane cap - 1);
+//     or it has fewer than caps.fixesMin waiting and the pick would start
+//     another topic in its place. A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
 //     counts as it does in the dispatcher's. A row flagged `replan` is to be
 //     planned again, so the pick on the closed facts sees it as it sees a
@@ -73,7 +75,7 @@ import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
-import { DEFAULT_CAPS, pick, worktreeKind } from "./dispatch-pick.mjs";
+import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch-pick.mjs";
 
 // The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "./landed.mjs";
@@ -170,10 +172,16 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
     caps: { ...caps, prds: Infinity, fixesMin: 0 },
   });
   if (!(solo.action === "start" && solo.topic === topic)) return `nothing it could start: ${whyOf(solo)}`;
+  // With the real caps: the urgent topic waiting takes the lane this one frees, and the fixes
+  // share (rule 5) closes it when the other fixes topics already hold their lanes.
+  const all = pick({ rows: rows.map((r) => (r.topic === topic ? ours : r)), worktrees, asks, landed, caps });
+  if (topic !== URGENT_TOPIC && all.action === "start" && all.topic === URGENT_TOPIC)
+    return `${URGENT_TOPIC} waits for a lane: it takes this one`;
+  const why = whyOf(all);
+  if (why.startsWith(SHARE_WHY)) return why;
   // Short of the fixes minimum: the pick prefers another topic, which the lane it frees would start.
   const min = caps.fixesMin ?? DEFAULT_CAPS.fixesMin;
-  if (waiting >= min) return null;
-  const all = pick({ rows: rows.map((r) => (r.topic === topic ? ours : r)), worktrees, asks, landed, caps });
+  if (waiting >= min || topic === URGENT_TOPIC) return null;
   if (all.action === "start" && all.topic !== topic)
     return `${waiting} waiting, under ${min}, and ${all.topic} would start in its lane`;
   return null;
