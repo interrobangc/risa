@@ -154,6 +154,8 @@ describe("session.sh names the session for the outside", () => {
     expect(eq.args).toEqual([
       "--session-id",
       record("hotfix-trim").session,
+      "--permission-mode",
+      "auto",
       `--remote-control=hotfix-trim (${PROJECT})`,
       "--name",
       `hotfix-trim (${PROJECT})`,

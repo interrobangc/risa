@@ -106,9 +106,11 @@ describe("pnpm prd rotate --self", () => {
       expect(atStart.pid).not.toBe(old.pid);
       expect(atStart).not.toHaveProperty("rotating");
       const args = newArgs();
-      expect(args.slice(0, 6)).toEqual([
+      expect(args.slice(0, 8)).toEqual([
         "--settings",
         SETTINGS,
+        "--permission-mode",
+        "auto",
         "--model",
         "sonnet",
         "--remote-control",
@@ -133,7 +135,12 @@ describe("pnpm prd rotate --self", () => {
     await s.done;
     expect(stubPid()).not.toBe(pid);
     const args = newArgs();
-    expect(args.slice(2, 4)).toEqual(["--remote-control", shown("backlog-tax", "backlog", "backlog - tax")]);
+    expect(args.slice(2, 6)).toEqual([
+      "--permission-mode",
+      "auto",
+      "--remote-control",
+      shown("backlog-tax", "backlog", "backlog - tax"),
+    ]);
   });
 
   it("leads the new prompt with the brief and deletes the file", async () => {
@@ -487,9 +494,11 @@ describe("pnpm prd rotate --self", () => {
       expect(atStart.pid).not.toBe(oldPid);
       expect(atStart).not.toHaveProperty("rotating");
       const args = newArgs();
-      expect(args.slice(0, 6)).toEqual([
+      expect(args.slice(0, 8)).toEqual([
         "--settings",
         SETTINGS,
+        "--permission-mode",
+        "auto",
         "--model",
         "opus",
         "--remote-control",
