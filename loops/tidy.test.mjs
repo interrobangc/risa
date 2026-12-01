@@ -1,7 +1,12 @@
 // The cleanup sorter (tidy.mjs): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
+import { collectPlanningLeaks } from "./tidy-cli.mjs";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
 const one = (/** @type {import("./tidy.mjs").TidyFacts} */ facts) => tidy(facts);
@@ -424,5 +429,79 @@ describe("output", () => {
       "pnpm prd tidy: 1 thing to decide (nothing here was removed):\n" +
         "- branch slice/t/5: no worktree, not merged into prd/t: kept, never deleted",
     );
+  });
+});
+
+describe("branches still carrying planning files (RISA-1236)", () => {
+  const leaks = [
+    { ref: "prd/x", remote: false, files: ["plans/x-plan.md"] },
+    {
+      ref: "origin/plan/x",
+      remote: true,
+      files: ["plans/backlog.md", "plans/x-history.md", "plans/x-plan.md", "plans/x-prd.md"],
+    },
+  ];
+
+  it("asks about a local and a remote branch, each with its delete command", () => {
+    expect(one({ planning: true, planningLeaks: leaks })).toEqual({
+      safe: [],
+      ask: [
+        {
+          kind: "planning-leak",
+          target: "prd/x",
+          why: "its tree carries 1 planning file (plans/x-plan.md): pushing it leaks them",
+          how: "git branch -D prd/x",
+        },
+        {
+          kind: "planning-leak",
+          target: "origin/plan/x",
+          why: "its tree carries 4 planning files (plans/backlog.md, plans/x-history.md, plans/x-plan.md, …): pushing it leaks them",
+          how: "git push origin --delete plan/x",
+        },
+      ],
+      kept: [],
+    });
+    expect(reportText(one({ planning: true, planningLeaks: leaks }).ask)).toContain(
+      "(git push origin --delete plan/x)",
+    );
+  });
+
+  it("nothing without inbox.planning, or with no leaking branch", () => {
+    expect(one({ planningLeaks: leaks })).toEqual({ safe: [], ask: [], kept: [] });
+    expect(one({ planning: true, planningLeaks: [] })).toEqual({ safe: [], ask: [], kept: [] });
+  });
+
+  it("gathers them from a throwaway repo: a branch with a plan file, not the trunk or its own plans/ files", () => {
+    const repo = mkdtempSync(join(tmpdir(), "tidy-leaks-"));
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      git("init", "-q", "-b", "main");
+      for (const [k, v] of [
+        ["user.email", "test@example.com"],
+        ["user.name", "Test"],
+        ["commit.gpgsign", "false"],
+      ])
+        git("config", k, v);
+      mkdirSync(join(repo, "plans"));
+      writeFileSync(join(repo, "plans/fixes-rules.md"), "kept by design\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "trunk");
+      git("branch", "slice/y/1");
+      git("checkout", "-q", "-b", "prd/x");
+      writeFileSync(join(repo, "plans/x-plan.md"), "a plan\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "plan");
+      git("update-ref", "refs/remotes/origin/plan/x", "prd/x");
+      git("update-ref", "refs/remotes/origin/ci/unit/x", "prd/x");
+      git("update-ref", "refs/remotes/origin/main", "main");
+      git("checkout", "-q", "main");
+      expect(collectPlanningLeaks(repo, "main")).toEqual([
+        { ref: "prd/x", remote: false, files: ["plans/x-plan.md"] },
+        { ref: "origin/plan/x", remote: true, files: ["plans/x-plan.md"] },
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

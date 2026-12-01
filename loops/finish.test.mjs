@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.mjs";
+import { slicesLeft } from "./landed.mjs";
 import { liveIn } from "./sessions.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -43,6 +44,58 @@ const facts = (over = {}) => ({
 describe("finishDecision", () => {
   it("leaves a topic that hasn't landed running", () => {
     expect(finishDecision(facts({ landed: false })).kind).toBe("running");
+  });
+
+  // RISA-1248: risa-console's page-framework, merged after wave 3 with slice 5 and RC-14 left, was finished.
+  it.each([
+    [
+      "an item not landed",
+      { itemsLeft: ["RC-14"] },
+      /prd\/t has landed, but its work isn't done: RC-14 aren't landed yet/,
+    ],
+    ["a slice not merged", { slicesLeft: ["5"] }, /its work isn't done: slices 5 are still to run/],
+    [
+      "both",
+      { slicesLeft: ["5"], itemsLeft: ["RC-14"] },
+      /slices 5 are still to run; RC-14 aren't landed yet/,
+    ],
+    ["no slice table to read", { slicesLeft: null }, /plans\/t-plan.md has no _Status_ slice table to read/],
+  ])("leaves a merged topic with %s running, naming it", (_, over, why) => {
+    const d = finishDecision(facts({ tail: "merged", ...over }));
+    expect(d.kind).toBe("running");
+    expect(d.why).toMatch(why);
+  });
+
+  it("finishes a merged topic as before once every item is landed and no slice is left", () => {
+    const d = finishDecision(facts({ tail: "merged", slicesLeft: [], itemsLeft: [] }));
+    expect(d).toMatchObject({ kind: "act", end: ["prd-t"], rm: true });
+  });
+
+  // RISA-1293: with no slice left, an in-progress item is the close-out sweep's (rm.sh), not work left.
+  it("hands a topic whose only open items are in-progress to rm once no slice is left", () => {
+    const d = finishDecision(
+      facts({ tail: "merged", slicesLeft: [], itemsLeft: ["RC-14"], itemsInProgress: ["RC-14"] }),
+    );
+    expect(d).toMatchObject({ kind: "act", rm: true });
+  });
+
+  it.each([
+    [
+      "a triaged item as well",
+      { slicesLeft: [], itemsLeft: ["RC-14", "RC-15"] },
+      /: RC-15 aren't landed yet$/,
+    ],
+    ["a slice left", { slicesLeft: ["5"], itemsLeft: ["RC-14"] }, /slices 5 are still to run; RC-14 aren't/],
+  ])("still counts work left with %s, naming it", (_, over, why) => {
+    const d = finishDecision(facts({ tail: "merged", itemsInProgress: ["RC-14"], ...over }));
+    expect(d.kind).toBe("running");
+    expect(d.why).toMatch(why);
+  });
+
+  it("waits while the topic's items can't be read", () => {
+    const d = finishDecision(facts({ tail: "merged", slicesLeft: [], itemsLeft: null }));
+    expect(d.kind).toBe("wait");
+    expect(d.why).toMatch(/t's items can't be read/);
   });
 
   it("is clean once landed with no worktree, no slot and its row done", () => {
@@ -136,6 +189,28 @@ describe("finishDecision", () => {
 
   it("waits while the registry can't be read", () => {
     expect(finishDecision(facts({ row: null, registryError: "boom" })).kind).toBe("wait");
+  });
+});
+
+// RISA-1248: the plan's _Status_ named each slice with its title, so no row read as a slice.
+describe("slicesLeft", () => {
+  const table = (rows) =>
+    `# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n${rows}\n\n## Decisions\n\nx\n`;
+  const sections = (n) =>
+    Array.from({ length: n }, (_, i) => `## Slice ${i + 1}: S${i + 1}\n\nBody.\n`).join("\n");
+
+  it("reads a slice cell by its leading number, title and all", () => {
+    const text = table(
+      "| 1 Vendor | 1 | merged | a |\n| 4 Chat | 3 | landed | b |\n| 5 Shell | 4 | open | |",
+    );
+    expect(slicesLeft(`${text}\n${sections(5)}`)).toEqual(["5"]);
+  });
+
+  it("counts a slice heading above the table's highest row as left, never one below it", () => {
+    const text = table("| 3 | 2 | merged | a |\n| 4 | 2 | landed | b |");
+    // Slices 1 and 2 were trimmed out of the table (status-trim); 5 was never listed.
+    expect(slicesLeft(`${text}\n${sections(5)}`)).toEqual(["5"]);
+    expect(slicesLeft(`${text}\n${sections(4)}`)).toEqual([]);
   });
 });
 

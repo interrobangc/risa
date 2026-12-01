@@ -9,23 +9,13 @@
 // The checks run in a throwaway repo on a named branch, never this checkout, whose
 // branch is empty on a detached one (a GitHub pull_request run, RISA-1085).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { parseLog } from "./check-times.mjs";
 import { fixtureTierData } from "./config-fixture.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, logFile, loadFile, repo;
@@ -33,7 +23,7 @@ const BRANCH = "slice/t/7";
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "check-run-")));
+  root = realpathSync(tempDir("check-run-"));
   logFile = join(root, "log");
   // Never the real machine's load: a quiet one unless a test says otherwise.
   loadFile = join(root, "load");
@@ -53,14 +43,17 @@ beforeAll(() => {
     "start",
   );
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 // A path in the check's state directory, for a stub command to write to.
 const inState = (name) => `"$RISA_CHECK_STATE/${name}"`;
 
-// clock: the fake clock's file (none: the real clock).
-const run = (mode, why, cmd, { clock = "", ...extra } = {}) =>
-  spawnSync("bash", [join(HERE, "check-run.sh"), mode, why, "--", "sh", "-c", cmd], {
+// clock: the fake clock's file (none: the real clock). Each run is a process group of
+// its own, killed when it returns (hold: once the test calls r.stopGroup()), so a hung
+// check never outlives the test (RISA-1274).
+const run = (mode, why, cmd, { clock = "", hold = false, ...extra } = {}) =>
+  runGroup("bash", [join(HERE, "check-run.sh"), mode, why, "--", "sh", "-c", cmd], {
+    hold,
     cwd: repo,
     encoding: "utf8",
     env: {
@@ -160,7 +153,14 @@ describe("check-run.sh budget and silence limit", () => {
   // A step, a line of output, then a grandchild that ignores TERM and hangs.
   const hang = (pidFile) =>
     `echo unit > ${inState("step")}; echo "last words"; sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' & wait`;
-  const lastRun = () => parseLog(readFileSync(logFile, "utf8")).runs.at(-1);
+  const lastRun = (log = logFile) => parseLog(readFileSync(log, "utf8")).runs.at(-1);
+  // A log of its own, with no passing runs, for a test that reads its silence limit
+  // back: the shared log's runs carry the real machine's load (load5 reads the OS,
+  // not RISA_LOAD_FILE), and against their median below the pinned load of 1 the
+  // limit scales up: 1 s printed as 2 s, 2 s as 4 s, on a quiet CI runner (RISA-1264,
+  // RISA-1265). With no samples the reference load is 15, so the limit is
+  // RISA_CHECK_SILENCE's, unscaled.
+  const ownLog = (name) => join(root, `${name}-log`);
 
   it("hands the budget the steps it will run, RISA_CHECK_STEPS (RISA-1073)", () => {
     const log = join(root, "steps-log");
@@ -181,9 +181,11 @@ describe("check-run.sh budget and silence limit", () => {
   it("stops past its budget, exits non-zero, leaves no child, prints the last lines and logs why", () => {
     const pidFile = join(root, "grandchild");
     const r = run("quick", "hangs", hang(pidFile), {
+      hold: true,
       RISA_CHECK_LIMIT: "1",
       RISA_CHECK_KILL_GRACE: "1",
     });
+    onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
     expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
     expect(r.stderr).toMatch(/passed its budget of 1s in the unit step and was stopped/);
@@ -200,21 +202,25 @@ describe("check-run.sh budget and silence limit", () => {
 
   it("stops at its silence limit well inside its budget", () => {
     const pidFile = join(root, "grandchild-quiet");
+    const log = ownLog("quiet");
     const r = run("slice", "goes quiet", hang(pidFile), {
+      hold: true,
+      RISA_CHECK_LOG: log,
       RISA_CHECK_SILENCE: "1",
       RISA_CHECK_KILL_GRACE: "1",
     });
+    onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
     expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
     expect(r.stderr).toContain("  | last words");
     expect(alive(readFileSync(pidFile, "utf8").trim())).toBe(false);
-    expect(lastRun()).toMatchObject({
+    expect(lastRun(log)).toMatchObject({
       reason: "goes quiet",
       exit: 124,
       failedStep: "unit",
       breach: "silence",
     });
-    expect(lastRun().seconds).toBeLessThan(10);
+    expect(lastRun(log).seconds).toBeLessThan(10);
   });
 
   it("passes a slow check that keeps printing inside its budget", () => {
@@ -301,10 +307,11 @@ describe("check-run.sh budget and silence limit", () => {
   it("still stops a step as quiet with no lease wait", () => {
     const dir = join(root, "leases-none");
     const cmd = `${heldBy(dir, "sleep 6")}; echo started; sleep 6; echo too late`;
-    const r = run("slice", "quiet, no lease", cmd, leaseEnv("leases-none"));
+    const log = ownLog("leases-none");
+    const r = run("slice", "quiet, no lease", cmd, { ...leaseEnv("leases-none"), RISA_CHECK_LOG: log });
     expect(r.status).toBe(124);
     expect(r.stderr).toMatch(/printed nothing for 2s/);
-    expect(lastRun()).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
+    expect(lastRun(log)).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
   });
 });
 
@@ -583,7 +590,7 @@ describe("the slice's own check (check-hook.sh)", () => {
   const sliceCheck = (repo, n, extra = {}) => {
     execFileSync("git", ["-C", repo, "checkout", "-q", "-B", `part/t/${n}`]);
     const loops = join(repo, "loops");
-    return spawnSync(
+    return runGroup(
       "bash",
       [
         join(loops, "check-run.sh"),

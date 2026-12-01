@@ -178,6 +178,28 @@ describe("backlog plans", () => {
     expect(backlog(["plans", "show", "t", "history"]).status).toBe(1);
   });
 
+  it("pull --keep adopts a never-pulled worktree's differing copy as an edit, which save writes", () => {
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    const mine = `${PLAN}\n## Status\n\nthe branch's hand-over\n`;
+    writeFileSync(local("plan"), mine);
+    // Plain pull still refuses over it, and save refuses a worktree that never pulled.
+    const refused = backlog(["plans", "pull", "t"]);
+    expect(refused.status).toBe(1);
+    expect(refused.err).toContain("t-plan.md differs from the pull");
+    expect(backlog(["plans", "save", "t"]).err).toContain("hasn't pulled t");
+
+    const kept = backlog(["plans", "pull", "t", "--keep"]);
+    expect(kept.status, kept.err).toBe(0);
+    expect(kept.out).toContain("kept t-plan.md as unsaved edits");
+    expect(readFileSync(local("plan"), "utf8")).toBe(mine);
+    expect(readFileSync(local("prd"), "utf8")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    expect(backlog(["plans", "save", "t", "-m", "adopt"]).status).toBe(0);
+    expect(storeFile("sample/t-plan.md")).toBe(mine);
+    expect(storeFile("sample/t-prd.md")).toBe(PRD);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+  });
+
   it("prd list reads a row whose plan is only in the store as planned", () => {
     const rows = JSON.parse(backlog(["prd", "list", "--json"], { cwd: dir }).out);
     expect(rows.map((r) => [r.topic, r.state])).toEqual([
@@ -249,6 +271,27 @@ describe("backlog plans pull --new", () => {
     ]);
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
     expect(backlog(["plans", "show", "t", "plan"])).toMatchObject({ status: 0, out: PLAN.trim() });
+  });
+
+  it("seeds a new fixes topic's plan with the skeleton, unsaved, which save writes (RISA-1233)", () => {
+    const plan = join(wt, "plans", "fixes-x-plan.md");
+    expect(backlog(["plans", "pull", "fixes-x", "--new"])).toMatchObject({
+      status: 0,
+      out: "new store topic: fixes-x (a fixes plan skeleton, unsaved: plans save fixes-x)",
+    });
+    const text = readFileSync(plan, "utf8");
+    expect(text).toMatch(/^# Plan: fixes-x\n[\s\S]*\n## Status\n[\s\S]*\n## How to run this plan\n/);
+    expect(text).toContain("**From the user:** (none yet)");
+    expect(text).toContain("**Landing mode:**");
+    expect(text).toContain("| Slice | Wave | Item | Model | State | Merge into `prd/fixes-x` |");
+    expect(existsSync(join(wt, "plans", "fixes-x-prd.md"))).toBe(false);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+    expect(backlog(["plans", "status", "fixes-x"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    const before = storeCommits();
+    expect(backlog(["plans", "save", "fixes-x"]).status).toBe(0);
+    expect(storeCommits()).toBe(before + 1);
+    expect(storeFile("sample/fixes-x-plan.md")).toBe(text);
+    expect(backlog(["plans", "status", "fixes-x"])).toMatchObject({ status: 0, out: "saved" });
   });
 
   it("leaves a topic on the trunk in the repo", () => {

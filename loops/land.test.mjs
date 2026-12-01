@@ -587,6 +587,8 @@ describe("land.sh brings the main checkout's install up to date", () => {
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
     [NOTICES_DIR]: board(),
     INSTALL_LOG: installs(),
+    // A failed install keeps its log (lib.sh main_install): in the test's root, removed with it.
+    TMPDIR: root,
     ...extra,
   });
   const landPr = (extra) =>

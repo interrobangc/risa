@@ -157,6 +157,11 @@ describe("tiersFrom", () => {
     expect(measureForMode(g, "slice")).toBe("quick");
   });
 
+  it("gives the tooling tier the data names, null when it names none", () => {
+    expect(t.TOOLING_TIER).toBeNull();
+    expect(tiersFrom({ ...SAMPLE, toolingTier: "tests" }).TOOLING_TIER).toBe("tests");
+  });
+
   it("gives the wave tier the data names, null when it names none", () => {
     expect(t.WAVE_TIER).toBeNull();
     expect(tiersFrom({ ...SAMPLE, waveTier: "tests" }).WAVE_TIER).toBe("tests");
@@ -206,6 +211,11 @@ describe("tierDataProblems", () => {
     ["a wave tier the data doesn't list", (d) => (d.waveTier = "full"), "waveTier: must be one of the tiers"],
     ["a wave tier that isn't a name", (d) => (d.waveTier = 2), "waveTier: must be one of the tiers"],
     ["the none tier as a wave tier", (d) => (d.waveTier = "none"), "waveTier: must be one of the tiers"],
+    [
+      "a tooling tier the data doesn't list",
+      (d) => (d.toolingTier = "nope"),
+      "toolingTier: must be one of the tiers",
+    ],
     ["a prefix with no slash", (d) => (d.refPrefix = "ci"), "refPrefix: must be a ref prefix"],
     [
       "a gate's aim above its cutoff",

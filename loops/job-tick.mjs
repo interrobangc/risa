@@ -11,6 +11,9 @@
 //       `reported`. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
+//       Each action rereads its record first and acts only while the job is still in
+//       the state it was read in with its runner still gone (RISA-1282): a runner that
+//       wrote `done` or `failed` and exited in between leaves nothing to do.
 //
 // `--at` reads `HH:MM` (today, else tomorrow once past), an ISO time, or `+<n>m`.
 //
@@ -160,10 +163,14 @@ function report(record, why, env, cwd) {
 }
 
 /**
- * `tick`: acts on `tickActions`, one line an action; returns 0.
+ * `tick`: acts on `tickActions`, one line an action; returns 0. Before each action it
+ * rereads the record and skips the job unless it is still in the state the action was
+ * computed from and its runner still reads gone (a job that ended in between).
+ * PROBES replace the runner and command probes (tests).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
+ * @param {{ alive?: (r: any) => boolean, groupAlive?: (r: any) => boolean }} [probes]
  */
-export function tick(args, env, cwd, out) {
+export function tick(args, env, cwd, out, probes = {}) {
   let drain = "";
   let dry = false;
   for (let i = 0; i < args.length; i++) {
@@ -172,21 +179,30 @@ export function tick(args, env, cwd, out) {
     else throw new JobRefusal(`unknown option ${args[i]}; ${TICK_USAGE}`);
   }
   const dir = jobsDir(env, cwd);
+  const alive = probes.alive ?? runnerAlive;
   const records = readRecords(dir);
+  const readIn = new Map(records.map((r) => [r.id, r.state]));
   const actions = tickActions(records, {
     now: Date.now(),
-    alive: runnerAlive,
-    groupAlive: workAlive(env, cwd),
+    alive,
+    groupAlive: probes.groupAlive ?? workAlive(env, cwd),
     drain,
   });
   for (const a of actions) {
     const verb = a.type === "rearm" ? "re-arm" : "report";
+    const r = readRecord(dir, a.id);
+    if (!r) continue;
+    if (r.state !== readIn.get(a.id) || alive(r)) {
+      if (dry)
+        out(
+          `job tick: won't ${verb} ${a.id}: it ${ENDED.includes(r.state) ? `ended (${r.state})` : "changed"} since the tick read it\n`,
+        );
+      continue;
+    }
     if (dry) {
       out(`job tick: would ${verb} ${a.id}: ${a.why}\n`);
       continue;
     }
-    const r = readRecord(dir, a.id);
-    if (!r) continue;
     if (a.type === "report") {
       const failed = report(r, a.why, env, cwd);
       if (failed) {

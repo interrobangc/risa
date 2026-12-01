@@ -26,7 +26,11 @@
 //     a landing of the plan alone doesn't.
 //   - slicesLeft(planText): the slices the plan's _Status_ table still has to
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
-//     split out, cut, skipped), or null when _Status_ has no slice table to read.
+//     split out, cut, skipped), and each `## Slice <n>` heading numbered above
+//     the table's highest row (a slice the table never listed, RISA-1248; one
+//     below it is a row status-trim moved out), or null when _Status_ has no
+//     slice table to read. A row's Slice cell is read by its leading number
+//     (`5 Shell and poll hook` is slice 5).
 //   - planLeft(repo, branch, trunk, planText): slicesLeft, but a plan with no
 //     slice table reads as finished ([]) once a landing of the branch brought
 //     code (RISA-1197), else null: what landedTopics and rm both read (RISA-1205).
@@ -35,6 +39,10 @@
 //     standing topic, or already done. (rotate.mjs re-exports both.)
 //   - itemsLeft(items): the ids of a topic's items that aren't finished (landed,
 //     staging, live or dropped), from `backlog list --all --prd <t> --json`.
+//   - itemsOf(repo, topic): that list ({ id, status }), run as a child in REPO;
+//     null when it can't be read. itemsLeftOf(repo, topic): itemsLeft of it.
+//   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
+//     landedTopics reads it ("" when missing).
 //
 // CLI:
 //   node landed.mjs tail <repo> <branch> <trunk> <topic>
@@ -78,15 +86,29 @@ export function sliceStates(/** @type {string} */ planText) {
   return lines
     .slice(head + 1)
     .map(cells)
-    .filter((c) => /^\d+$/.test(c[0] ?? ""))
-    .map((c) => ({ slice: c[0], state: (c[col] ?? "").replace(/[*_`✅]/g, "").trim() }));
+    .flatMap((c) => {
+      // The leading number: a row may carry the slice's title after it (RISA-1248).
+      const n = /^\d+(?=\s|$)/.exec((c[0] ?? "").replace(/[*_`]/g, ""))?.[0];
+      return n ? [{ slice: n, state: (c[col] ?? "").replace(/[*_`✅]/g, "").trim() }] : [];
+    });
 }
 
-/** The slices still to run, or null when the plan's _Status_ has no slice table. */
+/** The plan's `## Slice <n>` headings (status-trim's SLICE_HEADING), as numbers. */
+const sliceHeadings = (/** @type {string} */ planText) =>
+  [...(planText ?? "").matchAll(/^#{2,4}[ \t]+Slice[ \t]+(\d+)\b/gim)].map((m) => Number(m[1]));
+
+/**
+ * The slices still to run, or null when the plan's _Status_ has no slice table: the rows
+ * not finished, then the headings above the table's highest row (never listed in it).
+ */
 export function slicesLeft(/** @type {string} */ planText) {
   const rows = sliceStates(planText);
   if (!rows) return null;
-  return rows.filter((r) => !FINISHED.test(r.state)).map((r) => r.slice);
+  const left = rows.filter((r) => !FINISHED.test(r.state)).map((r) => r.slice);
+  if (!rows.length) return left;
+  const top = Math.max(...rows.map((r) => Number(r.slice)));
+  const unlisted = [...new Set(sliceHeadings(planText).filter((n) => n > top))].sort((a, b) => a - b);
+  return [...left, ...unlisted.map(String)];
 }
 
 /**
@@ -228,7 +250,7 @@ export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, tru
  * store topic, else the branch's), else the branch's own copy; "" when missing.
  * @param {string} repo @param {string} branch @param {string} topic @param {boolean} planning
  */
-function planAt(repo, branch, topic, planning) {
+export function planAt(repo, branch, topic, planning) {
   if (!planning) return tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "";
   try {
     return execFileSync(process.execPath, [BACKLOG, "plans", "show", topic, "plan", "--ref", branch], {
@@ -279,6 +301,37 @@ export function landedTopics(repo, topics, trunk) {
 /** The ids of the items not finished. @param {{ id: string, status: string }[]} items */
 export function itemsLeft(items) {
   return items.filter((i) => !ITEM_FINISHED.includes(i.status)).map((i) => i.id);
+}
+
+/**
+ * The topic's items (`backlog list --all --prd <topic> --json`, run in REPO as a child), or null
+ * when the list can't be read. @param {string} repo @param {string} topic
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ id: string, status: string }[] | null}
+ */
+export function itemsOf(repo, topic, env = process.env) {
+  try {
+    const out = execFileSync(process.execPath, [BACKLOG, "list", "--all", "--prd", topic, "--json"], {
+      cwd: repo,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return JSON.parse(out);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The topic's items not finished (itemsOf), or null when the list can't be read.
+ * @param {string} repo @param {string} topic @param {NodeJS.ProcessEnv} [env]
+ * @returns {string[] | null}
+ */
+export function itemsLeftOf(repo, topic, env = process.env) {
+  const items = itemsOf(repo, topic, env);
+  return items && itemsLeft(items);
 }
 
 if (isMain(import.meta.url)) {

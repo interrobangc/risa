@@ -99,6 +99,23 @@ describe("the keep-alive tick", () => {
     expect(keptOpens()).toEqual([]);
   });
 
+  it("opens this project's backlog session with only another project's live (RISA-1230)", () => {
+    // The fixture project is named "fixture"; the live one is another project's.
+    writeFileSync(
+      join(root, "processes"),
+      "claude-stub --remote-control Adm Morrow · backlog (risa) You are\n",
+    );
+    expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
+    expect(keptOpens()).toEqual([["backlog", "--background"]]);
+    writeFileSync(
+      join(root, "processes"),
+      "claude-stub --remote-control Adm Morrow · backlog (fixture) You are\n",
+    );
+    rmSync(join(loops, ".dispatch.json"));
+    rmSync(join(sessions, "backlog.json"));
+    expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
+  });
+
   it("counts a captain-named backlog session as live: by its record, or by its process", () => {
     writeFileSync(join(root, "processes"), "claude-stub --model opus --remote-control Picard You are\n");
     ok(["--once"], on);

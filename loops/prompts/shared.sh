@@ -2,7 +2,8 @@
 # prompts/shared.sh: the rules and helpers several prompts share, sourced by
 # prompt.sh for every kind. default_rule and skeptic_rule go into the
 # unattended prompts (run-through orchestrators, --auto planners); bye_line
-# <role doc> is every session's 'bye' line.
+# <role doc> is every session's 'bye' line; report_rule is every kind's but the
+# backlog's (the receiver) and the skeptic's (a fresh read).
 #
 # The names every prompt prints come from the project config (risa.json), so no
 # prompt names a project's files or commands itself: what the tool's own commands
@@ -52,4 +53,12 @@ skeptic_rule="**A fresh skeptic reads every question first.** Write the question
 # A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks.
 bye_line() {
   echo "- **A message of just 'bye'** (from the phone too): first the checks $1 names under _Bye_, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again."
+}
+# Every fault and inefficiency goes to the backlog through prd report (report.mjs).
+# report_rule [command] → the line; with a command (the inbox's, run in the main
+# checkout) it names that one and no doc, since that prompt reads none.
+report_rule() {
+  local c=${1:-$prd_cmd} more=" $(role_doc recovery) says more."
+  (($#)) && more=""
+  echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.$more"
 }

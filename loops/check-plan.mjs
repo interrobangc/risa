@@ -6,6 +6,9 @@
 //   node check-plan.mjs --mode slice|quick|full
 //   → three lines: mode, tooling (2 with the browser harness test, 1 without, 0
 //     for none), the diff's own integration and component test files (space-separated)
+//   node check-plan.mjs --script-tests [--repo DIR] < changed-files
+//   → three lines (scriptTests, below): narrow or full, the test files naming a changed
+//     script (space-separated), and the changed scripts no test names
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
@@ -42,10 +45,11 @@
 //                   the core's own files (CORE_HARNESS), and the tier a change to it asks
 //                   for (optional: none, no harness)
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
-//                   core's own folders: a change only to tooling asks for no tier
+//                   core's own folders: a change only to tooling asks for no tier,
+//                   or the tier data's toolingTier when it sets one
 // A file's tier is the first that answers: Markdown (none), a package.json's scripts
-// (none), the suite's rules, byPath, the browser harness, tooling (none), else the
-// suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
+// (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
+// none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
 // them still asks for none.
 //   reachesCode     [{ match, why }]: what reaches a branch's code without an import,
@@ -67,6 +71,13 @@ const CORE_TOOLING = ["loops", "backlog"];
 
 /** What the browser harness test (the core's browser.test.mjs, the gate's) exercises of the core. */
 const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/lib.sh", "loops/lease.sh"];
+
+/** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
+const SCRIPT_DIRS = ["loops", "ci", "bin"];
+/** What vitest related follows by import, or no test reads (Markdown). */
+const FOLLOWED = /\.([cm]?[jt]sx?|md)$/;
+/** A test file. */
+const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
 const KEYS = ["ownTests", "suite", "byPath", "browserHarness", "tooling", "reachesCode"];
 
@@ -212,7 +223,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
       `${file}: can't read the check plan's rules (${e instanceof Error ? e.message : e})`,
     ]);
   }
-  const { TIERS } = tierData(project);
+  const { TIERS, TOOLING_TIER } = tierData(project);
   const problems = checkPlanRulesProblems(data, TIERS);
   if (problems.length) throw new CheckPlanRulesError(problems.map((p) => `${file}: ${p}`));
 
@@ -257,7 +268,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
     if (isHarness(file)) return { tier: harnessTier, why: "the browser harness" };
-    if (isTooling(file)) return { tier: "none", why: "tooling" };
+    if (isTooling(file)) return { tier: TOOLING_TIER ?? "none", why: "tooling" };
     return { tier: suiteTier, why: "a file no rule covers" };
   };
 
@@ -325,8 +336,9 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     },
 
     /**
-     * Whether commits changing these files keep a verdict from before them: docs,
-     * tooling and CI's two lists. The browser harness doesn't, since a verdict ran it.
+     * Whether commits changing these files keep a verdict from before them: what
+     * proposes none (docs, and tooling without a toolingTier) and CI's two lists. The
+     * browser harness doesn't, since a verdict ran it.
      * @param {string[]} changed
      * @param {Map<string, { base: string | null, head: string | null }>} [packages]
      */
@@ -388,6 +400,63 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
       return [...suite, ...reaches].find((r) => r.re.test(file))?.why ?? null;
     },
   });
+}
+
+/**
+ * The tests of the changed files an import doesn't reach (RISA-1284): the affected-only
+ * slice check (check-hook.sh) runs `vitest related`, which follows imports, so a changed
+ * shell script or other file under loops/, ci/ or bin/ that isn't a module or Markdown
+ * is mapped to the test files whose text names it: its basename (`land.sh`), or its
+ * path when it has no extension (`bin/risa`), as a whole word. A script no test names
+ * makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
+ * @param {string[]} changed files changed against the base
+ * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[] }}
+ */
+export function scriptTests(changed, tests) {
+  const own = new Set(changed);
+  const scripts = changed.filter(
+    (f) =>
+      SCRIPT_DIRS.includes(f.split("/")[0] ?? "") &&
+      f.includes("/") &&
+      !FOLLOWED.test(f) &&
+      !TEST_FILE.test(f),
+  );
+  /** @type {Set<string>} */
+  const picked = new Set();
+  /** @type {string[]} */
+  const unnamed = [];
+  for (const script of scripts) {
+    const base = basename(script);
+    const name = base.includes(".") ? base : script;
+    const re = new RegExp(`(^|[^\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
+    const hits = tests.filter((t) => re.test(t.text)).map((t) => t.file);
+    if (!hits.length) unnamed.push(script);
+    for (const f of hits) if (!own.has(f)) picked.add(f);
+  }
+  return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed };
+}
+
+/** `--script-tests`: scriptTests on the repo's tracked test files, read once each. */
+function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ changed) {
+  const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
+  if (ls.status !== 0) {
+    console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
+    process.exit(2);
+  }
+  const files = changed.some((f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? ""))
+    ? ls.stdout.split("\0").filter((f) => TEST_FILE.test(f))
+    : [];
+  /** @type {{ file: string, text: string }[]} */
+  const tests = [];
+  for (const file of files)
+    try {
+      tests.push({ file, text: readFileSync(join(repo, file), "utf8") });
+    } catch {
+      // deleted in the working tree
+    }
+  const { mode, tests: picked, unnamed } = scriptTests(changed, tests);
+  console.log([mode, picked.join(" "), unnamed.join(" ")].join("\n"));
 }
 
 /** @typedef {ReturnType<typeof checkPlanFor>} CheckPlan */
@@ -688,6 +757,7 @@ function planCli(/** @type {string} */ file) {
 }
 
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
+       check-plan.mjs --script-tests [--repo DIR] < changed-files
        check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
        check-plan.mjs --plan <plan-file>`;
 
@@ -707,6 +777,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = /** @type {string} */ (argv[i]);
     if (arg === "--propose") propose = true;
+    else if (arg === "--script-tests") opts.scriptTests = "1";
     else if (arg === "--standing") opts.standing = "1";
     else if (VALUED.has(arg)) {
       const value = argv[++i];
@@ -717,6 +788,10 @@ export function parseArgs(argv) {
   if (opts.plan)
     return Object.keys(opts).length > 1 || propose
       ? { ok: false, error: "--plan goes alone" }
+      : { ok: true, propose, opts };
+  if (opts.scriptTests)
+    return propose || Object.keys(opts).some((k) => k !== "scriptTests" && k !== "repo")
+      ? { ok: false, error: "--script-tests takes only --repo" }
       : { ok: true, propose, opts };
   if (!propose && !opts.mode) return { ok: false, error: "give --mode or --propose" };
   if (propose && opts.mode) return { ok: false, error: "--mode and --propose don't go together" };
@@ -758,6 +833,11 @@ async function capped(wave, { repo, head, branch, standing }) {
 /** The CLI, after its arguments are checked. @param {{ propose: boolean, opts: Record<string, string> }} args */
 async function cli({ propose, opts }) {
   const repo = opts.repo || ".";
+  if (opts.scriptTests) {
+    let piped = "";
+    for await (const chunk of process.stdin) piped += chunk;
+    return scriptTestsCli(repo, piped.split("\n").filter(Boolean));
+  }
   // Which tooling paths are folders is read in the repo the check runs on.
   if (opts.repo) ours = checkPlanFor(loadConfig(), { repo });
   const declared = opts.declared;

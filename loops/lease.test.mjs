@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -21,6 +22,13 @@ const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
 const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.
 const PAUSE_VAR = "RISA_LEASE_TEST_PAUSE";
+// The variable a landing's check takes its lease with, ahead of slice checks (RISA-1285).
+const PRIORITY_VAR = "RISA_LEASE_PRIORITY";
+
+// Waiters poll fast here (lease.sh takes a fractional poll), so a "still
+// waiting" check needs only a few polls, not seconds.
+const POLL_MS = 200;
+const POLLS = 3 * POLL_MS;
 
 let root, env;
 const children = [];
@@ -30,13 +38,13 @@ beforeAll(() => {
   env = {
     ...process.env,
     [ROOT_VAR]: join(root, "leases"),
-    RISA_LEASE_POLL: "1",
+    RISA_LEASE_POLL: String(POLL_MS / 1000),
     RISA_CHECK_LOG: join(root, "check-times.log"),
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
   };
   for (const k of Object.keys(env)) {
     if (
-      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES)$/.test(k) ||
+      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES|LEASE_PRIORITY)$/.test(k) ||
       /_WAIT$/.test(k)
     )
       delete env[k];
@@ -95,7 +103,7 @@ describe("taking and waiting", SLOW, () => {
 
     const fourth = start(["hold", "trio", "--label", "four"], extra);
     await until(() => fourth.err.includes("All 3 trio leases are taken; waiting"));
-    await sleep(1500);
+    await sleep(POLLS);
     expect(holdLine(fourth)).toBeNull();
     const { out } = cli(["holders", "trio"], extra);
     expect(out).toMatch(/^trio leases: 3 of 3 held$/m);
@@ -250,7 +258,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
     await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
     expect(w.out).toMatch(/wt-a: pnpm check \(quick\) \(pid \d+/);
-    await sleep(1500);
+    await sleep(POLLS);
     expect(w.child.exitCode).toBeNull();
     appendFileSync(env.RISA_CHECK_LOG, checkLine("wt-b", 1) + checkLine("wt-a", 0));
     h.child.stdin.end();
@@ -324,7 +332,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     appendFileSync(env.RISA_RUN_LOG, event("signup", "fail"));
     const w = start(["wait", "browser", "--worktree", "wt-a", "--timeout", "30"]);
     await until(() => w.out.includes("for wt-a's browser:"));
-    await sleep(1200);
+    await sleep(POLLS);
     appendFileSync(env.RISA_RUN_LOG, event("login", "pass"));
     h.child.stdin.end();
     await h.exit;
@@ -350,12 +358,12 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
 
   it("defaults to a 160 s timeout, under the harness's foreground limit, and exits 75 at it", async () => {
     // The wait's clock is its polls: a `sleep` that returns at once runs it out
-    // without the real 160 s.
+    // without the real 160 s, in four 40 s polls.
     const bin = join(root, "fast-sleep");
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     const h = await hold("check", "held by a", wt);
-    const w = prdWait([], { PATH: `${bin}:${process.env.PATH}`, RISA_LEASE_POLL: "5" });
+    const w = prdWait([], { PATH: `${bin}:${process.env.PATH}`, RISA_LEASE_POLL: "40" });
     expect(await w.exit).toBe(75);
     expect(w.out).toMatch(/Waiting \(up to 2m40s\) for wt-a's check:/);
     expect(w.err).toMatch(/Gave up after 2m40s: wt-a's check is still running/);
@@ -488,6 +496,53 @@ describe("releasing", SLOW, () => {
       }
     }, 3000);
     expect(err).not.toMatch(/Terminated/);
+  });
+});
+
+describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () => {
+  it("gives a freed slot to a landing's check waiting behind a slice check, then the slice check its turn", async () => {
+    const extra = { [ROOT_VAR]: join(root, "priority", "leases") };
+    const landing = { ...extra, [PRIORITY_VAR]: "1" };
+    const held = [await hold("check", "one", extra), await hold("check", "two", extra)];
+    const slice = start(["hold", "check", "--label", "slice check"], extra);
+    await until(() => slice.err.includes("All 2 check leases are taken; waiting (up to"));
+    const land = start(["hold", "check", "--label", "landing check"], landing);
+    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    await until(() => slice.err.includes("Yielding to a landing's check: "));
+    expect(slice.err).toMatch(
+      /Yielding to a landing's check: \S+: landing check \(a landing's check, waiting/,
+    );
+
+    // The first freed slot goes to the landing, though the slice check waited longer.
+    const one = held.find((h) => h.n === 1);
+    one.child.stdin.end();
+    await until(() => holdLine(land), 8000);
+    expect(holdLine(land)[1]).toBe("1");
+    await sleep(POLLS);
+    expect(holdLine(slice)).toBeNull();
+
+    // With no landing waiting, the slice check takes the next one as before.
+    const two = held.find((h) => h.n === 2);
+    two.child.stdin.end();
+    await until(() => holdLine(slice), 8000);
+    expect(holdLine(slice)[1]).toBe("2");
+    for (const h of [land, slice]) h.child.stdin.end();
+    await Promise.all([...held, land, slice].map((h) => h.exit));
+  });
+
+  it("is marked by land's typecheck and by prd.sh check on a prd/ or hotfix/ branch, not passed to the command", () => {
+    expect(readFileSync(new URL("./land.sh", import.meta.url), "utf8")).toMatch(
+      new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/lease\\.sh" run check`),
+    );
+    const prd = readFileSync(PRD_SH, "utf8");
+    expect(prd).toMatch(/"\$prd_prefix"\* \| "\$hotfix_prefix"\*\) priority=1 ;;/);
+    expect(prd).toMatch(new RegExp(`${PRIORITY_VAR}=\\$priority "\\$bin/lease\\.sh" run check`));
+    const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${PRIORITY_VAR}-unset}]"`], {
+      [ROOT_VAR]: join(root, "priority-run", "leases"),
+      [PRIORITY_VAR]: "1",
+    });
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("[unset]\n");
   });
 });
 
@@ -638,7 +693,10 @@ describe("takeLease (Node)", SLOW, () => {
 
     let second;
     const pending = takeLease("nodek", { label: "vitest two", env: extra }).then((l) => (second = l));
-    await sleep(1500);
+    // Waiting once its waiting mark is down; then a few polls without the lease.
+    const waiting = join(env[ROOT_VAR], "nodek", ".waiting");
+    await until(() => existsSync(waiting) && readdirSync(waiting).length > 0);
+    await sleep(POLLS);
     expect(second).toBeUndefined();
     await first.release();
     await pending;
@@ -650,8 +708,15 @@ describe("takeLease (Node)", SLOW, () => {
   it("rejects when lease.sh gives up, and takes nothing with RISA_LEASES=off", async () => {
     const extra = { ...env, RISA_NODEK_SLOTS: "1" };
     const held = await takeLease("nodek", { env: extra });
-    await expect(takeLease("nodek", { wait: 1, env: extra })).rejects.toThrow(/exited with 75/);
+    // The give-up ends cleanly: it rejects in a few seconds, and its lease.sh is gone (RISA-1278).
+    const t0 = Date.now();
+    const gaveUp = await takeLease("nodek", { wait: 1, env: extra }).catch((e) => e);
+    expect(gaveUp.message).toMatch(/exited with 75/);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(() => process.kill(gaveUp.pid, 0)).toThrow();
+    expect(readdirSync(join(env[ROOT_VAR], "nodek", ".waiting"))).toEqual([]);
     await held.release();
+    expect(existsSync(dir("nodek", 1))).toBe(false);
     const off = await takeLease("nodek", { env: { ...extra, RISA_LEASES: "off" } });
     expect(off).toMatchObject({ n: 0, path: null });
     await off.release();

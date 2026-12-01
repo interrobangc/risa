@@ -271,6 +271,58 @@ export function release(it) {
   if (it.status === "in-progress") it.status = "triaged";
 }
 
+/** Open statuses: `reopen` refuses an item already in one. */
+export const OPEN = ["inbox", "triaged", "in-progress"];
+
+/**
+ * Reopen a finished item (a recurring defect): status `triaged`, commit and owner
+ * cleared, topic kept, and a note `Reopened (<date>, <by>): <why>`.
+ * @param {Backlog} b @param {string} id @param {{ why: string, date: string, by: string }} a
+ * @returns {Item}
+ */
+export function reopen(b, id, a) {
+  if (!a.why?.trim()) throw new BacklogError("reopen needs a reason (--why)");
+  const it = find(b, id);
+  if (OPEN.includes(it.status))
+    throw new BacklogError(`${it.id} is ${it.status}, still open; nothing reopened`);
+  it.status = "triaged";
+  it.commit = "";
+  it.owner = "";
+  it.notes = [it.notes, `- Reopened (${a.date}, ${a.by}): ${a.why.trim()}`].filter(Boolean).join("\n");
+  return it;
+}
+
+/**
+ * The close-out sweep (RISA-1293): the topic's `in-progress` items become `landed`, each with
+ * the note `Close-out (<date>, <by>): its topic is done.`; returns the swept ids.
+ * @param {Backlog} b @param {string} topic @param {{ date: string, by: string }} a
+ * @returns {string[]}
+ */
+export function sweepDone(b, topic, a) {
+  const swept = b.items.filter((it) => it.prd === topic && it.status === "in-progress");
+  for (const it of swept) {
+    it.status = "landed";
+    it.notes = [it.notes, `- Close-out (${a.date}, ${a.by}): its topic is done.`].filter(Boolean).join("\n");
+  }
+  return swept.map((it) => it.id);
+}
+
+/**
+ * Move an archived item back into the backlog, its id and notes unchanged.
+ * @param {Backlog} b @param {Backlog} archive @param {string} id @returns {Item}
+ */
+export function unarchive(b, archive, id) {
+  const norm = normId(id);
+  const it = archive.items.find((i) => i.id === norm);
+  if (!it) throw new BacklogError(`${norm} isn't archived`);
+  if (b.items.some((i) => i.id === norm))
+    throw new BacklogError(`${norm} is in both the backlog and the archive (run ${toolCmd.backlog} doctor)`);
+  archive.items = archive.items.filter((i) => i !== it);
+  b.items.push(it);
+  if (b.archived) b.archived = b.archived.filter((x) => x !== norm);
+  return it;
+}
+
 /**
  * The status an item with a commit has, given which branches contain it.
  * Manual statuses (inbox … in-progress, dropped) are left alone.

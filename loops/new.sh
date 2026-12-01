@@ -12,8 +12,10 @@
 #
 # The plan pulls (inbox.planning on): a store topic's slice, every prd worktree and
 # every plan worktree run `backlog plans pull <topic>` in the new worktree (a plan
-# worktree's with --new: a topic in neither the store nor the repo gets an empty store
-# copy); a failed pull warns and the cut goes on. Without the setting, no pull.
+# worktree's, and a fixes-* prd worktree's, with --new: a topic in neither the store nor
+# the repo gets an empty store copy, a fixes topic's seeded with its plan skeleton and
+# saved); a failed pull warns and the cut goes on. A plan worktree also runs `backlog
+# prefs pull` (the store's preferences, when it holds them). Without the setting, no pull.
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
 # `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
@@ -173,7 +175,7 @@ case $kind in
           (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" prd "$side_topic") || exit $?
           node "$loops_lib_dir/cross.mjs" mark "$project_name" "$topic" --main "$side_main" --home-main "$main" >/dev/null
         fi
-        side_plan=$(mktemp)
+        side_plan=$(mktemp "${TMPDIR:-/tmp}/risa-side-plan.XXXXXX")
         printf '%s\n' "$plan_text" >"$side_plan"
         side_rc=0
         (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" --plan-file "$side_plan" \
@@ -208,6 +210,38 @@ if [[ $kind == slice ]]; then
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 
+# The slice budget (slice-budget.mjs; RISA-1279): a new slice waits while the
+# machine's live slices, across every repo its machine config names, reach the
+# budget (the check slots times 3, or RISA_MAX_SLICES), polling every
+# RISA_LOAD_POLL seconds for at most RISA_SLICE_WAIT (1800), then goes ahead and
+# says so. A restart (--restart, --continue) takes no new slot; a count that
+# can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing.
+if [[ $kind == slice ]] && ! ((restart || continuing)); then
+  slice_budget() {
+    local out
+    out=$(node "$(dirname "$0")/slice-budget.mjs" --main "$main" 2>/dev/null || true)
+    echo "${out:-unread - -}"
+  }
+  sb_max=${RISA_SLICE_WAIT:-1800}
+  [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
+  sb_t0=$(date +%s) sb_said="" sb_waited=0
+  while read -r sb_state sb_count sb_budget <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
+    sb_waited=$(($(date +%s) - sb_t0))
+    if [[ -z $sb_said ]]; then
+      echo "The machine runs $sb_count live slices (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT)…"
+      sb_said=1
+    fi
+    if ((sb_waited >= sb_max)); then
+      echo "Gave up waiting for a slice slot after ${sb_waited}s (still $sb_count of $sb_budget): starting slice $topic-$n anyway."
+      break
+    fi
+    sleep "${RISA_LOAD_POLL:-15}"
+  done
+  if [[ -n $sb_said && $sb_state != full ]]; then
+    echo "A slice slot came free ($sb_count of $sb_budget) after $(($(date +%s) - sb_t0))s: starting slice $topic-$n."
+  fi
+fi
+
 # The load gate (load-gate.mjs): a slice waits while the machine is busy (at
 # most RISA_LOAD_WAIT, then it goes ahead); a PRD started by hand only warns.
 if [[ $kind == slice ]]; then
@@ -240,16 +274,38 @@ cd "$dir"
 # A PRD or plan worktree, with inbox.planning on: `plans pull` too, so an orchestrator
 # reads and keeps a store topic's plan there; a plan worktree's pull is `--new`, so a
 # topic in neither the store nor the repo starts as an empty store copy that `plans
-# save` writes to the store. A repo topic pulls nothing. A failed pull warns, as a
-# slice's does. Without the setting, no pull.
+# save` writes to the store. A standing fixes topic (`fixes-*`, no planning phase)
+# pulls `--new` in its prd worktree too (RISA-1233): a new one gets the fixes plan
+# skeleton (plan-copy.mjs), saved to the store here in one store commit, so `plans
+# status` reads saved and the prompt's store line shows. A repo topic pulls nothing. A
+# failed pull or save warns, as a slice's pull does. Without the setting, no pull.
 pull_opts=()
 if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
   plan_from_store=1
-  [[ $kind == prd ]] || pull_opts+=(--new)
+  [[ $kind == prd && $topic != fixes-* ]] || pull_opts+=(--new)
 fi
 if ((plan_from_store)); then
-  backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"} ||
+  if pulled=$(backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"}); then
+    printf '%s\n' "$pulled"
+    if [[ $kind == prd && $pulled == "new store topic: $topic "* ]]; then
+      backlog_run plans save "$topic" --dir "$dir" -m "docs($topic): start the fixes plan" ||
+        echo "Warning: plans save $topic failed: $dir's skeleton plan is unsaved (risa backlog plans save $topic there)" >&2
+    fi
+  else
+    [[ -z $pulled ]] || printf '%s\n' "$pulled"
     echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
+  fi
+fi
+# A plan worktree, with inbox.planning on: the store's preferences too (`prefs pull`,
+# excluded from git), so a rule the planner writes there is kept with `prefs save`.
+# The repo home pulls nothing; a failed pull warns, as the plan's does.
+if [[ $kind == plan ]] && ((plan_from_store)); then
+  if pulled=$(backlog_run prefs pull --dir "$dir"); then
+    printf '%s\n' "$pulled"
+  else
+    [[ -z $pulled ]] || printf '%s\n' "$pulled"
+    echo "Warning: prefs pull failed: $dir has no copy of the store's preferences (risa backlog prefs pull there)" >&2
+  fi
 fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
 # worktree, here).

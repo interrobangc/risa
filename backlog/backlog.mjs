@@ -100,6 +100,9 @@
 //                                            --note: each item gets the note, in the same commit
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
+//   backlog reopen B-n --why <text>     a finished item (archived too: moved back) to triaged, commit
+//                                            and owner cleared, topic kept, a "Reopened" note; an open
+//                                            (inbox, triaged, in-progress) one is refused
 //   backlog claim B-n… [--as OWNER] [--force]   owner defaults to your branch
 //   backlog release B-n…
 //   backlog done B-n… [--commit SHA]    work merged into its PRD branch (default: your HEAD)
@@ -118,13 +121,25 @@
 //   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
 //                                            refuses over a copy that differs from its base; --new:
 //                                            a topic in neither the store nor the repo gets an empty base
+//                                            (a fixes-* one an unsaved plan skeleton);
+//                                            --keep: a copy that differs stays, an unsaved edit over the store's
 //   backlog plans save <topic> [-m M|--message M] [--dir D]   the changed files, one store commit; refuses
 //                                            when the store's copy changed since the pull
 //   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
 //   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
 //
+// The preferences (paths.preferences; their home is backlog/prefs-home.mjs, the pulled
+// copy backlog/prefs-copy.mjs): with the store home, the doc's copy in a worktree.
+//   backlog prefs pull [--dir D]   the store's copy into D's paths.preferences, excluded from git;
+//                                            refuses over an unsaved copy; the repo home: nothing
+//   backlog prefs save [-m M|--message M] [--dir D]   the changed copy, one store commit; refuses when
+//                                            the store's copy changed since the pull; the repo home:
+//                                            commit it on the branch
+//   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
+//
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
-//   backlog prd list [--json]           each topic with its worked-out state (not the archived ones)
+//   backlog prd list [--json] [--fetch]   each topic with its worked-out state (not the archived ones),
+//                                            from the store's last fetched copy (--fetch: fetch it first)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //   backlog prd set <topic> flags=… after=… hot=… notes=…   comma-separated; — clears
@@ -134,6 +149,8 @@
 //   backlog prd move <topic> --first|--last|--before T|--after T
 //   backlog prd archive                 move done rows (but one with a prd/ worktree) to the archive's
 //                                            PRD table; the rows left drop them from After
+//   backlog prd sweep <topic>           its in-progress items to landed with a close-out note, one
+//                                            commit; prints "swept: <ids>" or "swept: none" (no write)
 //
 // Env: BACKLOG_BY (who's writing; default your branch, or git user.name on dev),
 // BACKLOG_BRANCH (default the config's trunk), BACKLOG_REMOTE (default origin).
@@ -187,6 +204,8 @@ const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.m
 const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet-claims.mjs") : null;
 // Loaded only for the plans commands.
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
+// Loaded only for the prefs commands.
+const prefsCopy = process.argv[2] === "prefs" ? await import("./prefs-copy.mjs") : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
 
@@ -209,9 +228,9 @@ const tryGit = (cwd, ...args) => {
 };
 
 const here = process.cwd();
-const mainCheckout = git(here, "worktree", "list", "--porcelain")
-  .split("\n")[0]
-  .replace(/^worktree /, "");
+// Read once: the registry's facts read it again (RISA-1250).
+const worktreeList = git(here, "worktree", "list", "--porcelain");
+const mainCheckout = worktreeList.split("\n")[0].replace(/^worktree /, "");
 const file = join(mainCheckout, REL);
 const inboxFile = join(mainCheckout, INBOX_REL);
 const archiveFile = join(mainCheckout, ARCHIVE_REL);
@@ -247,10 +266,12 @@ function parseArgs(argv) {
         "archived",
         "force",
         "no-fetch",
+        "fetch",
         "json",
         "fix",
         "first",
         "last",
+        "keep",
         "new",
         "push",
       ].includes(key);
@@ -285,12 +306,16 @@ const readText = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null
 // With the setting, a command's first store read fetches; later ones (and those inside a
 // store write, which has just fetched its tip) read that copy with no network.
 let storeFetched = false;
+// A read-only command (prd list, RISA-1250) sets this: its first read takes the last
+// fetched copy, and fetches only when there is none (no clone yet).
+let storeCached = false;
 /** @param {"backlog" | "archive"} which */
 const storeText = (which) => {
   const h = /** @type {NonNullable<typeof home>} */ (home);
-  const text = (which === "backlog" ? h.backlogText : h.archiveText)(config, mainCheckout, {
-    fetch: !storeFetched,
-  });
+  const textAt = (/** @type {boolean} */ fetch) =>
+    (which === "backlog" ? h.backlogText : h.archiveText)(config, mainCheckout, { fetch });
+  let text = textAt(!storeFetched && !storeCached);
+  if (text === null && !storeFetched && storeCached) text = textAt(true);
   storeFetched = true;
   return text;
 };
@@ -1077,6 +1102,7 @@ function toStore(args) {
     gitDir,
     store: to,
     plansRel: config.paths.plans,
+    prefsRel: config.paths.preferences ?? null,
     configRel,
     remote: REMOTE,
     trunk: TRUNK,
@@ -1534,7 +1560,7 @@ function registryFacts(items) {
       .filter(Boolean),
   );
   const worktrees = new Set(
-    [...git(mainCheckout, "worktree", "list", "--porcelain").matchAll(/^branch refs\/heads\/(.+)$/gm)]
+    [...worktreeList.matchAll(/^branch refs\/heads\/(.+)$/gm)]
       .map((m) => m[1])
       .filter((b) => b.startsWith(PREFIX.prd))
       .map((b) => b.slice(PREFIX.prd.length)),
@@ -1588,6 +1614,8 @@ function prd(pos, opts) {
   switch (sub) {
     case "list":
     case undefined: {
+      // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
+      if (!opts.fetch) storeCached = true;
       const b = read();
       // An After naming an archived (done) topic is met: the dispatcher reads this list.
       const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows().map((r) => r.topic)));
@@ -1709,8 +1737,21 @@ function prd(pos, opts) {
       writeRegistry("prd move", `prd move ${topic} ${where}`, (rows) => reg.moveRow(rows, topic, p));
       return console.log(`moved ${topic} ${where}`);
     }
+    case "sweep": {
+      // The close-out (RISA-1293): a done topic's in-progress items land. Nothing to sweep: no write.
+      if (!topic || pairs.length) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd sweep <topic>`);
+      const some = read().items.some((it) => it.prd === topic && it.status === "in-progress");
+      const swept = some
+        ? write(
+            "prd sweep",
+            (ids) => ({ ids, text: `${amend.idList(ids)}: prd sweep ${topic}: its topic is done` }),
+            (b) => fmt.sweepDone(b, topic, { by: who(), date: today() }),
+          )
+        : [];
+      return console.log(`swept: ${swept.length ? swept.join(", ") : "none"}`);
+    }
     default:
-      throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive)`);
+      throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive, sweep)`);
   }
 }
 
@@ -1801,7 +1842,7 @@ function plans(pos, opts) {
   const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
   const r =
     sub === "pull"
-      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new) })
+      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) })
       : sub === "save"
         ? c.save(config, topic, dir, message)
         : sub === "status"
@@ -1810,6 +1851,28 @@ function plans(pos, opts) {
             ? c.show(config, mainCheckout, topic, kind, { ref: opts.ref })
             : null;
   if (!r) throw new fmt.BacklogError(`unknown plans command "${sub ?? ""}" (pull, save, status, show)`);
+  if ("text" in r && r.text !== null) process.stdout.write(r.text);
+  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
+  if (r.code) process.exitCode = r.code;
+}
+
+/** `prefs pull|save|show`: the pulled copy of the preferences (prefs-copy.mjs). */
+function prefs(pos, opts) {
+  const c = /** @type {NonNullable<typeof prefsCopy>} */ (prefsCopy);
+  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
+  const m = pos.indexOf("-m");
+  const message = m >= 0 ? pos.splice(m, 2)[1] : opts.message;
+  const [sub] = pos;
+  const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
+  const r =
+    sub === "pull"
+      ? c.pull(config, dir)
+      : sub === "save"
+        ? c.save(config, dir, message)
+        : sub === "show"
+          ? c.show(config, dir)
+          : null;
+  if (!r) throw new fmt.BacklogError(`unknown prefs command "${sub ?? ""}" (pull, save, show)`);
   if ("text" in r && r.text !== null) process.stdout.write(r.text);
   for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
   if (r.code) process.exitCode = r.code;
@@ -1944,6 +2007,16 @@ function main() {
       });
       return console.log(`noted ${list.join(", ")}`);
     }
+    case "reopen": {
+      const usage = `usage: reopen ${fmt.IDS.prefix}n --why <text>`;
+      if (pos.length !== 1 || !opts.why?.trim()) throw new fmt.BacklogError(usage);
+      const [id] = ids(pos);
+      write("reopen", about([id], "reopen"), (b, c) => {
+        if (b.archived?.includes(id)) fmt.unarchive(b, c.archive(), id);
+        fmt.reopen(b, id, { why: opts.why, ...ctx() });
+      });
+      return console.log(`reopened ${id}`);
+    }
     case "claim": {
       const owner = opts.as ?? myBranch();
       if (!owner || owner === TRUNK)
@@ -2060,6 +2133,8 @@ function main() {
       return prd(pos, opts);
     case "plans":
       return plans(pos, opts);
+    case "prefs":
+      return prefs(pos, opts);
     case "archive": {
       const wanted = pos.length ? ids(pos) : [];
       const moved = write(

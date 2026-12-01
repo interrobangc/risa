@@ -16,7 +16,12 @@
 # topic; a plan with no slice table counts once a landing of the branch brought
 # code (landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
 # with the old prose table, or when _Status_ can't be read, it marks nothing and
-# says so. Such a docs tail is landed in dev (a local merge), or
+# says so. With no slice left, the topic's in-progress items are landed first (backlog
+# prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left
+# (a slice still to run, an inbox or triaged item: RISA-1248) refuses, removing nothing, unless --force (which
+# removes it without marking it done) or --replan; a standing topic never does.
+# Not marking done for another reason (a code tail, an unreadable registry or item
+# list, no slice table) removes it as before. Such a docs tail is landed in dev (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
 # A standing topic's PRD worktree (a fixes wave) clears its row's hot files
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
@@ -201,7 +206,7 @@ fi
 # commits past its last landing in dev (B-431: the orchestrator's 'landed'
 # status after the final land) counts when they are docs only: a tail that
 # changes only its own plan is dropped, other Markdown is landed below.
-mark_done="" flags="" hot_rows="" rows_read="" tail_kind="" tail_n=0
+mark_done="" flags="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left=""
 if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   topic=${branch#"$prd_prefix"}
   if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
@@ -217,18 +222,30 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   if [[ -z $tail_kind || $tail_kind == code ]]; then
     tail_kind=""
   elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/landed.mjs" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
-    if [[ -n $left ]]; then
-      echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
-    elif rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
+    # The registry first, so a standing topic (or one done already) says so and is never refused.
+    if rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
       rows_read=failed
       echo "Not marking $topic done: ${rows##*$'\n'}"
     elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/landed.mjs" done-flags "$topic" <<<"$rows"); then
       echo "Not marking $topic done: $flags"
-    elif ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-      node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
-      echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
+    elif [[ -n $left ]]; then
+      echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
+      work_left="slices $left are still to run"
     else
-      mark_done=$topic
+      # The close-out (RISA-1293): no slice left, so the topic's in-progress items land first; inbox
+      # and triaged ones are still work left. A sweep that fails leaves them in-progress, so left.
+      if ! swept=$(cd "$main" && backlog_run prd sweep "$topic" 2>&1); then
+        echo "The close-out sweep of $topic failed: ${swept##*$'\n'}"
+      elif swept=${swept##*$'\n'} && [[ $swept == "swept: "* && $swept != "swept: none" ]]; then
+        echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
+      fi
+      if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
+        node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
+        echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
+        [[ -z $items ]] || work_left="$items aren't landed yet"
+      else
+        mark_done=$topic
+      fi
     fi
   else
     echo "Not marking $topic done: plans/$topic-plan.md has no _Status_ slice table to read, and no landing of $branch brought code"
@@ -257,6 +274,9 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # With no worktree, marking done is all rm is for: short of it, nothing changes.
   [[ -z $gone || -n $mark_done ]] ||
     die "rm: $name has no worktree at $dir and isn't done (above), so nothing was changed: from the main checkout, run \`cd $main && $(tool_command prd) start $name\` to put it back, finish and land what's left there, then \`$(tool_command prd) rm $name\`"
+  # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
+  [[ -z $work_left || -n $force || -n $replan ]] ||
+    die "rm: $topic isn't done ($work_left), so nothing was removed: finish it, or remove it anyway with \`$(tool_command prd) rm $name --force\`"
 fi
 
 # --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the

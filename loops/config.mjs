@@ -146,7 +146,7 @@ export const SHAPE = [
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
-  // A role's context limits in tokens (orchestrator, planner, backlog, inbox; context.mjs limitsFor).
+  // A role's context limits in tokens (orchestrator, planner, backlog, inbox, tender; context.mjs limitsFor).
   ["roles.*.context.soft", "count?"],
   ["roles.*.context.urgent", "count?"],
   ["roles.*.context.hard", "count?"],
@@ -176,6 +176,9 @@ export const SHAPE = [
   // tests (typecheck, lint, format; else commands.typecheck): a slice whose plan names its
   // Check files runs the two as its slice check, not the check hook (check-hook.sh).
   ["commands.testFile", "command?"],
+  // A command that runs the tests the files appended to it affect: a slice with no Check
+  // field runs it on its changed files after staticCheck, not the check hook (RISA-1254).
+  ["commands.affectedTests", "command?"],
   ["commands.staticCheck", "command?"],
   ["commands.projectTests", "command?"],
   ["commands.typecheck", "command"],

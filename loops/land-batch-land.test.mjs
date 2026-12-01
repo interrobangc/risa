@@ -256,6 +256,23 @@ describe("land.sh in a batch", () => {
     expect(ghMerges()).toEqual(["prd/alpha"]);
   });
 
+  it("a landing alone at the window's close lands in the same run through its own gate", async () => {
+    batching();
+    const r = await land("prd/alpha", reviewless);
+    expect(r.status, r.out).toBe(0);
+    const stamp = /joined batch (\S+)/.exec(r.stdout)[1];
+    expect(r.stdout).toContain(`batch ${stamp} closed with no other landing: landing alone through the gate`);
+    expect(r.stdout).not.toContain("nothing landed");
+    expect(r.stdout).toContain("Landed prd/alpha in dev through PR #11");
+    expect(gates()).toEqual(["prd/alpha"]);
+    expect(ghMerges()).toEqual(["prd/alpha"]);
+    expect(onOrigin(alpha)).toBe(true);
+    expect(readOutcome(dir(), stamp).members).toEqual([
+      expect.objectContaining({ branch: "prd/alpha", outcome: "fallback", why: "a batch of one" }),
+    ]);
+    expect(readdirSync(process.env.RISA_LANDING_DIR).filter((f) => f.endsWith(".json"))).toEqual([]);
+  });
+
   it("with no land.batchWindow, a prd/ landing never writes a queue", async () => {
     const r = await land("prd/alpha", reviewless);
     expect(r.status, r.out).toBe(0);

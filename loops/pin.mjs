@@ -1,10 +1,15 @@
 // The project's pinned Risa against the release running (RISA-1050): the config's
-// `risaVersion` (config.mjs, through its loader) is the pin, and the running version
+// `risaVersion` (pinIn, below) is the pin, and the running version
 // is the tag of the release folder this code runs from (~/.risa/releases/<tag>, as
 // dispatch.mjs's followsLink reads one). Both known and different: one warning
 // line, which `risa status` (ls.sh) prints and the dispatcher logs at its start and
 // after each re-exec. A warning only: nothing is refused (that is RISA-1017's).
 // No pin, or a run from a checkout rather than a release: nothing.
+//
+// The pin is read leniently (RISA-1225, pinIn): the file parsed as loadConfig parses
+// it, its risaVersion checked alone, never the rest of its keys, so an older release
+// follows a pin in a config using a key only the pinned release knows; the pinned
+// release then validates the whole config for its run.
 //
 // The pin picks the release (RISA-1017, pinTarget): run from a release in a project
 // pinning another, bin/risa execs the pinned one (~/.risa/releases/v<pin>), or
@@ -17,7 +22,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configPath, loadConfig } from "./config.mjs";
+import { checkoutRoot, configPath, isVersion } from "./config.mjs";
 import { configFor, mainOf } from "./machine.mjs";
 
 /** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). @param {string} v */
@@ -61,14 +66,30 @@ export function runningRelease(root, home = homedir()) {
 }
 
 /**
- * The warning for the tool at ROOT on the config ENV finds (loadConfig), or null; a
- * config that doesn't load has no pin to compare.
+ * The pin in the config FILE: its risaVersion, or null when it has none. Lenient
+ * (RISA-1225): the file read and parsed as loadConfig does, but no other key checked,
+ * so a key only a newer release knows never hides the pin. Throws for a file that
+ * isn't there, isn't a JSON object, or whose risaVersion isn't a version (the loader's
+ * check: a v prefix is none).
+ * @param {string} file @returns {string | null}
+ */
+export function pinIn(file) {
+  const raw = JSON.parse(readFileSync(file, "utf8"));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${file}: not a config object`);
+  if (raw.risaVersion === undefined || raw.risaVersion === null) return null;
+  if (!isVersion(raw.risaVersion)) throw new Error(`${file}: risaVersion isn't a version`);
+  return String(raw.risaVersion);
+}
+
+/**
+ * The warning for the tool at ROOT on the config ENV finds (configPath, read by
+ * pinIn), or null; a config that doesn't parse has no pin to compare.
  * @param {string} root @param {NodeJS.ProcessEnv} [env]
  */
 export function pinWarningAt(root, env = process.env) {
   let pin;
   try {
-    pin = loadConfig({ env }).config.risaVersion ?? null;
+    pin = pinIn(configPath(env));
   } catch {
     return null;
   }
@@ -94,10 +115,11 @@ function pinnedConfig(env, cwd) {
 }
 
 /**
- * What this run should run: `none` (no pin, a config that doesn't load, a checkout
+ * What this run should run: `none` (no pin, a config that doesn't parse, a checkout
  * run, or already the pinned release), `run` ROOT (the pinned release, installed in
  * HOME), or `missing` with the refusal line. COMMAND (the first word) `ask` or `asks`
- * is never missing: none instead. Reads only the config and whether the folder exists.
+ * is never missing: none instead. Reads only the config's pin (pinIn) and whether the
+ * folder exists.
  * @param {{ toolRoot: string, env?: Record<string, string | undefined>, cwd?: string, home?: string, command?: string }} o
  * @returns {{ kind: "none" } | { kind: "run", root: string } | { kind: "missing", line: string }}
  */
@@ -114,7 +136,7 @@ export function pinTarget({
   let pin;
   try {
     const file = pinnedConfig(env, cwd);
-    pin = file ? loadConfig({ path: file }).config.risaVersion : null;
+    pin = file ? pinIn(file) : null;
   } catch {
     return none;
   }

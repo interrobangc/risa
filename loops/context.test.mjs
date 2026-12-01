@@ -290,7 +290,10 @@ describe("hookDecision", () => {
       const nudge = backlog(waiting, 245_000, { urgent: 200_000 });
       expect(nudge.message).toContain("second notice");
       expect(nudge.message).toContain("past the urgent limit of 200k");
-      expect(nudge.message).toContain("Hand off without asking at the next pause");
+      expect(nudge.message).toContain("AskUserQuestion on every step");
+      expect(nudge.message).toContain(
+        "If no one is talking with you: hand off without asking at the next pause",
+      );
       expect(nudge.message).toContain("pnpm prd rotate --self --brief <that file>");
       expect(nudge.message).not.toContain("Never hand off on your own");
       expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
@@ -340,11 +343,17 @@ describe("hookDecision", () => {
       orchestrator: { limit: 120_000, urgent: 175_000, hard: 225_000 },
       planner: { limit: 160_000, urgent: 200_000, hard: 225_000, plan: { topic: "t" } },
       backlog: { limit: 160_000, urgent: 200_000, hard: 225_000, backlog: true },
+      inbox: { limit: 160_000, urgent: 200_000, hard: 225_000, inbox: inboxRotate("/m") },
     };
     const words = {
       orchestrator: ["Start no new slice", "once the slices in flight are merged", "`pnpm prd rotate`"],
       planner: ["Hand over at your next commit", "_Hand-over_", `\`${toolCmd.prd} plan t --open\``],
-      backlog: ["Hand off without asking at the next pause", "pnpm prd rotate --self --brief <that file>"],
+      backlog: [
+        "AskUserQuestion on every step",
+        "hand off without asking at the next pause",
+        "pnpm prd rotate --self --brief <that file>",
+      ],
+      inbox: ["AskUserQuestion on every step", "hand off without asking at the next pause", "`cd /m && "],
     };
 
     for (const [kind, k] of Object.entries(kinds)) {
@@ -387,16 +396,77 @@ describe("hookDecision", () => {
       const p = hookDecision(null, { ...facts, ...kinds.planner, size: 230_000 });
       expect(p.message).toContain("hand over now");
     });
+  });
 
-    it("changes nothing for the inbox session, whose urgent is its one limit", () => {
-      const inbox = inboxRotate("/m");
-      const urgent = limitsFor("inbox", { env: {}, config: null }).urgent;
-      expect(urgent).toBe(160_000);
-      for (const size of [170_000, 210_000]) {
-        const d = hookDecision(null, { ...facts, size, urgent, inbox });
-        expect(d.message).toBe(hookDecision(null, { ...facts, size, inbox }).message);
-        expect(d.record.urgentOverAt).toBeUndefined();
-      }
+  describe("RISA-1270: backlog and inbox at 90k/125k with no hard limit, the tender at 60k/90k", () => {
+    const none = { env: {}, config: null };
+    const at = (kind, current, size, extra = {}) => {
+      const l = limitsFor(kind, none);
+      const who =
+        kind === "backlog"
+          ? { backlog: true }
+          : kind === "inbox"
+            ? { inbox: inboxRotate("/m") }
+            : { tender: true };
+      return hookDecision(current, {
+        ...facts,
+        limit: l.soft,
+        urgent: l.urgent,
+        // A session with no hard limit of its own is given the orchestrator's (sizeReminder).
+        hard: l.hard ?? 225_000,
+        ...who,
+        size,
+        ...extra,
+      });
+    };
+
+    it("gives backlog and inbox 90k soft, 125k urgent and no hard; the tender 60k soft and 90k hard", () => {
+      for (const kind of ["backlog", "inbox"])
+        expect(limitsFor(kind, none)).toEqual({ soft: 90_000, urgent: 125_000, hard: null });
+      expect(limitsFor("tender", none)).toMatchObject({ soft: 60_000, hard: 90_000 });
+      // The tender's role takes risa.json's roles.tender.context.
+      const config = { roles: { tender: { context: { soft: 50_000, hard: 80_000 } } } };
+      expect(limitsFor("tender", { env: {}, config })).toMatchObject({ soft: 50_000, hard: 80_000 });
+      expect(limitsFor("backlog", { env: {}, config })).toEqual(limitsFor("backlog", none));
+    });
+
+    for (const kind of ["backlog", "inbox"]) {
+      it(`asks a ${kind} session past soft, and past urgent asks on every step when talking with the user, else hands off`, () => {
+        expect(at(kind, null, 89_000).message).toBeNull();
+        const soft = at(kind, null, 100_000);
+        expect(soft.message).toContain("soft limit of 90k");
+        expect(soft.message).toContain("ask whether to hand off or keep going");
+        expect(soft.message).not.toContain("without asking");
+        const urgent = at(kind, soft.record, 130_000);
+        const m = urgent.message ?? "";
+        expect(m).toContain("past the urgent limit of 125k (there is no hard limit)");
+        expect(m).toContain("If you are talking with the user");
+        expect(m).toContain("AskUserQuestion on every step");
+        expect(m).toContain("until they allow the reset");
+        expect(m).toContain("If no one is talking with you: hand off without asking at the next pause");
+        expect(m).toContain(kind === "inbox" ? "`cd /m && " : "rotate --self --brief <that file>");
+        // Far past: still the urgent words, never a hard limit's.
+        const far = at(kind, null, 400_000);
+        expect(far.message).toContain("AskUserQuestion on every step");
+        expect(far.message).not.toContain("hard limit of");
+      });
+    }
+
+    it("tells the tender past soft to hand off once the items in hand are taken, and past hard now, unasked, by bye", () => {
+      expect(at("tender", null, 59_000).message).toBeNull();
+      const soft = at("tender", null, 65_000);
+      expect(soft.message).toContain("past the soft limit of 60k (the hard limit is 90k)");
+      expect(soft.message).toContain(`\`${toolCmd.prd} bye\``);
+      expect(soft.message).not.toMatch(/AskUserQuestion|rotate|wave/);
+      expect(at("tender", soft.record, 70_000).message).toBeNull();
+      const hard = at("tender", soft.record, 95_000);
+      expect(hard.message).toContain("past the hard limit of 90k");
+      expect(hard.message).toContain("Hand off now, without asking");
+      expect(hard.message).toContain(`\`${toolCmd.prd} bye\``);
+      expect(hard.message).not.toMatch(/AskUserQuestion|rotate/);
+      expect(hard.record.urgentOverAt).toBeUndefined();
+      expect(at("tender", hard.record, 96_000, { now: NOW + MIN }).message).toBeNull();
+      expect(at("tender", hard.record, 96_000, { now: NOW + 11 * MIN }).message).toContain("Hand off now");
     });
   });
 
@@ -411,57 +481,26 @@ describe("hookDecision", () => {
     const inbox = inboxRotate("/m");
     const first = hookDecision(null, { ...facts, size: 170_000, inbox });
     expect(first.message).toContain("170k");
-    expect(first.message).toContain("never in the middle of a request");
     expect(first.message).toContain("fresh inbox session takes over");
     expect(first.message).toContain(`\`${inbox}\``);
     expect(first.message).not.toMatch(/--brief|--mid-wave|_Status_/);
     const waiting = { ...first.record, nudgeAt: iso(NOW) };
-    const nudge = hookDecision(waiting, { ...facts, size: 180_000, inbox });
+    const nudge = hookDecision(waiting, { ...facts, size: 240_000, inbox });
     expect(nudge.message).toContain("second notice");
     expect(nudge.message).toContain(`\`${inbox}\``);
     expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
   });
 
-  it("gives the inbox session its rotate reminder past soft and under the orchestrator's hard limit, never a judge one", () => {
-    const inbox = inboxRotate("/m");
-    const first = hookDecision(null, { ...facts, size: 170_000, hard: 225_000, inbox });
-    expect(first.message).toContain("fresh inbox session takes over");
-    expect(first.message).toContain("past the 160k limit");
-    expect(first.message).not.toMatch(/Judge|soft limit|hard limit/);
-    // Its one limit is the dispatcher's too: the follow-up starts at 160k.
-    expect(first.record.hardOverAt).toBe(iso(NOW));
-    expect(
-      hookDecision(first.record, { ...facts, size: 171_000, hard: 225_000, inbox, now: NOW + MIN }).message,
-    ).toBeNull();
-    const again = hookDecision(first.record, {
-      ...facts,
-      size: 171_000,
-      hard: 225_000,
-      inbox,
-      now: NOW + 10 * MIN,
-    });
-    expect(again.message).toContain("fresh inbox session takes over");
-    expect(limitsFor("inbox", { env: {}, config: null }).hard).toBe(160_000);
-    expect(limitsFor("prd", { env: {}, config: null }).hard).toBe(225_000);
-    expect(limitsFor("backlog", { env: {}, config: null }).hard).toBeNull();
-  });
-
-  it("gives an orchestrator a 120k soft limit and every other kind 160k: at 125k only the orchestrator hears", () => {
+  it("gives an orchestrator a 120k soft limit, a planner 160k and backlog and inbox 90k", () => {
     const soft = (/** @type {string | undefined} */ kind) => limitsFor(kind, { env: {}, config: null }).soft;
     expect(soft("prd")).toBe(120_000);
-    for (const kind of ["inbox", "backlog", "plan", undefined]) expect(soft(kind)).toBe(160_000);
+    for (const kind of ["plan", undefined]) expect(soft(kind)).toBe(160_000);
+    for (const kind of ["inbox", "backlog"]) expect(soft(kind)).toBe(90_000);
     const at125 = { ...facts, size: 125_000 };
     const orchestrator = hookDecision(null, { ...at125, limit: soft("prd") });
     expect(orchestrator.message).toContain("at the next wave boundary");
     expect(orchestrator.message).toContain("Not mid-wave");
-    const inbox = hookDecision(null, {
-      ...at125,
-      limit: soft("inbox"),
-      inbox: inboxRotate("/m"),
-    });
-    expect(inbox.message).toBeNull();
-    expect(hookDecision(null, { ...at125, limit: soft("inbox"), loop: true }).message).toBeNull();
-    // The hard limit stays 225k for an orchestrator; the inbox session's one limit is its 160k.
+    expect(hookDecision(null, { ...at125, limit: soft("plan"), loop: true }).message).toBeNull();
     expect(limitsFor("prd", { env: {}, config: null }).hard).toBe(225_000);
   });
 });
@@ -470,11 +509,11 @@ describe("limitsFor", () => {
   const none = { env: {}, config: null };
   const roles = (/** @type {Record<string, any>} */ r) => ({ roles: r });
 
-  it("gives each kind its defaults: an orchestrator lower, the inbox's hard its soft, a backlog session none", () => {
+  it("gives each kind its defaults: an orchestrator lower, a backlog or inbox session no hard", () => {
     expect(limitsFor("prd", none)).toEqual({ soft: 120_000, urgent: 175_000, hard: 225_000 });
     expect(limitsFor("plan", none)).toEqual({ soft: 160_000, urgent: 200_000, hard: 225_000 });
-    expect(limitsFor("inbox", none)).toEqual({ soft: 160_000, urgent: 160_000, hard: 160_000 });
-    expect(limitsFor("backlog", none)).toEqual({ soft: 160_000, urgent: 200_000, hard: null });
+    expect(limitsFor("inbox", none)).toEqual({ soft: 90_000, urgent: 125_000, hard: null });
+    expect(limitsFor("backlog", none)).toEqual({ soft: 90_000, urgent: 125_000, hard: null });
     expect(limitsFor(undefined, none)).toEqual(limitsFor("plan", none));
   });
 
@@ -664,7 +703,7 @@ describe("the hook as a command", () => {
       JSON.stringify({ pid: PID, kind: "backlog", started: new Date().toISOString() }),
     );
     const asBacklog = { RISA_SESSION_NAME: "backlog" };
-    writeFileSync(transcript, assistant(1, 170_000));
+    writeFileSync(transcript, assistant(1, 100_000));
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
       join(root, "s1", "subagents", "agent-a1.jsonl"),
@@ -875,7 +914,7 @@ describe("pnpm prd context", () => {
     const asBacklog = { RISA_SESSION_NAME: "backlog" };
     writeFileSync(transcript, assistant(1, 240_000));
     hook({ transcript_path: transcript }, asBacklog);
-    expect(cli([], asBacklog).stdout).toBe("backlog: 240k over soft (soft 160k, no hard limit)\n");
+    expect(cli([], asBacklog).stdout).toBe("backlog: 240k over soft (soft 90k, no hard limit)\n");
   });
 
   it("refuses --keep without a reason, and with one sets the expiry", () => {
@@ -947,7 +986,7 @@ describe("pnpm prd context", () => {
       expect(byName["prd-stale"]).toMatchObject({ size: null, over: false, note: "no size yet" });
       expect(byName["prd-big"]).toMatchObject({ over: true, overHard: true, note: "230k OVER hard" });
       expect(byName.backlog).toMatchObject({
-        limit: 160_000,
+        limit: 90_000,
         hard: null,
         over: true,
         overHard: false,
@@ -1060,7 +1099,7 @@ describe("the hook's messages for the main backlog session", () => {
 
   it("joins a size reminder and the note in one additionalContext", () => {
     send("hello");
-    writeFileSync(transcript, assistant(1, 170_000));
+    writeFileSync(transcript, assistant(1, 100_000));
     const r = hook({ transcript_path: transcript }, as("backlog"));
     expect(r.stdout.match(/hookSpecificOutput/g)).toHaveLength(1);
     const note = noteOf(r);

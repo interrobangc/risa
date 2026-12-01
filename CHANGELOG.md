@@ -4,6 +4,60 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.5.6
+
+### Changes a project may need to act on
+
+- Nothing to act on. A project's sessions gain `risa report` in their prompts with this release; no config key changes.
+
+- **`risa report`:** a session sends a tooling fault or an inefficiency, with its evidence and any workaround, to its project's backlog session (`--risa` sends a fault in Risa itself to Risa's backlog; `--upstream` also files an ask report); the same report from the same machine is sent once in 24 hours (RISA-1289).
+- **`risa backlog reopen`:** brings back a landed or archived item when its fault recurs (RISA-1289).
+- **Ask reports retire with their topic:** the tidy expires a report once its topic is done or archived, not only by age (RISA-1294).
+- **Inbox store writes hold up under fleet traffic:** a write backs off with jitter between tries, queues behind a per-machine lock, and names git's error when it fails (RISA-1295).
+- **Test runs keep their temp files in one folder:** `risa-tests.noindex`, which Spotlight skips, so a run no longer sets off the scanners (RISA-1300, part 1).
+- **Tests leave nothing behind:** they make temp dirs and run child scripts through `loops/test-temp.mjs`, which removes the dirs and ends the process groups even when a test fails or is killed (RISA-1274).
+- Test flakes under load fixed: the re-arm job test, a stale backlog lock's guard, and long unit runs that tripped the silence stop now print progress (RISA-1277, RISA-1278, RISA-1286).
+
+## v0.5.5
+
+- CI: `ci/prior-verdict.mjs` finds a passing `ci/` verdict for a commit or a same-tree parent and records it, so a main-push or PR run can skip its suite. A project opts in from its workflow (project config doc, _CI's prior verdict_).
+
+## v0.5.4
+
+### Changes a project may need to act on
+
+- **The preferences doc can live in the store:** with `inbox.planning` on, `backlog to-store` now moves `paths.preferences` into the inbox store too (once no topic is busy); the skeptic brief, the project check and the backlog, tender and plan prompts read it from there, and the new `backlog prefs pull|save|show` reads and writes it. To move it, run `backlog to-store` once the project pins this release; without `inbox.planning`, nothing changes (RISA-1240).
+- Tier data: optional `toolingTier`, the CI tier a tooling-only change waits for (default none).
+
+## v0.5.3
+
+### Changes a project may need to act on
+
+- **Affected-only slice checks:** a slice whose plan gives no `Check:` field now runs only the tests its diff affects, through the new config key `commands.affectedTests` (`loops/docs/project-config.md`), in place of the whole suite. To use it, set `commands.affectedTests` once the project pins this release; without it, the check runs as before (RISA-1254).
+- **The dispatcher's finish and `risa rm`** now leave a topic alone while it has items not landed or slices left, even when its `prd/` branch is fully merged into main; before, a landing during an orchestrator handover could tear the lane down. A `## Slice <n>` heading past the _Status_ table's last row, and a Slice cell holding a title after its number, now count as slices left. Nothing to do (RISA-1248).
+
+### Other changes
+
+- Plan sync: an edit a sync couldn't save to the store is saved by the next sync (RISA-1242); a sync whose store pull fails still finishes its merge with the branch's plan copies kept (RISA-1239); a sync with the store down and no cached clone stops with one line, not a stack trace (RISA-1241); its merge keeps git's conflict noise to itself (RISA-1243).
+- `risa backlog prd list` reads the cached plan store with no git call per file, and answers in about a second (RISA-1250).
+- Risa's own CI runs its tests in four shards beside a static job and joins their verdicts; a `prd/` or `hotfix/` pull request runs nothing, since its `ci/` push runs the same code (RISA-1255, RISA-1256).
+- The format check skips the excluded store plan copies (RISA-1246); `risa tidy` asks about branches whose tree still carries `plans/` (RISA-1236); `risa.json` sets the landing batch window to 15 minutes (RISA-1203).
+- Slice rotation's start wait scales with the load (RISA-1251); the tidy-cli and project-check golden tests hold under full-suite load (RISA-1244, RISA-1247).
+- `fixes-rules.md` says where it lives under `inbox.planning`, and `pr.sh`'s review line is reworded (RISA-1238); the self-recovery-4 spike moved into the store's research notes (RISA-1237).
+
+## v0.5.2
+
+### Other changes
+
+- Risa's own ship hooks (`release/ship.mjs`) refuse a release whose `## Unreleased` holds no list line while `feat` or `fix` commits came since the last tag, in `check` and again before the release commit (RISA-1228).
+
+## v0.5.1
+
+### Other changes
+
+- A release older than a project's pin now follows its `risaVersion` even when the project's config holds keys only a newer release knows: the pin is read without validating the config's other keys, where the older release used to refuse the config. Nothing to do (RISA-1225).
+- v0.5.0's section lists the changes a project may need to act on, and `loops/docs/ship.md` says ship fills them from `git log <prev>..HEAD` before tagging (RISA-1226).
+
 ## v0.5.0
 
 ### Changes a project may need to act on

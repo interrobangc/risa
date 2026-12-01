@@ -3,12 +3,26 @@
 // seam stops land before the merge, so nothing is pushed. A test file calls
 // useLandRepo() once; root and repo are each test's own.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterEach, beforeEach } from "vitest";
+import { dirname, join, relative } from "node:path";
+import { afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** Each test's config (`root/config/`), for RISA_CONFIG: sampleFoldersConfig's. */
@@ -26,7 +40,7 @@ export const commit = (files, msg) => {
 };
 
 // A `gh` that answers the three calls land.sh makes; the PR's head is $PR_HEAD
-// and Codex has said nothing ("waiting"), unless $PR_COMMENTS holds its
+// (with $PR_HEAD_REMOTE set, origin's prd/throwaway-x, so a push moves it) and Codex has said nothing ("waiting"), unless $PR_COMMENTS holds its
 // summary comment (a JSON array of comment nodes). A merge is logged to
 // $GH_MERGE_LOG, and the PR's state (a resume's question) is $GH_PR_STATE, else
 // MERGED once that log has a line, else OPEN.
@@ -40,7 +54,8 @@ case "$1 $2" in
     elif [[ -n "$GH_PR_STATE" ]]; then echo "$GH_PR_STATE"
     elif [[ -n "$GH_MERGE_LOG" && -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
   "run list" | "run view" | "run download" | "api -X") exec node "$GH_CI" "$@" ;;
-  "api graphql") printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$PR_HEAD" "\${PR_COMMENTS:-[]}" ;;
+  "api graphql") head=$PR_HEAD; [[ -z "$PR_HEAD_REMOTE" ]] || head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
+    printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$head" "\${PR_COMMENTS:-[]}" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
@@ -122,63 +137,147 @@ export const land = (...args) => landWith({}, ...args);
 
 /** Each test's throwaway repo: call once at the top of a test file. */
 export function useLandRepo() {
+  // The repo is built once per run (landTemplate); each test copies it into its
+  // own root and points the copy's origin at the copy's bare repo.
+  let template;
+  beforeAll(() => {
+    template = landTemplate();
+  });
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "land-")));
+    root = realpathSync(tempDir("land-"));
     repo = join(root, "repo");
+    cpSync(template, root, { recursive: true });
+    git("remote", "set-url", "origin", join(root, "origin.git"));
     // The run log outside the throwaway repo, whose .loops/ isn't ignored: a log
     // there would be committed by a test's `git add -A`.
     process.env.RISA_RUN_LOG = join(root, "run-log.jsonl");
     // The landing journal outside it too, for the same reason.
     process.env.RISA_LANDING_DIR = join(root, "landing");
     // The scripts land runs read the config through RISA_CONFIG (they pass process.env on).
-    config = process.env.RISA_CONFIG = sampleFoldersConfig(join(root, "config"));
-    mkdirSync(join(root, "bin"));
-    writeFileSync(join(root, "bin", "gh"), GH);
-    chmodSync(join(root, "bin", "gh"), 0o755);
-    execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(root, "origin.git")]);
-    execFileSync("git", ["init", "-q", "-b", "dev", repo]);
-    git("config", "user.email", "t@example.com");
-    git("config", "user.name", "T");
-    git("config", "core.hooksPath", "/dev/null");
-    git("remote", "add", "origin", join(root, "origin.git"));
-    mkdirSync(repo, { recursive: true });
-    for (const dir of ["loops", "ci"])
-      cpSync(join(HERE, "..", dir), join(repo, dir), {
-        recursive: true,
-        filter: (src) => !src.endsWith(".test.mjs"),
-      });
-    // The plan's home, which the plan check and the cross gate read through.
-    mkdirSync(join(repo, "backlog"), { recursive: true });
-    for (const file of ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"])
-      cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
-    // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
-    const items = [
-      {
-        id: "B-1",
-        type: "feature",
-        status: "ready",
-        title: "A throwaway feature",
-        commitRef: "prd/throwaway-x",
-      },
-      { id: "B-2", type: "bug", status: "triaged", title: "A follow-up bug" },
-      { id: "B-3", type: "feature", status: "landed", title: "An earlier wave" },
-    ];
-    commit(
-      {
-        "web/a.ts": "1",
-        "README.md": "r",
-        "backlog/backlog.mjs": BACKLOG(items),
-      },
-      "base",
-    );
-    git("push", "-q", "origin", "dev");
-    git("checkout", "-qb", "feature");
-    git("checkout", "-q", "dev");
+    config = process.env.RISA_CONFIG = join(root, "config", "risa.json");
   });
   afterEach(() => {
     process.env.RISA_CONFIG = FIXTURE_CONFIG;
-    rmSync(root, { recursive: true, force: true });
+    removeTemp(root);
   });
+}
+
+// What buildTemplate copies from this checkout, beside this file's own code:
+// loops/ and ci/ without their tests, and three backlog/ modules.
+const TEMPLATE_DIRS = ["loops", "ci"];
+const TEMPLATE_BACKLOG = ["plan-home.mjs", "inbox-store.mjs", "backlog-home.mjs"];
+const copied = (src) => !src.endsWith(".test.mjs");
+const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;
+// A template no run has used for a day is an older checkout's: the next build removes it.
+const TEMPLATE_STALE_MS = 24 * 60 * 60 * 1000;
+
+/** The template's key: a hash of every file buildTemplate copies or runs (RISA-1306). */
+export function templateKey() {
+  const hash = createHash("sha256");
+  const top = join(HERE, "..");
+  const add = (file) => {
+    hash.update(`${relative(top, file)}\0${statSync(file).mode & 0o111}\0`);
+    hash.update(readFileSync(file));
+    hash.update("\0");
+  };
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = join(dir, ent.name);
+      if (ent.isDirectory()) walk(path);
+      else if (ent.isFile() && copied(path)) add(path);
+    }
+  };
+  for (const sub of TEMPLATE_DIRS) walk(join(top, sub));
+  for (const file of TEMPLATE_BACKLOG) add(join(top, "backlog", file));
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
+ * The land template for KEY under BASE (the run's temp root), built by BUILD the
+ * first time any test file asks: into a temp dir of its own, then renamed into
+ * place, so a racing builder that loses the rename uses the winner's. It is never
+ * removed by a test file; one no run has used for a day goes at the next build.
+ * @param {{ base?: string, key?: string, build?: (dir: string) => void }} [opts]
+ * @returns {string} the template's path
+ */
+export function landTemplate({ base = tmpdir(), key = templateKey(), build = buildTemplate } = {}) {
+  const dir = join(base, `land-template-${key}`);
+  if (existsSync(dir)) {
+    const now = new Date();
+    utimesSync(dir, now, now);
+    return realpathSync(dir);
+  }
+  const tmp = tempDir("land-template-build-");
+  try {
+    build(tmp);
+    renameSync(tmp, dir);
+  } catch (e) {
+    // Lost the race: the winner's template is complete, so ours goes.
+    if (!existsSync(dir)) throw e;
+  } finally {
+    removeTemp(tmp);
+  }
+  pruneTemplates(base, dir);
+  return realpathSync(dir);
+}
+
+/** Remove BASE's land templates other than KEEP that no run has used for a day. */
+function pruneTemplates(base, keep) {
+  for (const name of readdirSync(base)) {
+    const path = join(base, name);
+    if (!TEMPLATE_NAME.test(name) || path === keep) continue;
+    try {
+      if (Date.now() - statSync(path).mtimeMs > TEMPLATE_STALE_MS) removeTemp(path);
+    } catch {
+      // Another run removed it first.
+    }
+  }
+}
+
+// What every test starts from, built under DIR: the config, the stub gh, the
+// bare origin and the repo with its base commit pushed, on dev.
+function buildTemplate(dir) {
+  root = dir;
+  repo = join(dir, "repo");
+  sampleFoldersConfig(join(dir, "config"));
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", "gh"), GH);
+  chmodSync(join(dir, "bin", "gh"), 0o755);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
+  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "T");
+  git("config", "core.hooksPath", "/dev/null");
+  git("remote", "add", "origin", join(dir, "origin.git"));
+  for (const sub of TEMPLATE_DIRS)
+    cpSync(join(HERE, "..", sub), join(repo, sub), { recursive: true, filter: copied });
+  // The plan's home, which the plan check and the cross gate read through.
+  mkdirSync(join(repo, "backlog"), { recursive: true });
+  for (const file of TEMPLATE_BACKLOG) cpSync(join(HERE, "..", "backlog", file), join(repo, "backlog", file));
+  // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
+  const items = [
+    {
+      id: "B-1",
+      type: "feature",
+      status: "ready",
+      title: "A throwaway feature",
+      commitRef: "prd/throwaway-x",
+    },
+    { id: "B-2", type: "bug", status: "triaged", title: "A follow-up bug" },
+    { id: "B-3", type: "feature", status: "landed", title: "An earlier wave" },
+  ];
+  commit(
+    {
+      "web/a.ts": "1",
+      "README.md": "r",
+      "backlog/backlog.mjs": BACKLOG(items),
+    },
+    "base",
+  );
+  git("push", "-q", "origin", "dev");
+  git("checkout", "-qb", "feature");
+  git("checkout", "-q", "dev");
+  root = repo = undefined;
 }
 
 export const branch = (files) => {

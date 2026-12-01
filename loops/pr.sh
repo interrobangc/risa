@@ -91,7 +91,7 @@ $items
 
 **CI:** $(ci_verdict "$branch" "$tier" "$drift_ref")
 
-Plans, PRDs and the backlog are written outside review (committed straight onto \`$trunk\`), so review the code here, not \`plans/\` or docs prose.
+Plans, PRDs and the backlog are written outside review (a plan branch merges onto \`$trunk\` locally; with \`inbox.planning\` they live in the inbox store), so review the code here, not \`plans/\` or docs prose.
 
 Opened by \`${prd_cmd} pr\`; it merges with \`${prd_cmd} land\` on the dev keeper's word once Codex's review is clean.
 BODY

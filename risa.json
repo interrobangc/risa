@@ -45,6 +45,7 @@
     "check": "pnpm check",
     "staticCheck": "pnpm format:check && pnpm lint && pnpm docs:budget",
     "testFile": "pnpm exec vitest run",
+    "affectedTests": "pnpm exec vitest related --run",
     "typecheck": "true",
     "typegen": "true",
     "toolingTests": "pnpm test",
@@ -56,7 +57,7 @@
     "datastoreSeed": "true"
   },
   "hooks": {
-    "check": "sh -c 'pnpm check' --",
+    "check": "sh -c 'pnpm check && { [ -z \"$RISA_CHECK_STATE\" ] || echo core:unit tooling:unit > \"$RISA_CHECK_STATE/projects\"; }' --",
     "shipCheck": "node release/ship.mjs check",
     "ship": "node release/ship.mjs ship",
     "shipSmoke": "node release/ship.mjs smoke",
@@ -66,5 +67,6 @@
     "tooling": ["core:unit", "tooling:unit"],
     "browserHarness": "tooling:browser"
   },
-  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git" }
+  "inbox": { "repo": "git@github.com:robert-bo-davis/risa-inbox.git", "planning": true },
+  "land": { "batchWindow": 15 }
 }

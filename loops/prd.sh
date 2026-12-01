@@ -224,6 +224,11 @@ ${prd_cmd} <command>
                               notices first (stderr, five lines at most); status prints the count; a code
                               landing posts "landed …: sync at your next wave boundary" for six hours
 
+  Report (a tooling fault or an inefficiency, to a backlog session; from any folder)
+    report "<what>" [--kind fault|inefficiency] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]
+                              send one report to this project's backlog session (--risa: Risa's own; --upstream:
+                              also an ask report for the user); the same report within 24 hours is sent once
+
   Messages (to another project's backlog session, by name, wherever its home is)
     message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
                               or through the inbox store for its home machine; prints where it went; a project
@@ -234,6 +239,12 @@ ${prd_cmd} <command>
     messages --done <id>      mark one done
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
+
+  Research (notes in the inbox store's research folder, kept beyond the session; from any folder)
+    research list [--no-fetch]   each note: topic, last-changed date, first heading
+    research show <topic> [--no-fetch]   print a note
+    research edit <topic> [--from <file>]   replace a note (text from the file, else stdin)
+    research append <topic> [--from <file> | "<text>"]   add a dated section to the end of a note
 
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
@@ -277,7 +288,8 @@ ${prd_cmd} <command>
                               from .loops/.run-log.jsonl, the check log and the flake log; works anywhere
     sync [--force]            merge dev into this PRD branch when its changes need it (shared or risky
                               files; Markdown isn't shared); --force merges anyway, when you need code
-                              another PRD landed. Dev's CI lists always come in (a commit when no merge)
+                              another PRD landed. Dev's CI lists always come in (a commit when no merge);
+                              a test dev took out of quarantine and changed makes a merge
     browser <check>           one browser check; at most four run at once machine-wide
     browser --changed         the checks this worktree's changes need (--base REF, --list)
     browser --smoke …         any of these in smoke mode: each check's core path only (after a merge)
@@ -679,10 +691,14 @@ case $cmd in
     [[ $ptooling != 0 ]] && echo "The diff touches the tooling: the tooling tests join after the project's check."
     # The steps it will run (check-hook.sh --steps) set the budget's samples
     # (check-run.sh, RISA_CHECK_STEPS); none read, the budget takes any steps'.
+    # A prd/ or hotfix/ tip's check is a wave gate's or a landing's: it takes a
+    # freed check lease ahead of slice checks (lease.sh, RISA_LEASE_PRIORITY).
+    priority=""
+    case $(git -C "$dir" branch --show-current) in "$prd_prefix"* | "$hotfix_prefix"*) priority=1 ;; esac
     # shellcheck disable=SC2086
     (cd "$dir" && use_node &&
       steps=$("$bin/check-hook.sh" --steps "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
-      RISA_CHECK_STEPS=$steps "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
+      RISA_CHECK_STEPS=$steps RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
         "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
     if [[ $pmode == quick || $pmode == slice ]]; then
       echo "$(git -C "$dir" rev-parse HEAD) quick $base $why" > "$record"
@@ -706,15 +722,25 @@ case $cmd in
       --force) sync_force=1 ;;
       *) die "sync: unknown option $1 (--force merges even when dev's changes don't need it)" ;;
     esac
+    # A pulled plan's edit an earlier sync couldn't save goes to the store first
+    # (backlog/plan-sync.mjs retry, RISA-1242); one that fails again keeps its copies.
+    # Only a worktree holding a pulled copy (a recorded base) starts node for it.
+    if [[ -f $(git -C "$dir" rev-parse --path-format=absolute --git-path "risa-plans/${branch#*/}.base") ]]; then
+      node "$bin/../backlog/plan-sync.mjs" retry "${branch#*/}" "$dir" || true
+    fi
     # CI reads the branch's own copy of its two lists, so a sync always brings
     # dev's in. A list-only change keeps a CI verdict (check-plan.mjs, keepsVerdict).
     lists=$(trunk_lists "$branch")
+    # Test files dev took out of quarantine and this branch lacks dev's copy of:
+    # taking only the list would run the old, unfixed file unquarantined, so these
+    # make a merge, as --force does (RISA-1287).
+    unquarantined=$(trunk_unquarantined "$branch")
     if [[ -z $(trunk_drift "$branch") && -z $lists ]]; then
       echo "$branch is up to date with $trunk (only backlog commits are newer, if any)"
     elif [[ -z $(trunk_drift "$branch") ]]; then
       git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch (CI lists)" "$trunk"
       echo "Merged $trunk's CI lists into $branch (nothing else but backlog commits). No recheck needed"
-    elif [[ -z $sync_force ]] && unsynced_safe "$branch" "$trunk"; then
+    elif [[ -z $sync_force && -z $unquarantined ]] && unsynced_safe "$branch" "$trunk"; then
       if [[ -n $lists ]]; then
         # shellcheck disable=SC2086
         git -C "$dir" checkout "$trunk" -- $lists
@@ -724,7 +750,38 @@ case $cmd in
       fi
       echo "$branch needs no merge: $trunk's changes share no file with it and bring nothing risky. No recheck needed (${prd_cmd} sync --force merges anyway, when you need that code)"
     else
-      git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk"
+      if [[ -z $sync_force && -n $unquarantined ]]; then
+        # shellcheck disable=SC2086
+        echo "$trunk took $(echo $unquarantined | tr ' ' ',') out of quarantine and changed it since $branch last merged: merging"
+      fi
+      # Plan files the trunk moved to the store and this branch still tracks
+      # (backlog/plan-sync.mjs): the merge takes the deletion, the branch's copies
+      # stay as the worktree's pulled copy and are saved to the store.
+      sync_topic=${branch#*/} sync_plans=$(config_get paths.plans) plans_moved=""
+      if [[ -n $(git -C "$dir" diff --name-only --diff-filter=D "HEAD...$trunk" -- \
+        "$sync_plans/$sync_topic-prd.md" "$sync_plans/$sync_topic-plan.md" "$sync_plans/$sync_topic-history.md") ]]; then
+        plans_moved=$(node "$bin/../backlog/plan-sync.mjs" aside "$sync_topic" "$dir" "$trunk")
+      fi
+      if [[ -z $plans_moved ]]; then
+        git -C "$dir" merge --no-ff -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk"
+      else
+        # git's output stays in a variable: its CONFLICT lines for the moved plan files
+        # are resolved below, so only a failure prints it.
+        merge_out=$(git -C "$dir" merge --no-ff --no-commit -m "chore(${branch#*/}): merge $trunk into $branch" "$trunk" 2>&1) || true
+        if ! git -C "$dir" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+          printf '%s\n' "$merge_out"
+          node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
+          die "the merge of $trunk into $branch didn't start"
+        fi
+        # shellcheck disable=SC2086
+        git -C "$dir" rm -q --cached --ignore-unmatch -- $plans_moved
+        node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
+        if [[ -n $(git -C "$dir" diff --name-only --diff-filter=U) ]]; then
+          printf '%s\n' "$merge_out"
+          die "the merge of $trunk into $branch stopped on conflicts: resolve them and commit"
+        fi
+        git -C "$dir" commit -q --no-edit
+      fi
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
     ;;

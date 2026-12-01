@@ -2,14 +2,19 @@
 // every file the sample config names passes; with one thing broken, it names that
 // one thing on one line, its file first. The fixture project passes it as it is.
 // A prompt golden the config names is held to the prompts rendered on that config.
-import { spawnSync } from "node:child_process";
+// The planning store's preferences doc: a temp bare repo stands in for the store, its
+// clones in the test's own folder (RISA_INBOX_STORE), so nothing reads ~/.risa.
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectProblems, sharedNameProblems } from "./project-check.mjs";
+import { renderPrompts } from "./prompt-render.mjs";
+import { readRules } from "./skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "project-check-")));
@@ -18,7 +23,6 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", import.meta.url));
 const TIERS = JSON.parse(readFileSync(join(SAMPLE_CONFIG, "../tools/tiers.json"), "utf8"));
-const SAMPLE_GOLDEN = readFileSync(join(SAMPLE_CONFIG, "../prompt-golden.txt"), "utf8");
 
 /**
  * A sample repo with the check's data, changed: files added or replaced (null: left out).
@@ -32,8 +36,17 @@ const repo = (change = {}) => {
   makeRepo(main, { files: /** @type {Record<string, string>} */ (files) });
   return main;
 };
+// The golden's case renders two prompt cases, once: every case (CASES) is seconds
+// each and past a minute under full-suite load, and prompt-golden.test.mjs already
+// holds the sample's full render to its golden (RISA-1247).
+/** @type {Map<string, string>} */
+const renders = new Map();
+const render = (/** @type {string} */ path) => {
+  if (!renders.has(path)) renders.set(path, renderPrompts(path, { cases: [["tidy"], ["bogus", "T"]] }));
+  return /** @type {string} */ (renders.get(path));
+};
 const problems = (/** @type {string} */ main) =>
-  projectProblems(loadConfig({ path: join(main, "risa.json") }));
+  projectProblems({ ...loadConfig({ path: join(main, "risa.json") }), render });
 const withPaths = (/** @type {Record<string, string>} */ paths) =>
   JSON.stringify({ ...SAMPLE, paths: { ...SAMPLE.paths, ...paths } });
 
@@ -48,6 +61,18 @@ describe("the project-data check", () => {
 
   it("names a path the config names that is missing", () => {
     expect(problems(repo({ "work/inbox.md": null }))).toEqual(["work/inbox.md: missing (paths.inbox)"]);
+  });
+
+  it("skips the backlog and archive paths while the planning store holds them, else names them", () => {
+    const gone = { "work/backlog.md": null, "work/archive.md": null };
+    const inbox = { repo: "git@example.test:sample/inbox.git" };
+    const config = (/** @type {Record<string, unknown>} */ group) =>
+      JSON.stringify({ ...SAMPLE, inbox: group });
+    expect(problems(repo({ ...gone, "risa.json": config({ ...inbox, planning: true }) }))).toEqual([]);
+    expect(problems(repo({ ...gone, "risa.json": config(inbox) }))).toEqual([
+      "work/backlog.md: missing (paths.backlog)",
+      "work/archive.md: missing (paths.archive)",
+    ]);
   });
 
   it("names a tier data problem", () => {
@@ -95,9 +120,11 @@ describe("the project-data check", () => {
 
   it("holds the prompt golden the config names to the prompts rendered on it, naming the first line that differs", () => {
     const golden = "tools/prompt-golden.txt";
-    const main = repo({ "risa.json": withPaths({ promptGolden: golden }), [golden]: SAMPLE_GOLDEN });
+    const main = repo({ "risa.json": withPaths({ promptGolden: golden }), [golden]: "" });
+    const rendered = render(join(main, "risa.json"));
+    writeFileSync(join(main, golden), rendered);
     expect(problems(main)).toEqual([]);
-    const lines = SAMPLE_GOLDEN.split("\n");
+    const lines = rendered.split("\n");
     lines[2] = `${lines[2]} (changed)`;
     writeFileSync(join(main, golden), lines.join("\n"));
     expect(problems(main)).toEqual([
@@ -105,6 +132,59 @@ describe("the project-data check", () => {
         "(after a deliberate prompt change: project-check.mjs --write-golden, then review its diff)",
     ]);
   }, 60_000);
+});
+
+describe("the project-data check on a preferences doc the planning store holds", () => {
+  const TASTE = sampleData()["handbook/taste.md"];
+  const IDENTITY = {
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  /**
+   * A sample repo with no repo copy of the doc, its config's planning store at STORE
+   * (a bare repo made here, unless MAKE is false); TEXT, when given, is the store's copy.
+   * @param {{ text?: string, make?: boolean }} [opts]
+   */
+  const planned = ({ text, make = true } = {}) => {
+    const dir = mkdtempSync(join(tmp, "store-"));
+    const store = join(dir, "store.git");
+    if (make) execFileSync("git", ["init", "-q", "--bare", store]);
+    const env = { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") };
+    if (text !== undefined)
+      storeFor(store, { env }).write("sample/preferences.md", () => text, "prefs", { log: () => {} });
+    const config = JSON.stringify({ ...SAMPLE, inbox: { repo: store, planning: true } });
+    const main = repo({ "handbook/taste.md": null, "risa.json": config });
+    const loaded = loadConfig({ path: join(main, "risa.json") });
+    return { main, env, config: loaded.config, check: () => projectProblems({ ...loaded, render, env }) };
+  };
+
+  it("counts a fetched store copy with a never list as present, and the brief reads it", () => {
+    const { main, env, config, check } = planned({ text: TASTE });
+    expect(check()).toEqual([]);
+    expect(readRules(main, config, { env }).neverList).toBe("money, data");
+  });
+
+  it("names a store-held doc with no never list", () => {
+    const { check } = planned({ text: "# Taste\n\nNothing here.\n" });
+    expect(check()).toEqual([
+      "handbook/taste.md: the skeptic brief: handbook/taste.md has no never list to brief from",
+    ]);
+  });
+
+  it("names nothing about the doc and doesn't throw with a store it can't fetch and no fetched copy, while the brief throws", () => {
+    const { main, env, config, check } = planned({ make: false });
+    expect(check()).toEqual([]);
+    expect(() => readRules(main, config, { env })).toThrow(/couldn't read the store/);
+  });
+
+  it("names the missing doc as today without inbox.planning", () => {
+    expect(problems(repo({ "handbook/taste.md": null }))).toEqual([
+      "handbook/taste.md: missing (paths.preferences)",
+      "handbook/taste.md: the skeptic brief: the brief needs handbook/taste.md, and it's missing",
+    ]);
+  });
 });
 
 describe("the project-data check's shared names", () => {

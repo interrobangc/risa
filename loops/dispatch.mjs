@@ -111,7 +111,9 @@
 //
 // After the pick, the finish of a landed topic (finish.mjs, finishStep): a non-standing
 // topic landed in the trunk (landedTopics or landedWithCode) with a worktree, a slot or a
-// row not done left; the first in row order whose decision acts (ends its idle recorded
+// row not done left. A merged topic with a slice or an item left is running, not finished
+// (RISA-1248), and rule 8's landed facts leave out one with an item left, so it's reopened.
+// The first in row order whose decision acts (ends its idle recorded
 // sessions, runs rm, files one report) or reports (once per topic, reasons and tip:
 // .dispatch.json `finish.reported`). Never while paused or draining; --dry-run prints
 // `finish: would …`.
@@ -154,7 +156,8 @@
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
 // send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
-// filed RISA_ASK_REPORT_DAYS (3) ago expires, and an ask answered or dismissed
+// filed RISA_ASK_REPORT_DAYS (3) ago expires, as does one whose topic is done (doneTopicsFor:
+// the tick's rows flagged done and the archive's rows; never `upstream`), and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
 // answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
 // start their helper only when `risa ask` printed its push line: while a go-between is
@@ -270,6 +273,7 @@ import {
   REPORT_DAYS,
   TENDER_LINE,
   dismissAsk,
+  doneTopicsOf,
   fallbackPushes,
   getAsk,
   handToDispatcher,
@@ -328,9 +332,10 @@ import {
   finishDecision,
   finishPick,
   gatherFinish,
+  idleOf,
   landedWithCode,
 } from "./finish.mjs";
-import { doneFlags, landedTopics } from "./landed.mjs";
+import { doneFlags, itemsLeftOf, landedTopics } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { briefProblem } from "./rotate.mjs";
 import {
@@ -364,7 +369,8 @@ import {
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinTarget, pinWarningAt } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
-import { heldText } from "../backlog/registry.mjs";
+import { archivedRowsOf, heldText } from "../backlog/registry.mjs";
+import { archiveText } from "../backlog/backlog-home.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   readRequests,
@@ -373,7 +379,16 @@ import {
   requestNotice,
   settleRequest,
 } from "./session-requests.mjs";
-import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import {
+  isLive,
+  processOf,
+  processTable,
+  readRecord,
+  readRecords,
+  runs,
+  wrappedAs,
+  writeRecord,
+} from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
 import { branchKinds, configIn, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
@@ -650,6 +665,19 @@ export function undeliveredIds(/** @type {string} */ main, env = process.env) {
     return listMessages(ownMailbox(main, env))
       .filter((m) => !m.deliveredAt)
       .map((m) => String(m.id));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
+ * with (session-names.mjs), so keep-alive doesn't take another project's session for this one's
+ * (RISA-1230); null when the config can't be read.
+ */
+function projectName(env = process.env) {
+  try {
+    return loadConfig({ env }).config.name ?? null;
   } catch {
     return null;
   }
@@ -1197,6 +1225,76 @@ function endSession(
   }
 }
 
+/**
+ * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
+ * the record is live, and every live claude under `session.sh <session>` (a reopen the
+ * record doesn't name, or one left running after its worktree went). One running a call
+ * (finish.mjs idleOf) is `busy`: never ended mid-call, the launch waits a tick. Pure.
+ * @param {string} session
+ * @param {{ record: Record<string, any> | null, live: boolean,
+ *   table: Map<number, { ppid: number, args: string }>, claude: string,
+ *   heartbeats: { session: string, pid: number, running?: Record<string, { tool?: string }> }[] }} facts
+ * @returns {{ end: { pid: number, headless: boolean }[], busy: { pid: number, tool: string }[] }}
+ */
+export function supersededOf(session, { record, live, table, claude, heartbeats }) {
+  const headless = live && (record?.headless === true || record?.headless === "true");
+  const pids = new Set(live && Number(record?.pid) > 0 ? [Number(record?.pid)] : []);
+  for (const pid of table.keys())
+    if (runs(table.get(pid)?.args ?? "", claude) && wrappedAs(pid, table, claude) === session) pids.add(pid);
+  /** @type {{ pid: number, headless: boolean }[]} */ const end = [];
+  /** @type {{ pid: number, tool: string }[]} */ const busy = [];
+  for (const pid of pids) {
+    const hb = heartbeats.filter((h) => h.session === session && h.pid === pid);
+    const { call } = idleOf(hb, 0, 0);
+    if (call) busy.push({ pid, tool: call.tool ?? "a tool" });
+    else end.push({ pid, headless: headless && pid === Number(record?.pid) });
+  }
+  return { end, busy };
+}
+
+/**
+ * Before a launch of SESSION (a start, plan or reopen), ends the earlier sessions it
+ * supersedes (supersededOf), so one topic never has two orchestrators: a headless one
+ * through `headless.mjs stop`, any other with TERM, its record marked ended (only while it
+ * still names that pid). Returns false, ending nothing, when one is running a call: the
+ * launch waits a tick, as finish does.
+ */
+function endSuperseded(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {string} */ session,
+  /** @type {(l: string) => void} */ out,
+) {
+  const record = readRecord(p.sessions, session);
+  const live = !!record && isLive(record, processOf(record.pid ?? 0));
+  /** @type {Map<number, { ppid: number, args: string }>} */
+  let table = new Map();
+  try {
+    table = processTable();
+  } catch {
+    /* ps refused: the record alone */
+  }
+  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
+  const { end, busy } = supersededOf(session, { record, live, table, claude: claudeName(env), heartbeats });
+  if (busy.length) {
+    const calls = busy.map((b) => `pid ${b.pid} is running ${b.tool}`).join("; ");
+    out(`  ${session}: waits a tick: the earlier ${session} is mid-call (${calls})`);
+    return false;
+  }
+  for (const s of end) {
+    const how = endSession(p, env, { name: session, pid: s.pid, headless: s.headless, signal: "SIGTERM" });
+    if (!s.headless)
+      writeRecord(
+        p.sessions,
+        session,
+        { ended: new Date().toISOString(), exit: "superseded" },
+        { ifPid: s.pid },
+      );
+    out(`  ${session}: ended the earlier ${session} (pid ${s.pid}, ${how}): superseded by this launch`);
+  }
+  return true;
+}
+
 const PUSH_PREFIX = "Now send a PushNotification: ";
 /**
  * The push line `risa ask` printed for the dispatcher's own question, or null when it
@@ -1235,9 +1333,37 @@ export function worktreesOf(/** @type {string} */ main) {
 const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) =>
   s && Number(s) > 0 ? Number(s) : d;
 
+/**
+ * The landed topics (rule 8's guard) less any with an item not landed (RISA-1248): merged is
+ * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
+ * An unreadable item list keeps the topic landed, as before.
+ * @param {string} main @param {Record<string, { sha: string }>} landed
+ */
+function withItemsLanded(main, landed) {
+  return Object.fromEntries(Object.entries(landed).filter(([t]) => !itemsLeftOf(main, t)?.length));
+}
+
+/**
+ * The done topics the tidy retires reports on (asks.mjs doneTopicsOf): ROWS (the tick's
+ * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
+ * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
+ * @param {string} main @param {{ topic: string, flags?: string[], state?: string }[]} rows
+ * @param {NodeJS.ProcessEnv} env
+ */
+function doneTopicsFor(main, rows, env) {
+  let archived = [];
+  try {
+    archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
+  } catch {
+    /* no archive to read */
+  }
+  return doneTopicsOf(rows, archived);
+}
+
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
-  const listed = backlog(p.main, ["prd", "list", "--json"]);
+  // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
+  const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
   // A timeout too: never read as an empty registry, which could start or close work.
   if (!listed.ok)
     throw new Error(
@@ -1283,7 +1409,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
     facts: {
       rows,
       worktrees,
-      landed: landedTopics(p.main, [...candidates]),
+      landed: withItemsLanded(p.main, landedTopics(p.main, [...candidates])),
       sessions: records.map((r) => ({
         name: r.name,
         live: r.live,
@@ -1368,8 +1494,9 @@ function contextStep(
     briefs,
     paused: g.facts.paused,
     limit,
-    // The inbox session's one limit is the soft one: its follow-up starts there.
-    inboxLimit: limitsFor("inbox", { env }).soft,
+    // The inbox session has no hard limit of its own (RISA-1270): its follow-up starts at
+    // the orchestrator's, as a backlog session's does.
+    inboxLimit: limitsFor("inbox", { env }).hard ?? limit,
     waitMs,
     now,
     gates,
@@ -1904,7 +2031,9 @@ function idleStep(
     const gone =
       rec?.record.rotating !== true &&
       processes !== null &&
-      !processes.some((a) => remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env)))) &&
+      !processes.some((a) =>
+        remoteNamesOf(kind).some((n) => hasRemoteControl(a, n, claudeName(env), projectName(env))),
+      ) &&
       now - (entry.openedAt ?? 0) >= START_GRACE_MS;
     if (!gone) return false;
     if (dryRun) {
@@ -3599,10 +3728,12 @@ export function tick(
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length) facts.asks = listAsks(p.asks);
-    // The tidy (asks-relay-2): old reports expire, unlisted asks move to the archive.
+    // The tidy (asks-relay-2): old reports and those on a done topic expire, unlisted asks
+    // move to the archive.
     try {
       const { expired, archived } = tidyAsks(p.asks, {
         now,
+        doneTopics: doneTopicsFor(p.main, facts.rows, env),
         reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
         archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
       });
@@ -4327,6 +4458,7 @@ export function tick(
     now,
     claude: claudeName(env),
     work: facts.work,
+    project: projectName(env),
   });
   for (const d of keepDecisions)
     if (dryRun || d.action !== "none")
@@ -4501,6 +4633,8 @@ export function tick(
       const session = `${kind}-${topic}`;
       const dir = join(p.loops, name);
       const fresh = !existsSync(dir);
+      // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
+      if (!endSuperseded(p, env, session, out)) break;
       // Undoes this tick's worktree (rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so rm.sh could mark the topic done or clear a standing row's hot files).
@@ -4581,6 +4715,8 @@ export function tick(
     }
     case "reopen": {
       const session = /** @type {string} */ (choice.session);
+      // A live claude the dead record no longer names is ended first (RISA-1249).
+      if (!endSuperseded(p, env, session, out)) break;
       const r = run(
         "bash",
         [join(bin, "open-session.sh"), /** @type {string} */ (choice.worktree), "--background"],

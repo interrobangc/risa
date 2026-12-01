@@ -1,6 +1,6 @@
 // The done flag `pnpm prd rm` writes for a finished PRD, against
 // rotate-fixture.mjs's throwaway repo.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -113,8 +113,19 @@ Intro.
       expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fin: flags=done/);
     });
 
+    // RISA-1248: merged isn't finished; rm refuses a slice left, removing nothing.
+    it("refuses a merged branch with a slice left, keeping its worktree and branch", () => {
+      const r = run("rm.sh", ["open"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toContain("Not marking open done: slices 3 are still to run (plans/open-plan.md)");
+      expect(r.stderr).toMatch(
+        /rm: open isn't done \(slices 3 are still to run\), so nothing was removed: .* rm open --force/,
+      );
+      expect(existsSync(join(loops, "open"))).toBe(true);
+      expect(git(main, "branch", "--list", "prd/open")).not.toBe("");
+    });
+
     it.each([
-      ["open", "Not marking open done: slices 3 are still to run (plans/open-plan.md)"],
       ["std", "Not marking std done: std is standing: it never finishes"],
       ["notable", "Not marking notable done: plans/notable-plan.md has no _Status_ slice table"],
     ])("leaves %s undone and says why", (topic, why) => {
@@ -264,9 +275,28 @@ Intro.
       expect(flagsOf("gonec")).toEqual([]);
     });
 
-    it("leaves a merged topic undone while one of its items isn't landed", () => {
+    // RISA-1248: a merged topic with an item not landed isn't removed without --force.
+    it("refuses a merged topic while one of its items isn't landed, keeping its worktree and branch", () => {
+      const head = git(main, "rev-parse", "HEAD");
       const r = run("rm.sh", ["itm"]);
+      expect(r.status).not.toBe(0);
       expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
+      expect(r.stderr).toMatch(
+        /rm: itm isn't done \(B-2 aren't landed yet\), so nothing was removed: .* rm itm --force/,
+      );
+      expect(existsSync(join(loops, "itm"))).toBe(true);
+      expect(git(main, "branch", "--list", "prd/itm")).not.toBe("");
+      expect(git(main, "rev-parse", "HEAD")).toBe(head);
+      expect(flagsOf("itm")).toEqual([]);
+    });
+
+    it("with --force removes a merged topic with an item not landed, never marking it done", () => {
+      const r = run("rm.sh", ["itm", "--force"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
+      expect(r.stdout).toContain("Removed itm and its branch prd/itm (merged into dev)");
+      expect(existsSync(join(loops, "itm"))).toBe(false);
+      expect(git(main, "branch", "--list", "prd/itm")).toBe("");
       expect(flagsOf("itm")).toEqual([]);
     });
   });
@@ -287,7 +317,8 @@ Intro.
     expect(rowOf("fixes-x")).toMatchObject({ flags: ["standing", "alone"], hot: [] });
     expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fixes-x: hot=—/);
 
-    r = run("rm.sh", ["busy"]);
+    // Its slice 3 is still to run, so only --force removes it (RISA-1248).
+    r = run("rm.sh", ["busy", "--force"]);
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("hot files");
     expect(rowOf("busy").hot).toEqual(["web/"]);

@@ -795,7 +795,8 @@ describe("config get", () => {
     chmodSync(join(bin, "node"), 0o755);
     const r = bash(
       'config_get name; a=$(config_get tool.prd); b=$(config_get branches.protected); config_load; (config_get paths.plans); echo "$a|$trunk"',
-      { PATH: `${bin}:${process.env.PATH}` },
+      // An empty cache folder: a warm one (lib.sh keeps the dump while the file is unchanged) starts none.
+      { PATH: `${bin}:${process.env.PATH}`, TMPDIR: bin },
     );
     expect(r.stdout).toBe(
       `${config.name}\n${config.paths.plans}\n${config.tool.prd}|${config.branches.trunk}\n`,

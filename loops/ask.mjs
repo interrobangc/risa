@@ -36,8 +36,10 @@
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
 //   asks --tidy [--json]              the tidy (asks.mjs tidyAsks), as the dispatcher's tick runs
-//                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago
-//                                     expire (dismissed, `expired: true`), and answered or
+//                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago,
+//                                     or on a done topic (a registry row flagged done, or an
+//                                     archived one; never `upstream`), expire (dismissed,
+//                                     `expired: true`), and answered or
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
 //                                     the archive (read-only, still found by id). Prints one line
 //                                     (--json: { expired, archived } as id lists); exit 0
@@ -116,6 +118,7 @@ import {
   clock,
   createAsk,
   dismissAsk,
+  doneTopicsOf,
   factsPaths,
   formatAsks,
   formatAsksShort,
@@ -513,6 +516,29 @@ async function openRows(main) {
   return reg.rows.filter((r) => !r.flags.includes("done")).map((r) => ({ topic: r.topic, after: r.after }));
 }
 
+/**
+ * The done topics `asks --tidy` retires reports on (asks.mjs doneTopicsOf): MAIN's registry
+ * rows flagged done and its archive's rows, read in-process through the backlog's home with no
+ * fetch, as the bye check reads them; none for a missing or unreadable backlog.
+ * @param {string} main the project's main checkout
+ * @returns {Promise<Set<string>>}
+ */
+async function doneTopics(main) {
+  try {
+    const { parseRegistry, archivedRowsOf } = await import("../backlog/registry.mjs");
+    const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
+    const config = loadConfig().config;
+    const text = backlogText(config, main, { fetch: false });
+    const reg = text === null ? null : parseRegistry(text);
+    return doneTopicsOf(
+      reg?.format === "new" ? reg.rows : [],
+      archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
+    );
+  } catch {
+    return new Set(); // no backlog (or no backlog/ beside loops/): no done topics
+  }
+}
+
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
@@ -549,6 +575,7 @@ async function asks(argv) {
   if (opts.tidy) {
     const { expired, archived } = tidyAsks(dir, {
       now: nowOf(),
+      doneTopics: await doneTopics(factsPaths(dir).main),
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
     });

@@ -10,7 +10,10 @@
 // unlisted side, one with work off, a home that isn't Risa's own, or the side's PRD
 // cap refuses, making nothing (RISA-820). With inbox.planning, a prd worktree pulls a
 // store topic's plan (excluded from git) and a plan worktree of a topic in neither place
-// starts as an empty store copy; a failed pull warns; without it, neither pulls. A throwaway repo with the stub stack hook
+// starts as an empty store copy; a failed pull warns; without it, neither pulls. A
+// fixes-* prd worktree of a topic in neither place starts its plan in the store as the
+// fixes plan skeleton, saved; one the repo holds pulls nothing, one the store holds (or
+// that to-store moved there) pulls the store's copy (RISA-1233). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (two beside it for a side).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -180,6 +183,7 @@ describe("new.sh slice and the committed plan", () => {
     for (const [kind, topic, dir] of [
       ["prd", "x", "x"],
       ["plan", "y", "plan-y"],
+      ["prd", "fixes-z", "fixes-z"],
     ]) {
       const r = newSh("--no-stack", kind, topic);
       expect(r.status, r.out).toBe(0);
@@ -557,6 +561,8 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
   const STORE_PRD = "# PRD: S\n";
   const STORE_T_PLAN = "# Plan: T\n";
+  const STORE_FIXES_PLAN = "# Plan: fixes-s\n\n## Status\n";
+  const STORE_MOVED_PLAN = "# Plan: fixes-m (the store's)\n";
   let root, main, loops, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -612,7 +618,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
       RISA_INBOX_STORE: join(root, "clones"),
       RISA_FREE_GB: "100",
       RISA_MIN_FREE_GB: "",
-      RISA_MAX_PRDS: "",
+      RISA_MAX_PRDS: "20",
       RISA_LOAD_GATE: "off",
       RISA_LEASE_ROOT: join(root, "leases"),
       RISA_USAGE_DIR: join(root, "usage"),
@@ -659,11 +665,19 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     Object.assign(process.env, identity);
     try {
       storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
-        ["sample/s-plan.md", "sample/s-prd.md", "sample/t-plan.md"],
+        [
+          "sample/s-plan.md",
+          "sample/s-prd.md",
+          "sample/t-plan.md",
+          "sample/fixes-s-plan.md",
+          "sample/fixes-m-plan.md",
+        ],
         () => ({
           "sample/s-plan.md": STORE_PLAN,
           "sample/s-prd.md": STORE_PRD,
           "sample/t-plan.md": STORE_T_PLAN,
+          "sample/fixes-s-plan.md": STORE_FIXES_PLAN,
+          "sample/fixes-m-plan.md": STORE_MOVED_PLAN,
         }),
         "seed",
         { log: () => {} },
@@ -711,6 +725,9 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     const r = newSh(["plan", "u"]);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("new store topic: u");
+    // The store holds no preferences here: the repo home, nothing pulled.
+    expect(r.out).toContain("nothing to pull: the repo holds the preferences");
+    expect(r.out).not.toContain("Warning: prefs pull");
     const wt = join(loops, "plan-u");
     const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "u"], {
       cwd: wt,
@@ -719,6 +736,74 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     });
     expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
     expect(status.stdout.trim()).toBe("saved");
+  });
+
+  /** A branch off dev whose commits write (then, with MOVED, remove) plans/<topic>-plan.md. */
+  const planBranch = (name, topic, { moved = false } = {}) => {
+    const tmp = join(root, `tmp-${name}`);
+    git(main, "worktree", "add", "-q", "-b", name, tmp, "dev");
+    mkdirSync(join(tmp, "plans"), { recursive: true });
+    writeFileSync(join(tmp, "plans", `${topic}-plan.md`), `# Plan: ${topic} (the repo's)\n`);
+    git(tmp, "add", ".");
+    git(tmp, "commit", "-q", "--no-verify", "-m", "docs: plan");
+    if (moved) {
+      git(tmp, "rm", "-q", `plans/${topic}-plan.md`);
+      git(tmp, "commit", "-q", "--no-verify", "-m", "docs: to-store");
+    }
+    git(main, "worktree", "remove", "--force", tmp);
+  };
+  const inWt = (wt, script, ...args) =>
+    spawnSync("node", [join(main, script), ...args], { cwd: wt, env, encoding: "utf8" });
+
+  it("starts a new fixes topic's plan in the store: the skeleton, excluded from git, saved (RISA-1233)", () => {
+    const r = newSh(["--no-stack", "prd", "fixes-n"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("new store topic: fixes-n");
+    expect(r.out).not.toMatch(/Warning: plans (pull|save)|nothing to pull/);
+    const wt = join(loops, "fixes-n");
+    const plan = readFileSync(join(wt, "plans/fixes-n-plan.md"), "utf8");
+    expect(plan).toMatch(/^# Plan: fixes-n\n/);
+    for (const part of ["## Status", "**From the user:**", "**Landing mode:**", "## How to run this plan"])
+      expect(plan).toContain(part);
+    expect(plan).toContain("| Slice | Wave | Item | Model | State | Merge into `prd/fixes-n` |");
+    expect(plan).toMatch(/^\| -+ \| -+ \| -+ \| -+ \| -+ \| -+ \|$/m);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+    const status = inWt(wt, "backlog/backlog.mjs", "plans", "status", "fixes-n");
+    expect(status.stdout.trim(), status.stderr).toBe("saved");
+    const show = inWt(main, "backlog/backlog.mjs", "plans", "show", "fixes-n", "plan");
+    expect(show.stdout, show.stderr).toBe(plan);
+    const next = inWt(wt, "loops/status-trim.mjs", "fixes-n", "--next");
+    expect(next.status, `${next.stdout}${next.stderr}`).toBe(0);
+    expect(next.stdout.trim()).toBe("1");
+  });
+
+  it("pulls nothing for a fixes topic the repo holds, and the store's copy for one the store holds", () => {
+    planBranch("with-fixes-r", "fixes-r");
+    const repo = newSh(["--no-stack", "--base", "with-fixes-r", "prd", "fixes-r"]);
+    expect(repo.status, repo.out).toBe(0);
+    expect(repo.out).toContain("nothing to pull: fixes-r's plan is in the repo");
+    expect(repo.out).not.toContain("new store topic");
+    expect(readFileSync(join(loops, "fixes-r/plans/fixes-r-plan.md"), "utf8")).toBe(
+      "# Plan: fixes-r (the repo's)\n",
+    );
+    const status = inWt(join(loops, "fixes-r"), "backlog/backlog.mjs", "plans", "status", "fixes-r");
+    expect(status.stdout.trim()).toBe("in the repo");
+
+    const store = newSh(["--no-stack", "prd", "fixes-s"]);
+    expect(store.status, store.out).toBe(0);
+    expect(store.out).not.toContain("new store topic");
+    expect(readFileSync(join(loops, "fixes-s/plans/fixes-s-plan.md"), "utf8")).toBe(STORE_FIXES_PLAN);
+    expect(git(join(loops, "fixes-s"), "status", "--porcelain")).toBe("");
+  });
+
+  it("pulls the store's plan back into a fresh prd worktree of a topic to-store moved", () => {
+    planBranch("moved-fixes-m", "fixes-m", { moved: true });
+    const r = newSh(["--no-stack", "--base", "moved-fixes-m", "prd", "fixes-m"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("new store topic");
+    const wt = join(loops, "fixes-m");
+    expect(readFileSync(join(wt, "plans/fixes-m-plan.md"), "utf8")).toBe(STORE_MOVED_PLAN);
+    expect(git(wt, "status", "--porcelain")).toBe("");
   });
 
   it("warns when the pull fails (the store's clone can't be made) and still makes the worktree", () => {

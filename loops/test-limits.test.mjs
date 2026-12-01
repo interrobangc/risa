@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { loadScale } from "./check-budget.mjs";
 import {
   BASE,
+  checkSlots,
   peakLoad,
   scaledWait,
   STEEP,
@@ -47,17 +48,48 @@ describe("testLimits", () => {
 });
 
 // RISA-1096: a full check at a load of 33-40 timed out files that pass alone; its own workers were most of that load.
+// RISA-1275: two full checks starting on a quiet 16-core machine each took 15 workers (load 35-64).
 describe("testWorkers", () => {
-  it("leaves Vitest's own count at a load of 15 or under or unread", () => {
-    for (const load of [null, undefined, 0, 4, 10, 15]) expect(testWorkers({ load, cores: 16 })).toBeNull();
+  it("shares the cores less one among the check slots at a low load, 7 or 8 for 16 cores and 2 slots", () => {
+    for (const load of [null, undefined, 0, 4, 15]) {
+      expect([7, 8]).toContain(testWorkers({ load, cores: 16, slots: 2 }));
+    }
+    expect(testWorkers({ load: 4, cores: 16, slots: 3 })).toBe(5);
+    expect(testWorkers({ load: 4, cores: 2, slots: 2 })).toBe(2);
+    expect(testWorkers({ load: 4, cores: 16, slots: 20 })).toBe(2);
   });
 
-  it("divides the cores less one by the check budget's scale above it, at least 2", () => {
-    expect(testWorkers({ load: 30, cores: 16 })).toBe(8);
-    expect(testWorkers({ load: 38, cores: 16 })).toBe(6);
-    expect(testWorkers({ load: 200, cores: 16 })).toBe(5);
-    expect(testWorkers({ load: 38, cores: 2 })).toBe(2);
-    expect(testWorkers({ load: 20, cores: 16 })).toBeLessThan(15);
+  it("shrinks that further at a high load, never below 2", () => {
+    const low = testWorkers({ load: 4, cores: 16, slots: 2 });
+    for (const load of [20, 30, 38, 200]) {
+      const n = testWorkers({ load, cores: 16, slots: 2 });
+      expect(n).toBeLessThan(low);
+      expect(n).toBeGreaterThanOrEqual(2);
+    }
+    expect(testWorkers({ load: 38, cores: 16, slots: 2 })).toBe(3);
+    expect(testWorkers({ load: 200, cores: 16, slots: 2 })).toBe(2);
+    expect(testWorkers({ load: 200, cores: 4, slots: 2 })).toBe(2);
+  });
+
+  it("leaves Vitest's own count at 1 slot and a load of 15 or under or unread", () => {
+    for (const load of [null, undefined, 0, 4, 10, 15])
+      expect(testWorkers({ load, cores: 16, slots: 1 })).toBeNull();
+  });
+
+  it("at 1 slot divides the cores less one by the check budget's scale above it, at least 2", () => {
+    expect(testWorkers({ load: 30, cores: 16, slots: 1 })).toBe(8);
+    expect(testWorkers({ load: 38, cores: 16, slots: 1 })).toBe(6);
+    expect(testWorkers({ load: 200, cores: 16, slots: 1 })).toBe(5);
+    expect(testWorkers({ load: 38, cores: 2, slots: 1 })).toBe(2);
+    expect(testWorkers({ load: 20, cores: 16, slots: 1 })).toBeLessThan(15);
+  });
+
+  it("reads the slots as lease.sh does: RISA_CHECK_SLOTS when set, else 2", () => {
+    expect(checkSlots({})).toBe(2);
+    expect(checkSlots({ RISA_CHECK_SLOTS: "" })).toBe(2);
+    expect(checkSlots({ RISA_CHECK_SLOTS: "1" })).toBe(1);
+    expect(checkSlots({ RISA_CHECK_SLOTS: "5" })).toBe(5);
+    for (const bad of ["0", "-1", "two", "1.5"]) expect(checkSlots({ RISA_CHECK_SLOTS: bad })).toBe(2);
   });
 });
 
@@ -161,7 +193,7 @@ describe("vitest.config.mjs", () => {
     return JSON.parse(r.stdout);
   };
   const limits = (load, more) => config(load, more).projects;
-  const workers = (load) => config(load).workers;
+  const workers = (load, more) => config(load, more).workers;
 
   it("gives every project today's limits at a low load and raised ones at a high load", () => {
     expect(limits("4")).toEqual([
@@ -177,14 +209,23 @@ describe("vitest.config.mjs", () => {
   });
 
   // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.
-  it("runs fewer workers at a load of 38 than at 10, and Vitest's own count at 15 or under", () => {
+  it("runs fewer workers at a load of 38 than at 10, and Vitest's own count at 1 slot and 15 or under", () => {
     const cores = availableParallelism();
-    expect(workers("10")).toBeNull();
-    expect(workers("15")).toBeNull();
-    expect(workers("38")).toBe(testWorkers({ load: 38, cores }));
-    if (cores > 3) expect(workers("38")).toBeLessThan(cores - 1);
+    const one = { RISA_CHECK_SLOTS: "1" };
+    expect(workers("10", one)).toBeNull();
+    expect(workers("15", one)).toBeNull();
+    expect(workers("38", one)).toBe(testWorkers({ load: 38, cores, slots: 1 }));
+    if (cores > 3) expect(workers("38", one)).toBeLessThan(cores - 1);
     expect(limits("38")[0]).toEqual(["core:unit", 81_333, 40_667]);
     expect(limits("10")[0]).toEqual(["core:unit", 20_000, 10_000]);
+  });
+
+  // RISA-1275: the check slots (else 2) share the cores even at a low load.
+  it("shares the cores among the check slots, RISA_CHECK_SLOTS else 2", () => {
+    const cores = availableParallelism();
+    expect(workers("4", { RISA_CHECK_SLOTS: "" })).toBe(testWorkers({ load: 4, cores, slots: 2 }));
+    expect(workers("4", { RISA_CHECK_SLOTS: "3" })).toBe(testWorkers({ load: 4, cores, slots: 3 }));
+    expect(workers("38", { RISA_CHECK_SLOTS: "2" })).toBe(testWorkers({ load: 38, cores, slots: 2 }));
   });
 
   it("raises them at a 1-minute load of 50 on the machine even while the 5-minute is low", () => {

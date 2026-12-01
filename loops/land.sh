@@ -59,7 +59,8 @@
 # leader pushes one candidate of every member's merge through one CI run. `land`: it
 # finishes from mark, its check line and report naming the batch, its members, tier
 # and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
-# again, and that tip lands alone through the gate.
+# again, and that tip lands alone through the gate. A batch of one (no other member
+# at the close, or none other merged) goes on in the same run to land alone.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -82,8 +83,9 @@
 # goes through its open PR, and land says it skipped the verdict.
 #
 # After a merge of a prd/ or hotfix/ branch whose diff isn't Markdown only, land
-# writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored): what
-# landed, how to try it, what wasn't checked, the follow-ups. Land writes it
+# writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored: risa
+# init adds the line, setup.mjs): what landed, how to try it, what wasn't
+# checked, the follow-ups. Land writes it
 # itself so it exists even if the session dies after merging; agents only add
 # files there. No file for a plan/ branch, a docs-only landing or a failed merge.
 # The same landings post a notice on the notice board (notice.mjs) for six
@@ -122,7 +124,7 @@ use_node || true
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
@@ -389,7 +391,7 @@ run_gate() {
   local out code=0 tip0 key value land_ok="" kind="" ran="" at=""
   tip0=$(git -C "$main" rev-parse "$branch")
   gate_base=$(git -C "$main" rev-parse "$drift_ref")
-  out=$(mktemp)
+  out=$(mktemp "${TMPDIR:-/tmp}/risa-land-gate.XXXXXX")
   (cd "$main" && node "$ci_bin" gate "$branch" --tier "$tier" --base "$gate_base" --out "$out" \
     ${fixes:+--fixes "$fixes"}) || code=$?
   while IFS='=' read -r key value; do
@@ -410,11 +412,12 @@ run_gate() {
 }
 # typecheck_merge DEV → the temporary merge's typecheck, in a check lease taken
 # from the main checkout (so the worktree's own leases can be told apart). TERM
-# and INT reach it: a background job ignores INT, so both go on as TERM.
+# and INT reach it: a background job ignores INT, so both go on as TERM. A
+# landing's check: it takes a freed slot ahead of slice checks (RISA_LEASE_PRIORITY).
 typecheck_merge() {
   local here pid rc=0
   here=$(cd "$(dirname "$0")" && pwd)
-  (cd "$main" && exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/lease.sh" run check --label "unsynced typecheck of $branch" -- \
     "$here/unsynced.sh" typecheck "$dir" "$(git -C "$main" rev-parse "$branch")" "$1") &
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
@@ -535,9 +538,10 @@ render_to_test() {
   slug=${topic//\//-}
   file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug.md"
   while [[ -e $file ]]; do n=$((n + 1)); file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug-$n.md"; done
-  mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp)
+  mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
   [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
+  [[ -z $head_pushed ]] || unchecked+=("$head_pushed")
   [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
   [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
@@ -856,8 +860,21 @@ raw=$(pr_state "$number") || die "gh couldn't read PR #$number"
 v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 head=$(field headSha) state=$(field state) url=$(field url)
-[[ $head == "$tip" ]] ||
-  die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
+# A stale PR head: under --no-review there's no Codex verdict to protect, so land
+# pushes the tip (never forced) and reads the PR again; else it refuses.
+if [[ $head != "$tip" ]]; then
+  [[ -n $noreview ]] ||
+    die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
+  git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+    die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
+  head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
+  echo "$head_pushed"
+  raw=$(pr_state "$number") || die "gh couldn't read PR #$number after the push"
+  v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+  head=$(field headSha) state=$(field state) url=$(field url)
+  [[ $head == "$tip" ]] ||
+    die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
+fi
 line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
 if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
   echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
@@ -904,6 +921,11 @@ land_in_batch() {
   if [[ $said != "land $stamp" ]]; then
     journal_drop
     (cd "$main" && node "$batch_bin" leave "$branch") > /dev/null 2>&1 || true
+    # Alone at the close (RISA-1292): this run lands alone, as a rerun would.
+    if [[ $said == "fallback a batch of one" ]]; then
+      echo "batch $stamp closed with no other landing: landing alone through the gate"
+      return 0
+    fi
     echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
     exit 75
   fi

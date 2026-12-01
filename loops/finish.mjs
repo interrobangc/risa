@@ -4,11 +4,18 @@
 // Pure decision, thin CLI (the resume.mjs and tidy.mjs pattern).
 //
 //   - finishDecision(facts): what to do with one topic:
-//       running  not landed, or a standing topic (it never finishes)
+//       running  not landed, a standing topic (it never finishes), or landed with
+//                work left (RISA-1248): a slice its plan still has to run
+//                (landed.mjs planLeft) or an item not landed (itemsLeftOf), as
+//                rm.sh's done check reads them; the why names it, and the
+//                dispatcher reopens the topic rather than finishing it. With no
+//                slice left, an in-progress item isn't left (RISA-1293): rm's
+//                close-out sweep lands it; inbox and triaged ones still are
 //       clean    landed, and nothing is left: no worktree, no slot, its row done
 //       wait     a recorded session is busy (a running call in any of its
 //                heartbeat records, or an event in the last idle minutes), or a
-//                landing journal names its branch, or the registry can't be read
+//                landing journal names its branch, or the registry or the
+//                topic's items can't be read
 //       report   kept, nothing ended: a code tail, a dirty worktree, slice
 //                worktrees left, a live claude in the worktree no record names,
 //                a live recorded session with no heartbeat record, or no worktree
@@ -56,10 +63,10 @@ import {
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
-import { doneFlags, landedTopics, tailOf } from "./landed.mjs";
+import { doneFlags, itemsLeft, itemsOf, landedTopics, planAt, planLeft, tailOf } from "./landed.mjs";
 import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +90,11 @@ export const IDLE_MIN = 10;
  * @property {string[]} [sliceWorktrees]
  * @property {{ topic: string, flags: string[] } | null} [row]   null: no row
  * @property {string} [registryError]   why the registry couldn't be read
+ * @property {string[] | null} [slicesLeft]  the plan's slices still to run (planLeft; null: no
+ *   slice table to read); left out: none
+ * @property {string[] | null} [itemsLeft]   the topic's items not landed (null: unreadable); left out: none
+ * @property {string[]} [itemsInProgress]   those of them in-progress, which rm's close-out sweep
+ *   lands once no slice is left (RISA-1293); left out: none
  * @property {{ name: string, pid: number, heartbeats: Heartbeat[] }[]} [sessions]   the recorded live ones
  * @property {number[]} [unrecorded]     live claude pids in the worktree no record names
  * @property {{ branch: string, step?: string } | null} [journal]
@@ -167,6 +179,27 @@ export function finishDecision(facts) {
     };
   if (!facts.landed)
     return { kind: "running", topic, why: `${branch} hasn't landed with nothing left to run` };
+  // Merged is not finished (RISA-1248): the plan's slices and the items, as rm.sh's done check reads them.
+  if (facts.itemsLeft === null)
+    return {
+      kind: "wait",
+      topic,
+      why: `${topic}'s items can't be read`,
+      waits: [`${topic}'s items can't be read (${toolCmd.backlog} list --all --prd ${topic})`],
+    };
+  /** @type {string[]} */ const left = [];
+  if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
+  else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
+  // No slice left: the in-progress items are the close-out sweep's (rm.sh), not work left (RISA-1293).
+  const sweeps = facts.slicesLeft?.length === 0 ? new Set(facts.itemsInProgress ?? []) : new Set();
+  const items = (facts.itemsLeft ?? []).filter((id) => !sweeps.has(id));
+  if (items.length) left.push(`${items.join(", ")} aren't landed yet`);
+  if (left.length)
+    return {
+      kind: "running",
+      topic,
+      why: `${branch} has landed, but its work isn't done: ${left.join("; ")}`,
+    };
 
   const now = facts.now ?? Date.now();
   const idleMs = (facts.idleMin ?? IDLE_MIN) * 60_000;
@@ -315,7 +348,8 @@ function worktreeList(main) {
  * @param {string} topic
  * @param {{ main: string, env?: NodeJS.ProcessEnv, now?: number, reported?: string[],
  *   table?: Map<number, { ppid: number, args: string }>, cwdOf?: (pid: number) => string | null,
- *   claude?: string, rows?: { topic: string, flags: string[] }[] | null }} opts
+ *   claude?: string, rows?: { topic: string, flags: string[] }[] | null,
+ *   items?: (topic: string) => { id: string, status: string }[] | null }} opts   items: a stand-in for itemsOf
  * @returns {FinishFacts}
  */
 export function gatherFinish(topic, opts) {
@@ -349,6 +383,23 @@ export function gatherFinish(topic, opts) {
   const plain = !standing && tip ? landedTopics(main, [topic], trunk)[topic] : undefined;
   const code = !standing && tip && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
   const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
+  // What's left of a landed topic's work (RISA-1248): its plan's slices and its items.
+  /** @type {Partial<FinishFacts>} */
+  let work = {};
+  if (tip && (plain || code)) {
+    let planning = false;
+    try {
+      planning = planningStore(loadConfig().config) !== null;
+    } catch {
+      /* no config: the branch's own copy */
+    }
+    const items = opts.items ? opts.items(topic) : itemsOf(main, topic, env);
+    work = {
+      slicesLeft: planLeft(main, branch, trunk, planAt(main, branch, topic, planning)),
+      itemsLeft: items && itemsLeft(items),
+      itemsInProgress: (items ?? []).filter((i) => i.status === "in-progress").map((i) => i.id),
+    };
+  }
 
   const listed = worktreeList(main);
   const own = listed.find((w) => w.branch === branch);
@@ -412,6 +463,7 @@ export function gatherFinish(topic, opts) {
     sliceWorktrees,
     row,
     ...reg,
+    ...work,
     sessions,
     unrecorded,
     journal: journal ? { branch, step: journal.step } : null,

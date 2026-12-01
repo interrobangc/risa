@@ -144,6 +144,30 @@ describe("check-hook.sh", () => {
     expect(hook(["full", "abc123", "2"]).ran).toEqual([`${TOOLS} --project tools:browser`]);
   });
 
+  it("runs no tooling test again that the hook ran and passed, and says so (RISA-1273)", () => {
+    const r = hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "tools:unit other:unit" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toMatch(/^sample check: full abc123\n/);
+    expect(r.out).toContain(
+      "tooling: the project's check already ran and passed tools:unit, so the tooling step doesn't run it again\n",
+    );
+    expect(r.ran).toEqual([]);
+    expect(r.step).toBe("tooling");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
+    // The browser harness the hook didn't run still runs, alone.
+    expect(hook(["full", "abc123", "2"], { SAMPLE_CHECK_PROJECTS: "tools:unit" }).ran).toEqual([
+      "run --project tools:browser",
+    ]);
+  });
+
+  it("runs its tooling step as now when the hook ran other tests (RISA-1273)", () => {
+    const r = hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "app:unit" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("already ran");
+    expect(r.ran).toEqual([TOOLS]);
+    expect(hook(["full", "abc123", "1"]).ran).toEqual([TOOLS]);
+  });
+
   it("fails the tooling step on the project-data check, with its lines, before any test", () => {
     const inbox = join(repo, "work/inbox.md");
     const text = readFileSync(inbox, "utf8");
@@ -315,6 +339,148 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.out).not.toContain("skipping");
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs`]);
+  });
+});
+
+describe("the slice check's affected tests, for a slice with no Check field (RISA-1254)", () => {
+  // A sample repo like the one above, its config setting commands.affectedTests
+  // too (a stub that echoes the files it is given); the slice branch commits a
+  // change, a new tooling-like test and a deletion against `base`.
+  const PLAN =
+    "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 5: a named script\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n";
+  let aff, base;
+  const git = (...a) => spawnSync("git", ["-C", aff, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    aff = join(root, "affected");
+    makeRepo(aff, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "src/x.mjs": "export const x = 1;\n",
+        "src/gone.mjs": "export const gone = 1;\n",
+        "loops/land.test.mjs": "// drives land.sh\n",
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "echo static ran",
+      testFile: "echo test file:",
+      affectedTests: "echo affected:",
+    });
+    writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    git("commit", "-qam", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/4");
+    writeFileSync(join(aff, "src/x.mjs"), "export const x = 2;\n");
+    writeFileSync(join(aff, "src/y.test.mjs"), "// a test\n");
+    rmSync(join(aff, "src/gone.mjs"));
+    git("add", "-A");
+    git("commit", "-qm", "the slice");
+    // Slice 5 changes a script a test names (RISA-1284), slice 6 one none names.
+    for (const [n, script] of [
+      [5, "loops/land.sh"],
+      [6, "loops/lease.sh"],
+    ]) {
+      git("checkout", "-q", "-B", `part/t/${n}`, base);
+      writeFileSync(join(aff, script), `${readFileSync(join(aff, script), "utf8")}# changed\n`);
+      git("commit", "-qam", `slice ${n}`);
+    }
+    mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
+    writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
+    chmodSync(join(aff, "node_modules/.bin/vitest"), 0o755);
+  });
+  const on = (branch, args, extra = {}) => {
+    git("checkout", "-q", branch);
+    return hook(args, extra, aff, aff);
+  };
+
+  it("runs static, then affectedTests with exactly the changed files, not the hook", () => {
+    const r = on("part/t/4", ["slice", base, "0"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("sample check:");
+    expect(r.out).toContain("static ran\naffected: src/x.mjs src/y.test.mjs\n");
+    expect(r.step).toBe("unit");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("then runs only the changed test files of the tooling projects, never the whole suite", () => {
+    const r = on("part/t/4", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests src/y.test.mjs`]);
+  });
+
+  it("runs no test with no changed file, and says so", () => {
+    git("checkout", "-q", "part/t/4");
+    const head = git("rev-parse", "HEAD").stdout.trim();
+    const r = on("part/t/4", ["slice", head, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("changes no file");
+    expect(r.out).not.toContain("affected:");
+    expect(r.out).toContain("runs no tooling test");
+    expect(r.ran).toEqual([]);
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("puts the command in failed when the affected tests fail", () => {
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    const failing = { ...cfg, commands: { ...cfg.commands, affectedTests: "false" } };
+    writeFileSync(join(aff, "risa.json"), JSON.stringify(failing));
+    try {
+      const r = on("part/t/4", ["slice", base, "1"]);
+      expect(r.status).toBe(1);
+      expect(r.failed).toEqual(["false"]);
+      expect(r.ran).toEqual([]);
+    } finally {
+      writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+
+  it("adds the tests naming a changed script, and narrows the tooling step to them (RISA-1284)", () => {
+    const r = on("part/t/5", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("affected: loops/land.sh loops/land.test.mjs\n");
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
+  });
+
+  it("runs the whole tooling tests for a changed script no test names", () => {
+    const r = on("part/t/6", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("affected: loops/lease.sh\n");
+    expect(r.out).toContain("No test names loops/lease.sh");
+    expect(r.ran).toEqual([TOOLS]);
+  });
+
+  it("--steps prints static,unit for it", () => {
+    expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("static,unit\n");
+    expect(on("part/t/4", ["--steps", "slice", base, "1"]).out).toBe("static,unit,tooling\n");
+    expect(on("part/t/4", ["--steps", "quick", base, "0"]).out).toBe("check\n");
+  });
+
+  it("leaves a Check field to win over affectedTests", () => {
+    git("checkout", "-q", "-B", "part/t/3", "part/t/4");
+    const r = on("part/t/3", ["slice", base, "0"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("test file: loops/a.test.mjs\n");
+    expect(r.out).not.toContain("affected:");
+  });
+
+  it("runs the hook as now with affectedTests unset", () => {
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(join(aff, "risa.json"), JSON.stringify({ ...cfg, commands }));
+    try {
+      const r = on("part/t/4", ["slice", base, "1"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toMatch(/^sample check: slice /);
+      expect(r.out).not.toContain("affected:");
+      expect(r.ran).toEqual([TOOLS]);
+      expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("check\n");
+    } finally {
+      writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    }
   });
 });
 

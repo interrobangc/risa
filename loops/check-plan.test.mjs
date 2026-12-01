@@ -14,6 +14,7 @@ import {
   parseArgs,
   planBudget,
   planRules,
+  scriptTests,
   sliceWaves,
   workFiles,
 } from "./check-plan.mjs";
@@ -163,6 +164,46 @@ describe("Risa's own rules", () => {
       tier: "none",
       reason: "docs and tooling only",
     });
+  });
+});
+
+describe("the tier data's toolingTier", () => {
+  /** The fixture project's plan, its tier data with `extra` merged in, in a temp root. */
+  const fixtureWith = (/** @type {object} */ extra) => {
+    const from = join(HERE, "fixture-project");
+    const project = loadConfig({ path: join(from, CONFIG_NAME) });
+    const dir = mkdtempSync(join(tmpdir(), "check-plan-tooling-"));
+    try {
+      const { tierData, checkPlanRules } = project.config.paths;
+      copyFileSync(join(from, checkPlanRules), join(dir, checkPlanRules));
+      const tiers = JSON.parse(readFileSync(join(from, tierData), "utf8"));
+      writeFileSync(join(dir, tierData), JSON.stringify({ ...tiers, ...extra }));
+      return checkPlanFor({ ...project, root: dir });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("set to unit, a tooling file proposes unit and keeps no verdict; docs still propose none", () => {
+    const p = fixtureWith({ toolingTier: "unit" });
+    expect(p.proposeTier(["loops/x.mjs"])).toEqual({ tier: "unit", reason: "tooling (loops/x.mjs)" });
+    expect(p.proposeTier(["loops/docs/x.md"])).toEqual({ tier: "none", reason: "docs and tooling only" });
+    expect(p.keepsVerdict(["loops/x.mjs"])).toBe(false);
+    expect(p.keepsVerdict(["README.md"])).toBe(true);
+  });
+
+  it("absent, a tooling file proposes none and keeps a verdict, as before", () => {
+    const p = fixtureWith({});
+    expect(p.proposeTier(["loops/x.mjs"])).toEqual({ tier: "none", reason: "docs and tooling only" });
+    expect(p.keepsVerdict(["loops/x.mjs"])).toBe(true);
+  });
+
+  it("this repo's own tier data asks for unit on a loops/ file", () => {
+    const risa = loadConfig({ path: join(HERE, "..", CONFIG_NAME) });
+    expect(JSON.parse(readFileSync(join(risa.root, risa.config.paths.tierData), "utf8")).toolingTier).toBe(
+      "unit",
+    );
+    expect(checkPlanFor(risa).proposeTier(["loops/x.mjs"]).tier).toBe("unit");
   });
 });
 
@@ -695,6 +736,14 @@ describe("parseArgs", () => {
     });
   });
 
+  it("takes --script-tests with --repo alone", () => {
+    expect(parseArgs(["--script-tests", "--repo", "d"])).toEqual({
+      ok: true,
+      propose: false,
+      opts: { scriptTests: "1", repo: "d" },
+    });
+  });
+
   it.each([
     [[], "give --mode or --propose"],
     [["--base", "dev"], "give --mode or --propose"],
@@ -706,10 +755,71 @@ describe("parseArgs", () => {
     [["--propose", "--head", "x"], "--head needs --base"],
     [["--propose", "--branch", "prd/x"], "--branch needs --propose and --base"],
     [["--propose", "--base", "b", "--standing"], "--standing needs --branch"],
+    [["--script-tests", "--mode", "slice"], "--script-tests takes only --repo"],
+    [["--script-tests", "--propose"], "--script-tests takes only --repo"],
   ])("%j is refused: %s", (argv, error) => {
     const r = parseArgs(argv);
     expect(r.ok).toBe(false);
     expect(r.ok ? "" : r.error).toContain(error);
+  });
+});
+
+describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)", () => {
+  const TESTS = [
+    { file: "loops/land.test.mjs", text: 'spawnSync("bash", [join(HERE, "land.sh")]);\n' },
+    { file: "loops/ready.test.mjs", text: "// runs land.sh's ready step\n" },
+    { file: "loops/island.test.mjs", text: "// island.sh and pre-land.sh, not the landing\n" },
+    { file: "loops/risa.test.mjs", text: 'run(join(ROOT, "bin/risa"), ["status"]);\n' },
+  ];
+
+  it("a diff changing only loops/land.sh picks the test files that mention land.sh", () => {
+    expect(scriptTests(["loops/land.sh"], TESTS)).toEqual({
+      mode: "narrow",
+      tests: ["loops/land.test.mjs", "loops/ready.test.mjs"],
+      unnamed: [],
+    });
+  });
+
+  it("a changed script no test names gives the full tooling run", () => {
+    expect(scriptTests(["loops/land.sh", "loops/lease.sh"], TESTS)).toEqual({
+      mode: "full",
+      tests: ["loops/land.test.mjs", "loops/ready.test.mjs"],
+      unnamed: ["loops/lease.sh"],
+    });
+  });
+
+  it("names a file with no extension by its path", () => {
+    expect(scriptTests(["bin/risa"], TESTS).tests).toEqual(["loops/risa.test.mjs"]);
+  });
+
+  it("leaves modules, Markdown, test files and files outside loops/, ci/ and bin/ to imports", () => {
+    const changed = ["loops/land.mjs", "loops/docs/loop.md", "loops/land.test.mjs", "web/run.sh", "README"];
+    expect(scriptTests(changed, TESTS)).toEqual({ mode: "narrow", tests: [], unnamed: [] });
+  });
+
+  it("doesn't add a changed test file again", () => {
+    expect(scriptTests(["loops/land.sh", "loops/land.test.mjs"], TESTS).tests).toEqual([
+      "loops/ready.test.mjs",
+    ]);
+  });
+
+  it("the CLI reads the repo's tracked test files", () => {
+    const repo = mkdtempSync(join(tmpdir(), "check-plan-scripts-"));
+    try {
+      mkdirSync(join(repo, "loops"));
+      writeFileSync(join(repo, "loops/land.sh"), "echo land\n");
+      writeFileSync(join(repo, "loops/land.test.mjs"), "// drives land.sh\n");
+      writeFileSync(join(repo, "loops/other.test.mjs"), "// nothing\n");
+      execFileSync("git", ["-C", repo, "init", "-q"]);
+      execFileSync("git", ["-C", repo, "add", "."]);
+      const run = (input) =>
+        spawnSync("node", [CLI, "--script-tests", "--repo", repo], { input, encoding: "utf8" }).stdout;
+      expect(run("loops/land.sh\n")).toBe("narrow\nloops/land.test.mjs\n\n");
+      expect(run("loops/gone.sh\nsrc/a.mjs\n")).toBe("full\n\nloops/gone.sh\n");
+      expect(run("src/a.mjs\n")).toBe("narrow\n\n\n");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 
