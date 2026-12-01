@@ -100,7 +100,8 @@ export const CASES = [
  * @returns {string}
  */
 export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-render-")));
+  // Tagged with this pid as test-temp.mjs names its dirs: one a killed render leaves is swept.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), `prompt-render-rt${process.pid}-`)));
   // Only what git and the shells need: no tool knob, RISA_CONFIG or machine path
   // (RISA_INBOX_STORE…) from the caller, and a HOME of the render's own (RISA-1150):
   // nothing under the caller's ~/.risa (the inbox store's clones) reaches a case, so

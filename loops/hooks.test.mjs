@@ -3,14 +3,14 @@
 // and reading its facts; and that a project with no stackEngine or testDb hook
 // has nothing for recover to start.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { fact, factList, runHook } from "./hooks.mjs";
 import { collectFacts } from "./inventory-facts.mjs";
 import { inventory } from "./inventory.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -25,9 +25,9 @@ const withHooks = (name, hooks) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "hooks-test-")));
+  root = realpathSync(tempDir("hooks-test-"));
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("runHook", () => {
   it("gives 127, and says why, for a hook the config doesn't set", () => {

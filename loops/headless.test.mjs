@@ -10,19 +10,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -119,7 +118,7 @@ const calls = () =>
     : [];
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "headless-test-")));
+  root = realpathSync(tempDir("headless-test-"));
   tool = join(root, "tool");
   project = join(root, "project");
   state = join(root, "state");
@@ -157,7 +156,7 @@ beforeAll(() => {
 }, scaledWait(60_000));
 afterAll(() => {
   for (const p of sleepers) p.kill();
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 beforeEach(() => {
   rmSync(state, { recursive: true, force: true });

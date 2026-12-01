@@ -1,17 +1,8 @@
 // The asks store (asks.mjs) against a throwaway directory.
 import { spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   AskError,
   age,
@@ -44,11 +35,11 @@ import {
   tidyAsks,
   withAskLock,
 } from "./asks.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 const ASKS = new URL("./asks.mjs", import.meta.url).href;
 let dir;
-beforeEach(() => (dir = join(mkdtempSync(join(tmpdir(), "asks-test-")), "asks")));
-afterEach(() => rmSync(join(dir, ".."), { recursive: true, force: true }));
+beforeEach(() => (dir = join(testTempDir("asks-test-"), "asks")));
 
 const question = (extra = {}) =>
   createAsk(dir, {

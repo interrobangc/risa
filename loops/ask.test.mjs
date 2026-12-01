@@ -3,7 +3,6 @@
 // real notification), and RISA_ASK_NOTIFY names stub hooks.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DISPATCHER_SESSIONS } from "./asks.mjs";
@@ -13,6 +12,7 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import { STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
@@ -29,7 +29,7 @@ let root, dir, skepticDir, stubs, env;
 const children = [];
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "ask-test-"));
+  root = tempDir("ask-test-");
   stubs = join(root, "bin");
   mkdirSync(stubs);
   const osascript = join(stubs, "osascript");
@@ -67,7 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 const raw = (args, extra = {}) =>
   spawnSync("bash", [PRD_SH, ...args], { cwd: root, encoding: "utf8", env: { ...env, ...extra } });
