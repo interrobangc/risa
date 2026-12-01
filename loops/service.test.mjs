@@ -15,7 +15,8 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { serviceHost } from "./host.mjs";
-import { restart, servicePath, stop, unitFor } from "./service.mjs";
+import { copyOf } from "./service-config.mjs";
+import { remove, restart, servicePath, stop, unitFor } from "./service.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -310,6 +311,130 @@ describe("restart and stop on systemd", () => {
   });
 });
 
+describe("a worktree copy's unit", () => {
+  const WT = () => join(root, "Slice 4");
+  const copy = (/** @type {Record<string, unknown>} */ extra = {}) =>
+    copyOf(
+      /** @type {any} */ (
+        svc({
+          dir: main,
+          atLogin: true,
+          envLines: ["ORIGIN={origin}", "HOME_DIR={main}"],
+          env: { ORIGIN: "https://web.example", HOME_DIR: main },
+          ...extra,
+        })
+      ),
+      { worktree: WT(), port: 6100 },
+    );
+  const vars = (/** @type {string} */ text) =>
+    Object.fromEntries(
+      [
+        ...(/<key>EnvironmentVariables<\/key>\s*<dict>([^]*?)<\/dict>/.exec(text)?.[1] ?? "").matchAll(
+          /<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g,
+        ),
+      ].map((m) => [m[1], m[2]]),
+    );
+  beforeEach(() => mkdirSync(WT()));
+
+  it("runs a record with dir set in that worktree, under the record's label", () => {
+    const wt = WT();
+    const text = unitFor(svc({ dir: wt, label: `${LABEL}.x` }), { root: "/opt/risa", path: "/bin" });
+    expect(text).toMatch(new RegExp(`<key>Label</key>\\s*<string>${LABEL}\\.x</string>`));
+    expect(text).toMatch(new RegExp(`<key>WorkingDirectory</key>\\s*<string>${wt}</string>`));
+    const args = [...(/<array>([^]*)<\/array>/.exec(text)?.[1] ?? "").matchAll(/<string>([^<]*)<\/string>/g)];
+    expect(args.map((m) => m[1]).slice(2, 4)).toEqual([wt, "web"]);
+    const unit = unitFor(svc({ dir: wt }), { root: "/opt/risa", path: "/bin", kind: "systemd" }).split("\n");
+    expect(unit).toContain(`WorkingDirectory=${wt}`);
+    expect(unit).toContain(
+      `ExecStart="/bin/bash" "/opt/risa/loops/service-run.sh" "${wt}" "web" "--" "pnpm dev"`,
+    );
+  });
+
+  it("leaves a main record's unit as it was, dir or not", () => {
+    for (const kind of /** @type {const} */ (["launchd", "systemd"]))
+      expect(unitFor(svc({ dir: main, env: { A: "1" } }), { root: "/opt/risa", path: "/bin", kind })).toBe(
+        unitFor(svc({ env: { A: "1" } }), { root: "/opt/risa", path: "/bin", kind }),
+      );
+  });
+
+  it("gives a copy no login plist, and RISA_WORKTREE, the base RISA_SERVICE and its own PORT", () => {
+    const c = copy();
+    expect(c.name).toBe("web@slice-4");
+    const { file } = restart(c, { env });
+    expect(file).toBe(join(root, "services", `${LABEL}.slice-4.plist`));
+    expect(existsSync(join(root, "LaunchAgents", `${LABEL}.slice-4.plist`))).toBe(false);
+    const v = vars(readFileSync(file, "utf8"));
+    expect(v).toMatchObject({
+      PORT: "6100",
+      RISA_SERVICE: "web",
+      RISA_WORKTREE: "slice-4",
+      ORIGIN: "http://127.0.0.1:6100",
+      HOME_DIR: main,
+    });
+    expect(readFileSync(file, "utf8")).toMatch(
+      new RegExp(`<key>WorkingDirectory</key>\\s*<string>${WT()}</string>`),
+    );
+    const sd = unitFor(c, { root: "/opt/risa", path: "/bin", kind: "systemd" }).split("\n");
+    expect(sd).toContain('Environment="RISA_WORKTREE=slice-4"');
+    expect(sd).toContain('Environment="RISA_SERVICE=web"');
+    expect(sd).toContain('Environment="PORT=6100"');
+  });
+
+  it("clears only the copy's own starts and runs its needs in the worktree", () => {
+    const mainDir = join(main, ".loops", ".services");
+    const wtDir = join(WT(), ".loops", ".services");
+    mkdirSync(mainDir, { recursive: true });
+    mkdirSync(wtDir, { recursive: true });
+    const mainText = JSON.stringify({ sha: "abc", starts: [1, 2], backoffUntil: 9 });
+    for (const n of ["web", "web@slice-4"]) writeFileSync(join(mainDir, `${n}.json`), mainText);
+    writeFileSync(
+      join(wtDir, "web@slice-4.json"),
+      JSON.stringify({ sha: "def", starts: [3], backoffUntil: 7 }),
+    );
+    writeFileSync(join(WT(), "only-here"), "");
+    restart(copy({ needs: ["test -f only-here"] }), { env });
+    expect(JSON.parse(readFileSync(join(wtDir, "web@slice-4.json"), "utf8"))).toEqual({ sha: "def" });
+    for (const n of ["web", "web@slice-4"])
+      expect(readFileSync(join(mainDir, `${n}.json`), "utf8")).toBe(mainText);
+    expect(() => restart(svc({ needs: ["test -f only-here"] }), { env })).toThrow(/need failed/);
+  });
+
+  it("removes a copy: unloads it and deletes its plist, and twice in a row is fine", () => {
+    const c = copy();
+    const { file } = restart(c, { env });
+    writeFileSync(calls, "");
+    remove(c, { env });
+    expect(logged()).toEqual([`launchctl bootout ${domain}/${c.label}`]);
+    expect(existsSync(file)).toBe(false);
+    expect(serviceHost(env).pidOf(c.label)).toBe(null);
+    expect(() => remove(c, { env })).not.toThrow();
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("removes a login plist too", () => {
+    const { file } = restart(svc({ atLogin: true }), { env });
+    expect(file).toBe(join(root, "LaunchAgents", `${LABEL}.plist`));
+    remove(svc({ atLogin: true }), { env });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("removes a systemd unit: stops, disables, deletes and forgets it, twice in a row", () => {
+    const e = systemdEnv();
+    const c = copy();
+    const { file } = restart(c, { env: e });
+    expect(logged()).toContain(`systemctl --user start ${c.label}.service`);
+    writeFileSync(calls, "");
+    expect(remove(c, { env: e })).toEqual({ forgot: { ok: true, out: "" } });
+    expect(logged()).toEqual([
+      `systemctl --user stop ${c.label}.service`,
+      `systemctl --user disable ${c.label}.service`,
+      "systemctl --user daemon-reload",
+    ]);
+    expect(existsSync(file)).toBe(false);
+    expect(() => remove(c, { env: e })).not.toThrow();
+  });
+});
+
 describe("service-run.sh", () => {
   const RUN = join(HERE, "service-run.sh");
   const dir = () => join(main, ".loops", ".services");
@@ -360,5 +485,35 @@ describe("service-run.sh", () => {
     const log = readFileSync(join(dir(), "web.log"), "utf8");
     expect(log).toContain("hello");
     expect(log.length).toBeLessThan(1024);
+  });
+
+  it("keeps a copy's state and log under the directory it runs in", () => {
+    const wt = join(root, "wt");
+    spawnSync("git", ["init", "-q", wt]);
+    spawnSync("git", [
+      "-C",
+      wt,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "wt",
+    ]);
+    const r = runGroup("bash", [RUN, wt, "web@wt", "--", "true"], {
+      cwd: wt,
+      encoding: "utf8",
+      limit: 30,
+      env: { ...process.env, PORT: "6100", RISA_SERVICE: "web" },
+    });
+    expect(r.status).toBe(0);
+    const head = spawnSync("git", ["-C", wt, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+    const s = JSON.parse(readFileSync(join(wt, ".loops", ".services", "web@wt.json"), "utf8"));
+    expect(s.sha).toBe(head);
+    expect(existsSync(join(wt, ".loops", ".services", "web@wt.log"))).toBe(true);
+    expect(existsSync(join(dir(), "web@wt.json"))).toBe(false);
   });
 });

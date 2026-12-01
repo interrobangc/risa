@@ -1,0 +1,145 @@
+// The ports of worktree copies (the services-3 PRD, _Ports_). This module owns the
+// allocation file <main>/.loops/.services/ports.json, { "<service>": { "<worktree
+// path>": port } }; nothing else reads or writes it.
+//
+// - portFor(main, { name, range }, worktree, { listening, stop }): the port recorded
+//   for that service and worktree, else the lowest in range ([from, to], or the
+//   record's worktreePorts) that is neither recorded nor listening, recorded. First it
+//   reaps each recorded worktree path that no longer exists, calling stop(service,
+//   worktree); a stop that throws keeps that record for the next try. No free port
+//   throws naming the range. listening(port) defaults to a 200 ms TCP connect to
+//   127.0.0.1.
+// - release(main, worktree): drops every record for that worktree; returns
+//   [{ service, port }].
+// - copies(main): [{ service, worktree, port, gone }], gone when the worktree path no
+//   longer exists.
+//
+// A missing or unreadable file reads as empty; writes are whole-file, through a temp
+// file and a rename.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { join } from "node:path";
+
+/** How long the default listening probe waits for a connect, in ms. */
+export const PROBE_MS = 200;
+
+/** The allocation file of the main checkout MAIN. */
+export const portsFile = (main) => join(main, ".loops", ".services", "ports.json");
+
+/** The file's object, keeping only well-formed records; {} when missing or unreadable. */
+function read(main) {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(portsFile(main), "utf8"));
+  } catch {
+    return {};
+  }
+  const out = {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+  for (const [service, byTree] of Object.entries(parsed)) {
+    if (!byTree || typeof byTree !== "object" || Array.isArray(byTree)) continue;
+    const kept = {};
+    for (const [worktree, port] of Object.entries(byTree)) {
+      if (Number.isInteger(port)) kept[worktree] = port;
+    }
+    if (Object.keys(kept).length) out[service] = kept;
+  }
+  return out;
+}
+
+/** Write DATA whole, through a temp file and a rename; empty services are dropped. */
+function write(main, data) {
+  const file = portsFile(main);
+  mkdirSync(join(main, ".loops", ".services"), { recursive: true });
+  const kept = Object.fromEntries(Object.entries(data).filter(([, t]) => Object.keys(t).length));
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(kept, null, 2)}\n`);
+  renameSync(tmp, file);
+}
+
+/** Whether something accepts a TCP connect on 127.0.0.1:PORT within PROBE_MS. */
+export function isListening(port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    const done = (yes) => {
+      socket.destroy();
+      resolve(yes);
+    };
+    socket.setTimeout(PROBE_MS, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+
+/**
+ * The port of service SVC's copy in WORKTREE: the recorded one, else the lowest free in
+ * its range, recorded.
+ * @param {string} main
+ * @param {{ name: string, range?: [number, number] | null, worktreePorts?: [number, number] | null }} svc
+ * @param {string} worktree
+ * @param {{ listening?: (port: number) => boolean | Promise<boolean>, stop?: (service: string, worktree: string) => unknown }} [opts]
+ */
+export async function portFor(main, svc, worktree, { listening = isListening, stop = () => {} } = {}) {
+  const range = svc.range ?? svc.worktreePorts;
+  if (!Array.isArray(range) || range.length !== 2) {
+    throw new Error(`${svc.name}: no worktreePorts range`);
+  }
+  const [from, to] = range;
+  const data = read(main);
+  for (const [service, byTree] of Object.entries(data)) {
+    for (const tree of Object.keys(byTree)) {
+      if (existsSync(tree)) continue;
+      try {
+        await stop(service, tree);
+      } catch {
+        continue;
+      }
+      delete byTree[tree];
+    }
+  }
+  const mine = (data[svc.name] ??= {});
+  if (Number.isInteger(mine[worktree])) {
+    write(main, data);
+    return mine[worktree];
+  }
+  const taken = new Set(Object.values(data).flatMap((t) => Object.values(t)));
+  for (let port = from; port <= to; port++) {
+    if (taken.has(port) || (await listening(port))) continue;
+    mine[worktree] = port;
+    write(main, data);
+    return port;
+  }
+  write(main, data);
+  throw new Error(`${svc.name}: no free port in worktreePorts ${from}-${to}`);
+}
+
+/**
+ * Drop every record for WORKTREE; the copies it held.
+ * @returns {{ service: string, port: number }[]}
+ */
+export function release(main, worktree) {
+  const data = read(main);
+  const freed = [];
+  for (const [service, byTree] of Object.entries(data)) {
+    if (!(worktree in byTree)) continue;
+    freed.push({ service, port: byTree[worktree] });
+    delete byTree[worktree];
+  }
+  if (freed.length) write(main, data);
+  return freed;
+}
+
+/**
+ * Every recorded copy.
+ * @returns {{ service: string, worktree: string, port: number, gone: boolean }[]}
+ */
+export function copies(main) {
+  return Object.entries(read(main)).flatMap(([service, byTree]) =>
+    Object.entries(byTree).map(([worktree, port]) => ({
+      service,
+      worktree,
+      port,
+      gone: !existsSync(worktree),
+    })),
+  );
+}

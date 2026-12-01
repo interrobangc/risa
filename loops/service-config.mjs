@@ -7,9 +7,14 @@
 //   missing file is no services; unreadable JSON or a wrong shape is a problem.
 // - servicesFor({ config, file, main }): { services, problems }. Each record holds
 //   name, label, command, health (or null), needs, preflight (or null), port, serve,
-//   atLogin, origins, restartOnLand, env and main, sorted by name. An entry with a
-//   problem is skipped and the rest load. The file's own problems stay in
-//   file.problems: a caller prints both.
+//   atLogin, origins, restartOnLand, worktreePorts (or null), env, envLines (the raw
+//   env lines), main and dir (where it runs and keeps state: main), sorted by name. An
+//   entry with a problem is skipped and the rest load; so is one whose worktreePorts
+//   holds any entry's port or overlaps another range anywhere in the file. The file's
+//   own problems stay in file.problems: a caller prints both.
+// - copyOf(svc, { worktree, port }): the record for a service's copy in a worktree.
+//   Pure; the one way a copy is built.
+// - worktreeName(path): a worktree's name in a copy's name and label.
 // - serviceEnv(svc, { preflight }): the env a service, its health check and its
 //   preflight run with. Pure; the one place that env is built.
 //
@@ -20,26 +25,30 @@
 // The machine file's shape:
 //   { "repos": [ { "path": "<main checkout>", "services": { "<name>":
 //       { "port": 5175, "serve": ["https:443 -> http://127.0.0.1:5175"], "atLogin": false,
-//         "origins": ["https://web.example.test"], "restartOnLand": false } } } ] }
+//         "origins": ["https://web.example.test"], "restartOnLand": false,
+//         "worktreePorts": [5300, 5309] } } } ] }
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { CONFIG_NAME, sharedNames } from "./config.mjs";
 
 export const SERVICES_DIR = ".risa";
 export const SERVICES_NAME = "services.json";
 
 /** The keys a machine's service entry may hold. */
-const ENTRY_KEYS = ["port", "serve", "atLogin", "origins", "restartOnLand"];
+const ENTRY_KEYS = ["port", "serve", "atLogin", "origins", "restartOnLand", "worktreePorts"];
 
 /** Env names Risa sets itself, which a service's env lines may not. */
-const RESERVED_ENV = ["PATH", "PORT", "RISA_SERVICE", "RISA_PREFLIGHT"];
+const RESERVED_ENV = ["PATH", "PORT", "RISA_SERVICE", "RISA_PREFLIGHT", "RISA_WORKTREE"];
 
 /** The placeholders an env line's template may read. */
 const PLACEHOLDERS = ["port", "origin", "main", "name"];
 
 /** @param {unknown} v */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** @param {unknown} v a whole number from 1024 to 65535 */
+const isPort = (v) => Number.isInteger(v) && Number(v) >= 1024 && Number(v) <= 65535;
 
 /** @param {unknown} v */
 const oneLine = (v) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
@@ -69,7 +78,9 @@ export function servicesPath(env = process.env) {
  * @typedef {{ repos: ServicesRepo[], problems: string[] }} ServicesFile
  * @typedef {{ name: string, label: string, command: string, health: string | null,
  *   needs: string[], preflight: string | null, port: number, serve: string[], atLogin: boolean,
- *   origins: string[], restartOnLand: boolean, env: Record<string, string>, main: string }} Service
+ *   origins: string[], restartOnLand: boolean, worktreePorts: [number, number] | null,
+ *   env: Record<string, string>, envLines: string[], main: string, dir: string,
+ *   base?: string }} Service
  */
 
 /**
@@ -129,8 +140,7 @@ function entryProblems(entry, at) {
   /** @type {string[]} */
   const problems = [];
   if (e.port === undefined) problems.push(`${at}.port: missing`);
-  else if (!Number.isInteger(e.port) || Number(e.port) < 1024 || Number(e.port) > 65535)
-    problems.push(`${at}.port: must be a whole number from 1024 to 65535`);
+  else if (!isPort(e.port)) problems.push(`${at}.port: must be a whole number from 1024 to 65535`);
   if (e.atLogin !== undefined && typeof e.atLogin !== "boolean")
     problems.push(`${at}.atLogin: must be true or false`);
   if (e.serve !== undefined && !(Array.isArray(e.serve) && e.serve.every(oneLine)))
@@ -139,7 +149,53 @@ function entryProblems(entry, at) {
     problems.push(`${at}.origins: must be a list of http:// or https:// URLs`);
   if (e.restartOnLand !== undefined && typeof e.restartOnLand !== "boolean")
     problems.push(`${at}.restartOnLand: must be true or false`);
+  if (e.worktreePorts !== undefined && !isRange(e.worktreePorts))
+    problems.push(`${at}.worktreePorts: must be [from, to], whole numbers from 1024 to 65535, from <= to`);
   return problems;
+}
+
+/** @param {unknown} v [from, to], each a port, from <= to */
+const isRange = (v) => Array.isArray(v) && v.length === 2 && v.every(isPort) && v[0] <= v[1];
+
+/**
+ * The range problems across the whole file, every repo: each entry whose worktreePorts
+ * holds any entry's port (its own too) or overlaps another entry's range, keyed by
+ * "<repo path>\0<name>", each problem naming both. Entries with their own problems
+ * are left out: they never run.
+ * @param {ServicesFile} file
+ * @returns {Map<string, string[]>}
+ */
+function rangeProblems(file) {
+  /** @type {{ key: string, at: string, port: number, range: [number, number] | null }[]} */
+  const entries = [];
+  for (const repo of file.repos) {
+    const home = resolve(repo.path);
+    for (const [name, entry] of Object.entries(repo.services)) {
+      const at = `${home}: services.${name}`;
+      if (entryProblems(entry, at).length) continue;
+      const e = /** @type {Record<string, any>} */ (entry);
+      entries.push({ key: `${home}\0${name}`, at, port: e.port, range: e.worktreePorts ?? null });
+    }
+  }
+  /** @type {Map<string, string[]>} */
+  const found = new Map();
+  const add = (/** @type {string} */ key, /** @type {string} */ problem) =>
+    found.set(key, [...(found.get(key) ?? []), problem]);
+  const show = (/** @type {[number, number]} */ r) => `[${r[0]}, ${r[1]}]`;
+  for (const a of entries) {
+    if (!a.range) continue;
+    const [from, to] = a.range;
+    for (const b of entries) {
+      if (b.port >= from && b.port <= to)
+        add(a.key, `${a.at}.worktreePorts: ${show(a.range)} holds ${b.at}.port ${b.port}; it doesn't run`);
+      if (b !== a && b.range && b.range[0] <= to && from <= b.range[1])
+        add(
+          a.key,
+          `${a.at}.worktreePorts: ${show(a.range)} overlaps ${b.at}.worktreePorts ${show(b.range)}; it doesn't run`,
+        );
+    }
+  }
+  return found;
 }
 
 /**
@@ -188,17 +244,61 @@ function expandEnv(lines, { name, port, origins, main }) {
 /**
  * The env a service, its health check and its preflight run with: PORT (not for a
  * preflight, which must never bind the live port), RISA_SERVICE, RISA_PREFLIGHT=1 for
- * a preflight, then the service's expanded env lines. Pure.
- * @param {Pick<Service, "name" | "port" | "env">} svc
+ * a preflight, then the service's expanded env lines. A copy (base set) gets its base
+ * name as RISA_SERVICE and RISA_WORKTREE its worktree's name. Pure.
+ * @param {Pick<Service, "name" | "port" | "env"> & Partial<Pick<Service, "base" | "dir">>} svc
  * @param {{ preflight?: boolean }} [opts]
  * @returns {Record<string, string>}
  */
 export function serviceEnv(svc, { preflight = false } = {}) {
   return {
     ...(preflight ? {} : { PORT: String(svc.port) }),
-    RISA_SERVICE: svc.name,
+    RISA_SERVICE: svc.base ?? svc.name,
+    ...(svc.base && svc.dir ? { RISA_WORKTREE: worktreeName(svc.dir) } : {}),
     ...(preflight ? { RISA_PREFLIGHT: "1" } : {}),
     ...svc.env,
+  };
+}
+
+/**
+ * A worktree's name as a copy's name and label take it: its directory's name,
+ * lowercased, each run of anything outside a-z0-9 made "-".
+ * @param {string} path
+ */
+export function worktreeName(path) {
+  return basename(resolve(path))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+}
+
+/**
+ * The record for a service's copy in a worktree: name <name>@<wt>, base the declared
+ * name, label <label>.<wt>, dir the worktree, the given port, and no serve lines,
+ * origins, atLogin or restartOnLand. Its env lines are filled in again: {port} the
+ * copy's port, {origin} http://127.0.0.1:<port>, {main} still the main checkout, {name}
+ * the declared name. Pure.
+ * @param {Service} svc a main service's record
+ * @param {{ worktree: string, port: number }} at
+ * @returns {Service}
+ */
+export function copyOf(svc, { worktree, port }) {
+  const dir = resolve(worktree);
+  const wt = worktreeName(dir);
+  const base = svc.base ?? svc.name;
+  const origin = `http://127.0.0.1:${port}`;
+  const { env } = expandEnv(svc.envLines, { name: base, port, origins: [origin], main: svc.main });
+  return {
+    ...svc,
+    name: `${base}@${wt}`,
+    base,
+    label: `${svc.label}.${wt}`,
+    port,
+    serve: [],
+    atLogin: false,
+    origins: [],
+    restartOnLand: false,
+    env,
+    dir,
   };
 }
 
@@ -216,6 +316,7 @@ export function servicesFor({ config, file, main }) {
   const problems = [];
   const repos = file.repos.filter((r) => resolve(r.path) === home);
   if (!repos.length) return { services: [], problems };
+  const ranges = rangeProblems(file);
   /** @type {Service[]} */
   const wanted = [];
   for (const repo of repos)
@@ -233,6 +334,11 @@ export function servicesFor({ config, file, main }) {
       const found = entryProblems(entry, at);
       if (found.length) {
         problems.push(...found);
+        continue;
+      }
+      const crossed = ranges.get(`${home}\0${name}`);
+      if (crossed) {
+        problems.push(...crossed);
         continue;
       }
       const e = /** @type {Record<string, any>} */ (entry);
@@ -254,8 +360,11 @@ export function servicesFor({ config, file, main }) {
         atLogin: e.atLogin ?? false,
         origins,
         restartOnLand: e.restartOnLand ?? false,
+        worktreePorts: e.worktreePorts ?? null,
         env: expanded.env,
+        envLines: decl.env ?? [],
         main: home,
+        dir: home,
       });
     }
   /** @type {Map<number, string[]>} */

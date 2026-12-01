@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { SERVE_UNKNOWN, readServe, serveCheck, serveReport } from "./service-serve.mjs";
+import { SERVE_MISSING, SERVE_UNKNOWN, readServe, serveCheck, serveReport } from "./service-serve.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./service-cli.mjs", import.meta.url).pathname;
@@ -73,6 +73,15 @@ describe("serveReport", () => {
     const funnel = { ...SERVED, AllowFunnel: { [`${HOST}:443`]: true, [`${HOST}:10000`]: true } };
     expect(serveReport(web, funnel)).toEqual([`funnel is on for ${HOST}:443`]);
   });
+
+  it("warns a service with no serve lines only of funnel to its own port", () => {
+    const own = { TCP: { 5175: { TCPForward: "127.0.0.1:5175" } } };
+    expect(serveReport({ port: 5175, serve: [] }, own)).toEqual([]);
+    expect(serveReport({ port: 5175 }, { ...own, AllowFunnel: { [`${HOST}:5175`]: true } })).toEqual([
+      `funnel is on for ${HOST}:5175`,
+    ]);
+    expect(serveReport({ port: 5175 }, { ...SERVED, AllowFunnel: { [`${HOST}:443`]: true } })).toEqual([]);
+  });
 });
 
 describe("readServe", () => {
@@ -81,9 +90,9 @@ describe("readServe", () => {
     expect(readServe({ ...process.env, RISA_TAILSCALE: tailscale(dir, SERVED) })).toEqual(SERVED);
   });
 
-  it("returns null with no binary, on a failure, and past its bound", () => {
+  it("returns SERVE_MISSING with no binary, and null on a failure and past its bound", () => {
     const dir = realpathSync(testTempDir("serve-read-"));
-    expect(readServe({ ...process.env, RISA_TAILSCALE: join(dir, "missing") })).toBeNull();
+    expect(readServe({ ...process.env, RISA_TAILSCALE: join(dir, "missing") })).toBe(SERVE_MISSING);
     expect(readServe({ ...process.env, RISA_TAILSCALE: stub(dir, "fails", "exit 1") })).toBeNull();
     const slow = stub(dir, "slow", "exec sleep 30");
     const t = Date.now();
@@ -91,15 +100,56 @@ describe("readServe", () => {
     expect(Date.now() - t).toBeLessThan(5000);
   });
 
-  it("is not read for services with no serve lines, and unknown when it can't be", () => {
+  it("is not read for an empty service list, and unknown when it can't be", () => {
     let reads = 0;
     const read = () => (reads++, null);
-    expect(serveCheck([{ name: "a", port: 5175, serve: [] }], { read })).toEqual({
+    expect(serveCheck([], { read })).toEqual({ warnings: new Map(), unknown: false });
+    expect(reads).toBe(0);
+    expect(serveCheck([{ name: "a", ...web }], { read }).unknown).toBe(true);
+    expect(serveCheck([{ name: "a", port: 5175, serve: [] }], { read }).unknown).toBe(true);
+  });
+
+  it("is read for a service with no serve lines: funnel to its port warns, a plain serve doesn't", () => {
+    const plain = { TCP: { 5175: { TCPForward: "127.0.0.1:5175" } } };
+    const funnel = { ...plain, AllowFunnel: { [`${HOST}:5175`]: true } };
+    const a = { name: "a", port: 5175, serve: [] };
+    expect(serveCheck([a], { read: () => funnel })).toEqual({
+      warnings: new Map([["a", [`funnel is on for ${HOST}:5175`]]]),
+      unknown: false,
+    });
+    expect(serveCheck([a], { read: () => plain })).toEqual({
+      warnings: new Map([["a", []]]),
+      unknown: false,
+    });
+  });
+
+  it("is quiet with no tailscale binary and no serve lines, unknown with serve lines", () => {
+    const dir = realpathSync(testTempDir("serve-check-"));
+    const env = { ...process.env, RISA_TAILSCALE: join(dir, "missing") };
+    expect(
+      serveCheck(
+        [
+          { name: "a", port: 5175, serve: [] },
+          { name: "b", port: 5176 },
+        ],
+        { env },
+      ),
+    ).toEqual({
       warnings: new Map(),
       unknown: false,
     });
-    expect(reads).toBe(0);
-    expect(serveCheck([{ name: "a", ...web }], { read }).unknown).toBe(true);
+    expect(
+      serveCheck(
+        [
+          { name: "a", port: 5175 },
+          { name: "b", ...web },
+        ],
+        { env },
+      ),
+    ).toEqual({
+      warnings: new Map(),
+      unknown: true,
+    });
   });
 });
 

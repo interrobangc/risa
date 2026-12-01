@@ -376,6 +376,7 @@ esac`,
       `--user is-active ${LABEL}.timer`,
       `--user disable --now ${LABEL}.timer`,
       `--user stop ${LABEL}.service`,
+      "--user daemon-reload",
     ]);
     expect(run("remove").stdout).toMatch(/No watchdog systemd units were installed/);
   });

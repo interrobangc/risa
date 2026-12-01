@@ -6,6 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **Services, part 3: worktree copies:** a machine's `services.json` entry takes `worktreePorts` (`[from, to]`; set it once the pinned release reads it: an older one skips the entry). Then `risa service restart <name>` in a worktree runs a copy `<name>@<wt>` on that worktree's code, on a port from the range, with `RISA_WORKTREE` set; main `risa service status` lists copies without failing on them; `risa rm` removes them. Tailscale is read whenever a service is listed: funnel to any service's port warns, and a machine with no tailscale and no serve lines gets no `serve: unknown` (RISA-1393).
 - **Console messages to any session:** `risa message --console` takes a `to` naming any recorded session (`prd-<topic>`, `plan-<topic>`, `slice-<topic>-<n>`, `backlog`…), filed in that session's own mailbox (`.loops/.messages-to/<session>/`) and delivered by its hook at its next tool call. A session on another machine gets it through the inbox queue: every machine with the project's inbox now runs the message watcher, away mode on a machine that isn't the home, taking only its own live sessions' messages; the home drops one no machine takes within 24 hours. A subagent slice can't be addressed (refused, naming its orchestrator). A project does nothing (RISA-1301).
 
 ## v0.6.6
