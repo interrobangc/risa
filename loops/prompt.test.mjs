@@ -931,9 +931,12 @@ describe("plan and backlog", () => {
     expect(plan).toContain("report the decisions you assumed");
   });
 
-  it("both planner prompts explore through at most two Sonnet helpers whose surveys are saved as research", () => {
+  it("both planner prompts explore through at most two Sonnet helpers whose surveys the planner saves as research", () => {
     for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
-      expect(plan).toContain('`pnpm prd research append plan-T "<survey>"`');
+      expect(plan).toContain(
+        "save each yourself with `pnpm prd research append plan-T --from <file>` (or the text; skip it when it fails: no store), never asking a helper to",
+      );
+      expect(plan).not.toMatch(/and saves it with `pnpm prd research append/);
       expect(plan).toContain('`model: "sonnet"`');
       expect(plan).toContain("at most two");
       expect(plan).toContain("Read only the files the surveys cite");

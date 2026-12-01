@@ -13,7 +13,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 5. **The skeptic pass** (below), then land and report.
 6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
 
-**Exploring (step 1) through helpers.** Code, docs, preferences, past PRDs and plans go to one or two read-only helpers, one narrow question each: Sonnet for surveys, Opus for reasoning you must trust; a one-line lookup stays inline. Each survey (about 40 lines citing `path` and functions) is saved with `{{prd}} research append plan-<topic>`; read only the files it cites. Decisions, asks, skeptics and writing stay yours; never run the planner as a subagent.
+**Exploring (step 1) through helpers.** Code, docs, preferences, past PRDs and plans go to one or two read-only helpers, one narrow question each: Sonnet for surveys, Opus for reasoning you must trust; one-line lookups stay inline. Each returns a survey (about 40 lines citing `path` and functions) you save with `{{prd}} research append plan-<topic>`; read only its cited files. Decisions, asks, skeptics and writing stay yours; never run the planner as a subagent.
 
 **Past the context watch's hard limit:** commit with a _Hand-over_ section atop the plan, then `{{prd}} rotate --self` as the prompt says.
 
