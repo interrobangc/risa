@@ -225,6 +225,24 @@ describe("checkAnchors", () => {
     expect(r.misses).toEqual([{ slice: 1, kind: "path", path: "loops/t.test.mjs" }]);
   });
 
+  it("passes a file the slice's own code writes, at every mention, but not a plain mention (RISA-1428)", () => {
+    const writes = [
+      "- It writes `landed.json` (`{ id, sha, at }`, atomically) under `<main>/.loops/.services/` and spawns `wait`.",
+      "- It exits 0 when `landed.json`'s `id` differs from its own.",
+    ].join("\n");
+    expect(checkAnchors({ planText: plan(writes), base }).misses).toEqual([]);
+    const under = "Keep `state.json` (`{ id }`) under `<main>/.loops/.services/`; read `state.json` again.";
+    expect(checkAnchors({ planText: plan(under), base }).misses).toEqual([]);
+    const plain = "Read `landed.json`'s `id` before each restart.";
+    expect(checkAnchors({ planText: plan(plain), base }).misses).toEqual([
+      { slice: 1, kind: "path", path: "landed.json" },
+    ]);
+    const repoDir = "Keep `state.json` under `scripts/loops/`.";
+    expect(checkAnchors({ planText: plan(repoDir), base }).misses).toEqual([
+      { slice: 1, kind: "path", path: "state.json" },
+    ]);
+  });
+
   it("skips a slice with no table row that a merge subject for its topic names", () => {
     const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
     const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
