@@ -220,7 +220,6 @@ export function useDispatchRepo() {
       "slice-handoff.mjs",
       "heartbeat.mjs",
       "keep-alive.mjs",
-      "on-demand.mjs",
       "session-requests.mjs",
       "notices.mjs",
       "messages.mjs",
