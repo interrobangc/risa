@@ -8,7 +8,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Models
 
-**Coding goes to opus or stronger:** any slice or fix with real logic (state, sync, permissions, new UX, refactors, unexplained bugs); if unsure it's mechanical, it isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic: a rename, moving files, an edit spelled out line by line). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Redo a thin result on opus.
+**Coding goes to opus or stronger:** any slice or fix with real logic (state, sync, permissions, new UX, refactors, unexplained bugs); unsure if mechanical? It isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic: renames, moves, line-by-line edits). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Redo a thin result on opus.
 
 ## Recovery
 
@@ -27,7 +27,7 @@ PRDs run side by side and land alone:
 
 ## The check gate
 
-`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait for it. Tier none (docs, tooling) runs tooling tests only; with the tier data's `toolingTier`, tooling proposes that tier, so CI stands in. A sync sharing no file from a green trunk tip keeps the verdict. `waveTier` caps a wave before the PRD's last, which takes the PRD's highest.
+`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests; the tier data's `toolingTier` makes tooling propose that tier. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait: CI retests. `waveTier` caps a wave before the PRD's last, which takes the PRD's highest.
 
 ## Docs at landing
 

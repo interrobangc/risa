@@ -179,21 +179,147 @@ exit 0
     expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
-  it("refuses a shared file", () => {
+  it("syncs over a shared file, and leaves a merge that conflicts to finish", () => {
     started({ "web/a.ts": "mine", [OWN]: "own" });
     toDev({ "web/a.ts": "theirs" });
     const r = go();
     expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain("land syncs prd/throwaway-x, and CI tests the synced tip");
     expect(r.stderr).toContain("has moved since prd/throwaway-x last synced");
     expect(r.stderr).toContain("changed web/a.ts");
+    expect(r.stderr).toContain("land's sync stopped: finish the merge in");
+    expect(r.stderr).not.toContain("prd check");
     expect(steps()).toEqual([]);
+  });
+
+  // landing-ci-only: where a sync fixes the drift and a CI tier runs, land syncs the
+  // branch itself and the gate tests the synced tip; no local check runs.
+  describe("syncing instead of refusing", () => {
+    const green = (tip = "") => ({
+      version: 1,
+      commit: tip,
+      runId: "902",
+      tier: "components",
+      ranTier: "components",
+      kind: "green",
+      flaky: [],
+      brake: { jobs: [], tests: [], files: [] },
+      failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
+    });
+    const ciGreen = () =>
+      writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green() }));
+    const synced = () => {
+      expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "prd/throwaway-x"));
+      expect(
+        execFileSync("git", ["-C", repo, "merge-base", "--is-ancestor", "dev", "prd/throwaway-x"]).length,
+      ).toBe(0);
+    };
+
+    it("syncs when dev brings a package.json, and lands on the synced tip's CI run", () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "web/package.json": "x" });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("web/package.json");
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(r.stdout).toContain("check: CI green at components");
+      expect(steps()).toEqual([]);
+      synced();
+    });
+
+    it("syncs and reruns CI when the merged result doesn't typecheck", () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "web/dev.ts": "d" });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1", PNPM_FAIL: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(steps()).toEqual(["typegen", "typecheck"]);
+      expect(r.stdout).toContain("the merged result doesn't typecheck): land syncs");
+      expect(r.stdout).not.toContain("landed on an unsynced tip");
+      synced();
+    });
+
+    it("refuses after RISA_LAND_SYNC_MAX syncs", () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "web/package.json": "x" });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("land synced it 0 times already");
+      atTip();
+    });
+
+    it("stops the gate when dev moves onto a shared file under it, cancels the run, syncs and lands", async () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      ciGreen();
+      const pending = join(root, "pending");
+      const cancels = join(root, "cancels.log");
+      writeFileSync(pending, "");
+      const first = git("rev-parse", "prd/throwaway-x");
+      let out = "";
+      const child = spawn(
+        "bash",
+        ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        {
+          cwd: repo,
+          env: {
+            ...process.env,
+            ...env(),
+            PATH: `${join(root, "bin")}:${process.env.PATH}`,
+            RISA_PR_THROWAWAY: "1",
+            PR_HEAD: first,
+            PR_HEAD_REMOTE: "1",
+            RISA_LAND_WATCH: "1",
+            GH_RUN_PENDING: pending,
+            GH_CANCEL_LOG: cancels,
+          },
+        },
+      );
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      const code = new Promise((done) => child.on("exit", done));
+      const live = join(root, "fixture.json.902");
+      await expect
+        .poll(() => existsSync(live) && readFileSync(live, "utf8") === first, { timeout: scaledWait(30_000) })
+        .toBe(true);
+      // A shared file from elsewhere, pushed to origin while the run is in progress.
+      const other = join(root, "other");
+      execFileSync("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
+      mkdirSync(join(other, "web"), { recursive: true });
+      writeFileSync(join(other, "web", "b.ts"), "2");
+      writeFileSync(join(other, "web", "c.ts"), "c");
+      execFileSync("git", ["-C", other, "add", "-A"]);
+      execFileSync("git", [
+        "-C",
+        other,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=T",
+        "commit",
+        "-qm",
+        "moved",
+      ]);
+      execFileSync("git", ["-C", other, "push", "-q", "origin", "dev"]);
+      git("fetch", "-q", "origin", "dev");
+      git("merge", "-q", "--ff-only", "origin/dev");
+      expect(await code, out).toBe(0);
+      expect(out).toContain("moved under the gate");
+      expect(out).toContain("cancelled run 902 on ci/components/prd-throwaway-x");
+      expect(out).not.toContain("could not delete");
+      expect(readFileSync(cancels, "utf8").trim()).toBe("902");
+      expect(out).toContain("land syncs prd/throwaway-x");
+      expect(readFileSync(live, "utf8")).not.toBe(first);
+      synced();
+    });
   });
 
   it.each([
     ["a migration", "db/migrations/0001_x.sql"],
     ["a package.json", "web/package.json"],
     ["test setup", "db/test/setup.ts"],
-  ])("refuses dev bringing %s, naming it", (_kind, file) => {
+  ])("refuses dev bringing %s to a branch with no CI tier, naming it", (_kind, file) => {
     started();
     toDev({ [file]: "x" });
     const r = go();
@@ -453,7 +579,7 @@ exit 0
     atTip();
   });
 
-  it("lands nothing on a failing typecheck, and restores the worktree", () => {
+  it("lands nothing on a failing typecheck with no CI tier, and restores the worktree", () => {
     started();
     toDev({ "web/dev.ts": "d" });
     const r = go({ PNPM_FAIL: "1" });

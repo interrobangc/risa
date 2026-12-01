@@ -43,6 +43,17 @@
 # on origin/dev's tip after a fetch, or a live dev-brake notice; no verdict is not
 # a brake; an unreadable state warns), or with
 # RISA_UNSYNCED=off: those keep the drift refusal.
+# The land sync (land_sync; landing-ci-only): CI, not the machine, tests a synced
+# tip. Where the drift refusal is one a sync fixes (dev touched the branch's files or
+# brought something risky, --fixes, a failed or lease-less typecheck, a second move)
+# and a CI tier will run (a prd/ or hotfix/ branch, no --force, a tier above none),
+# land runs `sync --force` in the worktree itself, pushes the branch on the PR path
+# and sends the synced tip through the gate: no local check runs on it, and the
+# report and the to-test file say so. A merge that stops, a worktree missing, dirty
+# or off the tip, or RISA_LAND_SYNC_MAX (3) syncs keep the refusal.
+# The watcher: while the gate waits on CI, land reads the trunk every
+# RISA_LAND_WATCH seconds (30; off for none); a move a sync fixes stops the gate,
+# cancels the tip's run (ci cancel), syncs and requests a fresh run.
 # --tier <t>: the tier to wait for; the default is what the diff proposes
 # (check-plan.mjs). Below the proposal it needs --why "<reason>", and the report
 # names both; `none` under a real proposal takes --force. The gate
@@ -134,6 +145,7 @@ use_node || true
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
+resync_why="" land_syncs=0 synced_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
@@ -247,6 +259,39 @@ plan_text() {
   fi
 }
 
+# land_sync WHY → instead of the drift refusal, merge the trunk into the branch in
+# its worktree (`sync --force`) and let CI test the synced tip: no local check runs
+# on it. Only where a CI gate will run (a prd/ or hotfix/ branch, no --force, a tier
+# above none), from a clean worktree at the branch's tip, at most LAND_SYNC_MAX times
+# a landing; else, or on a merge that stops, the drift refusal. On the PR path the
+# branch goes to origin (never forced), and a
+# landing past its PR check reads the PR again (pr_ready).
+LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
+land_sync() {
+  local why=$1 out
+  resync_why=""
+  [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force && -n $tier && $tier != none ]] ||
+    drift_refusal "$why"
+  ((land_syncs < LAND_SYNC_MAX)) || drift_refusal "$why; land synced it $land_syncs times already"
+  [[ -d $dir ]] || drift_refusal "$why"
+  [[ $(git -C "$dir" rev-parse HEAD) == $(git -C "$main" rev-parse "$branch") ]] || drift_refusal "$why; $dir isn't at $branch's tip"
+  [[ -z $(git -C "$dir" status --porcelain) ]] || drift_refusal "$why; uncommitted changes in $dir"
+  echo "$drift_ref moved ($why): land syncs $branch, and CI tests the synced tip"
+  out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
+    printf '%s\n' "$out" >&2
+    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), then land again"
+  }
+  land_syncs=$((land_syncs + 1))
+  unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
+  synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): no local check ran on the synced tip, only CI's $tier tier"
+  echo "synced: $(git -C "$main" rev-parse --short "$branch")"
+  if [[ $path == pr ]]; then
+    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+      die "land synced $branch but couldn't push it (never forced: if origin's copy has moved, find out why first); nothing landed"
+  fi
+  [[ -z ${pr_read:-} ]] || pr_ready
+}
+
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] ||
@@ -320,7 +365,7 @@ if [[ -z $resume ]]; then
   # Markdown past its last landing, `rm`, which lands a docs tail from the branch
   # with no worktree (RISA-1205); else the command that puts the worktree back.
   drift_refusal() {
-    [[ ! -d $dir ]] || die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in $dir first"
+    [[ ! -d $dir ]] || die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, then land again: the CI gate tests the synced tip"
     local back tail_kind=""
     case $branch in
       "$plan_prefix"*) back="${prd_cmd} plan $topic" ;;
@@ -334,16 +379,17 @@ if [[ -z $resume ]]; then
       empty | plan | docs)
         die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
     esac
-    die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` and \`${prd_cmd} check\` in it, and land again"
+    die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, and land again: the CI gate tests the synced tip"
   }
-  # judge_unsynced → the refusals that need no CI: sets unsynced, or refuses.
+  # judge_unsynced → the refusals that need no CI: sets unsynced, sets resync_why
+  # when a sync fixes it (land_sync runs once the tier is known), or refuses.
   judge_unsynced() {
     local go why
     [[ ${RISA_UNSYNCED:-} != off ]] || drift_refusal "RISA_UNSYNCED=off"
     [[ -z $force || -n $byuser ]] || drift_refusal "a skeptic's go doesn't cover an unsynced tip: sync, or --force --by-user on the user's word"
-    [[ -z $fixes ]] || drift_refusal "a landing with --fixes lands only synced"
+    if [[ -n $fixes ]]; then resync_why="a landing with --fixes lands only synced"; return 0; fi
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
-    [[ $go == go ]] || drift_refusal "$why"
+    if [[ $go != go ]]; then resync_why=$why; return 0; fi
     if ! docs_only "$drift_ref" "$branch"; then
       unsynced_tc=1
       [[ -d $dir ]] || drift_refusal "no worktree to typecheck the merge in"
@@ -393,17 +439,65 @@ if [[ -z $resume ]]; then
     echo "tier: $tierline"
     [[ $tier != none ]] || checkline="none needed (docs and tooling only)"
   fi
+  # A drift only a sync fixes: land syncs the branch itself when CI will test the
+  # synced tip (land_sync), else today's refusal.
+  [[ -z $resync_why ]] || land_sync "$resync_why"
 fi
+# trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
+# a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
+# drift is measured against origin.
+watch_seen=""
+trunk_needs_sync() {
+  local now go why
+  if [[ $drift_ref == origin/* ]]; then git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null || return 1; fi
+  now=$(git -C "$main" rev-parse "$drift_ref")
+  [[ $now != "$watch_seen" ]] || return 1
+  watch_seen=$now
+  [[ -n $(trunk_drift "$branch" "$drift_ref") ]] || return 1
+  if [[ ${RISA_UNSYNCED:-} == off || -n $fixes ]]; then
+    resync_why="$trunk moved while CI ran"
+    return 0
+  fi
+  IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
+  [[ $go != go ]] || return 1
+  resync_why="$why, while CI ran"
+}
 # run_gate → the CI gate on the tip, just before the merge. A refusal exits with
-# the verdict's code; nothing has landed.
+# the verdict's code; nothing has landed. The watcher: while the gate waits, a look
+# at the trunk every RISA_LAND_WATCH seconds (30; off for none); a move only a sync
+# fixes stops the gate, cancels the tip's run (ci cancel) and returns with
+# resync_why set, for land_sync and a fresh run.
 run_gate() {
   [[ -n $tier && $tier != none ]] || return 0
-  local out code=0 tip0 key value land_ok="" kind="" ran="" at=""
+  local out code=0 tip0 key value land_ok="" kind="" ran="" at="" pid every=${RISA_LAND_WATCH:-30} waited=0
   tip0=$(git -C "$main" rev-parse "$branch")
   gate_base=$(git -C "$main" rev-parse "$drift_ref")
+  watch_seen=$gate_base
   out=$(mktemp "${TMPDIR:-/tmp}/risa-land-gate.XXXXXX")
-  (cd "$main" && node "$ci_bin" gate "$branch" --tier "$tier" --base "$gate_base" --out "$out" \
-    ${fixes:+--fixes "$fixes"}) || code=$?
+  (cd "$main" && exec node "$ci_bin" gate "$branch" --tier "$tier" --base "$gate_base" --out "$out" \
+    ${fixes:+--fixes "$fixes"}) &
+  pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
+  if [[ $every != off ]]; then
+    while kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      waited=$((waited + 1))
+      ((waited >= every)) || continue
+      waited=0
+      kill -0 "$pid" 2>/dev/null && trunk_needs_sync || continue
+      kill -TERM "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null || true
+      trap - TERM INT
+      trap land_log_end EXIT
+      rm -f "$out"
+      echo "$drift_ref moved under the gate ($resync_why): stopping its run"
+      (cd "$main" && node "$ci_bin" cancel "$tip0") || echo "warning: couldn't cancel every run of ${tip0:0:7}" >&2
+      return 0
+    done
+  fi
+  wait "$pid" || code=$?
+  trap - TERM INT
+  trap land_log_end EXIT
   while IFS='=' read -r key value; do
     case $key in
       land) land_ok=$value ;; kind) kind=$value ;; ranTier) ran=$value ;;
@@ -421,6 +515,7 @@ run_gate() {
   echo "check: $checkline"
 }
 # typecheck_merge DEV → the temporary merge's typecheck, in a check lease taken
+# (a failed or lease-less one sets resync_why; other failures refuse),
 # from the main checkout (so the worktree's own leases can be told apart). TERM
 # and INT reach it: a background job ignores INT, so both go on as TERM. A
 # landing's check: it takes a freed slot ahead of slice checks (RISA_LEASE_PRIORITY).
@@ -437,12 +532,24 @@ typecheck_merge() {
   case $rc in
     0) ;;
     3) drift_refusal "the merge with $drift_ref conflicts" ;;
-    4) drift_refusal "the merged result doesn't typecheck" ;;
+    4) resync_why="the merged result doesn't typecheck"; return 0 ;;
     5) drift_refusal "its worktree holds a check or browser lease" ;;
     6) drift_refusal "$dir isn't clean at $branch's tip" ;;
-    75) drift_refusal "no check lease came free for the typecheck" ;;
+    75) resync_why="no check lease came free for the typecheck"; return 0 ;;
     *) drift_refusal "the typecheck stopped (exit $rc)" ;;
   esac
+}
+# gate_then_unsynced → the CI gate, then the unsynced landing; when either finds a
+# trunk move only a sync fixes, land_sync and round again, so the synced tip goes
+# through the gate. A trunk move a gate saw no sign of is judged after it.
+gate_then_unsynced() {
+  while :; do
+    run_gate
+    if [[ -z $resync_why && -z $unsynced && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+    [[ -n $resync_why ]] || land_unsynced
+    [[ -n $resync_why ]] || return 0
+    land_sync "$resync_why"
+  done
 }
 # refuse_dev_brake SHA → the drift refusal when dev is known to be braked. A
 # state it couldn't read is no known brake here: it warns, once, and goes on.
@@ -456,7 +563,10 @@ refuse_dev_brake() {
   fi
 }
 # land_unsynced → after the CI gate, before the merge: judge dev and its brake,
-# typecheck, and read both again. If dev moved, do it once more, then refuse.
+# typecheck, and read both again. If dev moved, do it once more. A refusal a sync
+# fixes (dev's files, a failed or lease-less typecheck, a second move) returns
+# with resync_why set, for land_sync; the rest refuse. (No return codes: a function
+# run as a condition loses set -e.)
 land_unsynced() {
   [[ -n $unsynced ]] || return 0
   [[ $gate_kind != brake ]] || drift_refusal "CI reads a brake, so it lands only synced"
@@ -464,14 +574,15 @@ land_unsynced() {
   tip0=$(git -C "$main" rev-parse "$branch")
   for pass in 1 2; do
     IFS=$'\t' read -r go now base <<< "$(unsynced_verdict "$drift_ref" "$branch")"
-    [[ $go == go ]] || drift_refusal "$now"
+    if [[ $go != go ]]; then resync_why=$now; return 0; fi
     refuse_dev_brake "$now"
     [[ -z $unsynced_tc ]] || typecheck_merge "$now"
+    [[ -z $resync_why ]] || return 0
     if [[ $drift_ref == origin/* ]]; then
       git -C "$main" fetch --quiet origin "$trunk" || drift_refusal "couldn't read origin/$trunk again"
     fi
     [[ $(git -C "$main" rev-parse "$drift_ref") != "$now" ]] && {
-      ((pass == 1)) || drift_refusal "it moved again during the typecheck"
+      if ((pass > 1)); then resync_why="it moved again during the typecheck"; return 0; fi
       echo "$drift_ref moved during the typecheck: judging it once more"
       continue
     }
@@ -554,6 +665,7 @@ render_to_test() {
   [[ -z $head_pushed ]] || unchecked+=("$head_pushed")
   [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
+  [[ -z $synced_report ]] || unchecked+=("$synced_report")
   [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
   [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
   unchecked+=("browser checks: land can't see which ran; the landing report says")
@@ -914,8 +1026,7 @@ resume_landing() {
 [[ -z $resume ]] || resume_landing
 
 if [[ $path == local ]]; then
-  run_gate
-  land_unsynced
+  gate_then_unsynced
   skeptic_report
   journal_start merge
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" ||
@@ -925,49 +1036,66 @@ if [[ $path == local ]]; then
   echo
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
   [[ -z $tierline ]] || echo "Landed at $tierline"
+  [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
   finish_from mark
 fi
 
 # The PR path.
 number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs (gh auth status?)"
 [[ -n $number ]] || die "no open PR from $branch into $trunk: open it with \`${prd_cmd} pr $what\`"
-tip=$(git -C "$main" rev-parse "$branch")
-raw=$(pr_state "$number") || die "gh couldn't read PR #$number"
-v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
-field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
-head=$(field headSha) state=$(field state) url=$(field url)
-# A stale PR head: under --no-review there's no Codex verdict to protect, so land
-# pushes the tip (never forced) and reads the PR again; else it refuses.
-if [[ $head != "$tip" ]]; then
-  [[ -n $noreview ]] ||
-    die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
-  git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
-    die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
-  head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
-  echo "$head_pushed"
-  raw=$(pr_state "$number") || die "gh couldn't read PR #$number after the push"
-  v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
-  head=$(field headSha) state=$(field state) url=$(field url)
-  [[ $head == "$tip" ]] ||
-    die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
-fi
-line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
-if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
-  echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
-elif [[ $state != clean ]]; then
-  [[ -n $noreview ]] ||
-    die "Codex's verdict on PR #$number isn't clean ($line): \`${prd_cmd} review $what\`; --no-review needs a skeptic's go (--skeptic <id>) or --by-user"
-  if [[ $state == out-of-credits ]]; then
-    verdict_lines+="- \`--no-review\`: Codex is out of credits, so no skeptic was needed"$'\n'
-  else
-    authorize no-review "$tip"
+# pr_ready → the PR's checks on the branch's local tip: its head (pushed under
+# --no-review), Codex's verdict, and the merge pinned to that tip. Run again after
+# land_sync moves the tip (pr_read).
+pr_ready() {
+  local tries=0
+  tip=$(git -C "$main" rev-parse "$branch")
+  while :; do
+    raw=$(pr_state "$number") || die "gh couldn't read PR #$number"
+    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+    head=$(field headSha) state=$(field state) url=$(field url)
+    # Just after land_sync's push, GitHub may still name the old head for a moment.
+    [[ $head != "$tip" && $land_syncs -gt 0 && $tries -lt 5 ]] || break
+    tries=$((tries + 1))
+    sleep 2
+  done
+  # A stale PR head: under --no-review there's no Codex verdict to protect, so land
+  # pushes the tip (never forced) and reads the PR again; else it refuses.
+  if [[ $head != "$tip" ]]; then
+    [[ -n $noreview ]] ||
+      die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
+    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+      die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
+    head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
+    echo "$head_pushed"
+    raw=$(pr_state "$number") || die "gh couldn't read PR #$number after the push"
+    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+    head=$(field headSha) state=$(field state) url=$(field url)
+    [[ $head == "$tip" ]] ||
+      die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
-  echo "$line: merging without a clean review (--no-review)"
-else
-  echo "$line"
-fi
-repo=$(gh_repo) || die "gh couldn't name origin's repository"
-merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
+  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
+    echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
+  elif [[ $state != clean ]]; then
+    [[ -n $noreview ]] ||
+      die "Codex's verdict on PR #$number isn't clean ($line): \`${prd_cmd} review $what\`; --no-review needs a skeptic's go (--skeptic <id>) or --by-user"
+    # A re-read after land_sync: the user's word holds and is noted once; a
+    # skeptic's go names a tip, so the new one needs its own.
+    if [[ $state == out-of-credits ]]; then
+      [[ -n ${pr_read:-} ]] || verdict_lines+="- \`--no-review\`: Codex is out of credits, so no skeptic was needed"$'\n'
+    elif [[ -z ${pr_read:-} || -z $byuser ]]; then
+      authorize no-review "$tip"
+    fi
+    echo "$line: merging without a clean review (--no-review)"
+  else
+    echo "$line"
+  fi
+  repo=$(gh_repo) || die "gh couldn't name origin's repository"
+  merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
+  pr_read=1
+}
+field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
+pr_ready
 # land_in_batch → the batch (the header): returns when this landing doesn't join one, so
 # today's gate and merge go on; else it ends the landing with the batch's outcome.
 reported=""
@@ -1027,14 +1155,14 @@ land_in_batch() {
   echo
   echo "Landed $branch in $trunk in batch $stamp with ${others:-no other landing} at ${btier:-$tier} (run $run): $msg"
   [[ -z $tierline ]] || echo "Landed at $tierline"
+  [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
   [[ -z $note ]] || echo "batch $stamp: $note"
   [[ -z $sync ]] || echo "batch $stamp: $sync"
   [[ -z $flakes ]] || echo "batch $stamp: the flakes were $flakes"
   finish_from mark
 }
 land_in_batch
-run_gate
-land_unsynced
+gate_then_unsynced
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
 [[ -n $reported ]] || skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
@@ -1052,4 +1180,5 @@ landed=true
 echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
 [[ -z $tierline ]] || echo "Landed at $tierline"
+[[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
 finish_from mark

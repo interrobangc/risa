@@ -90,6 +90,28 @@ export function readVerdict(
 export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @type {string} */ sha) =>
   io.git(["push", `--force-with-lease=refs/heads/${ref}:${sha}`, "origin", `:refs/heads/${ref}`]).ok;
 
+/**
+ * `ci cancel <sha>`: cancel the commit's live runs on `ci/` refs and delete those refs, so a
+ * landing that synced past the commit stops paying for its run. Exit 0 when nothing is left
+ * running, 5 when GitHub can't be read or a run won't cancel.
+ * @param {{ sha: string }} request
+ * @param {Io} io
+ */
+export function cancelRuns({ sha }, io) {
+  const runs = listRuns(io, ["--commit", sha]);
+  if (runs === null) return unknown(io, "GitHub can't be reached");
+  let failed = 0;
+  for (const run of runs) {
+    if (run.status === "completed" || !run.headBranch?.startsWith("ci/")) continue;
+    if (io.gh(["run", "cancel", String(run.databaseId)]).ok)
+      io.log(`cancelled run ${run.databaseId} on ${run.headBranch}`);
+    else failed++;
+    if (!deleteRef(io, run.headBranch, sha))
+      io.log(`could not delete ${run.headBranch}; ${toolCmd.prd} tidy lists it`);
+  }
+  return failed ? unknown(io, `${failed} run(s) of ${sha.slice(0, 8)} wouldn't cancel`) : EXIT.green;
+}
+
 export function verdictLines(/** @type {any} */ v) {
   const lines = [`verdict: ${v.kind} · ${v.tier} · ${String(v.commit).slice(0, 8)} · run ${v.runId}`];
   if (v.forcedFlake) lines.push(`  a proof run that forced ${v.forcedFlake} to fail once, never a gate`);
