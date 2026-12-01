@@ -1277,7 +1277,7 @@ describe("plan and backlog", () => {
       "**Backlog:** nothing new or what ingest filed",
       "**Orchestrators:** each running PRD by what it does",
       "**To triage:** each item you triaged with the topic you proposed and why",
-      "Whenever ingest files new items, triage them",
+      "Triage every item of status `inbox`, whoever ingested it",
       "one that fits two takes the first that applies in that order, a tie-break for triage only",
       "Hand code and doc research (an answer for the user, a report to check) to a read-only Sonnet helper",
       "only a quick lookup (one known file and line) stays inline. Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper",
@@ -1421,7 +1421,7 @@ describe("inbox", () => {
     expect(text).toContain("do no extra work");
     expect(text).not.toMatch(/similar|backlog\.md|backlog list|backlog show/);
     expect(text).toContain(
-      "Dedupe, ingest, triage, priority, holds, PRDs and asks belong to the backlog session",
+      "Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's",
     );
   });
 
