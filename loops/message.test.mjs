@@ -9,9 +9,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { routeFor } from "./message.mjs";
-import { listMessages, mailboxDir, parseQueue, storeFileFor } from "./messages.mjs";
+import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { consoleTarget, routeFor } from "./message.mjs";
+import { listMessages, mailboxDir, parseQueue, sessionMailbox, storeFileFor } from "./messages.mjs";
+import { entries, outboxDir } from "./outbox.mjs";
+import { processOf } from "./sessions.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -353,4 +357,262 @@ describe("the CLI", () => {
     expect(run(peer, ["messages"], asPeer).stdout).not.toContain("m2");
     expect(run(peer, ["messages", "--done", "m2"], asPeer).stderr).toContain("no undone message m2");
   }, 60_000);
+});
+
+describe("consoleTarget", () => {
+  const records = new Map([
+    ["prd-alpha", { record: { topic: "alpha" }, live: true }],
+    ["plan-beta", { record: {}, live: false }],
+  ]);
+  const none = () => false;
+
+  it("files backlog as before, a live record in its mailbox, and queues an unknown name", () => {
+    expect(consoleTarget("backlog", { records: new Map(), claimed: none })).toEqual({ kind: "backlog" });
+    expect(consoleTarget("prd-alpha", { records, claimed: none })).toEqual({ kind: "session" });
+    expect(consoleTarget("slice-gamma-1", { records, claimed: none })).toEqual({ kind: "queue" });
+  });
+
+  it("refuses an ended record unless another machine claims its topic (from its name)", () => {
+    expect(consoleTarget("plan-beta", { records, claimed: none })).toMatchObject({ kind: "refused" });
+    expect(consoleTarget("plan-beta", { records, claimed: (t) => t === "beta" })).toEqual({ kind: "queue" });
+  });
+
+  it("refuses a slice with no record while its prd runs here", () => {
+    const r = consoleTarget("slice-alpha-2", { records, claimed: none });
+    expect(r.kind).toBe("refused");
+    expect(r.why).toContain("prd-alpha");
+  });
+});
+
+describe("message --console to a session (console-direct)", () => {
+  const SIG = "ab".repeat(32);
+  const signed = (/** @type {string} */ to, id = `c-${to}`) =>
+    JSON.stringify({
+      id,
+      to,
+      text: `a fictional note for ${to}`,
+      sentAt: "2026-11-30T10:00:00.000Z",
+      sig: SIG,
+    });
+  const self = processOf(process.pid);
+  const LIVE = { pid: process.pid, started: new Date(self?.startedMs ?? Date.now()).toISOString() };
+
+  /**
+   * A project "studio" with `inbox` on a fresh bare store, on mac-a, with records
+   * prd-alpha (live, unless PRD is false) and plan-alpha (ended); MARKER in the store
+   * when given.
+   */
+  const studio = (/** @type {string | null} */ marker = null, { prd = true } = {}) => {
+    const dir = realpathSync(tempDir("message-console-"));
+    const remote = join(dir, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    const main = join(dir, "studio");
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(
+      join(main, "risa.json"),
+      JSON.stringify({ ...fixture, name: "studio", inbox: { repo: remote } }),
+    );
+    if (prd)
+      writeFileSync(
+        join(sessions, "prd-alpha.json"),
+        JSON.stringify({ ...LIVE, kind: "orchestrator", topic: "alpha" }),
+      );
+    writeFileSync(
+      join(sessions, "plan-alpha.json"),
+      JSON.stringify({
+        pid: 1,
+        kind: "planner",
+        topic: "alpha",
+        started: "2026-11-28T08:00:00Z",
+        ended: "2026-11-28T09:00:00Z",
+        exit: 0,
+      }),
+    );
+    const machineFile = join(dir, "machine.json");
+    writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }] }));
+    const env = {
+      ...process.env,
+      HOME: join(dir, "home"),
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+      RISA_CONFIG: join(main, "risa.json"),
+      RISA_MACHINE_CONFIG: machineFile,
+      RISA_MACHINE_NAME: "mac-a",
+      RISA_INBOX_STORE: join(dir, "clones"),
+      RISA_MESSAGES_DIR: join(dir, "box"),
+      RISA_SESSIONS_DIR: join(dir, "elsewhere-sessions"),
+      // Nothing listens on port 1.
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+    };
+    const store = storeFor(remote, { env });
+    if (marker !== null) store.write(MARKER_FILE, () => marker, "fixture marker", { log: () => {} });
+    const run = (/** @type {string} */ input) =>
+      spawnSync(process.execPath, [CLI, "message", "--console", "--main", main], {
+        input,
+        encoding: "utf8",
+        env,
+      });
+    let p = 0;
+    const queue = () =>
+      parseQueue(
+        storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(dir, `probe-${p++}`) } }).read(
+          storeFileFor("studio"),
+        ),
+      );
+    return { dir, main, env, store, run, queue };
+  };
+
+  it("files a live session's message once in its own mailbox", () => {
+    const s = studio();
+    const r = s.run(signed("prd-alpha"));
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe("filed console message c-prd-alpha as m1 for prd-alpha");
+    const box = sessionMailbox(s.main, "prd-alpha", s.env);
+    expect(listMessages(box)).toMatchObject([
+      {
+        id: "m1",
+        session: "prd-alpha",
+        via: "console",
+        console: { id: "c-prd-alpha", to: "prd-alpha", sig: SIG },
+        from: { project: "studio", machine: "mac-a", session: "console" },
+      },
+    ]);
+    const again = s.run(signed("prd-alpha"));
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain("nothing filed");
+    expect(listMessages(box)).toHaveLength(1);
+    expect(existsSync(join(s.dir, "box"))).toBe(false);
+  });
+
+  it("refuses an ended session, naming it, and queues it while another machine claims its topic", () => {
+    const s = studio();
+    const r = s.run(signed("plan-alpha"));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("plan-alpha");
+    expect(r.stderr).toContain("not filed");
+    expect(s.queue()).toEqual([]);
+    const at = new Date().toISOString();
+    s.store.write(
+      CLAIMS_FILE,
+      () =>
+        JSON.stringify({
+          v: 1,
+          claims: [
+            {
+              project: "studio",
+              topic: "alpha",
+              machine: "mac-b",
+              account: null,
+              at,
+              renewedAt: at,
+              state: "running",
+            },
+          ],
+        }),
+      "fleet: claim studio/alpha",
+      { log: () => {} },
+    );
+    const q = s.run(signed("plan-alpha"));
+    expect(q.stderr).toBe("");
+    expect(q.status).toBe(0);
+    expect(q.stdout).toContain("queued console message c-plan-alpha for plan-alpha");
+    expect(s.queue()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
+  });
+
+  it("refuses a slice with no record while its prd is live here, naming the prd", () => {
+    const s = studio();
+    const r = s.run(signed("slice-alpha-2"));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("prd-alpha");
+    expect(s.queue()).toEqual([]);
+  });
+
+  it("queues a name with no record here as one store entry carrying session, via and console", () => {
+    // No prd-alpha here: the topic runs on another machine.
+    const s = studio(null, { prd: false });
+    const r = s.run(signed("slice-alpha-3"));
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(
+      "queued console message c-slice-alpha-3 for slice-alpha-3, for whichever machine runs it: sent to studio through the inbox store (home: no home yet)",
+    );
+    const queue = s.queue();
+    expect(queue).toHaveLength(1);
+    expect(queue[0]).toMatchObject({
+      to: "studio",
+      text: "a fictional note for slice-alpha-3",
+      from: { project: "studio", machine: "mac-a", session: "console" },
+      session: "slice-alpha-3",
+      via: "console",
+      console: {
+        id: "c-slice-alpha-3",
+        to: "slice-alpha-3",
+        text: "a fictional note for slice-alpha-3",
+        sig: SIG,
+      },
+    });
+  });
+
+  it("with messages on the hub, puts the same record in the outbox", () => {
+    const s = studio(markerText(["messages"]), { prd: false });
+    const r = s.run(signed("slice-alpha-3"));
+    expect(r.stderr).not.toContain("not filed");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("queued console message c-slice-alpha-3 for slice-alpha-3");
+    expect(r.stdout).toContain("outbox");
+    expect(entries({ dir: outboxDir(s.env) })).toMatchObject([
+      {
+        to: "studio",
+        session: "slice-alpha-3",
+        via: "console",
+        console: { id: "c-slice-alpha-3", sig: SIG },
+      },
+    ]);
+    expect(s.queue()).toEqual([]);
+  });
+
+  it("files backlog in this project's own mailbox, as before", () => {
+    const s = studio();
+    const r = s.run(signed("backlog"));
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe("filed console message c-backlog as m1");
+    expect(listMessages(join(s.dir, "box"))).toMatchObject([{ via: "console", console: { to: "backlog" } }]);
+  });
+
+  it("refuses a name that isn't a session's, naming the rule", () => {
+    const s = studio();
+    for (const to of ["prd alpha", "prd/alpha", "../x", ""]) {
+      const r = s.run(signed(to, "c-bad"));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("to must be a session's name");
+    }
+    expect(existsSync(join(s.main, ".loops", ".messages-to"))).toBe(false);
+  });
+
+  it("refuses a name with no record here when there is no inbox store", () => {
+    const s = studio();
+    const lone = join(s.dir, "lone");
+    mkdirSync(lone, { recursive: true });
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(lone, "risa.json"), JSON.stringify({ ...fixture, name: "lone" }));
+    writeFileSync(join(s.dir, "machine-lone.json"), JSON.stringify({ repos: [{ path: lone }] }));
+    const r = spawnSync(process.execPath, [CLI, "message", "--console", "--main", lone], {
+      input: signed("prd-zeta"),
+      encoding: "utf8",
+      env: {
+        ...s.env,
+        RISA_CONFIG: join(lone, "risa.json"),
+        RISA_MACHINE_CONFIG: join(s.dir, "machine-lone.json"),
+        RISA_INBOX_STORE: join(s.dir, "lone-clones"),
+      },
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no inbox store");
+  });
 });
