@@ -11,8 +11,10 @@
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
 // With --ran too, those files already passed a run of their own (the slice's unit
-// step, RISA-1021): any the projects hold (Vitest's own list) is skipped, in one
-// line, so a Check file that is also a tooling test (Risa's own repo) runs once.
+// step, RISA-1021): any the projects hold (Vitest's own list) is skipped, and one
+// the projects don't hold has nothing to run, so once the list answers no Vitest
+// run starts, in one line (RISA-1369): a Check file that is also a tooling test
+// (Risa's own repo) runs once. A list that fails runs the files as before.
 // With --hook-ran (check-hook.sh, after the project's check hook: the projects
 // it wrote to its state's `projects`, RISA-1273), those Vitest projects already
 // ran in full and passed in the hook: they're skipped, in one line, so a full
@@ -147,9 +149,9 @@ export function checkProjects(config, harness) {
 
 /**
  * The files of `files` the projects hold, by Vitest's own list (`vitest list
- * --filesOnly`), as given; none when the list fails, so each file runs as before.
+ * --filesOnly`), as given; null when the list fails, so each file runs as before.
  * @param {{ root: string, projects: string[], files: string[], vitest?: string }} opts
- * @returns {string[]}
+ * @returns {string[] | null}
  */
 export function projectFiles({ root, projects, files, vitest }) {
   if (!files.length) return [];
@@ -161,7 +163,7 @@ export function projectFiles({ root, projects, files, vitest }) {
       ["list", "--filesOnly", `--json=${out}`, ...projects.flatMap((p) => ["--project", p]), ...files],
       { cwd: root, encoding: "utf8" },
     );
-    if (r.status !== 0) return [];
+    if (r.status !== 0) return null;
     const listed = new Set(
       JSON.parse(readFileSync(out, "utf8")).map((/** @type {any} */ e) =>
         normalize(isAbsolute(e.file) ? relative(root, e.file) : e.file),
@@ -169,7 +171,7 @@ export function projectFiles({ root, projects, files, vitest }) {
     );
     return files.filter((f) => listed.has(normalize(f)));
   } catch {
-    return [];
+    return null;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -184,8 +186,9 @@ export function projectFiles({ root, projects, files, vitest }) {
  * and to `times` (`<seconds> tooling`, the rerun included) and `slowest` (the
  * first run's ten slowest files, `<seconds> <file>` lines). With `files`, only
  * those files of the projects (none of them there: nothing runs, and it passes);
- * with `ran` too, those files already passed on their own, so the projects' own
- * among them are skipped (none left: nothing runs, and it passes). With
+ * with `ran` too, those files already passed on their own: the projects' own
+ * among them are skipped and the rest have nothing to run, so once Vitest's list
+ * answers no Vitest run starts, in one line, and it passes (RISA-1369). With
  * `hookRan`, projects the project's check hook already ran in full and passed:
  * they're skipped, in one line (none left: nothing runs, and it passes).
  *
@@ -234,11 +237,13 @@ export async function toolingStep({
       if (!projects.length) return 0;
     }
     if (ran) {
-      const done = projectFiles({ root, projects, files, vitest });
-      if (done.length) {
-        console.log(`tooling: skipping what the slice's unit step already ran and passed: ${done.join(" ")}`);
-        files = files.filter((f) => !done.includes(f));
-        if (!files.length) return 0;
+      // The unit step ran every file: those the projects hold passed there, and
+      // the rest are in none of them, so a Vitest run would find no test file.
+      if (projectFiles({ root, projects, files, vitest })) {
+        console.log(
+          `tooling: the slice's unit step already ran and passed every one of ${files.join(" ")}, so the tooling step starts no Vitest`,
+        );
+        return 0;
       }
     }
     const before = load();
