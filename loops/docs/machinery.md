@@ -25,6 +25,8 @@ Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and sl
 
 A `session.sh` session has `.loops/.sessions/<name>.json` until its worktree goes; live is its pid. `{{prd}} bye` finds the caller's role there (a `slice/` loop only reports) and lists what's open (exit 3), or releases its leases and ends it.
 
+**Its mailbox:** a console message to any session but `backlog` waits in `.loops/.messages-to/<name>/` (`messages.mjs` `sessionMailbox`); the hook gives it at the session's own next call, stamped done.
+
 **`{{prd}} activity --json`** gives each live one's state, commands, subagents, jobs and `userAt` (hook heartbeat).
 
 **Headless** (`claude --bg`): `loops/headless.mjs`'s header.
