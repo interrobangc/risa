@@ -10,7 +10,7 @@
 # Refuses when plans/<topic>-plan.md has uncommitted changes (commit _Status_
 # first), or, for a topic whose plan is in the planning store, unsaved ones (`backlog
 # plans status` in the PRD worktree reads unsaved: save it first), when it finds no session, or when slice worktrees of the topic exist
-# (their agents would die with the session) unless --mid-wave, which ends them
+# (their agents would die with the session; a merged slice's clean worktree doesn't count) unless --mid-wave, which ends them
 # too: the fresh session respawns them with --continue. A mid-wave rotation
 # for context (--reason context) also waits for the slices still at work (a
 # worktree whose _Status_ row isn't handed off or finished): each would come
@@ -80,8 +80,8 @@
 # slice's), and it reopens through slice-session.mjs start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+# shellcheck source=stack-lib.sh
+source "$(dirname "$0")/stack-lib.sh"
 bin=$(cd "$(dirname "$0")" && pwd)
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
@@ -341,10 +341,16 @@ fi
 
 # A slice whose slice-<topic>-<n> record is live and headless (slice-session.mjs live) is its own
 # session: it outlives this one, so it neither stops a plain rotate nor is held (RISA-912).
+# A merged slice (slice_merged) with a clean tree is done: the handbook keeps its worktree until
+# the wave's run is green, and the context hook says to rotate then, so it counts for nothing
+# (RISA-1338). Unmerged commits or uncommitted changes still count.
 slices="" headless=""
 for d in "$loops"/*/; do
   b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
   [[ $b == "$slice_prefix$topic/"* ]] || continue
+  if slice_merged "$d" && [[ -z $(git -C "$d" status --porcelain 2>/dev/null) ]]; then
+    continue
+  fi
   if (cd "$main" && node "$bin/slice-session.mjs" live "$topic" "${b##*/}") >/dev/null 2>&1; then
     headless+="${headless:+ }$(basename "$d")"
   else
