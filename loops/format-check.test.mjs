@@ -1,13 +1,20 @@
 // format-check.mjs, the format step, in a throwaway repo's worktree: an unformatted store
 // plan copy, untracked and listed in the repo's info/exclude, passes the check; a tracked
-// unformatted Markdown file still fails it (RISA-1246).
+// unformatted Markdown file still fails it (RISA-1246). `--write` repeats until the files
+// settle, at most 3 passes, and names a format that never does (RISA-1355).
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
-import { formatTargets } from "./format-check.mjs";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import {
+  formatTargets,
+  MAX_WRITE_PASSES,
+  prettierFormat,
+  runFormat,
+  UNSTABLE_MESSAGE,
+} from "./format-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./format-check.mjs", import.meta.url));
 const tmp = realpathSync(tempDir("format-check-"));
@@ -58,5 +65,50 @@ describe("the format check", () => {
     writeFileSync(join(wt, "draft.md"), UNFORMATTED);
     expect(formatTargets(wt)?.sort()).toEqual(["README.md", "draft.md"]);
     expect(check(wt).status).toBe(1);
+  });
+});
+
+describe("the format pass", () => {
+  it("formats an ordinary unformatted file in one pass", () => {
+    const wt = worktree();
+    writeFileSync(join(wt, "notes.md"), UNFORMATTED);
+    git(wt, ["add", "notes.md"]);
+    /** @type {string[]} */
+    const modes = [];
+    /** @type {import("./format-check.mjs").Formatter} */
+    const real = (mode, targets, dir, quiet) => (modes.push(mode), prettierFormat(mode, targets, dir, quiet));
+    expect(runFormat("--write", wt, real)).toBe(0);
+    expect(readFileSync(join(wt, "notes.md"), "utf8")).toBe("# Plan\n\n- one\n- two\n");
+    // One write pass, then the quiet check that it settled.
+    expect(modes).toEqual(["--write", "--check"]);
+    expect(check(wt).status).toBe(0);
+  });
+
+  it("stops after 3 write passes on a format that never settles", () => {
+    const wt = worktree();
+    /** @type {string[]} */
+    const modes = [];
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const status = runFormat("--write", wt, (mode) => {
+        modes.push(mode);
+        return mode === "--write" ? 0 : 1;
+      });
+      expect(status).not.toBe(0);
+      expect(modes.filter((m) => m === "--write")).toHaveLength(MAX_WRITE_PASSES);
+      expect(MAX_WRITE_PASSES).toBe(3);
+      expect(err).toHaveBeenCalledWith(UNSTABLE_MESSAGE);
+      expect(UNSTABLE_MESSAGE).toContain("prettier --write did not settle after 3 passes");
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  it("leaves --check a single pass", () => {
+    const wt = worktree();
+    /** @type {string[]} */
+    const modes = [];
+    expect(runFormat("--check", wt, (mode) => (modes.push(mode), 1))).toBe(1);
+    expect(modes).toEqual(["--check"]);
   });
 });
