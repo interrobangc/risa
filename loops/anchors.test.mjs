@@ -149,6 +149,36 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("counts a path, and a symbol in it, an earlier unmerged slice creates, but not a later one's", () => {
+    const planText = [
+      plan("Adds `scripts/loops/x.mjs`.", 2),
+      "### Slice 4: reads it\n\nCall `x.mjs` `runX` and `scripts/loops/x.mjs`.\n",
+      "### Slice 5: too early\n\nRead `scripts/loops/y.mjs`.\n",
+      "### Slice 6: makes it\n\nA new `scripts/loops/y.mjs`.\n",
+    ].join("\n");
+    const r = checkAnchors({ planText, base });
+    expect(r.checked).toEqual([2, 4, 5, 6]);
+    expect(r.misses).toEqual([{ slice: 5, kind: "path", path: "scripts/loops/y.mjs" }]);
+    const alone = checkAnchors({ planText: plan("Call `x.mjs` `runX` and `scripts/loops/x.mjs`.", 4), base });
+    expect(alone.misses).toEqual([
+      { slice: 4, kind: "path", path: "x.mjs" },
+      { slice: 4, kind: "path", path: "scripts/loops/x.mjs" },
+    ]);
+  });
+
+  it("passes a symbol missing from an existing file when an earlier unmerged slice backticks its name", () => {
+    const planText = [
+      plan("`scripts/loops/land.sh` gains a new `land_tip`.", 1),
+      "### Slice 2: uses it\n\nCall `scripts/loops/land.sh` `land_tip` and `land_gone`.\n",
+      "### Slice 3: earlier in name only\n\nCall `scripts/loops/land.sh` `land_late`.\n",
+      "### Slice 4: names it late\n\nThen `land_late`.\n",
+    ].join("\n");
+    expect(checkAnchors({ planText, base }).misses).toEqual([
+      { slice: 2, kind: "symbol", path: "scripts/loops/land.sh", symbol: "land_gone" },
+      { slice: 3, kind: "symbol", path: "scripts/loops/land.sh", symbol: "land_late" },
+    ]);
+  });
+
   it("skips a slice with no table row that a merge subject for its topic names", () => {
     const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
     const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
