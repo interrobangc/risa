@@ -9,6 +9,8 @@ import {
   MAX_REOPENS,
   REOPEN_OPTIONS,
   ROTATING_GRACE_MS,
+  URGENT_TOPIC,
+  fixesShare,
   formatPick,
   hotCollision,
   pick,
@@ -426,6 +428,89 @@ describe("rule 5: fixes topics", () => {
     });
     expect(alone.action).toBe("none");
     expect(whyOf(alone, "fixes-tooling")).toBe("fixes-ui runs alone");
+  });
+
+  it("the fixes topics hold at most the lane cap - 1 lanes; at a cap of 1, the one lane", () => {
+    expect([1, 2, 3, 4].map(fixesShare)).toEqual([1, 1, 2, 3]);
+    const run = (t) => row(t, "running", { flags: ["standing"] });
+    const p = go({
+      rows: [run("fixes-a"), run("fixes-b"), fixes("fixes-c", 5), row("a", "planned")],
+      ...runningFacts(["fixes-a", "fixes-b"]),
+      caps: { prds: 3 },
+    });
+    expect(p).toMatchObject({ action: "start", topic: "a" });
+    expect(whyOf(p, "fixes-c")).toBe("fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)");
+    // Nothing else waiting: the free lane still stays for other work.
+    const none = go({
+      rows: [run("fixes-a"), run("fixes-b"), fixes("fixes-c", 5)],
+      ...runningFacts(["fixes-a", "fixes-b"]),
+      caps: { prds: 3 },
+    });
+    expect(none.action).toBe("none");
+    // Under the share, a fixes topic starts as before.
+    expect(
+      go({ rows: [run("fixes-a"), fixes("fixes-c", 5)], ...runningFacts(["fixes-a"]), caps: { prds: 3 } }),
+    ).toMatchObject({ action: "start", topic: "fixes-c" });
+    // A cap of 1: a fixes topic may take the one lane.
+    expect(go({ rows: [fixes("fixes-c", 1)], caps: { prds: 1 } }).topic).toBe("fixes-c");
+    const two = go({
+      rows: [run("fixes-a"), fixes("fixes-c", 5)],
+      ...runningFacts(["fixes-a"]),
+      caps: { prds: 2 },
+    });
+    expect(whyOf(two, "fixes-c")).toBe("fixes topics hold 1 of the 1 lane they may (lane cap 2 - 1)");
+  });
+
+  it("the share ends nothing: a dead fixes session past it is still reopened", () => {
+    const run = (t) => row(t, "running", { flags: ["standing"], waiting: 1 });
+    const p = go({
+      rows: [run("fixes-a"), run("fixes-b"), run("fixes-c")],
+      worktrees: ["fixes-a", "fixes-b", "fixes-c"].map(prdWt),
+      sessions: [session("prd-fixes-a"), session("prd-fixes-b"), session("prd-fixes-c", { live: false })],
+      caps: { prds: 3 },
+    });
+    expect(p).toMatchObject({ action: "reopen", topic: "fixes-c" });
+  });
+
+  it("fixes-urgent goes first: before row order, under the minimum and past the share", () => {
+    expect(URGENT_TOPIC).toBe("fixes-urgent");
+    const p = go({ rows: [row("a", "planned"), fixes("fixes-bug", 3), fixes("fixes-urgent", 1)] });
+    expect(p).toMatchObject({
+      action: "start",
+      topic: "fixes-urgent",
+      why: "1 waiting fixes, urgent: goes first",
+    });
+    expect(go({ rows: [row("a", "planned"), fixes("fixes-urgent", 1)], caps: { fixesMin: 3 } }).topic).toBe(
+      "fixes-urgent",
+    );
+    // Before a plan too.
+    expect(go({ rows: [row("w", "to-write", { waiting: 2 }), fixes("fixes-urgent", 1)] }).topic).toBe(
+      "fixes-urgent",
+    );
+    const run = (t) => row(t, "running", { flags: ["standing"] });
+    const past = go({
+      rows: [run("fixes-a"), run("fixes-b"), fixes("fixes-urgent", 1)],
+      ...runningFacts(["fixes-a", "fixes-b"]),
+      caps: { prds: 3 },
+    });
+    expect(past).toMatchObject({ action: "start", topic: "fixes-urgent" });
+    // No lane free: it waits for a fixes hand-over, and never ends a running topic.
+    const full = go({
+      rows: [run("fixes-a"), row("big", "running"), fixes("fixes-urgent", 1)],
+      ...runningFacts(["fixes-a", "big"]),
+      caps: { prds: 2 },
+    });
+    expect(full.action).toBe("none");
+    expect(whyOf(full, "fixes-urgent")).toBe(
+      "no free slot (2 of 2 running): the next fixes hand-over gives it a lane",
+    );
+    // Running, it counts in the share.
+    const counted = go({
+      rows: [run("fixes-urgent"), run("fixes-a"), fixes("fixes-b", 2)],
+      ...runningFacts(["fixes-urgent", "fixes-a"]),
+      caps: { prds: 3 },
+    });
+    expect(whyOf(counted, "fixes-b")).toBe("fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)");
   });
 
   it("by default one waiting starts: no minimum (RISA-1193)", () => {

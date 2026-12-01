@@ -15,6 +15,8 @@ What the user has decided about how work runs here, carried over from Caretook w
 - **No hold after planning:** a topic the dispatcher planned may start at once, before the user reads its assumed decisions; `hold` and row order are the brakes. (orchestration-3, 2026-11-21)
 - **Except design topics:** a topic flagged `design` starts only after a fresh reviewer (not its planner) gives its plan a go against the preferences, stale premises, follow-through that hangs on someone remembering, every project (Risa's own included), fallbacks and options nobody asked for, where its data lives and for how long, and its neighbouring topics. (the user, 2026-12-01, RISA-1412)
 
+- **Fixes topics hold at most the lane cap - 1 lanes** (at a cap of 1, the one lane), so one always stays for other work; `fixes-urgent`, whatever the user or the backlog session deems urgent, always goes first. (the user, 2026-12-01)
+
 ## Where data lives
 
 - **Ephemeral data goes in the hub (Postgres); only data meant to live forever goes in git** (the repo or the inbox store). Hand-off briefs, reports, messages, claims, session state and the like are the hub's; a plan or topic that puts them in git is replanned. (the user, 2026-12-01)
