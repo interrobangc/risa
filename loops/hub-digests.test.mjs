@@ -45,7 +45,8 @@ beforeAll(async () => {
     await db.end();
   }
   hub = `pglite:${folder}`;
-});
+  // A new PGlite folder takes about 2 s, far more under a loaded check.
+}, 60_000);
 
 /** A fictional project's digest at NOW. */
 const digestFor = (/** @type {string} */ project, release = "0.9.1") =>
