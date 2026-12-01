@@ -14,10 +14,13 @@
 | ----- | ---- | --------- | ----- | ------ | ------------------------- |
 | 1     | 1    | RISA-1131 | opus  | merged | 1846c58                   |
 | 2     | 2    | RISA-1226 | opus  | merged | d90a822                   |
+| 3     | 3    | RISA-1269 | opus  | ready  |                           |
 
 **Wave 1** (slice 1: RISA-1131), 2026-11-29: first session; no plan existed, so this one was written from the item. Ingest empty. RISA-1131 is one line from the inbox ("The hand-off doesn't tell me which session took over"); read as rotate's hand-off, whose lines say "a fresh $name opens" by its internal name, never the Remote Control name the user sees on the phone (the main backlog's is a new captain). Hot files: loops/prompts/orchestrator.sh and loops/sample-project/prompt-golden.txt are central-backlog-2's (running), so the slice leaves the prompts and the golden alone. Item claimed, hot files set (loops/rotate, loops/session-names). Slice 1 started (worktree `.loops/fixes-ui-1`, opus). Handed off (3e23afc: rotate.sh names the fresh session `as "<display>" on Remote Control`, falling back to the old wording; tests rotate-self, rotate, rotate-standing). Merged (1846c58); RISA-1131 done. Gate: `risa ci run unit --wait` (tier unit, as `risa tier` proposes): **green** on c3593ee (run 46268438838). Slice worktree removed. Sync skipped (main up to date). PR #111; Codex out of credits (review exit 4): landed with `--no-review`. No serve hook. No decisions to fold into the docs (wording only). **Landed** 2026-11-29 in main through PR #111 (tier unit, `--no-review`); to-test `to-test/2026-11-29-0847-fixes-ui.md`. Report filed.
 
 **Wave 2** (slice 2: RISA-1226), 2026-11-30: ingest empty; one waiting item. Synced main in (`risa sync --force`, 066a2c4: the slice needs main's CHANGELOG). Slice 2 started (worktree `.loops/fixes-ui-2`, opus agent spawned); item claimed, hot files set. Handed off (bc1f0ed: CHANGELOG v0.5.0 act-on list, intro rule; ship.md "First:" step). Merged (d90a822); RISA-1226 done. `pnpm test` green on c7d2760 (4099 tests), docs checks pass; slice worktree removed; sync: up to date. Docs only: PR, no review. **Landed** 2026-11-30 in main through PR #197 (tier none, docs only, no Codex review needed). Docs at landing: the rule is already in CHANGELOG.md's intro and ship.md (the slice). No to-test for a docs landing. Report filed. Next: rotate; the fresh session ingests and appends wave 3 if items wait (none triaged for fixes-ui now). Docs only (CHANGELOG.md, loops/docs/ship.md): opus, since the lines are read from v0.5.0's code. Gate: no tier; `pnpm test`, then PR without review (docs only).
+
+**Wave 3** (slice 3: RISA-1269), 2026-11-30: fresh session after rotate; ingest empty; one waiting item. Landing mode unchanged (run everything through). Hot-file check: `loops/prompts/` and the golden are hot only for done topics; fixes-tooling's `loops/*.test.mjs` is avoided (the slice edits no test file unless one pins the line).
 
 ## How to run this plan
 
@@ -57,3 +60,20 @@ Touch only `CHANGELOG.md` and `loops/docs/ship.md`. Markdown only: run `pnpm for
 
 - `CHANGELOG.md`'s `## v0.5.0` opens with `### Changes a project may need to act on`, naming the tender, report expiry and archiving, `risa job`, headless slices and the question go-between, each with what a project does.
 - `pnpm docs:headings` and `pnpm docs:budget` pass.
+
+## Slice 3: The triage lines say how to add a note
+
+Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/prompt.test.mjs
+
+**Build (RISA-1269):** from the inbox (caretook m58 and Risa's backlog session, 2026-11-30): the backlog session's triage line (`loops/prompts/backlog.sh`, the `--guide` part: "\`set <id> prd=<topic> status=triaged\` with a \`note\`") reads as a `note=` pair, which `risa backlog set` refuses; the working forms are `set … --note "<text>"` (backlog/backlog.mjs: `set` takes a `--note` flag) or `risa backlog note <id> <text>`. Confirm both against `backlog/backlog.mjs` first.
+
+- Reword that line so the command shown is the one that works, e.g. \`set <id> prd=<topic> status=triaged --note "<why>"\` (several ids in one write, as now). Keep it one line, no longer than it is by more than a few words.
+- The orchestrator prompt's wave-boundary line (`loops/prompts/orchestrator.sh`: "\`… set <id> … prd=$topic status=triaged\` plus a \`note\`") has the same ambiguity: reword it the same way.
+- Regenerate `loops/sample-project/prompt-golden.txt` the way `loops/prompt.test.mjs` says (never by hand-editing beyond what the generator writes).
+
+Touch only `loops/prompts/backlog.sh`, `loops/prompts/orchestrator.sh` and `loops/sample-project/prompt-golden.txt`; change no test file (`loops/*.test.mjs` is hot for fixes-tooling) unless one pins the old words, and then say so in the hand-off.
+
+**Acceptance criteria:**
+
+- `risa prompt backlog --guide` and the orchestrator prompt show the triage command with `--note "<…>"`, and running that command shape on a fixture backlog succeeds (checked by hand or an existing test).
+- `loops/prompt.test.mjs` passes against the regenerated golden.
