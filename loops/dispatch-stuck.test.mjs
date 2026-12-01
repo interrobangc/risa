@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   STUCK_SESSION,
+  liveJobs,
   notifiedAtOf,
   stuckDecision,
   stuckSettings,
+  topicJob,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.mjs";
 import { applyHeartbeat, heartbeatEvent } from "./heartbeat.mjs";
@@ -206,5 +208,68 @@ describe("a machine that lost the home (RISA-1084)", () => {
 
   it("still asks about a stall: the question opens no session", () => {
     expect(asks({ gates: { project: AWAY } })).toHaveLength(1);
+  });
+});
+
+describe("a running job of the topic (RISA-1469)", () => {
+  // Quiet 40 minutes, idle-waiting on `watch --wait`: its slice's check runs under `risa job`.
+  const quiet = (/** @type {object} */ facts = {}) =>
+    asks({
+      sessions: [sess({ notifiedAt: null })],
+      heartbeats: [
+        own({
+          lastStart: ago(41),
+          lastEnd: ago(40.5),
+          stoppedAt: null,
+          running: { t1: { tool: "Bash", command: "risa prd watch x --wait", at: ago(40) } },
+        }),
+        own({ agent: "agent-s1", lastStart: ago(35), lastEnd: ago(35), stoppedAt: ago(35) }),
+      ],
+      ...facts,
+    });
+  const record = (/** @type {object} */ extra = {}) => ({
+    id: "x-20-20270115-114000-ab12",
+    owner: "prd-x",
+    label: "slice check",
+    state: "running",
+    started: ago(20),
+    runnerPid: 4242,
+    ...extra,
+  });
+  const read = (/** @type {object[]} */ records, alive = true) => liveJobs(records, () => alive);
+
+  it("isn't stuck while a job of its topic runs", () => {
+    expect(quiet()).toHaveLength(1);
+    expect(quiet()[0].text).toMatch(/nothing running/);
+    expect(quiet({ jobs: read([record()]) })).toEqual([]);
+  });
+
+  it("is stuck as before once the job ended, or its runner is gone", () => {
+    expect(quiet({ jobs: read([record({ state: "done", exit: 0 })]) })).toHaveLength(1);
+    expect(quiet({ jobs: read([record({ state: "failed", exit: 1 })]) })).toHaveLength(1);
+    expect(read([record()], false)[0].state).toBe("lost");
+    expect(quiet({ jobs: read([record()], false) })).toHaveLength(1);
+  });
+
+  it("knows its topic's jobs by topic, owner, id or label, and no other topic's", () => {
+    const s = { name: "prd-x", topic: "x" };
+    const job = (/** @type {object} */ extra) =>
+      topicJob(s, read([record({ owner: "main", id: "z-1", label: "", ...extra })]));
+    expect(job({})).toBeNull();
+    expect(job({ owner: "prd-x" })).not.toBeNull();
+    expect(job({ topic: "x" })).not.toBeNull();
+    expect(job({ id: "x-20270115-114000-ab12" })).not.toBeNull();
+    expect(job({ id: "x-3-20270115-114000-ab12" })).not.toBeNull();
+    expect(job({ label: "x slice 3 check" })).not.toBeNull();
+    // A longer topic sharing its start isn't its.
+    expect(job({ id: "x-later-2-20270115-114000-ab12" })).toBeNull();
+    expect(job({ label: "x-later check" })).toBeNull();
+    expect(job({ owner: "prd-x-later" })).toBeNull();
+  });
+
+  it("leaves the notified and reopened stalls alone", () => {
+    expect(asks({ jobs: read([record()]) })).toHaveLength(1);
+    const reopened = sess({ notifiedAt: null, reopenedAt: msAgo(12) });
+    expect(asks({ sessions: [reopened], heartbeats: [], jobs: read([record()]) })).toHaveLength(1);
   });
 });

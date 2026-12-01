@@ -28,6 +28,7 @@ function fakeHost(/** @type {string[]} */ up = []) {
     fileOf: (/** @type {string} */ l, atLogin = false) =>
       join(root, atLogin ? "login" : "units", `${l}.plist`),
     unload: (/** @type {string} */ l) => void loaded.delete(l),
+    forget: () => ({ ok: true, out: "" }),
   };
 }
 

@@ -22,8 +22,10 @@
 //       unload it if loaded, clear the start history (`starts`, `backoffUntil`) from
 //       its state file, load it. Returns { file }.
 //   stop(svc, opts)               unload it.
-//   remove(svc, opts)             unload it and delete its unit file (the login
-//       plist and the services folder's, or the systemd unit); a missing one is fine.
+//   remove(svc, opts)             unload it, delete its unit file (the login plist
+//       and the services folder's, or the systemd unit; a missing one is fine), then
+//       have the host forget it (systemd's daemon-reload). Returns { forgot: { ok, out } }:
+//       a failed forget is reported, not thrown.
 // opts: { env, platform, root, host } (host: serviceHost(env, platform) unless given).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -224,10 +226,13 @@ export function stop(svc, { env = process.env, platform = process.platform, host
 
 /**
  * Remove SVC's unit: unload it, then delete its file in both places (the login plist
- * and the services folder's on launchd; the one unit file on systemd). A missing file
- * or an unloaded unit is fine, so a second remove does nothing more.
+ * and the services folder's on launchd; the one unit file on systemd), then have the
+ * host forget it (a daemon-reload on systemd, so no stale unit stays loaded; nothing
+ * on launchd; RISA-1468). A missing file or an unloaded unit is fine, so a second
+ * remove does nothing more. A failed forget is not fatal: it comes back in `forgot`.
  * @param {Service} svc
  * @param {Opts} [opts]
+ * @returns {{ forgot: { ok: boolean, out: string } }}
  */
 export function remove(svc, { env = process.env, platform = process.platform, host } = {}) {
   const h = host ?? serviceHost(env, platform);
@@ -236,4 +241,5 @@ export function remove(svc, { env = process.env, platform = process.platform, ho
     rmSync(file, { force: true });
     rmSync(`${file}.tmp`, { force: true });
   }
+  return { forgot: h.forget(svc.label) };
 }

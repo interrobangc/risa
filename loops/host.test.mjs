@@ -45,8 +45,10 @@ import {
   nvmNode,
   onPath,
   openTab,
+  serviceHost,
   tabsHost,
 } from "./host.mjs";
+import { remove } from "./service.mjs";
 
 const HOST = new URL("./host.mjs", import.meta.url).pathname;
 
@@ -279,6 +281,73 @@ esac`,
       `launchctl print ${domain}/com.example.job`,
       `launchctl bootstrap ${domain} ${join(root, "missing.plist")}`,
     ]);
+  });
+});
+
+describe("removing a service forgets its unit (RISA-1468)", () => {
+  const LABEL = "com.example.service-web";
+  const svc = { name: "web", label: LABEL, command: "pnpm dev", port: 5175, main: "/nowhere" };
+  let units, services, agents, hostEnv;
+  beforeEach(() => {
+    units = join(root, "systemd-user");
+    services = join(root, "services");
+    agents = join(root, "LaunchAgents");
+    for (const d of [units, services, agents]) mkdirSync(d, { recursive: true });
+    // systemctl: logs its arguments, and at daemon-reload whether the unit file is still
+    // there; a fail-reload file beside the log fails the reload (the stub gets our env, not the host's).
+    stub(
+      "systemctl",
+      `echo "systemctl $*" >> "${log}"
+if [ "$2" = daemon-reload ]; then
+  [ -f "${join(units, `${LABEL}.service`)}" ] && echo "unit still there" >> "${log}"
+  [ -f "${join(root, "fail-reload")}" ] && { echo "bus gone" >&2; exit 1; }
+fi
+exit 0`,
+    );
+    stub("launchctl", `echo "launchctl $*" >> "${log}"`);
+    hostEnv = {
+      ...env,
+      RISA_SYSTEMD_USER_DIR: units,
+      RISA_SYSTEMCTL: join(bin, "systemctl"),
+      RISA_LAUNCH_AGENTS_DIR: agents,
+      RISA_LAUNCHCTL: join(bin, "launchctl"),
+      RISA_SERVICES_DIR: services,
+    };
+  });
+
+  it("runs systemctl --user daemon-reload on systemd, after the unit file is deleted", () => {
+    const e = { ...hostEnv, RISA_HOST_AUTOSTART: "systemd" };
+    const file = serviceHost(e).fileOf(LABEL);
+    writeFileSync(file, "[Unit]\n");
+    expect(remove(svc, { env: e })).toEqual({ forgot: { ok: true, out: "" } });
+    expect(existsSync(file)).toBe(false);
+    expect(logged().split("\n").filter(Boolean)).toEqual([
+      `systemctl --user stop ${LABEL}.service`,
+      `systemctl --user disable ${LABEL}.service`,
+      "systemctl --user daemon-reload",
+    ]);
+  });
+
+  it("reports a failed daemon-reload in the result, not as a throw", () => {
+    const e = { ...hostEnv, RISA_HOST_AUTOSTART: "systemd" };
+    writeFileSync(join(root, "fail-reload"), "");
+    try {
+      expect(remove(svc, { env: e })).toEqual({
+        forgot: { ok: false, out: "systemctl --user daemon-reload failed: bus gone" },
+      });
+    } finally {
+      rmSync(join(root, "fail-reload"));
+    }
+  });
+
+  it("runs no reload on launchd", () => {
+    const e = { ...hostEnv, RISA_HOST_AUTOSTART: "launchd" };
+    const file = serviceHost(e).fileOf(LABEL);
+    writeFileSync(file, "<plist/>");
+    expect(remove(svc, { env: e })).toEqual({ forgot: { ok: true, out: "" } });
+    expect(existsSync(file)).toBe(false);
+    expect(logged()).not.toMatch(/systemctl|daemon-reload/);
+    expect(logged()).toMatch(/^launchctl bootout /);
   });
 });
 

@@ -418,16 +418,17 @@ describe("a worktree copy's unit", () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  it("removes a systemd unit: stops, disables and deletes it, twice in a row", () => {
+  it("removes a systemd unit: stops, disables, deletes and forgets it, twice in a row", () => {
     const e = systemdEnv();
     const c = copy();
     const { file } = restart(c, { env: e });
     expect(logged()).toContain(`systemctl --user start ${c.label}.service`);
     writeFileSync(calls, "");
-    remove(c, { env: e });
+    expect(remove(c, { env: e })).toEqual({ forgot: { ok: true, out: "" } });
     expect(logged()).toEqual([
       `systemctl --user stop ${c.label}.service`,
       `systemctl --user disable ${c.label}.service`,
+      "systemctl --user daemon-reload",
     ]);
     expect(existsSync(file)).toBe(false);
     expect(() => remove(c, { env: e })).not.toThrow();

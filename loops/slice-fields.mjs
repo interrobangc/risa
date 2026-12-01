@@ -45,7 +45,7 @@ const HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const FIELD = /^([A-Za-z]+(?:\s+[A-Za-z]+)*)\s*:\s*(.*)$/;
 const fieldName = (raw) => raw.toLowerCase().replace(/\s+/g, " ");
 /** A Check of `none`, alone or with a parenthesised note: no check (RISA-1176). */
-const NO_CHECK = /^none(?:\s*\(.*\))?$/is;
+export const NO_CHECK = /^none(?:\s*\(.*\))?$/is;
 
 /** Split on commas outside parentheses: "a (b, c), d" → ["a (b, c)", "d"]. */
 export function splitList(text) {

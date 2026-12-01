@@ -10,11 +10,12 @@
 //                  session (tmux), the session opener's and the dispatcher's
 //   notifications  notify: a desktop notification (osascript, else notify-send),
 //                  the asks'
-//   autostart      autostartHost: a per-user job's files, loaded, unloaded or
-//                  asked about by label, autostart's: a LaunchAgent (launchd,
+//   autostart      autostartHost: a per-user job's files, loaded, unloaded,
+//                  forgotten once its files are gone or asked about by label, autostart's: a LaunchAgent (launchd,
 //                  launchctl) or a systemd user service and timer (systemctl --user)
 //   services       serviceHost: a long-running service's unit by label, where it
-//                  lives (at login or not), loaded, unloaded and its pid, service.mjs's
+//                  lives (at login or not), loaded, unloaded, forgotten and its pid,
+//                  service.mjs's
 //   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
 //                  claude to run, and the name its processes show), gh: one gh
 //                  command's { ok, out }
@@ -430,17 +431,34 @@ export function systemd(env = process.env) {
       call(["disable", "--now", `${label}.timer`]);
       call(["stop", `${label}.service`]);
     },
+    /** Forget LABEL's deleted units: a daemon-reload, { ok, out } (RISA-1468). */
+    forget: () => reload(call),
   };
 }
+
+/** systemctl --user daemon-reload through CALL: { ok, out } (on a failure, what failed and systemctl's message). */
+const reload = (
+  /** @type {(args: string[]) => import("node:child_process").SpawnSyncReturns<string>} */ call,
+) => {
+  const r = call(["daemon-reload"]);
+  return r.status === 0
+    ? { ok: true, out: "" }
+    : { ok: false, out: `systemctl --user daemon-reload failed: ${(r.stderr || r.stdout || "").trim()}` };
+};
+
+/** launchd keeps nothing once a job is booted out: forgetting is a no-op. */
+const FORGOTTEN = () => ({ ok: true, out: "" });
 
 /**
  * The autostart host: RISA_HOST_AUTOSTART (launchd or systemd), else the platform's
  * (darwin launchd, linux systemd); under Vitest it must be named. By label: the
  * job's files (filesOf; fileOf the first: the plist, or the service), whether it is
- * loaded, load ({ ok, out }) and unload.
+ * loaded, load ({ ok, out }), unload and forget ({ ok, out }: once its files are
+ * deleted, systemd's daemon-reload; nothing on launchd).
  * @returns {{ kind: "launchd" | "systemd", dir: string, fileOf: (label: string) => string,
  *   filesOf: (label: string) => string[], loaded: (label: string) => boolean,
- *   load: (label: string) => { ok: boolean, out: string }, unload: (label: string) => void }}
+ *   load: (label: string) => { ok: boolean, out: string }, unload: (label: string) => void,
+ *   forget: (label: string) => { ok: boolean, out: string } }}
  */
 export function autostartHost(env = process.env, platform = process.platform) {
   const named = env.RISA_HOST_AUTOSTART;
@@ -458,6 +476,7 @@ export function autostartHost(env = process.env, platform = process.platform) {
       loaded: l.loaded,
       load: (label) => l.load(l.fileOf(label)),
       unload: l.unload,
+      forget: FORGOTTEN,
     };
   }
   if (kind === "systemd") {
@@ -472,12 +491,14 @@ export function autostartHost(env = process.env, platform = process.platform) {
  * (RISA_HOST_AUTOSTART, else the platform's). By label: its file (fileOf: on launchd
  * ~/Library/LaunchAgents when it starts at login, else RISA_SERVICES_DIR or
  * ~/.risa/services; on systemd always the user unit folder), whether it is loaded,
- * load ({ ok, out }; systemd enables it only at login), unload, and its pid or null
- * (launchctl print's `pid = `, systemctl's MainPID).
+ * load ({ ok, out }; systemd enables it only at login), unload, forget ({ ok, out }:
+ * once its file is deleted, systemd's daemon-reload; nothing on launchd), and its pid
+ * or null (launchctl print's `pid = `, systemctl's MainPID).
  * @returns {{ kind: "launchd" | "systemd", fileOf: (label: string, atLogin?: boolean) => string,
  *   loaded: (label: string) => boolean,
  *   load: (label: string, atLogin?: boolean) => { ok: boolean, out: string },
- *   unload: (label: string) => void, pidOf: (label: string) => number | null }}
+ *   unload: (label: string) => void, forget: (label: string) => { ok: boolean, out: string },
+ *   pidOf: (label: string) => number | null }}
  */
 export function serviceHost(env = process.env, platform = process.platform) {
   const { kind } = autostartHost(env, platform);
@@ -495,6 +516,7 @@ export function serviceHost(env = process.env, platform = process.platform) {
       loaded: l.loaded,
       load: (label, atLogin = false) => l.load(fileOf(label, atLogin)),
       unload: l.unload,
+      forget: FORGOTTEN,
       pidOf: (label) => {
         const r = call(env.RISA_LAUNCHCTL || "launchctl", ["print", `${l.domain}/${label}`]);
         const m = r.status === 0 ? /^\s*pid = (\d+)\s*$/m.exec(r.stdout) : null;
@@ -527,6 +549,7 @@ export function serviceHost(env = process.env, platform = process.platform) {
       ctl(["stop", unit(label)]);
       ctl(["disable", unit(label)]);
     },
+    forget: () => reload(ctl),
     pidOf: (label) => {
       const r = ctl(["show", "-p", "MainPID", "--value", unit(label)]);
       const pid = r.status === 0 ? Number(r.stdout.trim()) : 0;

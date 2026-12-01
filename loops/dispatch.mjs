@@ -310,6 +310,7 @@ import { listRecords, planHash } from "./skeptics.mjs";
 import {
   STUCK_SESSION,
   busyUnder,
+  liveJobs,
   reopenedAtOf,
   stuckClock,
   stuckDecision,
@@ -333,6 +334,7 @@ import {
   swapGraceMs,
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
+import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import {
   MACHINE_DIR,
   accountsOf,
@@ -1873,6 +1875,15 @@ function stuckStep(
     }
     for (const s of watched) if (!table || busyUnder(s.pid, table)) running.add(s.name);
   }
+  // The jobs (job.mjs), each one's state read: a running one of a watched session's topic
+  // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
+  let jobs = /** @type {ReturnType<typeof liveJobs>} */ ([]);
+  if (watched.length)
+    try {
+      jobs = liveJobs(readJobRecords(jobsDirOf(env, p.main)), runnerAlive);
+    } catch {
+      /* no jobs folder: no jobs */
+    }
   /** @type {Record<string, { state: any, marks: { slice: string, at: string }[] }>} */
   const watch = {};
   for (const s of watched) {
@@ -1894,6 +1905,7 @@ function stuckStep(
     sessions,
     heartbeats,
     running,
+    jobs,
     asks,
     watch,
     entries,

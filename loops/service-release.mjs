@@ -92,8 +92,10 @@ export function releaseWorktree(worktree, { main, env = process.env, host } = {}
           lines.push(`released ${name}: port ${port} freed; its unit not removed (no project config)`);
           continue;
         }
-        remove(copy, { env, host });
-        lines.push(`released ${name}: unit removed, port ${port} freed`);
+        const { forgot } = remove(copy, { env, host });
+        lines.push(
+          `released ${name}: unit removed, port ${port} freed${forgot.ok ? "" : ` (${forgot.out})`}`,
+        );
       } catch (e) {
         lines.push(`released ${name}: port ${port} freed; its unit not removed (${message(e)})`);
       }
