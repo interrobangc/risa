@@ -636,9 +636,10 @@ case $cmd in
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
     if ((open)); then
       wrapper=$(cd "$bin" && pwd)/session.sh
-      if [[ ! -t 0 || ! -t 1 ]]; then
+      if [[ ${RISA_OPEN_HERE:-} != 1 && (! -t 0 || ! -t 1) ]]; then
         # No terminal (a tool call, RISA-1418): claude here would run one turn inline
         # and exit. Open a background tab instead, as `open --background` does.
+        # RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
         line+=" --model $(printf %q "$model") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
