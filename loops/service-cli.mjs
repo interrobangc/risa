@@ -13,8 +13,11 @@
 //                                        each file problem on its own line, then one
 //                                        line per service (service-state.mjs
 //                                        serviceLine); --json: the stateOf records (the
-//                                        problems go to stderr). Exit 1 when any listed
-//                                        service is down, waiting or unhealthy
+//                                        problems go to stderr). Under each line, its
+//                                        serve warnings (service-serve.mjs), or once
+//                                        `serve: unknown (...)`. Exit 1 when any listed
+//                                        service is down, waiting or unhealthy; serve
+//                                        warnings never fail it
 //   risa service --help                  this usage
 //
 // Exit 2: a usage error, a config that doesn't load, an unknown name (the refusal lists
@@ -27,6 +30,7 @@ import { serviceHost } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { mainOf } from "./machine.mjs";
 import { loadServicesFile, servicesFor } from "./service-config.mjs";
+import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
 import { isFailing, serviceLine, stateOf } from "./service-state.mjs";
 import { restart, stop } from "./service.mjs";
 
@@ -148,12 +152,24 @@ export function runService(argv, { env = process.env, cwd = process.cwd(), now =
     svc,
     state: stateOf(svc, { host: /** @type {any} */ (host), env }),
   }));
+  // Serve warnings never change the exit code: only the services' own state does.
   const code = states.some(({ state }) => isFailing(state)) ? 1 : 0;
+  const serve = serveCheck(listed, { env });
   if (args.json) {
-    const records = states.map(({ svc, state }) => ({ name: svc.name, port: svc.port, ...state }));
+    const records = states.map(({ svc, state }) => ({
+      name: svc.name,
+      port: svc.port,
+      ...state,
+      serve: serve.unknown ? null : (serve.warnings.get(svc.name) ?? []),
+    }));
     return { out: [JSON.stringify(records, null, 2)], err: problems, code };
   }
-  const lines = [...problems, ...states.map(({ svc, state }) => serviceLine(svc, state, now))];
+  const lines = [...problems];
+  for (const { svc, state } of states) {
+    lines.push(serviceLine(svc, state, now));
+    for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
+  }
+  if (serve.unknown) lines.push(SERVE_UNKNOWN);
   if (!listed.length) lines.push("no services on this machine for this project");
   return { out: lines, err: [], code };
 }
