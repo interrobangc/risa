@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { servicesPath } from "./service-config.mjs";
-import { NO_CLAUDE_STATE, hermeticEnv } from "./test-env.mjs";
+import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -55,6 +55,12 @@ describe("hermeticEnv", () => {
       expect(env.RISA_SERVICES_CONFIG).toBe("");
       expect(servicesPath(env)).toBeNull();
     }
+  });
+
+  it("runs no real tailscale, whatever the shell held", () => {
+    for (const input of [SESSION, { ...SESSION, RISA_TAILSCALE: "/usr/local/bin/tailscale" }])
+      expect(hermeticEnv(input).RISA_TAILSCALE).toBe(NO_TAILSCALE);
+    expect(existsSync(NO_TAILSCALE)).toBe(false);
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {
