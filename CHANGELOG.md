@@ -6,6 +6,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **Pin 0.6.0 before the claims move to the hub:** `risa db cutover claims` refuses while any project's digest names a release below 0.6.0, the first that reads the store's `fleet-live.json` marker (the orchestrator checks this against the release that actually ships). Every project pins 0.6.0 or later first; `--back` undoes the move. `hub` goes into a machine's config only once every project on it pins a release that reads the key; `RISA_HUB_URL` serves until then. Nothing changes for a project until the cutover (RISA-1325).
+- **New role doc `hub.md`** (`risa doc hub`): its sections _The code_, _Standing it up_, _Releases and machines_, _The cutover_, _Degraded mode_ and _Moving the hub_ (the last): standing up the hub, `risa db migrate|status|cutover`, and moving it (RISA-1325).
 - **`risa install` fetches a release's runtime dependencies:** after the clone (and for a release already installed without them), it runs `pnpm install --prod --frozen-lockfile` in the release folder when its `package.json` lists any, so an install now needs the network for them, and pnpm for the hub's database client. A missing pnpm or a failed run is a warning naming the command and the folder; the install still succeeds, and the release runs on git as before. **Bootstrap:** the first release with a dependency is installed by an older release, which runs no pnpm: after installing it, run its own `risa install <same version>` once. A pnpm other than the `packageManager` pin may fail there, which is that warning: run the command it names with the pinned pnpm.
 
 ## v0.5.7

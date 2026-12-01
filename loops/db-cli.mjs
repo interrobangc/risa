@@ -6,7 +6,12 @@
 //       a project pins an older release: the pins are the releases the inbox store's
 //       digests name (fleet-budget.mjs digestsNow, the last fetched copy), none with no store.
 //   node db-cli.mjs status [--main <main>]   the URL (its password masked), reachable or
-//       not, the schema, the lowest this release needs and the pending files.
+//       not, the schema, the lowest this release needs and the pending files; with an
+//       inbox store, the kinds its marker (fleet-live.json) puts on the hub.
+//   node db-cli.mjs cutover <kind> [--back] [--dry-run] [--main <main>]   moves KIND
+//       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
+//       (exit 1 without); a dispatcher running in any repo the machine config lists, or
+//       MAIN, refuses it.
 //
 // The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
 // `hub.url`. With none, each says so naming both and exits 1; so does a hub that doesn't
@@ -15,11 +20,14 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "./config.mjs";
+import { cutover, dispatchersHere } from "./db-cutover.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import { HubDown, LOWEST_SCHEMA, connect, migrate, migrationFiles, redact, schemaOf } from "./hub-db.mjs";
+import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 
-const USAGE = "usage: risa db migrate [--dry-run] | risa db status";
+const USAGE =
+  "usage: risa db migrate [--dry-run] | risa db status | risa db cutover <kind> [--back] [--dry-run]";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -36,19 +44,62 @@ export const pinsOf = (digests) =>
   [...new Set(Object.values(digests).flatMap((d) => (d.release ? [d.release] : [])))].sort();
 
 /**
- * The pins from the inbox store's last fetched copy: MAIN's config's store, else the
- * machine's; none when there is no store or it can't be read.
+ * The inbox store: MAIN's config's store, else the machine's; null when there is none or
+ * it can't be found.
  * @param {string | undefined} main @param {Record<string, string | undefined>} env
  */
-function storePins(main, env) {
+function storeOf(main, env) {
   try {
     const path = main ? configIn(main) : null;
     const own = path ? inboxStore(loadConfig({ path, env }).config) : null;
     const repo = own ? own.repo : findStoreRepo({ env });
-    return repo ? pinsOf(digestsNow({ store: storeFor(repo, { env }) })) : [];
+    return repo ? storeFor(repo, { env }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The pins from the inbox store's last fetched copy; none when there is no store or it
+ * can't be read.
+ * @param {string | undefined} main @param {Record<string, string | undefined>} env
+ */
+function storePins(main, env) {
+  try {
+    const store = storeOf(main, env);
+    return store ? pinsOf(digestsNow({ store })) : [];
   } catch {
     return [];
   }
+}
+
+/** The status line naming the marker's kinds, or null with no store. */
+function markerLine(
+  /** @type {string | undefined} */ main,
+  /** @type {Record<string, string | undefined>} */ env,
+) {
+  const store = storeOf(main, env);
+  if (!store) return null;
+  try {
+    const kinds = parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
+    return `live on the hub: ${kinds.length ? kinds.join(", ") : "none (all on git)"}`;
+  } catch (e) {
+    return `live on the hub: none (${MARKER_FILE} doesn't read: ${e instanceof Error ? e.message : e})`;
+  }
+}
+
+/** The main checkouts of the machine config's repos, and MAIN. */
+function mainsOf(
+  /** @type {string | undefined} */ main,
+  /** @type {Record<string, string | undefined>} */ env,
+) {
+  let repos = [];
+  try {
+    repos = loadMachineConfig({ env })?.repos.map((r) => r.path) ?? [];
+  } catch {
+    // A config that doesn't load was refused before.
+  }
+  return main ? [...repos, main] : repos;
 }
 
 /** The hub's URL, or a NoHub line naming the key and the variable. */
@@ -74,20 +125,29 @@ async function appliedOf(/** @type {Awaited<ReturnType<typeof connect>>} */ db) 
  */
 export async function dbMain(argv, { env = process.env, out = console.log, err = console.error } = {}) {
   const [verb, ...rest] = argv;
-  if (verb !== "migrate" && verb !== "status") {
+  if (verb !== "migrate" && verb !== "status" && verb !== "cutover") {
     err(USAGE);
     return 2;
   }
   /** @type {string | undefined} */
   let main;
+  /** @type {string | undefined} */
+  let kind;
   let dryRun = false;
+  let back = false;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--main" && i + 1 < rest.length) main = rest[++i];
-    else if (rest[i] === "--dry-run" && verb === "migrate") dryRun = true;
+    else if (rest[i] === "--dry-run" && verb !== "status") dryRun = true;
+    else if (rest[i] === "--back" && verb === "cutover") back = true;
+    else if (verb === "cutover" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
     else {
       err(`db ${verb}: unknown argument ${rest[i]}\n${USAGE}`);
       return 2;
     }
+  }
+  if (verb === "cutover" && kind === undefined) {
+    err(`db cutover: name a kind\n${USAGE}`);
+    return 2;
   }
   let hub;
   try {
@@ -102,6 +162,26 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
     return 1;
   }
   const shown = maskUrl(hub.url);
+  if (verb === "cutover") {
+    const store = storeOf(main, env);
+    if (!store) {
+      err("db cutover: no inbox store: the switch lives in the store (inbox.repo)");
+      return 1;
+    }
+    const url = hub.url;
+    return cutover({
+      store,
+      kind: /** @type {string} */ (kind),
+      back,
+      dryRun,
+      hub: () => connect(url),
+      hubShown: shown,
+      dispatcherLive: dispatchersHere(mainsOf(main, env)),
+      machine: thisMachine(env),
+      out,
+      err,
+    });
+  }
   let db;
   try {
     db = await connect(hub.url);
@@ -120,6 +200,8 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
       out(`schema: ${await schemaOf(db)}`);
       out(`lowest needed: ${LOWEST_SCHEMA}`);
       out(`pending: ${pending.length}${pending.length ? ` (${pending.map(fileOf).join(", ")})` : ""}`);
+      const marker = markerLine(main, env);
+      if (marker) out(marker);
       return 0;
     }
     const pins = storePins(main, env);
