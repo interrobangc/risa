@@ -2,7 +2,7 @@
 // clone (RISA-1351): a held `refs/remotes/origin/main.lock` stands in for the other
 // fetch, a temp bare repo for the store, and each clone's folder is the test's own.
 import { execFileSync } from "node:child_process";
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removeTemp, tempDir } from "../loops/test-temp.mjs";
@@ -87,6 +87,40 @@ describe("a store write's fetch that loses a ref-lock race", () => {
       a.write(FILE, add("second"), "second", { log: () => {}, sleep: (ms) => waits.push(ms) }),
     ).toThrow(/couldn't fetch the inbox store .*; nothing was written/);
     expect(waits).toEqual([]);
+  });
+
+  it("fetches a branch born between its failed fetch and ls-remote (RISA-1441)", () => {
+    // A git on PATH whose first fetch fails on the empty remote, then (another writer's
+    // first push) the branch is born before the store asks ls-remote.
+    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const marker = join(root, "fetched-once");
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh
+case " $* " in
+  *" fetch "*)
+    if [ ! -e ${JSON.stringify(marker)} ]; then
+      : > ${JSON.stringify(marker)}
+      ${JSON.stringify(realGit)} "$@"; s=$?
+      PATH=${JSON.stringify(process.env.PATH ?? "")} RISA_INBOX_STORE=${JSON.stringify(join(root, "clones-other"))} ${JSON.stringify(process.execPath)} --input-type=module -e ${JSON.stringify(`import { storeFor } from ${JSON.stringify(new URL("./inbox-store.mjs", import.meta.url).pathname)}; storeFor(${JSON.stringify(remote)}).write(${JSON.stringify(FILE)}, (t) => (t ?? "# Inbox\n") + "- born\n", "born", { log: () => {} });`)}
+      exit $s
+    fi;;
+esac
+exec ${JSON.stringify(realGit)} "$@"
+`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const a = store("a");
+    process.env.PATH = `${bin}:${saved.PATH ?? ""}`;
+    try {
+      a.write(FILE, add("second"), "second", { log: () => {}, sleep: () => {} });
+    } finally {
+      process.env.PATH = saved.PATH;
+    }
+    expect(existsSync(marker)).toBe(true);
+    expect(onRemote("show", `${BRANCH}:${FILE}`)).toBe("# Inbox\n- born\n- second");
   });
 
   it("knows a lost ref lock by git's words", () => {
