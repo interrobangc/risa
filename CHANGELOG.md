@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.0
+
 ### Changes a project may need to act on
 
 - **Pin 0.6.0 before the claims move to the hub:** `risa db cutover claims` refuses while any project's digest names a release below 0.6.0, the first that reads the store's `fleet-live.json` marker (the orchestrator checks this against the release that actually ships). Every project pins 0.6.0 or later first; `--back` undoes the move. `hub` goes into a machine's config only once every project on it pins a release that reads the key; `RISA_HUB_URL` serves until then. Nothing changes for a project until the cutover (RISA-1325).
