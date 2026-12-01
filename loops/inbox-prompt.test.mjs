@@ -112,6 +112,14 @@ describe("the inbox prompt with an inbox store", () => {
     expect(out).not.toContain("on origin/");
   });
 
+  it("says ingest is the backlog session's or the tender's and leaves the rest to the backlog session", () => {
+    const { out } = render(sample);
+    expect(out).toContain(
+      "Dedupe, triage, priority, holds, PRDs and asks belong to the project's backlog session; ingest is the backlog session's or the tender's.",
+    );
+    expect(out).not.toContain("Dedupe, ingest,");
+  });
+
   it("hands off on the user's word, the context watch, or a backlog session's or the dispatcher's request", () => {
     expectHandOff(render(sample).out, "a project's backlog session");
   });
@@ -148,6 +156,39 @@ describe("the inbox prompt without an inbox store", () => {
       expect(r.status).toBe(0);
       expectHandOff(r.stdout, "the project's backlog session");
       expect(`===== inbox (exit 0)\n${r.stdout.replaceAll(at, "<root>")}`).toBe(want);
+    } finally {
+      removeTemp(at);
+    }
+  });
+
+  it("says ingest is the backlog session's or the tender's, in the trunk variant too", () => {
+    const golden = readFileSync(GOLDEN, "utf8");
+    expect(golden).toContain(
+      "Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's.",
+    );
+  });
+
+  it("has the backlog guide triage every inbox-status item, whoever ingested it, the tender's too", () => {
+    const at = realpathSync(tempDir("inbox-prompt-guide-"));
+    try {
+      const main = join(at, "main");
+      makeRepo(main, { config: SAMPLE_CONFIG, files: {} });
+      const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "backlog", "--guide"], {
+        cwd: main,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          RISA_MACHINE_CONFIG: "",
+          RISA_CAPTAIN: "Nechayev",
+        },
+      });
+      expect(r.status).toBe(0);
+      const line = r.stdout.split("\n").find((l) => l.includes("Triage every item of status `inbox`"));
+      expect(line).toBeDefined();
+      expect(line).toContain("whoever ingested it");
+      expect(line).toContain("the tender's");
+      expect(r.stdout).not.toContain("Whenever ingest files new items");
     } finally {
       removeTemp(at);
     }

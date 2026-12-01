@@ -33,7 +33,8 @@ ${prd_cmd} <command>
                               record what was done (.loops/.watch/<topic>/; left: its recheck time)
     watch [topic] --handoff <n>   print slice n's hand-off (its at, head and text) and raise it; exit 1 with none
     tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dead
-                              dispatcher) and its step (nudge, answer, to-user, restart) with the line to run
+                              dispatcher, a report, inbox lines) and its step (nudge, answer, to-user,
+                              to-coordinator, restart, file, ingest) with the line to run
     tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
     tend --watch              exit printing the keys of items new since it started (every \$RISA_TEND_POLL s, 30)
     coordinator [--json]      the coordinator: live or none, then each open note on the hub (its id, age, text)
@@ -223,6 +224,7 @@ ${prd_cmd} <command>
     asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
+    asks --to-coordinator <id>   the tender hands it to a live coordinator (held \$RISA_COORDINATOR_MIN, 15, min)
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)

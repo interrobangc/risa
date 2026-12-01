@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **The tender hands up and files:** with a coordinator live, a stall the tender's nudge didn't move goes to the coordinator first (`risa asks --to-coordinator`, held 15 min, then the user's), and the tender files the reports other sessions send (held from the coordinator's mailbox 30 min) and runs `backlog ingest` when the inbox store holds new lines; `risa tend` prints `coordinator: live|none` and the steps `to-coordinator`, `file`, `ingest`. Without a coordinator nothing changes. A project does nothing (RISA-1429).
+
 ## v0.6.7
 
 ### Changes a project may need to act on

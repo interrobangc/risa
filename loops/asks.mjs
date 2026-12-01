@@ -64,6 +64,16 @@
 // go-between live, fallbackPushes hands it to the dispatcher at once. handToUser drops `for`
 // (the tender's `asks --to-user`), so the next relay or fallback takes it at once.
 //
+// The coordinator (agent-roles-tender): a stall question the tender gives up on climbs one
+// rung. handToCoordinator (the tender's `asks --to-coordinator`) turns a `for: "tender"`
+// question that still awaits an answer into `for: "coordinator"` with `handedAt`. It is held
+// for the coordinator while one is live (coordinator-live.mjs coordinatorLive) and it is
+// under COORDINATOR_MIN minutes since `handedAt` (one without `handedAt`: since `askedAt`).
+// heldFor is the one hold predicate, for both holders: relayPlan, fallbackPushes,
+// relayOverdue and markAskerPush take `coordinatorMin` beside `tenderMin`, and a held
+// question's relay clock starts at its window's end (relayFrom). handToUser drops either
+// `for`, so the coordinator's `asks --to-user` passes it on at once.
+//
 // The tidy (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
 // read): a report filed more than REPORT_DAYS ago expires (isExpired; dismissed with `doneAt`
 // and `expired: true`), and so does one whose topic is done (its registry row flagged `done`, or
@@ -81,6 +91,7 @@
 // naming none, it is over STALE_MS old and its topic's row is done or idle. `asks --relay`'s
 // text gives the reports as a count line (formatRelay) unless asked for them (`--reports`).
 import { toolCmd } from "./config.mjs";
+import { coordinatorLive } from "./coordinator-live.mjs";
 import {
   closeSync,
   fstatSync,
@@ -100,8 +111,8 @@ const ID_FILE = /^a(\d+)\.json$/;
 
 /** How long a defaulting question waits for an answer, in minutes (RISA_ASK_DEFAULT_MIN). */
 export const DEFAULT_WAIT_MIN = 30;
-/** Whom a question can be addressed to (`for`): held for them first (heldForTender). */
-export const FOR = ["tender"];
+/** Whom a question can be addressed to (`for`): held for them first (heldFor). */
+export const FOR = ["tender", "coordinator"];
 /** The questions that never default: they take --waits. */
 export const NEVER_DEFAULT =
   "money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency (AGENTS.md: the user's approval), and compliance";
@@ -210,12 +221,13 @@ export function validateAsk({
  * push: "dispatcher" for a headless session's question (the dispatcher pushes it), "go-between"
  * for one a live go-between relays.
  * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
- * for: "tender" for a stall question held for a live tender (heldForTender).
+ * for: "tender" for a stall question held for a live tender, "coordinator" for one the tender
+ * handed on (heldFor; handToCoordinator sets it with `handedAt`).
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
- *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | null, now?: number }} ask
+ *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | "coordinator" | null, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -864,45 +876,80 @@ export const tenderLive = (/** @type {AskFacts} */ facts = {}) =>
 export const heldForTender = (ask, facts = {}, now = Date.now(), tenderMin = TENDER_MIN) =>
   ask.for === "tender" && tenderLive(facts) && now - Date.parse(ask.askedAt) < tenderMin * 60_000;
 
-/** When a question reaches the go-between: when it was filed, or a `for: "tender"` one's window's end. */
-const relayFrom = (ask, tenderMin = TENDER_MIN) =>
-  Date.parse(ask.askedAt) + (ask.for === "tender" ? tenderMin * 60_000 : 0);
+/** How long a question the tender handed on is held for a live coordinator, in minutes (RISA_COORDINATOR_MIN). */
+export const COORDINATOR_MIN = 15;
+
+/** When a `for: "coordinator"` question was handed on: its `handedAt`, else (none, or unreadable) its `askedAt`. */
+const handedAtOf = (/** @type {any} */ ask) => {
+  const at = Date.parse(ask.handedAt ?? "");
+  return Number.isNaN(at) ? Date.parse(ask.askedAt) : at;
+};
+
+/**
+ * Whether a question is held, for either holder: for the tender (heldForTender), or with
+ * `for: "coordinator"` while a coordinator is live (coordinatorLive) and under
+ * coordinatorMin minutes since it was handed on (`handedAt`, else `askedAt`). Pure.
+ * @param {any} ask @param {AskFacts} [facts] @param {number} [now]
+ * @param {{ tenderMin?: number, coordinatorMin?: number }} [opts]
+ */
+export const heldFor = (
+  ask,
+  facts = {},
+  now = Date.now(),
+  { tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN } = {},
+) =>
+  heldForTender(ask, facts, now, tenderMin) ||
+  (ask.for === "coordinator" && coordinatorLive(facts) && now - handedAtOf(ask) < coordinatorMin * 60_000);
+
+/**
+ * When a question reaches the go-between: when it was filed, a `for: "tender"` one's window's
+ * end, or a `for: "coordinator"` one's (handedAt, else askedAt, plus coordinatorMin). Pure.
+ */
+export const relayFrom = (ask, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN) =>
+  ask.for === "coordinator"
+    ? handedAtOf(ask) + coordinatorMin * 60_000
+    : Date.parse(ask.askedAt) + (ask.for === "tender" ? tenderMin * 60_000 : 0);
 
 /**
  * Whether a question's relay is overdue: it awaits an answer, a go-between took it
  * (`push: "go-between"`), nobody relayed or pushed it, and relayMin minutes have passed
- * since it was filed (a `for: "tender"` one: since its tender window's end, tenderMin
- * minutes after). Pure.
+ * since it was filed (a held one: since its window's end, relayFrom). Pure.
  */
-export const relayOverdue = (ask, now = Date.now(), relayMin = RELAY_MIN, tenderMin = TENDER_MIN) =>
+export const relayOverdue = (
+  ask,
+  now = Date.now(),
+  relayMin = RELAY_MIN,
+  tenderMin = TENDER_MIN,
+  coordinatorMin = COORDINATOR_MIN,
+) =>
   awaitsAnswer(ask) &&
   ask.push === "go-between" &&
   !ask.relayedAt &&
   !ask.pushedAt &&
-  now - relayFrom(ask, tenderMin) >= relayMin * 60_000;
+  now - relayFrom(ask, tenderMin, coordinatorMin) >= relayMin * 60_000;
 
 /**
- * The go-between's list: the awaiting questions not yet relayed and not held for the tender
- * (heldForTender, tenderMin minutes), ranked (rankAsks), each
+ * The go-between's list: the awaiting questions not yet relayed and not held (heldFor: for
+ * the tender, tenderMin minutes; for the coordinator, coordinatorMin), ranked (rankAsks), each
  * with `push` (true only when its urgency is now, a go-between took it with no push yet,
  * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
  * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
  * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
- * @param {{ idleMin?: number, tenderMin?: number, label?: (ask: any) => string }} [opts]
+ * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string }} [opts]
  * @returns {{ questions: any[], reports: any[] }}
  */
 export function relayPlan(
   asks,
   facts = {},
   now = Date.now(),
-  { idleMin = IDLE_MIN, tenderMin = TENDER_MIN, label = () => "" } = {},
+  { idleMin = IDLE_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN, label = () => "" } = {},
 ) {
   const prompt = Date.parse(facts.promptAt ?? "");
   const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
   const ranked = rankAsks(asks, facts);
   const questions = ranked
-    .filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldForTender(a, facts, now, tenderMin))
+    .filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }))
     .map((a) => {
       const push = a.urgency === "now" && a.push === "go-between" && !a.pushedAt && !active;
       return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
@@ -981,12 +1028,12 @@ export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
  * overdue, sets `push: "asker"` and `pushedAt`. Returns { pushed, ask } (pushed false
  * when it was relayed, pushed or answered meanwhile).
  * @param {string} dir @param {string} id
- * @param {{ now?: number, relayMin?: number, tenderMin?: number, lockWaitMs?: number }} [opts]
+ * @param {{ now?: number, relayMin?: number, tenderMin?: number, coordinatorMin?: number, lockWaitMs?: number }} [opts]
  */
 export function markAskerPush(
   dir,
   id,
-  { now, relayMin = RELAY_MIN, tenderMin = TENDER_MIN, lockWaitMs } = {},
+  { now, relayMin = RELAY_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN, lockWaitMs } = {},
 ) {
   const at = now ?? Date.now();
   return withAskLock(
@@ -994,7 +1041,7 @@ export function markAskerPush(
     id,
     () => {
       const a = mustGet(dir, id);
-      if (!relayOverdue(a, at, relayMin, tenderMin)) return { pushed: false, ask: a };
+      if (!relayOverdue(a, at, relayMin, tenderMin, coordinatorMin)) return { pushed: false, ask: a };
       return { pushed: true, ask: save(dir, { ...a, push: "asker", pushedAt: nowIso(at) }) };
     },
     { waitMs: lockWaitMs },
@@ -1007,23 +1054,23 @@ export function markAskerPush(
  * (relayOverdue, relayMin minutes) or whose go-between has gone (goBetweenLive false), and
  * whose asker can't push it: the dispatcher's own (DISPATCHER_SESSIONS), a headless
  * session's, or an ended one's (its record not live, or no record). A live tab asker
- * pushes its own (`ask --wait`'s exit 76). A question held for the tender (heldForTender) is
- * left out. Pure; oldest first, as the asks come.
+ * pushes its own (`ask --wait`'s exit 76). A held question (heldFor: for the tender or the
+ * coordinator) is left out. Pure; oldest first, as the asks come.
  * @param {any[]} asks @param {AskFacts} [facts] @param {number} [now]
- * @param {{ relayMin?: number, tenderMin?: number }} [opts]
+ * @param {{ relayMin?: number, tenderMin?: number, coordinatorMin?: number }} [opts]
  */
 export function fallbackPushes(
   asks,
   facts = {},
   now = Date.now(),
-  { relayMin = RELAY_MIN, tenderMin = TENDER_MIN } = {},
+  { relayMin = RELAY_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN } = {},
 ) {
   const live = goBetweenLive(facts);
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   return asks.filter((a) => {
     if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
-    if (heldForTender(a, facts, now, tenderMin)) return false;
-    if (live && !relayOverdue(a, now, relayMin, tenderMin)) return false;
+    if (heldFor(a, facts, now, { tenderMin, coordinatorMin })) return false;
+    if (live && !relayOverdue(a, now, relayMin, tenderMin, coordinatorMin)) return false;
     if (DISPATCHER_SESSIONS.includes(a.session)) return true;
     const s = a.session ? sessions.get(a.session) : undefined;
     return !s?.live || s.headless === true;
@@ -1051,7 +1098,28 @@ export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
 }
 
 /**
- * Hand a question held for the tender to the user (`asks --to-user`): under its lock, drops
+ * Hand a question the tender holds to the coordinator (`asks --to-coordinator`): under its
+ * lock, an ask that still awaits an answer with `for: "tender"` gets `for: "coordinator"`
+ * and `handedAt` (now). Returns { handed, ask } (handed false, the ask untouched, for
+ * anything else: answered, dismissed, no `for`, already the coordinator's).
+ * @param {string} dir @param {string} id @param {{ now?: number, lockWaitMs?: number }} [opts]
+ */
+export function handToCoordinator(dir, id, { now, lockWaitMs } = {}) {
+  const at = now ?? Date.now();
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      if (!awaitsAnswer(a) || a.for !== "tender") return { handed: false, ask: a };
+      return { handed: true, ask: save(dir, { ...a, for: "coordinator", handedAt: nowIso(at) }) };
+    },
+    { waitMs: lockWaitMs },
+  );
+}
+
+/**
+ * Hand a held question (the tender's or the coordinator's) to the user (`asks --to-user`): under its lock, drops
  * `for` while it still awaits an answer, so the next relay or fallback takes it at once.
  * Returns { handed, ask } (handed false when it has no `for` or is answered or dismissed).
  * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]

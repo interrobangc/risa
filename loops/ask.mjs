@@ -62,13 +62,23 @@
 //                                     `push` a boolean and `pushLine` the line to send (null when
 //                                     not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
-//   asks --to-user <id>               the tender hands a question held for it to the user: drops
-//                                     its `for` under the lock (asks.mjs handToUser), so the next
-//                                     relay or fallback takes it at once
+//   asks --to-user <id>               the tender (or the coordinator) hands a question held for it
+//                                     to the user: drops its `for` under the lock (asks.mjs
+//                                     handToUser), so the next relay or fallback takes it at once
+//   asks --to-coordinator <id>        the tender hands a question held for it to a live
+//                                     coordinator (asks.mjs handToCoordinator: `for: "coordinator"`
+//                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (15)
+//                                     minutes (asks.mjs heldFor), and puts one message in the
+//                                     project's own mailbox opening "The tender: ": the id, its
+//                                     session and question, `answer <id> "<option>"`, `asks
+//                                     --to-user <id>` and when it reaches the user by itself.
+//                                     One line either way. No coordinator live: exit 1, nothing
+//                                     changed, naming `asks --to-user <id>`
 //   asks --watch                      wait (polling every RISA_ASK_POLL seconds) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
-//                                     it started (one held for the tender counts once it no longer
-//                                     is), or whose relay turned overdue; never on a timer
+//                                     it started (one held for the tender or the coordinator counts
+//                                     once it no longer is), or whose relay turned overdue; never
+//                                     on a timer
 //   answer <id> <option number or text…>   (refused on a defaulted ask)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
@@ -96,6 +106,8 @@
 // is live, and prints "The tender takes it: send no PushNotification." in place of the push
 // line: it is held for the tender RISA_TENDER_MIN (30) minutes (asks.mjs heldForTender),
 // neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
+// The tender may hand it on to a live coordinator (asks --to-coordinator): held for it
+// RISA_COORDINATOR_MIN (15) minutes from the hand-over, then the user's as above.
 // Either kind also shows a desktop notification
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
@@ -111,6 +123,7 @@ import { readFileSync } from "node:fs";
 import {
   ARCHIVE_DAYS,
   AskError,
+  COORDINATOR_MIN,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
   IDLE_MIN,
@@ -132,8 +145,9 @@ import {
   formatRelay,
   getAsk,
   goBetweenLive,
+  handToCoordinator,
   handToUser,
-  heldForTender,
+  heldFor,
   isDue,
   listAsks,
   awaitsAnswer,
@@ -141,6 +155,7 @@ import {
   markRelayed,
   pushText,
   rankAsks,
+  relayFrom,
   relayOverdue,
   relayPlan,
   settleAsk,
@@ -151,6 +166,7 @@ import {
   validateAsk,
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
+import { coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
@@ -277,6 +293,8 @@ const daysOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
 const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
 /** RISA_TENDER_MIN: the minutes a stall question is held for a live tender. */
 const tenderMinutes = () => minutesOf("RISA_TENDER_MIN", TENDER_MIN);
+/** RISA_COORDINATOR_MIN: the minutes a question the tender handed on is held for a live coordinator. */
+const coordinatorMinutes = () => minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN);
 
 async function ask(argv) {
   const { opts, rest } = parse(
@@ -414,6 +432,7 @@ async function wait(dir, id, timeout) {
   const end = Date.now() + limit * 1000;
   const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
   const tenderMin = tenderMinutes();
+  const coordinatorMin = coordinatorMinutes();
   /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
   let headless = null;
   for (;;) {
@@ -438,10 +457,13 @@ async function wait(dir, id, timeout) {
       return;
     }
     if (a.doneAt) fail(`${id} was dismissed without an answer`);
-    if (relayOverdue(a, Date.now(), relayMin, tenderMin) && !(headless ??= askerHeadless(dir, a.session))) {
+    if (
+      relayOverdue(a, Date.now(), relayMin, tenderMin, coordinatorMin) &&
+      !(headless ??= askerHeadless(dir, a.session))
+    ) {
       let mine = null;
       try {
-        mine = markAskerPush(dir, id, { relayMin, tenderMin });
+        mine = markAskerPush(dir, id, { relayMin, tenderMin, coordinatorMin });
       } catch (e) {
         if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
       }
@@ -594,7 +616,7 @@ async function tidyFacts(main) {
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed", "to-user"],
+    ["done", "relayed", "to-user", "to-coordinator"],
     ["json", "short", "relay", "reports", "pushed", "go-between", "watch", "tidy"],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
@@ -616,10 +638,11 @@ async function asks(argv) {
     console.log(
       handed
         ? `${a.id} handed to the user: the next relay or fallback takes it`
-        : `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender" : "it awaits no answer"}`,
+        : `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender or the coordinator" : "it awaits no answer"}`,
     );
     return;
   }
+  if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
     console.log(goBetweenLive({ sessions: gatherSessions(dir) }) ? "live" : "none");
     return;
@@ -651,6 +674,7 @@ async function asks(argv) {
     const plan = relayPlan(listAsks(dir), { ...facts, promptAt }, now, {
       idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
       tenderMin: tenderMinutes(),
+      coordinatorMin: coordinatorMinutes(),
       label: (a) => askerLabel(dir, a.session),
     });
     console.log(
@@ -687,28 +711,90 @@ async function watch(dir) {
   const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
   const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
   const tenderMin = tenderMinutes();
-  // A question held for the tender isn't the go-between's yet: it counts as new once it isn't.
+  const coordinatorMin = coordinatorMinutes();
+  // A held question (the tender's or the coordinator's) isn't the go-between's yet: it counts as new once it isn't.
   const open = (/** @type {number} */ now) => {
     const asks = listAsks(dir);
-    // The records only when one is for the tender: most polls read no process.
-    const facts = { sessions: asks.some((a) => a.for === "tender") ? gatherSessions(dir) : [] };
-    return asks.filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldForTender(a, facts, now, tenderMin));
+    // The records only when one is for someone: most polls read no process.
+    const facts = { sessions: asks.some((a) => a.for) ? gatherSessions(dir) : [] };
+    return asks.filter(
+      (a) => awaitsAnswer(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }),
+    );
   };
+  const due = (/** @type {any} */ a, /** @type {number} */ at) =>
+    relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);
   const t0 = Date.now();
   const start = open(t0);
   const seen = new Set(start.map((a) => a.id));
-  const overdue = new Set(start.filter((a) => relayOverdue(a, t0, relayMin, tenderMin)).map((a) => a.id));
+  const overdue = new Set(start.filter((a) => due(a, t0)).map((a) => a.id));
   for (;;) {
     await new Promise((r) => setTimeout(r, poll));
     const now = Date.now();
-    const woke = open(now).filter(
-      (a) => !seen.has(a.id) || (!overdue.has(a.id) && relayOverdue(a, now, relayMin, tenderMin)),
-    );
+    const woke = open(now).filter((a) => !seen.has(a.id) || (!overdue.has(a.id) && due(a, now)));
     if (woke.length) {
       console.log(woke.map((a) => a.id).join(" "));
       return;
     }
   }
+}
+
+/**
+ * `asks --to-coordinator <id>`: with a coordinator live (coordinatorLiveIn on the sessions
+ * folder), hands the question on (asks.mjs handToCoordinator) and, when handed, puts one
+ * message opening "The tender: " in the project's own mailbox, from the project and machine
+ * names `message`'s send uses. One line either way; with none live, exit 1 naming
+ * `asks --to-user`, nothing changed.
+ * @param {string} dir @param {string} id
+ */
+async function toCoordinator(dir, id) {
+  const { sessionsDir, main } = factsPaths(dir);
+  if (!coordinatorLiveIn(sessionsDir))
+    fail(
+      `${id} not handed: no coordinator is live. Pass it to the user: ${toolCmd.prd} asks --to-user ${id}`,
+    );
+  const now = nowOf();
+  const { handed, ask: a } = handToCoordinator(dir, id, { now });
+  if (!handed) {
+    const why = !awaitsAnswer(a)
+      ? "it awaits no answer"
+      : a.for === "coordinator"
+        ? "it is the coordinator's already"
+        : "it isn't held for the tender";
+    console.log(`${a.id} not handed: ${why}`);
+    return;
+  }
+  const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
+  // Loaded here alone: peers.mjs and home.mjs read the inbox store's module (backlog/), which
+  // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
+  const { storeNameOf } = await import("./peers.mjs");
+  const { machineName } = await import("./home.mjs");
+  const { MAX_TEXT, createMessage, ownMailbox } = await import("./messages.mjs");
+  const project = storeNameOf(loadConfig().config);
+  createMessage(ownMailbox(main), {
+    from: { project, machine: machineName(), session: "tender" },
+    to: project,
+    text: handOverText(a, until, MAX_TEXT),
+    now,
+  });
+  console.log(`${a.id} handed to the coordinator: it reaches the user by itself at ${clock(until)}`);
+}
+
+/**
+ * The hand-over message: opens "The tender: ", names the ask, its session and question,
+ * its options, both ways out and when it reaches the user by itself (UNTIL); the question
+ * is cut so the whole fits MAX (messages.mjs MAX_TEXT).
+ * @param {any} a @param {string} until @param {number} max
+ */
+function handOverText(a, until, max) {
+  const text = (/** @type {string} */ question) =>
+    `The tender: I hand you ${a.id} (${a.topic}${a.session ? `, from ${a.session}` : ""}): ${question}` +
+    (a.options.length ? ` Options: ${a.options.map((o, i) => `${i + 1}. ${o}`).join("; ")}.` : "") +
+    ` Answer it with ${toolCmd.prd} answer ${a.id} "<option>", or pass it to the user with ${toolCmd.prd} asks --to-user ${a.id}.` +
+    ` Left alone, it reaches the user by itself at ${clock(until)}.`;
+  const room = max - text("").length;
+  const full = text(shorten(a.text, Math.max(40, room)));
+  // Options too long to leave the question room: the tail is cut, the opening kept.
+  return full.length <= max ? full : full.slice(0, max - 1) + "…";
 }
 
 /** An asker's push label (as pushLabel, but for a session named by the ask): "" without one. */

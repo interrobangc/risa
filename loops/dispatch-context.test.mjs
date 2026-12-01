@@ -519,6 +519,7 @@ describe("the tick", () => {
       "messages.mjs",
       "is-main.mjs",
       "asks.mjs",
+      "coordinator-live.mjs",
       "ask.mjs",
       "skeptics.mjs",
       "doc.mjs",
