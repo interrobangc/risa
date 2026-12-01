@@ -31,12 +31,15 @@
 // 75 means another one runs: no failure. State: .loops/.watchdog.json. It prints
 // a line only when its decision changes (launchd's log, .loops/.watchdog.log),
 // and it never fails: a reading or write that breaks is logged and it exits 0.
+// Before deciding, unless --dry-run, it makes sure of the state tender
+// (state-tender-start.mjs ensureTender) and prints a line when it starts,
+// replaces or fails to start one.
 //
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, RISA_USAGE_WATCH,
 // RISA_USAGE_STALE_MIN: drain.mjs),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
-// RISA_SESSIONS_DIR, RISA_USAGE_DIR.
+// RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_STATE_TENDER (off: no state tender).
 import { toolCmd } from "./config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -286,6 +289,14 @@ async function main() {
       .replace(/^worktree /, "");
   const env = process.env;
   const p = pathsOf(mainDir, env);
+  if (!dry) {
+    // The state tender, whatever this run decides; its failure never fails the watchdog.
+    const { ensureTender } = await import("./state-tender-start.mjs");
+    const t = await ensureTender({ main: mainDir, env });
+    if (t.did === "started" || t.did === "replaced")
+      console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);
+    else if (t.did === "failed") console.log(`${stamp(nowOf(env))} state tender failed: ${t.message}`);
+  }
   const facts = await collect(mainDir, env);
   const d = decide(facts);
   if (dry) {
