@@ -2,16 +2,7 @@
 // events append, --once keeps one per key, and a write that fails is silent and
 // leaves the caller's exit alone. Everything lives in a temp dir.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -24,6 +15,7 @@ import {
   topicOfBranch,
 } from "./run-log.mjs";
 import "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root;
@@ -34,7 +26,7 @@ const lines = (file) =>
     .map((l) => JSON.parse(l));
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "run-log-")));
+  root = realpathSync(tempDir("run-log-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

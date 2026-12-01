@@ -21,18 +21,17 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -74,7 +73,7 @@ describe("new.sh slice and the committed plan", () => {
   const branch = (b) => git(main, "branch", "--list", b);
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "new-sh-")));
+    root = realpathSync(tempDir("new-sh-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     const bin = join(root, "bin");
@@ -412,7 +411,7 @@ ${fields(" · Repo: side")}
   };
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "new-sh-cross-")));
+    root = realpathSync(tempDir("new-sh-cross-"));
     home = join(root, "home");
     side = join(root, "side");
     off = join(root, "offside");
@@ -581,7 +580,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
   let cfg;
 
   beforeAll(async () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "new-sh-store-")));
+    root = realpathSync(tempDir("new-sh-store-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     const storeRemote = join(root, "store.git");

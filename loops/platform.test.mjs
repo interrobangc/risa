@@ -1,7 +1,6 @@
 // The shell helpers that differ between macOS and Linux (lib.sh).
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -10,11 +9,12 @@ import { toolingProjects } from "./tooling-tests.mjs";
 import { checkPlanFor } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 let dir, file;
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), "platform-test-"));
+  dir = tempDir("platform-test-");
   file = join(dir, "a-file");
   writeFileSync(file, "x");
 });

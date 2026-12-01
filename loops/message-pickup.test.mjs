@@ -7,14 +7,12 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +28,7 @@ import {
   storeFileFor,
 } from "./messages.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -73,7 +72,7 @@ function send(text, from = "other") {
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
   delete process.env.RISA_MESSAGES_DIR;
-  root = realpathSync(mkdtempSync(join(tmpdir(), "message-pickup-")));
+  root = realpathSync(tempDir("message-pickup-"));
   remote = join(root, "store.git");
   spawnSync("git", ["init", "-q", "--bare", remote]);
   main = join(root, "main");

@@ -7,13 +7,11 @@ import {
   appendFileSync,
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -21,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
 import { readinessOf, readyAll, readyCli } from "./ready.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 describe("ready.sh, the land report", () => {
   useLandRepo();
@@ -163,7 +162,7 @@ describe("ready.mjs, a project's readiness here", () => {
   const one = (/** @type {Record<string, unknown>} */ opts = {}) => readinessOf({ main, env, ...opts });
 
   beforeEach(() => {
-    t = realpathSync(mkdtempSync(join(tmpdir(), "ready-")));
+    t = realpathSync(tempDir("ready-"));
     main = join(t, "harbor");
     env = {
       ...process.env,

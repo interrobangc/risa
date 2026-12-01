@@ -11,7 +11,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -35,6 +34,7 @@ import {
 } from "./messages.mjs";
 import { age } from "./asks.mjs";
 import { fileConsole, formatMessages } from "./message.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -59,7 +59,7 @@ const local = (text = "hello", extra = {}) => ({
 
 let root;
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "messages-")));
+  root = realpathSync(tempDir("messages-"));
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const fresh = () => mkdtempSync(join(root, "box-"));

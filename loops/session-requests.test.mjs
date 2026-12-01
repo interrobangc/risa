@@ -1,16 +1,7 @@
 // Named backlog sessions on request (session-requests.mjs): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -28,13 +19,14 @@ import {
   settleRequest,
   validName,
 } from "./session-requests.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 let root, dir;
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "session-requests-")));
+  root = realpathSync(tempDir("session-requests-"));
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => {
