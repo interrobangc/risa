@@ -4,7 +4,7 @@
 // a worktree of its own, its own machine config, HOME and cache; the typegen is a stub
 // that fails when another runs beside it.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
@@ -12,17 +12,26 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env } = process.env;
 
-// The stub, timed by markers, not sleeps (CI's timing is anyone's): it first waits
-// (a barrier) until two runs have started (a started.* file in $GEN_DIR each, made
-// before the run takes the lock), then makes a busy folder, failing when it is there.
-// With GEN_HOLD it keeps the folder until the other run has hit it (an overlap line),
-// so that without the lock the overlap always happens. A line in the log per run; each
-// wait gives up after 30 s.
+// The stub, timed by markers, not sleeps (CI's timing is anyone's). It first waits (a
+// barrier) until two runs are there: under the lock, until two have started (a started.*
+// file in $GEN_DIR each, made before the run takes the lock, since the second waits for
+// the lock before it reaches the stub); with GEN_HOLD (the bare runs), until both are in
+// the stub itself (an in.* file each). Then it makes a busy folder in $GEN_DIR, failing
+// when it is there. With GEN_HOLD it keeps the folder until the other run has hit it (an
+// overlap line), so without the lock the overlap always happens. A line in the log per
+// run; each wait gives up after 30 s.
+//
+// The bare barrier is the stub's own (RISA-1430): on started.* alone, made before lib.sh
+// is sourced, one run could pass it and take the folder while the other was still
+// loading lib.sh, so the overlap rested on what the other did in between; CI saw both
+// runs log "ran" after a hold's 30 s. The folder is in $GEN_DIR, not the run's working
+// directory, so both runs make the same one whatever lib.sh leaves them in.
 const STUB =
-  'i=0; while [ "$(ls "$GEN_DIR" | grep -c ^started)" -lt 2 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
-  'mkdir gen.busy 2>/dev/null || { echo overlap >> "$GEN_LOG"; exit 9; }; ' +
+  'if [ -n "$GEN_HOLD" ]; then touch "$GEN_DIR/in.$$"; m=in; else m=started; fi; ' +
+  'i=0; while [ "$(ls "$GEN_DIR" | grep -c "^$m\\.")" -lt 2 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
+  'mkdir "$GEN_DIR/busy" 2>/dev/null || { echo overlap >> "$GEN_LOG"; exit 9; }; ' +
   'i=0; while [ -n "$GEN_HOLD" ] && ! grep -q overlap "$GEN_LOG" && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; ' +
-  'rmdir gen.busy; echo ran >> "$GEN_LOG"';
+  'rmdir "$GEN_DIR/busy"; echo ran >> "$GEN_LOG"';
 
 /** A sample repo whose typegen is the stub, with a worktree at .loops/w; its paths. */
 function fixture() {
@@ -65,9 +74,10 @@ function fixture() {
 }
 
 /** One typegen under the lock (bare: without it), from the worktree, as a bash line; its
- * started marker is made before the lock is taken. */
-const oneRun = (/** @type {string} */ main, bare = false) =>
-  `bash -c 'touch "$GEN_DIR/started.$$"; source "${main}/loops/lib.sh" && ` +
+ * started marker is made before the lock is taken, and a test may slow the run's start
+ * by DELAY seconds after it. */
+const oneRun = (/** @type {string} */ main, bare = false, delay = 0) =>
+  `bash -c 'touch "$GEN_DIR/started.$$"; ${delay ? `sleep ${delay}; ` : ""}source "${main}/loops/lib.sh" && ` +
   `${bare ? "" : 'with_typegen_lock "$PWD" '}run_project typegen'`;
 
 describe("with_typegen_lock", () => {
@@ -85,18 +95,25 @@ describe("with_typegen_lock", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
-  it("without the lock the stub fails on the overlap (the fault it guards)", () => {
-    const { main, wt, log, runEnv } = fixture();
-    const bare = oneRun(main, true);
-    const r = runGroup("bash", ["-c", `${bare} & ${bare} & wait`], {
+  /** Two bare typegens at once, the second's start slowed by DELAY seconds; the log. */
+  function bareOverlap(delay = 0) {
+    const { main, wt, log, gen, runEnv } = fixture();
+    const r = runGroup("bash", ["-c", `${oneRun(main, true)} & ${oneRun(main, true, delay)} & wait`], {
       cwd: wt,
       encoding: "utf8",
       env: { ...runEnv, GEN_HOLD: "1" },
       limit: 60,
     });
     expect(r.status).toBe(0);
-    expect(readFileSync(log, "utf8")).toContain("overlap");
-  });
+    // The one that found the folder taken says so, then the holder runs.
+    expect(readFileSync(log, "utf8"), `${r.stderr}\nmarkers: ${readdirSync(gen).join(" ")}`).toBe(
+      "overlap\nran\n",
+    );
+  }
+
+  it("without the lock the stub fails on the overlap (the fault it guards)", () => bareOverlap());
+
+  it("without the lock the overlap happens even when the second run starts late", () => bareOverlap(2));
 
   it("takes over a lock left by a dead pid", () => {
     const { main, wt, log, lock, gen, runEnv } = fixture();
