@@ -5,7 +5,9 @@
 // Anything git can't answer is a refusal (`answered: false`), never a pass. Diffs
 // use --no-renames, so a file dev renamed shows on dev's side under both paths.
 // Markdown both sides changed isn't shared: no check reads it, and a conflict in it
-// stops the landing's merge anyway. What counts as risky is the check plan's
+// stops the landing's merge anyway. Nor are CI's lists: they are dev's to own, and a
+// sync always takes them, so a branch that took them shares them with dev only on
+// paper (RISA-1448). What counts as risky is the check plan's
 // (check-plan.mjs: the project's rules).
 import { execFileSync } from "node:child_process";
 import { checkPlan } from "./check-plan.mjs";
@@ -72,7 +74,9 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
     const devFiles = names(base, dev);
     const commits = git("rev-list", "--first-parent", `${base}..${dev}`).split("\n").filter(Boolean);
     const own = new Set(branchFiles);
-    const shared = devFiles.filter((f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md"));
+    const shared = devFiles.filter(
+      (f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md") && !plan.isCiList(f),
+    );
     const risky = devFiles.flatMap((file) => {
       const kind = plan.riskyKind(file);
       return kind ? [{ file, kind }] : [];
