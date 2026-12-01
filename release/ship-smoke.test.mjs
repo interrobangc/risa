@@ -103,6 +103,12 @@ beforeAll(() => {
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "osascript"), "#!/bin/sh\nexit 0\n");
   chmodSync(join(root, "bin", "osascript"), 0o755);
+  // npm, as the release's own install runs it (RISA-1347): it leaves each named peer behind.
+  writeFileSync(
+    join(root, "bin", "npm"),
+    '#!/bin/sh\nfor a in "$@"; do case "$a" in *@[0-9]*) mkdir -p "loops/node_modules/${a%@*}";; esac; done\n',
+  );
+  chmodSync(join(root, "bin", "npm"), 0o755);
   const c = (/** @type {string[]} */ ...a) => gitIn(clone, ...a);
   const head = gitIn(HERE, "rev-parse", "HEAD");
   execFileSync("git", ["clone", "-q", "--no-checkout", HERE, clone]);
