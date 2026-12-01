@@ -103,7 +103,7 @@ messages_line="- **Messages from peers:** keep \`$prd_cmd messages --wait\` runn
 # Risa fault is filed here like any other; elsewhere it goes up with --risa, unfiled.
 report_how="match it with \`$backlog_cmd similar <what>\`: an open item it matches (inbox, triaged, in-progress) gets a note naming the report (\`$backlog_cmd note <id> \"<text>\"\`); a finished one it matches (landed, staging, live or archived) is reopened with \`$backlog_cmd reopen <id> --why \"<the report: what, who, when>\"\`; else add it, triaged (\`$backlog_cmd add bug <what> --prd <fix topic> --status triaged --note \"<evidence, workaround, reporter>\" --anyway\`), into"
 if [[ $(config_get tool.self 2>/dev/null || true) == true ]]; then
-  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): file each, and mark it done. This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names ($(role_doc backlog "Fix topics")). An \`--upstream\` report is already in the user's digest: file it the same."
+  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): file each, and mark it done. This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names (_Fix topics_ in $(role_doc backlog)). An \`--upstream\` report is already in the user's digest: file it the same."
 else
   report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): file each, and mark it done. **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa --evidence \"<text>\" --workaround \"<text>\"\` and filed nothing here; your own Risa faults go up the same way. Any other: $report_how the fix topic its kind names (the \`fixes-<cat>\` list in \`$prd_cmd prompt backlog --guide\`). An \`--upstream\` report is already in the user's digest: file it the same."
 fi
@@ -136,9 +136,9 @@ $first_line
 $(bye_line "$(role_doc backlog)")
 - The user doesn't read ids: wherever you name an item, in a question, its options or the text before it, give its short plain title with the id (${backlog_id_prefix}52 export all data). Name a PRD topic by what it does, not only its slug.
 $peer_line
+$report_line
 $jobs_line
 $messages_line
-$report_line
 $relay_line$prefs_line$fleet_line
 EOF
 exit 0
