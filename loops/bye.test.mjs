@@ -10,13 +10,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk, getAsk } from "./asks.mjs";
@@ -24,6 +22,7 @@ import { byeLines, byeVerdict } from "./bye.mjs";
 import { createNotice } from "./notices.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
@@ -183,7 +182,7 @@ const until = async (what, ms = 10_000) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "bye-test-")));
+  root = realpathSync(tempDir("bye-test-"));
   main = join(root, "repo");
   origin = join(root, "origin.git");
   loops = join(main, ".loops");
@@ -250,7 +249,7 @@ beforeAll(() => {
     SESSIONS_MJS: scripts("sessions.mjs"),
   };
 }, scaledWait(60_000));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 beforeEach(() => {
   for (const d of [state, leaseRoot, asksDir, noticesDir, join(loops, ".sessions")])
     rmSync(d, { recursive: true, force: true });

@@ -1,8 +1,7 @@
 // The flavor packs (flavor.mjs): the pools, the stable persona, the admiral draw,
 // the label and prompt line, the machine config's key, and the CLI.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -24,10 +23,11 @@ import {
   shortRank,
 } from "./flavor.mjs";
 import { machineProblems } from "./machine.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const root = mkdtempSync(join(tmpdir(), "flavor-test-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("flavor-test-");
+afterAll(() => removeTemp(root));
 
 /** A random source that returns these numbers in turn. */
 const fixed =

@@ -689,17 +689,34 @@ trunk_drift() {
 }
 
 # trunk_lists BRANCH [REF] → CI's two lists that dev (or REF) changed since
-# BRANCH last merged it and BRANCH itself didn't: what `sync` copies when it skips
-# the merge. A list both sides changed is shared, so dev-brought.mjs refuses and
-# sync merges instead.
+# BRANCH last merged it and BRANCH itself didn't, or only took a copy of dev's
+# (trunk_list_taken) older than dev's own: what `sync` brings in. A list both sides
+# changed is shared, so dev-brought.mjs refuses and sync merges instead.
 trunk_lists() {
-  local base f
-  base=$(git -C "$main" merge-base "$1" "${2:-$trunk}") || return 0
+  local base f ref=${2:-$trunk}
+  base=$(git -C "$main" merge-base "$1" "$ref") || return 0
   for f in ${ci_lists[@]+"${ci_lists[@]}"}; do
-    git -C "$main" diff --quiet "$base" "${2:-$trunk}" -- "$f" && continue
-    git -C "$main" diff --quiet "$base" "$1" -- "$f" || continue
+    git -C "$main" diff --quiet "$base" "$ref" -- "$f" && continue
+    if ! git -C "$main" diff --quiet "$base" "$1" -- "$f"; then
+      trunk_list_taken "$1" "$f" "$ref" || continue
+      git -C "$main" diff --quiet "$1" "$ref" -- "$f" && continue
+    fi
     echo "$f"
   done
+}
+
+# trunk_list_taken BRANCH LIST [REF] → true when BRANCH's copy of LIST is one dev
+# (or REF) held since BRANCH last merged it: an earlier skip-merge sync took it
+# (`sync` commits dev's lists without a merge). A merge then takes dev's side of
+# that list, which git would stop on once dev edits it again (RISA-1299).
+trunk_list_taken() {
+  local ref=${3:-$trunk} base blob c
+  base=$(git -C "$main" merge-base "$1" "$ref") || return 1
+  blob=$(git -C "$main" rev-parse -q --verify "$1:$2") || return 1
+  for c in $(git -C "$main" rev-list "$base..$ref" -- "$2"); do
+    [[ $(git -C "$main" rev-parse -q --verify "$c:$2" || true) == "$blob" ]] && return 0
+  done
+  return 1
 }
 
 # quarantine_lines REF LIST → LIST's entries at REF, sorted: each line is

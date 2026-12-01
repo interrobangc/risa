@@ -1,11 +1,11 @@
 // dev-sync and the push of dev (lib.sh), against a throwaway main checkout and a
 // bare origin. Nothing here reaches the real repository.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const INBOX = "plans/inbox.md";
@@ -44,7 +44,7 @@ const committed = (path = INBOX) => git("show", `dev:${path}`);
 const state = () => [git("rev-parse", "dev"), git("status", "--porcelain"), read()];
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "dev-sync-")));
+  root = realpathSync(testTempDir("dev-sync-"));
   repo = join(root, "repo");
   other = join(root, "other");
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(root, "origin.git")]);
@@ -69,7 +69,6 @@ beforeEach(() => {
   gitIn(other, "config", "user.name", "T");
   gitIn(other, "config", "core.hooksPath", "/dev/null");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("dev-sync and the inbox", () => {
   it("keeps an uncommitted inbox line through a fast-forward that changes the inbox", () => {

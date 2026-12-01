@@ -2,19 +2,11 @@
 // and its rerun get, by a stub vitest that works them out as vitest.config.mjs does
 // (test-limits.mjs's testLimits of testLoad) and fails a file once. The load is a
 // stand-in file (RISA_LOAD_FILE) and an injected reading, never the machine's.
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { toolingStep } from "./check-tooling.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
 
@@ -38,7 +30,7 @@ const saved = {};
 const VARS = ["STUB_CALLS", "RISA_LOAD_FILE", "RISA_TEST_LOAD"];
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "check-tooling-")));
+  root = realpathSync(tempDir("check-tooling-"));
   mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
   writeFileSync(join(root, "node_modules/.bin/vitest"), STUB);
   chmodSync(join(root, "node_modules/.bin/vitest"), 0o755);
@@ -52,7 +44,7 @@ afterEach(() => {
     else process.env[v] = saved[v];
   }
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 /** The step at the machine load LOADAVG ("1m 5m 15m"), its own readings READINGS in turn. */
 const step = async (loadavg, readings) => {

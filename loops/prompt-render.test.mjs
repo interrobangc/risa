@@ -3,13 +3,13 @@
 // and the inbox store's clones) renders the same text whatever the caller's HOME
 // holds, and only an `env` passed in names a machine path.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const IDENT = {
   GIT_AUTHOR_NAME: "T",
@@ -26,7 +26,7 @@ let savedHome;
 let savedStore;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "prompt-render-test-")));
+  root = realpathSync(tempDir("prompt-render-test-"));
   savedHome = process.env.HOME;
   savedStore = process.env.RISA_INBOX_STORE;
 });
@@ -36,7 +36,7 @@ afterEach(() => {
   else process.env.HOME = savedHome;
   if (savedStore === undefined) delete process.env.RISA_INBOX_STORE;
   else process.env.RISA_INBOX_STORE = savedStore;
-  rmSync(root, { recursive: true, force: true });
+  removeTemp(root);
 });
 
 /**

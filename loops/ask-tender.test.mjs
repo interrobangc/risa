@@ -3,10 +3,9 @@
 // prd.sh, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
 // (asks.mjs) leave a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RELAY_MIN,
   TENDER_LINE,
@@ -20,6 +19,7 @@ import {
 } from "./asks.mjs";
 import { STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
@@ -30,13 +30,12 @@ const T0 = Date.parse("2026-11-29T10:00:00Z");
 
 let root, dir, sessionsDir;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "ask-tender-test-"));
+  root = testTempDir("ask-tender-test-");
   dir = join(root, ".loops", ".asks");
   sessionsDir = join(root, ".loops", ".sessions");
   mkdirSync(dir, { recursive: true });
   mkdirSync(sessionsDir, { recursive: true });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const env = () => {
   const e = {
