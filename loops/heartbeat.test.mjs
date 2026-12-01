@@ -114,6 +114,144 @@ describe("heartbeatEvent and applyHeartbeat", () => {
   });
 });
 
+describe("background commands and subagents", () => {
+  const facts = (min = 0) => ({ session: "prd-topic", pid: PID, now: NOW + min * 60_000 });
+  const at = (min) => new Date(NOW + min * 60_000).toISOString();
+  const ev = (input) => heartbeatEvent({ cwd: `${LOOPS}/topic`, ...input }, LOOPS);
+  const bash = (event, id, extra = {}) =>
+    ev({
+      hook_event_name: event,
+      tool_name: "Bash",
+      tool_use_id: id,
+      tool_input: { command: "risa job run --label check -- risa check", run_in_background: true },
+      ...extra,
+    });
+  const agent = (event, id, input = {}, extra = {}) =>
+    ev({
+      hook_event_name: event,
+      tool_name: "Agent",
+      tool_use_id: id,
+      tool_input: { description: "Find the readers", prompt: "…", subagent_type: "Explore", ...input },
+      ...extra,
+    });
+  // A task notification in the shape the host delivers it.
+  const notification = ({ taskId, toolUseId, summary = "Background command finished" }) =>
+    ev({
+      hook_event_name: "UserPromptSubmit",
+      prompt: [
+        "<task-notification>",
+        `<task-id>${taskId}</task-id>`,
+        ...(toolUseId ? [`<tool-use-id>${toolUseId}</tool-use-id>`] : []),
+        `<output-file>/tmp/fixture/tasks/${taskId}.output</output-file>`,
+        "<status>completed</status>",
+        `<summary>${summary}</summary>`,
+        "</task-notification>",
+      ].join("\n"),
+    });
+  const launched = () => {
+    let r = applyHeartbeat(null, bash("PreToolUse", "toolu_b1"), facts(0));
+    r = applyHeartbeat(
+      r,
+      bash("PostToolUse", "toolu_b1", { tool_response: { stdout: "", backgroundTaskId: "bk1" } }),
+      facts(1),
+    );
+    return r;
+  };
+
+  it("a background Bash stays past its end and a Stop, with its command, until its notification names its tool-use id", () => {
+    let r = launched();
+    expect(r.running).toEqual({});
+    expect(r.background).toEqual({
+      toolu_b1: { command: "risa job run --label check -- risa check", at: at(0), taskId: "bk1" },
+    });
+    r = applyHeartbeat(r, ev({ hook_event_name: "Stop" }), facts(2));
+    expect(Object.keys(r.background)).toEqual(["toolu_b1"]);
+    // Another task's notification leaves it.
+    r = applyHeartbeat(r, notification({ taskId: "bk9", toolUseId: "toolu_b9" }), facts(3));
+    expect(Object.keys(r.background)).toEqual(["toolu_b1"]);
+    r = applyHeartbeat(r, notification({ taskId: "bk1", toolUseId: "toolu_b1" }), facts(4));
+    expect(r.background).toEqual({});
+    expect(r.busyAt).toBe(at(4));
+  });
+
+  it("a notification naming only the task id ends it too; a foreground or failed Bash adds none", () => {
+    let r = applyHeartbeat(launched(), notification({ taskId: "bk1" }), facts(2));
+    expect(r.background).toEqual({});
+    r = applyHeartbeat(
+      r,
+      ev({
+        hook_event_name: "PostToolUse",
+        tool_name: "Bash",
+        tool_use_id: "t2",
+        tool_input: { command: "ls" },
+      }),
+      facts(3),
+    );
+    r = applyHeartbeat(r, bash("PostToolUseFailure", "t3"), facts(4));
+    expect(r.background).toEqual({});
+  });
+
+  it("a foreground Agent is a subagent from its start to its end", () => {
+    let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a1"), facts(0));
+    expect(r.subagents).toEqual({
+      toolu_a1: {
+        label: "Find the readers",
+        type: "Explore",
+        model: null,
+        at: at(0),
+        background: false,
+        taskId: null,
+      },
+    });
+    const sonnet = applyHeartbeat(null, agent("PreToolUse", "toolu_a2", { model: "sonnet" }), facts(0));
+    expect(sonnet.subagents.toolu_a2.model).toBe("sonnet");
+    r = applyHeartbeat(r, agent("PostToolUse", "toolu_a1"), facts(1));
+    expect(r.subagents).toEqual({});
+  });
+
+  it("a background Agent stays past its end and a Stop until its notification", () => {
+    const bg = { run_in_background: "true" };
+    let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a1", bg), facts(0));
+    expect(r.subagents.toolu_a1).toMatchObject({ background: true });
+    r = applyHeartbeat(
+      r,
+      agent("PostToolUse", "toolu_a1", bg, { tool_response: { status: "async_launched", agentId: "a5f1" } }),
+      facts(1),
+    );
+    r = applyHeartbeat(r, ev({ hook_event_name: "Stop" }), facts(2));
+    expect(r.subagents.toolu_a1).toMatchObject({ background: true, taskId: "a5f1", at: at(0) });
+    expect(r.running).toEqual({});
+    const byTask = applyHeartbeat(
+      r,
+      notification({ taskId: "a5f1", summary: 'Agent "x" finished' }),
+      facts(3),
+    );
+    expect(byTask.subagents).toEqual({});
+    r = applyHeartbeat(r, notification({ taskId: "a5f1", toolUseId: "toolu_a1" }), facts(3));
+    expect(r.subagents).toEqual({});
+  });
+
+  it("each keeps at most 20, the oldest going; a new pid starts both empty", () => {
+    let r = null;
+    for (let i = 1; i <= 21; i++) {
+      r = applyHeartbeat(r, agent("PreToolUse", `toolu_a${i}`, { run_in_background: true }), facts(i));
+      r = applyHeartbeat(r, bash("PreToolUse", `toolu_b${i}`), facts(i));
+      r = applyHeartbeat(r, bash("PostToolUse", `toolu_b${i}`), facts(i));
+    }
+    expect(Object.keys(r.subagents)).toHaveLength(20);
+    expect(r.subagents).not.toHaveProperty("toolu_a1");
+    expect(r.subagents).toHaveProperty("toolu_a21");
+    expect(Object.keys(r.background)).toHaveLength(20);
+    expect(r.background).not.toHaveProperty("toolu_b1");
+    expect(r.background).toHaveProperty("toolu_b21");
+    const fresh = applyHeartbeat(r, ev({ hook_event_name: "PreToolUse", tool_name: "Read" }), {
+      ...facts(30),
+      pid: PID + 1,
+    });
+    expect([fresh.background, fresh.subagents]).toEqual([{}, {}]);
+  });
+});
+
 describe("the user's prompts", () => {
   const facts = (min = 0) => ({ session: "backlog", pid: PID, now: NOW + min * 60_000 });
   const at = (min) => new Date(NOW + min * 60_000).toISOString();
@@ -144,19 +282,74 @@ describe("the user's prompts", () => {
     });
   });
 
-  it("a subagent's input, a notification and another session's message set none", () => {
+  it("a notification and another session's or an agent's message are a wake; a subagent's input and an empty prompt are none", () => {
     expect(prompt("hi", { agent_id: "ab12" })).toBeNull();
     for (const text of [
       "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>",
       'Another Claude session sent a message:\n<cross-session-message from="prd-x">done</cross-session-message>',
       '<agent-message from="a2f84c3da">report</agent-message>',
       "  <system-reminder>wake</system-reminder>",
-      "",
     ])
-      expect(prompt(text)).toBeNull();
+      expect(prompt(text)).toMatchObject({ type: "wake", prompted: false });
+    expect(prompt("")).toBeNull();
     expect(prompt(undefined)).toBeNull();
     // A typed prompt that merely mentions a tag is still typed.
     expect(prompt("what is a <task-notification>?")?.type).toBe("prompt");
+  });
+
+  it("a wake sets busyAt but never promptAt; a typed prompt sets both", () => {
+    for (const text of [
+      "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>",
+      'Another Claude session sent a message:\n<cross-session-message from="prd-x">done</cross-session-message>',
+    ]) {
+      const r = applyHeartbeat({ ...stopped, promptAt: at(-10) }, prompt(text), facts());
+      expect(r).toMatchObject({ busyAt: at(0), promptAt: at(-10), stoppedAt: stopped.stoppedAt });
+      expect(r.running).toEqual(stopped.running);
+    }
+    const typed = applyHeartbeat(stopped, prompt("go"), facts(1));
+    expect(typed).toMatchObject({ busyAt: at(1), promptAt: at(1) });
+  });
+
+  it("a start after a stop sets busyAt and clears stoppedAt; a start mid-turn keeps busyAt", () => {
+    const start = (id) =>
+      heartbeatEvent({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: id }, LOOPS);
+    let r = applyHeartbeat({ ...stopped, busyAt: at(-6) }, start("t2"), facts(1));
+    expect(r).toMatchObject({ busyAt: at(1), stoppedAt: null, lastStart: at(1) });
+    r = applyHeartbeat(r, start("t3"), facts(2));
+    expect(r).toMatchObject({ busyAt: at(1), lastStart: at(2) });
+  });
+
+  it("a permission Notification sets waitingAt, idle_prompt is none, and the next start clears it", () => {
+    const note = (kind, extra = {}) =>
+      heartbeatEvent(
+        {
+          hook_event_name: "Notification",
+          notification_type: kind,
+          message: "Claude needs your permission",
+          ...extra,
+        },
+        LOOPS,
+      );
+    expect(note("idle_prompt")).toBeNull();
+    expect(note("auth_success")).toBeNull();
+    expect(note(undefined)).toBeNull();
+    expect(note("elicitation_dialog")?.type).toBe("notify");
+    const busy = { ...stopped, stoppedAt: null, busyAt: at(-2) };
+    let r = applyHeartbeat(busy, note("permission_prompt"), facts());
+    expect(r).toMatchObject({ waitingAt: at(0), stoppedAt: null, busyAt: at(-2), running: busy.running });
+    const start = heartbeatEvent(
+      { hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "t2" },
+      LOOPS,
+    );
+    r = applyHeartbeat(r, start, facts(1));
+    expect(r).toMatchObject({ waitingAt: null, busyAt: at(-2) });
+    // A stop, a prompt or a wake clears it too.
+    for (const e of [
+      heartbeatEvent({ hook_event_name: "Stop" }, LOOPS),
+      prompt("go"),
+      prompt("<agent-message>x"),
+    ])
+      expect(applyHeartbeat({ ...busy, waitingAt: at(0) }, e, facts(1)).waitingAt).toBeNull();
   });
 
   it("later events keep promptAt; an answered AskUserQuestion sets it", () => {
@@ -203,11 +396,13 @@ describe("the user's prompts", () => {
     }
   });
 
-  it("the sessions' settings run the context hook on UserPromptSubmit", () => {
+  it("the sessions' settings run the context hook on UserPromptSubmit and Notification", () => {
     const settings = JSON.parse(readFileSync(new URL("./context-settings.json", import.meta.url), "utf8"));
     const command = (event) => settings.hooks[event]?.flatMap((m) => m.hooks.map((h) => h.command));
-    expect(command("UserPromptSubmit")).toEqual(command("PreToolUse"));
-    expect(command("UserPromptSubmit")?.[0]).toMatch(/\$RISA_CONTEXT_HOOK\\?" hook /);
+    for (const event of ["UserPromptSubmit", "Notification"]) {
+      expect(command(event)).toEqual(command("PreToolUse"));
+      expect(command(event)?.[0]).toMatch(/\$RISA_CONTEXT_HOOK\\?" hook /);
+    }
   });
 
   it("the sessions' settings allow Risa's own lifecycle commands and nothing else (RISA-1208)", () => {
@@ -306,6 +501,43 @@ describe("the hook as a command", () => {
     expect(beat("session").promptAt).toBeTruthy();
     const note = hook({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>x" });
     expect([note.status, note.stdout]).toEqual([0, ""]);
+  });
+
+  it("a permission Notification writes the session's waitingAt and prints nothing; its next start clears it", () => {
+    const cwd = join(loops, "topic");
+    hook({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_use_id: "toolu_1" });
+    const r = hook({
+      hook_event_name: "Notification",
+      cwd,
+      notification_type: "permission_prompt",
+      message: "Claude needs your permission to use Bash",
+    });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    expect(beat("session").waitingAt).toBeTruthy();
+    expect(beat("session").running).toHaveProperty("toolu_1");
+    const idle = hook({
+      hook_event_name: "Notification",
+      cwd,
+      notification_type: "idle_prompt",
+      message: "x",
+    });
+    expect([idle.status, idle.stdout]).toEqual([0, ""]);
+    expect(beat("session").waitingAt).toBeTruthy();
+    hook({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_use_id: "toolu_2" });
+    expect(beat("session").waitingAt).toBeNull();
+  });
+
+  it("a subagent's permission Notification sets the session's waitingAt; its next tool start clears it", () => {
+    const cwd = join(loops, "topic");
+    hook({ hook_event_name: "PreToolUse", cwd, tool_name: "Agent", tool_use_id: "toolu_1" });
+    const sub = { agent_id: "ab12", agent_type: "general-purpose", cwd };
+    hook({ ...sub, hook_event_name: "Notification", notification_type: "permission_prompt", message: "x" });
+    expect(beat("session").waitingAt).toBeTruthy();
+    expect(beat("ab12").waitingAt).toBeTruthy();
+    hook({ ...sub, hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "toolu_s1" });
+    expect(beat("session").waitingAt).toBeNull();
+    expect(beat("ab12").waitingAt).toBeNull();
+    expect(beat("session").running).toHaveProperty("toolu_1");
   });
 
   it("bad input, or no live session, exits 0 silently and writes nothing", () => {

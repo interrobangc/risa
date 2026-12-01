@@ -1,0 +1,176 @@
+// Session activity (`risa activity`): what each live recorded session is doing now,
+// for the console's agent list and chat page, cheap enough to poll every few seconds.
+// It reads, and never writes: the session records (sessions.mjs), each session's own
+// heartbeat record (heartbeat.mjs, `.heartbeat/<name>/session.json`, written by the
+// context hook) and the session's own `risa job` records (job.mjs).
+//
+//   - activityOf(record, { now }): one heartbeat record's { state, since, commands,
+//     subagents }. Pure. State, in order: `waiting-on-user` (an AskUserQuestion call
+//     in flight, or `waitingAt`; since the earlier), `working` (a call in flight, or
+//     `busyAt` later than `stoppedAt`; since `busyAt`), else `idle` (since
+//     `stoppedAt`, or the record's `firstAt`); no record: `unknown`, since null.
+//     `commands`: the in-flight Bash calls, oldest first ({ text, startedAt,
+//     background: false }), then the background ones (`background`; true), oldest
+//     first. `subagents`: the record's live subagents, oldest first ({ label, type,
+//     model, startedAt, background }).
+//   - activityRows(sessions, { heartbeatDir, jobsDir, now, … }): one row per live
+//     session (isLive), in name order: name, pid, label (sessionLabel, or null),
+//     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
+//     (its owner's waiting or running jobs: { id, name, state, startedAt }). A
+//     heartbeat record under another pid is an earlier session's: none.
+//
+// CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_JOBS_DIR as
+// job.mjs):
+//   node activity.mjs [--json] [--session <name>]
+//     --json: the rows as a JSON array (--session: that session's row alone, [] when
+//     it isn't live); without it, one line a session: `<name> <state> <since>`
+import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
+import { isMain } from "./is-main.mjs";
+import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "./job.mjs";
+import { machineFlavor } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
+import { defaultDir, isLive, processOf, readRecords } from "./sessions.mjs";
+
+const USAGE = "usage: risa activity [--json] [--session <name>]";
+
+/** The job states a row lists. */
+const OPEN_JOBS = ["waiting", "running"];
+
+const ms = (/** @type {unknown} */ t) => (typeof t === "string" ? Date.parse(t) : NaN);
+
+/** The earliest of TIMES (ISO strings; nulls skipped), or null. */
+const earliest = (/** @type {(string | null | undefined)[]} */ times) =>
+  times.filter((t) => typeof t === "string" && !Number.isNaN(ms(t))).sort((a, b) => ms(a) - ms(b))[0] ?? null;
+
+/** A record map's object entries, oldest (`at`) first. */
+const entries = (/** @type {unknown} */ map) =>
+  Object.values(map && typeof map === "object" ? map : {})
+    .filter((e) => e && typeof e === "object")
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+/**
+ * One heartbeat record's activity. Pure.
+ * @param {any} record the session's own heartbeat record, or null
+ * @param {{ now?: number }} [_opts] the reader's clock (no rule reads it yet)
+ * @returns {{ state: "working" | "idle" | "waiting-on-user" | "unknown", since: string | null,
+ *   commands: { text: string, startedAt: string, background: boolean }[],
+ *   subagents: { label: string | null, type: string | null, model: string | null, startedAt: string,
+ *     background: boolean }[] }}
+ */
+export function activityOf(record, _opts = {}) {
+  if (!record || typeof record !== "object")
+    return { state: "unknown", since: null, commands: [], subagents: [] };
+  const running = Object.values(
+    record.running && typeof record.running === "object" ? record.running : {},
+  ).filter((c) => c && typeof c === "object");
+  const commands = running
+    .filter((c) => c.tool === "Bash" && typeof c.command === "string")
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+    .map((c) => ({ text: c.command, startedAt: c.at, background: false }));
+  for (const c of entries(record.background).filter((c) => typeof c.command === "string"))
+    commands.push({ text: c.command, startedAt: c.at, background: true });
+  const subagents = entries(record.subagents).map((s) => ({
+    label: s.label ?? null,
+    type: s.type ?? null,
+    model: s.model ?? null,
+    startedAt: s.at,
+    background: s.background === true,
+  }));
+  const out = (/** @type {any} */ state, /** @type {string | null} */ since) => ({
+    state,
+    since,
+    commands,
+    subagents,
+  });
+  const asking = running.filter((c) => c.tool === "AskUserQuestion").map((c) => c.at);
+  if (asking.length || record.waitingAt)
+    return out("waiting-on-user", earliest([...asking, record.waitingAt]));
+  const busy = ms(record.busyAt);
+  const stopped = ms(record.stoppedAt);
+  if (running.length || (!Number.isNaN(busy) && (record.stoppedAt == null || busy > stopped)))
+    return out("working", record.busyAt ?? earliest(running.map((c) => c.at)) ?? record.lastStart ?? null);
+  return out("idle", record.stoppedAt ?? record.firstAt ?? null);
+}
+
+/**
+ * One row per live session in SESSIONS (the records' folder), in name order.
+ * @param {string} sessions
+ * @param {{ heartbeatDir?: string, jobsDir?: string | null, now?: number, flavor?: string, session?: string | null,
+ *   proc?: (pid: number) => { startedMs: number } | null, jobAlive?: (job: any) => boolean }} [opts]
+ *   session: that one session alone; proc, jobAlive: the process and job-runner checks (tests fake them)
+ */
+export function activityRows(
+  sessions,
+  {
+    heartbeatDir = heartbeatDirOf(sessions),
+    jobsDir = null,
+    now = Date.now(),
+    flavor = machineFlavor(),
+    session = null,
+    proc = processOf,
+    jobAlive = runnerAlive,
+  } = {},
+) {
+  const live = readRecords(sessions).filter(
+    ({ name, record }) =>
+      (session === null || name === session) && isLive(record, proc(record.pid ?? 0), now),
+  );
+  if (!live.length) return [];
+  const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));
+  /** @type {Map<string, any>} */
+  const beats = new Map();
+  for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === Number(pid)))
+    if (!r.agent) beats.set(r.session, r);
+  /** @type {any[]} */
+  const jobs = [];
+  if (jobsDir)
+    for (const j of readJobs(jobsDir)) {
+      if (!pids.has(j.owner) || !OPEN_JOBS.includes(j.state)) continue;
+      const state = jobState(j, jobAlive(j));
+      if (OPEN_JOBS.includes(state))
+        jobs.push({ owner: j.owner, id: j.id, name: j.label ?? null, state, startedAt: j.started ?? null });
+    }
+  return live.map(({ name, record }) => {
+    const beat = beats.get(name) ?? null;
+    const { state, since, commands, subagents } = activityOf(beat, { now });
+    return {
+      name,
+      pid: record.pid,
+      label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
+      state,
+      since,
+      userAt: typeof beat?.promptAt === "string" ? beat.promptAt : null,
+      commands,
+      subagents,
+      jobs: jobs.filter((j) => j.owner === name).map(({ owner: _owner, ...j }) => j),
+    };
+  });
+}
+
+/** The CLI; returns the exit code. @param {string[]} args */
+export function cli(args, env = process.env, cwd = process.cwd()) {
+  let json = false;
+  /** @type {string | null} */
+  let session = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--json") json = true;
+    else if (args[i] === "--session" && args[i + 1]) session = args[++i];
+    else {
+      console.error(USAGE);
+      return 2;
+    }
+  }
+  /** @type {string | null} */
+  let jobs = null;
+  try {
+    jobs = jobsDirOf(env, cwd);
+  } catch {
+    /* no git checkout and no RISA_JOBS_DIR: no jobs */
+  }
+  const rows = activityRows(defaultDir(), { jobsDir: jobs, session });
+  if (json) console.log(JSON.stringify(rows));
+  else for (const r of rows) console.log(`${r.name} ${r.state} ${r.since ?? "-"}`);
+  return 0;
+}
+
+if (isMain(import.meta.url)) process.exitCode = cli(process.argv.slice(2));

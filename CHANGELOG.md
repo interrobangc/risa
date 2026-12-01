@@ -6,6 +6,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **`userAt` in `risa context --all --json`:** each live session's row gives the time of the user's last typed turn, from its own heartbeat record under its pid (null otherwise). The context hook now also runs on `Notification`, and the heartbeat record gains `busyAt` (the current turn's start) and `waitingAt` (waiting on a permission prompt or dialog); a project does nothing (RISA-1276, RISA-1271).
+- **`risa activity --json [--session <name>]`:** one row per live session with its `state` (`working`, `idle`, `waiting-on-user` or `unknown`), `since`, `userAt`, its in-flight commands and its own waiting or running `risa job`s; the heartbeat record also gains `background` and `subagents` (background `Bash` calls and `Agent` calls, ended by their task notification); a project does nothing (RISA-1271).
+- **Background commands and subagents in `risa activity --json`:** `commands` also lists background `Bash` calls (`background: true`, after the foreground ones) and `subagents` lists live `Agent` calls (`label`, `type`, `model`, `startedAt`, `background`); a project does nothing (RISA-1271).
+
+## v0.6.2
+
+### Changes a project may need to act on
+
 - **Declared services (`risa service restart|stop|status`):** `risa.json` takes `services.<name>.command`, `health` and `needs`; a machine opts in to each in `~/.risa/services.json` (`RISA_SERVICES_CONFIG`) with `port`, `serve` and `atLogin`. Risa runs it under launchd or systemd, rerunning `needs` on every start; `risa status` shows each one, with tailscale serve warnings. Nothing runs until a machine opts in (RISA-1245).
 - **New area doc `services.md`** (`risa doc services`): its sections _Declaring and opting in_, _Running_, _The command_ and _Tailscale and secrets_ (the last) (RISA-1245).
 

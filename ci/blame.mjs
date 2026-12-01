@@ -111,13 +111,32 @@ export function devRunPlan(failures, onDev) {
  * Whether a dev verdict can say anything about the planned run.
  * @param {any} dev
  * @param {string} devSha
- * @param {{ files: string[], whole: boolean }} run
+ * @param {{ tier?: string, files: string[], whole: boolean }} run
  */
 export function devResultUsable(dev, devSha, run) {
   if (!dev || !["green", "flake", "file", "brake"].includes(dev.kind)) return false;
   if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev).partial) return false;
   if (run.whole) return !dev.narrowed;
-  return !!dev.narrowed && run.files.every((f) => (dev.narrowedFiles ?? []).includes(f));
+  if (!dev.narrowed) return !!run.tier && devVerdictCovers(dev, devSha, run);
+  return run.files.every((f) => (dev.narrowedFiles ?? []).includes(f));
+}
+
+/**
+ * Whether a whole-tier verdict the trunk already has for its tip covers the planned
+ * run, so blame needs no run of its own (RISA-1365): usable as devResultUsable says,
+ * not a proof run's, and it ran the plan's tier or higher (`ranTier`, as the gate
+ * reads it), so it ran every planned file.
+ * @param {any} dev
+ * @param {string} devSha
+ * @param {{ tier?: string, files: string[], whole: boolean }} run
+ */
+export function devVerdictCovers(dev, devSha, run) {
+  if (!dev || dev.narrowed || dev.forcedFlake || !run.tier) return false;
+  if (!["green", "flake", "file", "brake"].includes(dev.kind)) return false;
+  if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev).partial) return false;
+  const ran = ciTiers().TIERS.indexOf(dev.ranTier ?? dev.tier);
+  const needed = ciTiers().TIERS.indexOf(/** @type {any} */ (run.tier));
+  return ran >= 0 && needed >= 0 && ran >= needed;
 }
 
 /**
