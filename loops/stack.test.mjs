@@ -10,18 +10,17 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, STUB_HOOK_COPY, stubHookConfig } from "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The environment without the project's own variables (its NAME_ prefix): a run
@@ -85,7 +84,7 @@ const read = (...p) => readFileSync(join(...p), "utf8");
 // A throwaway repo with the scripts and fakes in place; `use` points sh, ok,
 // calls and leases at it.
 const fixture = () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "stack-test-")));
+  const root = realpathSync(tempDir("stack-test-"));
   const main = join(root, "repo");
   const loops = join(main, ".loops");
   const log = join(root, "calls.log");

@@ -1,12 +1,12 @@
 // The cleanup sorter (tidy.mjs): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { collectPlanningLeaks } from "./tidy-cli.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
 const one = (/** @type {import("./tidy.mjs").TidyFacts} */ facts) => tidy(facts);
@@ -472,7 +472,7 @@ describe("branches still carrying planning files (RISA-1236)", () => {
   });
 
   it("gathers them from a throwaway repo: a branch with a plan file, not the trunk or its own plans/ files", () => {
-    const repo = mkdtempSync(join(tmpdir(), "tidy-leaks-"));
+    const repo = tempDir("tidy-leaks-");
     const git = (/** @type {string[]} */ ...args) =>
       execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     try {

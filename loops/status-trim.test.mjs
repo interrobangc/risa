@@ -1,19 +1,11 @@
 // status-trim.mjs: moving finished-wave history out of a plan's _Status_ (B-598).
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadPrettier, main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const plan = (rows) => `# Plan: Fixes (x)
 
@@ -280,7 +272,7 @@ describe("the CLI", () => {
   const historyFile = () => join(repo, "plans", "fixes-x-history.md");
 
   beforeAll(() => {
-    repo = mkdtempSync(join(tmpdir(), "status-trim-"));
+    repo = tempDir("status-trim-");
     g("init", "-q", "-b", "dev");
     g("config", "user.email", "t@example.com");
     g("config", "user.name", "t");
@@ -392,8 +384,8 @@ describe("loadPrettier (RISA-1023)", () => {
   let bare;
   let project;
   beforeAll(() => {
-    bare = mkdtempSync(join(tmpdir(), "status-trim-bare-"));
-    project = mkdtempSync(join(tmpdir(), "status-trim-project-"));
+    bare = tempDir("status-trim-bare-");
+    project = tempDir("status-trim-project-");
     mkdirSync(join(project, "node_modules"));
     symlinkSync(real, join(project, "node_modules", "prettier"), "dir");
   });

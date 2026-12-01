@@ -2,12 +2,12 @@
 // against a throwaway main checkout with a stub recover and docker. Nothing here
 // reads the real .loops, sessions, usage readings or launchd.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { drainDecision, probeAllowed, readDrain } from "./drain.mjs";
 import { backoffMs, decide, limitedOf, nextState } from "./watchdog.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const MIN = 60_000;
@@ -284,7 +284,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
     });
   const state = () => JSON.parse(readFileSync(join(loops, ".watchdog.json"), "utf8"));
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "watchdog-test-"));
+    root = tempDir("watchdog-test-");
     main = join(root, "main");
     loops = join(main, ".loops");
     mkdirSync(join(loops, ".sessions"), { recursive: true });

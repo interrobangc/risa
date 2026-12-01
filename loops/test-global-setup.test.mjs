@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { NOINDEX_TEMP, noindexTemp } from "./test-global-setup.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const made = [];
 afterEach(() => {
@@ -11,7 +12,7 @@ afterEach(() => {
 });
 
 function base() {
-  const dir = mkdtempSync(join(tmpdir(), "global-setup-"));
+  const dir = tempDir("global-setup-");
   made.push(dir);
   return dir;
 }

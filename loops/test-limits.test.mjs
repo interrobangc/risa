@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadScale } from "./check-budget.mjs";
@@ -15,9 +15,10 @@ import {
   testScale,
   testWorkers,
 } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CONFIG = new URL("../vitest.config.mjs", import.meta.url).href;
-const root = mkdtempSync(join(tmpdir(), "risa-test-limits-"));
+const root = tempDir("risa-test-limits-");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("testLimits", () => {

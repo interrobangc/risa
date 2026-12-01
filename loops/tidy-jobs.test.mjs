@@ -2,22 +2,13 @@
 // against a throwaway repo with a temp RISA_JOBS_DIR (stub hooks, a stub lsof; no
 // session, stack or GitHub is touched).
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { oldJobs } from "./job-tick.mjs";
 import { processOf } from "./sessions.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
 const DAY = 86400_000;
@@ -112,7 +103,7 @@ describe("tidy-cli.mjs and old jobs", () => {
   };
 
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "tidy-jobs-")));
+    root = realpathSync(tempDir("tidy-jobs-"));
     main = join(root, "repo");
     jobs = join(root, "jobs");
     const bin = join(root, "bin");

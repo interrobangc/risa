@@ -2,12 +2,12 @@
 // (its own asks, sessions and dispatcher state; never the real .loops).
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { markState, tendPlan, tenderLive } from "./tend.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -132,7 +132,7 @@ describe("tendPlan", () => {
 
 describe("tend through prd.sh", () => {
   const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
-  const root = mkdtempSync(join(tmpdir(), "tend-test-"));
+  const root = tempDir("tend-test-");
   /** @type {import("node:child_process").ChildProcess[]} */
   const children = [];
   let loops, asks, sessions, env;

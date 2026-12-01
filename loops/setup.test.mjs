@@ -13,7 +13,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { tiersFrom } from "../ci/tier-data.mjs";
@@ -21,6 +20,7 @@ import { checkPlanFor } from "./check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { cli, ensureIgnores, initFiles, migratePlan, withIgnores } from "./setup.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
@@ -29,7 +29,7 @@ const BACKLOG = join(HERE, "../backlog/backlog.mjs");
 const CHECK_PLAN = join(HERE, "check-plan.mjs");
 const CHECK_HOOK = join(HERE, "check-hook.sh");
 const PROJECT_CHECK = join(HERE, "project-check.mjs");
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "setup-")));
+const tmp = realpathSync(tempDir("setup-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const machine = join(tmp, "machine.json");
