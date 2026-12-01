@@ -286,16 +286,31 @@ function mover(o) {
         /** @type {string[]} */
         const fails = [];
         const text = show(rev, configRel);
+        // The release the branch runs: its pin, else (Risa's own repo, tool.self) its own
+        // package.json's version (RISA-1408).
         let pin = null;
+        let self = false;
         try {
           const raw = text === null ? null : JSON.parse(text);
           pin = raw && typeof raw === "object" && raw.risaVersion != null ? String(raw.risaVersion) : null;
+          self = !!(raw && typeof raw === "object" && raw.tool?.self);
         } catch {
           // no pin to read: held below
         }
-        if (!pin) fails.push(`pins no risaVersion in ${configRel}`);
-        else if (below(pin, PREFS_STORE_RELEASE))
-          fails.push(`pins ${pin}, before ${PREFS_STORE_RELEASE}, so its sessions read the trunk's copy`);
+        let ran = pin === null ? null : `pins ${pin}`;
+        let release = pin;
+        if (release === null && self) {
+          try {
+            const pkg = JSON.parse(show(rev, "package.json") ?? "null");
+            release = pkg && typeof pkg === "object" && pkg.version != null ? String(pkg.version) : null;
+          } catch {
+            // no version to read: held below
+          }
+          if (release !== null) ran = `runs ${release} by its package.json`;
+        }
+        if (release === null) fails.push(`pins no risaVersion in ${configRel}`);
+        else if (below(release, PREFS_STORE_RELEASE))
+          fails.push(`${ran}, before ${PREFS_STORE_RELEASE}, so its sessions read the trunk's copy`);
         const theirs = show(rev, /** @type {string} */ (prefsRel));
         if (theirs !== null && theirs !== prefs)
           fails.push(
