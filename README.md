@@ -67,7 +67,9 @@ Unknown keys are errors, so a typo can't hide. With no machine config, every rep
 start work. Optional keys: `flavor` (the sessions' voice: `starfleet`, the default, or
 `none`), a repo's `claudeConfigDir`, `accounts` (below), and `hub` (the fleet hub's
 database, `{ "url": "postgres://…" }`; `RISA_HUB_URL` overrides it, empty for none;
-`risa db status` shows it and `risa db migrate` brings its schema up to date). Set `hub`
+`risa db status` shows it and `risa db migrate` brings its schema up to date), and
+`sessions` (`{ "permissionMode": "acceptEdits" }`: the mode every session Risa opens
+starts in, `auto` by default). Set `hub` or `sessions`
 only once every project on the machine pins a release that reads it: an older one refuses
 the key.
 
