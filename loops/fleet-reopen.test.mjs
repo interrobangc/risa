@@ -143,11 +143,11 @@ describe("the tick away from home", () => {
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
     put(HOMES_FILE, `${JSON.stringify({ [PROJECT]: { machine: HOME } }, null, 2)}\n`);
     const at = "2026-11-29T11:00:00.000Z";
+    const alpha = claimTopic(parseClaims(null), { project: PROJECT, topic: "alpha", machine: ME, at }).claims;
+    // delta: a claimed lane whose session here is its planner (plan-delta).
     put(
       CLAIMS_FILE,
-      renderClaims(
-        claimTopic(parseClaims(null), { project: PROJECT, topic: "alpha", machine: ME, at }).claims,
-      ),
+      renderClaims(claimTopic(alpha, { project: PROJECT, topic: "delta", machine: ME, at }).claims),
     );
   });
   afterAll(() => removeTemp(root));
@@ -241,6 +241,16 @@ describe("the tick away from home", () => {
     );
   };
   const USAGE_ON = { RISA_USAGE_WATCH: "" };
+  const readState = () => JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8"));
+  const markOf = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(usageDir(), `${name}.json`), "utf8")).stalled ?? null;
+  /** prd-beta (unclaimed here) stalled first: its resume claim from an earlier tick, its mark still on. */
+  const BETA_CLAIM = { at: (T0 - 600) * 1000, since: (T0 - 7200) * 1000, pid: 999_999, error: "limited" };
+  const betaFirst = () => {
+    deadRecord("prd-beta", { kind: "prd", topic: "beta" });
+    stalled("prd-beta");
+    setState({ resume: { claimed: { "prd-beta": BETA_CLAIM } } });
+  };
 
   it("reopens a dead claimed lane on its worktree", async () => {
     deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
@@ -271,6 +281,64 @@ describe("the tick away from home", () => {
     expect(r.action).toBe("resume");
     expect(r.laneCare).toBe(true);
     expect(openCalls()).toEqual([["alpha", "--background", "--carry-on"]]);
+  });
+
+  it("resumes the claimed lane when an unclaimed session stalled first, leaving that one's mark and claim alone", async () => {
+    betaFirst();
+    deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
+    stalled("prd-alpha");
+    const betaMark = markOf("prd-beta");
+    const r = await tickOnce(USAGE_ON);
+    expect(r.action).toBe("resume");
+    expect(r.laneCare).toBe(true);
+    expect(openCalls()).toEqual([["alpha", "--background", "--carry-on"]]);
+    expect(markOf("prd-beta")).toEqual(betaMark);
+    expect(readState().resume.claimed["prd-beta"]).toEqual(BETA_CLAIM);
+  });
+
+  it("resumes a claimed planner (plan-<topic>) stopped on a usage limit", async () => {
+    worktree("plan-delta", "plan/delta");
+    betaFirst();
+    deadRecord("plan-delta", { kind: "plan", topic: "delta" });
+    stalled("plan-delta");
+    const r = await tickOnce(USAGE_ON);
+    expect(r.action).toBe("resume");
+    expect(r.laneCare).toBe(true);
+    expect(openCalls()).toEqual([["plan-delta", "--background", "--carry-on"]]);
+    expect(readState().resume.claimed["prd-beta"]).toEqual(BETA_CLAIM);
+  });
+
+  it("at home, both stalled sessions resume one a tick as before", async () => {
+    put(HOMES_FILE, `${JSON.stringify({ [PROJECT]: { machine: ME } }, null, 2)}\n`);
+    try {
+      deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
+      deadRecord("prd-beta", { kind: "prd", topic: "beta" });
+      stalled("prd-alpha");
+      stalled("prd-beta");
+      const first = await tickOnce(USAGE_ON);
+      expect(first.action).toBe("resume");
+      // Both claimed; alpha opened (its claim done), beta waits its tick.
+      expect(openCalls()).toEqual([["alpha", "--background", "--carry-on"]]);
+      expect(Object.keys(readState().resume.claimed)).toEqual(["prd-beta"]);
+      const second = await tickOnce(USAGE_ON);
+      expect(second.action).toBe("resume");
+      expect(openCalls()).toEqual([
+        ["alpha", "--background", "--carry-on"],
+        ["beta", "--background", "--carry-on"],
+      ]);
+    } finally {
+      put(HOMES_FILE, `${JSON.stringify({ [PROJECT]: { machine: HOME } }, null, 2)}\n`);
+    }
+  });
+
+  it("with RISA_FLEET_PLACEMENT=off, neither stalled session is resumed away from home", async () => {
+    betaFirst();
+    deadRecord("prd-alpha", { kind: "prd", topic: "alpha" });
+    stalled("prd-alpha");
+    const r = await tickOnce({ ...USAGE_ON, RISA_FLEET_PLACEMENT: "off" });
+    expect(r.action).toBe("none");
+    expect(r.laneCare).toBe(false);
+    expect(openCalls()).toEqual([]);
   });
 
   it("a dead unclaimed session is not reopened", async () => {
