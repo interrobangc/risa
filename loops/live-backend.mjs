@@ -178,7 +178,9 @@ const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LI
  * { down: true } on HubDown or HubOld (one line logged when the hub was reachable before),
  * and { down: true } without running CALL within QUIET_MS of the last HubDown. A line is
  * logged when it answers again. Any other error is thrown. The lines name KIND (default
- * claims); the state, and so the quiet period, is shared by every kind.
+ * claims); the state, and so the quiet period, is shared by every kind. A CALL that returns
+ * a promise (a hub call run in this process, as the watcher's tests make) gets a promise of
+ * the same answer.
  * @template T
  * @param {() => T} call
  * @param {{ log?: (line: string) => void, dir?: string, now?: number, kind?: string }} [opts]
@@ -188,20 +190,28 @@ export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.no
   const file = join(dir, HUB_STATE);
   const state = readJson(file) ?? {};
   if (state.down && state.why === "HubDown" && now - Number(state.at) < QUIET_MS) return { down: true };
-  let result;
-  try {
-    result = call();
-  } catch (e) {
+  const failed = (/** @type {unknown} */ e) => {
     if (!unserved(e)) throw e;
     const why = /** @type {any} */ (e).name;
     const message = e instanceof Error ? e.message : String(e);
     if (!state.down) log(`fleet: the hub can't serve the ${kind} (${message}): ${linesOf(kind).down}`);
     writeJson(file, { down: true, why, at: now, message });
-    return { down: true };
+    return /** @type {{ down: true }} */ ({ down: true });
+  };
+  const answered = (/** @type {T} */ result) => {
+    if (state.down) {
+      log(`fleet: the hub is back: ${linesOf(kind).back.replace("<kind>", kind)}`);
+      writeJson(file, { down: false, at: now });
+    }
+    return /** @type {{ down: false, result: T }} */ ({ down: false, result });
+  };
+  let result;
+  try {
+    result = call();
+  } catch (e) {
+    return failed(e);
   }
-  if (state.down) {
-    log(`fleet: the hub is back: ${linesOf(kind).back.replace("<kind>", kind)}`);
-    writeJson(file, { down: false, at: now });
-  }
-  return { down: false, result };
+  if (typeof (/** @type {any} */ (result)?.then) === "function")
+    return /** @type {any} */ (Promise.resolve(result).then(answered, failed));
+  return answered(result);
 }
