@@ -1360,6 +1360,18 @@ function doneTopicsFor(main, rows, env) {
   return doneTopicsOf(rows, archived);
 }
 
+/**
+ * `no row: <id> waits on <topic>` for each triaged item whose topic has no row in ROWS
+ * (the tick's `prd list`): the dry run's warning that nothing picks it up (RISA-1291).
+ * @param {{ id: string, status: string, prd?: string }[]} items @param {{ topic: string }[]} rows
+ */
+export function noRowLines(items, rows) {
+  const topics = new Set(rows.map((r) => r.topic));
+  return items
+    .filter((i) => i.status === "triaged" && i.prd && !topics.has(i.prd))
+    .map((i) => `no row: ${i.id} waits on ${i.prd}`);
+}
+
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
   // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
@@ -4289,6 +4301,16 @@ export function tick(
     };
   }
   const head = formatPick(choice);
+  // A dry run names each triaged item whose topic has no row: nothing picks it up (RISA-1291).
+  if (dryRun) {
+    const listed = backlog(p.main, ["list", "--json"]);
+    if (listed.ok)
+      try {
+        head.push(...noRowLines(JSON.parse(listed.out), facts.rows));
+      } catch {
+        /* an unreadable list names none */
+      }
+  }
   if (g.gate.busy)
     head.splice(
       1,
