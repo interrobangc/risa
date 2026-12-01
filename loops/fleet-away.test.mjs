@@ -6,8 +6,7 @@
 // (mac-b) as the home, its claims file this machine's (mac-a) running claim. All projects,
 // machines, topics and sessions are fictional; nothing touches a real store or a real Claude.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -25,6 +24,7 @@ import { stuckDecision } from "./dispatch-stuck.mjs";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";
 import { landIdleDecide } from "./land-idle.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const AWAY = "fixture's home is mac-b, not mac-a";
 const INBOX_AWAY = "the inbox home is mac-b";
@@ -149,7 +149,7 @@ describe("the tick away from home", () => {
   const ME = "mac-a";
   const HOME = "mac-b";
   const PROJECT = "fixture";
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-away-")));
+  const root = realpathSync(tempDir("fleet-away-"));
   const remote = join(root, "store.git");
   const config = {
     ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")),
@@ -187,7 +187,7 @@ describe("the tick away from home", () => {
   });
   afterAll(() => {
     for (const c of procs) c.kill("SIGKILL");
-    rmSync(root, { recursive: true, force: true });
+    removeTemp(root);
   });
   beforeEach(() => {
     saved = { ...process.env };

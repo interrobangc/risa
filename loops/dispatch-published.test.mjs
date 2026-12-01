@@ -3,14 +3,14 @@
 // project is a temp repo whose config RISA_CONFIG names; the clones folder is the
 // test's (RISA_INBOX_STORE), so nothing reads ~/.risa or this checkout.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse, render } from "../backlog/format.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { publishedPlan } from "./dispatch.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -52,7 +52,7 @@ const writeConfig = (/** @type {boolean} */ planning) => {
 };
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-published-")));
+  root = realpathSync(tempDir("dispatch-published-"));
   storeRemote = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", storeRemote]);
   const origin = join(root, "origin.git");
@@ -90,7 +90,7 @@ beforeEach(() => {
     { log: () => {} },
   );
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTemp(root));
 
 describe("publishedPlan", () => {
   it("with inbox.planning, a store topic's plan comes from the store, with nothing on origin's trunk", () => {

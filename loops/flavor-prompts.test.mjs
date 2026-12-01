@@ -4,15 +4,15 @@
 // tidy, under the `none` flavor, or on a failed render. On a throwaway sample
 // repo, with the machine config at a temp file or none.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine, personaFor } from "./flavor.mjs";
 import { makeRepo } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "flavor-prompts-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("flavor-prompts-"));
+afterAll(() => removeTemp(root));
 
 const main = join(root, "main");
 const PLAN = "# Plan: T\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests: unit\n";

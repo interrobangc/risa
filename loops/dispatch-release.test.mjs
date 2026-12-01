@@ -1,19 +1,11 @@
 // A dispatcher run from a release install follows the `risa` link (RISA-981): two
 // fake release folders in the OS temp dir, a link moved from one to the other, and
 // a checkout-run dispatcher that keeps to its own code.
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codeHash, codeTarget, followsLink, linkedRoot, staleness } from "./dispatch.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const RISA = new URL("../bin/risa", import.meta.url).pathname;
 
@@ -32,13 +24,13 @@ const link = (/** @type {string} */ to) => {
 };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-release-")));
+  root = realpathSync(tempDir("dispatch-release-"));
   home = join(root, "home");
   bin = join(root, "local-bin");
   mkdirSync(bin, { recursive: true });
   env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
 describe("a release-run dispatcher", () => {
   it("reads stale once the link moves, and re-execs onto the new folder's dispatch.mjs", () => {

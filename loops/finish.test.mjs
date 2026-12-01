@@ -1,13 +1,13 @@
 // finish.mjs's pure decision, sessions.mjs's liveIn on a stub process table,
 // and landedWithCode on a throwaway repo.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.mjs";
 import { slicesLeft } from "./landed.mjs";
 import { liveIn } from "./sessions.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
 const ago = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -237,7 +237,7 @@ describe("landedWithCode", () => {
     git("commit", "-q", "-m", msg);
   };
   beforeAll(() => {
-    repo = realpathSync(mkdtempSync(join(tmpdir(), "finish-landed-")));
+    repo = realpathSync(tempDir("finish-landed-"));
     execFileSync("git", ["init", "-q", "-b", "dev", repo]);
     for (const [k, v] of [
       ["user.email", "test@example.com"],
@@ -262,7 +262,7 @@ describe("landedWithCode", () => {
     commit("never.mjs", "never landed");
     git("checkout", "-q", "dev");
   });
-  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+  afterAll(() => removeTemp(repo));
 
   it("names a topic landed with code past it, not one with only Markdown, nor one never landed", () => {
     const out = landedWithCode(repo, ["code", "docs", "never", "none"], "dev");

@@ -5,8 +5,7 @@
 // writes it) and one by message-pickup.mjs pickup from a temp bare store; the loop is
 // driven as the CLI drives it (each tick's `seen` from dispatch.mjs undeliveredIds).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -14,6 +13,7 @@ import { runLoop, undeliveredIds } from "./dispatch.mjs";
 import { pickup } from "./message-pickup.mjs";
 import { appendQueue, createMessage, mailboxDir, markDelivered, storeFileFor } from "./messages.mjs";
 import { newMail } from "./on-demand.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const STOP = new Error("stop");
 
@@ -114,7 +114,7 @@ describe("the wake, with a temp main checkout", () => {
 
   beforeEach(() => {
     Object.assign(process.env, IDENTITY);
-    root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-wake-")));
+    root = realpathSync(tempDir("dispatch-wake-"));
     remote = join(root, "store.git");
     spawnSync("git", ["init", "-q", "--bare", remote]);
     main = join(root, "main");
@@ -122,7 +122,7 @@ describe("the wake, with a temp main checkout", () => {
   });
   afterEach(() => {
     for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
-    rmSync(root, { recursive: true, force: true });
+    removeTemp(root);
   });
 
   /** A local `message` send: straight into the target's mailbox. */

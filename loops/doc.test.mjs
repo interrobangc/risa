@@ -5,27 +5,19 @@
 // generic docs (loops/docs/) are in the merged text. This repo's own role
 // docs are the project-data check's (project-check.mjs) and its own tests'.
 import { spawnSync } from "node:child_process";
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { DocError, GENERIC_DIR, dropPointer, fillNames, mergeAdditions, roleDoc, sectionOf } from "./doc.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", import.meta.url));
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doc-")));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const tmp = realpathSync(tempDir("doc-"));
+afterAll(() => removeTemp(tmp));
 
 const GENERIC_PLANNER =
   "# Planner\n\nGeneric intro.\n\n## Shape\n\nGeneric shape.\n\n### Detail\n\nDeep.\n\n## Fields\n\nGeneric fields.\n";

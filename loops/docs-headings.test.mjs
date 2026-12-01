@@ -2,15 +2,15 @@
 // needs a CHANGELOG.md line under "## Unreleased" naming the doc and the heading.
 // On throwaway git repos in the OS temp dir.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bumpChangelog, bumpPackage } from "../release/ship.mjs";
 import { headingDiff, pendingLines, unloggedHeadingChanges, unreleasedLines } from "./docs-headings.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "docs-headings-")));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const tmp = realpathSync(tempDir("docs-headings-"));
+afterAll(() => removeTemp(tmp));
 
 const LOOP = "# Loop\n\nIntro.\n\n## Hand-off\n\nh\n\n## Loop rules\n\nr\n";
 

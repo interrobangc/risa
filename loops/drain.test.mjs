@@ -8,14 +8,12 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch-pick.mjs";
@@ -45,6 +43,7 @@ import {
 import { resumeDecision } from "./resume.mjs";
 import { markStalled, mergeReadings, readReadings } from "./usage.mjs";
 import { stubHookConfig } from "./config-fixture.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -313,7 +312,7 @@ describe("the allowance (dispatch --allow): one topic past the drain line", () =
   });
 
   it("reads a stored topic; none, an empty or a bad one is no allowance", () => {
-    const dir = mkdtempSync(join(tmpdir(), "drain-allow-"));
+    const dir = tempDir("drain-allow-");
     try {
       const f = join(dir, ".drain-allow");
       expect(readAllowance(f)).toBe(null);
@@ -325,7 +324,7 @@ describe("the allowance (dispatch --allow): one topic past the drain line", () =
       writeFileSync(f, "");
       expect(readAllowance(f)).toBe(null);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 });
@@ -559,8 +558,8 @@ describe("the account swap's actions", () => {
 });
 
 describe("the drain line follows the account's plan", () => {
-  const tmp = mkdtempSync(join(tmpdir(), "risa-drain-plan-"));
-  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  const tmp = tempDir("risa-drain-plan-");
+  afterAll(() => removeTemp(tmp));
   afterEach(() => vi.unstubAllEnvs());
   /** A made-up Claude config folder whose .claude.json holds OAUTH (none: no file). */
   const account = (name, oauth) => {
@@ -717,7 +716,7 @@ describe("each session on its own account", () => {
   });
 
   it("a dispatcher on account A ends a default-account session: its mark carries null, and A's sessions stay normal", () => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-drain-account-"));
+    const dir = tempDir("risa-drain-account-");
     try {
       writeFileSync(join(dir, "prd-d.json"), JSON.stringify(reading("prd-d", null, 99)));
       writeFileSync(join(dir, "prd-a.json"), JSON.stringify(reading("prd-a", A, 40)));
@@ -739,12 +738,12 @@ describe("each session on its own account", () => {
       expect(d["prd-d"].state).toBe("limited");
       expect(d["prd-a"].state).toBe("normal");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
   it("a session ended on its own limited account isn't reopened until its reset; then the resume takes it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "risa-drain-resume-"));
+    const dir = tempDir("risa-drain-resume-");
     try {
       // prd-b on account B at 99%; the dispatcher on A, which is under the line.
       writeFileSync(join(dir, "prd-b.json"), JSON.stringify(reading("prd-b", B, 99)));
@@ -795,7 +794,7 @@ describe("each session on its own account", () => {
       });
       expect(d.claim.map((c) => c.session)).toEqual(["prd-b"]);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
   });
 
@@ -896,7 +895,7 @@ describe("new.sh slice while draining", () => {
   };
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "drain-sh-")));
+    root = realpathSync(tempDir("drain-sh-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     usage = join(loops, ".usage");
@@ -951,7 +950,7 @@ describe("new.sh slice while draining", () => {
     writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
     writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
 
   it("refuses a new slice worktree while draining or limited, with the reason", () => {
     for (const percent of [96, 99]) {

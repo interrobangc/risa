@@ -4,8 +4,7 @@
 // for the inbox store. Temp machine configs, HOMEs, checkouts and clone folders; never
 // ~/.risa. All projects, machines, accounts and topics are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -14,6 +13,7 @@ import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
 import { machineFileFor, machineText } from "./fleet-machine.mjs";
 import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -246,8 +246,8 @@ describe("firstRunnable", () => {
   });
 });
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-queue-")));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(tempDir("fleet-queue-"));
+afterAll(() => removeTemp(root));
 
 describe("dispatcherHere", () => {
   const main = join(root, "dispatcher-repo");
