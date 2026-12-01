@@ -13,10 +13,12 @@
 //     (the context nudge rides a hook, which an idle session never fires), so it
 //     asks at once, saying a SendMessage to it may wake it;
 //   - reopened (RISA-1303): its record says it was reopened on its conversation
-//     (`--continue` or `--resume` in its command, reopenedAtOf: the opener,
-//     open-session.mjs, gives it a first message, and this is the backstop when it
-//     still takes none) and no heartbeat of its own came after that open (its
-//     record's `started`) for RISA_STUCK_NOTIFIED_MIN; asked as `notified` is. A
+//     (its `reopened` marker, the time session.sh --headless --resume woke it:
+//     that command is `claude --bg <prompt>`, RISA-1313; else `--continue` or
+//     `--resume` in its command; reopenedAtOf: the opener, open-session.mjs, gives it
+//     a first message, and this is the backstop when it still takes none) and no
+//     heartbeat of its own came after that open (the marker, else its record's
+//     `started`) for RISA_STUCK_NOTIFIED_MIN; asked as `notified` is. A
 //     reopened session's pid is new, so it often has no heartbeat at all: unlike the
 //     others, this one doesn't need one. A busy command under it doesn't hide it; an
 //     open question of its topic does;
@@ -210,11 +212,15 @@ const REOPEN = /(?:^|[^\\]\s)(?:--continue|--resume|-c|-r)(?:\s|$)/;
 
 /**
  * When a session record says it was reopened on its conversation (RISA-1303): its
- * `started` (ms) when its command carries --continue or --resume, else null. Pure.
+ * `reopened` marker (ms; a headless resume's, whose command is `claude --bg <prompt>`,
+ * RISA-1313), else its `started` when its command carries --continue or --resume,
+ * else null. Pure.
  */
 export function reopenedAtOf(
-  /** @type {{ command?: string, started?: string } | null | undefined} */ record,
+  /** @type {{ command?: string, started?: string, reopened?: string } | null | undefined} */ record,
 ) {
+  const marked = ms(record?.reopened);
+  if (marked !== null) return marked;
   if (!REOPEN.test(String(record?.command ?? ""))) return null;
   return ms(record?.started);
 }
