@@ -14,14 +14,12 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { loadConfig } from "./config.mjs";
@@ -29,6 +27,7 @@ import { namesOf } from "./flavor.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "./session-names.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 export const ADMIRALS = namesOf("backlog");
@@ -158,7 +157,7 @@ export const printedLine = (out) => {
 /** The throwaway repo, built once for the file; each test starts with no stub state and no sessions. */
 export function useRotateRepo() {
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "rotate-test-")));
+    root = realpathSync(tempDir("rotate-test-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     sessions = join(loops, ".sessions");
@@ -228,7 +227,7 @@ export function useRotateRepo() {
       SESSIONS_MJS: scripts("sessions.mjs"),
     };
   }, scaledWait(60_000));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
   beforeEach(() => {
     rmSync(state, { recursive: true, force: true });
     rmSync(sessions, { recursive: true, force: true });

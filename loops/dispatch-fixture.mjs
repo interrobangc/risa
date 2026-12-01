@@ -13,18 +13,17 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "./config-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 export const HERE = new URL(".", import.meta.url).pathname;
 export const git = (cwd, ...a) =>
@@ -183,7 +182,7 @@ export const until = async (what, ms = 10_000) => {
 /** The file's throwaway repo: call once at the top of a test file. */
 export function useDispatchRepo() {
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "dispatch-test-")));
+    root = realpathSync(tempDir("dispatch-test-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     sessions = join(loops, ".sessions");
@@ -314,7 +313,7 @@ export function useDispatchRepo() {
       STUB_ROWS: rowsFile,
     };
   }, 60_000);
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeTemp(root));
   beforeEach(() => {
     for (const d of [state, sessions, asks, join(loops, ".requests"), join(loops, ".notices")])
       rmSync(d, { recursive: true, force: true });

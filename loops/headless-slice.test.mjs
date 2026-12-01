@@ -9,19 +9,17 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -116,7 +114,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
   /** @type {NodeJS.ProcessEnv} */ let runEnv;
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "headless-slice-test-")));
+    root = realpathSync(tempDir("headless-slice-test-"));
     tool = join(root, "tool");
     project = join(root, "project");
     state = join(root, "state");
@@ -161,7 +159,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
   }, scaledWait(60_000));
   afterAll(() => {
     sleeper?.kill();
-    if (root) rmSync(root, { recursive: true, force: true });
+    if (root) removeTemp(root);
   });
 
   it("records kind slice, topic T, headless, the row's pid and sessionId; its settings hold the prd kind's hooks", () => {

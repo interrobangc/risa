@@ -10,17 +10,16 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -56,7 +55,7 @@ const LOW = { RISA_FREE_GB: "9" };
 const ROOMY = { RISA_FREE_GB: "10" };
 
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "disk-test-")));
+  root = realpathSync(tempDir("disk-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   log = join(root, "calls.log");
@@ -123,7 +122,7 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "chore: init");
   git(main, "branch", "prd/t");
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 beforeEach(() => rmSync(log, { force: true }));
 
 const refused = (r, what) => {

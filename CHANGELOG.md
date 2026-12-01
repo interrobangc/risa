@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.5.7
+
+### Changes a project may need to act on
+
+- **The preferences doc moves to the store while topics run:** `backlog to-store` now moves `paths.preferences` into the inbox store even while topics are busy, when each busy topic's branch can take the move; before, it waited until no topic was busy. To move it, run `backlog to-store` once the project pins this release (RISA-1312).
+
+### Other changes
+
+- **Self-healing:** every role but the backlog carries the `risa report` rule, and the backlog session files each report as similar, a reopen or a new fix item; a Risa fault goes up with `--risa` (RISA-1289). Close-out lands a done topic's in-progress items (`prd sweep`, `rm`'s done check, finish), and the dispatcher no longer counts a finished topic's swept items as left (RISA-1293, RISA-1308).
+- **Reopened sessions:** a reopened orchestrator or planner gets a first message after `--continue`, and the stuck follow-up counts one with no turn since as stalled (RISA-1303).
+- **Triage:** a `set` to a topic with no PRD row warns, and the dispatcher's dry run names such items (RISA-1291).
+- Fixes: the job tick rechecks a job's state before acting on it (RISA-1282); `risa context` finds a headless session by `RISA_SESSION_ID` (RISA-1191); scripts' `mktemp` calls make their dirs under `TMPDIR` (RISA-1307); a sharded CI run's verdict names the failing job, static or test (RISA-1266); `risa help` lists `report` and `research` (RISA-1311).
+
 ## v0.5.6
 
 ### Changes a project may need to act on

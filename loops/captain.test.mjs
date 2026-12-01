@@ -1,7 +1,6 @@
 // The main backlog session's name (captain.mjs): the pack's admirals, the pure pick, the record it reads, the CLI.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
@@ -19,10 +18,11 @@ import {
 import { namesOf, personaFor } from "./flavor.mjs";
 import { startName } from "./session-names.mjs";
 import { processOf, readRecord, writeRecord } from "./sessions.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const root = mkdtempSync(join(tmpdir(), "captain-test-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("captain-test-");
+afterAll(() => removeTemp(root));
 
 /** A random source that returns these numbers in turn. */
 const fixed =

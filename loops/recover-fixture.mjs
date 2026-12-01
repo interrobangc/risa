@@ -17,19 +17,18 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import { displayName } from "./session-names.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 /** The recovery agent's Remote Control name as session.sh shows it (session-names.mjs). */
 export const RECOVER = displayName({
@@ -134,7 +133,7 @@ export const stackEnv = (name, slot) => {
 };
 
 function build() {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "recover-test-")));
+  root = realpathSync(tempDir("recover-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   log = join(root, "calls.log");
@@ -242,7 +241,7 @@ export const useRecoverRepo = () => {
   beforeAll(build, BUILD_MS);
   afterAll(() => {
     endDispatchers();
-    rmSync(root, { recursive: true, force: true });
+    removeTemp(root);
   });
   beforeEach(() => rmSync(log, { force: true }));
 };
