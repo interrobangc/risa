@@ -24,7 +24,7 @@ import {
 import { clearFixedNotices, splitAgainstDev } from "./ci-blame.mjs";
 import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
 import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
-import { tierData } from "./tier-data.mjs";
+import { tierData, tiersFrom } from "./tier-data.mjs";
 import { MAX_MESSAGE, buildVerdict, failureMessage } from "./write-verdict.mjs";
 import { backlogIds, sharedNames } from "../loops/config.mjs";
 
@@ -275,6 +275,33 @@ describe("the split", () => {
       tier: "integration",
       whole: true,
     });
+  });
+
+  it("takes a failed check job's tier from the tier data's jobs (RISA-1432)", () => {
+    /** Tier data of a made-up project: build in BUILD's tier, the last tier "ship". */
+    const tiers = (/** @type {string} */ buildTier) =>
+      tiersFrom({
+        tiers: ["static", "tests", "full", "ship"],
+        jobs: {
+          static: buildTier === "static" ? ["static", "build"] : ["static"],
+          tests: ["tests"],
+          full: buildTier === "full" ? ["build"] : ["e2e"],
+          ship: ["browser"],
+        },
+        fileGroups: [{ group: "tests", pattern: "*", tier: "tests" }],
+        narrowedTiers: ["tests"],
+        browserCheck: "e2e/*.spec.mjs",
+        narrowedFile: ".ci-narrowed.json",
+        forcedFlakeFile: ".github/ci-force-flake.json",
+        refPrefix: "ci/",
+      });
+    const plan = (/** @type {string} */ job, /** @type {any} */ t) =>
+      devRunPlan(verdictFailures(verdict({ kind: "brake", jobs: [job], brakeJobs: [job] })), () => true, t)
+        .run;
+    expect(plan("build", tiers("static"))).toMatchObject({ tier: "static", whole: true });
+    expect(plan("build", tiers("full"))).toMatchObject({ tier: "full", whole: true });
+    // A job no tier lists takes the highest tier, never a hard-coded "full".
+    expect(plan("lint", tiers("full"))).toMatchObject({ tier: "ship", whole: true });
   });
 
   it("a failing check job is dev's only when dev's run fails it", async () => {
