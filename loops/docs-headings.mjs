@@ -7,6 +7,10 @@
 // the doc's file (`loop.md`) and the heading. No tag
 // (a shallow checkout, a new repo) passes. Run as a script it prints each change no
 // line names and exits 1.
+// Each doc also ends with a pinned heading (LAST_HEADINGS: a project's additions
+// continue the last section), so the script also prints each loops/docs/*.md with no
+// LAST_HEADINGS entry or not ending with its own (unpinnedDocs, RISA-1368): a new doc
+// needs its row here as well as in docs-budget.mjs's BUDGETS.
 //   node loops/docs-headings.mjs
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -15,6 +19,64 @@ import { fileURLToPath } from "node:url";
 import { headingsOf } from "./doc.mjs";
 
 const DOCS = "loops/docs";
+
+/** Each generic role doc's pinned last heading (a fold-in must not move it). */
+export const LAST_HEADINGS = {
+  "backlog.md": "## Deciding what's next",
+  "hotfix.md": "# Hotfix handbook",
+  "hub.md": "## Moving the hub",
+  "inbox.md": "## Research notes",
+  "loop.md": "## Loop rules",
+  "machinery.md": "## Worktrees and leases",
+  "orchestration.md": "# How work gets done",
+  "orchestrator.md": "## Starting and steering",
+  "planner.md": "## The plan's shape",
+  "project-config.md": "# The project config and the core's line",
+  "recovery.md": "# Recovery",
+  "services.md": "## Tailscale and secrets",
+  "ship.md": "# Ship",
+};
+
+/**
+ * A Markdown text's last heading line, any level, outside code fences ("" for none).
+ * @param {string} text
+ */
+export const lastHeading = (text) => {
+  let last = "";
+  let fence = false;
+  for (const line of text.split("\n")) {
+    if (/^(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence && /^#{1,6} /.test(line)) last = line.trimEnd();
+  }
+  return last;
+};
+
+/**
+ * One line per .md in DIR with no LAST_HEADINGS entry, and one per doc not ending
+ * with its pinned heading.
+ * @param {string} dir a loops/docs folder
+ * @param {Record<string, string>} [pins]
+ * @returns {string[]}
+ */
+export function unpinnedDocs(dir, pins = LAST_HEADINGS) {
+  const out = [];
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort();
+  for (const f of files) {
+    const heading = Object.hasOwn(pins, f) ? pins[f] : undefined;
+    if (heading === undefined) {
+      out.push(`${DOCS}/${f}: no pinned last heading (add it to LAST_HEADINGS in loops/docs-headings.mjs)`);
+      continue;
+    }
+    const got = lastHeading(readFileSync(join(dir, f), "utf8"));
+    if (got !== heading)
+      out.push(
+        `${DOCS}/${f} must end with "${heading}" (now "${got}"): a project's additions continue the generic doc's last section, so keep it last`,
+      );
+  }
+  return out;
+}
 
 /** @param {string} root @param {string[]} args */
 const git = (root, ...args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
@@ -165,10 +227,12 @@ const isMain = () => {
 
 if (isMain()) {
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
-  const out = unloggedHeadingChanges(root);
+  const out = [...unpinnedDocs(join(root, DOCS)), ...unloggedHeadingChanges(root)];
   if (out.length) {
     for (const line of out) console.log(line);
     process.exit(1);
   }
-  console.log("docs headings: every generic role doc's heading change since the last tag is in CHANGELOG.md");
+  console.log(
+    "docs headings: every generic role doc ends with its pinned heading, and each heading change since the last tag is in CHANGELOG.md",
+  );
 }

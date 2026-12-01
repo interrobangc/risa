@@ -72,7 +72,7 @@
 # there is none) and Node from .nvmrc. Its full output goes to a log in the
 # worktree's git dir. The terminal gets only
 # the ▶ and ■ lines, FAIL lines with their diagnostics block (a timed-out wait's
-# page state), TIMEOUT and FLAKY lines, and the table (a failure that printed
+# page state), TIMEOUT, FLAKY and `warning:` lines, and the table (a failure that printed
 # none of those gets the log's last lines). --verbose prints everything.
 #
 # The manifest (the config's paths.checksManifest) lists every check: its cap, whether it
@@ -374,14 +374,15 @@ start_server() {
 }
 
 # show_output → the terminal's share of a check's output (see the top): all of
-# it with --verbose, else FAIL, TIMEOUT and error lines with the indented block
-# after them. Writes how many lines it showed to $1.
+# it with --verbose, else FAIL, TIMEOUT, warning and error lines (the indented
+# block after each, but not after a warning). Writes how many lines it showed to $1.
 show_output() {
   if [[ -n $verbose ]]; then cat; echo 1 > "$1"; return; fi
   awk -v shown="$1" '
     function out(l) { print l; fflush(); n++ }
     /^(FAIL|FAILED|TIMEOUT)([ :(]|$)/ || /timed out waiting for/ || /^[A-Za-z]*Error:/ || /^✗/ { out($0); block = 1; next }
     block && (/^[ \t]/ || /^\[.*\] at /) { out($0); next }
+    /^warning:/ { out($0); block = 0; next }
     { block = 0 }
     END { print n + 0 > shown }'
 }

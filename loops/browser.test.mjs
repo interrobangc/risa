@@ -49,6 +49,7 @@ const SPECS = {
     `console.log("  - waiting for something with timeout 10000ms");`,
     `console.log("✗ broken › a soft step\\n  Error: soft");`,
     `console.log("FAIL broken\\n  Error: soft\\n  Error: the number");`,
+    `console.log("warning: a soft one");`,
     `console.log("1/2 passed");`,
     `process.exitCode = 1;`,
   ].join("\n"),
@@ -372,6 +373,7 @@ describe("one spec", SLOW, () => {
     expect(status).toBe(1);
     expect(out).toMatch(/^✗ broken › a soft step\n {2}Error: soft/m);
     expect(out).toMatch(/^FAIL broken\n {2}Error: soft[\s\S]* {2}Error: the number/m);
+    expect(out).toMatch(/^warning: a soft one$/m);
     expect(out).not.toMatch(/PASS fine/);
     expect(out).toMatch(/not retried: the failure doesn't look like contention/);
     expect(out).toMatch(/^■ specfail\.mjs: FAIL \(exit 1\)/m);

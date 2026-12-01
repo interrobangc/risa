@@ -10,6 +10,7 @@ import {
   buildFiles,
   checkPlanFor,
   checkPlanRulesProblems,
+  hotTopics,
   parseArgs,
   planBudget,
   planRules,
@@ -1061,6 +1062,28 @@ describe("planRules and --plan before the skeptic", () => {
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
+  });
+
+  it("skips a running topic the plan's own row is After (RISA-1376)", () => {
+    const row = (
+      /** @type {string} */ topic,
+      /** @type {string} */ state,
+      /** @type {string[]} */ hot,
+      after = [],
+    ) => ({
+      topic,
+      state,
+      hot,
+      after,
+    });
+    const own = row("own", "running", [], ["beta"]);
+    const others = [
+      row("beta", "running", ["loops/"]),
+      row("gamma", "running", ["ci/"]),
+      row("delta", "idle", ["bin/"]),
+    ];
+    expect(hotTopics([own, ...others], "own").map((r) => r.topic)).toEqual(["gamma"]);
+    expect(hotTopics(others, "own").map((r) => r.topic)).toEqual(["beta", "gamma"]);
   });
 
   it("drops only the keep-out clause's files, not the rest of its sentence (RISA-1136)", () => {

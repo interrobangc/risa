@@ -89,6 +89,9 @@ function world(
     notices = [],
     items = /** @type {{ id: string, commit: string }[] | null | undefined} */ (undefined),
     tipHas = /** @type {string[]} */ ([]),
+    runOn = SHA,
+    firstParents = /** @type {string[] | null} */ (null),
+    ownFiles = /** @type {Record<string, string[]>} */ ({}),
   } = {},
 ) {
   /** @type {string[]} */ const calls = [];
@@ -100,7 +103,7 @@ function world(
   let clock = 0;
   const branchRun = {
     databaseId: 1,
-    headSha: SHA,
+    headSha: runOn,
     headBranch: "ci/unit/slice-t-5",
     workflowName: "CI",
     status: "completed",
@@ -122,6 +125,7 @@ function world(
       if (cmd === "ls-tree") return { ok: true, out: `100644 blob ${"1".repeat(40)}\tREADME.md` };
       if (cmd === "commit-tree") return { ok: true, out: NARROWED };
       if (cmd === "ls-remote") return { ok: true, out: "" };
+      if (cmd === "rev-list") return { ok: !!firstParents, out: (firstParents ?? []).join("\n") };
       if (cmd === "merge-base")
         return { ok: tipHas.includes(String(args[2]).replace("^{commit}", "")), out: "" };
       if (cmd === "push") {
@@ -137,6 +141,7 @@ function world(
             .join("\n"),
         };
       if (cmd === "diff") {
+        if (args[2] === "--no-renames") return { ok: true, out: (ownFiles[args[4] ?? ""] ?? []).join("\n") };
         const p = args[1] === "-U0" ? /^m(\d+)\^1$/.exec(args[3] ?? "") : null;
         if (p) return { ok: true, out: merges[Number(p[1])].patch ?? "" };
         const m = /^m(\d+)\^1$/.exec(args[2] ?? "");
@@ -149,7 +154,8 @@ function world(
       calls.push(`gh ${args.join(" ")}`);
       if (args[0] === "api") return { ok: true, out: "" };
       if (args[1] === "list") {
-        if (args.includes("--commit")) return { ok: true, out: JSON.stringify([branchRun]) };
+        if (args.includes("--commit"))
+          return { ok: true, out: JSON.stringify(args.includes(runOn) ? [branchRun] : []) };
         const runs = pushedSha
           ? [
               {
@@ -481,6 +487,43 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const other = trunkHas(verdict({ commit: SHA, kind: "green" }));
     await run(other);
     expect(other.calls.some((c) => c.startsWith("git push"))).toBe(true);
+  });
+});
+
+describe("a verdict behind docs-only commits on the tip (RISA-1378)", () => {
+  const PARENT = "b".repeat(40);
+  const behind = (/** @type {string[]} */ tipFiles) =>
+    world({
+      branchVerdict: verdict({ commit: PARENT, tests: [test1] }),
+      runOn: PARENT,
+      firstParents: [SHA, PARENT],
+      ownFiles: { [SHA]: tipFiles },
+    });
+
+  it("splits the parent's verdict when the tip changed only a doc", async () => {
+    const w = behind(["docs/a.md"]);
+    expect(await run(w)).toBe(2);
+    expect(w.lines).toContain(
+      `blame: no verdict on ${SHA.slice(0, 8)}; reading ${PARENT.slice(0, 8)}'s (only docs, tooling or CI lists since)`,
+    );
+    expect(w.lines.some((l) => l.startsWith(`blame: slice/t/5 at ${PARENT.slice(0, 8)} against`))).toBe(true);
+    expect(w.lines.some((l) => l.includes("the branch's") && l.includes(UNIT))).toBe(true);
+  });
+
+  it("gives the parent's commit in the JSON", async () => {
+    const w = behind(["docs/a.md"]);
+    /** @type {string[]} */ const out = [];
+    expect(
+      await blame({ branch: "slice/t/5", sha: SHA, json: true }, { ...w.io, log: (l) => out.push(l) }),
+    ).toBe(2);
+    expect(JSON.parse(out.at(-1) ?? "{}").commit).toBe(PARENT);
+  });
+
+  it("says no verdict for the tip when the tip changed code", async () => {
+    const w = behind(["web/a.js"]);
+    expect(await run(w)).toBe(EXIT.unknown);
+    expect(w.lines.some((l) => l.includes(`no verdict for ${SHA.slice(0, 8)}`))).toBe(true);
+    expect(w.lines.some((l) => l.includes("reading"))).toBe(false);
   });
 });
 

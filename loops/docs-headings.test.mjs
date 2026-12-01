@@ -6,7 +6,14 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bumpChangelog, bumpPackage } from "../release/ship.mjs";
-import { headingDiff, pendingLines, unloggedHeadingChanges, unreleasedLines } from "./docs-headings.mjs";
+import {
+  LAST_HEADINGS,
+  headingDiff,
+  pendingLines,
+  unloggedHeadingChanges,
+  unpinnedDocs,
+  unreleasedLines,
+} from "./docs-headings.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const tmp = realpathSync(tempDir("docs-headings-"));
@@ -136,5 +143,30 @@ describe("headingDiff", () => {
     const dir = repo({ tag: false });
     write(dir, "CHANGELOG.md", "# C\n\n## Unreleased\n\n- a\n- b\n\n## v0.1.0\n\n- c\n");
     expect(unreleasedLines(dir)).toEqual(["- a", "- b"]);
+  });
+});
+
+describe("unpinnedDocs (RISA-1368)", () => {
+  /** A docs folder holding FILES. @param {Record<string, string>} files */
+  const docsDir = (files) => {
+    const dir = join(tmp, `d${n++}`);
+    mkdirSync(dir, { recursive: true });
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+    return dir;
+  };
+
+  it("names a doc with no LAST_HEADINGS entry and where to add it", () => {
+    expect(unpinnedDocs(docsDir({ "brand-new.md": "# New\n\n## Only\n" }))).toEqual([
+      "loops/docs/brand-new.md: no pinned last heading (add it to LAST_HEADINGS in loops/docs-headings.mjs)",
+    ]);
+  });
+
+  it("passes a pinned doc ending with its heading, and fails one ending elsewhere", () => {
+    expect(LAST_HEADINGS["loop.md"]).toBe("## Loop rules");
+    expect(unpinnedDocs(docsDir({ "loop.md": LOOP, "notes.txt": "x" }))).toEqual([]);
+    const moved = "# Loop\n\n## Loop rules\n\nr\n\n## Hand-off\n\nh\n";
+    expect(unpinnedDocs(docsDir({ "loop.md": moved }))).toEqual([
+      expect.stringMatching(/^loops\/docs\/loop\.md must end with "## Loop rules" \(now "## Hand-off"\)/),
+    ]);
   });
 });
