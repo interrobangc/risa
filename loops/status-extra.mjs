@@ -37,6 +37,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
+import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.mjs";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
@@ -189,7 +190,7 @@ export function dispatcherPart(
         : `stopped${paused ? ` (and ${why})` : ""}: start it in a tab of its own with ${toolCmd.prd} dispatch`;
   const last = lastEntry(files.log);
   const tick = ticked
-    ? `last tick ${span(now - tickAt)} ago (${new Date(tickAt).toISOString().replace(/\.\d+Z$/, "Z")})`
+    ? `last tick ${span(now - tickAt)} ago (${new Date(tickAt).toISOString().replace(/\.\d+Z$/, "Z")})${pid && isStuck(true, tickAgeS(st, now), staleLimitS()) ? " · stuck: alive but not ticking (RISA_DISPATCH_STALE)" : ""}`
     : "";
   const lines = last ? [`last: ${shorten(last, 120)}${tick ? ` · ${tick}` : ""}`] : tick ? [tick] : [];
   return [`DISPATCHER: ${state}`, ...lines, ""].join("\n") + "\n";

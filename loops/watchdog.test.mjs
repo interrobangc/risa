@@ -4,10 +4,10 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { drainDecision, probeAllowed, readDrain } from "./drain.mjs";
 import { backoffMs, decide, limitedOf, nextState } from "./watchdog.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { alive, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const MIN = 60_000;
@@ -160,6 +160,30 @@ describe("decide", () => {
 
   it("does nothing when all is healthy", () => {
     expect(decide(facts())).toMatchObject({ action: "nothing", healthy: true, reason: "all healthy" });
+  });
+
+  it("recovers a live dispatcher whose last tick is past the stale limit, stopping it first (RISA-1461)", () => {
+    const live = (tickAge) => ({ lock: "live", pid: 4242, paused: null, tickAge });
+    const d = decide(facts({ dispatcher: live(20 * 60) }));
+    expect(d).toMatchObject({
+      action: "recover",
+      report: true,
+      stop: 4242,
+      reason: "the dispatcher's pid 4242 is alive but last ticked 20 min ago",
+    });
+    expect(decide(facts({ dispatcher: live(2 * 60) }))).toMatchObject({
+      action: "nothing",
+      healthy: true,
+      reason: "all healthy",
+    });
+    expect(decide(facts({ dispatcher: live(null) }))).toMatchObject({ action: "nothing", healthy: true });
+    expect(decide(facts()).stop).toBeUndefined(); // no lastTickAt at all
+    // Its own limit; and the same back-off as a dead one.
+    expect(decide(facts({ dispatcher: { ...live(5 * 60), staleS: 120 } })).action).toBe("recover");
+    const failed = { since: NOW - 24 * 60 * MIN, failures: 1, lastAttempt: NOW - 5 * MIN };
+    expect(decide(facts({ dispatcher: live(20 * 60), state: failed })).reason).toMatch(
+      /^backing off after 1 failed recover, until 2026-11-24 12:05Z \(the dispatcher's pid 4242 is alive but last ticked 20 min ago\)/,
+    );
   });
 
   it("backs off after failures, up to 30 minutes, and reports only the first of an incident", () => {
@@ -395,6 +419,40 @@ describe("pnpm prd watchdog (stub recover)", () => {
     } finally {
       rmSync(join(loops, ".usage"), { recursive: true, force: true });
       rmSync(join(loops, ".dispatch.lock"));
+    }
+  });
+
+  it("a stuck dispatcher: keeps the intent, stops it (TERM, then KILL), then runs recover (RISA-1461)", () => {
+    clock(0);
+    // A stand-in that ignores TERM, as a dispatcher whose event loop is stuck would.
+    const g = runGroup(
+      "bash",
+      ["-c", "trap '' TERM; (while :; do sleep 0.2; done) </dev/null >/dev/null 2>&1 & echo $!"],
+      { encoding: "utf8", hold: true, limit: 60 },
+    );
+    onTestFinished(() => g.stopGroup());
+    const pid = Number(String(g.stdout).trim());
+    expect(alive(pid)).toBe(true);
+    writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: NOW - 2 * MIN }));
+    try {
+      expect(JSON.parse(run(["--dry-run", "--json"]).stdout)).toMatchObject({
+        action: "nothing",
+        healthy: true,
+      });
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: NOW - 20 * MIN }));
+      const r = run([], { RISA_DISPATCH_STOP_SECS: "0.3" });
+      expect(r.stdout).toMatch(`recover: the dispatcher's pid ${pid} is alive but last ticked 20 min ago`);
+      expect(r.stdout).toMatch(`stopped the stuck dispatcher (pid ${pid})`);
+      expect(r.stdout).toMatch(/recover succeeded/);
+      expect(alive(pid)).toBe(false);
+      expect(recovers()).toEqual(["--unattended report=on"]);
+      expect(JSON.parse(readFileSync(join(loops, ".dispatch-intent.json"), "utf8"))).toMatchObject({
+        why: "the watchdog stopped a stuck dispatcher",
+      });
+    } finally {
+      for (const f of [".dispatch.lock", ".dispatch.json", ".dispatch-intent.json"])
+        rmSync(join(loops, f), { force: true });
     }
   });
 
