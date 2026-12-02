@@ -43,7 +43,9 @@ beforeAll(() => {
   };
   for (const k of Object.keys(env)) {
     if (
-      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES|LEASE_PRIORITY)$/.test(k) ||
+      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT)$/.test(
+        k,
+      ) ||
       /_WAIT$/.test(k)
     )
       delete env[k];
@@ -155,6 +157,74 @@ describe("taking and waiting", SLOW, () => {
     expect(readFileSync(join(dir("killed", 1), "name"), "utf8")).toMatch(/^check=next$/m);
     expect(cli(["release", "killed", "--pid", String(process.pid)]).status).toBe(0);
     expect(existsSync(dir("killed", 1))).toBe(false);
+  });
+
+  // RISA-1486: a stale lease goes on the first poll after its holder does, by
+  // whichever waiter polls first, and the slot still goes by the queue.
+  it("takes over a lease whose holder died on a waiter's next poll, whatever its place in the queue", async () => {
+    const extra = { RISA_NEXTPOLL_SLOTS: "1" };
+    const h = await hold("nextpoll", "holder", extra);
+    // a queues first and polls slowly; b queues behind it and polls fast.
+    const a = start(["hold", "nextpoll", "--label", "a"], { ...extra, RISA_NEXTPOLL_POLL: "1.5" });
+    await until(() => a.err.includes("All 1 nextpoll leases are taken; waiting"));
+    const b = start(["hold", "nextpoll", "--label", "b"], { ...extra, RISA_NEXTPOLL_POLL: "0.05" });
+    await until(() => b.err.includes("All 1 nextpoll leases are taken; waiting"));
+    await sleep(POLLS); // a live holder is never taken over
+    expect(a.err + b.err).not.toContain("Taking over");
+
+    h.child.kill("SIGKILL");
+    // b, polling every 50 ms, takes it over within a few polls, long before a's
+    // next poll would, let alone a wait's limit.
+    await until(() => /Taking over stale nextpoll lease 1/.test(b.err), 1500);
+    expect(b.err).toMatch(/Taking over stale nextpoll lease 1: \S+: holder \(pid \d+.*isn't running/);
+    await until(() => holdLine(a), 4000); // a, first in the queue, takes the freed slot
+    expect(holdLine(b)).toBeNull();
+    a.child.stdin.end();
+    await until(() => holdLine(b), 8000);
+    b.child.stdin.end();
+    await Promise.all([a.exit, b.exit]);
+  });
+
+  it("records the holder's start time, and takes over a lease whose pid now runs another process", async () => {
+    const extra = { RISA_REUSED_SLOTS: "1" };
+    const live = await hold("reused", "live");
+    const name = readFileSync(join(live.path, "name"), "utf8");
+    const pstart = /^pstart=(.+)$/m.exec(name)[1];
+    const ps = execFileSync("ps", ["-p", String(live.child.pid), "-o", "lstart="], {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+    });
+    expect(pstart).toBe(ps.trim().split(/\s+/).join(" "));
+    // The same name file with another start time: the pid is a lease.sh
+    // process, as a reused one may well be, but not the one that took it.
+    writeFileSync(join(live.path, "name"), name.replace(/^pstart=.*$/m, "pstart=Mon Jan  1 00:00:00 2001"));
+    expect(cli(["holders", "reused"], extra).out).toMatch(
+      /lease 1: stale, \S+: live \(pid \d+.*isn't running/,
+    );
+    const r = cli(["take", "reused", "--wait", "3", "--label", "next", "--pid", String(process.pid)], extra);
+    expect(r.status).toBe(0);
+    expect(r.err).toMatch(/Taking over stale reused lease 1: \S+: live/);
+    expect(readFileSync(join(dir("reused", 1), "name"), "utf8")).toMatch(/^check=next$/m);
+    cli(["release", "reused", "--pid", String(process.pid)], extra);
+    live.child.stdin.end();
+    await live.exit;
+  });
+
+  it("lets two waiters on one stale lease make only one taker", async () => {
+    const extra = { RISA_TWOSTALE_SLOTS: "1" };
+    const h = await hold("twostale", "doomed", extra);
+    h.child.kill("SIGKILL");
+    await h.exit;
+    const waiters = ["x", "y"].map((label) => start(["hold", "twostale", "--label", label], extra));
+    await until(() => waiters.some(holdLine), 8000);
+    await sleep(POLLS);
+    expect(waiters.filter(holdLine)).toHaveLength(1);
+    expect(cli(["holders", "twostale"], extra).out).toMatch(/^twostale leases: 1 of 1 held$/m);
+    const [first, second] = holdLine(waiters[0]) ? waiters : [...waiters].reverse();
+    first.child.stdin.end();
+    await until(() => holdLine(second), 8000);
+    second.child.stdin.end();
+    await Promise.all(waiters.map((w) => w.exit));
   });
 
   // B-867: on CI a takeover removed a lease made a moment before, a second taker
@@ -629,6 +699,104 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
     expect(r.stderr).toBe("");
     expect(r.stdout).toBe("1800000000000000000\n1800000000000000006\n");
     removeTemp(here);
+  });
+});
+
+// The variable a take gives its expected time in (seconds), placing it in the queue (RISA-1516).
+const EXPECT_VAR = "RISA_LEASE_EXPECT";
+
+describe("a short check goes ahead of long ones queued not long before it (RISA-1516)", SLOW, () => {
+  const taken = (p) => p.err.includes("leases are taken; waiting");
+  const slots = (kind) => ({ [`RISA_${kind.toUpperCase()}_SLOTS`]: "2" });
+
+  it("gives a freed slot to a short waiter before a long one queued first, and says what each waits behind", async () => {
+    const extra = slots("sjf");
+    const held = [
+      await hold("sjf", "long one", { ...extra, [EXPECT_VAR]: "600" }),
+      await hold("sjf", "long two", { ...extra, [EXPECT_VAR]: "600" }),
+    ];
+    const long = start(["hold", "sjf", "--label", "long waiter"], { ...extra, [EXPECT_VAR]: "600" });
+    await until(() => long.err.includes("Expected wait"));
+    // The wait line names both holders, their time left by their usual time, and the expected wait.
+    expect(long.err).toMatch(
+      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 10m00s\); lease 2, \S+ \(\d+m\d\ds left of its usual 10m00s\)\. Expected wait: about (9m5\d|10m00)s\./,
+    );
+    const short = start(["hold", "sjf", "--label", "short waiter"], { ...extra, [EXPECT_VAR]: "60" });
+    await until(() => short.err.includes("Expected wait"));
+    expect(short.err).toMatch(
+      /Waiting behind lease 1, .*; lease 2, .*; ahead of 1 longer waiter\(s\) queued before it \(shortest expected first\)\. Expected wait: about (9m5\d|10m00)s\./,
+    );
+    expect(readFileSync(join(held[0].path, "name"), "utf8")).toMatch(/^expect=600$/m);
+
+    // The first freed slot goes to the short check, though the long one queued first.
+    held[0].child.stdin.end();
+    await until(() => holdLine(short), 8000);
+    await sleep(POLLS);
+    expect(holdLine(long)).toBeNull();
+    held[1].child.stdin.end();
+    await until(() => holdLine(long), 8000);
+    for (const h of [short, long]) h.child.stdin.end();
+    await Promise.all([...held, short, long].map((h) => h.exit));
+  });
+
+  it("still gives the first freed slot to a landing's check, however long", async () => {
+    const extra = slots("sjfland");
+    const held = [await hold("sjfland", "one", extra), await hold("sjfland", "two", extra)];
+    const short = start(["hold", "sjfland", "--label", "short"], { ...extra, [EXPECT_VAR]: "30" });
+    await until(() => taken(short));
+    const land = start(["hold", "sjfland", "--label", "landing"], {
+      ...extra,
+      [EXPECT_VAR]: "900",
+      [PRIORITY_VAR]: "1",
+    });
+    await until(() => land.err.includes("Expected wait"));
+    // Holders that record no usual time leave the wait unknown, but still named.
+    expect(land.err).toMatch(
+      /Waiting behind lease 1, \S+ \(usual time unknown\); lease 2, \S+ \(usual time unknown\)\. Expected wait: unknown/,
+    );
+    await until(() => short.err.includes("Yielding to a landing's check"));
+    held[0].child.stdin.end();
+    await until(() => holdLine(land), 8000);
+    await sleep(POLLS);
+    expect(holdLine(short)).toBeNull();
+    held[1].child.stdin.end();
+    await until(() => holdLine(short), 8000);
+    for (const h of [land, short]) h.child.stdin.end();
+    await Promise.all([...held, land, short].map((h) => h.exit));
+  });
+
+  it("lets no short check pass a long one it queued more than their difference after, and counts the waiters ahead in the wait", async () => {
+    const extra = { RISA_SJFAGE_SLOTS: "1" };
+    const h = await hold("sjfage", "holder", { ...extra, [EXPECT_VAR]: "100" });
+    const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "3" });
+    await until(() => taken(long));
+    // 3 s against 1 s: a short one queued over 2 s later comes after it.
+    await sleep(2500);
+    const short = start(["hold", "sjfage", "--label", "short"], { ...extra, [EXPECT_VAR]: "1" });
+    await until(() => short.err.includes("Expected wait"));
+    expect(short.err).toMatch(
+      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m03s\)\. Expected wait: about 1m\d\ds\./,
+    );
+    h.child.stdin.end();
+    await until(() => holdLine(long), 8000);
+    await sleep(POLLS);
+    expect(holdLine(short)).toBeNull();
+    long.child.stdin.end();
+    await until(() => holdLine(short), 8000);
+    short.child.stdin.end();
+    await Promise.all([h.exit, long.exit, short.exit]);
+  });
+
+  it("is set by prd.sh check from the check log's usual time and not passed to the command", () => {
+    const prd = readFileSync(PRD_SH, "utf8");
+    expect(prd).toMatch(/expect=\$\(node "\$bin\/check-budget\.mjs" --expect 1 /);
+    expect(prd).toMatch(new RegExp(`${EXPECT_VAR}=\\$expect `));
+    const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${EXPECT_VAR}-unset}]"`], {
+      [ROOT_VAR]: join(root, "expect-run", "leases"),
+      [EXPECT_VAR]: "60",
+    });
+    expect(r.status).toBe(0);
+    expect(r.out).toBe("[unset]\n");
   });
 });
 

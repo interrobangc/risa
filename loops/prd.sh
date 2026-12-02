@@ -242,6 +242,7 @@ ${prd_cmd} <command>
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
     prompt skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its
                               planner; a conflict reruns on Fable, a second goes to the user)
+                              plan, design: --earlier <file> on a later round (the last one's findings, fixes)
     skeptic record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
@@ -314,6 +315,9 @@ ${prd_cmd} <command>
     status-trim [topic] [--dry-run] [--next]   keep the plan's _Status_ short (after each landing): move the
                               hand-offs but the latest, and a fixes plan's landed waves (their paragraphs and
                               table rows), to plans/<topic>-history.md, newest first; --next: the next slice number
+    lease run [--expect <s>] [--wait <s>] [--label <l>] -- <cmd>…   run a stress or load script under a
+                              check lease, with RISA_FREE_CORES (the cores the load leaves free) to cap
+                              its workers at; its process group is killed when it ends or is stopped
     wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
                               holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
                               under the harness's ~170 s foreground limit), naming it. Wait on a background check
@@ -488,6 +492,7 @@ case $cmd in
       exec node "$bin/ship.mjs" "$@" ;;
   cost) exec node "$bin/cost.mjs" report "$@" ;;
   ci) exec node "$bin/../ci/ci.mjs" "$@" ;;
+  lease) exec "$bin/lease-run.sh" "$@" ;;
   wait)
     kind=check
     [[ ${1:-} == "" || ${1:-} == -* ]] || { kind=$1; shift; }
@@ -770,13 +775,19 @@ case $cmd in
     # budget with them (RISA_CHECK_FILES, RISA-1462); none read, no count.
     # A prd/ or hotfix/ tip's check is a wave gate's or a landing's: it takes a
     # freed check lease ahead of slice checks (lease.sh, RISA_LEASE_PRIORITY).
+    # Its usual time (check-budget.mjs --expect) places it in the lease queue:
+    # a short check goes ahead of a long one queued not long before (RISA-1516).
     priority=""
     case $(git -C "$dir" branch --show-current) in "$prd_prefix"* | "$hotfix_prefix"*) priority=1 ;; esac
     # shellcheck disable=SC2086
     (cd "$dir" && use_node &&
       steps=$("$bin/check-hook.sh" --steps "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
       files=$("$bin/check-hook.sh" --files "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
-      RISA_CHECK_STEPS=$steps RISA_CHECK_FILES=$files RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
+      expect=$(node "$bin/check-budget.mjs" --expect 1 --mode "$pmode" --branch "$(git branch --show-current)" \
+        --worktree "$(basename "$dir")" --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --steps "$steps" \
+        --files "$files" 2> /dev/null || true) &&
+      RISA_CHECK_STEPS=$steps RISA_CHECK_FILES=$files RISA_LEASE_EXPECT=$expect \
+        RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
         "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
     if [[ $pmode == quick || $pmode == slice ]]; then
       echo "$(git -C "$dir" rev-parse HEAD) quick $base $why" > "$record"

@@ -21,7 +21,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
-**A `design` topic:** once its plan lands or is saved, a fresh Opus reviews it (`{{prd}} prompt skeptic design --topic <t> --evidence <file>`); record `{{prd}} skeptic record --kind design --hash <h> --verdict go|findings|conflict`, <h> the brief's. Findings: revise, re-ask; conflict: rerun on Fable.
+**A `design` topic:** once its plan lands or is saved, a fresh Opus reviews it (`{{prd}} prompt skeptic design --topic <t> --evidence <file>`); record `{{prd}} skeptic record --kind design --hash <h> --verdict go|findings|conflict`, <h> the brief's. Findings: revise, re-ask (`--earlier`); conflict: rerun on Fable.
 
 ## What to ask
 
@@ -46,10 +46,10 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` prints the brief for one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a short list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). The planner first runs its prompt's `check-plan.mjs --plan` line on the draft and fixes what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs one fresh agent on Opus (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). The planner first runs its prompt's `check-plan.mjs --plan` line and fixes what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
 - **Go:** fix what's right, note what you declined and why under the table, and ask only what it rightly moved to "ask".
-- **Send-back:** rework, then run a fresh skeptic once more (one retry).
+- **Send-back:** rework, then rerun a fresh one with `--earlier <file>` (findings, fixes).
 - **A second send-back** is the user's: AskUserQuestion, unless unattended or `{{prd}} asks --go-between` says `live`; then add `hold` to the row's flags so the dispatcher skips it and file a `--waits` question, `--skeptic <its id>`. Land after the answer, `hold` on; the report says how to lift it.
 
 ## Landing a plan branch

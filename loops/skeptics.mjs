@@ -502,7 +502,7 @@ Answer **go** when it does: the failure is unrelated or already covered, or the 
   plan: (r) =>
     `A planner wrote the PRD and plan the evidence names. Read them and their backlog items cold, before anything lands.
 
-Answer **go** when they hold up. Answer **send-back** with what to fix when they don't. The planner reworks a send-back and runs you once more; a second send-back becomes a question for the user.
+Answer **go** when they hold up. Answer **send-back** when they don't. The planner reworks a send-back and runs you once more; a second send-back becomes a question for the user.
 
 What to look for:
 
@@ -530,7 +530,7 @@ Check the plan against each of these:
 6. **Where each piece of data lives, and for how long.**
 7. **Clashes with neighbouring topics:** their After, hot files and plans.
 
-Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't: after the verdict line, one line per finding: the plan section, the problem, the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. On a conflict the caller reruns this review on Fable (\`model: "fable"\`); a second conflict goes to the user.
+Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. On a conflict the caller reruns this review on Fable (\`model: "fable"\`); a second conflict goes to the user.
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   hard: (r) =>
@@ -540,6 +540,9 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 
 **A call on the never list is always user**, however plain the answer looks (the session records it with \`--waits\`). Never list: ${r.neverList}. **A charter edit is always user** too: you may propose the edit, never make it.`,
 };
+
+/** A plan or design review's one round (RISA-1551): every fault, not the first. */
+export const EVERY_FAULT = `Read all of it before you choose a verdict, and don't stop at the first fault: after the why line, list every fault you find, worst first, each with the fix it takes.`;
 
 const ANSWER = {
   ask: "decide <option> | ask",
@@ -556,8 +559,9 @@ const ANSWER = {
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null } }} input
  *   plan: a design brief's topic and the texts it judges (its hash is the one a go records)
+ *   earlier: a plan or design review's later round: the last round's findings and their fixes
  */
-export function skepticBrief(kind, { evidence, rules, plan }) {
+export function skepticBrief(kind, { evidence, rules, plan, earlier }) {
   if (!JOB[kind])
     throw new SkepticError(
       `the skeptic's brief is ask, land, plan, design or stall (or hard, Fable's), not ${kind}`,
@@ -568,6 +572,17 @@ export function skepticBrief(kind, { evidence, rules, plan }) {
   if (kind === "design" && !plan.text?.trim())
     throw new SkepticError(`a design brief needs ${plan.topic}'s plan, and it has none`);
   if (kind !== "design" && plan) throw new SkepticError("only a design brief names a topic");
+  const review = kind === "plan" || kind === "design";
+  if (earlier?.trim() && !review) throw new SkepticError("only a plan or design brief has an earlier round");
+  const lastRound = earlier?.trim()
+    ? `
+## The last round
+
+The last reviewer's findings and their fixes. Check each fix, then review the rest as fresh:
+
+${earlier.trim()}
+`
+    : "";
   const design =
     kind === "design"
       ? `
@@ -605,9 +620,9 @@ ${rules.fixesRules}
 ## The evidence
 
 ${evidence.trim()}
-${planned}
+${planned}${lastRound}
 ## Your answer
 
-The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why. The session records it with \`${toolCmd.prd} skeptic record\`.
+The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why.${review ? ` ${EVERY_FAULT}` : ""} The session records it with \`${toolCmd.prd} skeptic record\`.
 `;
 }
