@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
-import { clearLaneAccounts, handOffLine, laneAccountStep } from "./account.mjs";
+import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";
 import { hookDecision, swapNotice } from "./context.mjs";
 import { claudeChoiceFor } from "./host.mjs";
 import { processOf } from "./sessions.mjs";
@@ -402,6 +402,27 @@ describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RI
     expect(lines).toEqual([
       `Lanes unpinned from their old account, to reopen on work (${join(root, "harbor")}): prd-dawn.`,
       `Lanes unpinned from their old account, to reopen on work (${join(root, "lantern")}): prd-dawn.`,
+    ]);
+  });
+
+  it("includes a listed repo outside the temp dir with RISA_SESSIONS_DIR set and no test signal", () => {
+    const root = testTempDir("lane-account-folders-");
+    const here = join(root, "harbor", ".loops", ".sessions");
+    const far = join(root, "lantern");
+    for (const d of [here, join(far, ".loops", ".sessions")]) mkdirSync(d, { recursive: true });
+    const machine = /** @type {any} */ ({ repos: [{ path: far }] });
+    const dirOf = (/** @type {string} */ main) => join(main, ".loops", ".sessions");
+    // TMP elsewhere: the listed repo stands outside the temp dir, as a real checkout does.
+    const tmp = join(root, "elsewhere");
+    const facts = { dir: here, machine, dirOf, tmp };
+    // A Risa session exports RISA_SESSIONS_DIR (session.sh): the other repo still joins.
+    expect(unpinFolders({ ...facts, env: { RISA_SESSIONS_DIR: here } })).toEqual([
+      { repo: null, dir: here },
+      { repo: far, dir: dirOf(far) },
+    ]);
+    // Under Vitest only a temp repo joins.
+    expect(unpinFolders({ ...facts, env: { RISA_SESSIONS_DIR: here, VITEST: "true" } })).toEqual([
+      { repo: null, dir: here },
     ]);
   });
 });
