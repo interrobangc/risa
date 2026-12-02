@@ -8,6 +8,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **BREAKING: `land.batchWindow` is removed:** the batch code (`land-batch`, `land-candidate`, the journal's `batch` step) is gone and one landing path remains; a project setting `land.batchWindow` fails config as an unknown key until it drops the line (RISA-1537).
 - **`risa ship`'s merge-back holds its place in the landing queue:** a hold child renews its entry until the push, and a merge-back passed or dropped before its push rejoins and merges again. A project does nothing (RISA-1579).
+- **The hotfix path is one checklist in `loops/docs/hotfix.md`** (under `# Hotfix handbook`, no heading changed): open to `risa rm`, with the landing rule for each mode; the hotfix prompt keeps only its mode and points at the doc. A project's `roles.hotfix.additions` still follows the doc; one that repeats the old prompt's steps may drop them (RISA-1683).
 
 ## v0.6.10
 
