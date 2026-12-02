@@ -4,7 +4,8 @@ What the user has decided about how work runs here, carried over from Caretook w
 
 ## Planning and slices
 
-- **A PRD stays small** (about six slices): cut a bigger one into follow-on topics rather than ask. (orchestration-2, 2026-11-21)
+- **A PRD stays small** (about six slices): cut a bigger one into follow-on topics rather than ask; in Risa's own repo a follow-on is added held and starts on the user's pick at its checkpoint (planning-gate, 2026-12-02). (orchestration-2, 2026-11-21)
+- **In Risa's own repo, a card before the plan:** a new topic's planner sends a one-screen card and waits; fix topics and hotfixes skip it (`docs/planner.md`, _The card_). (planning-gate, 2026-12-02)
 - **Small fixes land by category**, never mixed; the order between categories is the user's and isn't set yet. (orchestration-2, 2026-11-21)
 - **A question must reach the user** through the asks queue: the backlog session relays it and pushes the phone for a blocked-now one while the user is away from it; with no backlog session relaying, the asking session pushes (the line `risa ask` or `--wait` prints). A desktop notification isn't enough. (orchestration-2, 2026-11-21; the go-between, RISA-467, asks-relay)
 - **Only questions are pushed, and only through the ask system:** the one PushNotification a session sends is the line `risa ask`, `--wait` or `asks --relay` prints for a question. Reports (planned, landed, tidy), progress and failures are filed as asks and never pushed. (the user, 2026-11-21) **One exception:** the watchdog's usage notice (`usage.notice`) is pushed. (the user, 2026-12-01, a586, chore-automation)
