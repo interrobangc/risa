@@ -6,7 +6,9 @@
 # For prd/ and hotfix/ branches; plan/ branches land locally and are refused.
 # It refuses a branch that isn't synced with dev (trunk_drift, as land does;
 # backlog-only commits on dev don't count, nor drift that needs no merge:
-# unsynced_safe), then:
+# unsynced_safe), except where the landing queue is live (land-queue-wait.mjs
+# queueLive, read as land does): there it prints one line that the queue's head
+# syncs the branch before its gate, and goes on. Then:
 #   1. pushes the main checkout's dev to origin/dev, fast-forward only, so the
 #      PR's base is the dev the branch last synced with; when origin/dev has
 #      commits dev lacks it runs dev-sync first, and stops if that stops
@@ -61,8 +63,18 @@ pr_seam "$branch"
 
 git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch $branch"
 (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || die "nothing to review: $branch has no commits that $drift_ref lacks"
-[[ -z $(trunk_drift "$branch" "$drift_ref") ]] || unsynced_safe "$branch" "$drift_ref" ||
-  die "$drift_ref has moved since $branch last synced: run \`${prd_cmd} sync\` (and the check) in $dir first"
+# Whether the landing queue is live, read as land.sh reads it (land-queue-wait.mjs
+# queueLive; no queue call).
+queue_live=""
+if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
+  "$(cd "$(dirname "$0")" && pwd)/land-queue-wait.mjs" 2>/dev/null; then
+  queue_live=1
+fi
+if [[ -n $(trunk_drift "$branch" "$drift_ref") ]] && ! unsynced_safe "$branch" "$drift_ref"; then
+  [[ -n $queue_live ]] ||
+    die "$drift_ref has moved since $branch last synced: run \`${prd_cmd} sync\` (and the check) in $dir first"
+  echo "$drift_ref has moved since $branch last synced: the landing queue's head syncs it before its gate"
+fi
 [[ ! -d $dir || -z $(git -C "$dir" status --porcelain) ]] ||
   echo "note: $dir has uncommitted changes; only the commits go up"
 
