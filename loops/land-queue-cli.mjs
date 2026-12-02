@@ -7,7 +7,9 @@
 //   enter --branch B [--kind land|ship] [--hot --by user|coordinator]
 //                     waits to be the head; prints the id alone on stdout, progress on
 //                     stderr; not live: prints nothing. Exit 0; 1 refused.
-//   hold --id N --pid P   renews while P lives, then leaves: exit 0, or 1 when the entry is gone
+//   hold --id N --pid P   renews while P lives, then leaves: exit 0, or 1 when the entry is gone;
+//                         SIGTERM ends it between two renewals (never inside one, which may
+//                         hold the queue file's lock), leaving the entry: exit 143
 //   place --id N          exit 0 head, 1 waiting, 2 gone
 //   commit --id N         exit 0, or 1 refused
 //   leave --id N          exit 0
@@ -15,6 +17,9 @@
 //   list                  one line an entry: place, branch, kind, machine (session), hot and by
 //                         whom, minutes waiting or holding; `the queue is empty`; not live:
 //                         `no queue: this project has no hub`
+//
+// Any verb takes --project NAME: that project, the queue taken as live and no config read
+// (risa ship's merge-back, which has decided both, starts its hold so: release/ship.mjs).
 //
 // The hub can't answer: the fence's line on stderr, exit 75. A usage error or a config that
 // doesn't load: exit 2.
@@ -43,7 +48,8 @@ export const DOWN_EXIT = 75;
 
 const USAGE =
   "usage: land-queue-cli.mjs enter --branch B [--kind land|ship] [--hot --by user|coordinator]" +
-  " | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list";
+  " | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list" +
+  " (any but note: [--project NAME])";
 
 /** One list line for entry E at PLACE, NOW in ms. */
 export function entryLine(e, place, now) {
@@ -92,8 +98,10 @@ export async function main(argv, io = {}) {
     const n = Number(opts[k]);
     return typeof opts[k] === "string" && Number.isSafeInteger(n) && n > 0 ? n : null;
   };
+  const named = typeof opts.project === "string" && opts.project ? opts.project : null;
+  if (opts.project !== undefined && !named) return usage("--project needs a name");
   let config = io.config;
-  if (!config)
+  if (!config && !named)
     try {
       config = loadConfig({ env }).config;
     } catch (e) {
@@ -103,8 +111,8 @@ export async function main(argv, io = {}) {
       }
       throw e;
     }
-  const project = storeNameOf(config);
-  const live = io.live ?? queueLive({ config, store: io.store, env });
+  const project = named ?? storeNameOf(config);
+  const live = io.live ?? (named ? true : queueLive({ config, store: io.store, env }));
   const call = io.call ?? defaultCall(env);
   const base = { project, env, call, live };
 
@@ -185,7 +193,10 @@ export async function main(argv, io = {}) {
   }
 }
 
-if (isMain(import.meta.url))
+if (isMain(import.meta.url)) {
+  // A renewal is synchronous: the handler runs between two, so a stopped hold never leaves a
+  // call half made (the file seam's lock, a hub call's child).
+  if (process.argv[2] === "hold") process.once("SIGTERM", () => process.exit(143));
   main(process.argv.slice(2)).then(
     (code) => (process.exitCode = code),
     (e) => {
@@ -193,3 +204,4 @@ if (isMain(import.meta.url))
       process.exitCode = 1;
     },
   );
+}
