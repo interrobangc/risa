@@ -12,6 +12,12 @@
 //                    failure when the static job or any shard failed
 //   STATIC_OUTCOME   the static job's outcome (format, lint, docs): its failure names
 //                    no test, so the run is never a flake
+//   STATIC_LOG       the static job's log (its checks' output and exit code, which the
+//                    job uploads): a failure there that is the runner's crash (staticCrash:
+//                    heap out of memory, exit 134 or 137, a fatal signal) is infra, not
+//                    the branch's (RISA-1541)
+//   TEST_OUTCOME     the test shards' outcome: beside a crashed static job, whether the
+//                    run failed for its tests too
 //   VERDICT_SHARDS   the number of test shards: fewer reports than that on a failed
 //                    run (a shard that died before its report) is never a flake
 //   VERDICT_REPORT   vitest's JSON reports (vitest.config.mjs writes each under
@@ -162,6 +168,23 @@ export function joinReports(reports) {
 }
 
 /**
+ * Why a failed static job's checks died of their environment, not of the branch: the
+ * signal its log shows, or "" for an ordinary failure (a lint or format error). Node's
+ * "FATAL ERROR: … heap limit" or "JavaScript heap out of memory", an exit code of 134
+ * (SIGABRT, Node's abort on a heap out of memory) or 137 (SIGKILL, the runner's OOM
+ * killer), or pnpm's "failed with signal" for either (RISA-1541).
+ * @param {string | null | undefined} log
+ */
+export function staticCrash(log) {
+  const text = plain(log);
+  if (/heap limit|heap out of memory/i.test(text)) return "heap out of memory";
+  const code = /exit code:? (134|137)\b/.exec(text)?.[1];
+  if (code) return `exit ${code}`;
+  const signal = /signal:? "?(SIGABRT|SIGKILL|SIGSEGV|SIGBUS)\b/.exec(text)?.[1];
+  return signal ? `signal ${signal}` : "";
+}
+
+/**
  * A run's verdict: green when the check passed, `file` when it failed (with the
  * failing tests the report names), infra when it never ran. Given the rerun's
  * report, a failure whose every failed test passed there is a `flake`, those
@@ -173,7 +196,11 @@ export function joinReports(reports) {
  * a failure the tests don't name: never a flake, the job in unnamedJobs.
  * Given `staticOutcome` (the sharded workflow), the failed job is `static` when that
  * job failed, else `test`; without it, the tier's first job (`check` with none).
- * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1] }} run
+ * A failed static job whose `staticLog` shows a crash (staticCrash) failed nothing of
+ * the branch's: `static` goes in infra.jobs, and the run is `infra` unless its tests
+ * failed too (`testOutcome`; without it, a failed test or a missing report), when it
+ * is the tests' failure alone (RISA-1541).
+ * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1] }} run
  */
 export function buildVerdict({
   commit,
@@ -181,7 +208,9 @@ export function buildVerdict({
   tier,
   jobs,
   outcome,
-  staticOutcome,
+  staticOutcome: statOutcome,
+  staticLog,
+  testOutcome,
   shards = 0,
   report: reports,
   rerun: reruns,
@@ -191,11 +220,18 @@ export function buildVerdict({
   quarantine,
   ids,
 }) {
-  const job = staticOutcome ? (staticOutcome === "failure" ? "static" : "test") : (jobs[0] ?? "check");
   const report = joinReports(reports);
   const rerun = joinReports(reruns);
   const count = Array.isArray(reports) ? reports.filter(Boolean).length : report ? 1 : 0;
-  const base = outcome === "success" ? "green" : outcome === "failure" ? "file" : "infra";
+  const crash = statOutcome === "failure" ? staticCrash(staticLog) : "";
+  const testsFailed = testOutcome
+    ? testOutcome === "failure"
+    : count < shards || failuresOf(report, "test", root).files.length > 0;
+  // A crashed static job is read as one that didn't fail: the tests decide the run.
+  const staticOutcome = crash ? "success" : statOutcome;
+  const job = staticOutcome ? (staticOutcome === "failure" ? "static" : "test") : (jobs[0] ?? "check");
+  const base =
+    outcome === "success" ? "green" : outcome === "failure" && !(crash && !testsFailed) ? "file" : "infra";
   const found = base === "file" ? failuresOf(report, job, root) : { files: [], tests: [] };
   const unnamed = base === "file" && (!found.tests.length || staticOutcome === "failure" || count < shards);
   const after = base === "file" && rerun ? failuresOf(rerun, job, root) : null;
@@ -223,7 +259,11 @@ export function buildVerdict({
     afterRerun: after,
     flaky: flake ? found.tests.map((t) => ({ ...t, brake: false })) : [],
     brake: { jobs: [], tests: [], files: [] },
-    infra: { jobs: kind === "infra" ? [job] : [], notRun: [] },
+    infra: {
+      jobs: crash ? ["static"] : kind === "infra" ? [job] : [],
+      notRun: [],
+      ...(crash ? { crash } : {}),
+    },
     time: { jobs: [], breaches: [] },
     browser: null,
     secondZone: null,
@@ -292,6 +332,8 @@ async function main() {
     jobs: tiers.jobsFor(tier).jobs,
     outcome: env.CHECK_OUTCOME ?? "",
     staticOutcome: env.STATIC_OUTCOME,
+    staticLog: env.STATIC_LOG && existsSync(env.STATIC_LOG) ? readFileSync(env.STATIC_LOG, "utf8") : null,
+    testOutcome: env.TEST_OUTCOME,
     shards: Number(env.VERDICT_SHARDS) || 0,
     report: readReports(env.VERDICT_REPORT),
     rerun: readReports(env.VERDICT_RERUN),
@@ -304,6 +346,8 @@ async function main() {
   const out = env.VERDICT_OUT || "verdict.json";
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(verdict, null, 2)}\n`);
+  if (verdict.infra.crash)
+    console.log(`static job crashed (${verdict.infra.crash}): infra, not the branch's`);
   console.log(`verdict: ${verdict.kind} · ${verdict.tier} · ${verdict.commit.slice(0, 8)} -> ${out}`);
 }
 

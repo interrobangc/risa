@@ -25,7 +25,7 @@ import { clearFixedNotices, splitAgainstDev } from "./ci-blame.mjs";
 import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
 import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
 import { tierData, tiersFrom } from "./tier-data.mjs";
-import { MAX_MESSAGE, buildVerdict, failureMessage } from "./write-verdict.mjs";
+import { MAX_MESSAGE, buildVerdict, failureMessage, staticCrash } from "./write-verdict.mjs";
 import { backlogIds, sharedNames } from "../loops/config.mjs";
 
 const SHA = "a".repeat(40);
@@ -1195,6 +1195,99 @@ describe("an infra verdict", () => {
     const w = rerunWorld([completed(1)], [verdict({ tests: [test1] })]);
     expect(await request(w)).toBe(EXIT.file);
     expect(w.reruns()).toBe(0);
+  });
+});
+
+describe("a static job that crashed (RISA-1541)", () => {
+  // What the static job's log (the workflow's STATIC_LOG) holds after each failure.
+  const OOM = [
+    "<--- Last few GCs --->",
+    "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory",
+    " ELIFECYCLE  Command failed with exit code 134.",
+    "static checks exit code: 134",
+  ].join("\n");
+  const LINT = [
+    "ci/a.mjs",
+    "  3:7  error  'x' is assigned a value but never used  no-unused-vars",
+    " ELIFECYCLE  Command failed with exit code 1.",
+    "static checks exit code: 1",
+  ].join("\n");
+  const staticRun = (/** @type {string} */ staticLog, /** @type {any} */ o = {}) =>
+    buildVerdict({
+      commit: SHA,
+      runId: "1",
+      tier: "unit",
+      jobs: ["check"],
+      outcome: "failure",
+      staticOutcome: "failure",
+      testOutcome: "success",
+      shards: 1,
+      report: [{ testResults: [] }],
+      staticLog,
+      ...o,
+    });
+  const trunkGreen = verdict({ commit: DEV, tier: "static", kind: "green" });
+
+  it("reads the signal from the log: heap out of memory, exit 134 or 137, a fatal signal", () => {
+    expect(staticCrash(OOM)).toBe("heap out of memory");
+    expect(staticCrash("static checks exit code: 134")).toBe("exit 134");
+    expect(staticCrash(" ELIFECYCLE  Command failed with exit code 137.")).toBe("exit 137");
+    expect(staticCrash(' ELIFECYCLE  Command failed with signal "SIGKILL".')).toBe("signal SIGKILL");
+    expect(staticCrash(LINT)).toBe("");
+    expect(staticCrash(null)).toBe("");
+  });
+
+  it("with exit 134 (heap out of memory) is infra: not the branch's failure, no brake, rerun once", async () => {
+    const v = staticRun(OOM);
+    expect(v).toMatchObject({
+      kind: "infra",
+      failed: { jobs: [], unnamedJobs: [] },
+      infra: { jobs: ["static"], crash: "heap out of memory" },
+    });
+    const w = world({ branchVerdict: v, dev: trunkGreen });
+    expect(await run(w)).toBe(EXIT.unknown);
+    expect(w.lines.join("\n")).toMatch(/this one is infra/);
+    expect(w.lines.some((l) => l.includes("the branch's"))).toBe(false);
+    expect(w.filings).toEqual([]);
+    expect(w.board).toEqual([]);
+    const r = rerunWorld([completed(1), completed(2)], [v, verdict({ kind: "green" })]);
+    expect(await request(r)).toBe(EXIT.green);
+    expect(r.reruns()).toBe(1);
+    expect(r.lines).toContain("  crashed (heap out of memory): static");
+  });
+
+  it("with a lint error is still the branch's failure, and isn't rerun", async () => {
+    const v = staticRun(LINT);
+    expect(v).toMatchObject({
+      kind: "file",
+      failed: { jobs: ["static"], unnamedJobs: ["static"] },
+      infra: { jobs: [] },
+    });
+    expect(v.infra.crash).toBeUndefined();
+    const w = world({ branchVerdict: v, dev: trunkGreen });
+    await run(w);
+    expect(w.lines.join("\n")).not.toMatch(/this one is/);
+    const r = rerunWorld([completed(1)], [v]);
+    expect(await request(r)).toBe(EXIT.file);
+    expect(r.reruns()).toBe(0);
+  });
+
+  it("beside failed tests is the tests' failure, the static job in infra.jobs", () => {
+    const failing = {
+      testResults: [
+        { name: UNIT, status: "failed", assertionResults: [{ fullName: "one", status: "failed" }] },
+      ],
+    };
+    const v = staticRun(OOM, { testOutcome: "failure", report: [failing] });
+    expect(v).toMatchObject({
+      kind: "file",
+      failed: { jobs: ["test"], files: [UNIT], unnamedJobs: [] },
+      infra: { jobs: ["static"], crash: "heap out of memory" },
+    });
+    expect(verdictFailures(v).partial).toBe(true);
+    // Without TEST_OUTCOME (an older workflow), the report's failure says the same.
+    expect(staticRun(OOM, { testOutcome: undefined, report: [failing] }).kind).toBe("file");
+    expect(staticRun(OOM, { testOutcome: undefined }).kind).toBe("infra");
   });
 });
 
