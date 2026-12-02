@@ -48,8 +48,9 @@
 //      for the next fixes hand-over, which closes to give it that lane (rotate.mjs standingClose).
 //      A lone urgent item (urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
-//      (RISA-1659). Each live hotfix-urgent-* worktree counts as a running urgent session, in the
-//      lanes and in the share; an idle urgent row with a stranded claim waiting counts as planned.
+//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.mjs
+//      hotfixLanes) counts as a running urgent session, in the lanes, in the share and against an
+//      `alone` topic (RISA-1741); an idle urgent row with a stranded claim waiting counts as planned.
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
 //      nothing runnable, its waiting items all left for running topics' hot files. The pick can't
 //      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
@@ -470,7 +471,8 @@ export function pick(facts) {
   // ---- rules 4 and 5: who may start ----
   const aloneRunning = runningRows.find((r) => flags(r).includes("alone"));
   // Each live hotfix-urgent-* worktree is a running urgent session: a lane, and in the share.
-  const urgentHotfixes = hotfixLanes(facts).length;
+  const urgentHotfixNames = hotfixLanes(facts);
+  const urgentHotfixes = urgentHotfixNames.length;
   const lanesHeld = running.size + urgentHotfixes;
   const slotFree = lanesHeld < caps.prds;
   const standing = (/** @type {PickRow | undefined} */ r) => flags(r).includes("standing");
@@ -499,8 +501,10 @@ export function pick(facts) {
     if (standing(r) && !urgent(r) && fixesHeld >= share)
       return `${SHARE_WHY} ${fixesHeld} of the ${share} lane${share === 1 ? "" : "s"} they may (lane cap ${caps.prds}${caps.prds > 1 ? " - 1" : ""})`;
     if (aloneRunning) return `${aloneRunning.topic} runs alone`;
-    if (flags(r).includes("alone") && runningRows.length)
-      return `runs alone, and ${runningRows.map((x) => x.topic).join(", ")} ${runningRows.length > 1 ? "are" : "is"} running`;
+    // A live urgent hotfix is a running session too (RISA-1741).
+    const others = [...runningRows.map((x) => x.topic), ...urgentHotfixNames];
+    if (flags(r).includes("alone") && others.length)
+      return `runs alone, and ${others.join(", ")} ${others.length > 1 ? "are" : "is"} running`;
     for (const o of runningRows) {
       const hot = hotCollision(r.hot, o.hot);
       if (hot) return `shares ${hot} with ${o.topic}`;

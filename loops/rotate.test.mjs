@@ -15,8 +15,10 @@ import {
   replanClose,
   slicesLeft,
   belowWave,
+  handOverGo,
   standingClose,
 } from "./rotate.mjs";
+import { readGoes, spendGo, writeGo } from "./wave-min.mjs";
 import { pick } from "./dispatch-pick.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { BRANCH } from "../backlog/inbox-store.mjs";
@@ -178,7 +180,7 @@ describe("the pure part", () => {
       );
       expect(belowWave({ rows: [fx({ waiting: 1 })], caps }, "fx")).toBe(true);
       expect(belowWave({ rows: [fx({ waiting: 3 })], caps }, "fx")).toBe(false);
-      const urgent = row("fixes-urgent", { flags: ["standing"], state: "running", waiting: 1 });
+      const urgent = row("fixes-urgent", { flags: ["standing"], state: "running", waiting: 2 });
       const facts = {
         rows: [urgent],
         worktrees: [{ name: "fixes-urgent", branch: "prd/fixes-urgent" }],
@@ -186,6 +188,48 @@ describe("the pure part", () => {
       };
       expect(belowWave(facts, "fixes-urgent")).toBe(false);
       expect(standingClose(facts, "fixes-urgent")).toBeNull();
+    });
+
+    it("closes fixes-urgent with one item left; two, or one on a go, cut a wave, the go spent (RISA-1659)", () => {
+      const go = { by: "user", why: "a big one", at: "2027-01-15T08:00:00Z" };
+      const urgent = (/** @type {string[]} */ ids, more = {}) => ({
+        rows: [
+          row("fixes-urgent", {
+            flags: ["standing"],
+            state: "running",
+            waiting: ids.length,
+            waitingIds: ids,
+          }),
+        ],
+        worktrees: [{ name: "fixes-urgent", branch: "prd/fixes-urgent" }],
+        caps,
+        ...more,
+      });
+      const LONE = "one urgent item left: it goes to a hotfix";
+      expect(standingClose(urgent(["RISA-5"]), "fixes-urgent")).toBe(LONE);
+      // The item test is urgent-hotfix.mjs's: the items given, a triaged one waits.
+      expect(
+        standingClose(
+          urgent(["RISA-5"], { urgentItems: [{ id: "RISA-5", status: "triaged" }] }),
+          "fixes-urgent",
+        ),
+      ).toBe(LONE);
+      expect(standingClose(urgent(["RISA-5", "RISA-6"]), "fixes-urgent")).toBeNull();
+      expect(handOverGo(urgent(["RISA-5", "RISA-6"]), "fixes-urgent", null)).toBeNull();
+      // One on a go: a wave, and the hand-over spends the go; the next hand-over with one closes.
+      const dir = join(root, `wave-go-${Math.random().toString(36).slice(2)}`);
+      writeGo(dir, "fixes-urgent", go);
+      const withGo = urgent(["RISA-5"], { waveGo: readGoes(dir) });
+      const why = standingClose(withGo, "fixes-urgent");
+      expect(why).toBeNull();
+      expect(handOverGo(withGo, "fixes-urgent", why)).toEqual({
+        go,
+        what: "one urgent item, a wave and not a hotfix",
+      });
+      expect(spendGo(dir, "fixes-urgent")).toBeTruthy();
+      const next = urgent(["RISA-7"], { waveGo: readGoes(dir) });
+      expect(standingClose(next, "fixes-urgent")).toBe(LONE);
+      expect(handOverGo(next, "fixes-urgent", LONE)).toBeNull();
     });
 
     it("rotates one with a runnable item, as now", () => {
@@ -241,6 +285,11 @@ describe("the pure part", () => {
       const withBig = [run("fixes-c"), row("big", { state: "running" }), urgent];
       expect(standingClose({ ...facts(withBig, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
         "fixes-urgent waits for a lane: it takes this one",
+      );
+      // A lone urgent item's hotfix takes the lane as its start would (RISA-1740).
+      const lone = [run("fixes-c"), row("big", { state: "running" }), { ...urgent, waitingIds: ["RISA-5"] }];
+      expect(standingClose({ ...facts(lone, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
+        "fixes-urgent's RISA-5 waits for a lane: its hotfix takes this one",
       );
       // fixes-urgent itself rotates past the share.
       const u = ["fixes-a", "fixes-b", "fixes-urgent"];

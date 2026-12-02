@@ -4487,8 +4487,9 @@ export function tick(
   if (placing && fleet?.homeStep && fleet.claimIn && claimer && holds === true && !homeBlocked) {
     const { claimIn } = fleet;
     // The gate holds the pick's start: the start it would have chosen is the one offered.
+    // A lone urgent item's hotfix is held by the gate and the lane cap as a start is (RISA-1743).
     const candidate =
-      choice.action === "start"
+      choice.action === "start" || choice.action === "hotfix"
         ? choice
         : choice.action === "none" && pickFacts.busy
           ? pick({ ...pickFacts, busy: false })
@@ -4534,7 +4535,7 @@ export function tick(
         const why = started.why;
         choice = {
           action: "none",
-          why: choice.action === "start" ? `${topic}: ${why}` : choice.why,
+          why: choice.action === "start" || choice.action === "hotfix" ? `${topic}: ${why}` : choice.why,
           reasons: [{ topic, why }, ...choice.reasons.filter((r) => r.topic !== topic)],
         };
       }

@@ -9,8 +9,11 @@
 //   - loneUrgent(facts): { item, name } when exactly one waits, no urgent orchestrator runs and
 //     the topic has no wave go (`dispatch --wave-go fixes-urgent`); else null. A running
 //     hotfix doesn't stop it: a second lone item gets its own.
-//   - hotfixLanes(facts): the live hotfix-urgent-* worktrees; the pick counts each as a
-//     running urgent session, in the lanes and in the fixes share.
+//   - hotfixLanes(facts): the live hotfix-urgent-* worktrees whose session opened: with
+//     urgentItems given, only one an in-progress item's claim names (the claim follows the
+//     open), so a failed open's worktree holds no lane and its item's next hotfix reuses it
+//     (RISA-1739). The pick counts each as a running urgent session, in the lanes and in the
+//     fixes share.
 
 import { branchKinds } from "./config.mjs";
 
@@ -49,9 +52,19 @@ export function urgentWaiting(facts) {
     .map((i) => i.id);
 }
 
-/** The live hotfix-urgent-* worktrees' names. @param {UrgentFacts} facts @returns {string[]} */
-export const hotfixLanes = (facts) =>
-  (facts.worktrees ?? []).map((w) => w.name).filter((n) => n.startsWith(`hotfix-${URGENT_HOTFIX}`));
+/** The live hotfix-urgent-* worktrees' names, opened ones only. @param {UrgentFacts} facts @returns {string[]} */
+export function hotfixLanes(facts) {
+  const names = (facts.worktrees ?? [])
+    .map((w) => w.name)
+    .filter((n) => n.startsWith(`hotfix-${URGENT_HOTFIX}`));
+  if (!facts.urgentItems) return names;
+  const opened = new Set(
+    facts.urgentItems
+      .filter((i) => i.status === "in-progress")
+      .flatMap((i) => claimedBy(i.notes).map((n) => `hotfix-${n}`)),
+  );
+  return names.filter((n) => opened.has(n));
+}
 
 /** Whether an urgent orchestrator runs: its prd/ worktree, or its row running. @param {UrgentFacts} facts */
 const orchestratorRuns = (facts) =>
