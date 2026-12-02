@@ -102,6 +102,28 @@ describe("keepAliveDecision", () => {
     expect(d).toMatchObject({ action: "ask", deaths: MAX_QUICK_DEATHS, options: KEEP_OPTIONS });
   });
 
+  it("reads an end after risa bye as clean: no death, and the run starts over (RISA-1494)", () => {
+    const openedAt = NOW - START_GRACE_MS * 3;
+    const keep = { coordinator: { deaths: MAX_QUICK_DEATHS - 1, openedAt } };
+    const signed = (bye) =>
+      keepAliveDecision({
+        kinds: ["coordinator"],
+        processes: [],
+        now: NOW,
+        keep,
+        sessions: [{ name: "coordinator", live: false, bye }],
+      })[0];
+    for (const bye of [NOW - START_GRACE_MS, new Date(NOW - START_GRACE_MS).toISOString(), openedAt])
+      expect(signed(bye)).toMatchObject({
+        action: "open",
+        deaths: 0,
+        why: "coordinator signed off (risa bye)",
+      });
+    // A bye from before the last open is an older session's: this end still counts.
+    expect(signed(openedAt - 1)).toMatchObject({ action: "ask", deaths: MAX_QUICK_DEATHS });
+    expect(signed(null)).toMatchObject({ action: "ask", deaths: MAX_QUICK_DEATHS });
+  });
+
   it("a death after the quick window starts the count again", () => {
     const d = one({ keep: { backlog: { deaths: 2, openedAt: NOW - QUICK_DEATH_MS } } });
     expect(d).toMatchObject({ action: "open", deaths: 0 });

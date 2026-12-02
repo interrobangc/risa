@@ -34,8 +34,9 @@
 // (not for a slice: its orchestrator reads them).
 //
 // Clean: it prints the hand-off line, releases the leases the session itself
-// holds (its claude's pid, or a holder that is gone) and ends the session
-// through end-session.sh. A loop is never ended: it sends its hand-off message.
+// holds (its claude's pid, or a holder that is gone), marks its record `bye`
+// (the keep-alive reads that end as clean) and ends the session through
+// end-session.sh. A loop is never ended: it sends its hand-off message.
 // Not clean: it lists each open thing with how to clear it, closes nothing and
 // exits 3; the session asks the user about each (finish, hand off, drop) and
 // runs it again. It never discards work: it removes no file, worktree, branch
@@ -51,7 +52,16 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { awaitsAnswer, listAsks } from "./asks.mjs";
 import { listNotices } from "./notices.mjs";
-import { ancestorClaude, claudeName, isLive, processOf, processTable, readRecords } from "./sessions.mjs";
+import {
+  ancestorClaude,
+  claudeName,
+  defaultDir,
+  isLive,
+  processOf,
+  processTable,
+  readRecords,
+  writeRecord,
+} from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 
 /** Exit code when something is open. */
@@ -551,6 +561,15 @@ if (isMain(import.meta.url)) {
     console.error("bye: no session to end: this shell isn't under a claude process.");
     process.exit(1);
   }
+  // The record keeps the sign-off, so the keep-alive reads this end as clean, not a quick death (RISA-1494).
+  if (facts.recorded)
+    try {
+      writeRecord(defaultDir(), facts.name, { bye: new Date().toISOString() });
+    } catch (e) {
+      console.error(
+        `bye: couldn't mark ${facts.name}'s record signed off: ${e instanceof Error ? e.message : e}`,
+      );
+    }
   // end-session.sh prints its own line, then ends the session (and with it, this command).
   const r = spawnSync("bash", [join(here, "end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
     stdio: "inherit",
