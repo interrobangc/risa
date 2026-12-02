@@ -18,7 +18,8 @@
 //   that instance's listeners), so a test that needs the wake-up shares one process.
 //   Both packages are imported here, inside connect, never at the top: a release without
 //   node_modules loads this module and every module importing it. A client that can't be
-//   loaded (HubDown names install.mjs's command for it, the one `risa install` runs), or a
+//   loaded (HubDown names `risa install <this release's version>`, then install.mjs's npm
+//   command for it, the one `risa install` runs; RISA-1678), or a
 //   server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
 //   connect(url, { open, env }): OPEN (tests' seam) opens a `postgres:` URL, the client by
 //   default. A `postgres:` URL refused for its password (SQLSTATE 28P01) tries the staged URL
@@ -38,7 +39,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promote, sameServer, stagedUrl } from "./hub-rotate.mjs";
-import { peerInstallLine } from "./install.mjs";
+import { peerRepairLine } from "./install.mjs";
 
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
@@ -73,11 +74,12 @@ export const redact = (url) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@
 // The release folder (above loops/), for the install command a missing package names.
 const RELEASE_DIR = fileURLToPath(new URL("..", import.meta.url));
 
-async function load(pkg, install) {
+/** @param {string} pkg @param {string} fix what to run, as "run …" */
+async function load(pkg, fix) {
   try {
     return await import(pkg);
   } catch (e) {
-    throw new HubDown(`the ${pkg} package isn't installed: run \`${install}\` in ${RELEASE_DIR}`, {
+    throw new HubDown(`the ${pkg} package isn't installed: ${fix}`, {
       cause: e,
     });
   }
@@ -121,7 +123,7 @@ async function connectPostgres(url, open, env) {
 
 /** Open a `postgres:` URL with the client; the driver's error as it threw it. */
 async function openPostgres(url) {
-  const { default: postgres } = await load("postgres", peerInstallLine(RELEASE_DIR, "postgres"));
+  const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
   const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
   const face = (s) => ({
     query: async (text, params = []) => [...(await s.unsafe(text, params))],
@@ -149,7 +151,10 @@ async function openPostgres(url) {
 }
 
 async function connectPglite(folder) {
-  const { PGlite } = await load("@electric-sql/pglite", "pnpm install --frozen-lockfile");
+  const { PGlite } = await load(
+    "@electric-sql/pglite",
+    `run \`pnpm install --frozen-lockfile\` in ${RELEASE_DIR}`,
+  );
   let pg;
   try {
     pg = await PGlite.create(folder || undefined);
