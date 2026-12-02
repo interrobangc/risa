@@ -22,8 +22,9 @@
 //     After not done, a hot file a running topic shares, `hold`); or, with the
 //     real caps, fixes-urgent waits and would take the lane it frees, or the
 //     other fixes topics already hold the fixes share (rule 5: the lane cap - 1);
-//     or it has fewer than caps.fixesMin waiting and the pick would start
-//     another topic in its place. A non-standing topic: null. Both
+//     or, not fixes-urgent, it has fewer than caps.fixesMin waiting (the wave
+//     minimum, wave-min.mjs, RISA-1658) and no go (facts.waveGo; the CLI spends
+//     the go it rotates on). A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
 //     counts as it does in the dispatcher's. A row flagged `replan` is to be
 //     planned again, so the pick on the closed facts sees it as it sees a
@@ -66,7 +67,7 @@
 //                                             file is removed once read); exit 2
 //                                             no sign of it in time
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -76,6 +77,7 @@ import { runThrough } from "./open-session.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch-pick.mjs";
+import { goText, spendGo } from "./wave-min.mjs";
 
 // The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "./landed.mjs";
@@ -179,12 +181,20 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
     return `${URGENT_TOPIC} waits for a lane: it takes this one`;
   const why = whyOf(all);
   if (why.startsWith(SHARE_WHY)) return why;
-  // Short of the fixes minimum: the pick prefers another topic, which the lane it frees would start.
-  const min = caps.fixesMin ?? DEFAULT_CAPS.fixesMin;
-  if (waiting >= min || topic === URGENT_TOPIC) return null;
-  if (all.action === "start" && all.topic !== topic)
-    return `${waiting} waiting, under ${min}, and ${all.topic} would start in its lane`;
-  return null;
+  // Short of the wave minimum (RISA-1658): no wave below it without a go; the lane goes free.
+  return belowWave(facts, topic) && !facts.waveGo?.[topic]
+    ? `${waiting} waiting, under the wave minimum of ${caps.fixesMin ?? DEFAULT_CAPS.fixesMin}`
+    : null;
+}
+
+/**
+ * Whether TOPIC, a fixes topic other than fixes-urgent, has fewer than the wave minimum waiting.
+ * @param {import("./dispatch-pick.mjs").PickFacts} facts @param {string} topic
+ */
+export function belowWave(facts, topic) {
+  if (topic === URGENT_TOPIC) return false;
+  const row = (facts.rows ?? []).find((r) => r.topic === topic);
+  return (row?.waiting ?? 0) < (facts.caps?.fixesMin ?? DEFAULT_CAPS.fixesMin);
 }
 
 /**
@@ -319,9 +329,19 @@ if (isMain(import.meta.url)) {
       const claimed = claimedItems(more[0] ?? "", arg ?? "");
       if (claimed.length) process.exit(1);
       import("./dispatch.mjs")
-        .then(({ gather, pathsOf }) =>
-          standingClose(gather(pathsOf(more[0] ?? "")).facts, arg ?? "", { claimed }),
-        )
+        .then(({ gather, pathsOf }) => {
+          const p = pathsOf(more[0] ?? "");
+          const { facts } = gather(p);
+          const why = standingClose(facts, arg ?? "", { claimed });
+          // A rotation below the wave minimum is its go's one wave: spent, and logged with who and why.
+          const go = facts.waveGo?.[arg ?? ""];
+          if (!why && go && belowWave(facts, arg ?? "") && spendGo(p.waveGo, arg ?? ""))
+            appendFileSync(
+              p.log,
+              `${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${arg}: a wave below the wave minimum on ${goText(go)}; the go is spent\n`,
+            );
+          return why;
+        })
         .then(
           (why) => {
             if (!why) process.exit(1);

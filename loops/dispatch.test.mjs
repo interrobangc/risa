@@ -384,19 +384,59 @@ describe("the load gate and the rules through a tick", () => {
     }
   });
 
-  it("starts a fixes topic with one waiting by default; RISA_FIXES_MIN sets a minimum (RISA-1193)", () => {
+  it("starts a fixes topic at the wave minimum: 3 by default, RISA_FIXES_MIN, or --wave-min over both (RISA-1658)", () => {
     setRows([
       { topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 },
       { topic: "b", state: "planned" },
     ]);
-    expect(ok(undefined, { RISA_FIXES_MIN: "2" })).toContain("start b: planned, and nothing stops it");
+    expect(ok()).toContain("start b: planned, and nothing stops it");
     rmSync(join(state, "new.calls"));
     setRows([{ topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 }]);
     expect(ok(undefined, { RISA_FIXES_MIN: "2" })).toContain(
-      "fixes-a: 1 waiting, under the fixes minimum of 2",
+      "fixes-a: 1 waiting, under the wave minimum of 2 (a go: pnpm prd dispatch --wave-go fixes-a)",
     );
+    expect(ok()).toContain("under the wave minimum of 3");
     expect(calls("new")).toEqual([]);
-    expect(ok()).toContain("start fixes-a: 1 waiting fixes");
+    // --wave-min, read every tick, wins over RISA_FIXES_MIN; default clears it.
+    expect(ok(["--wave-min", "1"])).toContain("wave minimum 1 (dispatch --wave-min; was 3)");
+    expect(readFileSync(join(loops, ".wave-min"), "utf8")).toBe("1\n");
+    expect(ok(["--dry-run"], { RISA_FIXES_MIN: "2" })).toContain("start fixes-a: 1 waiting fixes");
+    expect(ok(["--wave-min", "default"])).toContain("wave minimum 3 (default; was 1)");
+    expect(existsSync(join(loops, ".wave-min"))).toBe(false);
+    for (const bad of ["0", "100", "two", ""]) {
+      const r = dispatch(["--wave-min", bad]);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("--wave-min takes a number from 1 to 99, or default");
+    }
+    expect(ok(undefined, { RISA_FIXES_MIN: "1" })).toContain("start fixes-a: 1 waiting fixes");
+    expect(calls("new")).toEqual(["prd fixes-a"]);
+  });
+
+  it("--wave-go starts one wave below the wave minimum, logged with who and why, and is spent (RISA-1658)", () => {
+    setRows([{ topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 }]);
+    for (const [args, err] of [
+      [["--wave-go", "fixes-a"], "--wave-go takes --by user|coordinator and --why <text>"],
+      [["--wave-go", "fixes-a", "--by", "bot", "--why", "x"], "--by takes user or coordinator"],
+      [["--by", "user", "--why", "x"], "--by and --why go with --wave-go"],
+    ]) {
+      const r = dispatch(args);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain(err);
+    }
+    const given = ok(["--wave-go", "fixes-a", "--by", "coordinator", "--why", "a release waits on it"]);
+    expect(given).toContain(
+      "fixes-a: one wave below the wave minimum (3) on the coordinator's go (a release waits on it)",
+    );
+    expect(ok(["--wave-go", "fixes-a", "none"])).toContain("fixes-a: its wave go is taken back");
+    expect(ok(["--dry-run"])).toContain("under the wave minimum of 3");
+    ok(["--wave-go", "fixes-a", "--by", "user", "--why", "ship it"]);
+    expect(ok()).toContain(
+      "start fixes-a: 1 waiting fixes, under the wave minimum of 3 on the user's go (ship it)",
+    );
+    expect(logText()).toContain(
+      "fixes-a: below the wave minimum on the user's go (ship it); the go is spent",
+    );
+    expect(existsSync(join(loops, ".wave-go", "fixes-a.json"))).toBe(false);
     expect(calls("new")).toEqual(["prd fixes-a"]);
   });
 

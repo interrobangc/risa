@@ -14,6 +14,7 @@ import {
   handoffOutcome,
   replanClose,
   slicesLeft,
+  belowWave,
   standingClose,
 } from "./rotate.mjs";
 import { pick } from "./dispatch-pick.mjs";
@@ -162,17 +163,34 @@ describe("the pure part", () => {
       expect(close([fx({ waiting: 4, flags: ["standing", "hold"] })])).toMatch(
         /^nothing it could start: on hold/,
       );
-      // Short of the minimum while another topic would take the lane it frees (fixes-ui's 4 h idle).
+      // Short of the wave minimum (RISA-1658): it closes and frees its lane, whatever else waits.
       expect(close([fx({ waiting: 1 }), row("fixes-bug", { flags: ["standing"], waiting: 4 })])).toBe(
-        "1 waiting, under 3, and fixes-bug would start in its lane",
+        "1 waiting, under the wave minimum of 3",
       );
+      expect(close([fx({ waiting: 2 })])).toBe("2 waiting, under the wave minimum of 3");
+    });
+
+    it("rotates one below the wave minimum on its go, and fixes-urgent under it (RISA-1658)", () => {
+      const go = { by: "user", why: "ship it", at: "2027-01-15T08:00:00Z" };
+      expect(close([fx({ waiting: 1 })], { waveGo: { fx: go } })).toBeNull();
+      expect(close([fx({ waiting: 1 })], { waveGo: { other: go } })).toBe(
+        "1 waiting, under the wave minimum of 3",
+      );
+      expect(belowWave({ rows: [fx({ waiting: 1 })], caps }, "fx")).toBe(true);
+      expect(belowWave({ rows: [fx({ waiting: 3 })], caps }, "fx")).toBe(false);
+      const urgent = row("fixes-urgent", { flags: ["standing"], state: "running", waiting: 1 });
+      const facts = {
+        rows: [urgent],
+        worktrees: [{ name: "fixes-urgent", branch: "prd/fixes-urgent" }],
+        caps,
+      };
+      expect(belowWave(facts, "fixes-urgent")).toBe(false);
+      expect(standingClose(facts, "fixes-urgent")).toBeNull();
     });
 
     it("rotates one with a runnable item, as now", () => {
       expect(close([fx({ waiting: 3 }), row("other")])).toBeNull();
-      // Short, but nothing else would start in its place.
-      expect(close([fx({ waiting: 1 })])).toBeNull();
-      expect(close([fx({ waiting: 1 }), row("other", { state: "hold" })])).toBeNull();
+      expect(close([fx({ waiting: 3 }), row("other", { state: "hold" })])).toBeNull();
       // Its own open question isn't a block: a fresh session carries it.
       expect(
         close([fx({ waiting: 3 })], {
@@ -182,13 +200,14 @@ describe("the pure part", () => {
     });
 
     it("decides on a landed-but-planned row as the dispatcher's pick would (RISA-1003)", () => {
-      const rows = [fx({ waiting: 1 }), row("old", { waiting: 1 })];
       const landed = { old: { sha: "abc1234def" } };
-      // Without the landed guard, old would take the lane fx frees.
-      expect(close(rows)).toBe("1 waiting, under 3, and old would start in its lane");
-      // With it, the dispatcher never starts old, so fx rotates: the pick on the same facts with
-      // fx closed starts neither old nor (short of the fixes minimum, RISA-1193) fx.
-      expect(close(rows, { landed })).toBeNull();
+      // A landed-but-planned row starts in neither pick: fx, at the wave minimum, rotates.
+      expect(close([fx({ waiting: 3 }), row("old", { waiting: 1 })], { landed })).toBeNull();
+      // Below it, fx closes whether or not old could start (RISA-1658), and the pick on the facts
+      // with fx closed starts neither old nor fx.
+      expect(close([fx({ waiting: 1 }), row("old", { waiting: 1 })], { landed })).toBe(
+        "1 waiting, under the wave minimum of 3",
+      );
       const closed = pick({
         rows: [fx({ waiting: 1, state: "planned" }), row("old", { waiting: 1 })],
         worktrees: [],
@@ -197,7 +216,7 @@ describe("the pure part", () => {
       });
       expect(closed.action).toBe("none");
       expect(closed.reasons.find((r) => r.topic === "fx")?.why).toBe(
-        "1 waiting, under the fixes minimum of 3",
+        "1 waiting, under the wave minimum of 3 (a go: pnpm prd dispatch --wave-go fx)",
       );
     });
 
@@ -249,7 +268,7 @@ describe("the pure part", () => {
 
     it("sees another topic's replan row as a to-write one: no start in its place", () => {
       // A replan row is to be planned again, not started: alone, fx is the one the pick starts.
-      expect(close([fx({ waiting: 1 }), row("rp", { flags: ["replan"], state: "replan" })])).toBeNull();
+      expect(close([fx({ waiting: 3 }), row("rp", { flags: ["replan"], state: "replan" })])).toBeNull();
     });
   });
 });
