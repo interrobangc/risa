@@ -150,6 +150,27 @@ async function openPostgres(url) {
   };
 }
 
+/**
+ * Open FOLDER (memory when empty) with the PGlite class's `create`, trying up to TRIES times in all and
+ * pausing PAUSEMS times the attempt number between; the last error when every try throws. A
+ * loaded runner's first start of a fresh folder sometimes fails to initialize (RISA-1726). A
+ * `create` that threw leaves no instance to close, and the `postmaster.pid` PGlite writes
+ * doesn't block a later open (PGlite 0.6.1 opens a folder whose file is still there).
+ * @param {{ create: (folder?: string) => Promise<any> }} PGlite
+ * @param {string} [folder]
+ * @param {{ tries?: number, pauseMs?: number }} [opts]
+ */
+export async function openPglite(PGlite, folder, { tries = 3, pauseMs = 200 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await PGlite.create(folder || undefined);
+    } catch (e) {
+      if (attempt >= tries) throw e;
+      await new Promise((done) => setTimeout(done, pauseMs * attempt));
+    }
+  }
+}
+
 async function connectPglite(folder) {
   const { PGlite } = await load(
     "@electric-sql/pglite",
@@ -157,7 +178,7 @@ async function connectPglite(folder) {
   );
   let pg;
   try {
-    pg = await PGlite.create(folder || undefined);
+    pg = await openPglite(PGlite, folder);
   } catch (e) {
     throw new HubDown(`PGlite can't open ${folder || "(memory)"}: ${e.message}`, { cause: e });
   }

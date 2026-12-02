@@ -48,11 +48,13 @@ export const commit = (files, msg) => {
 // off $PR_HEAD still answer $PR_HEAD, as GitHub lags a push) and Codex has said nothing ("waiting"), unless $PR_COMMENTS holds its
 // summary comment (a JSON array of comment nodes; $PR_REACTIONS, the PR's reactions). A merge is logged to
 // $GH_MERGE_LOG, and the PR's state (a resume's question) is $GH_PR_STATE, else
-// MERGED once that log has a line, else OPEN.
+// MERGED once that log has a line, else OPEN. With $GH_NO_PR set the branch has no
+// open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it).
 const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
-  "pr list") echo 7 ;;
+  "pr list") [[ -z "$GH_NO_PR" ]] || grep -qs '^pr create' "$GH_CREATE_LOG" || exit 0; echo 7 ;;
+  "pr create") [[ -z "$GH_CREATE_FAIL" ]] || { echo "create refused" >&2; exit 1; }; echo "$*" >> "$GH_CREATE_LOG"; echo https://example.test/pr/7 ;;
   "pr merge") [[ -z "$GH_MERGE_FAIL" ]] || { echo "merge refused" >&2; exit 1; }; git push -q origin prd/throwaway-x:dev; [[ -z "$GH_MERGE_LOG" ]] || echo merged >> "$GH_MERGE_LOG"; [[ -z "$GH_BREAK_SYNC" ]] || touch "$(git rev-parse --absolute-git-dir)/REVERT_HEAD" ;;
   "pr edit") while (($#)); do [[ $1 != --body ]] || printf '%s' "$2" > "$GH_PR_BODY"; shift; done ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7

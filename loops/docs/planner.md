@@ -13,15 +13,9 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 5. **The skeptic pass** (below), then land and report.
 6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
 
-**Exploring (step 1) through helpers.** Code, docs, preferences, past PRDs and plans go to one or two read-only helpers, one narrow question each: Sonnet for surveys, Opus for reasoning you must trust; one-line lookups stay inline. Each returns a survey (about 40 lines citing `path` and functions) you save with `{{prd}} research append plan-<topic>`; read only its cited files. Decisions, asks, skeptics and writing stay yours; never run the planner as a subagent.
-
-**Past the context watch's hard limit:** commit with a _Hand-over_ section atop the plan, then `{{prd}} rotate --self` as the prompt says.
-
-**Don't load `write-a-prd`, `prd-to-plan` or `grill-me`:** this handbook replaces them.
-
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
-**A `design` topic:** a fresh Opus reviews its plan once saved (`{{prd}} prompt skeptic design --topic <t> --evidence <file>` names the round); record `skeptic record --kind design --hash <h> --verdict go|findings|conflict`, <h> the brief's. Findings: revise, re-ask (`--earlier`); a third round's are the user's, a fourth needs their answer or `--by-user`. Conflict: rerun on Fable.
+**A `design` topic** waits on a fresh Opus's go for its plan as saved (the prompt's `prompt skeptic design`). Findings: revise, re-ask (`--earlier`); a third round's are the user's, a fourth needs their answer or `--by-user`. Conflict: rerun on Fable.
 
 ## What to ask
 
@@ -46,7 +40,18 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list: an `assumed` decision that _What to ask_ says to ask; an item's need left uncovered; a slice too big for one agent; a broken rule across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`). The planner first runs its prompt's `check-plan.mjs --plan` line and fixes what it flags. It never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. Most send-backs are one of these; the planner checks its draft against each while writing and after `check-plan.mjs --plan`:
+
+1. **A real run, not the test's:** env vars a child inherits, projects on older releases, other machines, every project (Risa's own too), a down hub.
+2. **Premises in today's code:** each function, export and reader the plan uses does what it says.
+3. **Failure paths:** a crash mid-step, a refusal, a race, a stuck entry; each new state says how it ends.
+4. **Every promise built:** each item's need, user story and `assumed` row has a slice; each later step a command or gate, not memory.
+5. **Not a slice too big:** two changes that could land apart are two slices.
+6. **Neighbours:** running topics' After and plans, and the rules across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`).
+7. **Asked, not assumed:** a decision _What to ask_ says to ask (scope, existing data, a new default-on behaviour).
+8. **One story:** PRD, plan and role docs agree; a slice names the tests and goldens pinning a shape it changes.
+
+The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
 - **Go:** fix what's right, note what you declined and why under the table, and ask only what it rightly moved to "ask".
 - **Send-back:** rework, then rerun a fresh one with `--earlier <file>` (findings, fixes).

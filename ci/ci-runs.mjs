@@ -136,7 +136,7 @@ export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @
  * @param {Io} io
  */
 export function cancelRuns({ sha }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return unknown(io, "GitHub can't be reached");
   let failed = 0;
   for (const run of runs) {
@@ -170,10 +170,13 @@ export function verdictLines(/** @type {any} */ v) {
   if (v.infra?.notRun?.length) lines.push(`  browser checks not run: ${v.infra.notRun.join(", ")}`);
   else if (v.infra?.crash) lines.push(`  crashed (${v.infra.crash}): ${v.infra.jobs.join(", ")}`);
   else if (v.infra?.jobs?.length) lines.push(`  died before any test: ${v.infra.jobs.join(", ")}`);
-  for (const t of v.time?.breaches ?? [])
+  for (const t of v.time?.breaches ?? []) {
     lines.push(
       `  time: ${t.job} (${t.measure}) ${t.seconds} s, ${t.verdict}${t.verdict === "warn" && !t.armed ? ", not armed" : ""}`,
     );
+    // The project's CI may explain a breach (the files behind it); only strings print.
+    if (Array.isArray(t.detail)) for (const d of t.detail) if (typeof d === "string") lines.push(`    ${d}`);
+  }
   if (v.browser?.length) {
     const count = (/** @type {string} */ result) =>
       v.browser.filter((/** @type {{ result: string }} */ c) => c.result === result).length;
@@ -336,7 +339,7 @@ export function latestVerdict({ sha }, io) {
  * @returns {{ verdict: any, run: Run | null } | null}
  */
 export function findVerdict({ sha, accept = () => true }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return null;
   const ours = runs
     .filter((r) => r.headSha === sha && ciTiers().parseCiRef(r.headBranch ?? ""))
@@ -364,7 +367,7 @@ export function findVerdict({ sha, accept = () => true }, io) {
  * @returns {{ verdict: any, run: Run | null } | null}
  */
 export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds().trunk }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return null;
   const ours = runs
     .filter((r) => r.headSha === sha && r.headBranch === trunk)
@@ -389,7 +392,7 @@ export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds
  * @returns {{ verdict: any, run: Run | null, going: Run | null } | null}
  */
 export function findTipVerdict({ sha, tier }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return null;
   const needed = ciTiers().TIERS.indexOf(/** @type {any} */ (tier));
   const ours = runs

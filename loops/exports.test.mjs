@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { BUDGETS, overBudget } from "./docs-budget.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { runGroup, tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
@@ -103,5 +103,101 @@ describe("docs-budget.mjs as a script", () => {
     const r = script({ "orchestration.md": "within" });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("docs budget: every generic role doc is within its budget\n");
+  });
+});
+
+describe("docs-budget.mjs as the docBudget hook (land <trunk> --head <ref> --repo <dir>)", () => {
+  const HUB = BUDGETS["hub.md"];
+  const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+  /** git ARGS in DIR, through runGroup; throws on a failure. */
+  const git = (/** @type {string} */ dir, /** @type {string[]} */ args) => {
+    const r = runGroup("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      cwd: dir,
+      env: ENV,
+      encoding: "utf8",
+      limit: 30,
+    });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return String(r.stdout);
+  };
+
+  /** Writes DOCS under loops/docs in REPO and commits them. */
+  const commitDocs = (/** @type {string} */ repo, /** @type {Record<string, string>} */ docs) => {
+    for (const [name, text] of Object.entries(docs)) writeFileSync(join(repo, "loops", "docs", name), text);
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "docs"]);
+  };
+
+  /** A throwaway repo whose main holds TRUNK's docs, on branch `slice` from it. */
+  const repoWith = (/** @type {Record<string, string>} */ trunk) => {
+    const repo = temp();
+    git(repo, ["init", "-q", "-b", "main"]);
+    mkdirSync(join(repo, "loops", "docs"), { recursive: true });
+    commitDocs(repo, trunk);
+    git(repo, ["checkout", "-q", "-b", "slice"]);
+    return repo;
+  };
+
+  /** The script, as land runs the hook, from this checkout. */
+  const hook = (/** @type {string} */ repo, head = "slice") =>
+    runGroup("node", [join(HERE, "docs-budget.mjs"), "land", "main", "--head", head, "--repo", repo], {
+      cwd: ROOT,
+      env: ENV,
+      encoding: "utf8",
+      limit: 30,
+    });
+
+  it("exits 1 naming the doc, its size and its budget when the branch grows it past its budget", () => {
+    const repo = repoWith({ "hub.md": "x".repeat(HUB - 10) });
+    commitDocs(repo, { "hub.md": "x".repeat(HUB + 2) });
+    const r = hook(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain(`loops/docs/hub.md: ${HUB + 2} B, over its ${HUB} B\n`);
+  });
+
+  it("exits 0 on a branch that doesn't touch the docs", () => {
+    const repo = repoWith({ "hub.md": "within" });
+    writeFileSync(join(repo, "code.mjs"), "export {};\n");
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-q", "-m", "code"]);
+    const r = hook(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("over its");
+  });
+
+  it("warns, and exits 0, on a doc over its budget on the trunk that the branch doesn't grow or shrinks", () => {
+    const repo = repoWith({ "hub.md": "x".repeat(HUB + 50) });
+    commitDocs(repo, { "loop.md": "within" });
+    const kept = hook(repo);
+    expect(kept.status).toBe(0);
+    expect(kept.stdout).toContain(`loops/docs/hub.md: ${HUB + 50} B, over its ${HUB} B (a warning`);
+    commitDocs(repo, { "hub.md": "x".repeat(HUB + 20) });
+    const shrunk = hook(repo);
+    expect(shrunk.status).toBe(0);
+    expect(shrunk.stdout).toContain(`loops/docs/hub.md: ${HUB + 20} B, over its ${HUB} B (a warning`);
+  });
+
+  it("exits 1 on a doc with no budget at the head", () => {
+    const repo = repoWith({ "hub.md": "within" });
+    commitDocs(repo, { "stray.md": "no budget" });
+    const r = hook(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("loops/docs/stray.md: no budget");
+  });
+
+  it("takes the head's own budgets, so a branch may raise one and grow the doc", () => {
+    const repo = repoWith({ "hub.md": "within" });
+    const raised = 'export const BUDGETS = { "hub.md": ' + (HUB + 100) + " };\n";
+    writeFileSync(join(repo, "loops", "docs-budget.mjs"), raised);
+    commitDocs(repo, { "hub.md": "x".repeat(HUB + 50) });
+    expect(hook(repo).status).toBe(0);
+  });
+
+  it("exits with a code other than 0 or 1, and a line, when the head doesn't resolve", () => {
+    const repo = repoWith({ "hub.md": "within" });
+    const r = hook(repo, "no-such-branch");
+    expect([0, 1]).not.toContain(r.status);
+    expect(r.stderr).toContain("docs budget: can't read no-such-branch");
   });
 });

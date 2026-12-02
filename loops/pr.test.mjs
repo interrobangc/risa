@@ -10,13 +10,16 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty); create and edit log their call to
 // $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body. The
 // first $CREATE_FAILS creates fail with $CREATE_ERR; with $CREATE_LEAVES a failed
-// create still leaves PR #9 open.
+// create still leaves PR #9 open. With $GH_NOISE each call first prints gh's
+// event-subscriptions preview warning on stderr.
 const GH = `#!/usr/bin/env bash
+[[ -z \${GH_NOISE:-} ]] || echo "Event subscriptions are in preview and may not be enabled for your account" >&2
 keep() { echo "$1 $2" >> "$GH_LOG"; while (($#)); do case $1 in --title) printf '%s' "$2" > "$GH_LOG.title" ;; --body) printf '%s' "$2" > "$GH_LOG.body" ;; esac; shift; done; }
 case "$1 $2" in
   "repo view") echo o/r ;;
@@ -38,7 +41,7 @@ beforeEach(() => {
 const ghLog = () => join(root, "gh.log");
 const read = (suffix = "") => (existsSync(ghLog() + suffix) ? readFileSync(ghLog() + suffix, "utf8") : "");
 const pr = (env, ...args) =>
-  spawnSync("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
@@ -146,6 +149,45 @@ describe("pr.sh", () => {
       `pushed prd/throwaway-x (${git("rev-parse", "--short", "prd/throwaway-x")})`,
       "opened https://example.test/pr/8",
     ]);
+  });
+
+  // RISA-1451: gh's own preview warning never reaches pr.sh's stderr; its errors still do.
+  it("drops gh's event-subscriptions warning and still shows a gh failure's own line", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({ GH_NOISE: "1" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(r.stderr).not.toMatch(/Event subscriptions/);
+    expect(r.stderr).toBe("");
+    const failed = pr(
+      { GH_NOISE: "1", CREATE_FAILS: "3", CREATE_ERR: "pull request create failed: a gh failure" },
+      "throwaway-x",
+    );
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain("pull request create failed: a gh failure");
+    expect(failed.stderr).not.toMatch(/Event subscriptions/);
+  });
+
+  // RISA-1738: a forced landing at --tier none passes --why, and pr.sh opens its PR.
+  it("opens the PR at --tier none with --why, its Tier line naming none, the proposal and the reason", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({}, "throwaway-x", "--tier", "none", "--why", "a forced landing");
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(read()).toBe("pr create\n");
+    expect(read(".body")).toMatch(
+      /\*\*Tier:\*\* none \(proposed (?!none)\w+: .+\); below the proposal because: a forced landing\n/,
+    );
+  });
+
+  it("refuses --tier none without --why, naming --why, and pushes nothing", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({}, "throwaway-x", "--tier", "none");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/--tier none skips the gate, and this diff proposes \w+ .*add --why/);
+    expect(onOrigin("prd/throwaway-x")).toBe("");
+    expect(read()).toBe("");
   });
 
   it("refuses a plan/ branch: it lands locally", () => {

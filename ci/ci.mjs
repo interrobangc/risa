@@ -18,7 +18,9 @@
 //       the latest whole-tier verdict for the branch's tip (exits by kind).
 //   ci blame [<branch>] [--json]
 //       splits a file or brake verdict against a run on dev's tip and files dev's
-//       failures: exit 0 all dev's, 2 some the branch's, 5 unknown.
+//       failures: exit 0 all dev's, 2 some the branch's, 5 unknown. A flake verdict's
+//       flaky tests (passed on rerun) are the branch's when it changed their file,
+//       with the slices that did, else dev's; nothing runs or is filed: same exits.
 //   ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push]
 //       files the verdict's flakes (--run: those runs'); a file the branch touched
 //       (against --base, else origin/dev) is the branch's and writes nothing: exit 0,
@@ -37,11 +39,13 @@
 //   ci candidate cut [<commit>] | fix <commit> | status
 //       a release candidate: an rc/ branch of a fixed dev commit, its PR into staging
 //       and its candidate run (candidate.mjs). Exit 6 is a refusal.
-//   ci promote
+//   ci promote [--accept-time --by-user "<the user's words>"]
 //       merges the open candidate into staging when the newest candidate verdict on
 //       its exact tip passes (promote.mjs), deletes its rc/ and ci/ refs and files a
 //       passing flake's tests. Exit 6 is a refusal; exit 5 means the merge couldn't be
-//       confirmed.
+//       confirmed. --accept-time, only with the user's words in --by-user, lets a time
+//       verdict (its tests passed, a timed step ran long) through; the merge body
+//       quotes the words.
 //   ci release [--wait <min>] [--rerun]
 //       the main gate: the release tier on the head of the open staging to main PR
 //       (its finished verdict if it has one), written as the release-gate status, and
@@ -195,7 +199,7 @@ export async function main(/** @type {string[]} */ argv, io = realIo()) {
     }
     if (argv.length > 1 || argv[0]?.startsWith("-"))
       throw new Error(
-        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
+        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote [--accept-time --by-user "…"] | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
       );
     return latestVerdict({ sha: resolve(io, argv[0] ?? null).sha }, io);
   } catch (e) {

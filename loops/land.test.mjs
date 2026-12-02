@@ -788,3 +788,58 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
 
 // The unsynced landing: dev moved on files the branch doesn't touch. A stub
 // `pnpm` logs its steps, and the seam stops the PR path before the merge.
+
+// RISA-1517: `land --pr` with no open PR opens it through pr.sh, then lands it; a
+// pr.sh that fails leaves the old refusal. The stub gh lists no PR until its create.
+describe("land.sh opens the PR itself when none is open", () => {
+  const log = () => join(root, "gh-create.log");
+  const landNoPr = (extra = {}) => {
+    branch({ "web/b.ts": "2" });
+    return runGroup(
+      "bash",
+      [
+        "loops/land.sh",
+        "throwaway-x",
+        "--pr",
+        "-m",
+        "feat(throwaway-x): t (B-1)",
+        "--force",
+        "--no-review",
+        "--by-user",
+      ],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${join(root, "bin")}:${process.env.PATH}`,
+          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+          GH_NO_PR: "1",
+          GH_CREATE_LOG: log(),
+          ...extra,
+        },
+      },
+    );
+  };
+
+  it("opens one with pr.sh and goes on to land it", () => {
+    const r = landNoPr();
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    const created = readFileSync(log(), "utf8");
+    expect(created).toContain("pr create");
+    expect(created).toContain("--head prd/throwaway-x");
+    expect(created).toContain("--title feat(throwaway-x): t (B-1)");
+    expect(r.stdout).toContain("opened https://example.test/pr/7");
+    expect(r.stdout).toContain("Landed prd/throwaway-x");
+    expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
+  });
+
+  it("dies with the no-PR message when pr.sh fails", () => {
+    const r = landNoPr({ GH_CREATE_FAIL: "1" });
+    expect(r.status).not.toBe(0);
+    expect(existsSync(log())).toBe(false);
+    expect(r.stderr).toContain("pr.sh couldn't open the PR");
+    expect(r.stderr).toContain("no open PR from prd/throwaway-x into dev: open it with");
+    expect(r.stdout).not.toContain("Landed prd/throwaway-x");
+  });
+});

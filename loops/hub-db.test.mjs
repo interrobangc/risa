@@ -9,6 +9,7 @@ import {
   connect,
   migrate,
   migrationFiles,
+  openPglite,
   schemaOf,
   versionBelow,
 } from "./hub-db.mjs";
@@ -140,6 +141,33 @@ describe("versionBelow", () => {
   });
 });
 
+describe("openPglite", () => {
+  /** A stand-in PGlite class whose `create` throws FAILS times, then returns a marker. */
+  const fakePglite = (fails) => {
+    const calls = [];
+    return {
+      calls,
+      create: async (folder) => {
+        calls.push(folder);
+        if (calls.length <= fails) throw new Error(`failed to initialize ${calls.length}`);
+        return { opened: folder };
+      },
+    };
+  };
+
+  it("retries a failed open and returns the third try's instance", async () => {
+    const fake = fakePglite(2);
+    expect(await openPglite(fake, "/nowhere/db", { pauseMs: 0 })).toEqual({ opened: "/nowhere/db" });
+    expect(fake.calls).toEqual(["/nowhere/db", "/nowhere/db", "/nowhere/db"]);
+  });
+
+  it("makes TRIES calls on an open that always throws and rejects with the last error", async () => {
+    const fake = fakePglite(Infinity);
+    await expect(openPglite(fake, "", { tries: 4, pauseMs: 0 })).rejects.toThrow("failed to initialize 4");
+    expect(fake.calls).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
 describe("connect", () => {
   it("rejects with HubDown within a few seconds on an unreachable postgres URL, its password hidden", async () => {
     const start = Date.now();
@@ -167,6 +195,14 @@ describe("connect", () => {
     expect(r.stdout).toMatch(
       /^HubDown: the postgres package isn't installed: run `npm install --prefix loops .* postgres`/,
     );
+  });
+
+  it("rejects with HubDown naming PGlite on a pglite folder that can't be opened", async () => {
+    const file = join(testTempDir("hub-db-pglite-bad-"), "plain-file");
+    writeFileSync(file, "not a folder");
+    const e = await connect(`pglite:${join(file, "db")}`).catch((x) => x);
+    expect(e).toBeInstanceOf(HubDown);
+    expect(e.message).toContain("PGlite can't open");
   });
 
   it("keeps a pglite folder's rows across a close and a second connect", async () => {

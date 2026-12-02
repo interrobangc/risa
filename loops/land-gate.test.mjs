@@ -405,6 +405,8 @@ describe("land.sh's CI gate", () => {
       });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("grows a doc that is over its budget");
+      // The exit trap's queue_leave is defined before this early refusal (RISA-1682).
+      expect(r.stderr).not.toContain("command not found");
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(merged()).toBe(false);
