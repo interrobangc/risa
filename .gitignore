@@ -4,3 +4,4 @@ node_modules/
 to-test/
 .env
 .env.*
+*.scratch.test.mjs
