@@ -422,7 +422,7 @@ describe("the link step (RISA-1316)", () => {
     const agents = join(root, `agents-${id}`);
     const sbin = join(root, `sbin-${id}`);
     mkdirSync(sbin, { recursive: true });
-    writeFileSync(join(sbin, "launchctl"), '#!/bin/sh\ncase $1 in print) exit 1;; esac\nexit 0\n');
+    writeFileSync(join(sbin, "launchctl"), "#!/bin/sh\ncase $1 in print) exit 1;; esac\nexit 0\n");
     chmodSync(join(sbin, "launchctl"), 0o755);
     mkdirSync(join(root, `iTerm-${id}.app`), { recursive: true });
     const main = join(root, `job-main-${id}`);
