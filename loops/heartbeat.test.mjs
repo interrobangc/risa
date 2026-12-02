@@ -1,13 +1,13 @@
 // The heartbeat (heartbeat.mjs) and the hook that writes it (context.mjs hook),
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activityOf } from "./activity.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   applyHeartbeat,
+  claudeTag,
   heartbeatEvent,
   lastPrompt,
   readHeartbeats,
@@ -480,7 +480,7 @@ describe("the hook as a command", () => {
     for (const r of roots) removeTemp(r);
   });
   const hook = (input, extra = {}) =>
-    spawnSync("node", [CONTEXT, "hook"], {
+    runGroup("node", [CONTEXT, "hook"], {
       input: typeof input === "string" ? input : JSON.stringify(input),
       encoding: "utf8",
       env: {
@@ -603,5 +603,160 @@ describe("the hook as a command", () => {
     writeFileSync(beats, "a file where the folder goes");
     const r = hook({ hook_event_name: "PreToolUse", agent_id: "ab12", tool_name: "Read" });
     expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+  });
+});
+
+describe("standing sessions tag their Claude ids", () => {
+  const roots = [];
+  let loops, sessions, log;
+  const put = (name, record) =>
+    writeFileSync(
+      join(sessions, `${name}.json`),
+      JSON.stringify({ pid: PID, started: new Date().toISOString(), ...record }),
+    );
+  const record = (name) => JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
+  beforeEach(() => {
+    const root = realpathSync(tempDir("heartbeat-tag-"));
+    roots.push(root);
+    loops = join(root, "main", ".loops");
+    sessions = join(loops, ".sessions");
+    log = join(root, "run-log.jsonl");
+    mkdirSync(sessions, { recursive: true });
+  });
+  afterAll(() => {
+    for (const r of roots) removeTemp(r);
+  });
+  const env = (name, extra = {}) => ({
+    PATH: process.env.PATH,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_SESSION_NAME: name,
+    RISA_SESSION_PID: String(PID),
+    RISA_RUN_LOG: log,
+    ...extra,
+  });
+  const call = (id, extra = {}) => ({
+    hook_event_name: "PreToolUse",
+    session_id: id,
+    transcript_path: `/fixture/claude/projects/-fixture-main/${id}.jsonl`,
+    cwd: "/fixture/main",
+    tool_name: "Read",
+    tool_use_id: `toolu_${id}`,
+    ...extra,
+  });
+  const hook = (name, input, extra = {}) =>
+    runGroup("node", [CONTEXT, "hook"], {
+      input: JSON.stringify(input),
+      encoding: "utf8",
+      env: env(name, extra),
+    });
+  const events = (file = log) =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+          .filter((e) => e.kind === "session-claude")
+      : [];
+
+  it("a backlog record's two calls with one id write one event; a new id (a /clear) writes a second", () => {
+    put("backlog", { kind: "backlog" });
+    for (const id of ["c1", "c1"]) expect(hook("backlog", call(id)).status).toBe(0);
+    expect(events()).toEqual([
+      expect.objectContaining({
+        kind: "session-claude",
+        sessionKind: "backlog",
+        name: "backlog",
+        id: "c1",
+        transcript: "/fixture/claude/projects/-fixture-main/c1.jsonl",
+      }),
+    ]);
+    expect(record("backlog").claudeTagged).toBe("c1");
+    hook("backlog", call("c2", { hook_event_name: "UserPromptSubmit", prompt: "/clear" }));
+    expect(events().map((e) => e.id)).toEqual(["c1", "c2"]);
+    expect(record("backlog").claudeTagged).toBe("c2");
+  });
+
+  it("inbox, tender and coordinator records tag too; a tender recorded as backlog keeps its name as kind", () => {
+    put("inbox", { kind: "inbox" });
+    put("coordinator", { kind: "coordinator" });
+    put("tender", { kind: "backlog" });
+    hook("inbox", call("i1"));
+    hook("coordinator", call("k1", { hook_event_name: "Notification", notification_type: "idle_prompt" }));
+    hook("tender", call("t1"));
+    expect(events().map((e) => [e.sessionKind, e.name, e.id])).toEqual([
+      ["inbox", "inbox", "i1"],
+      ["coordinator", "coordinator", "k1"],
+      ["tender", "tender", "t1"],
+    ]);
+  });
+
+  it("with no RISA_RUN_LOG the event goes to .run-log.jsonl beside the sessions folder", () => {
+    put("inbox", { kind: "inbox" });
+    hook("inbox", call("i1"), { RISA_RUN_LOG: "" });
+    expect(events(join(loops, ".run-log.jsonl")).map((e) => e.id)).toEqual(["i1"]);
+    expect(events()).toEqual([]);
+  });
+
+  it("two calls at once with one new id leave its event in the log", async () => {
+    put("backlog", { kind: "backlog" });
+    const run = () =>
+      new Promise((done) => {
+        const child = spawnGroup("node", [CONTEXT, "hook"], {
+          env: env("backlog"),
+          stdio: ["pipe", "ignore", "ignore"],
+        });
+        child.on("exit", done);
+        child.stdin?.end(JSON.stringify(call("c1")));
+      });
+    await Promise.all([run(), run()]);
+    const ids = events().map((e) => e.id);
+    expect(ids.length).toBeGreaterThanOrEqual(1);
+    expect(ids.length).toBeLessThanOrEqual(2);
+    expect(new Set(ids)).toEqual(new Set(["c1"]));
+    expect(record("backlog").claudeTagged).toBe("c1");
+    // Already in the log under that id: the next call stores it and appends none.
+    writeFileSync(
+      join(sessions, "backlog.json"),
+      JSON.stringify({ ...record("backlog"), claudeTagged: undefined }),
+    );
+    hook("backlog", call("c1"));
+    expect(events().length).toBe(ids.length);
+    expect(record("backlog").claudeTagged).toBe("c1");
+  });
+
+  it("a slice or prd record, a subagent's call and a hook of another pid write none", () => {
+    put("slice-topic-3", { kind: "slice", topic: "topic" });
+    put("prd-topic", { kind: "prd", topic: "topic" });
+    put("backlog", { kind: "backlog" });
+    hook("slice-topic-3", call("s1"));
+    hook("prd-topic", call("p1"));
+    hook("backlog", call("b1", { agent_id: "ab12", agent_type: "Explore" }));
+    hook("backlog", call("b2"), { RISA_SESSION_PID: "77" });
+    expect(events()).toEqual([]);
+    expect(record("backlog").claudeTagged).toBeUndefined();
+    expect(record("prd-topic").claudeTagged).toBeUndefined();
+  });
+
+  it("an unwritable run log leaves claudeTagged as it was, and the call still succeeds", () => {
+    put("backlog", { kind: "backlog", claudeTagged: "c0" });
+    writeFileSync(join(loops, "a-file"), "where the log's folder goes");
+    const r = hook("backlog", call("c1"), { RISA_RUN_LOG: join(loops, "a-file", "run-log.jsonl") });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    expect(record("backlog").claudeTagged).toBe("c0");
+  });
+
+  it("claudeTag: the fields for a new id of a standing record, else null", () => {
+    const input = call("c1");
+    expect(claudeTag({ kind: "backlog" }, "backlog", input)).toEqual({
+      sessionKind: "backlog",
+      name: "backlog",
+      id: "c1",
+      transcript: input.transcript_path,
+    });
+    expect(claudeTag({ kind: "backlog", claudeTagged: "c1" }, "backlog", input)).toBeNull();
+    expect(claudeTag({ kind: "recovery" }, "recover", input)).toBeNull();
+    expect(claudeTag({ kind: "backlog" }, "backlog", { ...input, session_id: undefined })).toBeNull();
+    expect(claudeTag({ kind: "backlog" }, "backlog", { ...input, agent_id: "ab12" })).toBeNull();
+    expect(claudeTag(null, "backlog", input)).toBeNull();
   });
 });
