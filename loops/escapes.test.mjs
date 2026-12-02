@@ -1,5 +1,6 @@
 // escapes.mjs: each rule on fixture landings and bugs (reopen, named, files), the
-// seven-day window, a bug matching two rules counted once; bugsOf on plain items;
+// seven-day window, a bug matching two rules counted once, common files set aside from
+// the files rule only (and nothing common below the floor); bugsOf on plain items;
 // readLandings on a temp repo; and `metrics escapes` on a fictional sample project,
 // its text and --json.
 import { execFileSync } from "node:child_process";
@@ -27,7 +28,7 @@ describe("escapes", () => {
     ["SAM-1", "SAM-2"],
     ["garden/beds.mjs", "garden/soil.mjs"],
   );
-  const run = (bugs) => escapes({ landings: [L], bugs, filesOf })[0].escapes;
+  const run = (bugs) => escapes({ landings: [L], bugs, filesOf }).landings[0].escapes;
 
   it("matches each rule on its own case", () => {
     expect(run([bug("SAM-1", { reopens: ["2026-03-05"] })])).toEqual([{ id: "SAM-1", rules: ["reopen"] }]);
@@ -62,7 +63,7 @@ describe("escapes", () => {
       bugs: [bug("SAM-9", { filed: "2026-03-03", named: ["SAM-1"], commits: ["c2"] })],
       filesOf,
     });
-    expect(result[0].escapes).toEqual([{ id: "SAM-9", rules: ["named", "files"] }]);
+    expect(result.landings[0].escapes).toEqual([{ id: "SAM-9", rules: ["named", "files"] }]);
     expect(escapeTotals(result)).toEqual({ landings: 1, withEscapes: 1, escapes: 1, rate: 1 });
   });
 
@@ -77,7 +78,65 @@ describe("escapes", () => {
       "Bug escapes since 2026-03-01 (bugs filed within 7 days of a landing)",
       "  2026-03-02 aaaa1111 (SAM-1, SAM-2): SAM-9 named, files",
       "Landings: 2, 1 with escapes (50.0%); escapes 1",
+      "Common files set aside from the files rule: 0",
     ]);
+  });
+});
+
+describe("escapes: common files", () => {
+  // Ten landings all change the hot file; garden/beds.mjs is the first's alone.
+  const HOT = "loops/hot.mjs";
+  const lands = Array.from({ length: 10 }, (_, i) =>
+    landing(`l${i}`, `2026-03-0${Math.min(i + 1, 9)}T10:00:00Z`, [`SAM-${i + 1}`], [HOT, `bed${i}.mjs`]),
+  );
+  lands[0].files.push("garden/beds.mjs");
+  const OF = { hot: [HOT], beds: ["garden/beds.mjs"] };
+  const of = (c) => OF[c] ?? [];
+  const at = (result, sha) => result.landings.find((l) => l.sha === sha).escapes;
+
+  it("sets aside a file most landings change from the files rule only", () => {
+    const result = escapes({
+      landings: lands,
+      bugs: [
+        bug("SAM-90", { filed: "2026-03-01", commits: ["hot"] }),
+        bug("SAM-91", { filed: "2026-03-01", commits: ["beds"] }),
+        bug("SAM-92", { filed: "2026-03-01", named: ["SAM-1"], commits: ["hot"] }),
+        bug("SAM-1", { reopens: ["2026-03-02"] }),
+      ],
+      filesOf: of,
+    });
+    expect(result.common).toEqual([HOT]);
+    expect(at(result, "l0")).toEqual([
+      { id: "SAM-91", rules: ["files"] },
+      { id: "SAM-92", rules: ["named"] },
+      { id: "SAM-1", rules: ["reopen"] },
+    ]);
+    expect(result.landings.every((l) => !l.escapes.some((e) => e.id === "SAM-90"))).toBe(true);
+    const text = formatEscapes(result).split("\n");
+    expect(text.at(-1)).toBe(`Common files set aside from the files rule: 1 (${HOT})`);
+  });
+
+  it("finds nothing common below the floor", () => {
+    const two = lands.slice(0, 2);
+    const result = escapes({
+      landings: two,
+      bugs: [bug("SAM-90", { filed: "2026-03-01", commits: ["hot"] })],
+      filesOf: of,
+    });
+    expect(result.common).toEqual([]);
+    expect(at(result, "l0")).toEqual([{ id: "SAM-90", rules: ["files"] }]);
+  });
+
+  it("names up to five common files, then how many more", () => {
+    const many = Array.from({ length: 7 }, (_, i) => `f${i}.mjs`);
+    const result = escapes({
+      landings: lands.map((l) => ({ ...l, files: many })),
+      bugs: [],
+      filesOf: of,
+    });
+    expect(formatEscapes(result).split("\n").at(-1)).toBe(
+      "Common files set aside from the files rule: 7 (f0.mjs, f1.mjs, f2.mjs, f3.mjs, f4.mjs, and 2 more)",
+    );
   });
 });
 
@@ -204,6 +263,7 @@ describe("metrics escapes", () => {
       `  2026-03-05 ${l2.slice(0, 8)} (SAM-2): SAM-2 reopen`,
       `  2026-03-02 ${l1.slice(0, 8)} (SAM-1): SAM-10 files; SAM-11 named`,
       "Landings: 2, 2 with escapes (100.0%); escapes 3",
+      "Common files set aside from the files rule: 0",
     ]);
     const json = JSON.parse(metrics("--json"));
     expect(json).toMatchObject({
@@ -213,6 +273,7 @@ describe("metrics escapes", () => {
       withEscapes: 2,
       escapes: 3,
       rate: 1,
+      common: [],
     });
     expect(json.byLanding.map((l) => [l.sha, l.escapes])).toEqual([
       [l2, [{ id: "SAM-2", rules: ["reopen"] }]],
