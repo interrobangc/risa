@@ -5,13 +5,9 @@
 // says where to look, git and GitHub say what happened.
 //
 // Steps, in order (the record names the one about to run):
-//   the PR path     push, batch, merge (gh pr merge), mark, to-test, notice, dev-sync, flakes, end
+//   the PR path     push, merge (gh pr merge), mark, to-test, notice, dev-sync, flakes, end
 //   the local path  merge (git merge --no-ff), mark, to-test, notice, flakes, end
-// mark is the skeptic store's "landed" mark; flakes files the gate's flakes. batch is a
-// batched landing's wait in its batch (land-batch.mjs; the record's `batch` names it): it
-// is the record's first step, and its leader pushes and merges for it. A resume at batch
-// finishes from mark when the tip is on origin or the batch's outcome is land, asks while
-// the batch runs, and undoes (land.sh also leaves the queue) on fallback or none.
+// mark is the skeptic store's "landed" mark; flakes files the gate's flakes.
 //
 // decide(record, facts) → finish (run the steps from `from` on), undo (nothing
 // merged: drop the record, abort the recorded local merge when `abort`, and the
@@ -23,14 +19,13 @@
 //   node land-journal.mjs fields <file>                     the record, key\0value\0…
 //   node land-journal.mjs decide <file> [--merge-head SHA] [--dev-has 0|1]
 //       [--origin-has 0|1] [--pr open|merged|closed|unknown] [--running 0|1]
-//       [--batch running|land|fallback|none]
 //       → four lines: the action, the step to finish from, 1 to abort the merge, why
 //   node land-journal.mjs list <dir>                        the records, as JSON
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 
-export const PR_STEPS = ["push", "batch", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "end"];
+export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "end"];
 export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "end"];
 
 /** The steps of a landing's path. @param {string} path */
@@ -44,8 +39,6 @@ export const stepsOf = (path) => (path === "pr" ? PR_STEPS : path === "local" ? 
  * @property {boolean|null} [originHas]  origin/dev holds it (null: unknown)
  * @property {"open"|"merged"|"closed"|"unknown"|null} [pr]  the PR's state (the PR path)
  * @property {boolean} [running]         the landing (or a resume) that wrote it is still alive
- * @property {"running"|"land"|"fallback"|"none"|null} [batch]  a batched record's batch
- *   (land-batch.mjs resumeState): its outcome for this branch, or running, or none
  * @typedef {{ action: "finish"|"undo"|"done"|"ask", why: string, from?: string, abort?: boolean }} Decision
  */
 
@@ -68,10 +61,7 @@ export function decide(record, facts) {
   if (step === "end") return { action: "done", why: "every step ran; only the journal was left" };
   const tip = String(record.tip);
   const pr = record.path === "pr";
-  const batched = pr && Boolean(record.batch);
-  const merged = pr
-    ? facts.originHas === true || facts.pr === "merged" || (batched && facts.batch === "land")
-    : facts.devHas === true;
+  const merged = pr ? facts.originHas === true || facts.pr === "merged" : facts.devHas === true;
 
   if (facts.mergeHead) {
     if (!pr && step === "merge" && facts.mergeHead === tip && !facts.devHas)
@@ -95,20 +85,6 @@ export function decide(record, facts) {
         why: "the merge went in: finishing the steps after it",
       };
     if (!pr) return { action: "undo", why: "dev doesn't have the branch: nothing merged" };
-    if (batched && step === "batch") {
-      const stamp = String(record.batch);
-      if (facts.batch === "running")
-        return { action: "ask", why: `the batch ${stamp} is still running: wait, then resume` };
-      if (facts.batch === "fallback" || facts.batch === "none")
-        return {
-          action: "undo",
-          why: `the batch ${stamp} ${facts.batch === "fallback" ? "fell back" : "has no outcome and no live leader"}, and origin doesn't have the branch: nothing landed`,
-        };
-      return {
-        action: "ask",
-        why: `the batch ${stamp}'s outcome is unknown, and origin doesn't have the branch`,
-      };
-    }
     if (facts.pr === "open")
       return { action: "undo", why: "the PR is still open and unmerged: nothing landed" };
     if (facts.pr === "closed") return { action: "ask", why: "the PR is closed without a merge" };
@@ -208,10 +184,6 @@ function main() {
       else if (rest[i] === "--origin-has") facts.originHas = v === "" ? null : v === "1";
       else if (rest[i] === "--pr") facts.pr = /** @type {Facts["pr"]} */ (v || "unknown");
       else if (rest[i] === "--running") facts.running = v === "1";
-      else if (rest[i] === "--batch")
-        facts.batch = ["running", "land", "fallback", "none"].includes(v)
-          ? /** @type {Facts["batch"]} */ (v)
-          : null;
     }
     const d = decide(readRecord(file), facts);
     console.log([d.action, d.from ?? "", d.abort ? "1" : "", d.why].join("\n"));
