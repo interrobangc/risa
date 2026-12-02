@@ -20,6 +20,10 @@
 //   act, sleep SCAN_SEC. One hub connection; any hub error closes it and counts as down; a
 //   collect error is logged and the last facts kept. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
+//   Each round, on the hub's host (db-dump.mjs isHubHost), when nightlyDue says so from
+//   the dumps folder's state file, it starts `db-dump.mjs nightly` detached (START), the
+//   try's time written to the state file first, never awaiting it: a restarted tender reads the
+//   try from the file and starts no second run.
 //
 //   node loops/state-tender.mjs run
 import {
@@ -36,6 +40,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn, loadConfig } from "./config.mjs";
+import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "./db-dump.mjs";
 import { connect as connectHub, schemaOf } from "./hub-db.mjs";
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
@@ -269,7 +274,9 @@ const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : 
  * The tender: returns its exit code (0) once ROUNDS are done (ONCE: one); for ever otherwise.
  * @param {{ env?: Record<string, string | undefined>, connect?: (url: string) => Promise<any>,
  *   now?: () => number, collect?: () => Fact[] | Promise<Fact[]>, sleep?: (ms: number) => Promise<any>,
- *   once?: boolean, rounds?: number }} [opts]
+ *   once?: boolean, rounds?: number, start?: (env: Record<string, string | undefined>) => number,
+ *   hubHost?: (url: string) => Promise<boolean> }} [opts]
+ *   start: the nightly run's starter (startNightly; its pid); hubHost: isHubHost, for tests
  */
 export async function run({
   env = process.env,
@@ -279,6 +286,8 @@ export async function run({
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   once = false,
   rounds = once ? 1 : Infinity,
+  start = startNightly,
+  hubHost = isHubHost,
 } = {}) {
   const dir = join(env.HOME || homedir(), MACHINE_DIR);
   const logFile = join(dir, LOG_FILE);
@@ -332,6 +341,20 @@ export async function run({
   process.on("SIGINT", onInt);
   log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${machine}`);
 
+  // The try's time is the state file's, never this loop's: a restarted tender starts none.
+  const nightlyIfDue = async () => {
+    if (!(await hubHost(url))) return;
+    const dumps = dumpsDir(env);
+    const s = nightlyState(dumps);
+    const at = now();
+    if (!nightlyDue({ now: at, host: true, files: s.files, lastTry: s.lastTry, toReport: s.toReport }))
+      return;
+    // The try's time first (the run writes its own pid over it): a round or a restarted
+    // tender after this one finds it, whatever the run has done by then.
+    writeState(dumps, { ...s.state, try: { at: new Date(at).toISOString(), pid: 0 } });
+    log(`started the nightly dump (pid ${start(env)})`);
+  };
+
   /** @type {Fact[] | null} */
   let facts = null;
   /** @type {TenderState} */
@@ -342,6 +365,11 @@ export async function run({
         facts = await gather();
       } catch (e) {
         log(`the scan failed, keeping the last facts: ${message(e)}`);
+      }
+      try {
+        await nightlyIfDue();
+      } catch (e) {
+        log(`the nightly run's check failed: ${message(e)}`);
       }
       if (db && (schema === null || schema < FACTS_SCHEMA)) {
         try {
