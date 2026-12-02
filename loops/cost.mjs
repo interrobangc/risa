@@ -4,6 +4,12 @@
 //
 //   node loops/cost.mjs report [<topic>] [--json]   the table (no topic: one total line per topic)
 //   node loops/cost.mjs report [<topic>] --ci       the CI turns' price, a line per topic
+//     --since <date> --until <date> (UTC days, inclusive) or --day <date> keep the rows dated
+//     in them (an undated row only counts with no range); --by-day prints a line per day
+//     (the topic's, else every topic's), the undated last. The report reads the hub's cost
+//     rows merged with the live transcripts (collect); no hub configured or a down hub is
+//     an error, never a partial report. Its last line names each ledger file whose topic
+//     has no hub rows yet (notImported).
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs hub-check                   0: the hub serves the cost rows; 3: no hub
 //                                                   configured; 1: the hub-down line
@@ -20,8 +26,8 @@
 // (host.mjs's claudeProjects). The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
 // (hub-cost.mjs, written by `ledger`, which rm runs) under the project's name. The
-// old ledger files, .loops/.cost/<topic>.json, are only read (and `report import`
-// puts them on the hub); nothing writes them any more.
+// old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
+// puts them on the hub) and the report's not-imported line; nothing writes them any more.
 // Each assistant message counts once, by its id, across every file and the ledger:
 // the last line of a streamed message wins, a --continue copy adds nothing. A row
 // keeps its message's time (`at`, ISO) and the 1-hour part of its cache write
@@ -44,7 +50,7 @@ import { parseRegistry } from "../backlog/registry.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
 import { branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
-import { costTopics, putCostRows } from "./hub-cost.mjs";
+import { costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import { tokensOf } from "./token-price.mjs";
@@ -431,13 +437,13 @@ export function topicFolders(
   return out;
 }
 
-/** The topics with transcripts under PROJECTS (by their prd or plan branch) or a ledger. */
+/** The topics with transcripts under PROJECTS, by their sessions' prd or plan branch. */
 export function findTopics(
   /** @type {string} */ main,
   /** @type {string} */ projects,
   kinds = branchKinds(),
 ) {
-  const found = new Set(list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : [])));
+  const found = new Set();
   const prefix = loopsPrefix(main);
   for (const name of list(projects)) {
     if (!name.startsWith(prefix)) continue;
@@ -477,10 +483,80 @@ export function transcriptRows(/** @type {string} */ main, /** @type {string} */
   };
 }
 
-/** TOPIC's rows (the ledger file's, then the transcripts', attributed) and the malformed count. */
-export function collect(/** @type {string} */ main, /** @type {string} */ topic, env = process.env) {
-  const t = transcriptRows(main, topic, env);
-  return { ...t, rows: mergeRows(readLedger(main, topic), t.rows) };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Whether D is a real day as YYYY-MM-DD. */
+export const isDay = (/** @type {unknown} */ d) =>
+  typeof d === "string" &&
+  DAY.test(d) &&
+  !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) &&
+  new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+
+/** ROW's UTC day (YYYY-MM-DD), else null for an undated row. @param {{ at?: string | null }} row */
+export const dayOf = (row) => (row.at ? new Date(row.at).toISOString().slice(0, 10) : null);
+
+/**
+ * Whether ROW falls in the UTC days SINCE … UNTIL (inclusive). With neither every row
+ * does; with either an undated row doesn't.
+ * @param {{ at?: string | null }} row @param {{ since?: string, until?: string }} [range]
+ */
+export function inRange(row, { since, until } = {}) {
+  if (!since && !until) return true;
+  const day = dayOf(row);
+  return !!day && (!since || day >= since) && (!until || day <= until);
+}
+
+/**
+ * PROJECT's rows for the report: the hub's (TOPIC's alone with it; costRows, filtered by
+ * the range there) merged with the live transcripts of the worktrees not yet removed
+ * (TOPIC's, else every topic findTopics sees), filtered by the same range; a message on
+ * both counts once. Each row carries its topic. The hub is read first: HubDown or HubOld
+ * is thrown before any transcript is read.
+ * @param {string} main @param {string} project
+ * @param {{ topic?: string, since?: string, until?: string, env?: NodeJS.ProcessEnv,
+ *   hub?: (op: string, args?: any) => any }} [opts]
+ */
+export function collect(main, project, { topic, since, until, env = process.env, hub } = {}) {
+  const stored = costRows(project, { topic, since, until }, { env: hubEnv(env), hub });
+  let malformed = 0;
+  let files = 0;
+  const live = (topic ? [topic] : findTopics(main, claudeProjects(env))).flatMap((t) => {
+    const got = transcriptRows(main, t, env);
+    malformed += got.malformed;
+    files += got.files;
+    return got.rows.filter((r) => inRange(r, { since, until })).map((r) => ({ ...r, topic: t }));
+  });
+  return { rows: /** @type {(Row & { topic: string })[]} */ (mergeRows(stored, live)), malformed, files };
+}
+
+/**
+ * The topics of MAIN's ledger files (.loops/.cost/<topic>.json) PROJECT has no hub rows
+ * for (costTopics): the ones `risa cost import` hasn't put there yet. No ledger files, no
+ * hub call.
+ * @param {string} main @param {string} project
+ * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
+ */
+export function notImported(main, project, { env = process.env, hub } = {}) {
+  const files = list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : []));
+  if (!files.length) return [];
+  const have = new Set(costTopics(project, { env: hubEnv(env), hub }));
+  return files.filter((t) => !have.has(t));
+}
+
+/**
+ * ROWS summed per UTC day, the days in order and the undated last (day null).
+ * @param {Row[]} rows
+ */
+export function byDay(rows) {
+  /** @type {Map<string | null, Row[]>} */
+  const days = new Map();
+  for (const r of rows) {
+    const d = dayOf(r);
+    if (!days.has(d)) days.set(d, []);
+    days.get(d)?.push(r);
+  }
+  return [...days.keys()]
+    .sort((a, b) => (a === null ? 1 : b === null ? -1 : a < b ? -1 : a > b ? 1 : 0))
+    .map((day) => ({ day, ...summarise(days.get(day) ?? []) }));
 }
 
 /**
@@ -543,7 +619,7 @@ export function importLedgers(main, project, { env = process.env, hub } = {}) {
         at: at ?? null,
       };
     });
-    putCostRows(project, topic, rows, { env, hub });
+    putCostRows(project, topic, rows, { env: hubEnv(env), hub });
     return { topic, rows: rows.length, dated };
   });
 }
@@ -564,25 +640,112 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--json] [--ci] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
+  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
+
+const NO_HUB = "risa cost needs a hub (hub.url)";
+
+const usage = (/** @type {string} */ why = "") => {
+  if (why) console.error(`cost: ${why}`);
+  console.error(USAGE);
+  process.exit(2);
+};
+
+/** ARGV after the command: its flags and the words left. */
+function parseArgs(/** @type {string[]} */ argv) {
+  const flags = {
+    json: false,
+    ci: false,
+    byDay: false,
+    /** @type {string | undefined} */ since: undefined,
+    /** @type {string | undefined} */ until: undefined,
+    /** @type {string | undefined} */ day: undefined,
+  };
+  /** @type {string[]} */
+  const words = [];
+  let report = false; // a flag only the report takes
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--json") flags.json = true;
+    else if (a === "--ci") flags.ci = true;
+    else if (a === "--by-day") flags.byDay = report = true;
+    else if (a === "--since" || a === "--until" || a === "--day") {
+      const v = argv[++i];
+      if (!isDay(v)) usage(`${a} needs a date (YYYY-MM-DD)${v === undefined ? "" : `: ${v}`}`);
+      flags[/** @type {"since" | "until" | "day"} */ (a.slice(2))] = v;
+      report = true;
+    } else if (a.startsWith("-")) usage(`unknown flag ${a}`);
+    else words.push(a);
+  }
+  if (flags.day && (flags.since || flags.until))
+    usage("--day is --since and --until in one: give one or the others");
+  if (flags.day) flags.since = flags.until = flags.day;
+  return { flags, words, report };
+}
+
+/** The report: the hub's rows and the live transcripts, by topic or by day, then the not-imported line. */
+function report(
+  /** @type {string} */ mainDir,
+  /** @type {string | undefined} */ topic,
+  /** @type {ReturnType<typeof parseArgs>["flags"]} */ f,
+) {
+  if (!hubConfigured()) {
+    console.error(NO_HUB);
+    process.exit(1);
+  }
+  const project = loadConfigOrExit("cost").config.name;
+  const range = { since: f.since, until: f.until };
+  let got;
+  let missing;
+  try {
+    got = collect(mainDir, project, { topic, ...range });
+    missing = notImported(mainDir, project);
+  } catch (e) {
+    if (!hubFault(e)) throw e;
+    console.error(hubDownLine(e, "nothing was reported"));
+    process.exit(1);
+  }
+  const { rows, malformed, files } = got;
+  const missingLine = missing.length ? `not in the hub yet: ${missing.join(", ")} (risa cost import)` : "";
+  const out = (/** @type {string[]} */ lines) => {
+    if (missingLine) lines.push(missingLine);
+    console.log(lines.join("\n"));
+  };
+  const asJson = (/** @type {object} */ body) =>
+    console.log(JSON.stringify({ ...range, ...body, notImported: missing }, null, 2));
+  const one = f.ci ? formatCi : formatTotal;
+  if (f.byDay) {
+    const days = byDay(rows);
+    if (f.json) return asJson({ ...(topic ? { topic } : {}), days });
+    const label = (/** @type {string | null} */ d) => `${topic ? `${topic} ` : ""}${d ?? "undated"}`;
+    return out(days.length ? days.map((d) => one(label(d.day), d)) : ["cost: no rows in that range"]);
+  }
+  if (topic) {
+    const s = summarise(rows);
+    if (f.json) return asJson({ topic, ...s, malformed, files });
+    if (f.ci) return out([formatCi(topic, s)]);
+    const lines = [formatSummary(topic, s)];
+    if (malformed) lines.push(`  ${malformed} malformed line${malformed === 1 ? "" : "s"} skipped`);
+    return out(lines);
+  }
+  /** @type {Map<string, Row[]>} */
+  const byTopic = new Map();
+  for (const r of rows) {
+    if (!byTopic.has(r.topic)) byTopic.set(r.topic, []);
+    byTopic.get(r.topic)?.push(r);
+  }
+  const all = [...byTopic.keys()].sort().map((t) => ({ topic: t, ...summarise(byTopic.get(t) ?? []) }));
+  if (f.json) return asJson({ topics: all, malformed });
+  out(all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"]);
+}
 
 function main() {
-  const argv = process.argv.slice(2);
-  const [cmd, ...rest] = argv;
-  const json = rest.includes("--json");
-  const ci = rest.includes("--ci");
-  const args = rest.filter((a) => a !== "--json" && a !== "--ci");
+  const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === "-h" || cmd === "--help") return console.log(USAGE);
-  if (
-    args.some((a) => a.startsWith("-")) ||
-    args.length > 1 ||
-    !["report", "ledger", "hub-check"].includes(cmd) ||
-    (cmd === "hub-check" && rest.length)
-  ) {
-    console.error(USAGE);
-    process.exit(2);
-  }
+  if (!["report", "ledger", "hub-check"].includes(cmd)) usage();
+  const { flags, words, report: reportOnly } = parseArgs(rest);
+  if (words.length > 1 || (cmd !== "report" && (reportOnly || flags.json || flags.ci))) usage();
   if (cmd === "hub-check") {
+    if (words.length) usage();
     if (!hubConfigured()) process.exit(3);
     try {
       checkHub(loadConfigOrExit("cost").config.name);
@@ -594,11 +757,12 @@ function main() {
     return;
   }
   const mainDir = mainCheckout();
-  const [topic] = args;
-  if (cmd === "report" && rest[0] === "import") {
-    if (rest.length > 1) {
-      console.error(USAGE);
-      process.exit(2);
+  const [topic] = words;
+  if (cmd === "report" && topic === "import") {
+    if (rest.length > 1) usage();
+    if (!hubConfigured()) {
+      console.error(NO_HUB);
+      process.exit(1);
     }
     const project = loadConfigOrExit("cost").config.name;
     let counts;
@@ -614,10 +778,7 @@ function main() {
     return;
   }
   if (cmd === "ledger") {
-    if (!topic || json || ci) {
-      console.error(USAGE);
-      process.exit(2);
-    }
+    if (!topic) usage();
     const project = loadConfigOrExit("cost").config.name;
     let n;
     try {
@@ -629,22 +790,7 @@ function main() {
     }
     return console.log(`cost: ${n} messages of ${topic} on the hub for ${project}`);
   }
-  if (topic) {
-    const { rows, malformed, files } = collect(mainDir, topic);
-    const s = summarise(rows);
-    if (json) return console.log(JSON.stringify({ topic, ...s, malformed, files }, null, 2));
-    if (ci) return console.log(formatCi(topic, s));
-    console.log(formatSummary(topic, s));
-    if (malformed) console.log(`  ${malformed} malformed line${malformed === 1 ? "" : "s"} skipped`);
-    return;
-  }
-  const all = findTopics(mainDir, claudeProjects()).map((t) => {
-    const { rows, malformed } = collect(mainDir, t);
-    return { topic: t, ...summarise(rows), malformed };
-  });
-  if (json) return console.log(JSON.stringify(all, null, 2));
-  if (!all.length) return console.log("cost: no topics with transcripts or a ledger");
-  for (const t of all) console.log((ci ? formatCi : formatTotal)(t.topic, t));
+  report(mainDir, topic, flags);
 }
 
 if (isMain(import.meta.url)) main();
