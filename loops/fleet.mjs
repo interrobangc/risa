@@ -31,7 +31,10 @@
 // (fleet-state-2-2), the view, the brief and `answer` read the digests from the hub
 // (hub-records.mjs listRecords), a status file left in the store ignored; a hub that can't
 // serve them is one line, exit 1 (FleetError), and so is any other HubDown or HubOld the
-// command meets (the queue's reads).
+// command meets (the queue's reads). Once it lists `answers`, the view lists the answers
+// from the hub (answers.list) and `answer` files one there (answers.add) after addAnswer's
+// checks against the digest and the hub's list; a hub that can't serve them is one line
+// saying nothing was filed, exit 1, and a hub's refusal (AnswerRefused) is the refusal.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
@@ -47,9 +50,11 @@ import {
 } from "./config.mjs";
 import {
   FleetError as AnswerError,
+  KEEP_MS,
   addAnswer,
   answersFileFor,
   byText,
+  onHubAnswers,
   parseAnswers,
   renderAnswers,
   resolveReply,
@@ -127,7 +132,7 @@ export { STATUS_SUFFIX };
 /** The records' files, read into the fleet when the store has them. */
 const RECORD_FILES = [RANKS_FILE, LEDGER_FILE, BUDGET_FILE];
 /** An answers file's suffix: `<project>.answers.json` (fleet-asks.mjs). */
-const ANSWERS_SUFFIX = ".answers.json";
+export const ANSWERS_SUFFIX = ".answers.json";
 
 /** The family's usage; a later step adds its lines. */
 export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
@@ -257,6 +262,25 @@ const hubWhy = (e) => {
 /** The one line for a hub that can't serve the digests. @param {unknown} e */
 const digestsDown = (e) => new FleetError(`the hub is down, and the digests are read from it (${hubWhy(e)})`);
 
+/** The one line for a hub that can't serve the answers. @param {unknown} e */
+const answersDown = (e) => new FleetError(`the hub is down, and the answers are read from it (${hubWhy(e)})`);
+
+/**
+ * Every project's answers from the hub when the store's marker lists `answers`, else null
+ * (the store's files are read). A hub that can't serve them: the FleetError answersDown gives.
+ * @param {ReturnType<typeof storeFor>} store @param {Record<string, string | undefined>} env
+ * @returns {Record<string, import("./fleet-asks.mjs").Answers> | null}
+ */
+function hubAnswers(store, env) {
+  if (liveBackend(store, "answers") !== "hub") return null;
+  try {
+    return onHubAnswers("answers.list", {}, { env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog });
+  } catch (e) {
+    if (unserved(e)) throw answersDown(e);
+    throw e;
+  }
+}
+
 /**
  * The digests' hub rows when the store's marker lists `digests`, else null (the store's
  * files are read). A hub that can't serve them: the FleetError digestsDown gives.
@@ -313,7 +337,9 @@ export function fleetOf({ main, env = process.env, fetch = true }) {
   if (!repo) return { store: null, projects, problems, outside, answers };
   const store = storeFor(repo, { env });
   const names = store.names({ fetch });
-  for (const file of names.filter((n) => n.endsWith(ANSWERS_SUFFIX))) {
+  const answersOnHub = hubAnswers(store, env);
+  if (answersOnHub) Object.assign(answers, answersOnHub);
+  for (const file of answersOnHub ? [] : names.filter((n) => n.endsWith(ANSWERS_SUFFIX))) {
     try {
       answers[file.slice(0, -ANSWERS_SUFFIX.length)] = parseAnswers(store.read(file, { fetch: false }), file);
     } catch (e) {
@@ -701,33 +727,67 @@ function answer({ main, args, env }) {
   const reply = words.join(" ");
   /** @type {number | null} */
   let n = null;
-  try {
-    store.write(
-      file,
-      (t) => {
-        const next = addAnswer(parseAnswers(t, file), digest, {
-          id,
-          kind,
-          reply,
-          by,
-          project,
-          now: Date.now(),
-        });
-        n = next.seq;
-        return renderAnswers(next);
-      },
-      `fleet: ${done ? "dismiss" : "answer"} ${project} ${id} from ${by.machine}`,
-      { log: () => {} },
-    );
-  } catch (e) {
-    if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
-    throw e;
-  }
+  if (liveBackend(store, "answers") === "hub")
+    n = answerOnHub({ store, env, project, digest, id, kind, reply, by });
+  else
+    try {
+      store.write(
+        file,
+        (t) => {
+          const next = addAnswer(parseAnswers(t, file), digest, {
+            id,
+            kind,
+            reply,
+            by,
+            project,
+            now: Date.now(),
+          });
+          n = next.seq;
+          return renderAnswers(next);
+        },
+        `fleet: ${done ? "dismiss" : "answer"} ${project} ${id} from ${by.machine}`,
+        { log: () => {} },
+      );
+    } catch (e) {
+      if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+      throw e;
+    }
   const ask = digest?.asks?.find((/** @type {any} */ a) => a.id === id);
   const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
   console.log(
     `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
   );
+}
+
+/**
+ * An answer filed on the hub: addAnswer's checks against DIGEST and the hub's list of
+ * PROJECT's answers, then answers.add with the new entry. Returns its n. A refusal, the
+ * hub's too, is a FleetError "not filed: …"; a hub that can't serve, one saying it is down
+ * and nothing was filed.
+ * @param {{ store: ReturnType<typeof storeFor>, env: Record<string, string | undefined>,
+ *   project: string, digest: Record<string, any> | null, id: string, kind: "answer" | "done",
+ *   reply: string, by: import("./fleet-asks.mjs").By }} a
+ */
+function answerOnHub({ env, project, digest, id, kind, reply, by }) {
+  const opts = { env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog };
+  try {
+    const listed = onHubAnswers("answers.list", { project }, opts)[project] ?? parseAnswers(null);
+    let next;
+    try {
+      next = addAnswer(listed, digest, { id, kind, reply, by, project, now: Date.now() });
+    } catch (e) {
+      if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+      throw e;
+    }
+    const entry = /** @type {import("./fleet-asks.mjs").Entry} */ (next.answers.at(-1));
+    return onHubAnswers("answers.add", { project, entry, keepMs: KEEP_MS }, opts).n;
+  } catch (e) {
+    if (unserved(e))
+      throw new FleetError(`the hub is down, and nothing was filed: answers are filed on it (${hubWhy(e)})`);
+    if (/** @type {any} */ (e)?.name === "AnswerRefused")
+      throw new FleetError(`not filed: ${/** @type {Error} */ (e).message}`);
+    throw e;
+  }
 }
 
 // ---- the records ---------------------------------------------------------------

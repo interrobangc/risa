@@ -19,7 +19,16 @@
 // the line; an ask already answered with the same reply (or already dismissed, for a
 // `done`) is `ok: true`, so a retry after a failed mark write is harmless. One store write
 // then marks what it tried.
+//
+// Once the store's marker lists `answers` (fleet-state-2-2), the entries are the hub's
+// `answers` rows (loops/hub-ops.mjs answers.add, answers.list, answers.applied), the file
+// left in the store unread: the step lists its project's, applies them as above and sends
+// the marks with answers.applied. Each call goes through live-backend.mjs viaHub (its log
+// line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
+// applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError, answerAsk, dismissAsk, getAsk, span } from "./asks.mjs";
+import { HubDown } from "./hub-db.mjs";
+import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
 
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
@@ -207,6 +216,28 @@ export function applyAnswers(answers, { asksDir, now }) {
 }
 
 /**
+ * @typedef {{ hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv,
+ *   log?: (line: string) => void, dir?: string, now?: number }} HubOpts
+ */
+
+/**
+ * Hub operation OP with ARGS, through viaHub (kind `answers`): its result, or HubDown
+ * when the hub can't serve (down, or too old). Any other error (a refusal) is thrown.
+ * @param {string} op @param {any} args @param {HubOpts} [opts]
+ */
+export function onHubAnswers(op, args, opts = {}) {
+  const hub = opts.hub ?? defaultHub(opts.env);
+  const r = viaHub(() => hub(op, args), {
+    log: opts.log ?? defaultLog,
+    dir: opts.dir ?? cacheDir(opts.env),
+    now: opts.now ?? Date.now(),
+    kind: "answers",
+  });
+  if (r.down) throw new HubDown("the hub can't serve the answers");
+  return r.result;
+}
+
+/**
  * One tick's answers step for PROJECT: reads its answers file's last fetched copy, applies
  * what waits, and marks what it tried in one store write (the edit sets `applied` by `n`
  * on the tip's copy). Nothing waiting writes nothing; a dry run prints what it would
@@ -215,14 +246,19 @@ export function applyAnswers(answers, { asksDir, now }) {
  * @param {{ store: { read: (file: string, opts?: { fetch?: boolean }) => string | null,
  *   write: (file: string, edit: (t: string | null) => string | null, message: string,
  *   opts?: { log?: (l: string) => void }) => string | null }, project: string, asksDir: string,
- *   now?: number, dryRun?: boolean }} opts
+ *   now?: number, dryRun?: boolean } & HubOpts} opts with `answers` on the hub: the hub
+ *   call, env, logger and hub state folder (callers pass none)
  * @returns {{ lines: string[], applied: number, marks: Mark[] }}
  */
-export function answersStep({ store, project, asksDir, now, dryRun = false }) {
+export function answersStep({ store, project, asksDir, now, dryRun = false, hub, env, log, dir }) {
   const file = answersFileFor(project);
+  const onHub = liveBackend(store, "answers") === "hub";
+  const hubOpts = { hub, env, log, dir, now };
   let answers;
   try {
-    answers = parseAnswers(store.read(file, { fetch: false }), file);
+    answers = onHub
+      ? (onHubAnswers("answers.list", { project }, hubOpts)[project] ?? parseAnswers(null))
+      : parseAnswers(store.read(file, { fetch: false }), file);
   } catch (e) {
     return {
       lines: [`fleet: ${e instanceof Error ? e.message : e}; no answer applied`],
@@ -244,6 +280,16 @@ export function answersStep({ store, project, asksDir, now, dryRun = false }) {
   const { marks, lines } = applyAnswers(answers, { asksDir, now });
   const applied = marks.filter((m) => m.ok).length;
   if (!marks.length) return { lines, applied, marks };
+  if (onHub) {
+    try {
+      onHubAnswers("answers.applied", { project, marks }, hubOpts);
+    } catch (e) {
+      lines.push(
+        `fleet: couldn't mark ${project}'s answers on the hub (${e instanceof Error ? e.message : e}); its entries are tried again next tick`,
+      );
+    }
+    return { lines, applied, marks };
+  }
   const byN = new Map(marks.map(({ n, ...a }) => [n, a]));
   try {
     store.write(
