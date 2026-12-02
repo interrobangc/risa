@@ -2,9 +2,9 @@
 # Land a PRD, hotfix or planning branch in dev. Run it only on the dev keeper's
 # say-so for that landing.
 #
-#   land.sh <topic> [-m "feat(<topic>): what it adds (B-1, B-2)"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user] [--local]
-#   land.sh hotfix/<name> --pr|--local [-m "fix(<area>): …"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user]
-#   land.sh plan/<topic> [-m "docs(<topic>): …"]
+#   land.sh <topic> [-m "feat(<topic>): what it adds (B-1, B-2)"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user] [--local] [--hot --by-user|--by-coordinator]
+#   land.sh hotfix/<name> --pr|--local [-m "fix(<area>): …"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user] [--hot --by-user|--by-coordinator]
+#   land.sh plan/<topic> [-m "docs(<topic>): …"] [--hot --by-user|--by-coordinator]
 #   land.sh --resume <branch>   finish or undo a landing cut off midway (below)
 #   land.sh --queue             the project's landing queue (below), then exit
 #
@@ -92,9 +92,16 @@
 # a `hold` in the background renewing its entry while this process lives. At the head,
 # and only there: dev-sync brings the local trunk up to origin's (under the backlog
 # lock), then the drift check and land_sync, which run with the refusals when the
-# queue isn't live, then the gate. The batch is skipped. Just before the journal
-# starts, `commit` asks the queue for the merge: refused (the entry is gone), the
-# landing refuses, saying it lost the lock. It leaves the queue as soon as its merge
+# queue isn't live, then the gate. The batch is skipped. A lost lock: at each watcher
+# tick while the gate runs (`place`), and at `commit`, which asks the queue for the
+# merge just before the journal starts, a landing no longer the head stops the gate,
+# cancels the tip's run (ci cancel) and goes back to `enter`: passed by a hot entry, it
+# waits second; gone (dropped at the cap), it joins at the back with a new `hold`; then
+# the head's sync and the gate again. With the watcher off, `commit` alone catches it;
+# refused QUEUE_LOSS_MAX (3) times, the landing refuses, nothing landed. The hot lane:
+# --hot, with --by-user or --by-coordinator (whose word it is; the report names them),
+# joins ahead of every entry but a head that has begun its merge, and the head it
+# passes yields and stays second. It leaves the queue as soon as its merge
 # has succeeded, before the steps after it, and the exit trap leaves on every other
 # path out. A local landing pushes the trunk to origin itself, after its merge and
 # before it leaves, fast-forward only under the backlog lock: refused, dev-sync once
@@ -175,7 +182,8 @@ proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" 
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
-queue_list="" queue_live="" queue_id="" queue_holder="" queue_left="" queue_skipped="" local_only=""
+queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
+hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3
 queue_cli=$land_here/land-queue-cli.mjs
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
@@ -208,6 +216,8 @@ while (($#)); do
       skeptics+=" $2"
       shift 2 ;;
     --by-user) byuser=1; shift ;;
+    --hot) hot=1; shift ;;
+    --by-coordinator) bycoord=1; shift ;;
     --resume) resume=1; shift ;;
     --queue) queue_list=1; shift ;;
     --*) die "unknown option $1" ;;
@@ -221,7 +231,7 @@ if [[ -n $queue_list ]]; then
   exit "$queue_rc"
 fi
 [[ -n $what ]] || die "which PRD? (${prd_cmd} land <topic>)"
-[[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser ]] ||
+[[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser$hot$bycoord ]] ||
   die "--resume takes only the branch: the journal holds the rest"
 case $what in
   "$prd_prefix"* | "$plan_prefix"* | "$hotfix_prefix"*) branch=$what ;;
@@ -243,7 +253,16 @@ esac
 [[ -z $noreview || $path == pr ]] || die "--no-review is for the PR path only"
 [[ -z $tier$why$fixes || -z $force ]] || die "--force skips the gate: drop --tier, --why and --fixes"
 [[ -z $skeptics || -z $byuser ]] || die "--skeptic or --by-user, not both"
-[[ -z $skeptics$byuser || -n $force$noreview ]] || die "--skeptic and --by-user go with --force or --no-review"
+[[ -z $skeptics || -n $force$noreview ]] || die "--skeptic and --by-user go with --force or --no-review"
+[[ -z $byuser || -n $force$noreview$hot ]] || die "--skeptic and --by-user go with --force or --no-review, and --by-user with --hot too"
+# The hot lane: whose word sends the landing to the front.
+[[ -z $hot || -n $byuser$bycoord ]] || die "--hot needs whose word it is: --by-user or --by-coordinator"
+[[ -z $bycoord || -n $hot ]] || die "--by-coordinator goes with --hot"
+[[ -z $bycoord || -z $byuser ]] || die "--hot is on one word: --by-user or --by-coordinator, not both"
+if [[ -n $hot ]]; then
+  hot_by=user
+  [[ -z $bycoord ]] || hot_by=coordinator
+fi
 [[ -z $tier$why$fixes || $branch != "$plan_prefix"* ]] || die "a $plan_prefix branch has no check gate: drop --tier, --why and --fixes"
 pr_seam "$branch"
 # The run log (run-log.mjs): this landing's start, and on every exit its end:
@@ -531,7 +550,9 @@ trunk_needs_sync() {
 # the verdict's code; nothing has landed. The watcher: while the gate waits, a look
 # at the trunk every RISA_LAND_WATCH seconds (30; off for none); a move only a sync
 # fixes stops the gate, cancels the tip's run (ci cancel) and returns with
-# resync_why set, for land_sync and a fresh run.
+# resync_why set, for land_sync and a fresh run. In the landing queue each tick asks
+# the entry's place first (queue_place): no longer the head, the gate stops the same
+# way and returns with queue_back set, for queue_reenter.
 run_gate() {
   [[ -n $tier && $tier != none ]] || return 0
   local out code=0 tip0 key value land_ok="" kind="" ran="" at="" pid every=${RISA_LAND_WATCH:-30} waited=0
@@ -549,13 +570,19 @@ run_gate() {
       waited=$((waited + 1))
       ((waited >= every)) || continue
       waited=0
-      kill -0 "$pid" 2>/dev/null && trunk_needs_sync || continue
+      kill -0 "$pid" 2>/dev/null || continue
+      queue_place
+      [[ -n $queue_back ]] || trunk_needs_sync || continue
       kill -TERM "$pid" 2>/dev/null
       wait "$pid" 2>/dev/null || true
       trap - TERM INT
       trap land_log_end EXIT
       rm -f "$out"
-      echo "$drift_ref moved under the gate ($resync_why): stopping its run"
+      if [[ -n $queue_back ]]; then
+        echo "$queue_back: stopping its run"
+      else
+        echo "$drift_ref moved under the gate ($resync_why): stopping its run"
+      fi
       (cd "$main" && node "$ci_bin" cancel "$tip0") || echo "warning: couldn't cancel every run of ${tip0:0:7}" >&2
       return 0
     done
@@ -636,10 +663,15 @@ typecheck_merge() {
 # gate_then_unsynced → the CI gate, then the unsynced landing; when either finds a
 # trunk move only a sync fixes, land_sync and round again, so the synced tip goes
 # through the gate. A trunk move a gate saw no sign of is judged after it.
-# A flake's one rerun (rerun_flake) rounds again too, to read the gate once more.
+# A flake's one rerun (rerun_flake) rounds again too, to read the gate once more,
+# and a lock lost under the gate (queue_back) goes back to the queue first.
 gate_then_unsynced() {
   while :; do
     run_gate
+    if [[ -n $queue_back ]]; then
+      queue_reenter
+      continue
+    fi
     if [[ -n $gate_rerun ]]; then
       gate_rerun=""
       continue
@@ -736,7 +768,7 @@ queue_enter() {
   local rc=0 idf errf line
   idf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
   errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
-  node "$queue_cli" enter --branch "$branch" 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
+  node "$queue_cli" enter --branch "$branch" ${hot_by:+--hot --by "$hot_by"} 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
   queue_id=$(head -1 "$idf")
   line=$(tail -1 "$errf")
   rm -f "$idf" "$errf"
@@ -748,11 +780,40 @@ queue_enter() {
   elif ((rc)); then
     die "$branch couldn't join the landing queue (land-queue-cli.mjs enter, exit $rc): nothing landed"
   fi
-  if [[ -n $queue_id ]]; then
+  # One holder an entry: a re-entry that got its entry back keeps it; a new entry (the
+  # old one gone) ends the old holder and starts its own.
+  if [[ -n $queue_holder && ($queue_held != "$queue_id" || -z $queue_id) ]]; then
+    kill "$queue_holder" 2> /dev/null || true
+    wait "$queue_holder" 2> /dev/null || true
+    queue_holder="" queue_held=""
+  fi
+  if [[ -n $queue_id && -z $queue_holder ]]; then
     node "$queue_cli" hold --id "$queue_id" --pid $$ < /dev/null > /dev/null 2>&1 &
-    queue_holder=$!
+    queue_holder=$! queue_held=$queue_id
   fi
   queue_head
+}
+# queue_place → in the landing queue, whether this landing is still its head
+# (land-queue-cli.mjs place, one renew): not, it sets queue_back to why. The hub
+# can't answer: nothing set (commit asks again before the merge).
+queue_place() {
+  queue_back=""
+  [[ -n $queue_id ]] || return 0
+  local rc=0
+  node "$queue_cli" place --id "$queue_id" > /dev/null 2>&1 || rc=$?
+  case $rc in
+    1) queue_back="$branch is no longer the landing queue's head (a hot landing passed it)" ;;
+    2) queue_back="$branch's entry is gone from the landing queue (dropped)" ;;
+  esac
+  return 0
+}
+# queue_reenter → a lost lock (queue_back, the gate stopped and its run cancelled):
+# back to queue_enter, which waits where the entry is (passed by a hot one) or joins
+# at the back (gone), then the head's sync; the gate runs again after.
+queue_reenter() {
+  echo "$queue_back: back to the landing queue"
+  queue_back="" resync_why="" unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
+  queue_enter
 }
 # queue_head → at the head (or with the queue skipped): the local trunk up to origin's
 # (dev-sync, under the backlog lock: the landing ahead merged on origin, and the drift
@@ -769,14 +830,30 @@ queue_head() {
   [[ -z $resync_why ]] || land_sync "$resync_why"
 }
 # queue_commit → the queue's go for the merge, after the last land_fence and before
-# the journal starts. Refused (the entry is gone): the landing refuses, nothing landed.
+# the journal starts. Refused (no longer the head, or the entry gone): returns 1 with
+# queue_back set, for queue_reenter; nothing is pushed or merged. The QUEUE_LOSS_MAXth
+# refusal refuses the landing, nothing landed.
 queue_commit() {
   [[ -n $queue_id ]] || return 0
   local rc=0
   node "$queue_cli" commit --id "$queue_id" || rc=$?
   ((rc)) || return 0
   ((rc != 75)) || exit 75
-  die "$branch lost the landing queue's lock before its merge: nothing landed; land again"
+  queue_losses=$((queue_losses + 1))
+  ((queue_losses < QUEUE_LOSS_MAX)) ||
+    die "$branch lost the landing queue's lock before its merge: nothing landed; land again (it lost it $queue_losses times)"
+  queue_back="$branch lost the landing queue's lock before its merge"
+  return 1
+}
+# gate_to_commit → the gate, the last landing check and the queue's go for the merge;
+# a refused go goes back to the queue (queue_reenter) and round again.
+gate_to_commit() {
+  while :; do
+    gate_then_unsynced
+    land_fence
+    queue_commit && return 0
+    queue_reenter
+  done
 }
 # queue_leave → leave the landing queue, once: the holder ends and the entry goes.
 # Called as soon as the merge has succeeded, and from land_log_end on every path out.
@@ -790,6 +867,12 @@ queue_leave() {
   node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
     echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
   return 0
+}
+# hot_line → the landing report's line for a landing sent to the front (--hot), naming
+# whose word it was; none outside the queue, where it changed nothing.
+hot_line() {
+  [[ -n $hot_by && -n $queue_id ]] || return 0
+  if [[ $hot_by == user ]]; then echo "hot lane: by the user"; else echo "hot lane: by a coordinator"; fi
 }
 # push_local_landing → in the landing queue, a local landing's push of the trunk to
 # origin after its merge and before it leaves: fast-forward only (never forced), under
@@ -1226,9 +1309,7 @@ resume_landing() {
 
 if [[ $path == local ]]; then
   queue_enter
-  gate_then_unsynced
-  land_fence
-  queue_commit
+  gate_to_commit
   skeptic_report
   journal_start merge
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" ||
@@ -1241,6 +1322,7 @@ if [[ $path == local ]]; then
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
   [[ -z $local_only ]] || echo "Landed in the local $trunk only: $local_only"
   [[ -z $queue_skipped ]] || echo "Landed without the landing queue: $queue_skipped"
+  hot_line
   [[ -z $tierline ]] || echo "Landed at $tierline"
   [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
   [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
@@ -1371,9 +1453,7 @@ land_in_batch() {
 }
 # With the queue live there is no batch.
 [[ -n $queue_live ]] || land_in_batch
-gate_then_unsynced
-land_fence
-queue_commit
+gate_to_commit
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
 [[ -n $reported ]] || skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
@@ -1392,6 +1472,7 @@ queue_leave
 echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
 [[ -z $queue_skipped ]] || echo "Landed without the landing queue: $queue_skipped"
+hot_line
 [[ -z $tierline ]] || echo "Landed at $tierline"
 [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
 [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
