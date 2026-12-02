@@ -137,18 +137,25 @@ else if (sub === "list") {
 }
 `;
 
-export const landWith = (extra, ...args) =>
-  spawnSync("bash", ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
+// A `pglite:` hub (land-fence.test.mjs) makes the landing queue live, and PGlite's folder
+// belongs to one process while the landing, its holder and each queue call are separate
+// ones: on such a hub the queue goes on a file in the test's root (RISA_LAND_QUEUE_FILE).
+export const landWith = (extra, ...args) => {
+  const env = {
+    ...process.env,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    RISA_PR_THROWAWAY: "1",
+    PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+    ...extra,
+  };
+  if (env.RISA_HUB_URL?.startsWith("pglite:") && !env.RISA_LAND_QUEUE_FILE)
+    env.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
+  return spawnSync("bash", ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
     cwd: repo,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${join(root, "bin")}:${process.env.PATH}`,
-      RISA_PR_THROWAWAY: "1",
-      PR_HEAD: git("rev-parse", "prd/throwaway-x"),
-      ...extra,
-    },
+    env,
   });
+};
 export const land = (...args) => landWith({}, ...args);
 
 /**
