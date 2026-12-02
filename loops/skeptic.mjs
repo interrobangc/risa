@@ -12,6 +12,7 @@
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief design --topic <t> --evidence <file>             a design topic's plan review
+//   brief plan|design … --earlier <file>                   a later round: the last one's findings and fixes
 //   gate <topic>                                           exit 0 when the topic may start: not
 //                                                          flagged design, or its row's go is for its
 //                                                          plan as it is; else 1, the reason printed
@@ -192,7 +193,7 @@ function gate(argv) {
 }
 
 function brief(argv) {
-  const { opts, rest } = parse(argv, ["evidence", "topic"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier"]);
   if (rest.length !== 1)
     fail(
       `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | design --topic <t> --evidence <file>`,
@@ -203,6 +204,14 @@ function brief(argv) {
     evidence = readFileSync(opts.evidence, "utf8");
   } catch {
     fail(`can't read the evidence file ${opts.evidence}`);
+  }
+  let earlier;
+  if (opts.earlier) {
+    try {
+      earlier = readFileSync(opts.earlier, "utf8");
+    } catch {
+      fail(`can't read the earlier round's file ${opts.earlier}`);
+    }
   }
   // The configured project's rules (RISA_CONFIG, else the repo's risa.json).
   const { config, root } = loadConfig();
@@ -216,7 +225,7 @@ function brief(argv) {
       : opts.topic
         ? { topic: opts.topic, text: null }
         : undefined;
-  process.stdout.write(skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan }));
+  process.stdout.write(skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier }));
 }
 
 const [cmd, ...argv] = process.argv.slice(2);
