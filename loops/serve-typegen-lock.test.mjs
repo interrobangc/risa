@@ -4,7 +4,15 @@
 // a worktree of its own, its own machine config, HOME and cache; the typegen is a stub
 // that fails when another runs beside it.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
@@ -39,6 +47,13 @@ const LIMIT = 3 * WAIT + 30;
 // on started.* alone one run could take the folder while the other was still loading
 // lib.sh. The folder is in $GEN_DIR, not the run's working directory, so both runs make
 // the same one whatever lib.sh leaves them in.
+//
+// The busy marker is a file made with noclobber (bash's own O_EXCL open), not a folder
+// made with mkdir: on CI's ubuntu-26.04 the mkdir command (Rust coreutils) isn't
+// exclusive, and both bare runs "made" one folder at once, each held it, never saw an
+// overlap and ran out (RISA-1430; the lock had the same fault, see the shim test). The
+// hold waits for an "overlap" line, whole, so another run's "ran out: the overlap" isn't
+// taken for it.
 const STUB =
   "t=${GEN_TICKS:-600}; i=0; " +
   'if [ -n "$GEN_HOLD" ]; then touch "$GEN_DIR/in.$$"; ' +
@@ -46,11 +61,28 @@ const STUB =
   '[ $i -lt $t ] || { echo "ran out: both in the stub" >> "$GEN_LOG"; exit 8; }; sleep 0.1; i=$((i+1)); done; ' +
   'else while ! grep -q waiting "$GEN_DIR/err" 2>/dev/null; do ' +
   '[ $i -lt $t ] || { echo "ran out: a waiting line" >> "$GEN_LOG"; exit 8; }; sleep 0.1; i=$((i+1)); done; fi; ' +
-  'mkdir "$GEN_DIR/busy" 2>/dev/null || { echo overlap >> "$GEN_LOG"; exit 9; }; ' +
-  'i=0; while [ -n "$GEN_HOLD" ] && ! grep -q overlap "$GEN_LOG"; do ' +
-  '[ $i -lt $t ] || { echo "ran out: the overlap" >> "$GEN_LOG"; rmdir "$GEN_DIR/busy"; exit 8; }; ' +
+  '(set -C; : > "$GEN_DIR/busy") 2>/dev/null || { echo overlap >> "$GEN_LOG"; exit 9; }; ' +
+  'i=0; while [ -n "$GEN_HOLD" ] && ! grep -qx overlap "$GEN_LOG"; do ' +
+  '[ $i -lt $t ] || { echo "ran out: the overlap" >> "$GEN_LOG"; rm -f "$GEN_DIR/busy"; exit 8; }; ' +
   "sleep 0.1; i=$((i+1)); done; " +
-  'rmdir "$GEN_DIR/busy"; echo ran >> "$GEN_LOG"';
+  'rm -f "$GEN_DIR/busy"; echo ran >> "$GEN_LOG"';
+
+/** The mkdir command's own path, for the shim to call. */
+const MKDIR = execFileSync("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).trim();
+
+/** A mkdir like ubuntu-26.04's when two run at once: one that "makes" a folder already
+ * there (the create fails, the folder is there, it calls that made), in DIR/bin; that
+ * folder, for PATH. */
+function nonExclusiveMkdir(/** @type {string} */ dir) {
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "mkdir"),
+    `#!/bin/sh\nfor a; do last=$a; done\n"${MKDIR}" "$@" 2>/dev/null || [ -d "$last" ]\n`,
+  );
+  chmodSync(join(bin, "mkdir"), 0o755);
+  return bin;
+}
 
 /** A sample repo whose typegen is the stub, with a worktree at .loops/w; its paths. */
 function fixture() {
@@ -90,7 +122,7 @@ function fixture() {
     GEN_TICKS: String(WAIT * 10),
   };
   const lock = join(main, ".git", "worktrees", "w", `${config.name}-typegen.lock`);
-  return { main, wt, log, lock, gen, runEnv };
+  return { tmp, main, wt, log, lock, gen, runEnv };
 }
 
 /** One typegen under the lock (bare: without it), from the worktree, as a bash line; its
@@ -114,12 +146,14 @@ const factsOf = (/** @type {string} */ gen, /** @type {string} */ log) =>
   `in ${gen}: ${existsSync(gen) ? readdirSync(gen).join(" ") : "(gone)"}`;
 
 describe("with_typegen_lock", () => {
-  it("runs two typegens started at once in one worktree one after the other", () => {
-    const { main, wt, log, lock, gen, runEnv } = fixture();
+  /** Two locked typegens started at once; with SHIM, under a mkdir that isn't exclusive. */
+  function oneAfterTheOther(shim = false) {
+    const { tmp, main, wt, log, lock, gen, runEnv } = fixture();
+    const env = shim ? { ...runEnv, PATH: `${nonExclusiveMkdir(tmp)}:${runEnv.PATH}` } : runEnv;
     const r = runGroup(
       "bash",
       ["-c", `${oneRun(main)} & a=$!; ${oneRun(main)} & b=$!; wait $a; ra=$?; wait $b; echo "$ra $?"`],
-      { cwd: wt, encoding: "utf8", env: runEnv, limit: LIMIT },
+      { cwd: wt, encoding: "utf8", env, limit: LIMIT },
     );
     const facts = factsOf(gen, log);
     expect(r.stdout.trim(), facts).toBe("0 0");
@@ -127,7 +161,14 @@ describe("with_typegen_lock", () => {
     // The second says it waits, once.
     expect(errOf(gen).match(/waiting for the typegen already running in/g) ?? [], facts).toHaveLength(1);
     expect(existsSync(lock), facts).toBe(false);
-  });
+  }
+
+  it("runs two typegens started at once in one worktree one after the other", () => oneAfterTheOther());
+
+  // CI's ubuntu-26.04 mkdir let both runs take the lock at once (RISA-1430); the shim
+  // makes every second mkdir of one folder "succeed": the old lock mostly let both in here.
+  it("still runs them one after the other where the mkdir command isn't exclusive", () =>
+    oneAfterTheOther(true));
 
   /** Two bare typegens at once, the second's start slowed by DELAY seconds; the log. */
   function bareOverlap(delay = 0) {
