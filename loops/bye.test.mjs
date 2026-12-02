@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk, getAsk } from "./asks.mjs";
-import { byeLines, byeVerdict } from "./bye.mjs";
+import { byeLines, byeVerdict, jobsOf } from "./bye.mjs";
 import { createNotice } from "./notices.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -111,6 +111,43 @@ describe("the verdict", () => {
     expect(lines.at(-1)).toContain(
       "Ask the user about each, one at a time: finish it, hand it off or drop it",
     );
+  });
+
+  // RISA-1507: a worktree or branch the user handed off is left out, and named as handed off.
+  it("leaves out a worktree and a branch handed off, listing one that isn't", () => {
+    const left = {
+      worktrees: ["/r/.loops/w-1", "/r/.loops/w-2"],
+      branches: ["slice/w/3", "slice/w/4"],
+    };
+    const f = facts({ left, handed: ["/r/.loops/w-1", "slice/w/3"] });
+    const v = byeVerdict(f);
+    expect(v.open.map((o) => o.detail)).toEqual(["/r/.loops/w-2", "slice/w/4"]);
+    expect(v.handed).toEqual(["/r/.loops/w-1", "slice/w/3"]);
+    expect(byeLines(f, v).at(-1)).toContain("pnpm prd bye --handed <path-or-branch>");
+
+    // All handed off (a worktree by its folder's name): clean, the line naming them.
+    const all = facts({ left, handed: ["w-1", "/r/.loops/w-2", "slice/w/3", "slice/w/4"] });
+    const clean = byeVerdict(all);
+    expect(clean.clean).toBe(true);
+    expect(byeLines(all, clean)[0]).toBe(
+      "bye: prd-w (prd) is clean: nothing open; handed off: /r/.loops/w-1, /r/.loops/w-2, slice/w/3, slice/w/4.",
+    );
+  });
+
+  it("counts no shell running the context hook as a background job", () => {
+    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "$(dirname "$RISA_CONTEXT_HOOK")/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [201, { ppid: 100, args: hook }],
+      [202, { ppid: 100, args: "sh /opt/risa/loops/context-link.sh /opt/risa/loops/context.mjs hook" }],
+      [203, { ppid: 100, args: "bash -c node /opt/risa/loops/context.mjs hook" }],
+      [204, { ppid: 100, args: "bash -c sleep 30" }],
+      [205, { ppid: 100, args: "/bin/zsh -c node my-context.mjs" }],
+      [206, { ppid: 100, args: "node server.mjs" }],
+      [207, { ppid: 204, args: "bash -c sleep 30" }],
+      [208, { ppid: 100, args: "bash -c risa bye" }],
+    ]);
+    expect(jobsOf(table, 100, new Set([208])).map((j) => j.pid)).toEqual([204, 205]);
   });
 
   it("lists notices to read without blocking, and a slice ends nothing", () => {
@@ -383,6 +420,31 @@ describe("pnpm prd bye", () => {
         git(main, "branch", "-q", "-D", "prd/h");
       }
     });
+  });
+
+  it("--handed records a worktree handed off in the session's record; later runs leave it out", async () => {
+    const wt = join(loops, "w-5");
+    git(main, "worktree", "add", "-q", "-b", "slice/w/5", wt, "dev");
+    try {
+      const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w" };
+      const open = await bye({ ...session, STUB_ARGS: "--dry-run" });
+      expect(open.code, open.out).toBe("3");
+      expect(open.out).toContain(`a worktree still out: ${wt}`);
+
+      rmSync(state, { recursive: true, force: true });
+      const handed = await bye({ ...session, STUB_ARGS: `--json --handed ${wt}` });
+      expect(handed.code, handed.out).toBe("0");
+      const rec = JSON.parse(readFileSync(join(loops, ".sessions/prd-w.json"), "utf8"));
+      expect(rec.handedOff).toEqual([wt]);
+
+      rmSync(state, { recursive: true, force: true });
+      const again = await bye({ ...session, STUB_ARGS: "--dry-run" });
+      expect(again.code, again.out).toBe("0");
+      expect(again.out).toContain(`is clean: nothing open; handed off: ${wt} (dry run`);
+    } finally {
+      git(main, "worktree", "remove", "--force", wt);
+      git(main, "branch", "-q", "-D", "slice/w/5");
+    }
   });
 
   it("a slice reports only: it never ends the claude it runs under, and its stack is open", async () => {
