@@ -153,10 +153,12 @@ export function namesCommand(test, command) {
  * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript), and
  * for prd.sh changed only in its help (`help`: the commands helpCommands read, null for
  * any other change) the tests running prd.sh's help and those naming the commands; the
- * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. `full` with
- * the files it can't place (a module no test imports, a script no test runs, any other
+ * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. A deleted
+ * module or script goes the same way, its importers still naming it, and a deleted test
+ * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
+ * place (a module no test imports, a script no test runs, any other
  * file): the whole tooling tests run.
- * @param {string[]} changed files changed against the base, deleted ones dropped
+ * @param {string[]} changed files changed against the base, deleted ones too
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ help?: string[] | null, guards?: { test: string, reads: RegExp }[] }} [opts]
  * @returns {{ mode: "narrow", tests: string[] } | { mode: "full", unplaced: string[] }}
@@ -171,8 +173,11 @@ export function diffTests(changed, tests, { help = null, guards = GUARD_TESTS } 
     if (f.endsWith(".md")) continue;
     /** @type {string[]} */
     let hits;
-    if (TEST_FILE.test(f)) hits = have.has(f) ? [f] : [];
-    else if (MODULE.test(f)) hits = importerTests([f], tests);
+    if (TEST_FILE.test(f)) {
+      if (have.has(f)) picked.add(f);
+      continue;
+    }
+    if (MODULE.test(f)) hits = importerTests([f], tests);
     else if (f === PRD_SH && help)
       hits = tests
         .filter(
@@ -205,7 +210,7 @@ export function diffTests(changed, tests, { help = null, guards = GUARD_TESTS } 
 export function repoDiffTests(root, base) {
   const git = (/** @type {string[]} */ ...args) =>
     spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  const diff = git("diff", "--name-only", "--no-renames", "--diff-filter=d", `${base}...HEAD`);
+  const diff = git("diff", "--name-only", "--no-renames", `${base}...HEAD`);
   const ls = git("ls-files", "-z");
   if (diff.status !== 0 || ls.status !== 0) return null;
   const changed = diff.stdout.split("\n").filter(Boolean);

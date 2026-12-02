@@ -379,7 +379,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: a named script\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 7: deletions\n\nStack: no · Reads: a · Tests: unit\n";
   let aff, base;
   const git = (...a) => spawnSync("git", ["-C", aff, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -391,6 +392,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
         "src/x.mjs": "export const x = 1;\n",
         "src/gone.mjs": "export const gone = 1;\n",
         "loops/land.test.mjs": "// drives land.sh\n",
+        "src/old.mjs": "export const old = 1;\n",
+        "src/old.test.mjs": 'import { old } from "./old.mjs";\n',
       },
     });
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
@@ -417,6 +420,10 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       writeFileSync(join(aff, script), `${readFileSync(join(aff, script), "utf8")}# changed\n`);
       git("commit", "-qam", `slice ${n}`);
     }
+    // Slice 7 deletes a script a test names and a module a test imports (RISA-1574).
+    git("checkout", "-q", "-B", "part/t/7", base);
+    git("rm", "-q", "loops/land.sh", "src/old.mjs");
+    git("commit", "-qm", "slice 7");
     mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
     chmodSync(join(aff, "node_modules/.bin/vitest"), 0o755);
@@ -472,6 +479,15 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain("affected: loops/land.sh loops/land.test.mjs\n");
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
+  });
+
+  it("keeps a deleted script and module: their naming and importing tests run, not the deleted files (RISA-1574)", () => {
+    const r = on("part/t/7", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("its 2 changed file(s) affect");
+    expect(r.out).toContain("which no import reaches: loops/land.test.mjs src/old.test.mjs.");
+    expect(r.out).toContain("affected: loops/land.test.mjs src/old.test.mjs\n");
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs src/old.test.mjs`]);
   });
 
   it("runs the whole tooling tests for a changed script no test names", () => {
