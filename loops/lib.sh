@@ -1210,13 +1210,15 @@ _backlog_lock_taking() { :; }
 # (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
 # The lock is made with _mkdir_excl, never the mkdir command (RISA-1430).
 with_typegen_lock() {
-  local dir=$1 lock me said="" status
+  local dir=$1 lock me said="" status holder
   shift
   lock="$(git -C "$dir" rev-parse --absolute-git-dir)/$project_name-typegen.lock" || return 1
   me=${BASHPID:-$$}
   until _mkdir_excl "$lock" && _typegen_lock_own "$lock" "$me"; do
     if [[ -z $said ]]; then
-      echo "waiting for the typegen already running in $dir to finish (pid $(_typegen_lock_pid "$lock"); $lock)" >&2
+      holder=$(_typegen_lock_pid "$lock")
+      if [[ -n $holder ]]; then holder="pid $holder; $lock"; else holder="holder not recorded yet; $lock"; fi
+      echo "waiting for the typegen already running in $dir to finish ($holder)" >&2
       said=1
     fi
     if _typegen_lock_dead "$lock" && _take_dead_typegen_lock "$lock" "$me"; then break; fi
@@ -1241,7 +1243,7 @@ _typegen_lock_pid() { sed -n 1p "$1/holder" 2>/dev/null; }
 # no holder yet is dead only past 10 s (its maker died between the two steps).
 _typegen_lock_dead() {
   local pid="" started=""
-  { read -r pid; read -r started; } < "$1/holder" 2>/dev/null || true
+  { { read -r pid; read -r started; } < "$1/holder"; } 2>/dev/null || true
   if [[ -z $pid ]]; then
     [[ -d $1 ]] && _lock_older "$1" 10
     return
