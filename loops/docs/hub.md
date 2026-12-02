@@ -41,11 +41,11 @@ One per machine (`loops/state-tender.mjs`), started by the watchdog, scans every
 
 ## The landing queue
 
-With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back, not a backlog-only push or `--resume`. Order: a merging head, hot entries (`risa land --hot --by-user|--by-coordinator`), arrival. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s); past `RISA_LAND_QUEUE_CAP` minutes (30) a head not merging is dropped and the coordinator hears. `risa land --queue` prints it. A down or old hub stops them all.
+With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back, not a backlog-only push or `--resume` (bar a quarantine commit). Order: a merging head, hot entries (`risa land --hot --by-user|--by-coordinator`), arrival. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s); past `RISA_LAND_QUEUE_CAP` minutes (30) a head not merging is dropped, the coordinator told. `risa land --queue` prints it. A down or old hub stops them all.
 
 ## Degraded mode
 
-On `HubDown` or `HubOld` a send queues, a claim wrapper writes nothing, `claimsNow` answers from a cache, and for 30 s calls answer down untried. Records and answers have no fallback: a write retries next due tick, a read fails. Landings and a ship's merge-back wait for the hub.
+On `HubDown` or `HubOld` a send queues, a claim wrapper writes nothing, `claimsNow` answers from a cache, and for 30 s calls answer down untried. Records and answers have no fallback: a write retries next due tick, a read fails. Landings and merge-backs wait for it.
 
 ## Dumps and the drill
 
