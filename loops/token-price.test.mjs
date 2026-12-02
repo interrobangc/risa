@@ -4,7 +4,18 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PRICES, format, parseArgs, priceOf, readUses, tally } from "./token-price.mjs";
+import {
+  BASE_MODEL,
+  PRICES,
+  format,
+  formatWeights,
+  parseArgs,
+  priceOf,
+  readUses,
+  tally,
+  weightedTokens,
+  weights,
+} from "./token-price.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -130,5 +141,47 @@ describe("token-price", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/claude-opus-5-5/);
     expect(r.stdout).toMatch(/change per day/);
+  });
+
+  it("weighs a row at the rate card over Opus 5.5 input; an unpriced model sums", () => {
+    expect(BASE_MODEL).toBe("claude-opus-5-5");
+    expect(weightedTokens({ model: "claude-opus-5-5", input: 1 })).toBe(1);
+    expect(weightedTokens({ model: "claude-opus-5-5", cacheRead: 1 })).toBeCloseTo(0.05);
+    expect(weightedTokens({ model: "claude-sonnet-5-5", cacheRead: 1 })).toBeCloseTo(0.025);
+    expect(weightedTokens({ model: "claude-opus-5-5", cacheWrite: 3, cacheWrite1h: 1 })).toBeCloseTo(
+      2 * 1.25 + 2,
+    );
+    expect(
+      weightedTokens({ model: "claude-unknown-9", input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }),
+    ).toBe(10);
+  });
+
+  it("weighs by a custom price table when given one", () => {
+    const prices = {
+      "claude-opus-5-5": { input: 10, output: 10, write5m: 10, write1h: 10, read: 1 },
+      "claude-fictional-1": { input: 20, output: 40, write5m: 20, write1h: 20, read: 5 },
+    };
+    expect(weightedTokens({ model: "claude-opus-5-5", cacheRead: 1 }, prices)).toBeCloseTo(0.1);
+    expect(weightedTokens({ model: "claude-fictional-1", output: 1, cacheRead: 2 }, prices)).toBeCloseTo(5);
+    expect(weightedTokens({ model: "claude-sonnet-5-5", input: 7 }, prices)).toBe(7);
+  });
+
+  it("prints each model's weights, as text and as JSON", () => {
+    const w = weights();
+    expect(Object.keys(w)).toEqual(Object.keys(PRICES));
+    expect(w["claude-opus-5-5"]).toEqual({ input: 1, output: 5, write5m: 1.25, write1h: 2, read: 0.05 });
+    expect(w["claude-sonnet-5-5"].read).toBeCloseTo(0.025);
+    const text = formatWeights(w);
+    for (const model of Object.keys(PRICES)) expect(text).toMatch(new RegExp(`^${model} `, "m"));
+    expect(parseArgs(["--weights", "--json"])).toEqual({ weights: true, json: true });
+    expect(() => parseArgs(["--weights", "--bogus"])).toThrow(/unknown argument --bogus/);
+
+    const script = join(HERE, "token-price.mjs");
+    const plain = spawnSync(process.execPath, [script, "--weights"], { encoding: "utf8" });
+    expect(plain.status).toBe(0);
+    for (const model of Object.keys(PRICES)) expect(plain.stdout).toContain(model);
+    const json = spawnSync(process.execPath, [script, "--weights", "--json"], { encoding: "utf8" });
+    expect(json.status).toBe(0);
+    expect(JSON.parse(json.stdout)).toEqual(w);
   });
 });

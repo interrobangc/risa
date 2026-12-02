@@ -13,6 +13,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A denied command ends that line of work:** the loop and orchestrator handbooks now say a command the permissions deny is reported (what, and what for) in the hand-off or to the orchestrator, coordinator or user, never reached another way (another tool or command, an exact path after a denied wildcard); only a command refused for chaining steps is split. An orchestrator briefs its slice agents the same. A project does nothing (RISA-1702).
 - **A lone urgent item goes to a hotfix:** with exactly one `fixes-urgent` item waiting and no urgent orchestrator, the dispatcher runs `risa hotfix urgent-<n> --item RISA-<n> --by agent --open` instead of a one-item wave; a running urgent orchestrator closes at the hand-over with one item left. Each live `hotfix-urgent-*` holds a fixes lane and respects the machine cap; `risa dispatch --wave-go fixes-urgent` forces a wave once. A project does nothing (RISA-1659).
 
+### Other changes
+
+- **`risa metrics escapes` sets common files aside:** a file changed by more than 10% of the landings read (and at least 3) no longer matches a bug by the files rule; reopen and named still match. The report adds a line counting them, and `--json` adds `common`. A project does nothing (RISA-1611).
+- **Every `risa land` refusal after its exit trap names a cause** in the run log's land-end event (stale-head, codex, docs-budget, precondition, resume, skeptic, tier, tip-moved, ci, queue, gh, beside drift, brake, time-gate, fence, usage); `loops/land-causes.test.mjs` fails on a `die` with none. A project does nothing (RISA-1663).
+- **One token weighting:** `node loops/token-price.mjs --weights [--json]` prints each model's input, output, cache-write and cache-read weights as fractions of Opus 5.5 input; `risa cost` and the analyses take theirs from it (a cache read weighs 0.05 on Opus 5.5). A project does nothing (RISA-1666).
+
 ## v0.6.10
 
 ### Changes a project may need to act on

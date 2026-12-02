@@ -1,12 +1,19 @@
 // Bug escapes (RISA-1544): the bugs filed against a landing within seven days of it,
 // for `risa metrics escapes`, to see whether faster landing lets more bugs through.
 //
-//   - escapes({ landings, bugs, filesOf, days }): pure. Per landing (newest first, as
-//     given), the bugs it let through and the rules each matched, a bug counted once
-//     per landing however many rules match:
+//   - escapes({ landings, bugs, filesOf, days, share, floor }): pure. Per landing
+//     (newest first, as given), the bugs it let through and the rules each matched, a
+//     bug counted once per landing however many rules match:
 //       reopen  a reopen note on one of the landing's items, dated in the window;
 //       named   a bug filed in the window whose first note names one of its items;
-//       files   a bug filed in the window whose fix commit touches a file it changed.
+//       files   a bug filed in the window whose fix commit touches a file it changed,
+//               common files aside.
+//     A common file is one changed by more than SHARE (0.1) of the landings given and by
+//     at least FLOOR (3) of them (RISA-1611): hot files like loops/prd.sh change in
+//     nearly every landing, so they would match almost any bug. Only the files rule
+//     sets them aside; reopen and named still match through such a landing. Returns
+//     { landings, common }: the per-landing list and the common files (most changed
+//     first).
 //     The window is the landing's UTC day to DAYS (7) days after it, by day: a bug
 //     filed eight days after counts for none. A bug the landing itself carries (its id
 //     among the landing's) is its fix, never its escape, except by reopen.
@@ -22,7 +29,7 @@
 //     since `backlog list --json` carries no notes.
 //   - filesIn(repo): a commit's changed files, by git ([] when it can't be read).
 //   - formatEscapes(result, since): the text report: a line per landing with escapes,
-//     then the totals.
+//     then the totals, then how many common files were set aside (naming up to five).
 import { execFileSync } from "node:child_process";
 
 import { backlogIds, loadConfig } from "./config.mjs";
@@ -38,17 +45,35 @@ const dayOf = (t) => new Date(Date.parse(t)).toISOString().slice(0, 10);
  */
 
 /**
- * @param {{ landings: Landing[], bugs: Bug[], filesOf: (commit: string) => string[], days?: number }} input
- * @returns {(Landing & { escapes: Escape[] })[]}
+ * The files changed by more than `share` of the landings and by at least `floor` of
+ * them, most changed first (then by name).
+ * @param {Landing[]} landings @param {number} share @param {number} floor
+ * @returns {string[]}
  */
-export function escapes({ landings, bugs, filesOf, days = 7 }) {
+function commonFiles(landings, share, floor) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const l of landings) for (const f of new Set(l.files)) counts.set(f, (counts.get(f) ?? 0) + 1);
+  return [...counts]
+    .filter(([, n]) => n >= floor && n > share * landings.length)
+    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([f]) => f);
+}
+
+/**
+ * @param {{ landings: Landing[], bugs: Bug[], filesOf: (commit: string) => string[], days?: number, share?: number, floor?: number }} input
+ * @returns {{ landings: (Landing & { escapes: Escape[] })[], common: string[] }}
+ */
+export function escapes({ landings, bugs, filesOf, days = 7, share = 0.1, floor = 3 }) {
+  const common = commonFiles(landings, share, floor);
+  const aside = new Set(common);
   /** @type {Map<string, string[]>} */
   const files = new Map();
   const touched = (/** @type {string} */ c) => {
     if (!files.has(c)) files.set(c, filesOf(c) ?? []);
     return /** @type {string[]} */ (files.get(c));
   };
-  return landings.map((l) => {
+  const result = landings.map((l) => {
     const start = Date.parse(dayOf(l.date));
     const inWindow = (/** @type {string | null} */ d) => {
       if (!d || Number.isNaN(Date.parse(d))) return false;
@@ -56,7 +81,7 @@ export function escapes({ landings, bugs, filesOf, days = 7 }) {
       return n >= 0 && n <= days;
     };
     const ids = new Set(l.ids);
-    const changed = new Set(l.files);
+    const changed = new Set(l.files.filter((f) => !aside.has(f)));
     /** @type {Escape[]} */
     const out = [];
     for (const b of bugs) {
@@ -71,10 +96,11 @@ export function escapes({ landings, bugs, filesOf, days = 7 }) {
     }
     return { ...l, escapes: out };
   });
+  return { landings: result, common };
 }
 
-/** @param {ReturnType<typeof escapes>} result */
-export function escapeTotals(result) {
+/** @param {ReturnType<typeof escapes>} escaped */
+export function escapeTotals({ landings: result }) {
   const withEscapes = result.filter((l) => l.escapes.length).length;
   return {
     landings: result.length,
@@ -166,8 +192,9 @@ export async function readBugs(main, config = loadConfig().config) {
 
 const pct = (/** @type {number | null} */ r) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);
 
-/** @param {ReturnType<typeof escapes>} result @param {string} [since] */
-export function formatEscapes(result, since) {
+/** @param {ReturnType<typeof escapes>} escaped @param {string} [since] */
+export function formatEscapes(escaped, since) {
+  const { landings: result, common } = escaped;
   const out = [`Bug escapes${since ? ` since ${since}` : ""} (bugs filed within 7 days of a landing)`];
   for (const l of result) {
     if (!l.escapes.length) continue;
@@ -175,11 +202,15 @@ export function formatEscapes(result, since) {
     const bugs = l.escapes.map((e) => `${e.id} ${e.rules.join(", ")}`).join("; ");
     out.push(`  ${dayOf(l.date)} ${l.sha.slice(0, 8)}${ids}: ${bugs}`);
   }
-  const t = escapeTotals(result);
+  const t = escapeTotals(escaped);
   out.push(
     t.landings
       ? `Landings: ${t.landings}, ${t.withEscapes} with escapes (${pct(t.rate)}); escapes ${t.escapes}`
       : "Landings: none in the range",
+  );
+  const named = common.slice(0, 5).join(", ") + (common.length > 5 ? `, and ${common.length - 5} more` : "");
+  out.push(
+    `Common files set aside from the files rule: ${common.length}${common.length ? ` (${named})` : ""}`,
   );
   return out.join("\n");
 }

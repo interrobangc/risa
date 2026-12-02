@@ -1,10 +1,9 @@
 // Weighted tokens per landed item per day (RISA-1543), for `risa cost --items`: did a
 // change make items cheaper?
 //
-//   - weighted(row, prices): a cost row's price at token-price.mjs's PRICES (the 1-hour
-//     part of its cache write at write1h, the rest at write5m) over Opus 5.5's input price
-//     per token: one Opus 5.5 input token weighs 1. A model PRICES doesn't know counts its
-//     raw tokens (costPerItem lists it as unpriced).
+//   - weighted(row, prices): token-price.mjs's weightedTokens, the one weighting: a cost
+//     row's price at PRICES over Opus 5.5's input price per token. A model PRICES doesn't
+//     know counts its raw tokens (costPerItem lists it as unpriced).
 //   - landedByDay(repo, trunk, { since, until }): the distinct backlog ids in feat and fix
 //     subjects on the trunk's first-parent history, each on the UTC day (the committer's)
 //     of the last such commit naming it; the range (UTC days, inclusive) keeps the days
@@ -23,10 +22,9 @@ import { execFileSync } from "node:child_process";
 
 import { parseRegistry } from "../backlog/registry.mjs";
 import { backlogIds } from "./config.mjs";
-import { PRICES, priceOf } from "./token-price.mjs";
+import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
 
-/** The model whose input price per token is a weighted token's. */
-export const BASE_MODEL = "claude-opus-5-5";
+export { BASE_MODEL };
 /** The kinds, in report order. */
 export const ITEM_KINDS = /** @type {const} */ (["fix", "design", "feature"]);
 /** A line's part of the split. */
@@ -39,24 +37,8 @@ const PARTS = /** @type {const} */ (["planning", "orchestration", "slices"]);
  * @typedef {"fix" | "design" | "feature"} Kind
  */
 
-const n = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? v : 0);
-
-/** ROW's weighted tokens; an unpriced model's raw tokens. @param {CostRow} row */
-export function weighted(row, prices = PRICES) {
-  const p = priceOf(row.model, prices);
-  const base = priceOf(BASE_MODEL, prices) ?? PRICES[BASE_MODEL];
-  const write1h = Math.min(n(row.cacheWrite1h), n(row.cacheWrite));
-  const write5m = n(row.cacheWrite) - write1h;
-  if (!p) return n(row.input) + n(row.output) + n(row.cacheRead) + n(row.cacheWrite);
-  return (
-    (n(row.input) * p.input +
-      n(row.output) * p.output +
-      write5m * p.write5m +
-      write1h * p.write1h +
-      n(row.cacheRead) * p.read) /
-    base.input
-  );
-}
+/** ROW's weighted tokens: token-price.mjs's one weighting, under its old name. */
+export const weighted = weightedTokens;
 
 const dayOf = (/** @type {string} */ t) => new Date(Date.parse(t)).toISOString().slice(0, 10);
 const FEAT_FIX = /^(?:feat|fix)(?:\([^)]*\))?!?:/;
