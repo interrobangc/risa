@@ -248,6 +248,42 @@ describe("a verdict file", () => {
     expect(lines).toContain("  time: components-2 (components) 330 s, warn, not armed");
     expect(exitFor("time")).toBe(6);
   });
+
+  it("prints a time breach's detail lines under its line, in order", () => {
+    const v = JSON.parse(readFileSync(new URL("branch-time-failure.json", FIXTURES), "utf8"));
+    const first = {
+      job: "components-1",
+      measure: "components",
+      seconds: 420,
+      verdict: "fail",
+      detail: ["total 420 s over ceiling 300 s", "new: a.test.tsx 40 s, 12 tests"],
+    };
+    const next = { job: "components-2", measure: "components", seconds: 330, verdict: "fail" };
+    const lines = verdictLines({ ...v, time: { ...v.time, breaches: [first, next] } });
+    const at = lines.indexOf("  time: components-1 (components) 420 s, fail");
+    expect(at).toBeGreaterThan(0);
+    expect(lines.slice(at + 1, at + 4)).toEqual([
+      "    total 420 s over ceiling 300 s",
+      "    new: a.test.tsx 40 s, 12 tests",
+      "  time: components-2 (components) 330 s, fail",
+    ]);
+  });
+
+  it("prints a breach with no, empty, malformed or mixed detail as before", () => {
+    const v = JSON.parse(readFileSync(new URL("branch-time-failure.json", FIXTURES), "utf8"));
+    const base = { job: "unit-1", measure: "unit", seconds: 400, verdict: "fail" };
+    const printed = (/** @type {unknown} */ detail) =>
+      verdictLines({ ...v, time: { ...v.time, breaches: [{ ...base, detail }] } }).filter((l) =>
+        /^ {2}time: |^ {4}/.test(l),
+      );
+    const plain = ["  time: unit-1 (unit) 400 s, fail"];
+    expect(printed(undefined)).toEqual(plain);
+    expect(printed([])).toEqual(plain);
+    expect(printed("total 400 s")).toEqual(plain);
+    expect(printed({ 0: "x" })).toEqual(plain);
+    expect(printed(null)).toEqual(plain);
+    expect(printed([3, "kept", null, { a: 1 }])).toEqual([...plain, "    kept"]);
+  });
 });
 
 describe("ci run", () => {
