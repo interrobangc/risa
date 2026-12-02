@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+// The landing queue's command (landing-queue), for land.sh: the wait
+// (loops/land-queue-wait.mjs) a verb at a time. The project is the config's (RISA_CONFIG)
+// store name, as land-fence.mjs and coordinator.mjs read it; the machine
+// live-backend.mjs thisMachine; the session RISA_SESSION_NAME.
+//
+//   enter --branch B [--kind land|ship] [--hot --by user|coordinator]
+//                     waits to be the head; prints the id alone on stdout, progress on
+//                     stderr; not live: prints nothing. Exit 0; 1 refused.
+//   hold --id N --pid P   renews while P lives, then leaves: exit 0, or 1 when the entry is gone
+//   place --id N          exit 0 head, 1 waiting, 2 gone
+//   commit --id N         exit 0, or 1 refused
+//   leave --id N          exit 0
+//   note <text…>          one coordinator note for the project (notes.add)
+//   list                  one line an entry: place, branch, kind, machine (session), hot and by
+//                         whom, minutes waiting or holding; `the queue is empty`; not live:
+//                         `no queue: this project has no hub`
+//
+// The hub can't answer: the fence's line on stderr, exit 75. A usage error or a config that
+// doesn't load: exit 2.
+import { ConfigError, loadConfig } from "./config.mjs";
+import { isMain } from "./is-main.mjs";
+import { thisMachine } from "./live-backend.mjs";
+import { storeNameOf } from "./peers.mjs";
+import { HOT_BY, KINDS } from "./land-queue.mjs";
+import {
+  QueueDown,
+  QueueRefused,
+  commit,
+  defaultCall,
+  downLine,
+  enter,
+  hold,
+  leave,
+  list,
+  place,
+  queueLive,
+  unserved,
+} from "./land-queue-wait.mjs";
+
+/** The exit code for a hub that can't answer (EX_TEMPFAIL). */
+export const DOWN_EXIT = 75;
+
+const USAGE =
+  "usage: land-queue-cli.mjs enter --branch B [--kind land|ship] [--hot --by user|coordinator]" +
+  " | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list";
+
+/** One list line for entry E at PLACE, NOW in ms. */
+export function entryLine(e, place, now) {
+  const since = Date.parse(place === 0 ? (e.headAt ?? e.enqueuedAt) : e.enqueuedAt);
+  const mins = Math.max(0, Math.floor((now - since) / 60_000));
+  return [
+    String(place),
+    e.branch,
+    e.kind ?? "land",
+    `${e.machine}${e.session ? ` (${e.session})` : ""}`,
+    ...(e.hot ? [`hot (${e.hotBy ?? "?"})`] : []),
+    `${place === 0 ? "holding" : "waiting"} ${mins} min`,
+  ].join("  ");
+}
+
+/**
+ * The command; resolves to the exit code.
+ * @param {string[]} argv
+ * @param {{ env?: NodeJS.ProcessEnv, out?: (s: string) => void, err?: (s: string) => void,
+ *   call?: Function, config?: Record<string, any>, store?: any, live?: boolean }} [io]
+ * @returns {Promise<number>}
+ */
+export async function main(argv, io = {}) {
+  const { env = process.env } = io;
+  const out = io.out ?? ((s) => void process.stdout.write(`${s}\n`));
+  const err = io.err ?? ((s) => void process.stderr.write(`${s}\n`));
+  const [verb, ...rest] = argv;
+  /** @type {Record<string, string | true>} */
+  const opts = {};
+  const words = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (verb !== "note" && a.startsWith("--")) {
+      const k = a.slice(2);
+      if (k === "hot") opts.hot = true;
+      else opts[k] = rest[++i] ?? "";
+    } else words.push(a);
+  }
+  const usage = (why = "") => {
+    err(why ? `land-queue: ${why}\n${USAGE}` : USAGE);
+    return 2;
+  };
+  if (!["enter", "hold", "place", "commit", "leave", "note", "list"].includes(verb)) return usage();
+  if (verb !== "note" && words.length) return usage(`unexpected ${words.join(" ")}`);
+  const num = (k) => {
+    const n = Number(opts[k]);
+    return typeof opts[k] === "string" && Number.isSafeInteger(n) && n > 0 ? n : null;
+  };
+  let config = io.config;
+  if (!config)
+    try {
+      config = loadConfig({ env }).config;
+    } catch (e) {
+      if (e instanceof ConfigError) {
+        err(`land-queue: ${e.problems.join("; ")}`);
+        return 2;
+      }
+      throw e;
+    }
+  const project = storeNameOf(config);
+  const live = io.live ?? queueLive({ config, store: io.store, env });
+  const call = io.call ?? defaultCall(env);
+  const base = { project, env, call, live };
+
+  try {
+    if (verb === "enter") {
+      const branch = opts.branch;
+      if (typeof branch !== "string" || !branch) return usage("enter needs --branch");
+      const kind = typeof opts.kind === "string" ? opts.kind : "land";
+      if (!KINDS.includes(kind)) return usage(`no kind ${kind} (${KINDS.join(", ")})`);
+      const hot = opts.hot === true;
+      const by = typeof opts.by === "string" ? opts.by : null;
+      if (hot && !HOT_BY.includes(by ?? "")) return usage(`--hot needs --by ${HOT_BY.join("|")}`);
+      if (!hot && by) return usage("--by goes with --hot");
+      const r = await enter({
+        ...base,
+        branch,
+        kind,
+        hot,
+        hotBy: by,
+        machine: thisMachine(env),
+        session: env.RISA_SESSION_NAME || null,
+        log: err,
+      });
+      if (r.id != null) out(String(r.id));
+      return 0;
+    }
+    if (verb === "note") {
+      const text = words.join(" ").trim();
+      if (!text) return usage("note needs a text");
+      if (!live) {
+        err("no queue: this project has no hub");
+        return 0;
+      }
+      try {
+        await call("notes.add", { project, text });
+      } catch (e) {
+        if (unserved(e)) throw new QueueDown(downLine(project, e), { cause: e });
+        throw e;
+      }
+      return 0;
+    }
+    if (verb === "list") {
+      if (!live) {
+        out("no queue: this project has no hub");
+        return 0;
+      }
+      const entries = await list(base);
+      if (!entries.length) out("the queue is empty");
+      const now = Date.now();
+      entries.forEach((e, i) => out(entryLine(e, i, now)));
+      return 0;
+    }
+    const id = num("id");
+    if (id == null) return usage(`${verb} needs --id N`);
+    if (verb === "hold") {
+      const pid = num("pid");
+      if (pid == null) return usage("hold needs --pid P");
+      return (await hold({ ...base, id, pid })).gone ? 1 : 0;
+    }
+    if (verb === "place") return { head: 0, waiting: 1, gone: 2 }[await place({ ...base, id })];
+    if (verb === "commit") {
+      const r = await commit({ ...base, id });
+      if (!r.ok) err(`land: ${r.refused}`);
+      return r.ok ? 0 : 1;
+    }
+    await leave({ ...base, id });
+    return 0;
+  } catch (e) {
+    if (e instanceof QueueDown) {
+      err(e.message);
+      return DOWN_EXIT;
+    }
+    if (e instanceof QueueRefused) {
+      err(e.message);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+if (isMain(import.meta.url))
+  main(process.argv.slice(2)).then(
+    (code) => (process.exitCode = code),
+    (e) => {
+      process.stderr.write(`land-queue: ${e instanceof Error ? e.message : e}\n`);
+      process.exitCode = 1;
+    },
+  );
