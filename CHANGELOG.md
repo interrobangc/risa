@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.10
+
 ### Changes a project may need to act on
 
 - **A fixes topic cuts a wave only at the wave minimum:** a non-urgent fixes topic now starts, and rotates into its next wave, only with the wave minimum of items waiting (default 3, was 1); under it the hand-over closes the topic and frees its lane. `fixes-urgent` is exempt. The minimum is the stored `risa dispatch --wave-min <n>` (read every tick, no restart), else `RISA_FIXES_MIN`, else 3. New `risa dispatch --wave-go <topic> --by user|coordinator --why <text>` lets one wave through below the minimum (the start or hand-over spends it and logs who and why; `none` takes it back). A project with fixes topics expects them to wait for three items, or sets the minimum (RISA-1658).
