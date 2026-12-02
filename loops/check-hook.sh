@@ -65,8 +65,10 @@
 # imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
 # shell script; RISA-1284) adds the test files that run it (check-plan.mjs
 # --script-tests, one pass over the tests' text; RISA-1440: named for it, or spawning,
-# sourcing or copying it, a mere mention left to CI); one that no test runs makes the
-# tooling step run the whole tooling tests, not just the changed test files.
+# sourcing or copying it, a mere mention left to CI; loops/prd.sh changed only in its
+# help lines and case arms, only those of its tests naming the commands they touch,
+# RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
+# not just the changed test files.
 #
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
@@ -199,7 +201,7 @@ changed_files() {
     [[ -z $f || -e $top/$f ]] || gone+=("$f")
   done <<< "$diff"
   ((${#changed[@]})) || return 0
-  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top") || {
+  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top" --base "$base") || {
     echo "The slice check can't tell which tests name the scripts the slice changed." >&2
     exit 2
   }
