@@ -1,0 +1,250 @@
+// cost-items.mjs: the weighting, the per-item report on fixture rows and landings, the
+// registry's kinds, and landedByDay on a temp repo. Every project, topic and id is made up.
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { SECTION } from "../backlog/registry.mjs";
+import { backlogIds } from "./config.mjs";
+import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
+const OPUS = "claude-opus-5-5";
+const HAIKU = "claude-haiku-5-5";
+const D1 = "2026-03-02";
+const D2 = "2026-03-03";
+
+/** A cost row: MODEL, the counts given, LINE, TOPIC, at noon on DAY (undated without). */
+const row = (model, counts, { line = "orchestration", topic = "garden", day = D1 } = {}) => ({
+  model,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  ...counts,
+  line,
+  topic,
+  at: day ? `${day}T12:00:00.000Z` : null,
+});
+
+/** Numbers rounded to 6 places, to compare float sums. */
+const round = (v) =>
+  typeof v === "number"
+    ? Math.round(v * 1e6) / 1e6
+    : Array.isArray(v)
+      ? v.map(round)
+      : v && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round(x)]))
+        : v;
+
+describe("weighted", () => {
+  it("weighs one Opus 5.5 input token 1, and each other kind its price ratio", () => {
+    expect(weighted(row(OPUS, { input: 1 }))).toBe(1);
+    expect(weighted(row(OPUS, { cacheRead: 1 }))).toBeCloseTo(0.05);
+    expect(weighted(row(OPUS, { cacheWrite: 1 }))).toBeCloseTo(1.25);
+    expect(weighted(row(OPUS, { cacheWrite: 1, cacheWrite1h: 1 }))).toBeCloseTo(2);
+    expect(weighted(row(OPUS, { output: 1 }))).toBeCloseTo(5);
+    // 300 5-minute and 100 1-hour writes: 300 × 1.25 + 100 × 2.
+    expect(weighted(row(OPUS, { cacheWrite: 400, cacheWrite1h: 100 }))).toBeCloseTo(575);
+    expect(weighted(row(HAIKU, { input: 40 }))).toBeCloseTo(1);
+    expect(weighted(row("claude-opus-5-5-20261101", { input: 3 }))).toBe(3);
+  });
+
+  it("counts an unknown model's raw tokens, and costPerItem lists it as unpriced", () => {
+    const r = row("claude-test-9", { input: 10, output: 5 });
+    expect(weighted(r)).toBe(15);
+    const got = costPerItem({ rows: [r, row(OPUS, { input: 1 })], landed: [], itemTopic: {}, kinds: {} });
+    expect(got.unpriced).toEqual(["claude-test-9"]);
+  });
+});
+
+describe("costPerItem", () => {
+  const rows = [
+    row(OPUS, { input: 1000 }, { line: "planning" }), // 1000
+    row(OPUS, { output: 100 }), // 500
+    row(OPUS, { cacheRead: 10_000 }, { line: "slice 1" }), // 500
+    row(HAIKU, { input: 4000 }, { line: "slice 2" }), // 100
+    row(OPUS, { cacheWrite: 400, cacheWrite1h: 100 }, { topic: "weeding" }), // 575
+    row("claude-test-9", { input: 10, output: 5 }, { line: "planning", topic: "arbor" }), // 15, raw
+    row(OPUS, { input: 2000 }, { line: "slice 1", day: D2 }), // 2000, a day with no landings
+    row(OPUS, { input: 99_999 }, { day: "" }), // undated: in no day
+  ];
+  const landed = [{ day: D1, ids: ["SAM-1", "SAM-2", "SAM-3", "SAM-4"] }];
+  const itemTopic = { "SAM-1": "garden", "SAM-2": "garden", "SAM-3": "weeding", "SAM-4": "arbor" };
+  const kinds = { garden: "feature", weeding: "fix", arbor: "design" };
+  const got = costPerItem({ rows, landed, itemTopic, kinds });
+
+  it("sums each day and kind: items, the three-way split and weighted per item", () => {
+    expect(round(got.days)).toEqual([
+      {
+        day: D1,
+        kind: "fix",
+        items: 1,
+        planning: 0,
+        orchestration: 575,
+        slices: 0,
+        weighted: 575,
+        perItem: 575,
+      },
+      {
+        day: D1,
+        kind: "design",
+        items: 1,
+        planning: 15,
+        orchestration: 0,
+        slices: 0,
+        weighted: 15,
+        perItem: 15,
+      },
+      {
+        day: D1,
+        kind: "feature",
+        items: 2,
+        planning: 1000,
+        orchestration: 500,
+        slices: 600,
+        weighted: 2100,
+        perItem: 1050,
+      },
+      {
+        day: D2,
+        kind: "feature",
+        items: 0,
+        planning: 0,
+        orchestration: 0,
+        slices: 2000,
+        weighted: 2000,
+        perItem: null,
+      },
+    ]);
+    expect(round(got.total)).toEqual({
+      items: 4,
+      planning: 1015,
+      orchestration: 1075,
+      slices: 2600,
+      weighted: 4690,
+      perItem: 1172.5,
+    });
+  });
+
+  it("prints a line per day and kind, the total and the unpriced models", () => {
+    const text = formatItems(got);
+    expect(text).toContain(`${D2} feature: 0 items, 0.00M weighted`);
+    expect(text).not.toMatch(new RegExp(`${D2} feature:.*per item`));
+    expect(text).toMatch(/^total: 4 items, .*per item$/m);
+    expect(text).toContain("unpriced (raw tokens): claude-test-9");
+  });
+
+  it("counts a topic the registry doesn't name, and an item with none, as features", () => {
+    const r = costPerItem({
+      rows: [row(OPUS, { input: 8 }, { topic: "orchard" })],
+      landed: [{ day: D1, ids: ["SAM-7"] }],
+      itemTopic: {},
+      kinds: {},
+    });
+    expect(round(r.days)).toEqual([
+      {
+        day: D1,
+        kind: "feature",
+        items: 1,
+        planning: 0,
+        orchestration: 8,
+        slices: 0,
+        weighted: 8,
+        perItem: 8,
+      },
+    ]);
+  });
+});
+
+describe("topicKinds and itemTopics", () => {
+  it("reads standing as fix, design as design and the rest as feature, the archive's rows too", () => {
+    const table = (...rows) =>
+      [
+        "# Backlog",
+        "",
+        SECTION,
+        "",
+        "| PRD | Flags | After | Hot files | Doc and notes |",
+        "| --- | --- | --- | --- | --- |",
+        ...rows,
+        "",
+      ].join("\n");
+    const backlog = table(
+      "| weeding | standing | — | — | — |",
+      "| arbor | design, hold | — | — | — |",
+      "| garden | — | — | — | — |",
+    );
+    const archive = table("| shed | done | — | — | — |");
+    expect(topicKinds(backlog, archive, null)).toEqual({
+      weeding: "fix",
+      arbor: "design",
+      garden: "feature",
+      shed: "feature",
+    });
+  });
+
+  it("maps each item with a topic to it, by its normalized id", () => {
+    expect(
+      itemTopics(
+        [
+          { id: "sam-1", prd: "garden" },
+          { id: "SAM-2", prd: "" },
+        ],
+        IDS,
+      ),
+    ).toEqual({ "SAM-1": "garden" });
+  });
+});
+
+describe("landedByDay", () => {
+  it("counts an id once on its last feat or fix day; skips docs, chore and off-trunk commits", () => {
+    const repo = testTempDir("cost-items-repo-");
+    const env = (date) => ({
+      ...process.env,
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
+      GIT_AUTHOR_NAME: "Pat Example",
+      GIT_AUTHOR_EMAIL: "pat@example.test",
+      GIT_COMMITTER_NAME: "Pat Example",
+      GIT_COMMITTER_EMAIL: "pat@example.test",
+    });
+    const git = (date, ...args) =>
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", env: env(date), stdio: "pipe" }).trim();
+    let n = 0;
+    const commit = (date, subject) => {
+      writeFileSync(join(repo, "beds.txt"), `${n++}\n`);
+      git(date, "commit", "-q", "-am", subject);
+    };
+    git("2026-03-01T09:00:00Z", "init", "-q", "-b", "main");
+    writeFileSync(join(repo, "beds.txt"), "start\n");
+    git("2026-03-01T09:00:00Z", "add", "-A");
+    git("2026-03-01T09:00:00Z", "commit", "-q", "-m", "chore: start");
+    commit("2026-03-02T10:00:00Z", "feat(garden): beds, wave 1 (SAM-1, SAM-2)");
+    commit("2026-03-02T11:00:00Z", "docs(garden): a changelog line (SAM-5)");
+    commit("2026-03-02T12:00:00Z", "chore(garden): tidy (SAM-6)");
+    // A topic branch's own commits land by a merge: only the merge is first-parent.
+    git("2026-03-03T09:00:00Z", "checkout", "-q", "-b", "slice/garden/2");
+    commit("2026-03-03T09:00:00Z", "feat(garden): the slice's own commit (SAM-7)");
+    git("2026-03-03T10:00:00Z", "checkout", "-q", "main");
+    git(
+      "2026-03-03T10:00:00Z",
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      "feat(garden)!: beds, wave 2 (SAM-1)",
+      "slice/garden/2",
+    );
+    commit("2026-03-04T10:00:00Z", "fix(weeding): roots (SAM-3)");
+    expect(landedByDay(repo, "main", { ids: IDS })).toEqual([
+      { day: "2026-03-02", ids: ["SAM-2"] },
+      { day: "2026-03-03", ids: ["SAM-1"] },
+      { day: "2026-03-04", ids: ["SAM-3"] },
+    ]);
+    expect(landedByDay(repo, "main", { since: "2026-03-03", until: "2026-03-03", ids: IDS })).toEqual([
+      { day: "2026-03-03", ids: ["SAM-1"] },
+    ]);
+  });
+});
