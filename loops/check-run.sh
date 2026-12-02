@@ -55,6 +55,14 @@
 # files. A `fail` (an armed measure past its cutoff) exits 125: a time breach, not
 # a test failure. A full check, a failed or stopped one, or a gate that can't
 # read its data logs no verdict.
+#
+# The quiet slice check (slice-waits): in mode slice the command's output goes to
+# its output file only, not the console. One that fails (not 124 or 125, which
+# print as above) copies it to the worktree's .loops/.check-last.log and prints
+# the digest (check-digest.mjs: the failing step and files from the state, the
+# config's commands.testFile and commands.format), its last line the log's path.
+# A pass prints only the budget's line and the time gate's lines. Quick and full
+# checks print the command's output as it runs.
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
@@ -123,14 +131,19 @@ else
 fi
 counts=$(mktemp "${TMPDIR:-/tmp}/risa-check-counts.XXXXXX"); export RISA_CHECK_COUNTS=$counts
 state=$(mktemp -d "${TMPDIR:-/tmp}/risa-check-state.XXXXXX"); export RISA_CHECK_STATE=$state
-# The output goes on to stdout and stderr as before, and into $state/out for
-# the silence limit and the last lines.
+# The output goes on to stdout and stderr as before (a slice check: nowhere),
+# and into $state/out for the silence limit, the last lines and the digest.
 # Colours stay on for a terminal, though the command now writes to a pipe.
 out=$state/out; : > "$out"
-[[ -t 1 ]] && export FORCE_COLOR=${FORCE_COLOR:-1}
+[[ -t 1 && $mode != slice ]] && export FORCE_COLOR=${FORCE_COLOR:-1}
 mkfifo "$state/o" "$state/e"
-tee -a "$out" < "$state/o" & tee_o=$!
-tee -a "$out" < "$state/e" >&2 & tee_e=$!
+if [[ $mode == slice ]]; then
+  tee -a "$out" < "$state/o" > /dev/null & tee_o=$!
+  tee -a "$out" < "$state/e" > /dev/null & tee_e=$!
+else
+  tee -a "$out" < "$state/o" & tee_o=$!
+  tee -a "$out" < "$state/e" >&2 & tee_e=$!
+fi
 t0=$(now)
 "$@" > "$state/o" 2> "$state/e" &
 child=$!
@@ -214,9 +227,20 @@ if [[ -z $breach ]] && ((code == 0)); then
     echo "The time gate couldn't judge the check: $(tr '\n' ' ' < "$state/gate-err")" >&2
   fi
 fi
+top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+# A slice check that failed: its full output kept, and the digest of it.
+if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124 && code != 125)); then
+  last_log=$top/.loops/.check-last.log
+  mkdir -p "$top/.loops" 2> /dev/null
+  cp "$out" "$last_log" 2> /dev/null || echo "The full log couldn't be kept at $last_log." >&2
+  node "$here/check-digest.mjs" --out "$out" --step "$step" --exit "$code" \
+    --failed "$(cat "$state/failed" 2>/dev/null)" \
+    --test-file "$(config_get commands.testFile 2>/dev/null || true)" \
+    --format "$(project_command format 2>/dev/null || true)" --log "$last_log" ||
+    echo "The digest couldn't be made; the full log: $last_log"
+fi
 rm -rf "$state"
 clean() { printf '%s' "$1" | tr '\t\n' '  '; }
-top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
   "$start" "$(basename "$top")" "$(clean "$branch")" "$mode" "$(clean "$why")" \
   "$secs" "$l0" "$l1" "$code" "$files_run" "$files_all" "$load_waited" \

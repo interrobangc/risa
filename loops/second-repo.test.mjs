@@ -99,7 +99,9 @@ function makeLedger() {
   git(repo, "remote", "add", "origin", origin);
   write(repo, {
     ".gitignore": ".loops/\nto-test/\n",
-    Makefile: 'check:\n\t@test -f README.md && echo "make check: ok"\n',
+    // CHECK_MARK (the test's): a file the check's line goes to as well, since a slice
+    // check prints no command output.
+    Makefile: 'check:\n\t@test -f README.md && echo "make check: ok" | tee -a "$${CHECK_MARK:-/dev/null}"\n',
     "README.md": "# Ledger\n\nA fictional ledger, kept with make.\n",
     "AGENTS.md": "# Ledger: agents\n\nRun `make check` before handing off.\n",
   });
@@ -127,8 +129,11 @@ function sliceAndCheck() {
   write(sliceDir(), { "src/export.c": "int main(void) { return 0; }\n" });
   git(sliceDir(), "add", "-A");
   git(sliceDir(), "commit", "-qm", `feat(${TOPIC}): export the ledger`);
-  const out = risa(["check", "--quick", "slice hand-off"], sliceDir());
-  expect(out).toContain("make check: ok");
+  // The slice check is quiet (check-run.sh): the make check's line is in its mark.
+  const mark = join(root, "make-check.mark");
+  const out = risa(["check", "--quick", "slice hand-off"], sliceDir(), { CHECK_MARK: mark });
+  expect(readFileSync(mark, "utf8")).toContain("make check: ok");
+  expect(out).not.toContain("make check: ok");
   expect(out).toContain(`quick check passed`);
   expect(out).toContain(`(${SLICE_BRANCH})`);
 }

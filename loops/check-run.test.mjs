@@ -7,7 +7,8 @@
 // a slice branch of a sample repo whose plan names a slice's Check file, only that
 // file through the config's testFile. prd.sh check --quick on a failing typecheck
 // (RISA-1601): its code, and no passing line or record. And the lease's default of
-// two check slots.
+// two check slots. The quiet slice check: a failed slice check prints its digest
+// and keeps its output in .loops/.check-last.log; a quick one prints its output.
 // The checks run in a throwaway repo on a named branch, never this checkout, whose
 // branch is empty on a detached one (a GitHub pull_request run, RISA-1085).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -295,12 +296,33 @@ describe("check-run.sh budget and silence limit", () => {
     expect(lastRun(log).seconds).toBeLessThan(10);
   });
 
+  it("still prints a quiet slice check's last 30 lines when its silence limit stops it, and no digest", () => {
+    const pidFile = join(root, "grandchild-quiet-tail");
+    const clock = fakeClock("clock-quiet-tail");
+    const r = run("slice", "quiet tail", `seq 1 40 | sed 's/^/tail line /'; ${hang(pidFile, clock)}`, {
+      clock,
+      hold: true,
+      RISA_CHECK_LOG: ownLog("quiet-tail"),
+      RISA_CHECK_SILENCE: "1",
+      RISA_CHECK_KILL_GRACE: "0",
+    });
+    onTestFinished(r.stopGroup);
+    expect(r.status).toBe(124);
+    expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
+    expect(r.stderr).toContain("  | tail line 40\n");
+    expect(r.stderr).toContain("  | tail line 12\n");
+    expect(r.stderr).not.toContain("  | tail line 11\n");
+    expect(r.stdout).not.toContain("tail line");
+    expect(r.stdout + r.stderr).not.toMatch(/full log:/);
+  });
+
   it("passes a slow check that keeps printing inside its budget", () => {
     // Ten fake seconds, a line each: well past the silence limit in all, never
     // quiet for longer than it.
     const clock = fakeClock("clock-talking");
+    // A quick check: a slice check's output goes to its file only.
     const r = run(
-      "slice",
+      "quick",
       "slow but talking",
       `for i in 1 2 3 4 5 6 7 8 9 10; do echo tick $i; ${tick(clock, "$((2000000000 + i))")}; sleep 0.05; done`,
       {
@@ -316,7 +338,7 @@ describe("check-run.sh budget and silence limit", () => {
   });
 
   it("keeps stdout and stderr apart", () => {
-    const r = run("slice", "two streams", "echo to-out; echo to-err >&2");
+    const r = run("quick", "two streams", "echo to-out; echo to-err >&2");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("to-out");
     expect(r.stdout).not.toContain("to-err");
@@ -381,7 +403,7 @@ describe("check-run.sh budget and silence limit", () => {
     const dir = join(root, "leases-wait");
     const env = leaseEnv("leases-wait");
     const cmd = `${heldBy(dir, "sleep 30")}; ${onBeats(env.clock)} bash "${join(HERE, "lease.sh")}" run browser --wait 30 -- echo got the lease`;
-    const r = run("slice", "queued for a lease", cmd, env);
+    const r = run("quick", "queued for a lease", cmd, env);
     expect(r.stderr).not.toMatch(/stopped/);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("got the lease");
@@ -628,6 +650,16 @@ describe("check-run.sh and the time gate", () => {
     expect(lastRun()).toMatchObject({ exit: 0, verdict: "warn", stepTimes: STEPS });
   });
 
+  it("prints a passing slice check's budget and gate lines, and no digest", () => {
+    const r = timed("slice");
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe("");
+    const said = r.stdout.trimEnd().split("\n");
+    expect(said[0]).toMatch(/^Check budget /);
+    expect(said[1]).toMatch(/^Time gate quick: 6m40s \(400 s\)/);
+    expect(r.stdout).not.toMatch(/full log:|failed \(exit/);
+  });
+
   it("judges a check that ended on a busy machine on its quiet start, naming both loads", () => {
     try {
       const r = timed("quick", {
@@ -653,6 +685,46 @@ describe("check-run.sh and the time gate", () => {
     expect(failed.status).toBe(1);
     expect(failed.stdout + failed.stderr).not.toMatch(/Time gate/);
     expect(lastRun()).toMatchObject({ mode: "quick", exit: 1, verdict: "" });
+  });
+});
+
+describe("the quiet slice check", () => {
+  // 196 lines of fictional noise across both streams (every seventh on stderr), then
+  // a Vitest failure of four lines: 200 lines, none of the noise in the digest.
+  const NOISY =
+    `i=1; while [ $i -le 196 ]; do if [ $((i % 7)) -eq 0 ]; then echo "noise line $i" >&2; else echo "noise line $i"; fi; i=$((i + 1)); done; ` +
+    `echo unit > ${inState("step")}; printf "src/fictional.test.ts\\n" > ${inState("failed")}; ` +
+    `echo " FAIL  src/fictional.test.ts > orchard > picks a pear"; ` +
+    `echo "AssertionError: expected 'plum' to be 'pear'"; ` +
+    `echo " ❯ src/fictional.test.ts:12:5"; ` +
+    `echo " Test Files  1 failed (1)"; exit 2`;
+  const lastLog = () => join(repo, ".loops/.check-last.log");
+
+  it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log", () => {
+    const r = run("slice", "noisy failure", NOISY);
+    expect(r.status).toBe(2);
+    expect(r.stdout + r.stderr).not.toMatch(/noise line/);
+    expect(r.stderr).toBe("");
+    const said = r.stdout.trimEnd().split("\n");
+    expect(said[0]).toMatch(/^Check budget /);
+    const digest = said.slice(1);
+    expect(digest.length).toBeLessThanOrEqual(30);
+    expect(digest[0]).toBe("unit failed (exit 2)");
+    expect(r.stdout).toContain("FAIL src/fictional.test.ts > orchard > picks a pear");
+    expect(digest.at(-1)).toBe(`full log: ${lastLog()}`);
+    const kept = readFileSync(lastLog(), "utf8");
+    expect(kept.trimEnd().split("\n")).toHaveLength(200);
+    expect(kept.split("\n").filter((l) => /^noise line /.test(l))).toHaveLength(196);
+    expect(kept).toContain(" Test Files  1 failed (1)");
+  });
+
+  it("prints a failed quick check's output to stdout and stderr as it runs, and no digest", () => {
+    const r = run("quick", "loud failure", NOISY);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toContain("noise line 195\n");
+    expect(r.stdout).not.toContain("noise line 196");
+    expect(r.stderr).toContain("noise line 196\n");
+    expect(r.stdout + r.stderr).not.toMatch(/full log:/);
   });
 });
 
@@ -695,8 +767,9 @@ describe("the slice's own check (check-hook.sh)", () => {
     return runGroup(
       "bash",
       [
+        // check-run.sh's quick mode prints the output; check-hook.sh's is the slice's.
         join(loops, "check-run.sh"),
-        "slice",
+        "quick",
         "own",
         "--",
         "bash",
@@ -823,7 +896,8 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
     for (const dir of [slice, prd]) {
       const r = check(dir, { TC_EXIT: "0" });
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("hook tests ran\n");
+      // A slice check prints no command output (check-run.sh's quiet slice check).
+      if (dir === prd) expect(r.stdout).toContain("hook tests ran\n");
       expect(r.stdout).toMatch(/^quick check passed on /m);
       expect(readFileSync(record(dir), "utf8")).toMatch(/ quick /);
     }
