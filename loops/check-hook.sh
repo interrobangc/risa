@@ -70,6 +70,11 @@
 # RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
 # not just the changed test files.
 #
+# A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no
+# Check field does, the static step then the affected tests under the same cap, with
+# the files changed since the branch's last merge commit (a slice's merge or a sync;
+# none, BASE), and says the wave's CI run runs the rest. Its full check: the hook.
+#
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
@@ -99,8 +104,8 @@
 # when Vitest's list of them passes 40 test files (RISA_AFFECTED_CAP moves it), the
 # unit step runs, through affectedTests, only the Check files, the changed test
 # files, the tests naming changed scripts and the tests importing a changed module
-# directly, says so in one line with both counts, and leaves the rest to the
-# wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
+# directly (those dropped too when they alone pass the cap, RISA-1576), says so
+# in one line with the counts, and leaves the rest to the wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
 # check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
@@ -143,15 +148,31 @@ slice_check() {
   files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
 }
+# prd_quick: whether this is a quick check on a branch under the prd prefix
+# (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
+prd_quick() {
+  [[ $mode == quick && -n $prd_prefix && $(git branch --show-current 2>/dev/null) == "$prd_prefix"* ]]
+}
 # affected_check: whether this is a slice check on a slice branch with no Check
-# field and commands.affectedTests set (RISA-1254).
+# field, or a quick check on a prd branch, with commands.affectedTests set
+# (RISA-1254, RISA-1577).
 affected_check() {
   local files
   config_get commands.affectedTests > /dev/null 2>&1 || return 1
+  ! prd_quick || return 0
   files=$(slice_field) || return 1
   [[ -z $files ]]
 }
 top=$(git rev-parse --show-toplevel) || exit
+# On a prd branch a quick check's diff starts at the branch's last merge commit
+# (a slice's merge or a sync; RISA-1577): what came after it is the fix being
+# checked. No merge since the branch left the trunk: BASE, as for a slice.
+if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
+  stop=$(git -C "$top" rev-parse -q --verify "$trunk^{commit}" 2>/dev/null) ||
+    stop=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || stop=""
+  [[ -z $stop ]] || since_merge=$(git -C "$top" rev-list --first-parent --merges -n 1 HEAD --not "$stop" 2>/dev/null)
+  [[ -z ${since_merge:-} ]] || base=$since_merge
+fi
 if ((plan_steps)); then
   if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
@@ -266,17 +287,24 @@ related_tests() {
 # or RISA_AFFECTED_CAP. A change to a widely imported module reaches much of the
 # suite, so past the cap the unit step narrows, into `narrowed`, to FILE…, the
 # changed test files and the tests importing a changed module directly (one hop,
-# importer-tests.mjs), leaving the rest to the wave's CI run. Sets `cap`,
-# `affected_count` and, under the cap, `affected_list`. Returns 1 under the cap,
-# 2 with no list to count (an affectedTests that isn't `vitest related`).
+# importer-tests.mjs), leaving the rest to the wave's CI run. When the direct
+# importers alone pass the cap too (RISA-1576: a module every test imports, as
+# test-temp.mjs, has hundreds), it drops them and keeps FILE… and the changed
+# tests, `importer_count` saying how many it dropped (0 when it kept them).
+# Sets `cap`, `affected_count` and, under the cap, `affected_list`. Returns 1
+# under the cap, 2 with no list to count (an affectedTests that isn't `vitest
+# related`).
 over_cap() {
   local importers f
+  importer_count=0
   cap=${RISA_AFFECTED_CAP:-40}
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
   affected_list=$(related_tests "$@") || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap)) || return 1
   importers=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || return 2
+  importer_count=$(wc -w <<< "$importers" | tr -d ' ')
+  if ((importer_count > cap)); then importers=; else importer_count=0; fi
   narrowed=()
   # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
   while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" $(changed_tests) $importers)"
@@ -284,7 +312,11 @@ over_cap() {
 }
 # say_capped: the one line saying the unit step narrowed (over_cap).
 say_capped() {
-  echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+  if ((importer_count)); then
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests and the tests naming changed scripts; the $importer_count tests importing a changed module directly pass the cap too, so it drops them), and leaves the rest to the wave's CI run."
+  else
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+  fi
 }
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
@@ -397,8 +429,12 @@ elif affected_check; then
   changed_files
   narrow=1
   while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
-  if ((${#changed[@]})); then
+  if ((${#changed[@]})) && prd_quick; then
+    echo "A quick check on a prd branch runs the project's check without its tests, then the tests its ${#changed[@]} file(s) changed since ${base:0:7} (its last merge, or the trunk) affect (commands.affectedTests); the wave's CI run runs the rest."
+  elif ((${#changed[@]})); then
     echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
+  fi
+  if ((${#changed[@]})); then
     if ((${#named[@]})); then
       echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       own_files+=("${named[@]}")
@@ -416,6 +452,9 @@ elif affected_check; then
       say_capped
       if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
     fi
+  elif prd_quick; then
+    echo "A quick check on a prd branch with no file changed since ${base:0:7}: it runs the project's check without its tests, and no test; the wave's CI run runs the rest."
+    unit=(true)
   else
     echo "The slice has no Check field and changes no file against $base: the slice check runs the project's check without its tests, and no test."
     unit=(true)

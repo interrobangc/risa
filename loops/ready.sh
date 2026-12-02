@@ -10,6 +10,9 @@
 # Codex's verdict on it (codex-review.mjs). READY_PR_BRANCH=<branch> looks for
 # the PR from that branch instead (a test hook: a throwaway PR's head).
 #
+# The project's docBudget hook runs as land runs it (lib.sh, doc_budget_note): a
+# breach is a warning under the heading, not a blocker (land refuses it).
+#
 # Exits 0 when the branch can land, 1 when something still blocks it.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -53,6 +56,12 @@ else
     echo "Proposed tier: **$ptier** ($pwhy)."
     [[ $ptier == none ]] || echo "CI: $(ci_verdict "$branch" "$ptier" "$trunk")"
   fi
+fi
+# The doc budget land will hold it to (RISA-1575): its lines and a warning, no blocker.
+budget=$(doc_budget_note "$branch")
+if [[ -n $budget ]]; then
+  echo
+  sed 's/^/- ⚠ /' <<< "$budget"
 fi
 
 echo

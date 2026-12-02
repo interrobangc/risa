@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty); create and edit log their call to
@@ -115,6 +115,37 @@ describe("pr.sh", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("opened https://example.test/pr/9");
     expect(read()).toBe("pr create\n");
+  });
+
+  // RISA-1575: the doc budget land holds it to, run as land runs it, warns ahead of land.
+  it("prints a doc budget breach and the warning, and still opens the PR", () => {
+    branch({ "docs/x.md": "d" });
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.hooks.docBudget = `sh -c 'echo "docs/x.md: 900 bytes, budget 800 ($1 $2 $3 $4)"; exit 1' budget`;
+    writeFileSync(config, JSON.stringify(raw));
+    const r = pr({}, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("docs/x.md: 900 bytes, budget 800 (land dev --head prd/throwaway-x)");
+    expect(r.stdout).toContain(
+      "grows a doc past its budget (the config's docBudget hook): trim it before land",
+    );
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(read()).toBe("pr create\n");
+  });
+
+  it("prints nothing of a budget with no docBudget hook", () => {
+    branch({ "docs/x.md": "d" });
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    expect(raw.hooks.docBudget).toBeUndefined();
+    const r = pr({}, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toMatch(/budget/);
+    expect(r.stdout).not.toMatch(/warning/);
+    expect(r.stdout.split("\n").slice(0, 3)).toEqual([
+      "RISA_PR_THROWAWAY: dev is never pushed; prd/throwaway-x is measured against origin/dev",
+      `pushed prd/throwaway-x (${git("rev-parse", "--short", "prd/throwaway-x")})`,
+      "opened https://example.test/pr/8",
+    ]);
   });
 
   it("refuses a plan/ branch: it lands locally", () => {
