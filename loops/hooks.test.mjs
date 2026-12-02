@@ -2,7 +2,7 @@
 // folder (RISA_CONFIG): an unset hook, where a hook runs and what it's given,
 // and reading its facts; and that a project with no stackEngine or testDb hook
 // has nothing for recover to start.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import { fact, factList, runHook } from "./hooks.mjs";
 import { collectFacts } from "./inventory-facts.mjs";
 import { inventory } from "./inventory.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -129,19 +129,24 @@ describe("risa test-db", () => {
     writeFileSync(config, JSON.stringify(raw));
     const main = join(root, "testdb-main");
     makeRepo(main, { config });
-    execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "part/x/1", join(main, ".loops/x-1")], {
-      stdio: "pipe",
-    });
+    const added = runGroup(
+      "git",
+      ["-C", main, "worktree", "add", "-q", "-b", "part/x/1", join(main, ".loops/x-1")],
+      {
+        encoding: "utf8",
+      },
+    );
+    expect(added.status, String(added.stderr)).toBe(0);
     const env = { ...process.env };
     delete env.RISA_CONFIG;
     const args = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
-      const r = spawnSync("bash", [join(main, "loops/prd.sh"), "test-db", ...a], {
+      const r = runGroup("bash", [join(main, "loops/prd.sh"), "test-db", ...a], {
         cwd,
         encoding: "utf8",
         env,
       });
-      expect(r.status, r.stderr).toBe(0);
-      return factList("arg", r.stdout).slice(1);
+      expect(r.status, String(r.stderr)).toBe(0);
+      return factList("arg", String(r.stdout)).slice(1);
     };
     const wt = join(main, ".loops/x-1");
     expect(args(wt, "use")).toEqual(["use", "x-1"]);
