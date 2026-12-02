@@ -56,6 +56,11 @@
 // plan's worktree made on that tick is removed (rm.sh); one line is logged and
 // a later tick tries again. So is one whose new.sh failed after making it.
 //
+// After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender
+// or coordinator whose recorded release is below the one this project launches on (launchBin's),
+// and whose role's prompt renders differently there, is ended and reopened in the background (a
+// coordinator under a landing is left, its line saying why). Not while paused, draining or away.
+//
 // Each tick also follows up on managed orchestrators, backlog and inbox sessions that
 // stay over the context limit (dispatch-context.mjs): a nudge, a defaulting
 // question, the rotation. RISA_CONTEXT_NUDGE_MIN (15); RISA_CONTEXT_WATCH=off stops it.
@@ -407,6 +412,7 @@ import {
   writeRecord,
 } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
+import { cycleSessions } from "./release-cycle.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
 import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
@@ -4649,6 +4655,26 @@ export function tick(
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${result(helper)}`);
     }
   }
+
+  // A managed tender or coordinator on an older release whose prompt changed is ended and
+  // reopened on the release this project launches on (RISA-1559; release-cycle.mjs).
+  if (!facts.paused && drain.state === "normal" && !homeBlocked && env.RISA_KEEP_SESSIONS !== "off")
+    try {
+      const kinds = keptKinds(env, { hub: hubConfigured(env) });
+      const cycled = cycleSessions({
+        main: p.main,
+        root: dirname(bin),
+        sessions: p.sessions,
+        landingDir: p.landing,
+        env,
+        kinds,
+        out,
+        run,
+      });
+      if (cycled.some((a) => a.action === "cycle")) keptActed = true;
+    } catch (e) {
+      out(`release-cycle: ${e instanceof Error ? e.message : String(e)}`);
+    }
 
   if (requested(false)) keptActed = true;
 
