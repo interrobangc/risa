@@ -244,6 +244,47 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("drops every name a slice is told to create from the symbol and loose checks (RISA-1597)", () => {
+    const b = {
+      ...fakeBase({
+        "src/careRecipient.ts": "export const careRecipient = {};\n",
+        "src/es/profile.ts": "export const profile = {};\n",
+        "src/catalog.ts": "export const groups = [];\n",
+      }),
+      grep: () => false,
+    };
+    const body = [
+      "Build (RISA-9): new columns `routineMeals`, `routineSleep`, `routineActivities` and `dislikes` on `careRecipient.ts`.",
+      "- `src/careRecipient.ts`: add `routineMeals`, `routineSleep`, `routineActivities`, `dislikes`.",
+      "- `src/careRecipient.ts` gains new columns `routineMeals`, `routineSleep`, `routineActivities`, `likesAndDislikes` and `dislikes`.",
+      "- A new catalog group `routine` in `src/es/profile.ts`; `src/es/profile.ts` `routine` holds the labels.",
+      "- `src/catalog.ts` adds `routineLines()` and `ROUTINE_FIELDS`, and the view calls `routineLines()`.",
+      "- `src/catalog.ts` `ROUTINE_FIELDS` lists them; `careRecipient.ts`'s `dislikes` is shown last.",
+    ].join("\n");
+    const r = checkAnchors({ planText: plan(body), base: b });
+    expect(r.misses).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("still misses a symbol a slice only reads from an existing file (RISA-1597)", () => {
+    const b = {
+      ...fakeBase({ "src/careRecipient.ts": "export const careRecipient = {};\n" }),
+      grep: () => false,
+    };
+    const body = [
+      "Read `src/careRecipient.ts` `routineMeals` and show it; add a check to `src/careRecipient.ts` `dislikes`.",
+      "Then call `goneHelper()` from the view.",
+    ].join("\n");
+    const r = checkAnchors({ planText: plan(body), base: b });
+    expect(r.misses).toEqual([
+      { slice: 1, kind: "symbol", path: "src/careRecipient.ts", symbol: "routineMeals" },
+      { slice: 1, kind: "symbol", path: "src/careRecipient.ts", symbol: "dislikes" },
+    ]);
+    expect(r.warnings).toEqual([
+      { slice: 1, text: "`goneHelper()` is found nowhere in the tree: removed or renamed?" },
+    ]);
+  });
+
   it("skips a slice with no table row that a merge subject for its topic names", () => {
     const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
     const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
