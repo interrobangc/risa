@@ -27,6 +27,10 @@
 #   writes no `projects`, and its tooling step runs as before.
 # With no hook set the check fails (exit 2): a project with no check can't pass one.
 #
+# The doc budget (RISA-1512): before any step, a slice check runs the config's
+# docBudget hook as land.sh does (`land BASE --head HEAD --repo TOP`) and fails on
+# its breach (exit 1), naming what the hook names; below, where it runs.
+#
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
 # slice names test files (its `Check:` field, slice-fields.mjs) in a config that
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
@@ -295,6 +299,30 @@ count_files() {
 if ((plan_files)); then
   count_files
   exit
+fi
+# The doc budget (RISA-1512): a slice check runs the project's docBudget hook as
+# `risa land` does (land.sh), from BASE to HEAD, so a slice that grows a doc past
+# its budget fails here, not at the landing a wave later. Exit 1 is a breach: the
+# check fails with the hook's lines (the doc, its size, its budget). A doc already
+# over and not grown passes the hook, its lines a warning. Any other exit is a
+# hook that didn't run, and fails the check as it refuses a landing. No hook: none.
+if [[ $mode == slice ]] && config_get hooks.docBudget > /dev/null 2>&1; then
+  budget_rc=0
+  budget_out=$(run_hook docBudget land "$base" --head HEAD --repo "$top" 2>&1) || budget_rc=$?
+  if ((budget_rc == 1)); then
+    {
+      echo "The slice grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit 1
+  elif ((budget_rc)); then
+    {
+      echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit "$budget_rc"
+  fi
+  [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
 fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
