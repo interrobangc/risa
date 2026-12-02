@@ -6,6 +6,7 @@
 #   land.sh hotfix/<name> --pr|--local [-m "fix(<area>): …"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user]
 #   land.sh plan/<topic> [-m "docs(<topic>): …"]
 #   land.sh --resume <branch>   finish or undo a landing cut off midway (below)
+#   land.sh --queue             the project's landing queue (below), then exit
 #
 # Two paths:
 #   the PR path    prd/ branches, and hotfix/ ones with --pr: the branch's open
@@ -84,6 +85,24 @@
 # again, and that tip lands alone through the gate. A batch of one (no other member
 # when it was taken, or none other merged) goes on in the same run to land alone at
 # once (RISA-1340).
+# The landing queue (landing-queue; land-queue-cli.mjs, land-queue-wait.mjs): live
+# wherever the landing check asks the hub (the project's claims are on the hub). After
+# the last refusal that tests nothing (on the PR path, after the PR and Codex's
+# verdict), the landing joins the project's queue (`enter`) and waits to be its head,
+# a `hold` in the background renewing its entry while this process lives. At the head,
+# and only there: dev-sync brings the local trunk up to origin's (under the backlog
+# lock), then the drift check and land_sync, which run with the refusals when the
+# queue isn't live, then the gate. The batch is skipped. Just before the journal
+# starts, `commit` asks the queue for the merge: refused (the entry is gone), the
+# landing refuses, saying it lost the lock. It leaves the queue as soon as its merge
+# has succeeded, before the steps after it, and the exit trap leaves on every other
+# path out. A local landing pushes the trunk to origin itself, after its merge and
+# before it leaves, fast-forward only under the backlog lock: refused, dev-sync once
+# and one push more; refused again, the merge stays local, the coordinator gets a note
+# and the report says so. With the queue live no `publish it with` line is printed.
+# The hub can't answer: the landing exits 75 with the fence's line, unless --force
+# --by-user, which lands without the queue and says so in the report. --resume makes
+# no queue call. Not live, none of this runs.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -156,6 +175,8 @@ proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" 
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
+queue_list="" queue_live="" queue_id="" queue_holder="" queue_left="" queue_skipped="" local_only=""
+queue_cli=$land_here/land-queue-cli.mjs
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
@@ -188,10 +209,17 @@ while (($#)); do
       shift 2 ;;
     --by-user) byuser=1; shift ;;
     --resume) resume=1; shift ;;
+    --queue) queue_list=1; shift ;;
     --*) die "unknown option $1" ;;
     *) what=$1; shift ;;
   esac
 done
+# --queue: the project's landing queue, before any refusal.
+if [[ -n $queue_list ]]; then
+  queue_rc=0
+  node "$queue_cli" list || queue_rc=$?
+  exit "$queue_rc"
+fi
 [[ -n $what ]] || die "which PRD? (${prd_cmd} land <topic>)"
 [[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser ]] ||
   die "--resume takes only the branch: the journal holds the rest"
@@ -227,6 +255,8 @@ landed=false
 land_log_end() {
   local rc=$?
   trap - EXIT
+  # Every path out leaves the landing queue (once; queue_leave).
+  queue_leave || true
   # Refused at the push: nothing changed, so the journal goes.
   [[ -n $resume || $landed == true || $journal_at != push ]] || journal_drop
   run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS"
@@ -252,6 +282,13 @@ journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/n
 journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
+# Whether the landing queue is live (land-queue-wait.mjs queueLive; no queue call). A
+# resume makes no queue call, and reads it as not live.
+if [[ -z $resume ]] &&
+  node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
+    "$land_here/land-queue-wait.mjs" 2>/dev/null; then
+  queue_live=1
+fi
 
 # A store topic's planning (inbox.planning; backlog/plan-home.mjs, asked through
 # `plans show|status`): with the setting off, or for a repo topic, the repo's files.
@@ -424,7 +461,8 @@ if [[ -z $resume ]]; then
   }
   # A merge a killed landing left would read as uncommitted changes.
   if [[ -d $dir ]]; then unsynced_clear "$dir"; fi
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+  # With the queue live the drift check and its sync wait for the head (queue_head).
+  if [[ -z $queue_live && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || die "uncommitted changes in $dir"
   fi
@@ -468,7 +506,7 @@ if [[ -z $resume ]]; then
   fi
   # A drift only a sync fixes: land syncs the branch itself when CI will test the
   # synced tip (land_sync), else today's refusal.
-  [[ -z $resync_why ]] || land_sync "$resync_why"
+  [[ -n $queue_live || -z $resync_why ]] || land_sync "$resync_why"
 fi
 # trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
 # a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
@@ -662,11 +700,11 @@ land_unsynced() {
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, sharing no file with it; $ran"
   echo "$unsynced_report"
 }
-# flake_args → the `ci file` arguments for this landing. A local landing never
-# pushes: publishing dev stays the keeper's.
+# flake_args → the `ci file` arguments for this landing. A local landing outside the
+# landing queue never pushes: publishing dev stays the keeper's.
 flake_args() {
   printf '%s\n' file "$branch" --base "$gate_base" --run "$gate_run"
-  if [[ $path == local ]]; then echo --no-push; fi
+  if [[ $path == local && -z $queue_id ]]; then echo --no-push; fi
 }
 flake_retry() {
   [[ $gate_flakes == 1 ]] || return 0
@@ -685,6 +723,98 @@ file_flakes() {
   echo "landed, but the flakes weren't all filed. Retry: $retry" >&2
   if [[ -n $to_test_file ]]; then echo "- The flakes weren't all filed. Retry: \`$retry\`" >> "$to_test_file"; fi
   return 5
+}
+
+# queue_enter → with the queue live, join the project's landing queue and wait to be
+# its head (land-queue-cli.mjs enter; its progress on stderr), keeping the entry's id,
+# with a holder in the background renewing it while this process lives; then
+# queue_head. The hub can't answer (exit 75, the fence's line): the landing exits 75,
+# unless --force --by-user, which lands without the queue (queue_skipped, for the
+# report). Not live: nothing.
+queue_enter() {
+  [[ -n $queue_live ]] || return 0
+  local rc=0 idf errf line
+  idf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
+  errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
+  node "$queue_cli" enter --branch "$branch" 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
+  queue_id=$(head -1 "$idf")
+  line=$(tail -1 "$errf")
+  rm -f "$idf" "$errf"
+  if ((rc == 75)); then
+    [[ -n $force && -n $byuser ]] || exit 75
+    queue_id=""
+    queue_skipped="the landing queue was skipped (--force --by-user): ${line:-no answer from the hub}"
+    echo "$queue_skipped"
+  elif ((rc)); then
+    die "$branch couldn't join the landing queue (land-queue-cli.mjs enter, exit $rc): nothing landed"
+  fi
+  if [[ -n $queue_id ]]; then
+    node "$queue_cli" hold --id "$queue_id" --pid $$ < /dev/null > /dev/null 2>&1 &
+    queue_holder=$!
+  fi
+  queue_head
+}
+# queue_head → at the head (or with the queue skipped): the local trunk up to origin's
+# (dev-sync, under the backlog lock: the landing ahead merged on origin, and the drift
+# check reads the local trunk), then the drift check and land_sync in today's order;
+# the gate runs next, on the synced tip.
+queue_head() {
+  if [[ $drift_ref == origin/* ]]; then
+    git -C "$main" fetch --quiet origin "$trunk" || die "couldn't fetch origin/$trunk at the landing queue's head: nothing landed"
+  else
+    (dev_sync "$branch at the landing queue's head") ||
+      die "dev-sync stopped at the landing queue's head: fix what it says, then land again; nothing landed"
+  fi
+  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+  [[ -z $resync_why ]] || land_sync "$resync_why"
+}
+# queue_commit → the queue's go for the merge, after the last land_fence and before
+# the journal starts. Refused (the entry is gone): the landing refuses, nothing landed.
+queue_commit() {
+  [[ -n $queue_id ]] || return 0
+  local rc=0
+  node "$queue_cli" commit --id "$queue_id" || rc=$?
+  ((rc)) || return 0
+  ((rc != 75)) || exit 75
+  die "$branch lost the landing queue's lock before its merge: nothing landed; land again"
+}
+# queue_leave → leave the landing queue, once: the holder ends and the entry goes.
+# Called as soon as the merge has succeeded, and from land_log_end on every path out.
+queue_leave() {
+  [[ -n $queue_id && -z $queue_left ]] || return 0
+  queue_left=1
+  if [[ -n $queue_holder ]]; then
+    kill "$queue_holder" 2> /dev/null || true
+    wait "$queue_holder" 2> /dev/null || true
+  fi
+  node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
+    echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
+  return 0
+}
+# push_local_landing → in the landing queue, a local landing's push of the trunk to
+# origin after its merge and before it leaves: fast-forward only (never forced), under
+# the backlog lock, never fatal. Refused: dev-sync once and one push more. Refused
+# again: the merge stays local (local_only, for the report) and the coordinator gets a note.
+push_local_landing() {
+  local machine
+  if (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
+    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")), holding the landing queue"
+    return 0
+  fi
+  echo "origin refused the push of $trunk: dev-sync, then one push more"
+  if (dev_sync "$branch") &&
+    (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
+    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")) after dev-sync, holding the landing queue"
+    return 0
+  fi
+  machine=$(node --input-type=module -e 'const { thisMachine } = await import(process.argv[1]); console.log(thisMachine())' \
+    "$land_here/live-backend.mjs" 2> /dev/null) || machine=""
+  [[ -n $machine ]] || machine=$(hostname -s 2> /dev/null || echo "?")
+  local_only="the merge is in the main checkout's $trunk only: origin refused its push twice, and the next push of $trunk publishes it"
+  echo "$local_only" >&2
+  node "$queue_cli" note "$branch landed on $machine in the local $trunk only: the local $trunk holds a merge origin has not got (origin refused its push twice); the next push of $trunk publishes it" ||
+    echo "warning: couldn't tell the coordinator that the merge is local only (ignored)" >&2
+  return 0
 }
 
 if [[ -z $resume ]]; then
@@ -732,6 +862,7 @@ render_to_test() {
   [[ -z $synced_report ]] || unchecked+=("$synced_report")
   [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
   [[ -z $fence_skipped ]] || unchecked+=("$fence_skipped")
+  [[ -z $queue_skipped ]] || unchecked+=("$queue_skipped")
   [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
   unchecked+=("browser checks: land can't see which ran; the landing report says")
   # The topic's plain title: its PRD's (or plan's) first heading, on the branch (a
@@ -962,7 +1093,10 @@ mark_topic_done() {
 next_steps() {
   # Already after the landing: the hook's notes (shared with ready.sh's report) drop their "after landing".
   landing_hook notes <<< "$changed" | sed 's/ after landing$//; s/^/  /'
-  [[ $path == local ]] && echo "  publish it with: git -C $main push origin $trunk"
+  # In the landing queue the landing pushed it (push_local_landing): a push by hand
+  # would be outside the lock.
+  [[ $path == local && -z $queue_id ]] && echo "  publish it with: git -C $main push origin $trunk"
+  [[ -z $local_only ]] || echo "  $local_only"
   if [[ $branch == "$prd_prefix"* ]]; then echo "  when the whole PRD is done: ${prd_cmd} rm $name"; else echo "  then: ${prd_cmd} rm $name"; fi
 }
 
@@ -1091,16 +1225,22 @@ resume_landing() {
 [[ -z $resume ]] || resume_landing
 
 if [[ $path == local ]]; then
+  queue_enter
   gate_then_unsynced
   land_fence
+  queue_commit
   skeptic_report
   journal_start merge
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" ||
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
   landed=true
   drop_quarantine amend
+  [[ -z $queue_id ]] || push_local_landing
+  queue_leave
   echo
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
+  [[ -z $local_only ]] || echo "Landed in the local $trunk only: $local_only"
+  [[ -z $queue_skipped ]] || echo "Landed without the landing queue: $queue_skipped"
   [[ -z $tierline ]] || echo "Landed at $tierline"
   [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
   [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
@@ -1163,6 +1303,7 @@ pr_ready() {
 }
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 pr_ready
+queue_enter
 # land_in_batch → the batch (the header): returns when this landing doesn't join one, so
 # today's gate and merge go on; else it ends the landing with the batch's outcome.
 reported=""
@@ -1228,9 +1369,11 @@ land_in_batch() {
   [[ -z $flakes ]] || echo "batch $stamp: the flakes were $flakes"
   finish_from mark
 }
-land_in_batch
+# With the queue live there is no batch.
+[[ -n $queue_live ]] || land_in_batch
 gate_then_unsynced
 land_fence
+queue_commit
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
 [[ -n $reported ]] || skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
@@ -1245,8 +1388,10 @@ journal_step merge
 "${merge[@]}" ||
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"
 landed=true
+queue_leave
 echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
+[[ -z $queue_skipped ]] || echo "Landed without the landing queue: $queue_skipped"
 [[ -z $tierline ]] || echo "Landed at $tierline"
 [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
 [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"

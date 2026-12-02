@@ -1,0 +1,477 @@
+// land.sh in the landing queue (landing-queue, slice 3): the landing joins the project's
+// queue after the refusals that test nothing, syncs and tests only at the head, asks the
+// queue's go before the merge, pushes a local landing itself, and leaves as soon as its
+// merge has gone in. On land-fixture.mjs's throwaway repo with the queue on a file
+// (useLandRepo({ queue: true }): RISA_LAND_QUEUE_FILE). The stub gh here answers for two
+// PRs (#7 prd/throwaway-x, #8 prd/throwaway-y), a merge pushing the branch to origin's
+// dev and logging it; the stubbed CI is wrapped to log each requested run's commit.
+// Landings that run together go through one runGroup'd driver script.
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { loadConfig } from "./config.mjs";
+import { fileCall } from "./land-queue-file.mjs";
+import { storeNameOf } from "./peers.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
+import { root, repo, config, queueFile, git, commit, GH_CI, useLandRepo } from "./land-fixture.mjs";
+
+useLandRepo({ queue: true });
+// Each test runs one to three landings (each dozens of node and git starts), some side
+// by side: four times the base (land-unsynced.test.mjs, one landing a test, takes twice).
+vi.setConfig({
+  testTimeout: scaledWait(4 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
+
+const GH = `#!/usr/bin/env bash
+branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; esac; }
+case "$1 $2" in
+  "repo view") echo o/r ;;
+  "pr list") while (($#)); do [[ $1 != --head ]] || h=$2; shift; done
+    case $h in prd/throwaway-x) echo 7 ;; prd/throwaway-y) echo 8 ;; esac ;;
+  "pr merge") b=$(branch_of "$3"); git push -q origin "$b:dev" || exit 1; echo "$b" >> "$GH_MERGE_LOG" ;;
+  "pr view") if [[ " $* " != *" state "* ]]; then echo "https://example.test/pr/$3"
+    elif grep -qx "$(branch_of "$3")" "$GH_MERGE_LOG" 2>/dev/null; then echo MERGED; else echo OPEN; fi ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "api graphql") for a in "$@"; do [[ $a != number=* ]] || n=\${a#number=}; done
+    b=$(branch_of "$n"); head=$(git ls-remote origin "refs/heads/$b" | cut -f1)
+    printf '{"data":{"repository":{"pullRequest":{"number":%s,"url":"https://example.test/pr/%s","state":"OPEN","headRefName":"%s","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$n" "$n" "$b" "$head" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+`;
+
+// The stubbed CI, wrapped: a read of the requested run's verdict (run 902) logs that
+// run's commit. With CI_HOLD set, once a merge is logged any CI call waits for that file
+// (the first landing's install step writes it), so the second's merge can't pass the
+// first's install. With GATE_HOLD set, every CI call waits for that file. With QUEUE_DROP set, that read deletes every queue entry first.
+const WRAP = `import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const { CI_HOLD, GATE_HOLD, GH_MERGE_LOG } = process.env;
+for (let i = 0; GATE_HOLD && !existsSync(GATE_HOLD) && i < 600; i++) pause(100);
+for (let i = 0; CI_HOLD && existsSync(GH_MERGE_LOG) && !existsSync(CI_HOLD) && i < 600; i++) pause(100);
+const read = args[0] === "run" && args[1] === "download" && args[2] === "902";
+if (read && process.env.QUEUE_DROP) {
+  const file = process.env.RISA_LAND_QUEUE_FILE;
+  for (;;) { try { mkdirSync(file + ".lock"); break; } catch { pause(10); } }
+  const q = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...q, entries: [] }));
+  rmSync(file + ".lock", { recursive: true, force: true });
+}
+const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...args], { stdio: "inherit" });
+if (r.status === 0 && read)
+  appendFileSync(process.env.GH_REQUEST_LOG, readFileSync(process.env.GH_CI_FIXTURE + ".902", "utf8") + "\\n");
+process.exit(r.status ?? 1);
+`;
+
+// The install stub: it copies the queue file as the install starts, then waits (at most
+// 30 s) for the second landing to say it is the head, and writes CI_HOLD.
+const PNPM = `#!/usr/bin/env bash
+if [[ $1 == install && -n \${HOLD_DIR:-} ]]; then
+  cp "$RISA_LAND_QUEUE_FILE" "$HOLD_DIR/at-install.json"
+  for _ in $(seq 1 300); do
+    if grep -q "prd/throwaway-y is the head" "$HOLD_DIR/y.out" 2>/dev/null; then touch "$HOLD_DIR/y-head-seen"; break; fi
+    sleep 0.1
+  done
+  touch "$CI_HOLD"
+fi
+exit 0
+`;
+
+const SHARED = "web/s.ts";
+const LINES = "a\nb\nc\nd\ne\nf\ng\nh\n";
+const green = {
+  version: 1,
+  commit: "",
+  runId: "902",
+  tier: "full",
+  ranTier: "full",
+  kind: "green",
+  flaky: [],
+  brake: { jobs: [], tests: [], files: [] },
+  failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
+};
+
+const project = () => storeNameOf(loadConfig({ env: process.env }).config);
+const queue = () => (existsSync(queueFile) ? JSON.parse(readFileSync(queueFile, "utf8")) : null);
+const entries = () => queue()?.entries ?? [];
+const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
+const requests = () => lines(join(root, "requests.log"));
+const merges = () => lines(join(root, "merges.log"));
+const originDev = () => git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0];
+const inDev = (ref, at = "dev") =>
+  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", ref, at]).status === 0;
+/** Join the queue as another landing would (a fresh lease), from another machine. */
+const joinAs = (branch) =>
+  fileCall(queueFile)("landing.edit", {
+    project: project(),
+    edit: "join",
+    args: { branch, kind: "land", machine: "other-machine", session: null, hot: false, hotBy: null },
+  });
+const env = (extra = {}) => ({
+  ...process.env,
+  PATH: `${join(root, "bin")}:${process.env.PATH}`,
+  GH_CI: join(root, "gh-ci-wrap.mjs"),
+  GH_CI_REAL: join(root, "gh-ci.mjs"),
+  GH_CI_FIXTURE: join(root, "fixture.json"),
+  GH_REQUEST_LOG: join(root, "requests.log"),
+  GH_MERGE_LOG: join(root, "merges.log"),
+  CI_FILE_LOG: join(root, "ci-file.log"),
+  RISA_CI_POLL: "0",
+  RISA_LAND_WATCH: "off",
+  RISA_LAND_QUEUE_POLL: "0.2",
+  RISA_NOTICES_DIR: join(root, "notices"),
+  RISA_LEASE_ROOT: join(root, "leases"),
+  RISA_LOAD_GATE: "off",
+  ...extra,
+});
+/** One landing, alone: land.sh ARGS. */
+const land = (args, extra = {}) =>
+  runGroup("bash", ["loops/land.sh", ...args], { cwd: repo, encoding: "utf8", env: env(extra), limit: 90 });
+/** A driver script run from the repo, R its root: landings side by side. */
+const drive = (script, extra = {}) =>
+  runGroup("bash", ["-c", script], {
+    cwd: repo,
+    encoding: "utf8",
+    env: env({ R: root, ...extra }),
+    limit: 120,
+  });
+const prd = (topic) =>
+  `bash loops/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user > "$R/${topic.slice(-1)}.out" 2>&1; echo $? > "$R/${topic.slice(-1)}.rc"`;
+const out = (r) => r.stdout + r.stderr;
+const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
+const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
+const until = (cond) => `for _ in $(seq 1 600); do ${cond} && break; sleep 0.05; done`;
+
+/** A prd/ branch with FILES, its worktree at .loops/<topic>, pushed (its PR's head). */
+const prdBranch = (topic, files) => {
+  git("checkout", "-qb", `prd/${topic}`);
+  commit(files, `work on ${topic}`);
+  git("checkout", "-q", "dev");
+  git("worktree", "add", "-q", join(repo, ".loops", topic), `prd/${topic}`);
+  git("push", "-q", "origin", `prd/${topic}`);
+  return git("rev-parse", `prd/${topic}`);
+};
+/** A local branch (plan/ or hotfix/) with FILES. */
+const localBranch = (name, files) => {
+  git("checkout", "-qb", name);
+  commit(files, `work on ${name}`);
+  git("checkout", "-q", "dev");
+};
+/** Commit FILES to origin's dev from a clone of its own (the main checkout's dev stays). */
+const toOrigin = (files, msg = "elsewhere") => {
+  const clone = join(root, "elsewhere");
+  if (!existsSync(clone)) {
+    execFileSync("git", ["clone", "-q", join(root, "origin.git"), clone]);
+    execFileSync("git", ["-C", clone, "config", "user.email", "t@example.com"]);
+    execFileSync("git", ["-C", clone, "config", "user.name", "T"]);
+  }
+  execFileSync("git", ["-C", clone, "pull", "-q", "origin", "dev"]);
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(clone, path), text);
+  execFileSync("git", ["-C", clone, "add", "-A"]);
+  execFileSync("git", ["-C", clone, "commit", "-qm", msg]);
+  execFileSync("git", ["-C", clone, "push", "-q", "origin", "HEAD:dev"]);
+};
+
+beforeEach(() => {
+  writeFileSync(join(root, "bin", "gh"), GH);
+  writeFileSync(join(root, "bin", "pnpm"), PNPM);
+  chmodSync(join(root, "bin", "pnpm"), 0o755);
+  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+  writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
+  writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+  commit({ [SHARED]: LINES, "web/x.test.ts": "t" }, "a shared file");
+  git("push", "-q", "origin", "dev");
+});
+
+describe("land.sh in the landing queue: prd/ landings", () => {
+  it("two landings land in the order they joined; the second syncs and tests once, at the head, after the first left", () => {
+    const x = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n"), "web/package.json": "{}" });
+    prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
+    // The first's gate waits until the second has joined behind it.
+    const r = drive(
+      `(${prd("throwaway-x")}) &
+${until(`grep -q throwaway-x "$RISA_LAND_QUEUE_FILE" 2>/dev/null`)}
+(${prd("throwaway-y")}) &
+${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
+touch "$R/gate-open"
+wait`,
+      { HOLD_DIR: root, CI_HOLD: join(root, "installed"), GATE_HOLD: join(root, "gate-open") },
+    );
+    expect(r.status, out(r)).toBe(0);
+    expect(rc("x"), said("x")).toBe(0);
+    expect(rc("y"), said("y")).toBe(0);
+    expect(merges()).toEqual(["prd/throwaway-x", "prd/throwaway-y"]);
+    expect(said("x")).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
+    expect(said("y")).toContain(
+      "prd/throwaway-y joined fixture's landing queue at place 1 (head: prd/throwaway-x)",
+    );
+    // The second synced once, at the head, and CI ran once on each tip: the second's synced.
+    expect(said("y").match(/land syncs prd\/throwaway-y/g)).toHaveLength(1);
+    expect(said("y").indexOf("is the head")).toBeLessThan(said("y").indexOf("land syncs"));
+    const y = git("rev-parse", "prd/throwaway-y");
+    expect(requests()).toEqual([x, y]);
+    expect(inDev(x, y)).toBe(true);
+    expect(originDev()).toBe(y);
+    // The first had left while its install step ran, and the second was the head before it exited.
+    expect(
+      JSON.parse(readFileSync(join(root, "at-install.json"), "utf8")).entries.map((e) => e.branch),
+    ).not.toContain("prd/throwaway-x");
+    expect(existsSync(join(root, "y-head-seen"))).toBe(true);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a landing whose head comes after a merge only origin has brings the local trunk up first, syncs and lands", () => {
+    prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
+    toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "merged elsewhere");
+    const there = originDev();
+    const r = land(["throwaway-y", "-m", "feat(throwaway-y): t", "--no-review", "--by-user"]);
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).toContain("dev-sync: fast-forwarded dev");
+    expect(out(r)).toContain("land syncs prd/throwaway-y");
+    expect(out(r)).not.toContain("brought changes this landing's checks didn't see");
+    const y = git("rev-parse", "prd/throwaway-y");
+    expect(inDev(there, y)).toBe(true);
+    expect(requests()).toEqual([y]);
+    expect(originDev()).toBe(y);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a gate's refusal at the head leaves the queue, and the landing behind it lands", () => {
+    const failed = {
+      tests: [{ job: "unit", file: "web/x.test.ts", name: "fails" }],
+      files: ["web/x.test.ts"],
+      jobs: ["unit"],
+    };
+    const x = prdBranch("throwaway-x", { "web/b.ts": "2" });
+    prdBranch("throwaway-y", { "web/c.ts": "3" });
+    const red = { ...green, commit: x, runId: "11", kind: "file", failed: { ...failed, unnamedJobs: [] } };
+    writeFileSync(
+      join(root, "fixture.json"),
+      JSON.stringify({ byCommit: { [x]: [{ id: 11, tier: "full", verdict: red }] }, requested: green }),
+    );
+    // The first's gate waits until the second has joined behind it.
+    const r = drive(
+      `(${prd("throwaway-x")}) &
+${until(`grep -q throwaway-x "$RISA_LAND_QUEUE_FILE" 2>/dev/null`)}
+(${prd("throwaway-y")}) &
+${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
+touch "$R/gate-open"
+wait`,
+      { GATE_HOLD: join(root, "gate-open") },
+    );
+    expect(r.status, out(r)).toBe(0);
+    expect(rc("x"), said("x")).toBe(2);
+    expect(said("x")).toContain("the components gate refused prd/throwaway-x: nothing landed");
+    expect(rc("y"), said("y")).toBe(0);
+    expect(said("y")).toContain("at place 1 (head: prd/throwaway-x)");
+    expect(merges()).toEqual(["prd/throwaway-y"]);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a landing whose entry is gone before its merge is refused at commit and pushes nothing", () => {
+    prdBranch("throwaway-x", { "web/b.ts": "2" });
+    const before = originDev();
+    const r = land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"], {
+      QUEUE_DROP: "1",
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("lost the landing queue's lock before its merge: nothing landed; land again");
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(before);
+  });
+});
+
+describe("land.sh in the landing queue: local landings", () => {
+  const plan = () => localBranch("plan/throwaway-p", { "plans/throwaway-p-plan.md": "# Plan: p\n" });
+  const landPlan = (extra = {}, ...args) =>
+    land(["plan/throwaway-p", "-m", "docs(throwaway-p): t", ...args], extra);
+
+  it.each([
+    ["a plan/ landing", () => plan(), () => landPlan()],
+    [
+      "a hotfix/ --local landing",
+      () => localBranch("hotfix/throwaway-h", { "README.md": "fixed" }),
+      () => land(["hotfix/throwaway-h", "--local", "-m", "fix(throwaway-h): t"]),
+    ],
+  ])("%s takes the queue, merges, pushes the trunk to origin and leaves", (_, make, go) => {
+    make();
+    const r = go();
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
+    expect(out(r)).toContain("holding the landing queue");
+    expect(out(r)).not.toContain("publish it with");
+    expect(originDev()).toBe(git("rev-parse", "dev"));
+    expect(git("log", "-1", "--format=%s", "dev")).toMatch(/^(docs|fix)\(throwaway-/);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a store topic's plan landing with nothing committed never joins", () => {
+    const store = join(root, "store.git");
+    spawnSync("git", ["init", "-q", "--bare", store]);
+    const cfg = JSON.parse(readFileSync(config, "utf8"));
+    writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
+    const REAL = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+    commit(
+      {
+        "backlog/backlog.mjs": `import { spawnSync } from "node:child_process";
+const a = process.argv.slice(2);
+if (a[0] === "plans" && a[1] === "status") console.log("saved");
+else if (a[0] === "plans") process.exit(spawnSync("node", [${JSON.stringify(REAL)}, ...a], { stdio: "inherit" }).status ?? 1);
+else console.log("[]");
+`,
+      },
+      "the stub backlog",
+    );
+    git("worktree", "add", "-q", "-b", "plan/throwaway-p", join(repo, ".loops", "plan-throwaway-p"), "dev");
+    const r = landPlan();
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain("plan/throwaway-p has nothing more to land");
+    expect(out(r)).not.toContain("landing queue");
+    expect(queue()).toBe(null);
+  });
+
+  it("a push origin refuses once (a backlog commit landed meanwhile) syncs, pushes again and origin holds the merge", () => {
+    plan();
+    const backlog = JSON.parse(readFileSync(config, "utf8")).paths.backlog;
+    const hooks = join(root, "hooks");
+    mkdirSync(hooks);
+    const clone = join(root, "elsewhere");
+    execFileSync("git", ["clone", "-q", join(root, "origin.git"), clone]);
+    writeFileSync(
+      join(hooks, "post-merge"),
+      `#!/usr/bin/env bash
+[[ -e "${root}/moved" ]] && exit 0
+touch "${root}/moved"
+cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origin dev &&
+  mkdir -p "$(dirname "${backlog}")" && echo "- an item" >> "${backlog}" && git add -A &&
+  git -c user.email=t@example.com -c user.name=T commit -qm "backlog: an item" && git push -q origin HEAD:dev
+`,
+    );
+    chmodSync(join(hooks, "post-merge"), 0o755);
+    git("config", "core.hooksPath", hooks);
+    const r = landPlan();
+    expect(r.status, out(r)).toBe(0);
+    expect(existsSync(join(root, "moved"))).toBe(true);
+    expect(out(r)).toContain("origin refused the push of dev: dev-sync, then one push more");
+    expect(out(r)).toContain("after dev-sync, holding the landing queue");
+    expect(inDev("plan/throwaway-p", originDev())).toBe(true);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a push origin refuses twice keeps the merge local, still finishes, says so and notes the coordinator", () => {
+    plan();
+    const hook = join(root, "origin.git", "hooks", "pre-receive");
+    writeFileSync(hook, "#!/usr/bin/env bash\necho 'refused by the test' >&2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const before = originDev();
+    const r = landPlan();
+    expect(r.status, out(r)).toBe(0);
+    expect(inDev("plan/throwaway-p")).toBe(true);
+    expect(originDev()).toBe(before);
+    expect(existsSync(join(repo, ".loops", ".skeptic", ".landed-throwaway-p"))).toBe(true);
+    expect(r.stdout).toContain("Landed in the local dev only: the merge is in the main checkout's dev only");
+    expect(out(r)).not.toContain("git push");
+    expect(out(r)).not.toContain("publish it with");
+    expect(entries()).toEqual([]);
+    const notes = queue().notes;
+    expect(notes).toHaveLength(1);
+    expect(notes[0].text).toContain("plan/throwaway-p");
+    expect(notes[0].text).toContain("origin has not got");
+  });
+
+  it("--resume of a landing cut off after its merge makes no queue call, while another entry is the head", () => {
+    plan();
+    let r = landPlan({ RISA_LAND_KILL_AT: "mark" });
+    expect(r.status).not.toBe(0);
+    expect(inDev("plan/throwaway-p")).toBe(true);
+    joinAs("prd/throwaway-other");
+    const held = readFileSync(queueFile, "utf8");
+    r = land(["--resume", "plan/throwaway-p"]);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain("finish");
+    expect(existsSync(join(repo, ".loops", ".skeptic", ".landed-throwaway-p"))).toBe(true);
+    expect(readFileSync(queueFile, "utf8")).toBe(held);
+  });
+
+  it("--queue lists the waiting entries in order, then says the queue is empty", () => {
+    const a = joinAs("prd/throwaway-a");
+    joinAs("prd/throwaway-b");
+    let r = land(["--queue"]);
+    expect(r.status, out(r)).toBe(0);
+    const listed = r.stdout.trim().split("\n");
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toMatch(/^0 {2}prd\/throwaway-a {2}land {2}other-machine {2}holding \d+ min$/);
+    expect(listed[1]).toMatch(/^1 {2}prd\/throwaway-b {2}land {2}other-machine {2}waiting \d+ min$/);
+    for (const e of entries())
+      fileCall(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
+    expect(a.id).toBeGreaterThan(0);
+    r = land(["--queue"]);
+    expect(r.stdout.trim()).toBe("the queue is empty");
+  });
+
+  describe("a hub that can't answer", () => {
+    const DOWN = (p) =>
+      `land: ${p}'s landing queue is on the hub, and the hub can't be asked (HubDown: no answer): the landing waits for the hub; land again once it answers`;
+    beforeEach(() => {
+      commit(
+        {
+          "loops/land-queue-cli.mjs": `if (process.argv[2] === "enter") { process.stderr.write(${JSON.stringify(DOWN("fixture"))} + "\\n"); process.exit(75); }\n`,
+        },
+        "a queue command that can't reach the hub",
+      );
+      git("push", "-q", "origin", "dev");
+    });
+
+    it("refuses a plan/ landing with exit 75 and the fence's line; --force --by-user lands and says the queue was skipped", () => {
+      plan();
+      const before = git("rev-parse", "dev");
+      let r = landPlan();
+      expect(r.status).toBe(75);
+      expect(r.stderr).toContain(DOWN("fixture"));
+      expect(git("rev-parse", "dev")).toBe(before);
+      r = landPlan({}, "--force", "--by-user");
+      expect(r.status, out(r)).toBe(0);
+      expect(inDev("plan/throwaway-p")).toBe(true);
+      expect(r.stdout).toContain(
+        `Landed without the landing queue: the landing queue was skipped (--force --by-user): ${DOWN("fixture")}`,
+      );
+    });
+  });
+
+  it("a --force --by-user landing waits its turn behind the head", () => {
+    plan();
+    const head = joinAs("prd/throwaway-other");
+    const r = drive(
+      `(bash loops/land.sh plan/throwaway-p -m "docs(throwaway-p): t" --force --by-user > "$R/p.out" 2>&1; echo $? > "$R/p.rc") &
+${until(`grep -q "at place 1" "$R/p.out" 2>/dev/null`)}
+sleep 0.5
+git merge-base --is-ancestor plan/throwaway-p dev && echo "merged too soon"
+node loops/land-queue-cli.mjs leave --id ${head.id}
+wait`,
+    );
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).not.toContain("merged too soon");
+    expect(rc("p"), said("p")).toBe(0);
+    expect(said("p")).toContain("at place 1 (head: prd/throwaway-other)");
+    expect(inDev("plan/throwaway-p")).toBe(true);
+    expect(entries()).toEqual([]);
+  });
+
+  it("not live (no queue file, no hub), makes no queue call and --queue says there's no hub", () => {
+    delete process.env.RISA_LAND_QUEUE_FILE;
+    plan();
+    let r = landPlan();
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).not.toContain("landing queue");
+    expect(r.stdout).toContain("publish it with");
+    expect(originDev()).not.toBe(git("rev-parse", "dev"));
+    r = land(["--queue"]);
+    expect(r.stdout.trim()).toBe("no queue: this project has no hub");
+  });
+});

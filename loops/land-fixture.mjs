@@ -28,6 +28,8 @@ import { backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 const HERE = new URL(".", import.meta.url).pathname;
 /** Each test's config (`root/config/`), for RISA_CONFIG: sampleFoldersConfig's. */
 export let root, repo, config;
+/** With useLandRepo({ queue: true }), each test's landing queue file (RISA_LAND_QUEUE_FILE). */
+export let queueFile;
 export const git = (...a) =>
   execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 export const commit = (files, msg) => {
@@ -149,8 +151,13 @@ export const landWith = (extra, ...args) =>
   });
 export const land = (...args) => landWith({}, ...args);
 
-/** Each test's throwaway repo: call once at the top of a test file. */
-export function useLandRepo() {
+/**
+ * Each test's throwaway repo: call once at the top of a test file. With QUEUE, the
+ * landing queue is live on a file in the test's root (RISA_LAND_QUEUE_FILE, the queue's
+ * test seam: the landings, their holders and each queue call are separate processes).
+ * @param {{ queue?: boolean }} [opts]
+ */
+export function useLandRepo({ queue = false } = {}) {
   // The repo is built once per run (landTemplate); each test copies it into its
   // own root and points the copy's origin at the copy's bare repo.
   let template, servicesConfig;
@@ -173,8 +180,11 @@ export function useLandRepo() {
     // ~/.risa/services.json or asks for a restart. land-services.test.mjs sets its own.
     servicesConfig = process.env.RISA_SERVICES_CONFIG;
     process.env.RISA_SERVICES_CONFIG = "";
+    if (queue) queueFile = process.env.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
   });
   afterEach(() => {
+    if (queue) delete process.env.RISA_LAND_QUEUE_FILE;
+    queueFile = undefined;
     process.env.RISA_CONFIG = FIXTURE_CONFIG;
     if (servicesConfig === undefined) delete process.env.RISA_SERVICES_CONFIG;
     else process.env.RISA_SERVICES_CONFIG = servicesConfig;
@@ -183,8 +193,9 @@ export function useLandRepo() {
 }
 
 // What buildTemplate copies from this checkout, beside this file's own code:
-// loops/ and ci/ without their tests, and the backlog/ modules but the command (a stub).
-const TEMPLATE_DIRS = ["loops", "ci"];
+// loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
+// queue's operations read on a live hub), and the backlog/ modules but the command (a stub).
+const TEMPLATE_DIRS = ["loops", "ci", "db"];
 const TEMPLATE_BACKLOG = backlogFiles().filter((f) => f !== "backlog.mjs");
 const copied = (src) => !src.endsWith(".test.mjs");
 const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;
