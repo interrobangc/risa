@@ -331,4 +331,28 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       removeTemp(dir);
     }
   });
+
+  it("keeps deleted paths: a deleted module selects its importer's test, a deleted test nothing (RISA-1574)", () => {
+    const dir = realpathSync(tempDir("check-tooling-gone-"));
+    try {
+      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      const commit = (m) => git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(dir, "loops"), { recursive: true });
+      writeFileSync(join(dir, "loops/drain.mjs"), "export const drain = 1;\n");
+      writeFileSync(join(dir, "loops/drain.test.mjs"), `import { drain } from "./drain.mjs";\n`);
+      writeFileSync(join(dir, "loops/queue.test.mjs"), "// the queue\n");
+      git("add", "-A");
+      commit("base");
+      git("rm", "-q", "loops/drain.mjs");
+      commit("the module goes");
+      expect(repoDiffTests(dir, "main~1")).toEqual({ mode: "narrow", tests: ["loops/drain.test.mjs"] });
+      git("checkout", "-q", "-b", "slice", "main~1");
+      git("rm", "-q", "loops/queue.test.mjs");
+      commit("the test goes");
+      expect(repoDiffTests(dir, "main~1")).toEqual({ mode: "narrow", tests: [] });
+    } finally {
+      removeTemp(dir);
+    }
+  });
 });
