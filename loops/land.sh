@@ -98,19 +98,25 @@
 # merge just before the journal starts, a landing no longer the head stops the gate,
 # cancels the tip's run (ci cancel) and goes back to `enter`: passed by a hot entry, it
 # waits second; gone (dropped at the cap), it joins at the back with a new `hold`; then
-# the head's sync and the gate again. With the watcher off, `commit` alone catches it;
+# the head's sync and the gate again. A re-entry is never hot: the hot lane is the
+# first admission's alone, so a hot landing that lost the head rejoins as an ordinary
+# entry (RISA-1583). With the watcher off, `commit` alone catches it;
 # refused QUEUE_LOSS_MAX (3) times, the landing refuses, nothing landed. The hot lane:
 # --hot, with --by-user or --by-coordinator (whose word it is; the report names them),
 # joins ahead of every entry but a head that has begun its merge, and the head it
 # passes yields and stays second. It leaves the queue as soon as its merge
 # has succeeded, before the steps after it, and the exit trap leaves on every other
-# path out. A local landing pushes the trunk to origin itself, after its merge and
+# path out. A PR landing with quarantine lines to drop (below) makes that trunk commit,
+# after dev-sync, before it leaves (RISA-1578), and the journal's `quarantined` says so.
+# A local landing pushes the trunk to origin itself, after its merge and
 # before it leaves, fast-forward only under the backlog lock: refused, dev-sync once
 # and one push more; refused again, the merge stays local, the coordinator gets a note
 # and the report says so. With the queue live no `publish it with` line is printed.
 # The hub can't answer: the landing exits 75 with the fence's line, unless --force
 # --by-user, which lands without the queue and says so in the report. --resume makes
-# no queue call. Not live, none of this runs.
+# no queue call, but for a PR landing's quarantine commit still owed (no `quarantined`
+# in the journal): it enters (never hot) at its dev-sync step, makes the commit at the
+# head and leaves. Not live, none of this runs.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -150,7 +156,8 @@
 # The quarantine (paths.quarantine): the lines naming the items the landing closes
 # (the topic's done items, read before the merge) leave the trunk with it, in the
 # local merge's own commit, or on the PR path a trunk commit of the list after
-# dev-sync, pushed (drop_quarantine; RISA-1416). Lines naming other items stay.
+# dev-sync, pushed (drop_quarantine; RISA-1416): in the landing queue at the head,
+# else at the dev-sync step. Lines naming other items stay.
 #
 # The landing journal (land-journal.mjs): from just before its first step that
 # changes anything (the PR path's push, the local merge), a landing records each
@@ -184,7 +191,7 @@ unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" 
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
-hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3
+hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.mjs
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
@@ -312,11 +319,16 @@ journal_dir=${RISA_LANDING_DIR:-$loops/.landing}
 journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
 journal_bin="$(dirname "$0")/land-journal.mjs"
-# journal_step STEP [key=value…] → record STEP as the one about to run.
-journal_step() {
+# kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
+# branch's landing here (each journal step, and `quarantine`).
+kill_seam() {
   if [[ -n ${RISA_LAND_KILL_AT:-} && $RISA_LAND_KILL_AT == "$1" && $branch == *throwaway* ]]; then
     kill -KILL $$
   fi
+}
+# journal_step STEP [key=value…] → record STEP as the one about to run.
+journal_step() {
+  kill_seam "$1"
   journal_at=$1
   node "$journal_bin" step "$journal" "$@" 2>/dev/null ||
     echo "warning: couldn't write the landing journal $journal (ignored)" >&2
@@ -326,13 +338,16 @@ journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/n
 journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
-# Whether the landing queue is live (land-queue-wait.mjs queueLive; no queue call). A
-# resume makes no queue call, and reads it as not live.
-if [[ -z $resume ]] &&
-  node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
+# read_queue_live → whether the landing queue is live (land-queue-wait.mjs queueLive;
+# no queue call), in queue_live. A resume reads it only for a quarantine commit still
+# owed (finish_from's dev-sync), and makes no other queue call.
+read_queue_live() {
+  if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
     "$land_here/land-queue-wait.mjs" 2>/dev/null; then
-  queue_live=1
-fi
+    queue_live=1
+  fi
+}
+[[ -n $resume ]] || read_queue_live
 
 # A store topic's planning (inbox.planning; backlog/plan-home.mjs, asked through
 # `plans show|status`): with the setting off, or for a repo topic, the repo's files.
@@ -860,10 +875,18 @@ file_flakes() {
 # report). Not live: nothing.
 queue_enter() {
   [[ -n $queue_live ]] || return 0
-  local rc=0 idf errf line
+  queue_join
+  queue_head
+}
+# queue_join → queue_enter's join and holder, without the head's sync. Hot (--hot) on
+# the first admission only: a re-entry joins as an ordinary entry (RISA-1583).
+queue_join() {
+  local rc=0 idf errf line hot_args=()
+  [[ -z $hot_by || -n $queue_joined ]] || hot_args=(--hot --by "$hot_by")
+  queue_joined=1
   idf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
   errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
-  node "$queue_cli" enter --branch "$branch" ${hot_by:+--hot --by "$hot_by"} 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
+  node "$queue_cli" enter --branch "$branch" ${hot_args[@]+"${hot_args[@]}"} 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
   queue_id=$(head -1 "$idf")
   line=$(tail -1 "$errf")
   rm -f "$idf" "$errf"
@@ -889,7 +912,6 @@ queue_enter() {
     node "$queue_cli" hold --id "$queue_id" --pid $$ < /dev/null > /dev/null 2>&1 &
     queue_holder=$! queue_held=$queue_id
   fi
-  queue_head
 }
 # queue_place → in the landing queue, whether this landing is still its head
 # (land-queue-cli.mjs place, one renew): not, it sets queue_back to why. The hub
@@ -1249,6 +1271,54 @@ drop_quarantine() {
   echo "dropped from $list, its items landed:"
   sed 's/^/  /' <<< "$removed"
 }
+# quarantine_owed → whether the main checkout's quarantine list has lines naming the
+# items this landing closes (land-quarantine.mjs on a copy: nothing changes).
+quarantine_owed() {
+  local list tmp out=""
+  list=$(config_get paths.quarantine 2>/dev/null || true)
+  [[ -n $list && -n $closing && -e $main/$list ]] || return 1
+  tmp=$(mktemp "${TMPDIR:-/tmp}/risa-land-quarantine.XXXXXX")
+  cp "$main/$list" "$tmp" && out=$(node "$(dirname "$0")/land-quarantine.mjs" "$tmp" "$closing" 2>/dev/null) || out=""
+  rm -f "$tmp"
+  [[ -n $out ]]
+}
+# quarantine_commit WHY → the PR path's quarantine commit: dev-sync (the local trunk up
+# to GitHub's merge), then drop_quarantine commit under the backlog lock; once made,
+# `quarantined` in the journal, so the dev-sync step doesn't make it twice. Returns 1,
+# nothing recorded, when dev-sync stopped.
+quarantine_commit() {
+  (dev_sync "$1") || return 1
+  (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
+  quarantined=1
+  journal_note quarantined=1
+}
+# quarantine_at_head → in the landing queue, a PR landing's quarantine commit, owed,
+# right after its merge and before it leaves (RISA-1578): the next head's gate never
+# sees the trunk move under it. dev-sync stopped: the dev-sync step tries again.
+quarantine_at_head() {
+  [[ -n $queue_id ]] && quarantine_owed || return 0
+  kill_seam quarantine
+  quarantine_commit "$branch at the landing queue's head" ||
+    echo "warning: dev-sync stopped at the landing queue's head: the quarantine commit waits for the dev-sync step" >&2
+}
+# quarantine_resume → a resume at dev-sync that still owes the quarantine commit (no
+# `quarantined` in the journal), with the queue live: enters the queue as an ordinary
+# entry, takes its go (`commit`), makes the commit at the head and leaves. Not live, or
+# nothing owed: nothing (the dev-sync step commits, as today).
+quarantine_resume() {
+  quarantine_owed || return 0
+  read_queue_live
+  [[ -n $queue_live ]] || return 0
+  echo "the quarantine commit for $closing is still owed: into the landing queue for it"
+  queue_join
+  until queue_commit; do
+    echo "$queue_back: back to the landing queue"
+    queue_back=""
+    queue_join
+  done
+  quarantine_commit "$branch at the landing queue's head" || true
+  queue_leave
+}
 # mark_topic_done → after a prd/ landing, the topic's done flag when this was its
 # last landing (B-431): its plan (the landed tip's) has no slice left, its row
 # isn't standing or done already, and every one of its items is landed. So a
@@ -1314,10 +1384,14 @@ finish_from() {
         ;;
       dev-sync)
         retry=$(flake_retry)
+        # A resume that still owes the quarantine commit makes it in the landing queue.
+        [[ -z $resume || -n $quarantined ]] || quarantine_resume
         (dev_sync "$branch") ||
           die "PR #$number is merged on GitHub, but dev-sync stopped: fix what it says, then \`${prd_cmd} land --resume $branch\` (it syncs dev${retry:+, then files the flakes: \`$retry\`})"
-        # The closed items' quarantine lines: GitHub made the merge commit, so a trunk commit of its own.
-        (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
+        # The closed items' quarantine lines: GitHub made the merge commit, so a trunk
+        # commit of its own; made already at the queue's head (quarantined), not again.
+        [[ -n $quarantined ]] ||
+          (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
         ;;
       flakes) file_flakes || filed=$? ;;
     esac
@@ -1347,7 +1421,7 @@ resume_landing() {
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
-      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;; closing) closing=$v ;;
+      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
     esac
   done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
   if [[ -z $step ]]; then
@@ -1577,6 +1651,7 @@ journal_step merge
 "${merge[@]}" ||
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"
 landed=true
+quarantine_at_head
 queue_leave
 echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
