@@ -43,7 +43,7 @@ beforeAll(() => {
   };
   for (const k of Object.keys(env)) {
     if (
-      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT)$/.test(
+      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SLOTS_MAX|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT|LEASE_LOAD|LEASE_CORES)$/.test(
         k,
       ) ||
       /_WAIT$/.test(k)
@@ -877,6 +877,139 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     expect(holdLine(edge)).toBeNull();
     expect(existsSync(dir("check", 3).replace(env[ROOT_VAR], extra[ROOT_VAR]))).toBe(false);
     await end([...held, off, edge]);
+  });
+});
+
+describe("a check takes a load-free slot while the machine has cores to spare (RISA-1614)", SLOW, () => {
+  // The stubbed load: 8 cores, load 4 leaves half free; load 4.5 rounds up to 5 busy.
+  const IDLE = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.00" };
+  const BUSY = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.50" };
+  const LOAD_FREE =
+    /The 2 shared check leases are taken and the 1-minute load leaves (\d+) of 8 cores free: took load-free check slot (\d+)\./;
+  const fill = async (name, load = IDLE) => {
+    const extra = { [ROOT_VAR]: join(root, name, "leases") };
+    const held = [
+      await hold("check", "one", { ...extra, ...load }),
+      await hold("check", "two", { ...extra, ...load }),
+    ];
+    expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
+    return { extra, held };
+  };
+  const end = async (all) => {
+    for (const h of all) h.child.stdin.end();
+    await Promise.all(all.map((h) => h.exit));
+  };
+
+  it("gives a third check the extra slot at once and says so, up to RISA_CHECK_SLOTS_MAX (default 4)", async () => {
+    const { extra, held } = await fill("load-free");
+    const third = await hold("check", "three", { ...extra, ...IDLE });
+    expect(third.n).toBe(3);
+    expect(third.err).toMatch(LOAD_FREE);
+    expect(LOAD_FREE.exec(third.err).slice(1)).toEqual(["4", "3"]);
+    const fourth = await hold("check", "four", { ...extra, ...IDLE });
+    expect(fourth.n).toBe(4);
+    const holders = cli(["holders", "check"], { ...extra, ...IDLE }).out;
+    expect(holders).toMatch(/^check leases: 2 of 2 held$/m);
+    expect(holders).toMatch(
+      /^check leases taken while the load left cores free \(load-free extras\): 2 of 2 held$/m,
+    );
+    expect(holders).toMatch(/lease 3 \(load-free extra\): \S+: three /);
+    // The fifth (long) waits: four is the most; a short one takes its own slot, numbered after them all.
+    const fifth = start(["hold", "check", "--label", "five"], { ...extra, ...IDLE });
+    await until(() => fifth.err.includes("All 2 check leases are taken; waiting"));
+    const short = await hold("check", "short", { ...extra, ...IDLE, [EXPECT_VAR]: "60" });
+    expect(short.n).toBe(5);
+    expect(short.err).toMatch(/took check lease 5, the short checks' own\./);
+    await sleep(POLLS);
+    expect(holdLine(fifth)).toBeNull();
+    // A freed load-free slot goes to the waiter.
+    third.child.stdin.end();
+    await until(() => holdLine(fifth), 8000);
+    expect(holdLine(fifth)[1]).toBe("3");
+    expect(fifth.err).toMatch(/took load-free check slot 3, after waiting \d+m\d\ds\./);
+    await end([...held, third, fourth, fifth, short]);
+  });
+
+  it("waits as now while the load is high, and keeps to a lower RISA_CHECK_SLOTS_MAX", async () => {
+    const { extra, held } = await fill("load-busy", BUSY);
+    const busy = start(["hold", "check", "--label", "busy"], { ...extra, ...BUSY });
+    const capped = { ...extra, ...IDLE, RISA_CHECK_SLOTS_MAX: "3" };
+    await until(() => busy.err.includes("All 2 check leases are taken; waiting"));
+    await sleep(POLLS);
+    expect(holdLine(busy)).toBeNull();
+    expect(existsSync(join(extra[ROOT_VAR], "check", "3"))).toBe(false);
+    // With the busy waiter gone, a take seeing cores free gets slot 3, and no more under a max of 3.
+    busy.child.kill("SIGKILL");
+    await busy.exit;
+    const third = await hold("check", "three", capped);
+    expect(third.n).toBe(3);
+    const fourth = start(["hold", "check", "--label", "four"], capped);
+    await until(() => fourth.err.includes("All 2 check leases are taken; waiting"));
+    await sleep(POLLS);
+    expect(holdLine(fourth)).toBeNull();
+    expect(existsSync(join(extra[ROOT_VAR], "check", "4"))).toBe(false);
+    // RISA_CHECK_SLOTS_MAX below the shared slots gives no extra one.
+    const low = start(["hold", "check", "--label", "low"], {
+      ...extra,
+      ...IDLE,
+      RISA_CHECK_SLOTS_MAX: "1",
+      RISA_CHECK_SHORT_SLOTS: "0",
+    });
+    await until(() => low.err.includes("All 2 check leases are taken; waiting"));
+    await end([...held, third, fourth, low]);
+  });
+
+  it("lets a waiting landing's check go first: a slice check yields the extra slot to it", async () => {
+    const { extra, held } = await fill("load-priority");
+    // The landing's check sees a busy load, so it waits; the slice check, seeing cores free, still yields.
+    const land = start(["hold", "check", "--label", "landing check"], {
+      ...extra,
+      ...BUSY,
+      [PRIORITY_VAR]: "1",
+    });
+    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    const slice = start(["hold", "check", "--label", "slice check"], { ...extra, ...IDLE });
+    await until(() => slice.err.includes("Yielding to a landing's check: "));
+    await sleep(POLLS);
+    expect(holdLine(slice)).toBeNull();
+    expect(existsSync(join(extra[ROOT_VAR], "check", "3"))).toBe(false);
+    // With the landing's check gone from the queue, the slice check takes the extra slot.
+    land.child.kill("SIGKILL");
+    await until(() => holdLine(slice), 8000);
+    expect(holdLine(slice)[1]).toBe("3");
+    expect(slice.err).toMatch(/took load-free check slot 3, after waiting/);
+    await end([...held, slice]);
+  });
+
+  it("takes over a dead holder's extra slot", async () => {
+    const { extra, held } = await fill("load-takeover");
+    const capped = { ...extra, ...IDLE, RISA_CHECK_SLOTS_MAX: "3" };
+    const dead = spawnSync("true");
+    const d = join(extra[ROOT_VAR], "check", "3");
+    mkdirSync(d, { recursive: true });
+    writeFileSync(
+      join(d, "name"),
+      `kind=check\nworktree=wt-dead\ncheck=dead\npid=${dead.pid}\ncmd=true\nstarted=1\n`,
+    );
+    expect(cli(["holders", "check"], capped).out).toMatch(
+      /lease 3 \(load-free extra\): stale, wt-dead: dead/,
+    );
+    const third = await hold("check", "three", capped);
+    expect(third.n).toBe(3);
+    expect(third.err).toMatch(/Taking over stale check lease 3: wt-dead: dead/);
+    expect(third.err).toMatch(/took load-free check slot 3\./);
+    await end([...held, third]);
+  });
+
+  it("never gives a browser take an extra slot", async () => {
+    const extra = { [ROOT_VAR]: join(root, "load-browser", "leases"), ...IDLE, RISA_CHECK_SLOTS_MAX: "4" };
+    const held = [await hold("browser", "one", extra), await hold("browser", "two", extra)];
+    const third = start(["hold", "browser", "--label", "three"], extra);
+    await until(() => third.err.includes("All 2 browser leases are taken; waiting"));
+    await sleep(POLLS);
+    expect(holdLine(third)).toBeNull();
+    expect(existsSync(join(extra[ROOT_VAR], "browser", "3"))).toBe(false);
+    await end([...held, third]);
   });
 });
 
