@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { carried, isCodex, outOfCreditsAt, verdict, verdictLine, verdictText } from "./codex-review.mjs";
+import { applyInMerge } from "./sync-changelog.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./codex-review.mjs", import.meta.url).pathname;
@@ -451,8 +452,81 @@ describe("a clean verdict carried over dev merges", () => {
       expect(v.state).toBe("stale");
       expect(v.carriedFrom).toBeUndefined();
       expect(v.notCarried).toBe(
-        `${head.slice(0, 7)} isn't a merge of dev; mine.txt changed since, not only docs`,
+        `${head.slice(0, 7)} isn't a merge of dev, and changes mine.txt, not only docs; mine.txt changed since, not only docs`,
       );
+    });
+
+    // RISA-1759: PR #396 went stale over a merge of main and a docs commit.
+    it("carries over a plain merge of dev and a docs commit both, naming the mixed carry", () => {
+      mergeDev({ "other.txt": "dev\n" });
+      const head = planCommit();
+      const json = pr(head, [reviewed, "completed"]);
+      expect(check(json).state).toBe("stale");
+      const v = checkDocs(json);
+      expect(v).toMatchObject({ state: "clean", findings: [], carriedFrom: reviewed, carriedOver: "mixed" });
+      expect(verdictLine(v)).toBe(
+        `codex: clean on ${head.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}: only plain dev merges and docs commits since, the PR's code diff unchanged)`,
+      );
+    });
+
+    it("doesn't carry over a merge of dev and a code commit of the branch's own, naming it", () => {
+      mergeDev({ "other.txt": "dev\n" });
+      planCommit();
+      const head = commit({ "mine.txt": lines(1, 5) }, "more work");
+      const v = checkDocs(pr(head, [reviewed, "completed"]));
+      expect(v.state).toBe("stale");
+      expect(v.carriedFrom).toBeUndefined();
+      expect(v.notCarried).toMatch(
+        new RegExp(`^${head.slice(0, 7)} isn't a merge of dev, and changes mine\\.txt, not only docs; `),
+      );
+    });
+
+    describe("over a merge with CHANGELOG.md's Unreleased lines resolved", () => {
+      const changelog = (...fixes) =>
+        `# Changelog\n\n## Unreleased\n\n### Fixed\n\n${["- base fix", ...fixes].join("\n")}\n\n## 0.1.0\n\n- first\n`;
+      let reviewedNow;
+      beforeEach(() => {
+        git("checkout", "-q", "dev");
+        commit({ "CHANGELOG.md": changelog() }, "changelog");
+        git("checkout", "-q", "prd/x");
+        git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+        reviewedNow = commit({ "CHANGELOG.md": changelog("- branch fix"), "mine.txt": lines(1, 3) }, "work");
+      });
+      // dev adds its own Unreleased line (and files); the merge conflicts on CHANGELOG.md.
+      const conflictingMerge = (files) => {
+        git("checkout", "-q", "dev");
+        commit({ "CHANGELOG.md": changelog("- dev fix"), ...files }, "dev work");
+        git("checkout", "-q", "prd/x");
+        expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+        expect(applyInMerge(repo)).toBe(true);
+      };
+
+      it("carries when the only conflict was CHANGELOG's, resolved as sync-changelog does", () => {
+        conflictingMerge({ "other.txt": "dev\n" });
+        const head = commit({}, "merge dev");
+        expect(readFileSync(join(repo, "CHANGELOG.md"), "utf8")).toBe(changelog("- dev fix", "- branch fix"));
+        const v = checkDocs(pr(head, [reviewedNow, "completed"]));
+        expect(v).toMatchObject({ state: "clean", carriedFrom: reviewedNow, carriedOver: "merges" });
+      });
+
+      it("doesn't carry when CHANGELOG's conflict was resolved some other way", () => {
+        conflictingMerge({ "other.txt": "dev\n" });
+        const head = commit({ "CHANGELOG.md": changelog("- branch fix", "- dev fix") }, "merge dev");
+        expect(checkDocs(pr(head, [reviewedNow, "completed"])).notCarried).toMatch(
+          /^[0-9a-f]{7} isn't a plain merge of dev/,
+        );
+      });
+
+      it("doesn't carry when another conflict was resolved too", () => {
+        conflictingMerge({ "mine.txt": lines().replace("line 1", "line 1 by dev") });
+        // Both sides' line 1 kept: a resolution of the branch's code file.
+        const both = lines(3).replace("line 1", "line 1 changed\nline 1 by dev");
+        const head = commit({ "mine.txt": both }, "merge dev");
+        expect(git("rev-list", "--parents", "-1", head).split(" ")).toHaveLength(3);
+        expect(checkDocs(pr(head, [reviewedNow, "completed"])).notCarried).toMatch(
+          /^[0-9a-f]{7} isn't a plain merge of dev/,
+        );
+      });
     });
 
     it("isn't clean when the head doesn't build on the reviewed commit", () => {
