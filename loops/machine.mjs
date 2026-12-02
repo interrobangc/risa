@@ -46,7 +46,10 @@
 // nothing new starts, at a stop line the managed lanes end (drain.mjs). Each a number over 0,
 // up to 100, a drain line never above its window's stop line. The dispatcher reads them every
 // tick (usageLinesOf), so an edit counts at the next one; RISA_USAGE_DRAIN and
-// RISA_USAGE_STOP override them for both windows.
+// RISA_USAGE_STOP override them for both windows. `usage.notice` (RISA-1503), the same shape
+// and checks but no default: the watchdog's usage notice, told once per account and window
+// at or over its line (usage-notice.mjs); a window left out, or no `notice`, is off
+// (noticeLinesOf). The same caveat as hub's.
 // `sessions` (optional, top level; RISA-1391): `{ "permissionMode": "<mode>" }`, the
 // Claude Code permission mode every session Risa starts or reopens is given
 // (`--permission-mode`, session.sh and open-session.mjs), one of PERMISSION_MODES;
@@ -195,14 +198,14 @@ export const USAGE_LINES = Object.freeze({
   drain: Object.freeze({ fiveHour: 98, weekly: 99 }),
   stop: Object.freeze({ fiveHour: 99.5, weekly: 99.5 }),
 });
-const USAGE_KINDS = /** @type {const} */ (["drain", "stop"]);
+const USAGE_KINDS = /** @type {const} */ (["drain", "stop", "notice"]);
 const USAGE_WINDOWS = /** @type {const} */ (["fiveHour", "weekly"]);
 const USAGE_SHAPE =
   '{ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5, "weekly": 99.5 } }';
 
 /**
  * @typedef {{ fiveHour: number, weekly: number }} WindowLines
- * @typedef {{ drain?: Partial<WindowLines>, stop?: Partial<WindowLines> }} MachineUsage
+ * @typedef {{ drain?: Partial<WindowLines>, stop?: Partial<WindowLines>, notice?: Partial<WindowLines> }} MachineUsage
  */
 
 /**
@@ -214,6 +217,21 @@ export const usageLinesOf = (machine) => ({
   drain: { ...USAGE_LINES.drain, ...machine?.usage?.drain },
   stop: { ...USAGE_LINES.stop, ...machine?.usage?.stop },
 });
+
+/**
+ * The usage notice's lines MACHINE sets (`usage.notice`, RISA-1503): only the windows it
+ * names; null with none (off).
+ * @param {{ usage?: MachineUsage } | null | undefined} machine
+ * @returns {Partial<WindowLines> | null}
+ */
+export function noticeLinesOf(machine) {
+  const n = machine?.usage?.notice;
+  if (!n) return null;
+  /** @type {Partial<WindowLines>} */
+  const out = {};
+  for (const w of USAGE_WINDOWS) if (typeof n[w] === "number") out[w] = n[w];
+  return Object.keys(out).length ? out : null;
+}
 
 /** The problems with the `usage` value, one line per field. @param {unknown} v */
 function usageProblems(v) {

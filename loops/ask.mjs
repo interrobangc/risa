@@ -90,7 +90,7 @@
 // (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
-// and only this line). A question from a headless session (RISA-438: the record of
+// and only this line), save the watchdog's usage notice (asks.mjs, notice: true). A question from a headless session (RISA-438: the record of
 // RISA_SESSION_NAME, else of --session, is marked headless) has no tool to push with:
 // it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
