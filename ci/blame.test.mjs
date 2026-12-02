@@ -429,6 +429,60 @@ describe("the split", () => {
   });
 });
 
+describe("blame reads a flake verdict (RISA-1566)", () => {
+  const flaky = { ...test1, brake: false };
+  const flakeVerdict = verdict({ kind: "flake", tests: [test1], flaky: [flaky] });
+  const merges = [
+    { subject: "feat(t): a (slice 2, B-1)", files: [UNIT] },
+    { subject: "feat(t): b (slice 3, B-2)", files: ["scripts/loops/x.mjs"] },
+  ];
+
+  it("names the slice whose merge touched the flaky file, and says flake on its line", async () => {
+    const w = world({ branchVerdict: flakeVerdict, merges, diff: `${UNIT}\nscripts/loops/x.mjs` });
+    expect(await run(w)).toBe(2);
+    expect(w.lines).toContain(`  the branch's flake (passed on rerun): ${UNIT}: one (slices 2)`);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.filings).toEqual([]);
+  });
+
+  it("names the trunk when the branch didn't touch the flaky file", async () => {
+    const w = world({ branchVerdict: flakeVerdict, merges: [merges[1]], diff: "scripts/loops/x.mjs" });
+    expect(await run(w)).toBe(0);
+    const line = w.lines.find((l) => l.includes(UNIT));
+    expect(line).toMatch(/^ {2}\S+'s flake \(passed on rerun\): /);
+    expect(line).not.toContain("the branch's");
+    expect(line).not.toContain("slices");
+  });
+
+  it("gives each flake's owner and slices in the JSON", async () => {
+    const w = world({ branchVerdict: flakeVerdict, merges, diff: UNIT });
+    expect(await run(w, true)).toBe(2);
+    expect(w.lines).toHaveLength(1);
+    const out = JSON.parse(w.lines[0] ?? "");
+    expect(out.kind).toBe("flake");
+    expect(out.flakes[0]).toMatchObject({ file: UNIT, name: "one", owner: "branch", slices: [2] });
+  });
+
+  it("is unknown when it can't read what the branch changed", async () => {
+    const w = world({ branchVerdict: flakeVerdict, diffOk: false });
+    expect(await run(w)).toBe(EXIT.unknown);
+  });
+
+  it("a file or brake verdict reads as before", async () => {
+    const w = world();
+    expect(await run(w)).toBe(2);
+    expect(w.lines.some((l) => l.startsWith(`  the branch's: ${UNIT}`))).toBe(true);
+    expect(w.lines.some((l) => l.includes("flake"))).toBe(false);
+    const braking = verdict({ kind: "brake", tests: [test1], brakeTests: [test1] });
+    const b = world({
+      branchVerdict: braking,
+      dev: onDev({ kind: "brake", tests: [test1], brakeTests: [test1] }),
+    });
+    expect(await run(b)).toBe(0);
+    expect(b.lines.some((l) => l.includes("flake"))).toBe(false);
+  });
+});
+
 describe("blame says what it waits for (RISA-1365)", () => {
   /** The lines printed when the trunk run is pushed, the start of its wait. */
   const atPush = (/** @type {any} */ w) => {

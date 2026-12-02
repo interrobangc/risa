@@ -1782,6 +1782,36 @@ describe("hotfix", () => {
     });
   });
 
+  it("with a replaced hotfix doc, the prompt carries the landing rule itself (RISA-1728)", () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    config.roles = { ...config.roles, hotfix: { replacement: "handbook/hotfix.md" } };
+    const file = join(root, "hotfix-replaced.json");
+    writeFileSync(file, JSON.stringify(config));
+    const run = (cfg) =>
+      spawnSync("bash", [join(main, "loops/prompt.sh"), "hotfix", "trim"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...process.env, RISA_CONFIG: cfg },
+      }).stdout;
+    const RULE = "- Your project's hotfix handbook replaces the generic one, so its landing rule is here:";
+    const text = run(file);
+    expect(text).toContain(RULE);
+    expect(text).toContain(
+      "run-through picks `--local` for a docs or tooling-only fix, or a one-file fix with green CI, and `--pr` for anything else",
+    );
+    expect(text).toContain("`pnpm prd land hotfix/trim --pr`");
+    expect(text).toContain("`pnpm prd rm hotfix-trim`");
+    expect(ok("hotfix", "trim")).not.toContain(RULE);
+  });
+
+  it("the doc's branch is the project's hotfix prefix (RISA-1727)", () => {
+    const config = { tool: { prd: "pnpm prd" }, branches: { prefixes: { hotfix: "fix/" } } };
+    const text = roleDoc("hotfix", { config, root });
+    expect(text).toContain("4. **Commit** on `fix/<name>`");
+    expect(text).toContain("`pnpm prd land fix/<name> --pr`");
+    expect(text).not.toMatch(/hotfix\/<name>|\{\{hotfix\}\}/);
+  });
+
   it("leaves the fix out when none is given, and needs a name", () => {
     expect(ok("hotfix", "trim")).not.toContain("The fix:");
     expect(prompt("hotfix").code).not.toBe(0);

@@ -15,8 +15,10 @@
 //      `backlog` command under the session (a backlog write commits in the
 //      main checkout). `ask --wait` doesn't count: it can wait for days, and the
 //      fresh session finds the answer in the asks queue. Nor does the message
-//      waiter (`messages --wait`): the backlog session keeps it running for good,
-//      and the fresh one starts its own (the undelivered messages stay in the store). An orchestrator rotates
+//      waiter (`messages --wait`): it is the coordinator's (`coordinator.sh`), a
+//      backlog session runs none while a coordinator is live (the wait yields,
+//      `YIELD_LINE` in `message.mjs`), and it never counts as a command under the
+//      session (the undelivered messages stay in the store). An orchestrator rotates
 //      mid-wave; a backlog session into a fresh one, with its brief only when it
 //      was written after the nudge's delivery; the inbox session into a fresh
 //      one, with no brief.

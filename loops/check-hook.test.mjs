@@ -6,12 +6,32 @@
 // (project-check.mjs), which passes on the repo's sample data. A stub vitest
 // stands in for the tests.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
-import { makeRepo, sampleData } from "./sample-project/repo.mjs";
+import { makeRepo as makeSampleRepo, sampleData } from "./sample-project/repo.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
+
+// The sample repo, with the backlog/ modules (and their loops/ ones) that
+// check-plan-format.mjs, which the hook runs before any step, imports: found from
+// it, not listed (RISA-1557), committed with the rest.
+const makeRepo = (/** @type {string} */ dir, /** @type {any} */ opts) => {
+  copyBacklog(dir, { roots: ["loops/check-plan-format.mjs"] });
+  return makeSampleRepo(dir, opts);
+};
 
 let root, repo, calls, state;
 
@@ -119,6 +139,7 @@ describe("check-hook.sh", () => {
   it("runs the project's check with the mode, the base and the own test files, and no tooling argument", () => {
     const r = hook(["slice", "abc123", "0", "a.int.test.ts", "b.browser.test.tsx"]);
     expect(r.status).toBe(0);
+    expect(r.err).not.toContain("ERR_MODULE_NOT_FOUND");
     expect(r.out).toBe("sample check: slice abc123 a.int.test.ts b.browser.test.tsx\n");
     expect(r.ran).toEqual([]);
   });
@@ -1154,5 +1175,35 @@ describe("a failing typecheck fails the quick check with its code (RISA-1601)", 
     expect(r.out).toBe("typecheck failed\n");
     expect(r.ran).toEqual([]);
     expect(hook(["quick", base, "0"], { TC_EXIT: "0" }, tc, tc).status).toBe(0);
+  });
+});
+
+describe("the store's plan copies, formatted by a hook run in the sample repo (RISA-1557)", () => {
+  // A _Status_ row wider than its column: what Prettier pads the table for.
+  const UNFORMATTED =
+    "# Plan: t\n\n## Status\n\n| Slice | Merge |\n| ----- | ----- |\n| 1 | 0123456789abcdef |\n";
+  let fmt;
+  beforeAll(() => {
+    fmt = join(root, "fmt");
+    makeRepo(fmt, { files: sampleData() });
+    mkdirSync(join(fmt, "node_modules/.bin"), { recursive: true });
+    writeFileSync(join(fmt, "node_modules/.bin/vitest"), STUB);
+    chmodSync(join(fmt, "node_modules/.bin/vitest"), 0o755);
+    // The project's Prettier: this checkout's, linked in.
+    const prettier = dirname(createRequire(import.meta.url).resolve("prettier/package.json"));
+    symlinkSync(prettier, join(fmt, "node_modules/prettier"));
+    // A store copy: untracked, and in info/exclude.
+    writeFileSync(join(fmt, "work/plans/t-plan.md"), UNFORMATTED);
+    appendFileSync(join(fmt, ".git/info/exclude"), "/work/plans/t-plan.md\n");
+  });
+
+  it("imports what check-plan-format.mjs needs, and formats the copy", () => {
+    const r = hook(["slice", "abc123", "0"], {}, fmt, fmt);
+    expect(r.status, r.err).toBe(0);
+    expect(r.err).not.toContain("ERR_MODULE_NOT_FOUND");
+    expect(r.out).toContain("Formatted the store's plan copy work/plans/t-plan.md");
+    const text = readFileSync(join(fmt, "work/plans/t-plan.md"), "utf8");
+    expect(text).not.toBe(UNFORMATTED);
+    expect(text).toContain("| 1     | 0123456789abcdef |");
   });
 });

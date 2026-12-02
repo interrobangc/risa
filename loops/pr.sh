@@ -72,7 +72,7 @@ if node --input-type=module -e 'const { queueLive } = await import(process.argv[
 fi
 if [[ -n $(trunk_drift "$branch" "$drift_ref") ]] && ! unsynced_safe "$branch" "$drift_ref"; then
   [[ -n $queue_live ]] ||
-    die "$drift_ref has moved since $branch last synced: run \`${prd_cmd} sync\` (and the check) in $dir first"
+    die "$drift_ref has moved since $branch last synced: run \`${prd_cmd} sync\` in $dir, then \`${prd_cmd} pr\` again: the CI gate tests the synced tip"
   echo "$drift_ref has moved since $branch last synced: the landing queue's head syncs it before its gate"
 fi
 [[ ! -d $dir || -z $(git -C "$dir" status --porcelain) ]] ||

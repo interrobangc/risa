@@ -88,6 +88,9 @@ describe("prd doc on the sample project", () => {
       "`x land` and `x b add`",
     );
     expect(fillNames("`{{prd}} land`", {})).toBe("`{{prd}} land`");
+    // The hotfix branch prefix: the config's, else hotfix/ (RISA-1727).
+    expect(fillNames("`{{hotfix}}x`", { branches: { prefixes: { hotfix: "fix/" } } })).toBe("`fix/x`");
+    expect(fillNames("`{{hotfix}}x`", {})).toBe("`hotfix/x`");
   });
 
   it("prints a generic doc alone when the config names nothing for the role", () => {

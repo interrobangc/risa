@@ -80,14 +80,17 @@ ${prd_cmd} <command>
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
                               with the --continue prompt (a dead one after a limit too); nothing else
-    hotfix <name> [--open] [--model <m>] [--by <who>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from the trunk (main), for a fix
-                              outside any PRD (reused if it exists); --open starts its session here
+    hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from
+                              the trunk (main), for a fix outside any PRD (reused if it exists); --open starts its session here
                               (with no terminal, as from a tool call, in a new background tab)
                               (on opus; --model <m> for another model)
                               (--by user|coordinator|tender|orchestrator|agent: who started it, in its record;
                               default user from a terminal, else agent, and a session acting on the user's ask passes --by user)
                               (prompt hotfix <name> ["<the fix>"] is that session's first prompt)
                               (user-started: lands on your word; any other: the session picks --pr or --local and lands)
+                              (--item <id>: the item's title and notes are the brief when none is given; a done item, or one
+                              a live hotfix claimed, refuses; once the session opens, the item is in progress with a note
+                              naming this hotfix; a name of the command's own words or not a worktree name refuses)
     stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)
     rm <name> [--force]       remove a worktree, its stack, its test database and, if merged, its branch
                               (from inside a ${prd_prefix} or ${plan_prefix} worktree, by its own session: then ends it)
@@ -447,9 +450,9 @@ case $cmd in
     for a in "$@"; do
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
-        plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=* | hotfix:--by=*) ;;
+        plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=* | hotfix:--by=* | hotfix:--item=*) ;;
         slice:--restart | slice:--continue | start:--by-user) ;;
-        plan:--model | hotfix:--model | hotfix:--by) skip=1 ;;
+        plan:--model | hotfix:--model | hotfix:--by | hotfix:--item) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac
     done
@@ -695,24 +698,61 @@ case $cmd in
   slice) work_switch slice; exec "$bin/new.sh" slice "$@" ;;
   home) exec node "$bin/home.mjs" "$@" ;;
   hotfix)
-    name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [--by <who>] [\"<the fix>\"]"}; shift; open=0 fix="" model=$agent_model by=""
+    name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [\"<the fix>\"]"}; shift
+    open=0 fix="" model=$agent_model by="" item=""
     while (($#)); do
       case $1 in
         --open) open=1 ;;
         --by) by=${2:-}; shift ;;
         --by=*) by=${1#--by=} ;;
+        --item) [[ -n ${2:-} && ${2:-} != -* ]] || die "hotfix: --item needs an item id"; item=$2; shift ;;
+        --item=*) item=${1#--item=} ;;
         --model) [[ -n ${2:-} && ${2:-} != -* ]] || die "hotfix: --model needs a model name (e.g. opus)"; model=$2; shift ;;
         --model=*) model=${1#--model=}; [[ -n $model ]] || die "hotfix: --model needs a model name (e.g. opus)" ;;
-        -*) die "hotfix: unknown option $1 (--open, --model <m>, --by <who>)" ;;
+        -*) die "hotfix: unknown option $1 (--open, --model <m>, --by <who>, --item <id>)" ;;
         *) [[ -z $fix ]] || die "hotfix: give the fix as one quoted argument"; fix=$1 ;;
       esac
       shift
     done
-    dir=$loops/hotfix-$name
+    # The name, before any worktree, branch or install (RISA-1654): one of the
+    # command's own words (`hotfix list` once made .loops/hotfix-list) or a name
+    # new.sh's worktree rule refuses.
+    name_rule="a hotfix name is lowercase letters, digits and dashes, starting with a letter or digit, and none of list, help, rm, show, status"
+    case $name in
+      list | help | rm | show | status) die "hotfix: refused \"$name\": $name_rule" ;;
+    esac
+    [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "hotfix: refused \"$name\": $name_rule"
     case $by in
       user | coordinator | tender | orchestrator | agent | "") ;;
       *) die "hotfix: --by user, coordinator, tender, orchestrator or agent, not '$by'" ;;
     esac
+    dir=$loops/hotfix-$name
+    # --item (RISA-1683): the item read before the worktree; a done one, or one a
+    # hotfix with a live worktree claimed, refuses. Its title and notes are the brief
+    # when none is given; the claim waits for the session (claim_item, below).
+    claimed=""
+    if [[ -n $item ]]; then
+      item_text=$(cd "$main" && backlog_run show "$item") || die "hotfix: couldn't read $item ($backlog_cmd show $item)"
+      item_id=$(sed -n '1s/ · .*//p' <<<"$item_text")
+      item_title=$(sed -n '1{s/^[^·]* · [^·]* · //;s/ (archived in [^)]*)$//;p;}' <<<"$item_text")
+      item_status=$(sed -n 's/^  status: \([a-z-]*\).*/\1/p' <<<"$item_text")
+      item_notes=$(awk 'f; /^$/ { f = 1 }' <<<"$item_text")
+      case $item_status in
+        ready | landed | staging | live | dropped) die "hotfix: $item_id is done ($item_status): nothing to fix" ;;
+      esac
+      if [[ $item_status == in-progress ]]; then
+        while IFS= read -r other; do
+          [[ -n $other ]] || continue
+          if [[ $other == "$name" ]]; then claimed=1; continue; fi
+          [[ -d $loops/hotfix-$other ]] &&
+            die "hotfix: $item_id is claimed by hotfix-$other, whose worktree ($loops/hotfix-$other) still lives"
+        done < <(sed -n 's/.*Hotfix hotfix-\([a-z0-9-]*\) opened by .*/\1/p' <<<"$item_notes")
+      fi
+      [[ -n $fix ]] || fix="$item_id: $item_title${item_notes:+
+
+Its notes:
+$item_notes}"
+    fi
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
     # Who started it (RISA-1562), in its session record (sessions.mjs), which its
     # prompt and land.sh read: a user-started hotfix asks "PR or local?", any other
@@ -725,6 +765,15 @@ case $cmd in
       node "$bin/sessions.mjs" set "hotfix-$name" kind=hotfix topic="$name" by="$by" ||
         die "hotfix: couldn't record who started hotfix-$name"
     fi
+    # claim_item: the item in progress, with a note naming this hotfix and its
+    # starter, once its session opens (a failed open claims nothing); a rerun of the
+    # hotfix that claimed it already adds nothing.
+    claim_item() {
+      [[ -n $item && -z $claimed ]] || return 0
+      local who=${by:-$(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null)}
+      (cd "$main" && backlog_run set "$item_id" status=in-progress --note "Hotfix hotfix-$name opened by ${who:-agent}") ||
+        die "hotfix: hotfix-$name is open, but $item_id wasn't claimed: $backlog_cmd set $item_id status=in-progress"
+    }
     # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
     pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
     if ((open)); then
@@ -736,11 +785,18 @@ case $cmd in
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
         line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
-        exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name"
+        "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name" ||
+          die "hotfix: hotfix-$name's session didn't open${item:+; $item_id is left as it was}"
+        claim_item
+        exit 0
       fi
+      # In place, the session runs in this shell from here: it is opening.
+      claim_item
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
         --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"
     fi
+    # No --open: the session that asked carries on in it, so the item is its now.
+    claim_item
     echo
     echo "Start its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):"
     echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""

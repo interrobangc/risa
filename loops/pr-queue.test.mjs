@@ -70,9 +70,10 @@ describe("pr.sh with the landing queue", () => {
     drifted();
     const r = pr({ RISA_LAND_QUEUE_FILE: "" }, "throwaway-x");
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain(
-      "origin/dev has moved since prd/throwaway-x last synced: run `pnpm prd sync` (and the check) in",
+    expect(r.stderr).toMatch(
+      /origin\/dev has moved since prd\/throwaway-x last synced: run `pnpm prd sync` in \S+, then `pnpm prd pr` again: the CI gate tests the synced tip/,
     );
+    expect(r.stderr).not.toContain("and the check");
     expect(r.stdout).not.toMatch(/landing queue/);
     expect(onOrigin("prd/throwaway-x")).toBe("");
     expect(read()).toBe("");
