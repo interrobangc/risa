@@ -259,7 +259,10 @@ function pushLabel(/** @type {string | null} */ session) {
   }
   const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(name))?.[1];
   if (!kind) return "";
-  const lab = sessionLabel({ name, kind, remote: record?.remote ?? null }, machineFlavor());
+  const lab = sessionLabel(
+    { name, kind, remote: record?.remote ?? null, by: record?.by ?? null },
+    machineFlavor(),
+  );
   return lab ? `${lab} · ` : "";
 }
 
@@ -739,7 +742,10 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
   }
   const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(session))?.[1];
   if (!kind) return "";
-  const lab = sessionLabel({ name: session, kind, remote: record?.remote ?? null }, machineFlavor());
+  const lab = sessionLabel(
+    { name: session, kind, remote: record?.remote ?? null, by: record?.by ?? null },
+    machineFlavor(),
+  );
   return lab ? `${lab} · ` : "";
 }
 
