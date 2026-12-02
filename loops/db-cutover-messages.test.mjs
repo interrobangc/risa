@@ -165,6 +165,20 @@ describe("cutover messages", () => {
     expect(await hubRows()).toEqual([]);
   });
 
+  it("the release gate passes a project pinned 0.6.3 and refuses one pinned 0.6.0 (RISA-1475)", async () => {
+    await resetHub();
+    const passed = await run({ store: ready({}, "0.6.3").store });
+    expect(passed.err).toBe("");
+    expect(passed.code).toBe(0);
+    await resetHub();
+    const { store, head } = ready({ "pantry.status.json": digest("0.6.0") }, "0.6.3");
+    const before = head();
+    const refused = await run({ store });
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("pantry (pins 0.6.0)");
+    expect(head()).toBe(before);
+  });
+
   it("--back after one was taken: the queues hold the two untaken, the marker drops messages", async () => {
     await resetHub();
     const { store } = ready();
