@@ -99,8 +99,8 @@
 # when Vitest's list of them passes 40 test files (RISA_AFFECTED_CAP moves it), the
 # unit step runs, through affectedTests, only the Check files, the changed test
 # files, the tests naming changed scripts and the tests importing a changed module
-# directly, says so in one line with both counts, and leaves the rest to the
-# wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
+# directly (those dropped too when they alone pass the cap, RISA-1576), says so
+# in one line with the counts, and leaves the rest to the wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
 # check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
@@ -266,17 +266,24 @@ related_tests() {
 # or RISA_AFFECTED_CAP. A change to a widely imported module reaches much of the
 # suite, so past the cap the unit step narrows, into `narrowed`, to FILE…, the
 # changed test files and the tests importing a changed module directly (one hop,
-# importer-tests.mjs), leaving the rest to the wave's CI run. Sets `cap`,
-# `affected_count` and, under the cap, `affected_list`. Returns 1 under the cap,
-# 2 with no list to count (an affectedTests that isn't `vitest related`).
+# importer-tests.mjs), leaving the rest to the wave's CI run. When the direct
+# importers alone pass the cap too (RISA-1576: a module every test imports, as
+# test-temp.mjs, has hundreds), it drops them and keeps FILE… and the changed
+# tests, `importer_count` saying how many it dropped (0 when it kept them).
+# Sets `cap`, `affected_count` and, under the cap, `affected_list`. Returns 1
+# under the cap, 2 with no list to count (an affectedTests that isn't `vitest
+# related`).
 over_cap() {
   local importers f
+  importer_count=0
   cap=${RISA_AFFECTED_CAP:-40}
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
   affected_list=$(related_tests "$@") || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap)) || return 1
   importers=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || return 2
+  importer_count=$(wc -w <<< "$importers" | tr -d ' ')
+  if ((importer_count > cap)); then importers=; else importer_count=0; fi
   narrowed=()
   # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
   while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" $(changed_tests) $importers)"
@@ -284,7 +291,11 @@ over_cap() {
 }
 # say_capped: the one line saying the unit step narrowed (over_cap).
 say_capped() {
-  echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+  if ((importer_count)); then
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests and the tests naming changed scripts; the $importer_count tests importing a changed module directly pass the cap too, so it drops them), and leaves the rest to the wave's CI run."
+  else
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+  fi
 }
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
