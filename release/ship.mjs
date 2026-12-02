@@ -852,9 +852,19 @@ const real = (/** @type {string} */ p) => {
   }
 };
 
-/** A failed step's last lines of output, for its refusal. */
-const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ r) =>
-  `${r.stderr ?? ""}\n${r.stdout ?? ""}`.trim().split("\n").filter(Boolean).slice(-5).join(" | ");
+/**
+ * An account link note (loops/account-links.mjs's rowLine for an `unknown` entry): install
+ * prints one per stray entry, and they would push a failed step's cause out of its tail
+ * (RISA-1534).
+ */
+const UNKNOWN_NOTE = /\bunknown {2}.*: not an entry setup knows; left alone$/;
+
+/** A failed step's last lines of output, for its refusal: its notes dropped, unless that leaves none. */
+const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ r) => {
+  const lines = `${r.stderr ?? ""}\n${r.stdout ?? ""}`.trim().split("\n").filter(Boolean);
+  const causes = lines.filter((l) => !UNKNOWN_NOTE.test(l.trimEnd()));
+  return (causes.length ? causes : lines).slice(-5).join(" | ");
+};
 
 /**
  * The machine check's exit when its only problems are this machine's account links
