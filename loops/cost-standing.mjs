@@ -20,8 +20,8 @@
 //   or one below cost-kinds throws (HubDown, HubOld) and leaves the stamp, so the next run
 //   reads the same files again (the put is an upsert by message id).
 //
-// The paths, per checkout (sweepPaths): the run log is RISA_RUN_LOG, else
-// <main>/.loops/.run-log.jsonl (lib.sh run_log's); the stamp <main>/.loops/.cost-sweep.json;
+// The paths, per checkout (sweepPaths): the run log is the hooks' (run-log.mjs runLogPath:
+// RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
 // the lock .cost-sweep.lock beside the run log. `cost.mjs ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -29,6 +29,7 @@ import { basename, dirname, join } from "node:path";
 import { hubConfigured, parseTranscript } from "./cost.mjs";
 import { putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
+import { runLogPath } from "./run-log.mjs";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -78,7 +79,7 @@ export function standingTranscripts(events, { since = null, files }) {
  * @param {string} main @param {NodeJS.ProcessEnv} [env]
  */
 export function sweepPaths(main, env = process.env) {
-  const log = env.RISA_RUN_LOG || join(main, ".loops/.run-log.jsonl");
+  const log = runLogPath(env, main);
   return { log, stamp: join(main, ".loops/.cost-sweep.json"), lock: join(dirname(log), ".cost-sweep.lock") };
 }
 

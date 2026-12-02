@@ -3,7 +3,6 @@
 // this file (a dead port stands in for a down hub, a hub migrated short of cost-kinds for
 // an old one), `cost.mjs ledger --standing`, and session.sh starting it for standing
 // kinds only. Every session, transcript and event here is made up.
-import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -157,6 +156,7 @@ function fixture(hub = HUB) {
     RISA_RUN_LOG: log,
     RISA_HUB_URL: hub,
   };
+  delete env.RISA_SESSIONS_DIR;
   return {
     root,
     main,
@@ -219,7 +219,7 @@ describe("sweepStanding", () => {
     expect(calls).toEqual([]);
     expect(existsSync(fx.stamp) || existsSync(none.stamp)).toBe(false);
     for (const env of [fx.env, none.env]) {
-      const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+      const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
         encoding: "utf8",
         env,
       });
@@ -261,7 +261,7 @@ describe("sweepStanding", () => {
     expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
       expect.objectContaining({ name: "HubDown" }),
     );
-    const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -299,7 +299,7 @@ describe("sweepStanding", () => {
     mkdirSync(fx.lock, { recursive: true });
     const p = project();
     expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "running" });
-    const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -317,10 +317,45 @@ describe("sweepStanding", () => {
     expect(existsSync(fx.lock)).toBe(false);
   });
 
+  it("finds the hooks' run log beside RISA_SESSIONS_DIR (the inbox's), outside main; the lock beside it, the stamp in main", () => {
+    const fx = fixture();
+    const home = join(fx.root, "inbox-home");
+    const sessions = join(home, ".sessions");
+    const log = join(home, ".run-log.jsonl");
+    put(log, readFileSync(fx.log, "utf8"));
+    writeFileSync(fx.log, "");
+    const env = { ...fx.env, RISA_SESSIONS_DIR: sessions };
+    delete env.RISA_RUN_LOG;
+    expect(sweepPaths(fx.main, env)).toEqual({
+      log,
+      stamp: join(fx.main, ".loops", ".cost-sweep.json"),
+      lock: join(home, ".cost-sweep.lock"),
+    });
+    const p = project();
+    let lockHeld = false;
+    const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+      lockHeld ||= existsSync(join(home, ".cost-sweep.lock"));
+      return hubCall(op, a, { env });
+    };
+    expect(sweepStanding({ main: fx.main, project: p, env, hub })).toEqual({
+      status: "put",
+      rows: 4,
+      files: 3,
+    });
+    expect(lockHeld).toBe(true);
+    expect(existsSync(fx.stamp)).toBe(true);
+    expect(existsSync(join(home, ".cost-sweep.json"))).toBe(false);
+    expect(costRows(p, { topic: "backlog" }, { env }).map((r) => r.id)).toEqual(["sb-b1", "sb-b2"]);
+    // With neither variable, the main checkout's own.
+    const bare = { ...env };
+    delete bare.RISA_SESSIONS_DIR;
+    expect(sweepPaths(fx.main, bare).log).toBe(join(fx.main, ".loops", ".run-log.jsonl"));
+  });
+
   it("ledger --standing puts the rows under the checkout's project", () => {
     const fx = fixture();
     const name = loadConfig({ env: fx.env }).config.name;
-    const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -347,7 +382,7 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
     state = join(root, "state");
     mkdirSync(tool, { recursive: true });
     mkdirSync(state);
-    spawnSync("git", ["init", "-q", "-b", "dev", tool]);
+    runGroup("git", ["init", "-q", "-b", "dev", tool]);
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     writeFileSync(join(tool, "risa.json"), JSON.stringify({ ...config, name: "tool" }, null, 2));
     copyLoops(tool, {

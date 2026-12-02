@@ -75,7 +75,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
 import { claudeInput } from "./host.mjs";
-import { appendEvent, holds, makeEvent } from "./run-log.mjs";
+import { appendEvent, holds, makeEvent, runLogPath } from "./run-log.mjs";
 import { writeRecord } from "./sessions.mjs";
 
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
@@ -408,7 +408,7 @@ export function tagClaude(input, env, record, pid) {
     if (!name || !sessions) return false;
     const fields = claudeTag(record, name, input);
     if (!fields) return false;
-    const log = env.RISA_RUN_LOG || join(dirname(sessions), ".run-log.jsonl");
+    const log = runLogPath(env);
     if (!appendEvent(log, "session-claude", fields, { once: ["id"] })) {
       // Not written: already there (another hook's), else a failed write that stores nothing.
       let text = "";
