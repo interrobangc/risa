@@ -7,7 +7,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -24,6 +23,7 @@ import { hasRemoteControl, remoteNamesOf } from "./keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.mjs";
 import { displayName, personaOf, readDisplayName, sessionLabel } from "./session-names.mjs";
 import { recordVerdict } from "./skeptics.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -67,19 +67,12 @@ beforeAll(() => {
   writeFileSync(noneConfig, JSON.stringify({ flavor: "none", repos: [] }));
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   mkdirSync(join(main, "loops"));
-  for (const f of [
-    "lib.sh",
-    "config.mjs",
-    "session.sh",
-    "sessions.mjs",
-    "session-names.mjs",
-    "host.mjs",
-    "is-main.mjs",
-    "captain.mjs",
-    "flavor.mjs",
-    "machine.mjs",
-  ])
-    copyFileSync(join(HERE, f), scripts(f));
+  copyLoops(main, {
+    roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
+      (f) => `loops/${f}`,
+    ),
+    extra: ["lib.sh", "session.sh"],
+  });
   env = {
     ...process.env,
     TRUNK: "dev",
