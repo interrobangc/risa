@@ -6,11 +6,17 @@
 // cutoff date, with the totals and the change.
 //
 //   node loops/token-price.mjs --since <date> --cutoff <date> [--dir <projects folder>]
+//   node loops/token-price.mjs --weights [--json]
 //
 // Replies from SINCE up to CUTOFF are "before", from CUTOFF on "after". A reply
 // Claude Code wrote over several lines (one per content block) counts once, by its
 // message id. A model the table doesn't price is counted in tokens and listed as
 // unpriced. Not loops/cost* (RISA-560's): this is a one-off reading, no command.
+//
+// This is also the one weighting (RISA-1666): weightedTokens prices a row at PRICES over
+// BASE_MODEL's input price, and `--weights` prints each model's kinds as fractions of
+// it. `risa cost` weighs this way, and any analysis takes its weights from here, never a
+// ratio of its own.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeProjects } from "./host.mjs";
@@ -43,6 +49,58 @@ export const PRICES = {
   "claude-haiku-5-5": { input: 0.1, output: 0.5, write5m: 0.125, write1h: 0.2, read: 0.01 },
   "claude-haiku-4-5": { input: 1, output: 5, write5m: 1.25, write1h: 2, read: 0.1 },
 };
+
+/** The model whose input price per token is a weighted token's. */
+export const BASE_MODEL = "claude-opus-5-5";
+
+const pos = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? v : 0);
+
+/**
+ * ROW's weighted tokens: its price at PRICES (the 1-hour part of its cache write at
+ * write1h, the rest at write5m) over BASE_MODEL's input price, so one Opus 5.5 input
+ * token weighs 1; a model PRICES doesn't know is a plain sum of its tokens.
+ * @param {{ model: string, input?: number, output?: number, cacheRead?: number,
+ *   cacheWrite?: number, cacheWrite1h?: number }} row
+ */
+export function weightedTokens(row, prices = PRICES) {
+  const p = priceOf(row.model, prices);
+  const base = priceOf(BASE_MODEL, prices) ?? PRICES[BASE_MODEL];
+  const write1h = Math.min(pos(row.cacheWrite1h), pos(row.cacheWrite));
+  const write5m = pos(row.cacheWrite) - write1h;
+  if (!p) return pos(row.input) + pos(row.output) + pos(row.cacheRead) + pos(row.cacheWrite);
+  return (
+    (pos(row.input) * p.input +
+      pos(row.output) * p.output +
+      write5m * p.write5m +
+      write1h * p.write1h +
+      pos(row.cacheRead) * p.read) /
+    base.input
+  );
+}
+
+/** The weight kinds, in print order. */
+const WEIGHT_KINDS = /** @type {const} */ (["input", "output", "write5m", "write1h", "read"]);
+
+/** Per model in PRICES: each kind's weight, its price over BASE_MODEL's input price. */
+export function weights(prices = PRICES) {
+  const base = priceOf(BASE_MODEL, prices) ?? PRICES[BASE_MODEL];
+  /** @type {Record<string, Record<(typeof WEIGHT_KINDS)[number], number>>} */
+  const out = {};
+  for (const [model, p] of Object.entries(prices))
+    out[model] = Object.fromEntries(WEIGHT_KINDS.map((k) => [k, p[k] / base.input]));
+  return out;
+}
+
+/** The weights as text: a header, then one line per model. */
+export function formatWeights(w = weights()) {
+  const num = (/** @type {number} */ v) => String(Number(v.toFixed(4)));
+  const rows = [["model", ...WEIGHT_KINDS]];
+  for (const [model, k] of Object.entries(w)) rows.push([model, ...WEIGHT_KINDS.map((x) => num(k[x]))]);
+  return [
+    `Weighted tokens: each kind's price over ${BASE_MODEL} input (prices read ${PRICES_READ}).`,
+    table(rows),
+  ].join("\n");
+}
 
 /** The kinds a reading reports, in order. */
 export const KINDS = /** @type {const} */ (["input", "output", "cacheWrite", "cacheRead"]);
@@ -221,9 +279,21 @@ export function format(t, { since, cutoff, now }) {
   return lines.join("\n");
 }
 
-/** ARGS parsed: { since, cutoff, dir } (ms, ms, a folder), or throws with the usage. */
+/**
+ * ARGS parsed: { since, cutoff, dir } (ms, ms, a folder), or { weights: true, json }
+ * for `--weights [--json]`; throws with the usage.
+ * @returns {{ weights: true, json: boolean } | { weights?: undefined, since: number, cutoff: number, dir: string }}
+ */
 export function parseArgs(/** @type {string[]} */ args, env = process.env) {
-  const usage = "usage: node loops/token-price.mjs --since <date> --cutoff <date> [--dir <projects folder>]";
+  const usage =
+    "usage: node loops/token-price.mjs --since <date> --cutoff <date> [--dir <projects folder>]\n" +
+    "       node loops/token-price.mjs --weights [--json]";
+  if (args[0] === "--weights") {
+    const rest = args.slice(1);
+    if (rest.some((a) => a !== "--json"))
+      throw new Error(`token-price: unknown argument ${rest.find((a) => a !== "--json")}\n${usage}`);
+    return { weights: true, json: rest.includes("--json") };
+  }
   /** @type {Record<string, string>} */
   const got = {};
   for (let i = 0; i < args.length; i++) {
@@ -242,7 +312,12 @@ export function parseArgs(/** @type {string[]} */ args, env = process.env) {
 
 if (isMain(import.meta.url)) {
   try {
-    const { since, cutoff, dir } = parseArgs(process.argv.slice(2));
+    const parsed = parseArgs(process.argv.slice(2));
+    if (parsed.weights) {
+      console.log(parsed.json ? JSON.stringify(weights(), null, 2) : formatWeights());
+      process.exit(0);
+    }
+    const { since, cutoff, dir } = parsed;
     const now = Date.now();
     console.log(format(tally(readUses(dir, { since }), { cutoff }), { since, cutoff, now }));
   } catch (e) {
