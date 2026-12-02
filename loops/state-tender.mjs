@@ -22,7 +22,8 @@
 //   connect attempt, so a reconnect after a rotation uses the promoted `hub.url`; any hub
 //   error closes it and counts as down; a collect error is logged and the last facts kept.
 //   At each connect it puts its lasting row (records kind TENDER_KIND, key the machine's
-//   name, { release }); each scan while connected, unless its start-up ENV sets RISA_HUB_URL,
+//   name, { release }); a put that fails (a transient fault, a hub without the records
+//   table) is tried again each scan while connected until one succeeds (RISA-1621); each scan while connected, unless its start-up ENV sets RISA_HUB_URL,
 //   it lists the hub's NEXT_KIND rows and hands them to stageFromHub (hub-rotate.mjs) with
 //   `hub.url` read at that scan, and its tender fact carries the hubNext and hubNow returned.
 //   Either failing is logged (URLs redacted) and never stops it. SIGTERM and SIGINT remove the lock,
@@ -426,12 +427,21 @@ export async function run({
       hubFault = line;
     }
   };
+  // Owed at each connect until a put succeeds: a failed one is tried again each scan.
+  let tenderOwed = false;
+  let tenderFault = "";
   /** The lasting row saying this machine's tender holds the hub URL; never throws. */
   const putTender = async () => {
+    if (!db || !tenderOwed) return;
     try {
       await OPS["records.put"](db, { kind: TENDER_KIND, key: machine, record: { release: releaseOf() } });
+      tenderOwed = false;
+      tenderFault = "";
     } catch (e) {
-      log(`the tender's row couldn't be put on the hub: ${message(e)}`);
+      const line = `the tender's row couldn't be put on the hub, trying again each scan: ${message(e)}`;
+      // Once per change: a hub below the records migration would say it every scan.
+      if (line !== tenderFault) log(line);
+      tenderFault = line;
     }
   };
   /** The facts published: the tender fact carrying the hub's fingerprints. */
@@ -461,6 +471,7 @@ export async function run({
           await close();
         }
       }
+      if (db && tenderOwed) await putTender();
       if (db && schema !== null && schema >= FACTS_SCHEMA) await scanHub();
       let step = tenderStep(state, { now: now(), facts: shown(facts), connected: !!db, schema });
       state = step.state;
@@ -470,6 +481,7 @@ export async function run({
           db = await connect(hubUrl(), { env });
           schema = await schemaOf(db);
           why = "";
+          tenderOwed = true;
           await putTender();
           await scanHub();
           // Connected: publish in this round, not the next.

@@ -90,6 +90,11 @@ function hub(accept = [URL1]) {
       lost: null,
       query: async (text, params) => {
         if (conn.lost) throw conn.lost;
+        // A put of a tender row fails while failTender counts down (RISA-1621).
+        if (hubState.failTender > 0 && params?.[0] === TENDER_KIND && params.length > 1) {
+          hubState.failTender--;
+          throw new Error(`relation "records" does not exist (via ${URL1})`);
+        }
         return db.query(text, params);
       },
       exec: (s) => db.exec(s),
@@ -102,7 +107,13 @@ function hub(accept = [URL1]) {
     conns.push(conn);
     return conn;
   };
-  const hubState = { accept, calls, conns, connect: (url, opts) => connect(url, { open, env: opts?.env }) };
+  const hubState = {
+    accept,
+    calls,
+    conns,
+    failTender: 0,
+    connect: (url, opts) => connect(url, { open, env: opts?.env }),
+  };
   return hubState;
 }
 
@@ -325,6 +336,30 @@ describe("the hub's rows", () => {
     await OPS["records.put"](db, { kind: TENDER_KIND, key: "dairy", record: { release: "0.0.1" } });
     await tend(m.env, hub(), 1);
     expect(await row()).toEqual({ release: releaseOf() });
+  });
+
+  it("a tender row whose put fails at connect is put on a later scan, the fault logged once and redacted (RISA-1621)", async () => {
+    await putNext(null);
+    const m = machineHome("creamery");
+    const row = async () =>
+      (await OPS["records.list"](db, { kind: TENDER_KIND })).find((r) => r.key === "creamery")?.record;
+    const h = hub();
+    h.failTender = 2;
+    /** @type {any[]} */
+    const seen = [];
+    const fact = await tend(m.env, h, 4, [
+      async () => seen.push(await row()),
+      async () => seen.push(await row()),
+    ]);
+    expect(seen).toEqual([undefined, undefined]);
+    expect(await row()).toEqual({ release: releaseOf() });
+    expect(h.failTender).toBe(0);
+    // The tender kept going: one connection, its facts published.
+    expect(h.calls).toEqual([URL1]);
+    expect(fact).not.toBeNull();
+    const log = logOf(m.home);
+    expect(log.match(/the tender's row couldn't be put/g)).toHaveLength(1);
+    expect(log).toMatch(/fleet:\*\*\*@/);
   });
 
   it("records.put refuses a kind outside RECORD_KINDS, and takes the two new ones", async () => {
