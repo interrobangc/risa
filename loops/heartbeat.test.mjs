@@ -1,10 +1,9 @@
 // The heartbeat (heartbeat.mjs) and the hook that writes it (context.mjs hook),
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activityOf } from "./activity.mjs";
-import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   applyHeartbeat,
@@ -481,7 +480,7 @@ describe("the hook as a command", () => {
     for (const r of roots) removeTemp(r);
   });
   const hook = (input, extra = {}) =>
-    spawnSync("node", [CONTEXT, "hook"], {
+    runGroup("node", [CONTEXT, "hook"], {
       input: typeof input === "string" ? input : JSON.stringify(input),
       encoding: "utf8",
       env: {
@@ -645,7 +644,7 @@ describe("standing sessions tag their Claude ids", () => {
     ...extra,
   });
   const hook = (name, input, extra = {}) =>
-    spawnSync("node", [CONTEXT, "hook"], {
+    runGroup("node", [CONTEXT, "hook"], {
       input: JSON.stringify(input),
       encoding: "utf8",
       env: env(name, extra),
