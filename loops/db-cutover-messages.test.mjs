@@ -119,7 +119,7 @@ const queueOf = (/** @type {any} */ store, /** @type {string} */ project) =>
 
 describe("cutover messages", () => {
   it("the table holds both kinds, messages with a first release past the claims'", () => {
-    expect(Object.keys(KINDS)).toEqual(["claims", "messages"]);
+    expect(Object.keys(KINDS)).toEqual(["claims", "messages", "digests", "machines", "answers"]);
     expect(KINDS.claims.firstRelease).toBe(FIRST_MARKER_RELEASE);
     expect(KINDS.messages.firstRelease).toBe(FIRST_MESSAGES_RELEASE);
     expect(versionBelow(FIRST_MARKER_RELEASE, FIRST_MESSAGES_RELEASE)).toBe(true);

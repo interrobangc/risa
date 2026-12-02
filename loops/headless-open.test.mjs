@@ -23,6 +23,7 @@ import { carryOnPrompt, chooseCommand, projectFolder } from "./open-session.mjs"
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -144,25 +145,29 @@ const FAKE_OSASCRIPT = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/osascript-args"
 cat > /dev/null
 `;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "headless.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
-  "open-session.sh",
-  "open-session.mjs",
-  "planner-model.mjs",
-  "end-session.sh",
-];
+const LOOPS_COPY = {
+  roots: [
+    "loops/config.mjs",
+    "loops/sessions.mjs",
+    "loops/headless.mjs",
+    "loops/host.mjs",
+    "loops/is-main.mjs",
+    "loops/captain.mjs",
+    "loops/flavor.mjs",
+    "loops/session-names.mjs",
+    "loops/machine.mjs",
+    "loops/open-session.mjs",
+    "loops/planner-model.mjs",
+  ],
+  extra: [
+    "lib.sh",
+    "session.sh",
+    "inbox-settings.json",
+    "context-settings.json",
+    "open-session.sh",
+    "end-session.sh",
+  ],
+};
 
 let root, tool, project, worktree, state, stub, env, sessions, projects;
 /** @type {import("node:child_process").ChildProcess[]} */
@@ -233,7 +238,7 @@ beforeAll(() => {
   repo(tool, "tool");
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
-  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+  copyLoops(tool, LOOPS_COPY);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(join(tool, "backlog"));
   copyBacklog(tool, { cli: false });

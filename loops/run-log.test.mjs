@@ -2,7 +2,7 @@
 // events append, --once keeps one per key, and a write that fails is silent and
 // leaves the caller's exit alone. Everything lives in a temp dir.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -15,9 +15,9 @@ import {
   topicOfBranch,
 } from "./run-log.mjs";
 import "./config-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
 let root;
 const lines = (file) =>
   readFileSync(file, "utf8")
@@ -92,8 +92,7 @@ describe("run_log in lib.sh", () => {
   beforeEach(() => {
     repo = join(root, "repo");
     mkdirSync(join(repo, "loops"), { recursive: true });
-    for (const f of ["lib.sh", "config.mjs", "run-log.mjs", "is-main.mjs"])
-      copyFileSync(join(HERE, f), join(repo, "loops", f));
+    copyLoops(repo, { roots: ["loops/config.mjs", "loops/run-log.mjs"], extra: ["lib.sh"] });
     execFileSync("git", ["init", "-q", repo]);
   });
   const sh = (script, env = {}) =>

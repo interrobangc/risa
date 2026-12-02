@@ -1,49 +1,55 @@
 # The fleet hub
 
-One Postgres the fleet's machines share for state git carries badly: claims, messages, machine facts; asks and the backlog later. Only state that can be rebuilt or lost briefly. With no hub and no marker, every path runs on git.
+One Postgres the fleet's machines share for state git carries badly: claims, messages, digests, machine records, answers, machine facts. With no hub and no marker, every path runs on git.
 
 ## The code
 
-- **`loops/hub-db.mjs`** is the only module that imports a database client: `postgres` for a `postgres://` URL, PGlite (dev, tests) for `pglite:<folder>`, both lazily inside `connect`. A missing package or silent server is `HubDown`, naming the install command. `listen(channel, onNotify, onListen)` returns a stop function; `postgres` reconnects and calls `onListen` each time, PGlite once (none crosses).
-- **Migrations** are `db/migrations/NNN-<name>.sql`, add-only, each in its own transaction under an advisory lock. One whose first line is `-- contract: <version>` is refused, with every later one, while a project's digest pins a lower release. `LOWEST_SCHEMA` is what a release needs; below it is `HubOld`.
-- **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)`, one child (`loops/hub-ops.mjs`) per call; the operations, async `(db, args)`, live in its `OPS` table. `HubDown` and `HubOld` come back by name; a call past its timeout is `HubDown`. Fences only rise: a claim's `fence` is new each time its holder changes.
+- **`loops/hub-db.mjs`** alone imports a client (`postgres`, or PGlite for `pglite:<folder>`, lazily); a missing package or silent server is `HubDown`. `listen` reconnects, calling `onListen` each time.
+- **Migrations:** `db/migrations/NNN-<name>.sql`, add-only, each in a transaction under an advisory lock; one headed `-- contract: <version>` waits, with every later one, for every project's pin. Below `LOWEST_SCHEMA`: `HubOld`.
+- **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)` (a child per call) into `loops/hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. A claim's `fence` changes with its holder.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine config's `hub.url`.
-- **Messages** (`loops/outbox.mjs`): with `messages` on the hub, a store-routed send puts its record in `~/.risa/outbox/<id>.json` and drains (one `messages.sync`; removed once taken, dropped with a log line unsent past 7 days). Hub down: it says queued, exit 0. The file's name is the row's key and the mailbox's `storeId`. Console mail to a session elsewhere queues with `session`; the home drops it after 24 h.
-- **The watcher** reads the marker each loop. On the hub it holds one listening connection and picks up (`messages.untaken`, then `messages.taken`) and drains the outbox on a notification naming its project, each new listen and every 60 s; the store head every 30 s; a failed connection backs off to 60 s. Off the home, `--away`: its live sessions' mail only.
+- **Records** (`loops/hub-records.mjs`): digests and machine records are latest-wins `records` rows; a down hub throws `HubDown`; lists cached 5 s. Answers are numbered `answers` rows, applied ones kept 7 days.
+- **Messages** (`loops/outbox.mjs`): on the hub a send goes to `~/.risa/outbox/<id>.json` and drains (`messages.sync`; unsent dropped after 7 days, untaken console mail after 24 h); hub down: queued, exit 0.
+- **The watcher** reads the marker each loop; on the hub it listens on `messages` and `store`, drains the outbox on a notification, each listen and every 60 s, and fetches the store on `store.moved`, each listen and every 30 s until `claims` and the record kinds are listed (back-off: 60 s). `--away`: its live sessions' mail.
 - **Tests** run on PGlite; CI's `RISA_TEST_PG_URL` runs races on Postgres.
 
 ## Standing it up
 
-On the machine that hosts it, by hand:
+`risa db setup [--dry-run]` (macOS, Homebrew) readies the hub over the local socket, a line per step (`ok:`, `did:`, `would:`): start at login, listen on the tailnet address, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, the role and database `fleet`, a restart if a setting changed. It never installs, runs `sudo` or changes what exists. The URL (a generated password) goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file.
 
-1. Install Postgres, started at login (`brew services start postgresql@17`).
-2. Listen on the tailnet address only: `listen_addresses = '<tailnet ip>'` in `postgresql.conf`.
-3. Password login from the tailnet only: in `pg_hba.conf`, `host fleet fleet 100.64.0.0/10 scram-sha-256`, no `trust` line for it.
-4. The role and the database: `createuser --pwprompt fleet`, `createdb --owner fleet fleet`. Restart Postgres.
+Elsewhere: Postgres at boot on the tailnet address, that line, no `trust` one;
+`createuser --pwprompt fleet`, `createdb --owner fleet fleet`, restart.
 
 ## The state tender
 
-One per machine (`loops/state-tender.mjs`; lock and log `~/.risa/state-tender.lock`, `.log`) scans every 5 s and publishes to `machine_facts` the kinds `tender`, `session` (every Claude process) and `account` (login fingerprint, usage, headroom): on a change and every 20 s; a fact expires 60 s later (hub clock). Hub down or old: no publish; back off to 60 s. The watchdog (`risa autostart install` runs it at login) starts it for a main checkout the machine config names, never on a dry run, and replaces an older release's. No config key; `RISA_STATE_TENDER=off` stops it. `risa db state [--json]` reads the facts.
+One per machine (`loops/state-tender.mjs`; `~/.risa/state-tender.lock`, `.log`), started by the watchdog, scans every 5 s and publishes `tender`, `session` and `account` facts to `machine_facts` on a change and every 20 s (expiring in 60 s; hub down: retried at 60 s). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 
-- **Bootstrap:** `postgres` is an optional peer, not a dependency: a project's lockfile drops it once it pins 0.6.0. `risa install` fetches it into the release's `loops/node_modules`. An older release installs a newer one without it: run the new one's `risa install <same version>` (a failure warns). Then set `hub` or run `risa db migrate`.
-- **`hub` in a machine's config** (`"hub": { "url": "postgres://fleet:<password>@<tailnet ip>:5432/fleet" }`) only once every project there pins a release that reads it: an older one rejects the key. `RISA_HUB_URL` serves until then.
-- **Risa's ship migrates the hub** (its smoke phase). With no hub there, run `risa db migrate` by hand before machines take the release; `risa ship <version>` resumes a failed step.
-- **`risa db migrate [--dry-run]`** applies the pending files; `risa db status` prints the URL (password masked), reachable, the schema and floor, the pending files and the marker's kinds. No hub: exit 1; bad config or usage: 2.
+- **Bootstrap:** `risa install` fetches the optional peer `postgres`; an older release installing a newer one skips it: run the new one's `risa install <same version>`.
+- **`hub.url`** in a machine's config (`postgres://fleet:<password>@<tailnet ip>:5432/fleet`) once every project there pins a release that reads it; `RISA_HUB_URL` till then.
+- **Risa's ship migrates the hub.** `risa db migrate [--dry-run]` applies pending files; `risa db status` shows the hub's state.
 
 ## The cutover
 
-The switch is `fleet-live.json` in the inbox store (`{ v: 1, kinds: [...] }`): a kind it lists lives on the hub (`liveBackend`, from the last fetched copy); else git.
+`fleet-live.json` in the inbox store (`{ v: 1, kinds: [...] }`): a kind it lists lives on the hub (`liveBackend`), else git.
 
-- **`risa db cutover claims [--dry-run]`**: stop every dispatcher first (it names live ones). It refuses, changing nothing, while this machine's dispatcher runs, the hub is down or has pending migrations, or any project's digest pins a release below 0.6.0 (`FIRST_MARKER_RELEASE`), none or a non-version, naming each. Then it imports the store's `fleet-claims.json` (each claim a new fence) and lists `claims` in the marker in one store write; the git file stays.
-- **`--back`** exports the hub's claims into `fleet-claims.json` and drops the kind from the marker, in one store write: the undo.
-- **`risa db cutover messages [--back] [--dry-run]`**: the same refusals, against the first release that reads messages on the hub (`FIRST_MESSAGES_RELEASE`). It syncs every `<project>.messages.json` record to the hub and lists `messages`; the queue files stay. `--back` writes each project's untaken rows into its queue file, replacing the list. Run it with the outboxes empty.
+- **`risa db cutover claims [--dry-run]`**, every dispatcher stopped: refused while one runs here, the hub is down or behind, or a project's digest pins below 0.6.0 (`FIRST_MARKER_RELEASE`). It imports `fleet-claims.json` and lists `claims` in one store write. `--back` exports and unlists, refused while a kind below is listed.
+- **`messages [--back]`**: the same, from `FIRST_MESSAGES_RELEASE`; `--back` writes untaken rows back. Run it with the outboxes empty.
+- **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it (named) or the hub can't answer (it waits); `plan/`, `hotfix/` never ask. `--force --by-user` alone skips it.
+- **The re-claim:** the dispatcher claims again each topic it runs (its `prd/` worktree here, its row not done or to-write) with no claim row, so `risa fleet claims drop` on a running lane lasts a tick: stop the lane first.
+- **`digests`, `machines`, `answers`**: one-way (`--back` refuses), needing `claims` listed and every project pinned to `FIRST_RECORDS_RELEASE` (refused while `unreleased`). Each imports the store's files and lists the kind; the files stay, unread till RISA-1407. The drill fails on them until RISA-1417.
 
 ## Degraded mode
 
-When the hub can't serve (`HubDown`, `HubOld`), a send queues in the outbox, the claim wrappers write nothing and return `{ holder: null, written: false }` (a lost race), and `claimsNow` returns this machine's claims from the last good list's cache. One line, naming the kind, goes to the log per change of the shared state; for 30 s after a `HubDown` calls answer degraded without trying. The cache (`fleet-claims-cache.json`) and the state (`fleet-hub-state.json`) are in `~/.risa`.
+On `HubDown` or `HubOld` a send queues, a claim wrapper writes nothing and `claimsNow` answers from the last list's cache (`~/.risa/fleet-claims-cache.json`); one log line per change (`fleet-hub-state.json`), and for 30 s calls answer down untried. Records and answers have no fallback: a write retries next due tick, a read throws, `risa fleet` fails in a line, `risa fleet answer` and `risa db migrate` refuse; the dispatcher logs and goes on (RISA-1406 pauses it).
+
+## Dumps and the drill
+
+On the hub's machine the state tender starts a nightly run after 03:00: `risa db dump` (`pg_dump -Fc` to `~/.risa/hub-dumps/<db>-<stamp>.dump`, 7 kept; hourly again that day on a failure), then `risa db drill`. A failure files a `risa report` once per run of them or a changed line, retried hourly until sent. `risa db status` there shows `last dump:` and `last drill:`, hub down or not.
+
+`risa db drill` (hub's machine only) migrates a scratch `fleet_drill_*` made over the socket, a line per step: `claims` (this machine's running claims rebuilt), `messages` (the outbox synced), `facts`, `dump` (the newest restored). A listed kind with no step is `not drilled: <kind>`. All drop; a failure exits 1. Restore: `pg_restore --no-owner -d <url> <file>` into an empty database.
 
 ## Moving the hub
 
-Stop the dispatchers, `risa db cutover claims --back` and `messages --back`, stand up the new host, point `hub.url` (or `RISA_HUB_URL`) on every machine at it, `risa db migrate`, then both cutovers. Nothing else there needs keeping.
+`risa db dump` first. With only `claims` and `messages` listed: stop the dispatchers, cut both `--back`, stand up the new host, repoint `hub.url` (or `RISA_HUB_URL`), `risa db migrate`, cut both over. With a one-way kind: stop the dispatchers, `pg_restore` the dump into the new host, repoint.

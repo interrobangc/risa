@@ -12,25 +12,19 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch-stuck.mjs";
 import { writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
-];
+/** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
+const SCRIPTS = {
+  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
+    (f) => `loops/${f}`,
+  ),
+  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+};
 const SESSION_ID = "4d2a6c1e-8b3f-4e7a-9c5d-2f1e0a9b8c7d";
 const STARTED = "2026-11-30T09:00:00.000Z";
 
@@ -84,7 +78,7 @@ beforeEach(() => {
   repo(project, "project");
   mkdirSync(state);
   mkdirSync(join(tool, "loops"));
-  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+  copyLoops(tool, SCRIPTS);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   writeFileSync(join(tool, "loops/headless.mjs"), STUB);
   const machine = join(root, "machine.json");

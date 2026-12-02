@@ -5,10 +5,11 @@
 // list, its questions (to the coordinator while one is live) and how it ends. Nothing
 // here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -25,17 +26,10 @@ const promptIn = (config) =>
 beforeAll(() => {
   root = realpathSync(tempDir("tender-prompt-"));
   main = join(root, "main");
-  mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of [
-    "prompt.sh",
-    "lib.sh",
-    "config.mjs",
-    "is-main.mjs",
-    "cross.mjs",
-    "machine.mjs",
-    "flavor.mjs",
-  ])
-    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main, {
+    roots: ["config.mjs", "cross.mjs", "machine.mjs", "flavor.mjs"].map((f) => `loops/${f}`),
+    extra: ["prompt.sh", "lib.sh"],
+  });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   execFileSync("git", ["-C", main, "add", "."]);

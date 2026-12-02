@@ -22,25 +22,19 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { personaFor } from "./flavor.mjs";
 import { processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
-];
+/** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
+const SCRIPTS = {
+  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
+    (f) => `loops/${f}`,
+  ),
+  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+};
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" > "$STUB_STATE/config-dir"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
@@ -76,7 +70,7 @@ beforeAll(() => {
   repo(tool, "tool");
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
-  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+  copyLoops(tool, SCRIPTS);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(outside);
   const stub = join(root, "claude-stub");

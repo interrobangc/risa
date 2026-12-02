@@ -3,7 +3,6 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -31,7 +30,9 @@ import {
   T0,
   deadRecord,
   useDispatchRepo,
+  CLAUDE,
 } from "./dispatch-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 useDispatchRepo();
@@ -127,8 +128,7 @@ describe("the session-request tick", () => {
   });
 
   it("the opened line really starts a recorded session with the brief at the top", () => {
-    for (const f of ["session.sh", "prompt.sh", "lib.sh", "config.mjs"])
-      copyFileSync(join(HERE, f), scripts(f));
+    copyLoops(main, { roots: ["loops/config.mjs"], extra: ["session.sh", "prompt.sh", "lib.sh"] });
     cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
     const seen = join(root, "claude-args");
     const stub = join(root, "bin", "claude-args");
@@ -157,7 +157,7 @@ describe("the session-request tick", () => {
   });
 
   it("refuses a live name with a notice, and never takes it again", () => {
-    writeFileSync(join(root, "processes"), "claude-stub --remote-control backlog - busy You are\n");
+    writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
     const r = file("busy");
     expect(ok()).toContain("refused (`backlog - busy` is already live)");
     expect(opensOf("busy")).toEqual([]);
@@ -199,7 +199,7 @@ describe("the session-request tick", () => {
 
   it("the keep-alive never reopens a named session", () => {
     deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
-    writeFileSync(join(root, "processes"), "claude-stub --remote-control backlog You are\n");
+    writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog You are\n`);
     // The tender (queue-tender) is its own kept kind: off here, so every open counts.
     ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
     expect(openCalls()).toEqual([]);

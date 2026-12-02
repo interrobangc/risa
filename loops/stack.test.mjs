@@ -20,6 +20,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, STUB_HOOK_COPY, stubHookConfig } from "./config-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -131,14 +132,12 @@ echo "$?" > "$STUB_STATE/code"
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of readdirSync(HERE).filter(
-    (f) =>
-      f.endsWith(".sh") ||
-      ["slice-fields.mjs", "config.mjs", "run-log.mjs", "is-main.mjs", "sessions.mjs", "host.mjs"].includes(
-        f,
-      ),
-  ))
-    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main, {
+    roots: ["slice-fields.mjs", "config.mjs", "run-log.mjs", "is-main.mjs", "sessions.mjs", "host.mjs"].map(
+      (f) => `loops/${f}`,
+    ),
+    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+  });
   env.RISA_CONFIG = stubHookConfig(main, { copy: true });
   const ciDir = join(HERE, "../ci");
   mkdirSync(join(main, "ci"), { recursive: true });

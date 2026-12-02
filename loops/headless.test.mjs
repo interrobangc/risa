@@ -21,26 +21,26 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "headless.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
-];
+const LOOPS_COPY = {
+  roots: [
+    "loops/config.mjs",
+    "loops/sessions.mjs",
+    "loops/headless.mjs",
+    "loops/host.mjs",
+    "loops/is-main.mjs",
+    "loops/captain.mjs",
+    "loops/flavor.mjs",
+    "loops/session-names.mjs",
+    "loops/machine.mjs",
+  ],
+  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+};
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
 // The stub claude. STUB_BG=untrusted: `--bg` refused; STUB_ROW=never: no row;
@@ -126,7 +126,7 @@ beforeAll(() => {
   repo(tool, "tool");
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
-  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+  copyLoops(tool, LOOPS_COPY);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);

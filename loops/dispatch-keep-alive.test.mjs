@@ -39,6 +39,7 @@ import {
   askFile,
   until,
   useDispatchRepo,
+  CLAUDE,
 } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
@@ -92,7 +93,7 @@ describe("the keep-alive tick", () => {
   });
 
   it("counts an unrecorded --remote-control backlog process as live", () => {
-    writeFileSync(join(root, "processes"), "claude-stub --model opus --remote-control backlog You are\n");
+    writeFileSync(join(root, "processes"), `${CLAUDE} --model opus --remote-control backlog You are\n`);
     ok(["--once"], on);
     expect(keptOpens()).toEqual([]);
   });
@@ -101,13 +102,13 @@ describe("the keep-alive tick", () => {
     // The fixture project is named "fixture"; the live one is another project's.
     writeFileSync(
       join(root, "processes"),
-      "claude-stub --remote-control Adm Morrow · backlog (risa) You are\n",
+      `${CLAUDE} --remote-control Adm Morrow · backlog (risa) You are\n`,
     );
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
     expect(keptOpens()).toEqual([["backlog", "--background"]]);
     writeFileSync(
       join(root, "processes"),
-      "claude-stub --remote-control Adm Morrow · backlog (fixture) You are\n",
+      `${CLAUDE} --remote-control Adm Morrow · backlog (fixture) You are\n`,
     );
     rmSync(join(loops, ".dispatch.json"));
     rmSync(join(sessions, "backlog.json"));
@@ -115,7 +116,7 @@ describe("the keep-alive tick", () => {
   });
 
   it("counts a captain-named backlog session as live: by its record, or by its process", () => {
-    writeFileSync(join(root, "processes"), "claude-stub --model opus --remote-control Picard You are\n");
+    writeFileSync(join(root, "processes"), `${CLAUDE} --model opus --remote-control Picard You are\n`);
     ok(["--once"], on);
     expect(keptOpens()).toEqual([]);
   });
@@ -225,7 +226,7 @@ describe("the inbox session's keep-alive", () => {
       JSON.stringify({ projects: { [inboxDir]: { hasTrustDialogAccepted: true } } }),
     );
   };
-  const backlogLive = "claude-stub --remote-control backlog You are\n";
+  const backlogLive = `${CLAUDE} --remote-control backlog You are\n`;
 
   it("opens nothing while its folder is missing or untrusted, and says why", () => {
     writeFileSync(join(root, "processes"), backlogLive);
@@ -319,7 +320,7 @@ describe("the inbox session's keep-alive", () => {
     trust();
     writeFileSync(
       join(root, "processes"),
-      `${backlogLive}claude-stub --model opus --remote-control inbox You are\n`,
+      `${backlogLive}${CLAUDE} --model opus --remote-control inbox You are\n`,
     );
     ok(["--once"], on);
     expect(inboxOpens()).toEqual([]);

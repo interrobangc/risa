@@ -19,26 +19,26 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "headless.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
-];
+const LOOPS_COPY = {
+  roots: [
+    "loops/config.mjs",
+    "loops/sessions.mjs",
+    "loops/headless.mjs",
+    "loops/host.mjs",
+    "loops/is-main.mjs",
+    "loops/captain.mjs",
+    "loops/flavor.mjs",
+    "loops/session-names.mjs",
+    "loops/machine.mjs",
+  ],
+  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+};
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.
 const STUB = `#!/usr/bin/env node
@@ -131,7 +131,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
           copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
     }
     mkdirSync(join(tool, "loops"));
-    for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+    copyLoops(tool, LOOPS_COPY);
     cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
     mkdirSync(state);
     const stub = join(root, "claude-stub");
