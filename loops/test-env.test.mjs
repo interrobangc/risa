@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { hubUrlOf } from "./machine.mjs";
 import { servicesPath } from "./service-config.mjs";
 import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 
@@ -54,6 +55,17 @@ describe("hermeticEnv", () => {
       const env = hermeticEnv(input);
       expect(env.RISA_SERVICES_CONFIG).toBe("");
       expect(servicesPath(env)).toBeNull();
+    }
+  });
+
+  it("names no hub, never the machine's, whatever the shell held (RISA-1617)", () => {
+    for (const input of [
+      SESSION,
+      { ...SESSION, RISA_HUB_URL: "postgres://fleet:secret@hub.example.test:5432/fleet" },
+    ]) {
+      const env = hermeticEnv(input);
+      expect(env.RISA_HUB_URL).toBe("");
+      expect(hubUrlOf({ hub: { url: "postgres://fleet@machine.example.test/fleet" } }, env)).toBeNull();
     }
   });
 
