@@ -20,6 +20,11 @@
 //   node_modules loads this module and every module importing it. A client that can't be
 //   loaded (HubDown names install.mjs's command for it, the one `risa install` runs), or a
 //   server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
+//   connect(url, { open, env }): OPEN (tests' seam) opens a `postgres:` URL, the client by
+//   default. A `postgres:` URL refused for its password (SQLSTATE 28P01) tries the staged URL
+//   (hub-rotate.mjs, read with ENV) when it differs and names the same server; on success it
+//   promotes it (only when the refused URL is `hub.url`) and returns that connection. Any
+//   other failure, or both refused, is HubDown for the first URL. A PGlite URL never looks.
 // - migrate(db, { dir, pins, dryRun }): under an advisory lock, applies each numbered file
 //   in dir (NNN-<name>.sql) not yet recorded in schema_migrations, each in a transaction of
 //   its own that records it, in number order. A file opening with `-- contract: <version>`
@@ -32,6 +37,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promote, sameServer, stagedUrl } from "./hub-rotate.mjs";
 import { peerInstallLine } from "./install.mjs";
 
 /** The release's own migration files. */
@@ -80,15 +86,41 @@ async function load(pkg, install) {
 /**
  * Connect to the hub's database.
  * @param {string} url `postgres://…`, `postgresql://…` or `pglite:<folder>`
+ * @param {{ open?: (url: string) => Promise<any>, env?: Record<string, string | undefined> }} [opts]
  */
-export async function connect(url) {
+export async function connect(url, { open = openPostgres, env = process.env } = {}) {
   const u = String(url ?? "");
-  if (/^postgres(ql)?:/.test(u)) return connectPostgres(u);
+  if (/^postgres(ql)?:/.test(u)) return connectPostgres(u, open, env);
   if (u.startsWith("pglite:")) return connectPglite(u.slice("pglite:".length));
   throw new HubDown(`not a hub URL: ${redact(u) || "(none)"} (postgres://… or pglite:<folder>)`);
 }
 
-async function connectPostgres(url) {
+// The password-refused SQLSTATE, the one failure that tries the staged URL.
+const BAD_PASSWORD = "28P01";
+
+async function connectPostgres(url, open, env) {
+  try {
+    return await open(url);
+  } catch (e) {
+    if (e instanceof HubDown) throw e;
+    const next = e?.code === BAD_PASSWORD ? stagedUrl({ env }) : null;
+    if (next && next !== url && sameServer(url, next)) {
+      const db = await open(next).catch(() => null);
+      if (db) {
+        try {
+          promote({ env, refused: url });
+        } catch {
+          // The switch holds for this call; the tender promotes on its next scan.
+        }
+        return db;
+      }
+    }
+    throw new HubDown(`the hub at ${redact(url)} doesn't answer: ${e?.message ?? e}`, { cause: e });
+  }
+}
+
+/** Open a `postgres:` URL with the client; the driver's error as it threw it. */
+async function openPostgres(url) {
   const { default: postgres } = await load("postgres", peerInstallLine(RELEASE_DIR, "postgres"));
   const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
   const face = (s) => ({
@@ -99,7 +131,7 @@ async function connectPostgres(url) {
     await sql.unsafe("select 1");
   } catch (e) {
     await sql.end({ timeout: 0 }).catch(() => {});
-    throw new HubDown(`the hub at ${redact(url)} doesn't answer: ${e.message}`, { cause: e });
+    throw e;
   }
   return {
     ...face(sql),
