@@ -12,6 +12,7 @@
 //      - prd: quick-fixes
 //      - owner: prd/quick-fixes
 //      - commit: 1a2b3c4
+//      - waits: RC-11             (only on a blocked item: the id it waits on)
 //
 //      Free notes (any Markdown) until the next item.
 import { createHash } from "node:crypto";
@@ -24,8 +25,19 @@ const { config } = loadConfigOrExit(commandName("backlog"));
 export const IDS = backlogIds(config);
 
 export const TYPES = ["bug", "change", "feature", "plan", "question", "chore"];
-export const STATUSES = ["inbox", "triaged", "in-progress", "ready", "landed", "staging", "live", "dropped"];
-export const FIELDS = ["status", "prd", "owner", "commit"];
+export const STATUSES = [
+  "inbox",
+  "triaged",
+  "in-progress",
+  "ready",
+  "landed",
+  "staging",
+  "live",
+  "dropped",
+  "blocked",
+];
+/** The item's fields, in the order `render` writes them; `waits` only when set (a blocked item's). */
+export const FIELDS = ["status", "prd", "owner", "commit", "waits"];
 /** Fields written only when set (chore-automation): `notify` names the projects told when a release carries the item. */
 export const OPTIONAL_FIELDS = ["notify"];
 /** Statuses worked out from git once an item has a commit. */
@@ -51,7 +63,7 @@ const FIELD = new RegExp(`^- (${[...FIELDS, ...OPTIONAL_FIELDS].join("|")}):[ \\
 
 export class BacklogError extends Error {}
 
-/** @typedef {{ id: string, type: string, title: string, status: string, prd: string, owner: string, commit: string, notify?: string, notes: string }} Item */
+/** @typedef {{ id: string, type: string, title: string, status: string, prd: string, owner: string, commit: string, waits?: string, notify?: string, notes: string }} Item */
 /** @typedef {{ preamble: string, items: Item[], reserved?: string[], archived?: string[] }} Backlog */
 
 /**
@@ -77,6 +89,8 @@ export function parse(text, opts = {}) {
   let notes = [];
   const finish = () => {
     if (!cur) return;
+    // A `waits` line on an item that isn't blocked (an older release's `set status=…`) is dropped.
+    if (cur.status !== "blocked" || !cur.waits) delete cur.waits;
     cur.notes = notes.join("\n").trim();
     items.push(cur);
   };
@@ -160,7 +174,7 @@ export function render(b) {
     [
       `### ${i.id} · ${i.type} · ${i.title}`,
       "",
-      ...FIELDS.map((f) => `- ${f}: ${i[f]}`.trimEnd()),
+      ...FIELDS.filter((f) => f !== "waits" || i.waits).map((f) => `- ${f}: ${i[f]}`.trimEnd()),
       ...OPTIONAL_FIELDS.filter((f) => i[f]).map((f) => `- ${f}: ${i[f]}`),
       ...(i.notes ? ["", i.notes] : []),
     ].join("\n"),
@@ -225,12 +239,17 @@ export function checkStatus(status) {
   if (!STATUSES.includes(status)) throw new BacklogError(`status must be one of ${STATUSES.join(", ")}`);
 }
 
+/** The refusal of status blocked with no wait. @param {string} what */
+const blockedNeedsWaits = (what) => `${what}: status blocked needs what it waits on (set waits=<id> instead)`;
+
 /** @param {Backlog} b @param {{ type: string, title: string, prd?: string, status?: string, note?: string, by: string, date: string }} a */
 export function add(b, a) {
   checkType(a.type);
   if (!a.title.trim()) throw new BacklogError("an item needs a title");
   const status = a.status ?? (a.prd ? "triaged" : "inbox");
   checkStatus(status);
+  // A blocked item needs its wait, which add can't take: block it with set waits=<id>.
+  if (status === "blocked") throw new BacklogError(blockedNeedsWaits("an item"));
   /** @type {Item} */
   const item = {
     id: nextId(b),
@@ -254,11 +273,45 @@ export function addNote(it, a) {
   it.notes = [it.notes, noteLine(a.date, a.by, a.text)].filter(Boolean).join("\n");
 }
 
-/** @param {Item} it @param {string} key @param {string} value */
+/** Any project's id, `PREFIX-n`. */
+const ANY_ID = /^[A-Z][A-Z0-9]*-\d+$/i;
+
+/**
+ * A `waits` value: any project's id (`PREFIX-n`, upper-cased), this project's (a former
+ * id too) normalized; anything else refused.
+ * @param {string} value
+ */
+export function checkWaits(value) {
+  const v = value.trim();
+  if (IDS.is(v)) return normId(v);
+  if (!ANY_ID.test(v))
+    throw new BacklogError(`waits must be an item's id (PREFIX-n, e.g. ${IDS.prefix}12), not "${v}"`);
+  return v.toUpperCase();
+}
+
+/**
+ * Set one field. `waits=<id>` blocks the item (status `blocked`); `waits=` empty unblocks a
+ * blocked one (status `triaged`); any status but `blocked` clears `waits`, and `blocked`
+ * needs one.
+ * @param {Item} it @param {string} key @param {string} value
+ */
 export function setField(it, key, value) {
+  if (key === "waits") {
+    if (value.trim()) {
+      it.waits = checkWaits(value);
+      it.status = "blocked";
+    } else {
+      delete it.waits;
+      if (it.status === "blocked") it.status = "triaged";
+    }
+    return;
+  }
   if (key === "type") checkType(value);
-  else if (key === "status") checkStatus(value);
-  else if (key === "title") {
+  else if (key === "status") {
+    checkStatus(value);
+    if (value.trim() === "blocked" && !it.waits) throw new BacklogError(blockedNeedsWaits(it.id));
+    if (value.trim() !== "blocked") delete it.waits;
+  } else if (key === "title") {
     if (!value.trim()) throw new BacklogError("an item needs a title");
   } else if (OPTIONAL_FIELDS.includes(key)) {
     // An optional field: an empty value removes it, so the item renders as if never set.
@@ -266,7 +319,9 @@ export function setField(it, key, value) {
     else delete it[key];
     return;
   } else if (!FIELDS.includes(key)) {
-    throw new BacklogError(`can't set "${key}" (use status, type, title, prd, owner, commit or notify)`);
+    throw new BacklogError(
+      `can't set "${key}" (use status, type, title, prd, owner, waits, commit or notify)`,
+    );
   }
   it[key] = value.trim();
 }
@@ -276,6 +331,7 @@ export function claim(it, owner, force) {
   if (it.owner && it.owner !== owner && !force)
     throw new BacklogError(`${it.id} is already claimed by ${it.owner} (pass --force to take it)`);
   if (["live", "dropped"].includes(it.status)) throw new BacklogError(`${it.id} is ${it.status}`);
+  if (it.status === "blocked") throw new BacklogError(`${it.id} is blocked on ${it.waits}`);
   it.owner = owner;
   if (["inbox", "triaged"].includes(it.status)) it.status = "in-progress";
 }

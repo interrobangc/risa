@@ -99,8 +99,9 @@
 //                                            --details TEXT is --note's other name (inbox add's);
 //                                            a waiting item into a topic with no PRD row, or a done
 //                                            (retired) one, is refused (RISA-1623; set prd= the same)
-//   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify
-//                                            --note: each item gets the note, in the same commit
+//   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify waits
+//                                            --note (or a note=TEXT pair, alone too): each item gets the note, in the same commit;
+//                                            waits=<id> blocks the item (status blocked), waits= or another status unblocks it
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
 //   backlog reopen B-n --why <text>     a finished item (archived too: moved back) to triaged, commit
@@ -1409,7 +1410,7 @@ function list(opts) {
       r.status.padEnd(ws.status),
       r.prd.padEnd(ws.prd),
       r.owner.padEnd(ws.owner),
-      r.title,
+      r.waits ? `waits on ${r.waits} · ${r.title}` : r.title,
     ].join("  ");
   console.log(line({ id: "ID", type: "TYPE", status: "STATUS", prd: "PRD", owner: "OWNER", title: "TITLE" }));
   for (const r of rows) console.log(line(r));
@@ -1429,7 +1430,7 @@ function show(id) {
   }
   const status = containment(false)(it);
   console.log(`${it.id} · ${it.type} · ${it.title}${archived ? ` (archived in ${ARCHIVE_NAME})` : ""}`);
-  for (const f of fmt.FIELDS)
+  for (const f of fmt.FIELDS.filter((f) => f !== "waits" || it.waits))
     console.log(
       `  ${f}: ${f === "status" && status !== it.status ? `${status} (file says ${it.status})` : it[f]}`,
     );
@@ -1581,11 +1582,14 @@ function registryFacts(items) {
       .map((b) => b.slice(PREFIX.prd.length)),
   );
   const waiting = new Map();
-  for (const i of items)
+  const blocked = new Map();
+  for (const i of items) {
     if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
+    if (i.prd && i.status === "blocked") blocked.set(i.prd, (blocked.get(i.prd) ?? 0) + 1);
+  }
   // With the setting, a topic whose plan is only in the store is planned too.
   if (PLANNING) for (const t of planHome.storeTopics(config, { fetch: !storeFetched })) plans.add(t);
-  return { plans, worktrees, waiting };
+  return { plans, worktrees, waiting, blocked };
 }
 
 /** Unfinished items (triaged or in-progress) per topic: the pick's spent-row rule reads them (RISA-1166). */
@@ -1659,6 +1663,7 @@ function prd(pos, opts) {
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
         open: open.get(r.topic) ?? 0,
+        blocked: facts.blocked?.get(r.topic) ?? 0,
       }));
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
@@ -2110,12 +2115,30 @@ function main() {
     case "set": {
       const at = pos.findIndex((p) => p.includes("="));
       const list = ids(at < 0 ? pos : pos.slice(0, at));
-      const pairs = at < 0 ? [] : pos.slice(at);
-      const usage = `usage: set ${fmt.IDS.prefix}n… key=value… [--note TEXT]`;
-      if (!pairs.length) throw new fmt.BacklogError(usage); // a note alone is `note`
-      const note = opts.note;
+      const given = at < 0 ? [] : pos.slice(at);
+      const usage = `usage: set ${fmt.IDS.prefix}n… key=value… [--note TEXT] (or note=TEXT)`;
+      // A `note=<text>` pair is `--note` (alone too).
+      const notePairs = given.filter((p) => p.startsWith("note="));
+      if (notePairs.length > 1 || (notePairs.length && opts.note !== undefined))
+        throw new fmt.BacklogError(`${usage} (one note)`);
+      const note = notePairs.length ? notePairs[0].slice("note=".length) : opts.note;
+      // `waits=` goes first, so `status=blocked` beside it finds it set.
+      const pairs = given
+        .filter((p) => !p.startsWith("note="))
+        .sort((x, y) => Number(!x.startsWith("waits=")) - Number(!y.startsWith("waits=")));
+      // `--note` alone is `note`'s job; a `note=` pair alone is a set.
+      if (!pairs.length && !notePairs.length) throw new fmt.BacklogError(usage);
       if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
-      const what = `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`;
+      const waits = pairs
+        .find((p) => p.startsWith("waits="))
+        ?.slice("waits=".length)
+        .trim();
+      const otherStatus = pairs.find((p) => p.startsWith("status=") && p !== "status=blocked");
+      if (waits && otherStatus)
+        throw new fmt.BacklogError(`waits=${waits} blocks the item: it can't go with ${otherStatus}`);
+      const what = pairs.length
+        ? `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`
+        : "note";
       // A waiting item into a topic with no PRD row (it would wait unseen, RISA-1291) or a
       // done one (a retired standing topic restarts with it, RISA-1623): refused.
       const filing = pairs.some((p) => p.startsWith("prd="));
@@ -2127,6 +2150,12 @@ function main() {
             const eq = p.indexOf("=");
             if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
             fmt.setField(it, p.slice(0, eq), p.slice(eq + 1));
+          }
+          // An own-project wait must be an item (archived counts), and not this one.
+          if (waits && it.waits && fmt.IDS.is(it.waits)) {
+            if (it.waits === it.id) throw new fmt.BacklogError(`${it.id} can't wait on itself`);
+            if (!b.items.some((i) => i.id === it.waits) && !b.archived?.includes(it.waits))
+              throw new fmt.BacklogError(`${it.id}: no item ${it.waits} to wait on`);
           }
           // A commit-derived status with no commit is counted by nothing, so its topic never
           // starts (RISA-1473). Checked only when this set touches status or commit: an old
