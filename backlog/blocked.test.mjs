@@ -1,25 +1,30 @@
 // The blocked status and `set note=` (backlog-blocked slice 1), through the CLI on a
 // throwaway repo: `waits=<id>` blocks an item, list/show/claim/prd list/doctor read it,
 // and the file's `waits:` line round-trips (an older release's rewrites too).
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fmt from "./format.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
-const cli = (cwd, ...a) =>
-  execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env, stdio: "pipe" }).trim();
+/** A child in its own process group (loops/test-temp.mjs), so nothing outlives a killed test. */
+const run = (cmd, args, cwd) => runGroup(cmd, args, { cwd, encoding: "utf8", env });
+const git = (cwd, ...a) => {
+  const r = run("git", ["-C", cwd, ...a]);
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const cli = (cwd, ...a) => {
+  const r = run("node", [CLI, ...a], cwd);
+  if (r.status !== 0) throw new Error(`backlog ${a.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
 const cliFails = (cwd, ...a) => {
-  try {
-    execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env, stdio: "pipe" });
-  } catch (e) {
-    return `${e.stdout}${e.stderr}`;
-  }
-  throw new Error("expected the command to fail");
+  const r = run("node", [CLI, ...a], cwd);
+  if (r.status === 0) throw new Error("expected the command to fail");
+  return `${r.stdout}${r.stderr}`;
 };
 
 const BACKLOG = `# Backlog
@@ -58,7 +63,7 @@ let root, main;
 beforeAll(() => {
   root = realpathSync(tempDir("blocked-test-"));
   main = join(root, "repo");
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  git(root, "init", "-q", "-b", "dev", main);
   git(main, "config", "user.email", "test@example.com");
   git(main, "config", "user.name", "Test");
   git(main, "config", "commit.gpgsign", "false");
@@ -112,6 +117,13 @@ describe("the blocked status", () => {
     expect(JSON.parse(cli(main, "list", "--status", "blocked", "--json")).map((r) => r.id)).toEqual(["B-1"]);
     expect(cli(main, "show", "B-1")).toContain("  waits: RC-11");
     expect(cli(main, "show", "B-2")).not.toContain("waits:");
+  });
+
+  it("add refuses --status blocked: it has no wait to give", () => {
+    expect(cliFails(main, "add", "bug", "No", "wait", "--status", "blocked")).toMatch(
+      /status blocked needs what it waits on/,
+    );
+    expect(file()).not.toContain("No wait");
   });
 
   it("claim refuses a blocked item", () => {

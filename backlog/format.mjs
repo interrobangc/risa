@@ -239,12 +239,17 @@ export function checkStatus(status) {
   if (!STATUSES.includes(status)) throw new BacklogError(`status must be one of ${STATUSES.join(", ")}`);
 }
 
+/** The refusal of status blocked with no wait. @param {string} what */
+const blockedNeedsWaits = (what) => `${what}: status blocked needs what it waits on (set waits=<id> instead)`;
+
 /** @param {Backlog} b @param {{ type: string, title: string, prd?: string, status?: string, note?: string, by: string, date: string }} a */
 export function add(b, a) {
   checkType(a.type);
   if (!a.title.trim()) throw new BacklogError("an item needs a title");
   const status = a.status ?? (a.prd ? "triaged" : "inbox");
   checkStatus(status);
+  // A blocked item needs its wait, which add can't take: block it with set waits=<id>.
+  if (status === "blocked") throw new BacklogError(blockedNeedsWaits("an item"));
   /** @type {Item} */
   const item = {
     id: nextId(b),
@@ -304,8 +309,7 @@ export function setField(it, key, value) {
   if (key === "type") checkType(value);
   else if (key === "status") {
     checkStatus(value);
-    if (value.trim() === "blocked" && !it.waits)
-      throw new BacklogError(`${it.id}: status blocked needs what it waits on (set waits=<id> instead)`);
+    if (value.trim() === "blocked" && !it.waits) throw new BacklogError(blockedNeedsWaits(it.id));
     if (value.trim() !== "blocked") delete it.waits;
   } else if (key === "title") {
     if (!value.trim()) throw new BacklogError("an item needs a title");
