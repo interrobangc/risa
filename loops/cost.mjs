@@ -183,7 +183,8 @@ const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
  * already has a line (the ledger's) keeps it. With PLANTOPIC (plan-<topic> is a
  * topic of its own: planTopic), a plan-<topic> worktree's rows are that topic's,
  * not this one's planning, and are left out. Each row out is the ledger's shape:
- * id, model, the four counts, line, and cacheWrite1h, ci, runs and at when set.
+ * id, model, the four counts, line, subagent (true for a subagents/agent-*.jsonl
+ * transcript's row, else false), and cacheWrite1h, ci, runs and at when set.
  * @param {Row[]} rows
  * @param {string} topic
  * @param {{ planTopic?: boolean }} [opts]
@@ -213,6 +214,7 @@ export function attribute(rows, topic, { planTopic = false } = {}) {
       cacheWrite,
       ...(r.cacheWrite1h ? { cacheWrite1h: r.cacheWrite1h } : {}),
       line,
+      subagent: !!r.subagent,
       ...(r.ci ? { ci: true } : {}),
       ...(r.runs ? { runs: r.runs } : {}),
       ...(r.at ? { at: r.at } : {}),
@@ -670,8 +672,9 @@ export function byDay(rows) {
 export const hubConfigured = (env = process.env) => !!hubEnv(env)[HUB_VAR];
 
 /**
- * Puts TOPIC's transcript rows on the hub as PROJECT's (a message put again replaces
- * its row; one with no time keeps the stored time); the row count. Writes no file.
+ * Puts TOPIC's transcript rows on the hub as PROJECT's, each with its subagent mark (a
+ * message put again replaces its row; one with no time keeps the stored time; a hub below
+ * cost-kinds drops the mark); the row count. Writes no file.
  * Throws HubDown or HubOld from the put.
  * @param {string} main @param {string} project @param {string} topic
  * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]

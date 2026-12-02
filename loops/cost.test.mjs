@@ -3,7 +3,7 @@
 // `pglite:` hub folder for the file (RISA_HUB_URL), which the report and the ledger
 // read and write; a dead port stands in for a down hub. Every transcript here is made up.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -15,12 +15,13 @@ import {
   mergeRows,
   parseTranscript,
   summarise,
+  writeLedger,
 } from "./cost.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
-import { costRows, putCostRows } from "./hub-cost.mjs";
-import { connect, migrate } from "./hub-db.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { costKindsSchema, costRows, putCostRows } from "./hub-cost.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -246,8 +247,33 @@ describe("attribute", () => {
       g: "orchestration",
     });
     expect(Object.keys(out[0]).sort()).toEqual(
-      ["cacheRead", "cacheWrite", "id", "input", "line", "model", "output"].sort(),
+      ["cacheRead", "cacheWrite", "id", "input", "line", "model", "output", "subagent"].sort(),
     );
+  });
+
+  it("marks a subagent transcript's rows subagent and a session's not, the lines as before", () => {
+    const out = attribute(
+      [
+        ...rows(jsonl(user("orchestrate"), reply("s1")), { worktree: "t" }),
+        ...rows(jsonl(reply("a1")), { worktree: "t", meta: { description: "t slice 3" } }),
+        ...rows(jsonl(reply("h1")), { worktree: "t", meta: { description: "explore" } }),
+        ...rows(jsonl(reply("w1")), { worktree: "t-2" }),
+      ],
+      "t",
+    );
+    expect(out.map((r) => [r.id, r.line, r.subagent])).toEqual([
+      ["s1", "orchestration", false],
+      ["a1", "slice 3", true],
+      ["h1", "orchestration", true],
+      ["w1", "slice 2", false],
+    ]);
+    // A ledger row with no mark reads as not a subagent's.
+    expect(
+      attribute(
+        [{ id: "x", model: OPUS, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, line: "slice 9" }],
+        "t",
+      )[0].subagent,
+    ).toBe(false);
   });
 
   it("leaves a plan-<topic> worktree's rows out when plan-<topic> is a topic of its own", () => {
@@ -390,19 +416,59 @@ describe("cost.mjs report and ledger", () => {
     ]);
   });
 
+  const marks = {
+    a1: ["slice 1", true],
+    b1: ["slice 2", true],
+    c1: ["orchestration", true],
+    o1: ["orchestration", false],
+    o2: ["orchestration", false],
+    p1: ["planning", false],
+  };
+
+  it("writeLedger puts rows carrying their subagent mark to an injected hub", () => {
+    /** @type {any[]} */
+    const calls = [];
+    const hub = (op, args) => {
+      calls.push([op, args]);
+      return { put: args.rows.length };
+    };
+    expect(writeLedger(main, "fixture", "demo", { env, hub })).toBe(6);
+    expect(calls.map(([op, a]) => [op, a.project, a.topic])).toEqual([["cost.put", "fixture", "demo"]]);
+    expect(Object.fromEntries(calls[0][1].rows.map((r) => [r.id, [r.line, r.subagent]]).sort())).toEqual(
+      marks,
+    );
+  });
+
+  it("writeLedger puts the topic's rows on a hub below cost-kinds, without their marks", async () => {
+    const dir = testTempDir("cost-kinds-old-migrations-");
+    for (const f of migrationFiles())
+      if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+    const folder = testTempDir("cost-kinds-old-hub-");
+    const db = await connect(`pglite:${folder}`);
+    try {
+      await migrate(db, { dir });
+    } finally {
+      await db.end();
+    }
+    const old = { ...env, RISA_HUB_URL: `pglite:${folder}` };
+    expect(writeLedger(main, "fixture", "demo", { env: old })).toBe(6);
+    const stored = costRows("fixture", { topic: "demo" }, { env: old });
+    expect(stored.map((r) => [r.id, r.line, r.subagent]).sort()).toEqual(
+      Object.entries(marks).map(([id, [line]]) => [id, line, null]),
+    );
+  }, 60_000);
+
   it("ledger puts the topic's rows on the hub, writing no file; run again with nothing on disk, keeps them", () => {
     const project = loadConfig({ env }).config.name;
+    const report = cli("report", "demo");
+    const json = cli("report", "demo", "--json");
     expect(cli("ledger", "demo")).toMatch(/6 messages/);
     expect(existsSync(join(main, ".loops/.cost"))).toBe(false);
     const rows = costRows(project, { topic: "demo" }, { env });
-    expect(rows.map((r) => [r.id, r.line]).sort()).toEqual([
-      ["a1", "slice 1"],
-      ["b1", "slice 2"],
-      ["c1", "orchestration"],
-      ["o1", "orchestration"],
-      ["o2", "orchestration"],
-      ["p1", "planning"],
-    ]);
+    expect(Object.fromEntries(rows.map((r) => [r.id, [r.line, r.subagent]]))).toEqual(marks);
+    // The marks change nothing risa cost prints.
+    expect(cli("report", "demo")).toBe(report);
+    expect(cli("report", "demo", "--json")).toBe(json);
     for (const w of ["demo", "plan-demo"]) rmSync(folderOf(w), { recursive: true });
     cli("ledger", "demo");
     expect(costRows(project, { topic: "demo" }, { env })).toEqual(rows);
