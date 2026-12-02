@@ -1031,7 +1031,8 @@ let fleetModule = /** @type {FleetDigest | null} */ (null);
  *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
  *   Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
  *   Partial<Pick<typeof import("./fleet-claims.mjs"), "applyClaims" | "claimsNow" | "claimIn" | "renewIn" |
- *     "landIn" | "dropIn" | "homeStep" | "laneStep">> &
+ *     "landIn" | "dropIn" | "homeStep" | "laneStep" | "runningHere">> &
+ *   Partial<Pick<typeof import("./live-backend.mjs"), "liveBackend">> &
  *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>} FleetDigest
  */
 
@@ -1080,6 +1081,7 @@ async function loadFleet() {
   const machine = await import("./fleet-machine.mjs").catch(() => null);
   const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
   const claims = await import("./fleet-claims.mjs").catch(() => null);
+  const live = claims ? await import("./live-backend.mjs").catch(() => null) : null;
   const queue = await import("./fleet-queue.mjs").catch(() => null);
   return {
     ...digest,
@@ -1108,8 +1110,10 @@ async function loadFleet() {
           dropIn: claims.dropIn,
           homeStep: claims.homeStep,
           laneStep: claims.laneStep,
+          runningHere: claims.runningHere,
         }
       : {}),
+    ...(live ? { liveBackend: live.liveBackend } : {}),
     ...(queue
       ? {
           awayFacts: queue.awayFacts,
@@ -3647,15 +3651,22 @@ export function placeStep(p, { fleet, target, machine, gate, env, now, dryRun, a
 /**
  * The tick's lane step (fleet-claims.mjs laneStep): this machine's claims on the project's
  * topics, a lane live while its worktree is here (or CLAIMED, this tick's start); at HOME, a
- * landed claim goes once its row reads done. No store write on a dry run. Its lines.
+ * landed claim goes once its row reads done. With `claims` on the hub (the re-claim,
+ * fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's
+ * list) with no claim row for the project is claimed again as a start claims; in git mode
+ * none is. No store write on a dry run. Its lines.
  * @param {ReturnType<typeof pathsOf>} p
  * @param {{ fleet: FleetDigest | null, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
  *   claims: import("./fleet-claims.mjs").Claims, machine: string, home: boolean,
  *   rows: { topic: string, state: string }[], claimed: string | null, env: NodeJS.ProcessEnv,
- *   now: number, dryRun: boolean }} opts
+ *   now: number, dryRun: boolean, worktrees?: { name: string, branch: string, dir: string }[],
+ *   account?: (topic: string) => string | null }} opts
  * @returns {string[]}
  */
-export function laneTick(p, { fleet, target, claims, machine, home, rows, claimed, env, now, dryRun }) {
+export function laneTick(
+  p,
+  { fleet, target, claims, machine, home, rows, claimed, env, now, dryRun, worktrees = [], account },
+) {
   if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return [];
   const { renewIn, landIn, dropIn } = fleet;
   const config = loadConfig({ env }).config;
@@ -3666,6 +3677,14 @@ export function laneTick(p, { fleet, target, claims, machine, home, rows, claime
     .filter((t) => t === claimed || existsSync(join(p.loops, t)));
   const at = new Date(now).toISOString();
   const { project } = target;
+  const { claimIn, runningHere, liveBackend } = fleet;
+  const onHub = Boolean(claimIn && runningHere && liveBackend?.(target.store, "claims") === "hub");
+  const held = new Set(claims.claims.filter((c) => c.project === project).map((c) => c.topic));
+  const kinds = branchKinds(config);
+  const unclaimed =
+    onHub && runningHere
+      ? runningHere({ worktrees, rows, prdBranch: (t) => kinds.branch("prd", t) }).filter((t) => !held.has(t))
+      : [];
   const r = fleet.laneStep({
     project,
     machine,
@@ -3677,6 +3696,16 @@ export function laneTick(p, { fleet, target, claims, machine, home, rows, claime
     merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),
     done: home ? done : [],
     now,
+    unclaimed,
+    claim: (topic) =>
+      dryRun ||
+      /** @type {NonNullable<typeof claimIn>} */ (claimIn)(target.store, {
+        project,
+        topic,
+        machine,
+        account: account?.(topic) ?? null,
+        at,
+      }),
   });
   return dryRun ? r.lines.map((l) => l.replace(/^fleet: /, "fleet: would have ")) : r.lines;
 }
@@ -4379,6 +4408,8 @@ export function tick(
           env,
           now,
           dryRun,
+          worktrees: facts.worktrees,
+          account: (topic) => accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env),
         }),
       );
     } catch (e) {

@@ -24,6 +24,7 @@
 // claimsNow reads the store's last fetched copy (no network). With the marker naming
 // "claims" (live-backend.mjs), the wrappers and claimsNow go to the hub instead (below).
 
+import { branchKinds } from "./config.mjs";
 import {
   cacheDir,
   cachedOwnClaims,
@@ -420,19 +421,59 @@ export function homeStep({ project, machine, choice, offered, gate, laneRoom, pu
   return { start: true, offer: null, why: null, lines: [`fleet: claimed ${name} on ${machine}`] };
 }
 
+/** A row state no lane runs in: a done topic, or one whose plan isn't written. */
+const NOT_RUN = new Set(["done", "to-write"]);
+
+/**
+ * The topics this machine runs (fleet-state-2-3, the re-claim): a worktree in WORKTREES
+ * (dispatch.mjs worktreesOf's list) checked out on the topic's PRD branch (PRDBRANCH, by
+ * default the config module's `prd/<topic>`) and a row in ROWS neither done nor to-write (a
+ * held, replanning or idle lane counts). A folder named as the topic on another branch
+ * (another topic's slice worktree) is not one. In ROWS order, once each. Pure.
+ * @param {{ worktrees: { name: string, branch: string, dir?: string }[],
+ *   rows: { topic: string, state: string }[], prdBranch?: (topic: string) => string }} input
+ * @returns {string[]}
+ */
+export function runningHere({ worktrees, rows, prdBranch = (t) => branchKinds().branch("prd", t) }) {
+  const branches = new Set((worktrees ?? []).map((w) => w.branch));
+  /** @type {string[]} */
+  const out = [];
+  for (const r of rows ?? [])
+    if (!NOT_RUN.has(r.state) && !out.includes(r.topic) && branches.has(prdBranch(r.topic)))
+      out.push(r.topic);
+  return out;
+}
+
 /**
  * The lane step: over PROJECT's claims, MACHINE's running claim on a topic in LANES (its
  * worktree is here) is renewed once RENEW_MS has passed since its last renewal; one whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
- * home's own rows that read done; pass none away from home) is dropped. Each effect's
+ * home's own rows that read done; pass none away from home) is dropped. Each topic in
+ * UNCLAIMED (run here, the hub holding no claim on it) is claimed again by CLAIM: `true` (a
+ * dry run) or a holder that is MACHINE is one claimed-again line, another machine's holder
+ * one line naming it, and no holder (nothing written: the hub down) none. Each effect's
  * failure is one line, the rest still run. Pure, but for the effects.
  * @param {{ project: string, machine: string, lanes: string[], claims: Claims | null | undefined,
  *   renew: (c: Claim) => unknown, land: (c: Claim) => unknown, drop: (c: Claim) => unknown,
- *   merged: (topic: string) => boolean, done?: string[], now: number }} input
+ *   merged: (topic: string) => boolean, done?: string[], now: number, unclaimed?: string[],
+ *   claim?: (topic: string) => true | { holder: Claim | null } }} input
  * @returns {{ lines: string[] }}
  */
-export function laneStep({ project, machine, lanes, claims, renew, land, drop, merged, done = [], now }) {
+export function laneStep({
+  project,
+  machine,
+  lanes,
+  claims,
+  renew,
+  land,
+  drop,
+  merged,
+  done = [],
+  now,
+  unclaimed = [],
+  claim,
+}) {
   /** @type {string[]} */
   const lines = [];
   const act = (/** @type {string} */ what, /** @type {() => unknown} */ f) => {
@@ -458,6 +499,22 @@ export function laneStep({ project, machine, lanes, claims, renew, land, drop, m
     } else if (c.state === "landed" && done.includes(c.topic))
       act(`dropped ${name}'s landed claim: the home's row reads done`, () => drop(c));
   }
+  if (claim)
+    for (const topic of unclaimed) {
+      const name = claimName({ project, topic });
+      try {
+        const r = claim(topic);
+        const holder = r === true ? { machine } : r?.holder;
+        if (!holder) continue;
+        lines.push(
+          holder.machine === machine
+            ? `fleet: claimed ${name} again: the hub had no claim`
+            : `fleet: ${name} is unclaimed here and ${holder.machine} holds it`,
+        );
+      } catch (e) {
+        lines.push(`fleet: couldn't claim ${name} again (${e instanceof Error ? e.message : e})`);
+      }
+    }
   return { lines };
 }
 
