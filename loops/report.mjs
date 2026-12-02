@@ -16,6 +16,9 @@
 // the evidence or workaround) matches one from the same machine in the last 24 hours
 // sends nothing and prints `already reported <when>` (exit 0). A target that can't be
 // reached is named and exits 1, with nothing filed or logged; the session carries on.
+// A what carrying a machine signal's tag (`[signal <key>]`, signal.mjs) also folds Risa's
+// running version (its package.json) into the hash: once a day per release, so a signal
+// firing again after a fix ships is heard at once; an untagged hash is as it was.
 //
 // The session is --session, else RISA_SESSION_NAME, else RISA_SESSION, else the
 // worktree's name, else `main`. The main checkout is --main, else the current folder's;
@@ -23,7 +26,8 @@
 // reportMessage, reportTarget, isDuplicate, reportHash; the CLI wires them.
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { AskError, age, createAsk } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "./config.mjs";
@@ -84,12 +88,28 @@ export function reportTarget({ config, risa = false, repos = [] }) {
   return { project: storeNameOf(tool.config), risa: true };
 }
 
-/** The dedupe hash: kind, what (whitespace folded) and target only. */
-export function reportHash({ kind, what, target }) {
-  return createHash("sha256")
-    .update(`${kind}\n${fold(what)}\n${target}`)
-    .digest("hex")
-    .slice(0, 16);
+/** A machine signal's tag in a text, `[signal <key>]`, the key free of whitespace and `]` (signal.mjs). */
+export const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
+
+/** Risa's running version: its own package.json's, or null when that can't be read. */
+export function risaVersion() {
+  try {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    return JSON.parse(readFileSync(file, "utf8")).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The dedupe hash: kind, what (whitespace folded) and target; a what with a signal tag
+ * adds VERSION (else Risa's running one), so a new release reports it again.
+ * @param {{ kind: string, what: string, target: string, version?: string | null }} facts
+ */
+export function reportHash({ kind, what, target, version }) {
+  const base = `${kind}\n${fold(what)}\n${target}`;
+  const text = SIGNAL_TAG.test(what) ? `${base}\nRisa ${version ?? risaVersion() ?? "unknown"}` : base;
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 /**
@@ -185,10 +205,15 @@ const real = (/** @type {string} */ p) => {
 
 /**
  * Run `report` with ARGV; returns the lines it prints. Throws a ReportError on a refusal.
+ * VERSION stands in for Risa's running one in a signal's hash (tests).
  * @param {string[]} argv
- * @param {{ env?: Record<string, string | undefined>, cwd?: string, now?: number }} [ctx]
+ * @param {{ env?: Record<string, string | undefined>, cwd?: string, now?: number,
+ *   version?: string | null }} [ctx]
  */
-export function runReport(argv, { env = process.env, cwd = process.cwd(), now = Date.now() } = {}) {
+export function runReport(
+  argv,
+  { env = process.env, cwd = process.cwd(), now = Date.now(), version = null } = {},
+) {
   const args = parseArgs(argv);
   const top = checkoutRoot(cwd);
   const main = args.main ?? (top ? (mainOf(top) ?? top) : null);
@@ -205,7 +230,7 @@ export function runReport(argv, { env = process.env, cwd = process.cwd(), now = 
     env.RISA_SESSION?.trim() ||
     (top && real(top) !== real(main) ? basename(top) : "main");
   const machine = machineName(runEnv);
-  const hash = reportHash({ kind: args.kind, what: args.what, target: target.project });
+  const hash = reportHash({ kind: args.kind, what: args.what, target: target.project, version });
   const log = env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl");
   const dup = isDuplicate(readRunLog(log), { hash, machine, now });
   if (dup)
