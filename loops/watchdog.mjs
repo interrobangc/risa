@@ -38,7 +38,11 @@
 // and it never fails: a reading or write that breaks is logged and it exits 0.
 // After deciding, unless --dry-run, it retires the reports the state has moved past
 // (retireReports: the asks tidy with the trunk check, RISA-1502), logging a count when
-// it retires any; a failed tidy is one line.
+// it retires any; a failed tidy is one line. Then, with the machine config's
+// `usage.notice` set, it tells the user of each account and window at or over its line
+// (tellUsageNotices: usage-notice.mjs, RISA-1503), once per window's reset time, filed as a
+// pushed notice and marked on the hub (kind `usage-notice`); a down hub, or any failure, is
+// one line and tells nothing that tick.
 // Before deciding, unless --dry-run, it makes sure of the state tender
 // (state-tender-start.mjs ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
@@ -273,6 +277,67 @@ export async function retireReports(main, env = process.env, { config, now } = {
 }
 
 /**
+ * The usage notice (RISA-1503): with MACHINE's `usage.notice` set, read the usage readings
+ * (MAIN's, as collect does) and the hub's `usage-notice` records, and tell each account and
+ * window at or over its line not yet told (usage-notice.mjs noticeDue, tellUsage): filed in
+ * MAIN's asks as a pushed notice (asks.mjs `notice`, `push: "go-between"`: the relay, or the
+ * dispatcher's fallback, pushes it), then marked on the hub. Returns the notices told, or
+ * null when the setting is off. Throws HubDown when the hub can't serve the records.
+ * OPTS (tests): the machine config, the hub call and its cache folder, the filer, the clock.
+ * @param {string} main @param {NodeJS.ProcessEnv} [env]
+ * @param {{ machine?: any, hub?: (op: string, args?: any) => any, dir?: string,
+ *   file?: (n: import("./usage-notice.mjs").Notice) => unknown, now?: number }} [opts]
+ */
+export async function tellUsageNotices(main, env = process.env, opts = {}) {
+  const { loadMachineConfig, noticeLinesOf } = await import("./machine.mjs");
+  const machine = opts.machine !== undefined ? opts.machine : loadMachineConfig({ env });
+  const notice = noticeLinesOf(machine);
+  if (!notice) return null;
+  const { NOTICE_KIND, NOTICE_TOPIC, accountReadings, noticeDue, noticeKey, noticeText, tellUsage } =
+    await import("./usage-notice.mjs");
+  const { listHubRecords, putHubRecord } = await import("./hub-kinds.mjs");
+  const { readReadings, staleMsOf, clock } = await import("./usage.mjs");
+  const { accountKey } = await import("./host.mjs");
+  const now = opts.now ?? nowOf(env);
+  const p = pathsOf(main, env);
+  const hubOpts = {
+    env,
+    now,
+    ...(opts.hub ? { hub: opts.hub } : {}),
+    ...(opts.dir ? { dir: opts.dir } : {}),
+  };
+  const accounts = /** @type {{ name: string, dir: string }[]} */ (machine?.accounts ?? []);
+  const nameOf = (/** @type {string | null} */ a) =>
+    accounts.find((x) => accountKey(x.dir, env) === a)?.name ?? a ?? "default";
+  const readings = accountReadings(readReadings(p.usage), { now, staleMs: staleMsOf(env), nameOf });
+  const told = listHubRecords({ kind: NOTICE_KIND, ...hubOpts }).map((r) => r.key);
+  const due = noticeDue(readings, notice, told);
+  const { createAsk } = await import("./asks.mjs");
+  const file =
+    opts.file ??
+    ((/** @type {import("./usage-notice.mjs").Notice} */ n) =>
+      createAsk(p.asks, {
+        kind: "report",
+        notice: true,
+        push: "go-between",
+        session: "watchdog",
+        topic: NOTICE_TOPIC,
+        text: noticeText(n, (ms) => clock(ms, now)),
+        now,
+      }));
+  return tellUsage(due, {
+    file,
+    put: (n) =>
+      putHubRecord({
+        kind: NOTICE_KIND,
+        key: noticeKey(n),
+        record: { ...n, at: new Date(now).toISOString() },
+        ...hubOpts,
+      }),
+  });
+}
+
+/**
  * Gather the facts. Read-only.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @returns {Promise<WatchdogFacts>}
@@ -370,6 +435,16 @@ async function main() {
     if (n) console.log(`${stamp(nowOf(env))} asks: ${n} reports retired`);
   } catch (e) {
     console.log(`${stamp(nowOf(env))} couldn't tidy the asks: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // The usage notice (RISA-1503); a down hub or any failure is one line and tells nothing.
+  try {
+    const told = await tellUsageNotices(mainDir, env);
+    for (const n of told ?? [])
+      console.log(`${stamp(nowOf(env))} usage notice: ${n.account} ${n.window} at ${Math.round(n.percent)}%`);
+  } catch (e) {
+    console.log(
+      `${stamp(nowOf(env))} usage notice: nothing told this tick (${e instanceof Error ? e.message : String(e)})`,
+    );
   }
   let code = null;
   // A stuck dispatcher: keep the intent to reopen (recover's own file), then stop it, so
