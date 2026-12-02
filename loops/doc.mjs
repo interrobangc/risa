@@ -12,7 +12,8 @@
 // that sends the reader to this command for the role (dropPointer). With a section, only that heading's text: the
 // heading line through the line before the next heading of its level or higher,
 // from the merged doc. The tool's own commands are `{{prd}}` and `{{backlog}}` in the
-// generic docs, filled from the config's tool names (the additions may use them too).
+// generic docs, filled from the config's tool names (the additions may use them too),
+// and `{{hotfix}}` is the hotfix branch prefix (branches.prefixes.hotfix, default hotfix/).
 //
 // `--additions-section <role> <heading>` prints that section of the role's additions
 // file alone (exit 1 when it has none): how a prompt tells a project replaces a part.
@@ -187,17 +188,23 @@ export function sectionOf(markdown, heading) {
     .replace(/\n*$/, "\n");
 }
 
-/** The generic docs' placeholders for the tool's own commands: `{{prd}}` and `{{backlog}}`. */
-export const NAME_PLACEHOLDER = /\{\{(prd|backlog)\}\}/g;
+/**
+ * The generic docs' placeholders: the tool's own commands, `{{prd}}` and `{{backlog}}`,
+ * and the hotfix branch prefix, `{{hotfix}}` (RISA-1727).
+ */
+export const NAME_PLACEHOLDER = /\{\{(prd|backlog|hotfix)\}\}/g;
 
 /**
- * A doc with the config's command names (tool.prd, tool.backlog) in place of its placeholders;
- * a config without them leaves the placeholders.
+ * A doc with the config's command names (tool.prd, tool.backlog) in place of its placeholders,
+ * and its hotfix branch prefix (branches.prefixes.hotfix, default `hotfix/`); a config without
+ * the command names leaves those placeholders.
  * @param {string} text
  * @param {Record<string, any>} config
  */
 export const fillNames = (text, config) =>
-  text.replace(NAME_PLACEHOLDER, (m, name) => config.tool?.[name] ?? m);
+  text.replace(NAME_PLACEHOLDER, (m, name) =>
+    name === "hotfix" ? (config.branches?.prefixes?.hotfix ?? "hotfix/") : (config.tool?.[name] ?? m),
+  );
 
 /**
  * A role's doc: the generic one, then the additions; or the replacement alone.
