@@ -1,0 +1,104 @@
+// lease-run.sh (`risa lease run`): a load script under a check lease, with the free
+// cores exported and its workers killed with it (RISA-1485). A throwaway lease root.
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { alive, runGroup, testTempDir } from "./test-temp.mjs";
+
+const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
+const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+
+const envFor = (root) => {
+  const env = { ...process.env, RISA_LEASE_ROOT: join(root, "leases"), RISA_LEASE_POLL: "0.2" };
+  for (const k of Object.keys(env))
+    if (/^RISA_(CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|FREE_CORES)$/.test(k) || /_WAIT$/.test(k))
+      delete env[k];
+  return env;
+};
+const checkLeases = (root) => {
+  const d = join(root, "leases", "check");
+  return existsSync(d) ? readdirSync(d).filter((n) => /^\d+$/.test(n)) : [];
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (cond, ms = 10_000) => {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out after ${ms} ms`);
+    await sleep(50);
+  }
+};
+
+const groups = [];
+afterEach(() => {
+  for (const pid of groups.splice(0))
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      /* gone */
+    }
+});
+
+const SLOW = { timeout: 30_000 };
+
+describe("risa lease run", SLOW, () => {
+  it("runs the script under a check lease with the free cores, then releases it", () => {
+    const root = testTempDir("lease-run-");
+    const out = join(root, "seen");
+    const script = `ls "$RISA_LEASE_ROOT/check" > "${out}"; echo "cores=$RISA_FREE_CORES" >> "${out}"; cat "$RISA_LEASE_ROOT"/check/*/name >> "${out}"; exit 7`;
+    const r = runGroup(
+      "bash",
+      [PRD_SH, "lease", "run", "--expect", "90", "--label", "stress", "--", "bash", "-c", script],
+      {
+        env: envFor(root),
+      },
+    );
+    expect(r.status).toBe(7);
+    const seen = readFileSync(out, "utf8");
+    expect(seen).toMatch(/^1$/m);
+    expect(seen).toMatch(/^check=stress$/m);
+    expect(seen).toMatch(/^expect=90$/m);
+    const cores = Number(/^cores=(\d+)$/m.exec(seen)?.[1]);
+    expect(cores).toBeGreaterThanOrEqual(1);
+    expect(cores).toBeLessThanOrEqual(availableParallelism());
+    expect(checkLeases(root)).toEqual([]);
+  });
+
+  it("kills the workers the script leaves behind when it ends", async () => {
+    const root = testTempDir("lease-run-");
+    const pidFile = join(root, "worker");
+    const r = runGroup(
+      "bash",
+      [RUN_SH, "run", "--", "bash", "-c", `sleep 300 >/dev/null 2>&1 & echo $! > "${pidFile}"; exit 0`],
+      {
+        env: envFor(root),
+      },
+    );
+    expect(r.status).toBe(0);
+    const worker = Number(readFileSync(pidFile, "utf8"));
+    await until(() => !alive(worker));
+    expect(checkLeases(root)).toEqual([]);
+  });
+
+  it("kills the script's children and releases the lease when it is stopped", async () => {
+    const root = testTempDir("lease-run-");
+    const pidFile = join(root, "workers");
+    const script = `for i in 1 2 3; do sleep 300 & echo $! >> "${pidFile}"; done; wait`;
+    const child = spawn("bash", [RUN_SH, "run", "--", "bash", "-c", script], {
+      env: envFor(root),
+      detached: true,
+      stdio: "ignore",
+    });
+    groups.push(child.pid);
+    const exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
+    await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim().split("\n").length === 3);
+    expect(checkLeases(root)).toHaveLength(1);
+    const workers = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);
+    child.kill("SIGTERM");
+    expect(await exit).toBe(143);
+    await until(() => workers.every((p) => !alive(p)));
+    expect(checkLeases(root)).toEqual([]);
+  });
+});
