@@ -25,7 +25,7 @@ One per machine (`loops/state-tender.mjs`), started by the watchdog, scans every
 
 ## Releases and machines
 
-- **Bootstrap:** `risa install` fetches the optional peer `postgres` (an older release installing a newer skips it: run the new one's).
+- **Bootstrap:** `risa install` fetches the optional peer `postgres`; on a postgres-hub machine a failed fetch links nothing, and rerunning `risa install <version>` repairs it.
 - **`hub.url`:** `postgres://fleet:<password>@<tailnet ip>:5432/fleet`.
 - **Risa's ship migrates the hub** (`risa db migrate [--dry-run]`); `risa db status` shows it.
 
