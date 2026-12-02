@@ -8,6 +8,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **A read-only way into the hub:** migration 007 adds the schema `fleet_read` and seven views over the hub's tables (`claims`, `messages`, `digests`, `machines`, `answers`, `sessions`, `accounts`), the contract a reader such as risa-console reads; run `risa db migrate` (`risa ship` does). New `risa db reader [--dry-run] [--rotate]`, run once on the hub's machine, makes the read-only role `fleet_read`, its grants and its `pg_hba.conf` line, and writes its URL to `~/.risa/hub-read-url` (0600), where it stays; a rerun changes nothing, `--rotate` sets a new password. Until it has run, `risa db status` and `risa db migrate` print `reader: missing (run risa db reader on the hub's machine)` (`db status` says `reader: ready` after). `hub.md` has a new section, _Reading the hub_, with the views' columns and the rules for changing them. Nothing changes for a project that doesn't read the views (RISA-1403).
 
+### Other changes
+
+- **One rerun for a flake:** when `risa land`'s CI gate would refuse on a flake in the branch's own files (the verdict's kind is `flake`), the landing requests one fresh run itself (`ci run <tier> --ref <branch> --wait`) and reads the gate once more, saying so; a second refusal stands, and the landing report says a rerun happened (`Landed after one rerun for a flake: …`). A red verdict refuses as before, and an infra verdict keeps the one rerun the CI wait already gives it. A project does nothing (RISA-1431).
+
 ## v0.6.8
 
 ### Changes a project may need to act on

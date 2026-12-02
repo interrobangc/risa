@@ -68,6 +68,10 @@
 # the branch's files lands and is filed after the merge; a failure lands only when
 # blame gives all of it to dev, and a dev brake only with --fixes <its item>.
 # Infra and unknown refuse with how to retry; a refusal exits with the verdict's code.
+# One rerun for a flake: a refusal whose verdict's kind is flake (a flake in the
+# branch's own files) requests one fresh run (`ci run <tier> --ref <branch> --wait`)
+# and reads the gate once more; a second refusal stands, a watcher's sync doesn't
+# reset the count, and the report says so. Infra isn't rerun here: the CI wait has.
 # The batch (land.batchWindow; land-batch.mjs, land-batch.sh): a synced prd/ landing on
 # the PR path, with a tier to wait for and neither --force nor --fixes, joins the
 # open batch instead of the gate, after every refusal and the skeptic report: the
@@ -150,7 +154,7 @@ use_node || true
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
-resync_why="" land_syncs=0 synced_report="" land_here=$(cd "$(dirname "$0")" && pwd)
+resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
@@ -529,6 +533,10 @@ run_gate() {
   done < "$out"
   rm -f "$out"
   if ((code != 0)) || [[ $land_ok != 1 ]]; then
+    if [[ $kind == flake ]] && ((gate_reruns < 1)); then
+      rerun_flake "$tip0" "$gate_run"
+      return 0
+    fi
     echo "the $tier gate refused $branch: nothing landed" >&2
     exit "$((code == 0 ? 5 : code))"
   fi
@@ -536,6 +544,25 @@ run_gate() {
   gate_kind=$kind
   checkline="CI $kind at $ran on ${at:0:7} (run $gate_run)"
   echo "check: $checkline"
+}
+# rerun_flake TIP RUN → the one rerun: the gate refused on a flake in the branch's
+# own files (kind=flake; its exit code is a real failure's), so request one fresh
+# run of the tip, as the wave gate does (the gate alone would read the same
+# verdict again), and set gate_rerun for gate_then_unsynced to read the gate once
+# more. Its exit code is the new verdict's; the gate reads that verdict.
+rerun_flake() {
+  local pid rc=0
+  gate_reruns=$((gate_reruns + 1))
+  gate_rerun=1
+  echo "the $tier gate refused $branch on a flake in its own files (run $2): requesting one fresh run, then the gate once more"
+  (cd "$main" && exec node "$ci_bin" run "$tier" --ref "$branch" --wait) &
+  pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
+  wait "$pid" || rc=$?
+  trap - TERM INT
+  trap land_log_end EXIT
+  echo "the fresh run of ${1:0:7} ended (exit $rc): reading the gate again"
+  rerun_report="CI reran ${1:0:7} once at $tier: run $2 flaked in the branch's own files"
 }
 # typecheck_merge DEV [lint] → the temporary merge's typecheck (and lint, with
 # `lint`: the verdict asked for it), in a check lease taken
@@ -571,9 +598,14 @@ typecheck_merge() {
 # gate_then_unsynced → the CI gate, then the unsynced landing; when either finds a
 # trunk move only a sync fixes, land_sync and round again, so the synced tip goes
 # through the gate. A trunk move a gate saw no sign of is judged after it.
+# A flake's one rerun (rerun_flake) rounds again too, to read the gate once more.
 gate_then_unsynced() {
   while :; do
     run_gate
+    if [[ -n $gate_rerun ]]; then
+      gate_rerun=""
+      continue
+    fi
     if [[ -z $resync_why && -z $unsynced && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
     [[ -n $resync_why ]] || land_unsynced
     [[ -n $resync_why ]] || return 0
@@ -1071,6 +1103,7 @@ if [[ $path == local ]]; then
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
   [[ -z $tierline ]] || echo "Landed at $tierline"
   [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
+  [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
   finish_from mark
 fi
 
@@ -1216,4 +1249,5 @@ echo
 echo "Landed $branch in $trunk through PR #$number ($url): $msg"
 [[ -z $tierline ]] || echo "Landed at $tierline"
 [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
+[[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
 finish_from mark
