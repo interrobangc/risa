@@ -1650,10 +1650,12 @@ function prd(pos, opts) {
       const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows().map((r) => r.topic)));
       const facts = registryFacts(b.items);
       const open = openItems(b.items);
+      // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
       const out = rows.map((r) => ({
         ...r,
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
+        waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
         open: open.get(r.topic) ?? 0,
       }));
       if (opts.json) return console.log(JSON.stringify(out));
