@@ -634,7 +634,7 @@ describe("slice in a subproject", () => {
       "`npx biome format --write $(git diff --name-only --diff-filter=d feature/fixture-X)`",
     );
     expect(r.out).toContain(
-      `\`${risa} job run --label "slice check" -- ${risa} check --quick "slice hand-off"\``,
+      `\`${risa} job run --label "slice check" --timeout 170 -- ${risa} check --quick "slice hand-off"\``,
     );
     expect(r.out).toContain('merge feature/fixture-X for a fix" feature/fixture-X`');
     expect(r.out).not.toContain("pnpm prd");
@@ -693,7 +693,7 @@ describe("sending failures back", () => {
     expect(out).toContain("then wait");
     expect(out).toContain("**A fix request is these steps and nothing else:**");
     expect(out).toContain('git merge --no-ff -m "chore(T): merge prd/T for a fix" prd/T');
-    expect(out).toContain('`pnpm prd check --quick "slice fix"`');
+    expect(out).toContain('-- pnpm prd check --quick "slice fix"`');
   });
 
   it("the slice's prompt formats the changed files before each check, with the config's formatter (B-608)", () => {
@@ -723,11 +723,9 @@ describe("waiting on a check", () => {
     expect(orchestrator).toContain("never `pgrep -f`");
     const slice = ok("slice", "T", "1");
     expect(slice).toContain(
-      '`pnpm prd job run --label "slice check" -- pnpm prd check --quick "slice hand-off"`',
+      '`pnpm prd job run --label "slice check" --timeout 170 -- pnpm prd check --quick "slice hand-off"`',
     );
-    expect(slice).toContain(
-      "its one wait is `pnpm prd job wait <id>`, never `pnpm prd wait check` or `pgrep -f`",
-    );
+    expect(slice).toContain("never `job list`, `tail`, `pnpm prd wait check` or `pgrep -f`");
   });
 
   it("a resumed orchestrator and a continued slice list their jobs first; a fresh one doesn't (RISA-913)", () => {
@@ -780,19 +778,52 @@ describe("waiting on a check", () => {
       );
     }
     for (const out of slices) {
-      expect(out).toContain("(`pnpm prd job run`, then `pnpm prd job wait <id>`)");
+      expect(out).toContain(
+        "(`pnpm prd job run --timeout 170`, then `pnpm prd job wait <id> --timeout 170` on 75)",
+      );
       expect(out).toContain("After your hand-off, a turn woken by nothing new ends at once.");
     }
+  });
+
+  it("a slice waits on its check in foreground steps of 170 s and keeps the background for other work (RISA-1669)", () => {
+    for (const out of [ok("slice", "T", "1"), ok("slice", "T", "1", "--continue")]) {
+      expect(out).toContain(
+        'Run it as a job in the foreground, with a Bash timeout of 200000 ms: `pnpm prd job run --label "slice check" --timeout 170 -- pnpm prd check --quick "slice hand-off"`.',
+      );
+      expect(out).toContain("on 75 run `pnpm prd job wait <id> --timeout 170` the same way");
+      // The one run_in_background is for other long commands, not the check.
+      const bg = out.split("\n").filter((line) => line.includes("run_in_background"));
+      expect(bg).toHaveLength(1);
+      expect(bg[0]).toContain(
+        "Any other command likely past about 2 minutes runs in the background, `pnpm prd job run --label <what> -- <command>` with `run_in_background`",
+      );
+      expect(out).not.toMatch(/haiku/i);
+      // The fix request's check takes the same foreground form.
+      expect(out).toContain(
+        '`pnpm prd job run --label "slice check" --timeout 170 -- pnpm prd check --quick "slice fix"` on your own tests, in the foreground as above',
+      );
+    }
+    expect(ok("slice", "T", "1")).not.toContain("job list --mine");
+  });
+
+  it("a failed slice check reruns only what its digest names; the resume re-attaches in the foreground (RISA-1669)", () => {
+    const out = ok("slice", "T", "1");
+    expect(out).toContain(
+      "- **After a failed check:** fix what its digest names, rerun only the commands it names (the failing test file, the formatter, the lint), then run the slice check once more. Read `.loops/.check-last.log` only when the digest isn't enough; never re-read the plan, PRD or handbook for a check failure.",
+    );
+    expect(ok("slice", "T", "1", "--continue")).toContain(
+      "with `pnpm prd job wait <id> --timeout 170` in the foreground (a Bash timeout of 200000 ms; again on each 75)",
+    );
   });
 });
 
 describe("helpers", () => {
-  it("the slice prompt hands long exploration and long check output to a helper", () => {
+  it("the slice prompt hands long exploration to a helper, and check output to none", () => {
     const out = ok("slice", "T", "1");
     expect(out).toContain(
       "**Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper**",
     );
-    expect(out).toContain("long check output goes to a haiku helper too");
+    expect(out).not.toContain("haiku helper");
   });
 });
 

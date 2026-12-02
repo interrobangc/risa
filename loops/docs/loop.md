@@ -24,10 +24,9 @@ Each turn costs its whole context:
 ## Loop rules
 
 - Work from your prompt's slice section (the plan for gaps) and its `Reads` docs.
-- **Long exploration:** past ~10 reads in unfamiliar code, hand to one Explore helper (haiku to search, sonnet to judge); keep its conclusion. Long logs: a haiku helper.
+- **Long exploration:** past ~10 reads in unfamiliar code, hand to one Explore helper (haiku to search, sonnet to judge); keep its conclusion. Long logs, not the check's: haiku.
 - **Past 175k context** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
-- **Format** changed files before each check (your prompt's command); commit.
-- **Background** all past 2 min (the check too): `{{prd}} job run --label <what> -- <cmd>` (`run_in_background`; a repeat attaches); re-attach: `{{prd}} job wait <id>` (`job list --mine`) backgrounded till notified; a cut-off foreground wait steps by `--timeout 160` (only `wait` takes it), rerun on 75. Never end your turn before the hand-off.
+- **The check:** format, commit, then in the foreground (Bash timeout 200000) `{{prd}} job run … --timeout 170`; on 75, `{{prd}} job wait <id> --timeout 170`; no other wait. Failed: fix, rerun only what its digest names, then one check; `.loops/.check-last.log` if it falls short; no plan, PRD or handbook re-read. Other work past 2 min: a backgrounded `job run`. Never end your turn before the hand-off.
 - **Load tests** run via `{{prd}} lease run -- <cmd>`: at most `$RISA_FREE_CORES` workers, killed by an EXIT trap.
 - **Hand off** after `{{prd}} stack down`, then wait: a CI failure may come back.
 - **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye`; send your orchestrator what it lists.
