@@ -242,6 +242,7 @@ ${prd_cmd} <command>
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
     prompt skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its
                               planner; a conflict reruns on Fable, a second goes to the user)
+                              plan, design: --earlier <file> on a later round (the last one's findings, fixes)
     skeptic record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
