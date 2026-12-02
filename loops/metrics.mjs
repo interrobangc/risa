@@ -10,7 +10,11 @@
 // The summary: slice and landing durations (count, median, slowest), check
 // times by mode (and their failures by kind, overall, by mode and by PRD: test
 // failures, budget stops, silence stops, time breaches), the flake rate by check and overall, and how many reviewed
-// heads Codex had findings on (out-of-credits answers apart). Malformed lines
+// heads Codex had findings on (out-of-credits answers apart), and the landings
+// refused: the rate and a count per cause (land-end's cause, unknown on an older
+// event; a landing call Claude Code's permission layer denied, read from the
+// project's transcripts by land-denials.mjs, counts as an attempt refused for
+// permission). Malformed lines
 // are counted and skipped. usualTime answers "how long does this kind of work
 // usually take", for the check budget and the watch.
 //
@@ -19,7 +23,9 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "./check-times.mjs";
 import { branchKinds } from "./config.mjs";
+import { claudeProjects, projectFolder } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
+import { projectFolders, readDenials } from "./land-denials.mjs";
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -98,10 +104,10 @@ function parseChecks(text) {
 }
 
 /**
- * The three logs, parsed.
- * @param {{ runLog?: string, checkLog?: string, flakeLog?: string }} texts
+ * The three logs, parsed, and the denied landing calls (land-denials.mjs), as given.
+ * @param {{ runLog?: string, checkLog?: string, flakeLog?: string, denials?: { time: string, branch: string }[] }} texts
  */
-export function loadData({ runLog = "", checkLog = "", flakeLog = "" } = {}) {
+export function loadData({ runLog = "", checkLog = "", flakeLog = "", denials = [] } = {}) {
   const run = parseRunLog(runLog);
   const checks = parseChecks(checkLog);
   const flakes = parseFlakeLog(flakeLog);
@@ -109,6 +115,7 @@ export function loadData({ runLog = "", checkLog = "", flakeLog = "" } = {}) {
     events: run.events,
     checks: checks.runs,
     flakes: flakes.flakes,
+    denials,
     skipped: { runLog: run.skipped, checkLog: checks.skipped, flakeLog: flakes.skipped },
   };
 }
@@ -141,7 +148,7 @@ export function slices(events) {
   return { done, running: [...open.values()].map((s) => ({ name: s.name, topic: s.topic, start: s.time })) };
 }
 
-/** Landings from their end events: landed or not, with their seconds. */
+/** Landings from their end events: landed or not, with their seconds, and a refusal's cause and why. */
 export function landings(events) {
   return events
     .filter((e) => e.kind === "land-end" && Number.isFinite(Number(e.seconds)))
@@ -153,6 +160,8 @@ export function landings(events) {
       seconds: Number(e.seconds),
       landed: e.landed === true,
       exit: Number.isFinite(Number(e.exit)) ? Number(e.exit) : null,
+      cause: typeof e.cause === "string" && e.cause ? e.cause : null,
+      why: typeof e.why === "string" ? e.why : null,
     }));
 }
 
@@ -255,6 +264,37 @@ export function summarize(data, { since } = {}) {
   }
   const sortedFlakes = Object.fromEntries(Object.entries(flakes).sort(([a], [b]) => a.localeCompare(b)));
 
+  // Refusals: a landing that didn't land and exited non-zero (an older event with
+  // no exit counts too), by its cause; each denied call is an attempt refused for
+  // permission. Counted overall and by UTC day.
+  const day = (t) => new Date(ms(t)).toISOString().slice(0, 10);
+  const refusalRow = () => ({ attempts: 0, refused: 0, rate: null, byCause: {} });
+  const refusals = refusalRow();
+  /** @type {Record<string, ReturnType<typeof refusalRow>>} */
+  const refusalDays = {};
+  const attempt = (time, cause) => {
+    for (const row of [refusals, (refusalDays[day(time)] ??= refusalRow())]) {
+      row.attempts++;
+      if (!cause) continue;
+      row.refused++;
+      row.byCause[cause] = (row.byCause[cause] ?? 0) + 1;
+    }
+  };
+  for (const l of lands) attempt(l.end, l.landed || l.exit === 0 ? null : (l.cause ?? "unknown"));
+  for (const d of data.denials ?? [])
+    if (!Number.isNaN(ms(d.time)) && after(d.time)) attempt(d.time, "permission");
+  const sortCauses = (row) => {
+    row.rate = rate(row.refused, row.attempts);
+    row.byCause = Object.fromEntries(Object.entries(row.byCause).sort(([a], [b]) => a.localeCompare(b)));
+    return row;
+  };
+  sortCauses(refusals);
+  const byDay = Object.fromEntries(
+    Object.keys(refusalDays)
+      .sort()
+      .map((d) => [d, sortCauses(refusalDays[d])]),
+  );
+
   const answers = codexAnswers(events).filter((a) => after(a.time));
   const reviews = answers.filter((a) => a.answer === "review");
   const reviewed = reviews.filter((a) => !a.carried);
@@ -271,6 +311,7 @@ export function summarize(data, { since } = {}) {
       ...durations(landed, (l) => l.branch),
       notLanded: lands.length - landed.length,
     },
+    refusals: { ...refusals, byDay },
     checks: { runs: checks.length, overall: checkRow(checks), byMode, byPrd },
     flakes: {
       byCheck: sortedFlakes,
@@ -339,6 +380,13 @@ export function formatSummary(s) {
       ? `Landings: ${ld.count} landed, median ${min(ld.medianMinutes)} m, slowest ${min(ld.slowestMinutes)} m (${ld.slowest}); ${ld.notLanded} refused or failed`
       : `Landings: none landed yet; ${ld.notLanded} refused or failed`,
   );
+  const rf = s.refusals;
+  const causes = Object.entries(rf.byCause).map(([c, n]) => `${c} ${n}`);
+  lines.push(
+    rf.attempts
+      ? `Refusals: ${rf.refused} of ${plural(rf.attempts, "attempt")} (${pct(rf.rate)})${causes.length ? `: ${causes.join(", ")}` : ""}`
+      : "Refusals: no landing attempts yet",
+  );
   lines.push("Checks:");
   if (!s.checks.runs) lines.push("  none recorded");
   else {
@@ -380,16 +428,21 @@ export function formatSummary(s) {
   return lines.join("\n");
 }
 
-/** The logs' text from their files (a missing one is empty). */
-export function readData({ runLog, checkLog, flakeLog }) {
+/**
+ * The logs' text from their files (a missing one is empty); with MAIN (the main
+ * checkout), the denied landing calls in its transcript folders under PROJECTS.
+ */
+export function readData({ runLog, checkLog, flakeLog, main, projects = claudeProjects(), since }) {
   const read = (f) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
-  return loadData({ runLog: read(runLog), checkLog: read(checkLog), flakeLog: read(flakeLog) });
+  const denials = main ? readDenials(projects, projectFolders(projects, main, projectFolder), { since }) : [];
+  return loadData({ runLog: read(runLog), checkLog: read(checkLog), flakeLog: read(flakeLog), denials });
 }
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let since;
   let json = false;
+  /** @type {{ runLog?: string, checkLog?: string, flakeLog?: string, main?: string }} */
   const files = {
     runLog: process.env.RISA_RUN_LOG,
     checkLog: process.env.RISA_CHECK_LOG,
@@ -399,6 +452,8 @@ if (isMain(import.meta.url)) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--since" && args[i + 1]) since = args[++i];
     else if (args[i] === "--json") json = true;
+    else if (args[i] === "--main" && i + 1 < args.length)
+      files.main = args[++i]; // empty: no main checkout
     else if (flags[args[i]] && args[i + 1]) files[flags[args[i]]] = args[++i];
     else {
       console.error(`metrics: unknown argument ${args[i]} (--since <date>, --json)`);
@@ -406,7 +461,8 @@ if (isMain(import.meta.url)) {
     }
   }
   try {
-    const s = summarize(readData(files), { since });
+    if (since && Number.isNaN(ms(since))) throw new Error(`--since: can't read the date "${since}"`);
+    const s = summarize(readData({ ...files, since }), { since });
     console.log(json ? JSON.stringify(s, null, 2) : formatSummary(s));
   } catch (e) {
     console.error(e.message);

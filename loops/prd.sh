@@ -479,7 +479,7 @@ case $cmd in
     RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
       exec node "$bin/watch.mjs" "$t" "$@" ;;
   metrics)
-    exec node "$bin/metrics.mjs" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+    exec node "$bin/metrics.mjs" --main "$main" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
       --check-log "${RISA_CHECK_LOG:-$loops/.check-times.log}" \
       --flake-log "${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}" "$@" ;;
   land) exec "$bin/land.sh" "$@" ;;

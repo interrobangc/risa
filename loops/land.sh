@@ -279,7 +279,16 @@ pr_seam "$branch"
 # The unsynced typecheck's own EXIT trap (unsynced.sh's restore) runs in its own
 # process (lease.sh run … unsynced.sh typecheck), so it never clears this one;
 # land_log_end is re-armed after it anyway, should that ever change.
-landed=false
+# A landing that exits non-zero without landing is a refusal: land-end also carries its
+# cause (refuse_cause, set just before each refusal path: drift, ci, brake, time-gate,
+# fence, usage; else other) and why (refuse_why, the refusal's first line, 200
+# characters at most). die keeps its message as the why (lib.sh's, plus that).
+landed=false refuse_cause="" refuse_why=""
+die() {
+  refuse_why=${refuse_why:-$*}
+  echo "$*" >&2
+  exit 1
+}
 land_log_end() {
   local rc=$?
   trap - EXIT
@@ -287,7 +296,14 @@ land_log_end() {
   queue_leave || true
   # Refused at the push: nothing changed, so the journal goes.
   [[ -n $resume || $landed == true || $journal_at != push ]] || journal_drop
-  run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS"
+  local refusal=() first
+  if [[ $landed != true ]] && ((rc)); then
+    refusal=("cause=${refuse_cause:-other}")
+    first=${refuse_why%%$'\n'*}
+    [[ -z $first ]] || refusal+=("why=${first:0:200}")
+  fi
+  run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS" \
+    ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
 # The landing journal (land-journal.mjs; the header says what it holds). Its
@@ -353,6 +369,7 @@ land_sync() {
   echo "$drift_ref moved ($why): land syncs $branch, and CI tests the synced tip"
   out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
+    refuse_cause=drift
     die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), then land again"
   }
   land_syncs=$((land_syncs + 1))
@@ -374,7 +391,10 @@ land_fence() {
   local rc=0 line skip
   line=$(node "$land_here/land-fence.mjs" check --branch "$branch" --main "$main" 2>&1) || rc=$?
   ((rc)) || return 0
-  [[ -n $force && -n $byuser ]] || die "${line:-the landing check (land-fence.mjs) failed (exit $rc)}"
+  if [[ -z $force || -z $byuser ]]; then
+    refuse_cause=fence
+    die "${line:-the landing check (land-fence.mjs) failed (exit $rc)}"
+  fi
   skip="the landing check was skipped (--force --by-user): ${line:-exit $rc}"
   [[ $skip != "$fence_skipped" ]] || return 0
   fence_skipped=$skip
@@ -442,8 +462,10 @@ if [[ -z $resume ]]; then
     authorize force "$skeptic_tip"
     if [[ -z $byuser ]]; then
       brake=$(force_brake)
+      [[ $brake != unread$'\t'* ]] || refuse_cause=brake
       [[ $brake != unread$'\t'* ]] ||
         die "a skeptic's go needs dev's brake state, and it couldn't be read (${brake#unread$'\t'}): retry once it reads, or --force --by-user, on the user's word"
+      [[ -z $brake ]] || refuse_cause=brake
       [[ -z $brake ]] || die "a skeptic's go doesn't cover a brake ($brake): --force --by-user, on the user's word"
     fi
   fi
@@ -453,6 +475,7 @@ if [[ -z $resume ]]; then
   # Markdown past its last landing, `rm`, which lands a docs tail from the branch
   # with no worktree (RISA-1205); else the command that puts the worktree back.
   drift_refusal() {
+    refuse_cause=${refuse_cause:-drift} # a brake's refusal set brake first
     [[ ! -d $dir ]] || die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, then land again: the CI gate tests the synced tip"
     local back tail_kind=""
     case $branch in
@@ -612,6 +635,10 @@ run_gate() {
       return 0
     fi
     echo "the $tier gate refused $branch: nothing landed" >&2
+    refuse_cause=ci
+    ((code != 1)) || refuse_cause=brake
+    [[ $kind != time ]] && ((code != 6)) || refuse_cause=time-gate
+    refuse_why="the $tier gate refused $branch (${kind:-no verdict}): nothing landed"
     exit "$((code == 0 ? 5 : code))"
   fi
   [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || die "$branch's tip moved during the gate: nothing landed"
@@ -696,6 +723,7 @@ gate_then_unsynced() {
 refuse_dev_brake() {
   [[ -z $force ]] || return 0 # --force got here on the user's word
   unsynced_dev_brake "$1"
+  [[ -z $dev_brake ]] || refuse_cause=brake
   [[ -z $dev_brake ]] || drift_refusal "$dev_brake"
   if [[ -n $dev_brake_unread && -z $dev_brake_warned ]]; then
     echo "warning: dev's brake state couldn't all be read ($dev_brake_unread): going on as if there's no brake" >&2
@@ -709,6 +737,7 @@ refuse_dev_brake() {
 # run as a condition loses set -e.)
 land_unsynced() {
   [[ -n $unsynced ]] || return 0
+  [[ $gate_kind != brake ]] || refuse_cause=brake
   [[ $gate_kind != brake ]] || drift_refusal "CI reads a brake, so it lands only synced"
   local tip0 pass go now base lint n ran
   tip0=$(git -C "$main" rev-parse "$branch")
@@ -782,7 +811,10 @@ queue_enter() {
   line=$(tail -1 "$errf")
   rm -f "$idf" "$errf"
   if ((rc == 75)); then
-    [[ -n $force && -n $byuser ]] || exit 75
+    if [[ -z $force || -z $byuser ]]; then
+      refuse_cause=fence refuse_why="${line:-the landing queue got no answer from the hub}"
+      exit 75
+    fi
     queue_id=""
     queue_skipped="the landing queue was skipped (--force --by-user): ${line:-no answer from the hub}"
     echo "$queue_skipped"
@@ -847,7 +879,10 @@ queue_commit() {
   local rc=0
   node "$queue_cli" commit --id "$queue_id" || rc=$?
   ((rc)) || return 0
-  ((rc != 75)) || exit 75
+  if ((rc == 75)); then
+    refuse_cause=fence refuse_why="the landing queue couldn't ask the hub for $branch's merge"
+    exit 75
+  fi
   queue_losses=$((queue_losses + 1))
   ((queue_losses < QUEUE_LOSS_MAX)) ||
     die "$branch lost the landing queue's lock before its merge: nothing landed; land again (it lost it $queue_losses times)"
@@ -1434,6 +1469,7 @@ land_in_batch() {
       return 0
     fi
     echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
+    refuse_why="the batch fell back (${said#fallback })"
     exit 75
   fi
   while IFS='=' read -r k v; do
