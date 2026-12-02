@@ -10,6 +10,9 @@
 //     rows merged with the live transcripts (collect); no hub configured or a down hub is
 //     an error, never a partial report. Its last line names each ledger file whose topic
 //     has no hub rows yet (notImported).
+//   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
+//     weighted tokens per landed item, a line per day and kind (fix, design, feature) and
+//     a total (cost-items.mjs): the same rows, the trunk's landings and the registry's kinds
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs hub-check                   0: the hub serves the cost rows; 3: no hub
 //                                                   configured; 1: the hub-down line
@@ -47,8 +50,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
-import { backlogText } from "../backlog/backlog-home.mjs";
-import { branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
+import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
+import { parse as parseBacklog } from "../backlog/format.mjs";
+import { backlogIds, branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
+import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds } from "./cost-items.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
@@ -640,7 +645,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
+  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
@@ -656,6 +661,7 @@ function parseArgs(/** @type {string[]} */ argv) {
     json: false,
     ci: false,
     byDay: false,
+    items: false,
     /** @type {string | undefined} */ since: undefined,
     /** @type {string | undefined} */ until: undefined,
     /** @type {string | undefined} */ day: undefined,
@@ -668,6 +674,7 @@ function parseArgs(/** @type {string[]} */ argv) {
     if (a === "--json") flags.json = true;
     else if (a === "--ci") flags.ci = true;
     else if (a === "--by-day") flags.byDay = report = true;
+    else if (a === "--items") flags.items = report = true;
     else if (a === "--since" || a === "--until" || a === "--day") {
       const v = argv[++i];
       if (!isDay(v)) usage(`${a} needs a date (YYYY-MM-DD)${v === undefined ? "" : `: ${v}`}`);
@@ -679,6 +686,8 @@ function parseArgs(/** @type {string[]} */ argv) {
   if (flags.day && (flags.since || flags.until))
     usage("--day is --since and --until in one: give one or the others");
   if (flags.day) flags.since = flags.until = flags.day;
+  if (flags.items && (flags.day || flags.byDay || flags.ci || words.length))
+    usage("--items takes only --since, --until and --json");
   return { flags, words, report };
 }
 
@@ -712,6 +721,23 @@ function report(
   };
   const asJson = (/** @type {object} */ body) =>
     console.log(JSON.stringify({ ...range, ...body, notImported: missing }, null, 2));
+  if (f.items) {
+    const { config } = loadConfig();
+    const texts = [
+      backlogText(config, mainDir, { fetch: false }),
+      archiveText(config, mainDir, { fetch: false }),
+    ];
+    const ids = backlogIds(config);
+    const items = texts.flatMap((t) => (t === null ? [] : parseBacklog(t, { lenient: true }).items));
+    const result = costPerItem({
+      rows,
+      landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),
+      itemTopic: itemTopics(items, ids),
+      kinds: topicKinds(...texts),
+    });
+    if (f.json) return asJson(result);
+    return out([formatItems(result)]);
+  }
   const one = f.ci ? formatCi : formatTotal;
   if (f.byDay) {
     const days = byDay(rows);

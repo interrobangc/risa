@@ -433,6 +433,57 @@ describe("landing refusals", () => {
     expect(readDenials(projects, folders, { since: "2026-03-02", prdBranch })).toHaveLength(1);
     expect(readDenials(join(projects, "none"), ["x"])).toEqual([]);
   });
+
+  it("readDenials counts a denied call a continuation copy repeats in another file once", () => {
+    const projects = testTempDir("metrics-projects-");
+    const own = join(projects, projectFolder("/work/garden"));
+    mkdirSync(own, { recursive: true });
+    const t1 = TRANSCRIPT.split("\n")
+      .filter((l) => l.includes('"t1"'))
+      .join("\n");
+    writeFileSync(join(own, "a.jsonl"), t1);
+    writeFileSync(join(own, "b.jsonl"), `${t1}\n${TRANSCRIPT.split("\n")[0]}`);
+    expect(readDenials(projects, [projectFolder("/work/garden")], { prdBranch })).toEqual([
+      expect.objectContaining({ id: "t1", branch: "prd/garden" }),
+    ]);
+  });
+
+  it("finds land only at a real command start: not in quotes or a heredoc body", () => {
+    const denied = (command) =>
+      landDenials(
+        [
+          call("2026-03-02T10:00:00Z", "q1", command),
+          result("2026-03-02T10:00:01Z", "q1", CLASSIFIER, { toolDenialKind: "automode-blocked" }),
+        ].join("\n"),
+        { prdBranch },
+      ).map((d) => d.branch);
+    expect(denied("printf '%s' 'try this; risa land garden'")).toEqual([]);
+    expect(denied('echo "a | risa land garden && b"')).toEqual([]);
+    expect(denied("cat <<'EOF' > note.md\nnext:\nrisa land garden\nEOF\ngit status")).toEqual([]);
+    expect(denied("cat <<-EOF\n\trisa land garden\n\tEOF\n")).toEqual([]);
+    expect(denied("ls # then; risa land garden")).toEqual([]);
+    expect(denied("cd x && risa land garden")).toEqual(["prd/garden"]);
+    expect(denied("cat <<EOF\nrisa land fence\nEOF\nrisa land garden 2>&1 | tail")).toEqual(["prd/garden"]);
+    expect(denied('if true; then risa land garden -m "feat(garden): a; b (B-1)"; fi')).toEqual([
+      "prd/garden",
+    ]);
+  });
+
+  it("a denied risa land --queue, or one naming no branch, is no refused landing", () => {
+    const denied = (command) =>
+      landDenials(
+        [
+          call("2026-03-02T10:00:00Z", "q1", command),
+          result("2026-03-02T10:00:01Z", "q1", CLASSIFIER, { toolDenialKind: "automode-blocked" }),
+        ].join("\n"),
+        { prdBranch },
+      );
+    expect(denied("risa land --queue")).toEqual([]);
+    expect(denied("bash loops/prd.sh land --queue 2>&1")).toEqual([]);
+    expect(denied("risa land")).toEqual([]);
+    const t = loadData({ denials: denied("risa land --queue") });
+    expect(summarize(t).refusals).toMatchObject({ attempts: 0, refused: 0 });
+  });
 });
 
 describe("land.sh's refusal cause", () => {

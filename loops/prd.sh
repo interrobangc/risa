@@ -113,6 +113,9 @@ ${prd_cmd} <command>
                               rm) and live transcripts; no topic: a line each; --since/--until (UTC days, inclusive)
                               or --day: that range only; --by-day: a line per day; --ci: the CI turns' tokens, their
                               share, the runs and the tokens per run; no hub (hub.url) or a down hub: an error
+    cost --items [--since <date>] [--until <date>] [--json]   weighted tokens (priced as Opus 5.5 input) per
+                              landed item, a line per day and kind (fix, design, feature) split into planning,
+                              orchestration and slices, and a total
     cost import               put each old .loops/.cost/<topic>.json on the hub (dated from transcripts still on
                               disk), the files left as they are; safe twice
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree), on the testDb hook's
