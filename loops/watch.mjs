@@ -28,6 +28,13 @@
 // SendMessage name (the record's), its restart line `<tool> slice <topic> <n>
 // --restart`.
 //
+// A slice's own running job (a `risa job` record whose id is named after its worktree,
+// `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
+// runner alive, dispatch-stuck.mjs liveJobs) counts as a running command: a slice check
+// runs outside the agent's process tree, so an agent whose stop is recorded while it
+// waits on one is ok (`running job <id>`), not stopped (RISA-1496). A headless slice
+// whose record has ended is still stopped.
+//
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
 // only); a slice with an open ask (an `asked` mark, or a question of the topic
@@ -73,6 +80,8 @@ import { readData, usualTime } from "./metrics.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "./workers.mjs";
+import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
+import { liveJobs } from "./dispatch-stuck.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
@@ -141,6 +150,8 @@ export function parseUntil(/** @type {string | undefined} */ until, /** @type {n
   return abs === null ? null : iso(abs);
 }
 
+const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** Whether a changed path is a migration (a risky step to restart over). */
 const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.test(p);
 
@@ -148,12 +159,22 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
  * The watch's facts for TOPIC, from the worker reader's. Pure.
  * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
  *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any>,
- *   handoffsMerged?: Record<string, boolean> }} input
+ *   handoffsMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string }[] }} input
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
- *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number
+ *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
+ *   `jobs`: the job records, each one's state read (dispatch-stuck.mjs liveJobs)
  */
-export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = {}, handoffsMerged = {} }) {
-  const re = new RegExp(`^${topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`);
+export function watchFacts({
+  topic,
+  facts,
+  plan,
+  asks,
+  merging = {},
+  handoffs = {},
+  handoffsMerged = {},
+  jobs = [],
+}) {
+  const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
   const workers = [];
   /** @type {{ lastActivityAt: string | null, stopped: boolean, running: boolean } | null} */
   let orchestrator = null;
@@ -178,6 +199,9 @@ export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = 
     const firsts = agents.map((a) => ms(a.firstAt)).filter((t) => t !== null);
     const names = new RegExp(`\\b(slice ${n}|${f.name})\\b`, "i");
     const migration = f.changes.find(isMigration);
+    // The slice's own running job (RISA-1496): its id is named after the worktree, or its owner is.
+    const jobId = new RegExp(`^${escapeRe(f.name)}-\\d{8}-\\d{6}-[0-9a-f]+$`);
+    const job = jobs.find((j) => j.state === "running" && (j.owner === f.name || jobId.test(j.id)));
     workers.push({
       n,
       name: f.name,
@@ -185,7 +209,7 @@ export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = 
       unknown: f.unknown,
       stopped: f.headless
         ? f.stopped
-        : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
+        : !job && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
       headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
       handoff: handoffs[n] ?? null,
       handoffMerged: handoffsMerged[n] === true,
@@ -194,7 +218,7 @@ export function watchFacts({ topic, facts, plan, asks, merging = {}, handoffs = 
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
       lastActivityAt: f.lastActivityAt,
       lastProgressAt: f.lastProgressAt,
-      running: f.running.map((r) => r.command ?? r.tool ?? "?"),
+      running: [...(job ? [`job ${job.id}`] : []), ...f.running.map((r) => r.command ?? r.tool ?? "?")],
       leases: f.leases.map((l) => `${l.kind}${l.waiting ? " (queued)" : ""}`),
       dirty: f.changes.length > 0,
       risky: migration ? `a changed migration (${migration})` : merging[f.name] ? "a merge under way" : null,
@@ -603,6 +627,14 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     const head = n ? handoffs[n]?.head : null;
     if (n && handoffs[n]?.final === true && head) handoffsMerged[n] = mergedInto(f.dir, head, topic);
   }
+  // The jobs (job.mjs), each one's state read: a slice's own running one counts as
+  // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
+  let jobs = /** @type {ReturnType<typeof liveJobs>} */ ([]);
+  try {
+    jobs = liveJobs(readJobRecords(env.RISA_JOBS_DIR || join(loops, ".jobs")), runnerAlive);
+  } catch {
+    /* no jobs folder: no jobs */
+  }
   const { workers, orchestrator } = watchFacts({
     topic,
     facts,
@@ -611,6 +643,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     merging,
     handoffs,
     handoffsMerged,
+    jobs,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),

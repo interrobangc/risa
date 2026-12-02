@@ -9,7 +9,13 @@
 //     (a task notification, a cross-session or agent message) after its turn ended
 //     (a Stop, nothing running), with no turn since for RISA_STUCK_NOTIFIED_MIN
 //     (10). Claude Code sometimes never wakes for one; a busy command under it or an
-//     open question doesn't hide this one. Risa has no way to wake an idle session
+//     open question doesn't hide this one, but a slice at work does (RISA-1478,
+//     RISA-1496): an agent of its topic active inside the limit (a subagent's
+//     heartbeat, or a live headless `slice-<topic>-<n>` session's own) or a running
+//     job of one of its slices (its id named after the slice's worktree,
+//     `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`; the orchestrator's own job doesn't):
+//     the orchestrator waits on it, idle on `watch --wait`, and the slice's hand-off
+//     wakes it. Risa has no way to wake an idle session
 //     (the context nudge rides a hook, which an idle session never fires), so it
 //     asks at once, saying a SendMessage to it may wake it;
 //   - reopened (RISA-1303): its record says it was reopened on its conversation
@@ -23,7 +29,7 @@
 //     others, this one doesn't need one. A busy command under it doesn't hide it; an
 //     open question of its topic does;
 //   - quiet: no heartbeat of its own for the limit (RISA_STUCK_MIN, 30), no
-//     agent of its session with a heartbeat inside the limit (a hung slice agent's
+//     agent of its topic (as above) with a heartbeat inside the limit (a hung slice agent's
 //     old one doesn't count), and nothing running; or
 //   - a watch action unhandled: a slice's pending action in the watch's state.json
 //     (`actions[n].since`) older than the limit, with no mark for that slice since.
@@ -168,6 +174,17 @@ export function topicJob(s, jobs) {
   );
 }
 
+/**
+ * A `running` job of one of TOPIC's slices (RISA-1496), or null: its id is named after
+ * the slice's worktree (`<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`). Pure.
+ * @param {string} topic @param {ReturnType<typeof liveJobs>} jobs
+ */
+export function sliceJob(topic, jobs) {
+  if (!topic) return null;
+  const id = new RegExp(`^${escapeRe(topic)}-\\d+-\\d{8}-\\d{6}-[0-9a-f]+$`);
+  return jobs.find((j) => j.state === "running" && id.test(j.id)) ?? null;
+}
+
 /** This tick's clock reset: now after a gap since the last tick, else the last reset. Pure. */
 export function stuckClock(
   /** @type {{ lastTickAt?: number, clockFrom?: number | null } | undefined} */ prev,
@@ -295,7 +312,8 @@ export function stallOf(
   /** @type {StuckSession} */ s,
   /** @type {any[]} */ beats,
   /** @type {{ busy: boolean, job?: boolean, openAsk: boolean, watch: WatchState, marks: { slice: string, at: string }[],
-   *   eff: (t: number | null) => number | null, limitMs: number, notifiedMs?: number, now: number }} */ f,
+   *   eff: (t: number | null) => number | null, limitMs: number, notifiedMs?: number, now: number,
+   *   slices?: any[], sliceJob?: boolean }} */ f,
 ) {
   const own = beats.find((h) => !h.agent);
   // Reopened, and no turn of its own since (RISA-1303): it needs no heartbeat, since a
@@ -311,19 +329,21 @@ export function stallOf(
       };
   }
   if (!own) return null;
-  // A slice agent of it with a heartbeat inside the limit: the session waits on it.
-  const agentRecent = beats.some((h) => {
-    if (!h.agent) return false;
+  // A slice agent of it with a heartbeat inside the limit: the session waits on it. A
+  // headless slice's agent is its own session (`f.slices`: those sessions' records, RISA-1496).
+  const agentRecent = [...beats.filter((h) => h.agent), ...(f.slices ?? [])].some((h) => {
     const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
     return t !== null && f.now - t < f.limitMs;
   });
   // A notification after its turn ended, and nothing since: no busy command or open
   // question explains that (RISA-1033). An active slice agent does: a waiting
-  // orchestrator's transcript ends on a notification, often its agent's (RISA-1478).
+  // orchestrator's transcript ends on a notification, often its agent's (RISA-1478), and
+  // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496).
   const turn = latest([own.lastStart, own.lastEnd, own.stoppedAt]);
   if (
     typeof s.notifiedAt === "number" &&
     !agentRecent &&
+    !f.sliceJob &&
     own.stoppedAt &&
     !Object.keys(own.running ?? {}).length &&
     (turn === null || s.notifiedAt > turn)
@@ -417,12 +437,21 @@ export function stuckDecision({
   for (const s of watched) {
     const topic = /** @type {string} */ (s.topic);
     const e = entries[s.name]?.pid === s.pid ? entries[s.name] : undefined;
+    // A live headless slice session of the topic: its own heartbeat is its agent's (RISA-1496).
+    const sliceName = new RegExp(`^slice-${escapeRe(topic)}-\\d+$`);
+    const slices = heartbeats.filter(
+      (h) =>
+        !h.agent &&
+        sliceName.test(String(h.session ?? "")) &&
+        sessions.some((x) => x.live && x.name === h.session && x.pid === h.pid),
+    );
     const stall = stallOf(
       s,
       heartbeats.filter((h) => h.session === s.name && h.pid === s.pid),
       {
         busy: running.has(s.name),
         job: topicJob(s, jobs) !== null,
+        sliceJob: sliceJob(topic, jobs) !== null,
         openAsk: asks.some((a) => a.topic === topic && a.id !== e?.askId && awaitsAnswer(a)),
         watch: watch[topic]?.state ?? null,
         marks: watch[topic]?.marks ?? [],
@@ -430,6 +459,7 @@ export function stuckDecision({
         limitMs,
         notifiedMs,
         now,
+        slices,
       },
     );
     if (!stall) continue;
