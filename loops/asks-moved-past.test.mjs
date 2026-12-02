@@ -1,7 +1,6 @@
 // The watchdog retires reports the state has moved past (RISA-1502): asks.mjs
 // supersededLanding, and watchdog.mjs retireReports (the asks tidy with the trunk check)
 // over a temp asks folder and a fixture git repo. Fictional topics and commits.
-import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,8 +16,8 @@ const CONFIG = { branches: { trunk: "main", prefixes: { prd: "prd/" } } };
 /** A main checkout whose origin/main holds one commit and a side branch another. */
 function fixture() {
   const main = testTempDir("asks-moved-past-");
-  const git = (/** @type {string[]} */ ...args) =>
-    execFileSync("git", ["-C", main, ...args], {
+  const git = (/** @type {string[]} */ ...args) => {
+    const r = runGroup("git", ["-C", main, ...args], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -27,7 +26,10 @@ function fixture() {
         GIT_COMMITTER_NAME: "Test",
         GIT_COMMITTER_EMAIL: "test@example.invalid",
       },
-    }).trim();
+    });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return String(r.stdout).trim();
+  };
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "first");
   const onTrunk = git("rev-parse", "HEAD");
