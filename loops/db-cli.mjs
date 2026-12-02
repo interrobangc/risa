@@ -29,6 +29,10 @@
 //   node db-cli.mjs reader [--dry-run] [--rotate]   on the hub's machine: the read-only role
 //       fleet_read, its grants and pg_hba.conf line, its URL in ~/.risa/hub-read-url
 //       (db-reader.mjs); --rotate sets a new password.
+//   node db-cli.mjs rotate [--wait <seconds>] [--without <machine>]…   on the hub's machine:
+//       a new password for the hub's role, staged on every machine through the hub before
+//       the role changes (db-rotate.mjs); --wait (default 120) bounds the wait for the
+//       machines, --without leaves a retired one out.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
 //       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
 //       or JSON; the text ends with a `watchdog:` line when this machine's autostart job
@@ -65,10 +69,11 @@ import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfig
 import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 import { reader } from "./db-reader.mjs";
+import { rotate } from "./db-rotate.mjs";
 import { readerState } from "./hub-reader.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate]";
+  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -224,6 +229,27 @@ export async function dbMain(
       err,
       hubHost,
     });
+  }
+  if (verb === "rotate") {
+    // As reader: `--main <main>` (prd.sh's) is dropped first; no hub URL is required here.
+    const flags = rest.filter((a, i) => a !== "--main" && rest[i - 1] !== "--main");
+    let wait = 120;
+    /** @type {string[]} */
+    const without = [];
+    for (let i = 0; i < flags.length; i++) {
+      const value = flags[i + 1];
+      if (flags[i] === "--wait" && value !== undefined && /^\d+$/.test(value)) {
+        wait = Number(value);
+        i++;
+      } else if (flags[i] === "--without" && value !== undefined && !value.startsWith("-")) {
+        without.push(value);
+        i++;
+      } else {
+        err(`db rotate: unknown argument ${flags[i]}\n${USAGE}`);
+        return 2;
+      }
+    }
+    return rotate({ env, out, err, hubHost, connect: open, wait, without });
   }
   if (!["migrate", "status", "state", "cutover", "dump", "drill"].includes(verb)) {
     err(USAGE);
