@@ -158,6 +158,56 @@ describe("costPerItem", () => {
   });
 });
 
+describe("costPerItem: standing spend", () => {
+  // A feature row and a backlog session's row, whose topic is its kind (and even one
+  // named like a feature topic): only the feature row counts toward the feature's item.
+  const rows = [
+    row(OPUS, { input: 300 }, { line: "slice 1" }),
+    { ...row(OPUS, { input: 700 }, { topic: "backlog" }), kind: "backlog" },
+    { ...row(OPUS, { input: 40 }, { line: "subagent", topic: "garden" }), kind: "inbox" },
+    { ...row(OPUS, { input: 5 }), kind: null },
+  ];
+  const got = costPerItem({
+    rows,
+    landed: [{ day: D1, ids: ["SAM-1"] }],
+    itemTopic: { "SAM-1": "garden" },
+    kinds: { garden: "feature" },
+  });
+
+  it("puts a row with a kind under standing-session, never under its topic's kind", () => {
+    expect(round(got.days)).toEqual([
+      {
+        day: D1,
+        kind: "feature",
+        items: 1,
+        planning: 0,
+        orchestration: 5,
+        slices: 300,
+        weighted: 305,
+        perItem: 305,
+      },
+      {
+        day: D1,
+        kind: "standing-session",
+        items: 0,
+        planning: 0,
+        orchestration: 740,
+        slices: 0,
+        weighted: 740,
+        perItem: null,
+      },
+    ]);
+    expect(round(got.total)).toMatchObject({ items: 1, weighted: 1045 });
+  });
+
+  it("prints the standing-session line beside the others", () => {
+    const text = formatItems(got);
+    expect(text).toContain(`${D1} feature: 1 item, 0.00M weighted`);
+    expect(text).toContain(`${D1} standing-session: 0 items, 0.00M weighted`);
+    expect(text).not.toMatch(/standing-session:.*per item/);
+  });
+});
+
 describe("topicKinds and itemTopics", () => {
   it("reads standing as fix, design as design and the rest as feature, the archive's rows too", () => {
     const table = (...rows) =>

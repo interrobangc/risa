@@ -16,7 +16,9 @@
 //     doesn't name is a feature): the items landed, the weighted tokens of planning,
 //     orchestration and slices, their total, and the total per item (null with no items).
 //     A day's spend is set against that day's landings; an undated row is in no day and
-//     in no total. Also the total over the days, and the unpriced models.
+//     in no total. A row with a `kind` (a standing session's: backlog, inbox, …) is kind
+//     standing-session whatever its topic, so it never counts as a feature's; no item
+//     lands as one. Also the total over the days (all kinds), and the unpriced models.
 //   - formatItems(result): the text report, a line per day and kind, then the total.
 import { execFileSync } from "node:child_process";
 
@@ -26,15 +28,16 @@ import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
 
 export { BASE_MODEL };
 /** The kinds, in report order. */
-export const ITEM_KINDS = /** @type {const} */ (["fix", "design", "feature"]);
+export const ITEM_KINDS = /** @type {const} */ (["fix", "design", "feature", "standing-session"]);
 /** A line's part of the split. */
 const PARTS = /** @type {const} */ (["planning", "orchestration", "slices"]);
 
 /**
  * @typedef {{ model: string, input?: number, output?: number, cacheRead?: number,
  *   cacheWrite?: number, cacheWrite1h?: number, line?: string, topic?: string,
- *   at?: string | null }} CostRow
- * @typedef {"fix" | "design" | "feature"} Kind
+ *   at?: string | null, kind?: string | null }} CostRow
+ * @typedef {"fix" | "design" | "feature"} Kind a topic's kind
+ * @typedef {Kind | "standing-session"} ItemKind a report line's kind
  */
 
 /** ROW's weighted tokens: token-price.mjs's one weighting, under its old name. */
@@ -128,7 +131,7 @@ export function costPerItem({ rows, landed, itemTopic, kinds, prices = PRICES })
   const kindOf = (/** @type {string | undefined} */ topic) => (topic && kinds[topic]) || "feature";
   /** @type {Map<string, ReturnType<typeof blank>>} "<day> <kind>" → its sums */
   const cells = new Map();
-  const cell = (/** @type {string} */ day, /** @type {Kind} */ kind) => {
+  const cell = (/** @type {string} */ day, /** @type {ItemKind} */ kind) => {
     const key = `${day} ${kind}`;
     if (!cells.has(key)) cells.set(key, blank());
     return /** @type {ReturnType<typeof blank>} */ (cells.get(key));
@@ -137,7 +140,7 @@ export function costPerItem({ rows, landed, itemTopic, kinds, prices = PRICES })
   for (const r of rows) {
     if (!r.at) continue;
     if (!priceOf(r.model, prices)) unpriced.add(r.model);
-    cell(dayOf(r.at), kindOf(r.topic))[partOf(r.line)] += weighted(r, prices);
+    cell(dayOf(r.at), r.kind ? "standing-session" : kindOf(r.topic))[partOf(r.line)] += weighted(r, prices);
   }
   for (const { day, ids } of landed) for (const id of ids) cell(day, kindOf(itemTopic[id])).items++;
   const total = blank();
@@ -146,7 +149,7 @@ export function costPerItem({ rows, landed, itemTopic, kinds, prices = PRICES })
       const [day = "", kind = "feature"] = key.split(" ");
       total.items += t.items;
       for (const p of PARTS) total[p] += t[p];
-      return { day, kind: /** @type {Kind} */ (kind), ...finish(t) };
+      return { day, kind: /** @type {ItemKind} */ (kind), ...finish(t) };
     })
     .sort((a, b) =>
       a.day < b.day ? -1 : a.day > b.day ? 1 : ITEM_KINDS.indexOf(a.kind) - ITEM_KINDS.indexOf(b.kind),
