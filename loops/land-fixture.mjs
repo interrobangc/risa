@@ -119,6 +119,7 @@ else if (sub === "list") {
       rows.push({ ...row(902, commit, "ci/components/prd-throwaway-x"), status: "in_progress", conclusion: "" });
     console.log(JSON.stringify(rows));
   }
+  else if (!ref) console.log("[]");
   else {
     const sha = git("ls-remote", "origin", "refs/heads/" + ref).split(/\\s+/)[0];
     const id = ref.includes("dev-narrowed") ? 900 : 902;

@@ -12,10 +12,11 @@
 //   waitForCi(sha, { listRuns, sleep, now, limitMin, print })   polls LISTRUNS every 30 s
 //                                until waitStep isn't "wait"; prints "waiting for CI on <sha>"
 //                                once, then a line each 5 min. { step, minutes }.
-//   ghRuns(short)                the default listing: ci-runs.mjs listRuns, filtered by the
-//                                commit when git resolves SHORT to a full sha here
+//   ghRuns(short)                the default listing: ci-runs.mjs commitRuns (the newest runs
+//                                merged with --commit, RISA-1712) when git resolves SHORT to a
+//                                full sha here, else listRuns' newest
 import { spawnSync } from "node:child_process";
-import { listRuns } from "../ci/ci-runs.mjs";
+import { commitRuns, listRuns } from "../ci/ci-runs.mjs";
 import { realIo } from "../ci/ci-io.mjs";
 
 /** How often the wait reads the runs. */
@@ -80,12 +81,12 @@ export async function waitForCi(
   }
 }
 
-/** The runs on SHORT through gh: by its full sha when git here knows it, else the latest. */
+/** The runs on SHORT through gh: commitRuns on its full sha when git here knows it, else the latest. */
 export function ghRuns(/** @type {string} */ short) {
   const r = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${short}^{commit}`], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
   const full = r.status === 0 ? r.stdout.trim() : "";
-  return listRuns(realIo(), full ? ["--commit", full] : []);
+  return full ? commitRuns(realIo(), full) : listRuns(realIo(), []);
 }

@@ -48,6 +48,44 @@ export function listRuns(/** @type {Io} */ io, /** @type {string[]} */ filter) {
   }
 }
 
+/**
+ * The runs on a branch. GitHub's filtered listing (`--branch`) lags: a run just
+ * started can be missing from it for minutes while the unfiltered listing shows it
+ * (RISA-1700). So both are read and merged: the filtered one for older runs, the
+ * newest runs of the repo, kept to this branch, for fresh ones. Null when GitHub
+ * can't be read.
+ * @returns {Run[] | null}
+ */
+export function branchRuns(/** @type {Io} */ io, /** @type {string} */ branch) {
+  const fresh = listRuns(io, []);
+  if (fresh === null) return null;
+  const runs = [
+    ...fresh.filter((r) => r.headBranch === branch),
+    ...(listRuns(io, ["--branch", branch]) ?? []),
+  ];
+  return runs.filter((r, i) => runs.findIndex((o) => o.databaseId === r.databaseId) === i);
+}
+
+/**
+ * The runs on a commit. GitHub's `--commit` listing lags as `--branch` does: a run
+ * finished minutes ago can be missing from it (RISA-1712). So both are read and merged,
+ * as branchRuns does: the filtered one for older runs, the newest runs of the repo,
+ * kept to this commit, for fresh ones. Null only when neither can be read. LIST is
+ * listRuns (a test fakes it).
+ * @returns {Run[] | null}
+ */
+export function commitRuns(
+  /** @type {Io} */ io,
+  /** @type {string} */ sha,
+  list = /** @type {(io: Io, filter: string[]) => Run[] | null} */ (listRuns),
+) {
+  const fresh = list(io, []);
+  const filtered = list(io, ["--commit", sha]);
+  if (fresh === null && filtered === null) return null;
+  const runs = [...(fresh ?? []).filter((r) => r.headSha === sha), ...(filtered ?? [])];
+  return runs.filter((r, i) => runs.findIndex((o) => o.databaseId === r.databaseId) === i);
+}
+
 /** The verdict file's version this reader knows. The project's CI writes the file. */
 export const VERDICT_VERSION = 1;
 
@@ -245,7 +283,7 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
   const ref = ciTiers().ciRefName(tier, branch);
   const at = remoteSha(io, ref);
   if (at === null) return unknown(io, "GitHub can't be reached");
-  const before = listRuns(io, ["--branch", ref]);
+  const before = branchRuns(io, ref);
   if (before === null) return unknown(io, "GitHub can't be reached");
 
   let run = at === sha ? before.find((r) => r.headSha === sha && r.status !== "completed") : undefined;
@@ -266,7 +304,7 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
     const seen = new Set(before.map((r) => r.databaseId));
     const startBy = io.now() + START_WAIT_MS;
     for (;;) {
-      run = (listRuns(io, ["--branch", ref]) ?? []).find((r) => r.headSha === sha && !seen.has(r.databaseId));
+      run = (branchRuns(io, ref) ?? []).find((r) => r.headSha === sha && !seen.has(r.databaseId));
       if (run || io.now() >= startBy) break;
       await io.sleep(Math.min(io.pollMs, 5000));
     }

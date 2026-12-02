@@ -377,7 +377,8 @@ describe("pnpm prd rotate --self", () => {
     const old = await selfSession("prd-w", { cwd: wt, claude: [] });
     expect(old.code).toBe("0");
     const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
-    expect(as).toMatch(/· prd-w \(.+\)" on/);
+    // No persona: the user doesn't talk to an orchestrator (RISA-1688).
+    expect(as).toMatch(/"prd-w \(.+\)" on/);
     expect(old.out).toContain(
       `Rotating prd-w: pid ${old.pid} (from its record): the fresh session opens ${as}.`,
     );

@@ -1,6 +1,6 @@
 // `pnpm prd rotate` on a standing topic (RISA-952): its close when nothing
 // runnable waits, against rotate-fixture.mjs's throwaway repo and stub claude.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -76,14 +76,14 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   it(
     "closes one whose waiting items are all blocked: rm runs, its session ends, none opens",
     async () => {
-      // Landed (nothing past dev), one item, and fy (four) would take the lane.
+      // Landed (nothing past dev), one item: under the wave minimum (RISA-1658).
       setUp(idle());
       const { s } = await fxSession();
       const log = join(main, "..", "standing-run-log.jsonl");
       const r = run("prd.sh", ["rotate", "fx"], { ...caps, RISA_RUN_LOG: log });
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(
-        "Closing prd-fx instead of rotating: 1 waiting, under 3, and fy would start in its lane",
+        "Closing prd-fx instead of rotating: 1 waiting, under the wave minimum of 3",
       );
       expect(r.stdout).toContain("Removed fx");
       expect(r.stdout).not.toContain("Rotating prd-fx");
@@ -118,7 +118,24 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     await s.done;
   });
 
-  /** Nothing runnable: one item while fy (four) would take the lane. */
+  it("rotates one below the wave minimum on its go, spends the go and logs who and why (RISA-1658)", async () => {
+    setUp(idle());
+    const goes = join(loops, ".wave-go");
+    mkdirSync(goes, { recursive: true });
+    writeFileSync(join(goes, "fx.json"), JSON.stringify({ by: "user", why: "ship it", at: "x" }));
+    const { s, pid } = await fxSession();
+    const r = run("prd.sh", ["rotate", "fx"], caps);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+    expect(existsSync(join(goes, "fx.json"))).toBe(false);
+    expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain(
+      "fx: a wave below the wave minimum on the user's go (ship it); the go is spent",
+    );
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  });
+
+  /** Nothing runnable: one item, under the wave minimum, while fy (four) waits. */
   const idle = () => item("B-1", "fx") + ["B-2", "B-3", "B-4", "B-5"].map((id) => item(id, "fy")).join("");
   const rotatesAsNow = async (args) => {
     const { s, pid } = await fxSession();

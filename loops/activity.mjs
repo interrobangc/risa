@@ -136,7 +136,11 @@ export function activityRows(
     return {
       name,
       pid: record.pid,
-      label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
+      label:
+        sessionLabel(
+          { name, kind: record.kind ?? "", remote: record.remote ?? null, by: record.by ?? null },
+          flavor,
+        ) || null,
       state,
       since,
       userAt: typeof beat?.promptAt === "string" ? beat.promptAt : null,
