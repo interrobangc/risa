@@ -20,7 +20,7 @@ export const READER_CONNECTIONS = 8;
 export const READER_TIMEOUT = "5s";
 
 /** NAME quoted as an SQL identifier. @param {string} name */
-const ident = (name) => `"${String(name).replace(/"/g, '""')}"`;
+export const ident = (name) => `"${String(name).replace(/"/g, '""')}"`;
 
 /**
  * TEXT as an SQL string literal, whatever standard_conforming_strings is: quotes doubled,
@@ -28,7 +28,7 @@ const ident = (name) => `"${String(name).replace(/"/g, '""')}"`;
  * PQescapeLiteral does).
  * @param {string} text
  */
-const literal = (text) => {
+export const literal = (text) => {
   const s = String(text).replace(/'/g, "''");
   return s.includes("\\") ? `E'${s.replace(/\\/g, "\\\\")}'` : `'${s}'`;
 };
