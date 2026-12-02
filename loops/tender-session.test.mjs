@@ -33,9 +33,14 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const HERE = new URL(".", import.meta.url).pathname;
 // What session.sh runs that no import reaches: shell scripts and JSON, then the modules
 // it names (copyLoops adds what they import).
-const ROOTS = ["config.mjs", "sessions.mjs", "host.mjs", "captain.mjs", "machine.mjs"].map(
-  (f) => `loops/${f}`,
-);
+const ROOTS = [
+  "config.mjs",
+  "sessions.mjs",
+  "host.mjs",
+  "captain.mjs",
+  "machine.mjs",
+  "session-names.mjs",
+].map((f) => `loops/${f}`);
 const EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
