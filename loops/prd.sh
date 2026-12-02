@@ -723,7 +723,7 @@ case $cmd in
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
         line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
-        exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background
+        exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name"
       fi
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
         --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"

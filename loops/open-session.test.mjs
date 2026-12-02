@@ -51,10 +51,18 @@ ${status}
 
 // Records each call: its arguments in $FAKE_STATE/osascript-args (one per
 // line), the AppleScript from stdin in $FAKE_STATE/osascript-script.
+// With $FAKE_STARTS set, its tab starts that session as session.sh would: a live
+// process (its pid also in $FAKE_STATE/started-pids) recorded with its start.
 const FAKE_OSASCRIPT = `#!/usr/bin/env bash
 echo "osascript $*" >> "$FAKE_LOG"
 printf '%s\\n' "$@" > "$FAKE_STATE/osascript-args"
 cat > "$FAKE_STATE/osascript-script"
+if [[ -n \${FAKE_STARTS:-} ]]; then
+  sleep 30 </dev/null >/dev/null 2>&1 &
+  echo $! >> "$FAKE_STATE/started-pids"
+  mkdir -p "$FAKE_SESSIONS"
+  printf '{"pid":%s,"kind":"hotfix","started":"%s"}' $! "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$FAKE_SESSIONS/$FAKE_STARTS.json"
+fi
 `;
 
 let root, main, loops, log, state, projects, iterm, env;
@@ -116,6 +124,8 @@ beforeAll(() => {
     RISA_SESSIONS_DIR: "",
     // No machine config: this machine's own would set the sessions' permission mode.
     RISA_MACHINE_CONFIG: "",
+    // The fake tabs start nothing: no wait for a session (RISA-1470's own tests set it).
+    RISA_OPEN_START_WAIT: "0",
   };
 
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
@@ -863,5 +873,85 @@ describe("pnpm prd open", () => {
     expect(open(["auto", "--bogus"]).stderr).toMatch(/unknown option --bogus/);
     expect(open([]).stderr).toMatch(/usage: pnpm prd open/);
     expect(calls()).not.toMatch(/osascript/);
+  });
+});
+
+describe("the opened session's start (RISA-1470)", () => {
+  const sessions = () => join(loops, ".sessions");
+  const killStarted = () => {
+    const f = join(state, "started-pids");
+    if (!existsSync(f)) return;
+    for (const pid of readFileSync(f, "utf8").split("\n").filter(Boolean)) {
+      try {
+        process.kill(Number(pid));
+      } catch {
+        // already gone
+      }
+    }
+    rmSync(f, { force: true });
+  };
+
+  it("a tab that starts nothing is opened once more, then the opener fails naming the tab", () => {
+    const r = open(["auto", "--background"], { RISA_OPEN_START_WAIT: "1" });
+    expect(r.status).toBe(1);
+    expect(calls().match(/^osascript /gm)).toHaveLength(2);
+    expect(r.stderr).toMatch(
+      /the tab titled prd-auto opened, but prd-auto didn't start within 1s; opening it once more/,
+    );
+    expect(r.stderr).toMatch(/the tab titled prd-auto opened \(twice\), but no session started/);
+    expect(r.stdout).not.toMatch(/Opened/);
+  });
+
+  it("a tab that starts the session is reported opened at once, one tab", () => {
+    try {
+      const t0 = Date.now();
+      const r = open(["auto", "--background"], { FAKE_STARTS: "prd-auto", FAKE_SESSIONS: sessions() });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
+      expect(calls().match(/^osascript /gm)).toHaveLength(1);
+      expect(Date.now() - t0).toBeLessThan(10_000);
+    } finally {
+      killStarted();
+    }
+  });
+
+  it("hotfix --open waits for its session through --session; RISA_OPEN_START_WAIT=0 doesn't wait", () => {
+    const hotfix = (extra) =>
+      spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, ...extra },
+      });
+    try {
+      const started = hotfix({
+        RISA_OPEN_START_WAIT: "20",
+        FAKE_STARTS: "hotfix-trim",
+        FAKE_SESSIONS: sessions(),
+      });
+      expect(started.status, started.stderr).toBe(0);
+      expect(started.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
+    } finally {
+      killStarted();
+    }
+    rmSync(log, { force: true });
+    const none = hotfix({ RISA_OPEN_START_WAIT: "1" });
+    expect(none.status).toBe(1);
+    expect(none.stderr).toMatch(/the tab titled hotfix-trim opened \(twice\), but no session started/);
+    expect(calls().match(/^osascript /gm)).toHaveLength(2);
+    rmSync(log, { force: true });
+    const old = hotfix({ RISA_OPEN_START_WAIT: "0" });
+    expect(old.status, old.stderr).toBe(0);
+    expect(old.stdout).toMatch(/Opened hotfix-trim/);
+    expect(calls().match(/^osascript /gm)).toHaveLength(1);
+  });
+
+  it("a --command line with no --session, and --print, never wait", () => {
+    const cmd = open(["--command", "echo hi", "--title", "x"], { RISA_OPEN_START_WAIT: "20" });
+    expect(cmd.status, cmd.stderr).toBe(0);
+    expect(cmd.stdout).toMatch(/Opened x in a new iTerm2 tab/);
+    const printed = open(["auto", "--print"], { RISA_OPEN_START_WAIT: "20" });
+    expect(printed.status, printed.stderr).toBe(0);
+    expect(calls().match(/^osascript /gm)).toHaveLength(1);
+    expect(open(["auto", "--session", "x"]).stderr).toMatch(/--session goes with --command/);
   });
 });
