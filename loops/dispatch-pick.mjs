@@ -34,7 +34,9 @@
 //      removes it. A spent row (spentRow: planned, not standing, no prd/
 //      worktree, no unfinished items, triaged or claimed (RISA-1166): its work
 //      all landed but its row stayed planned, RISA-1040) is never started; its reason says to mark it done
-//      or add items. The dispatcher never marks it done itself.
+//      or add items. The dispatcher never marks it done itself. A parked row (parkedRow: nothing
+//      open or waiting, only blocked items, RISA-1268) is never started, never spent and never
+//      offered as done; its reason says it has only blocked items.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
 //      items: the wave minimum (wave-min.mjs, RISA-1658; 3 by default), a gate, not a
 //      preference. Its go (facts.waveGo: `dispatch --wave-go`, the user's or the coordinator's)
@@ -62,7 +64,7 @@
 //      `After` topic is `done` and no planner runs, other than ones whose
 //      topic has an open question (at most caps.planners + 1 planners), and
 //      the lookahead has room: the planned topics waiting to start (state
-//      `planned`, not `standing`, not `hold`, not running, not spent) plus the
+//      `planned`, not `standing`, not `hold`, not running, not spent, not parked) plus the
 //      planners running (a plan worktree whose row is `to-write` or still
 //      `replan`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
@@ -113,9 +115,11 @@ export const SHARE_WHY = "fixes topics hold";
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
- *   state: string, waiting?: number, waitingIds?: string[], open?: number, review?: { hash: string } }} PickRow
+ *   state: string, waiting?: number, waitingIds?: string[], open?: number, blocked?: number,
+ *   review?: { hash: string } }} PickRow
  *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
- *   counted (and their ids), and open ones (triaged or in-progress; none given: waiting)
+ *   counted (and their ids), open ones (triaged or in-progress; none given: waiting), and
+ *   blocked ones (waiting on another item; in neither count)
  * @typedef {{ name: string, branch: string }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
@@ -179,6 +183,16 @@ export function hotCollision(a = [], b = []) {
 }
 
 /**
+ * Whether `row` is parked (RISA-1268): nothing open or waiting, and at least one item blocked
+ * (waiting on another item). It has work ahead that can't start: it is never started, planned,
+ * counted toward the lookahead, or offered as done (rules 4 and 6).
+ * @param {PickRow} row
+ */
+export function parkedRow(row) {
+  return (row.open ?? row.waiting ?? 0) === 0 && (row.waiting ?? 0) === 0 && (row.blocked ?? 0) > 0;
+}
+
+/**
  * Whether `row` is spent (RISA-1040): planned, not standing, no prd/<topic>
  * worktree, and no unfinished items: none triaged and none claimed (RISA-1166:
  * a worktree removed with its items in progress leaves them to restart). Its
@@ -188,6 +202,7 @@ export function hotCollision(a = [], b = []) {
  */
 export function spentRow(row, worktrees = []) {
   if (row.state !== "planned" || (row.flags ?? []).includes("standing")) return false;
+  if (parkedRow(row)) return false;
   if ((row.open ?? row.waiting ?? 0) !== 0) return false;
   return !worktrees.some((w) => {
     const k = worktreeKind(w.branch);
@@ -519,7 +534,8 @@ export function pick(facts) {
 
   const spent = (/** @type {PickRow} */ r) => spentRow(r, facts.worktrees);
   const planned = rows.filter(
-    (r) => r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r),
+    (r) =>
+      r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r) && !parkedRow(r),
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const short = (/** @type {PickRow} */ r) =>
@@ -583,6 +599,7 @@ export function pick(facts) {
     else if (r.state === "hold") why = "on hold";
     else if (r.state === "planned" && landedWhy(r.topic))
       why = `${landedWhy(r.topic)}: never started again (mark it done: ${toolCmd.backlog} prd set ${r.topic} flags=done)`;
+    else if (r.state === "planned" && parkedRow(r)) why = "only blocked items";
     else if (r.state === "planned" && spent(r))
       why = `no waiting items left: mark it done (${toolCmd.backlog} prd set ${r.topic} flags+=done) or add items`;
     else if (r.state === "idle") why = "no waiting items";

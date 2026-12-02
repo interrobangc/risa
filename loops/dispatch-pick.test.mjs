@@ -19,6 +19,7 @@ import {
   formatPick,
   hotCollision,
   parkedBlock,
+  parkedRow,
   pick,
   spentRow,
   standingMemory,
@@ -1052,6 +1053,97 @@ describe("a spent row", () => {
   it("a standing row with no waiting items is idle, as now", () => {
     const p = go({ rows: [row("fixes-ui", "idle", { flags: ["standing"] })] });
     expect(whyOf(p, "fixes-ui")).toBe("no waiting items");
+  });
+});
+
+describe("a parked row: only blocked items (RISA-1268)", () => {
+  const parked = (topic, extra = {}) => row(topic, "planned", { waiting: 0, open: 0, blocked: 1, ...extra });
+
+  it("parkedRow: nothing open or waiting, and an item blocked", () => {
+    expect(parkedRow(parked("a"))).toBe(true);
+    expect(parkedRow(parked("a", { open: undefined }))).toBe(true);
+    expect(parkedRow(parked("a", { blocked: 0 }))).toBe(false);
+    expect(parkedRow(parked("a", { blocked: undefined }))).toBe(false);
+    expect(parkedRow(parked("a", { waiting: 1, open: 1 }))).toBe(false);
+    expect(parkedRow(parked("a", { open: 1 }))).toBe(false);
+  });
+
+  it("spentRow of it is false; with blocked 0 it is spent, as today", () => {
+    expect(spentRow(parked("a"))).toBe(false);
+    expect(spentRow(parked("a", { blocked: 0 }))).toBe(true);
+  });
+
+  it("is never started nor offered as done; its reason is only blocked items", () => {
+    const p = go({ rows: [parked("a"), row("b", "planned")] });
+    expect(p).toMatchObject({ action: "start", topic: "b" });
+    expect(whyOf(p, "a")).toBe("only blocked items");
+    const alone = go({ rows: [parked("a")] });
+    expect(alone.action).toBe("none");
+    expect(whyOf(alone, "a")).toBe("only blocked items");
+    expect(whyOf(alone, "a")).not.toMatch(/mark it done/);
+    // With blocked 0 it is spent, as today.
+    expect(whyOf(go({ rows: [parked("a", { blocked: 0 })] }), "a")).toBe(
+      "no waiting items left: mark it done (pnpm backlog prd set a flags+=done) or add items",
+    );
+  });
+
+  it("a waiting item beside a blocked one starts it, as today", () => {
+    expect(go({ rows: [parked("a", { waiting: 1, open: 1 })] })).toMatchObject({
+      action: "start",
+      topic: "a",
+    });
+  });
+
+  it("doesn't count toward the lookahead", () => {
+    const rows = [
+      row("x", "running"),
+      row("b", "planned"),
+      parked("s"),
+      row("w", "to-write", { waiting: 2 }),
+    ];
+    const p = go({ rows, ...runningFacts(["x"]), caps: { prds: 1 } });
+    expect(p).toMatchObject({ action: "plan", topic: "w" });
+    expect(whyOf(p, "s")).toBe("only blocked items");
+    // With s waiting, the lookahead (lane cap 1 + 1) is full, as today.
+    const waiting = go({
+      rows: rows.map((r) => (r.topic === "s" ? { ...r, waiting: 1, open: 1 } : r)),
+      ...runningFacts(["x"]),
+      caps: { prds: 1 },
+    });
+    expect(whyOf(waiting, "w")).toMatch(/^the lookahead is full/);
+  });
+
+  it("a to-write row with only blocked items isn't picked to plan", () => {
+    const p = go({ rows: [row("a", "to-write", { waiting: 0, blocked: 2 })] });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "a")).toBe("nothing waiting to plan");
+    expect(go({ rows: [row("a", "to-write", { waiting: 2, blocked: 0 })] })).toMatchObject({
+      action: "plan",
+      topic: "a",
+    });
+  });
+
+  it("a dead orchestrator of a standing row with only blocked items isn't reopened", () => {
+    const std = (extra = {}) =>
+      row("fx", "running", { flags: ["standing"], waiting: 0, open: 0, blocked: 1, ...extra });
+    const died = (rows) =>
+      go({ rows, worktrees: [prdWt("fx")], sessions: [session("prd-fx", { live: false })] });
+    const p = died([std(), row("b", "planned")]);
+    expect(p).toMatchObject({ action: "start", topic: "b" });
+    expect(whyOf(p, "fx")).toBe(
+      "its orchestrator died with nothing waiting: not reopened (pnpm prd rm fx frees its lane)",
+    );
+    expect(died([std({ blocked: 0 })]).action).not.toBe("reopen");
+    expect(died([std({ waiting: 1, open: 1 })]).action).toBe("reopen");
+  });
+
+  it("a planned standing row with only blocked items isn't started", () => {
+    const p = go({
+      rows: [row("fx", "planned", { flags: ["standing"], waiting: 0, open: 0, blocked: 3 })],
+      waveGo: { fx: { by: "user", why: "a go", at: "2026-11-21T11:00:00Z" } },
+    });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "fx")).toBe("only blocked items");
   });
 });
 
