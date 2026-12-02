@@ -5,7 +5,8 @@
 // Anything git can't answer is a refusal (`answered: false`), never a pass. Diffs
 // use --no-renames, so a file dev renamed shows on dev's side under both paths.
 // Markdown both sides changed isn't shared: no check reads it, and a conflict in it
-// stops the landing's merge anyway. Nor is a CI list the branch only took from dev
+// stops the landing's merge anyway; `sharedMarkdown` names it, so the landing's
+// report can say the merge took it (RISA-1482). Nor is a CI list the branch only took from dev
 // (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
 // lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
 // branch edited itself still counts. What counts as risky is the check plan's
@@ -27,7 +28,7 @@ const andMore = (items) => (items.length > 1 ? ` and ${items.length - 1} more` :
  * @typedef {{
  *   answered: true, base: string, dev: string, tip: string,
  *   branchFiles: string[], devFiles: string[], commits: string[], drift: boolean,
- *   shared: string[], risky: { file: string, kind: string }[], refusal: string | null,
+ *   shared: string[], sharedMarkdown: string[], risky: { file: string, kind: string }[], refusal: string | null,
  *   lint: boolean,
  * }} Answered
  */
@@ -94,6 +95,7 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
     const shared = devFiles.filter(
       (f) => own.has(f) && !BACKLOG.has(f) && !f.endsWith(".md") && !(plan.isCiList(f) && taken(f)),
     );
+    const sharedMarkdown = devFiles.filter((f) => own.has(f) && !BACKLOG.has(f) && f.endsWith(".md"));
     /** @type {{ file: string, kind: string }[]} */
     const risky = [];
     /** @type {{ file: string, kind: string }[]} the risky files a lint doesn't vouch for */
@@ -123,6 +125,7 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
       commits,
       drift,
       shared,
+      sharedMarkdown,
       risky,
       refusal,
       lint,

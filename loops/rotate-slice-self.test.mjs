@@ -19,8 +19,22 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_AGE_MS, putBrief } from "./brief-home.mjs";
+import { loadConfig } from "./config.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { git, loops, main, root, run, scripts, sessions, until, useRotateRepo } from "./rotate-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
+import {
+  env,
+  git,
+  loops,
+  main,
+  root,
+  run,
+  scripts,
+  sessions,
+  until,
+  useRotateRepo,
+} from "./rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
@@ -228,5 +242,196 @@ describe("rotate --self from a headless slice", () => {
     expect(refusal).toContain("slice w 2 --restart");
     expect(readRec().rotating).toBeUndefined();
     expect(existsSync(brief)).toBe(true);
+  });
+
+  describe("with an inbox store (private-briefs)", () => {
+    const IDENTITY = {
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+    };
+    /** @type {string} */ let storeDir;
+    /** @type {string} */ let remote;
+    beforeEach(() => {
+      storeDir = join(root, `store-${Math.random().toString(36).slice(2)}`);
+      mkdirSync(storeDir);
+      remote = join(storeDir, "store.git");
+      expect(runGroup("git", ["init", "-q", "--bare", remote], { limit: 30 }).status).toBe(0);
+    });
+    /** The fixture's config with REPO as its `inbox` store, from a temp file. */
+    const configWith = (/** @type {string} */ repo) => {
+      const raw = JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8"));
+      const path = join(storeDir, `config-${Math.random().toString(36).slice(2)}.json`);
+      writeFileSync(path, JSON.stringify({ ...raw, inbox: { repo } }));
+      return path;
+    };
+    /** The store's env: CLONES the clones' folder (one per machine), REPO the store (default: the test's). */
+    const storeEnv = (/** @type {string} */ clones, repo = remote) => ({
+      RISA_CONFIG: configWith(repo),
+      RISA_INBOX_STORE: join(storeDir, clones),
+      RISA_MACHINE_NAME: "m1",
+      RISA_INBOX_STORE_BACKOFF_MS: "1",
+      ...IDENTITY,
+    });
+    const gone = () => join(storeDir, "gone.git");
+    const key = () =>
+      `${JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")).name}/brief-${NAME}.md`;
+    /** The store's commits, newest first: subject, then each file's status and path. */
+    const log = () => {
+      const r = runGroup("git", ["-C", remote, "log", "--format=%s", "--name-status", "main"], {
+        encoding: "utf8",
+        limit: 30,
+      });
+      return r.status === 0 ? String(r.stdout).split("\n").filter(Boolean).join("\n") : "";
+    };
+    const put = `brief: put ${NAME} (m1)`;
+    const drop = `brief: drop ${NAME}`;
+    /** A brief another machine put to the store (its own clones). */
+    const putStored = (/** @type {string} */ text) => {
+      const f = join(storeDir, "put.md");
+      writeFileSync(f, text);
+      const r = runGroup(process.execPath, [scripts("brief-home.mjs"), "put", NAME, "--file", f], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, ...storeEnv("clones-b"), RISA_MACHINE_NAME: "m2" },
+        limit: 60,
+      });
+      expect(r.status, String(r.stderr)).toBe(0);
+    };
+    /** The slice launcher, as `risa slice w 2 [--restart]` runs it. */
+    const launcher = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) => {
+      const r = runGroup(process.execPath, [scripts("slice-session.mjs"), ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...env, ...slEnv, ...extra },
+        limit: 90,
+      });
+      return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
+    };
+    const into = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) =>
+      runGroup("bash", [scripts("rotate-into.sh"), ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, ...slEnv, ...extra },
+        limit: 90,
+      });
+    /** The fresh headless session's prompt: the last --bg call's last arg. */
+    const freshPrompt = () =>
+      /** @type {string} */ (
+        calls()
+          .filter((c) => c[0] === "--bg")
+          .at(-1)
+          ?.at(-1) ?? ""
+      );
+    const warnings = (/** @type {string} */ out) =>
+      out.split("\n").filter((l) => l.includes("private store"));
+
+    it("a rotate --self hand-off leads the fresh prompt with the brief and leaves no store copy", async () => {
+      const old = oldSession();
+      const brief = briefFile();
+      const r = run(
+        "prd.sh",
+        ["rotate", "--self", "--brief", brief],
+        { ...slEnv, ...storeEnv("clones-a") },
+        dir,
+      );
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      await until(() => {
+        const rec = readRec();
+        return !!rec && rec.pid !== old && !rec.rotating && !rec.ended;
+      }, 20_000);
+      expect(
+        freshPrompt().startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
+      ).toBe(true);
+      await until(() => !existsSync(brief));
+      // Newest first: the drop (emptying the file) once started, then the put before the start.
+      await until(() => log().startsWith(drop), 20_000);
+      expect(log()).toBe(`${drop}\nM\t${key()}\n${put}\nA\t${key()}`);
+    });
+
+    it("a failed start keeps both copies; a --continue start on another clone leads with the store's and drops it", () => {
+      const old = oldSession();
+      const brief = briefFile();
+      const r = into([NAME, String(old), "--brief", brief], { ...storeEnv("clones-a"), STUB_BG_FAIL: "1" });
+      expect(r.status).toBe(1);
+      expect(String(r.stderr)).toContain("slice w 2 --restart");
+      expect(warnings(String(r.stdout) + String(r.stderr))).toEqual([]);
+      expect(existsSync(brief)).toBe(true);
+      expect(log()).toBe(`${put}\nA\t${key()}`);
+      // Another machine: no local file, its own clones.
+      rmSync(brief);
+      const s = launcher(["start", "w", "2", "--continue"], storeEnv("clones-b"));
+      expect(s.status, s.stdout + s.stderr).toBe(0);
+      expect(warnings(s.stderr)).toEqual([]);
+      expect(
+        freshPrompt().startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
+      ).toBe(true);
+      expect(log().startsWith(`${drop}\nM\t${key()}\n${put}`)).toBe(true);
+    });
+
+    it("a fresh start drops a leftover store brief and its prompt doesn't carry it", () => {
+      putStored("Fictional leftover from an earlier attempt.\n");
+      const s = launcher(["start", "w", "2"], storeEnv("clones-a"));
+      expect(s.status, s.stdout + s.stderr).toBe(0);
+      expect(warnings(s.stderr)).toEqual([]);
+      const prompt = freshPrompt();
+      expect(prompt.startsWith("PROMPT slice w 2\n")).toBe(true);
+      expect(prompt).not.toContain("Fictional leftover");
+      expect(log().startsWith(`${drop}\nM\t${key()}`)).toBe(true);
+    });
+
+    it("a store brief stamped over 24 hours ago doesn't lead a --continue start", () => {
+      const e = storeEnv("clones-b");
+      putBrief(loadConfig({ path: e.RISA_CONFIG }).config, NAME, "Fictional stale brief.\n", {
+        env: { ...process.env, ...e },
+        now: Date.now() - MAX_AGE_MS - 60_000,
+        machine: "m2",
+      });
+      const s = launcher(["start", "w", "2", "--continue"], storeEnv("clones-a"));
+      expect(s.status, s.stdout + s.stderr).toBe(0);
+      const prompt = freshPrompt();
+      expect(prompt.startsWith("PROMPT slice w 2 --continue\n")).toBe(true);
+      expect(prompt).not.toContain("Fictional stale brief");
+    });
+
+    it("a restart after a failed start, the store unreachable, leads with the local draft", () => {
+      const old = oldSession();
+      const draft = join(loops, ".briefs", `${NAME}.md`);
+      mkdirSync(join(loops, ".briefs"), { recursive: true });
+      writeFileSync(draft, "Fictional draft: the parser is left.\n");
+      const down = storeEnv("clones-a", gone());
+      const r = into([NAME, String(old), "--brief", draft], { ...down, STUB_BG_FAIL: "1" });
+      expect(r.status).toBe(1);
+      const w = warnings(String(r.stdout) + String(r.stderr));
+      expect(w).toHaveLength(1);
+      expect(w[0]).toMatch(/^rotate-into: the brief didn't reach the private store \(brief-home: .+\)/);
+      // session.sh removed it before its launch; the failed start put it back.
+      expect(readFileSync(draft, "utf8")).toBe("Fictional draft: the parser is left.\n");
+      const s = launcher(["restart", "w", "2"], down);
+      expect(s.status, s.stdout + s.stderr).toBe(0);
+      expect(warnings(s.stderr)).toHaveLength(1);
+      expect(
+        freshPrompt().startsWith("Fictional draft: the parser is left.\n\nPROMPT slice w 2 --continue\n"),
+      ).toBe(true);
+      expect(existsSync(draft)).toBe(false);
+    });
+
+    it("an unreachable store still starts the slice, fresh or --continue, with one warning line", () => {
+      const down = storeEnv("clones-a", gone());
+      let s = launcher(["start", "w", "2"], down);
+      expect(s.status, s.stdout + s.stderr).toBe(0);
+      expect(s.stdout).toContain("started headless: slice-w-2");
+      let w = warnings(s.stderr);
+      expect(w).toHaveLength(1);
+      expect(w[0]).toMatch(/^slice-session: couldn't drop slice-w-2's brief in the private store \(/);
+      expect(freshPrompt().startsWith("PROMPT slice w 2\n")).toBe(true);
+      s = launcher(["restart", "w", "2"], down);
+      expect(s.status, s.stdout + s.stderr).toBe(0);
+      w = warnings(s.stderr);
+      expect(w).toHaveLength(1);
+      expect(w[0]).toMatch(/^slice-session: couldn't read slice-w-2's brief from the private store \(/);
+      expect(freshPrompt().startsWith("PROMPT slice w 2 --continue\n")).toBe(true);
+    });
   });
 });

@@ -330,14 +330,17 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
 /** The name claude's processes show (the host layer's). */
 export const claudeName = () => hostClaudeName();
 
+/** The records' folder of the checkout whose main worktree is MAIN. */
+export const sessionsDirOf = (/** @type {string} */ main) => join(main, ".loops", ".sessions");
+
 export const defaultDir = () => {
   if (process.env.RISA_SESSIONS_DIR) return process.env.RISA_SESSIONS_DIR;
-  if (process.env.RISA_MAIN) return join(process.env.RISA_MAIN, ".loops", ".sessions");
+  if (process.env.RISA_MAIN) return sessionsDirOf(process.env.RISA_MAIN);
   const here = dirname(fileURLToPath(import.meta.url));
   const first = execFileSync("git", ["-C", here, "worktree", "list", "--porcelain"], { encoding: "utf8" })
     .split("\n")[0]
     .replace(/^worktree /, "");
-  return join(first, ".loops", ".sessions");
+  return sessionsDirOf(first);
 };
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;

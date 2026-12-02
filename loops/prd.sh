@@ -517,7 +517,15 @@ case $cmd in
     [[ ${1:-} == "" || ${1:-} == -* ]] || { kind=$1; shift; }
     exec "$bin/lease.sh" wait "$kind" "$@"
     ;;
-  test-db | testdb) stack_hook testDb "$@"; exit $? ;;
+  test-db | testdb)
+    # The hook runs from the main checkout, so `use`/`create` with no name name the
+    # .loops worktree the shell is in (RISA-1582).
+    if [[ $# -eq 1 && ($1 == use || $1 == create) ]]; then
+      here=$(here_name)
+      [[ -z $here ]] || set -- "$1" "$here"
+    fi
+    stack_hook testDb "$@"; exit $?
+    ;;
   prompt)
     # A design brief counts its round from the skeptic records and the asks (RISA-1598).
     RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
