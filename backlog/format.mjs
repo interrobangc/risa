@@ -316,7 +316,7 @@ export function setField(it, key, value) {
     return;
   } else if (!FIELDS.includes(key)) {
     throw new BacklogError(
-      `can't set "${key}" (use status, type, title, prd, owner, commit, waits or notify)`,
+      `can't set "${key}" (use status, type, title, prd, owner, waits, commit or notify)`,
     );
   }
   it[key] = value.trim();
