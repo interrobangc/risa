@@ -69,12 +69,17 @@ unsynced_verdict() {
 
 # unsynced_safe BRANCH DEV → true when dev's drift needs no merge: land could take
 # BRANCH unsynced (its files miss dev's and dev brought nothing risky). `sync`, `pr`
-# and `ready` share this, so a skipped sync never blocks the next step.
+# and `ready` share this, so a skipped sync never blocks the next step. A merge
+# that conflicts isn't safe though dev-brought's verdict goes (Markdown both sides
+# changed isn't shared): sync then merges and stops on it at once, and pr refuses,
+# not land (RISA-1620). A merge-tree that can't run says nothing, as in land.sh.
 unsynced_safe() {
-  local go
+  local go rc=0
   [[ ${RISA_UNSYNCED:-} != off ]] || return 1
   IFS=$'\t' read -r go _ <<< "$(unsynced_verdict "$2" "$1")"
-  [[ $go == go ]]
+  [[ $go == go ]] || return 1
+  git -C "$main" merge-tree --write-tree --no-messages "$2" "$1" >/dev/null 2>&1 || rc=$?
+  ((rc != 1))
 }
 
 # unsynced_dev_brake SHA → sets dev_brake to why dev is known to be braked, or

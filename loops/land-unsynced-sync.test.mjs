@@ -1,5 +1,5 @@
 // land.sh on an unsynced tip, its syncs: land's own and prd.sh sync's (land-unsynced-fixture.mjs).
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -261,6 +261,54 @@ describe("land.sh on an unsynced tip", () => {
     const r = syncIt();
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("stopped on conflicts");
+  });
+
+  // RISA-1620: dev-brought's verdict leaves Markdown both sides changed out of
+  // shared, so unsynced_safe asks merge-tree too: a conflict there is no skip.
+  const prIt = () =>
+    spawnSync("bash", ["loops/pr.sh", "throwaway-x"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ...env(),
+        PATH: `${join(root, "bin")}:${process.env.PATH}`,
+        RISA_PR_THROWAWAY: "1",
+      },
+    });
+  const NOTES = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+
+  it("sync merges and stops on Markdown that conflicts with dev, and pr refuses it", () => {
+    commit({ "docs/notes.md": NOTES }, "notes");
+    git("push", "-q", "origin", "dev");
+    started({ "docs/notes.md": NOTES.replace("four", "mine") });
+    toDev({ "docs/notes.md": NOTES.replace("four", "theirs") });
+    const r = syncIt();
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toContain("needs no merge");
+    expect(r.stderr).toContain("stopped on conflicts");
+    inWt("merge", "--abort");
+    const p = prIt();
+    expect(p.status).not.toBe(0);
+    expect(p.stderr).toContain("has moved since prd/throwaway-x last synced: run");
+  });
+
+  it.each([
+    ["different Markdown files", { "docs/mine.md": "mine" }, { "docs/theirs.md": "theirs" }],
+    [
+      "one Markdown file in hunks apart",
+      { "docs/notes.md": NOTES.replace("one", "mine") },
+      { "docs/notes.md": NOTES.replace("seven", "theirs") },
+    ],
+  ])("sync still skips the merge over %s, and pr takes it", (_, mine, theirs) => {
+    commit({ "docs/notes.md": NOTES }, "notes");
+    git("push", "-q", "origin", "dev");
+    started(mine);
+    toDev(theirs);
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("needs no merge");
+    expect(prIt().stderr).not.toContain("has moved since");
   });
 
   it("sync treats a backlog archive commit as no drift", () => {
