@@ -500,6 +500,8 @@ describe("the brief", () => {
       "the plan section, the problem and the fix it would take",
       'reruns this review on Fable (`model: "fable"`)',
       "a second conflict goes to the user",
+      "Judge the design only: modules, interfaces, data, the slice breakdown, risks",
+      "Naming, build detail and test mechanics are the slice's",
       "`go | findings | conflict`",
     ])
       expect(brief).toContain(word);
@@ -532,7 +534,8 @@ describe("the brief", () => {
       expect(first).not.toContain("## The last round");
       const later = brief("- FINDING-1: a stale premise\n- FIX-1: reread the code\n");
       expect(later).toContain("## The last round");
-      expect(later).toContain("Check each fix, then review the rest as fresh");
+      expect(later).toContain("Report only what those fixes missed or broke, no new small points");
+      expect(first).not.toContain("no new small points");
       expect(later).toContain("- FINDING-1: a stale premise\n- FIX-1: reread the code");
       expect(later.indexOf("## The last round")).toBeLessThan(later.indexOf("## Your answer"));
     }
