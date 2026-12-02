@@ -197,9 +197,9 @@ const expectRule = (/** @type {string} */ out) => {
   expect(users).not.toContain("a call would stop a running lane");
   expect(lineOf(out, "  - **HARD calls go to Fable:**")).toContain("a skeptic sent a call back twice");
 };
-/** The peers and messages lines are OUT's as in the stubbed render BASE. */
+/** The peers and jobs lines are OUT's as in the stubbed render BASE. */
 const expectPeersKept = (/** @type {string} */ out, /** @type {string} */ base) => {
-  for (const head of ["- **Peers", "- **Messages from peers:**"]) {
+  for (const head of ["- **Peers", "- **Long work runs as a job:**"]) {
     expect(lineOf(base, head)).toBeTruthy();
     expect(lineOf(out, head)).toBe(lineOf(base, head));
   }
@@ -216,9 +216,10 @@ describe("the backlog prompt's fleet block", () => {
       "r2 (project): lanes 2, why: the user wants two lanes here (user, by mac-a (bakery, backlog))",
     );
     expect(line).not.toContain("an old hold");
-    // The block follows the messages and go-between lines, and the rule comes before the ranks.
+    // The block follows the jobs and go-between lines, and the rule comes before the ranks.
     const lines = out.split("\n");
-    const messages = lines.findIndex((l) => l.startsWith("- **Messages from peers:**"));
+    const messages = lines.findIndex((l) => l.startsWith("- **Long work runs as a job:**"));
+    expect(out).not.toContain("Messages from peers");
     const at = lines.findIndex((l) => l.startsWith("- **The go-between**"));
     expect(at).toBe(messages + 1);
     expect(lines[at + 1]).toMatch(/^- \*\*The fleet\*\*/);
@@ -244,7 +245,8 @@ describe("the backlog prompt's fleet block", () => {
     const alone = render(loner, lonerEnv);
     expect(alone).toBe(stubbed(loner, lonerEnv));
     expect(alone).not.toContain("The fleet");
-    expect(lineOf(alone, "- **Messages from peers:**")).toBeTruthy();
+    expect(lineOf(alone, "- **Long work runs as a job:**")).toBeTruthy();
+    expect(alone).not.toContain("messages --wait");
   });
 
   it("makes no network call: a rank pushed after the last fetch isn't shown, and a moved remote still renders", () => {
