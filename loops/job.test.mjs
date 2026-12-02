@@ -306,6 +306,15 @@ describe("risa job", () => {
     }
   });
 
+  it("wait with no or an empty id exits 1 with the usage on stderr, through bin/risa (RISA-1495)", () => {
+    for (const args of [["job", "wait"], ["job", "wait", ""], ["job", "wait", "--timeout", "5"], ["job"]]) {
+      const r = spawnSync(RISA, args, { encoding: "utf8", env });
+      expect(r.status, args.join(" ")).toBe(1);
+      expect(r.stderr).toMatch(/usage: risa job/);
+      expect(r.stdout).toBe("");
+    }
+  });
+
   it("refuses --timeout on run, start and agent, naming job wait, and writes no record (RISA-1466)", () => {
     for (const sub of ["run", "start", "agent"]) {
       const r = cli([sub, "--timeout", "5", "--", "true"]);
