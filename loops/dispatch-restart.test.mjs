@@ -450,11 +450,14 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
     [21, { ppid: 20, args: "claude" }],
     [31, { ppid: 10, args: "node /x/loops/heartbeat.mjs" }],
   ]);
+  // Every claude works in this project's checkout (/x), unless a test says otherwise.
   const facts = (over = {}) => ({
     record: null,
     live: false,
     table,
     claude: "claude",
+    cwdOf: (/** @type {number} */ pid) => (pid === 11 ? "/x/.loops/a" : "/x"),
+    main: "/x",
     heartbeats: [],
     ...over,
   });
@@ -471,6 +474,32 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
     });
     // A dead record's pid is no session to end.
     expect(supersededOf("prd-c", facts({ record: { pid: 77 }, live: false }))).toEqual({ end: [], busy: [] });
+  });
+
+  it("a claude under session.sh <name> in another project is not ended (RISA-1506)", () => {
+    // Pid 11 works in another repo's worktree of the same name; /xy only shares a prefix.
+    for (const cwd of ["/other/.loops/a", "/xy/.loops/a", null]) {
+      const elsewhere = facts({ cwdOf: () => cwd });
+      expect(supersededOf("prd-a", elsewhere)).toEqual({ end: [], busy: [] });
+      const heartbeats = [{ session: "prd-a", pid: 11, running: { t: { tool: "Bash" } } }];
+      expect(supersededOf("prd-a", { ...elsewhere, heartbeats })).toEqual({ end: [], busy: [] });
+      // The record's pid is still ended, wherever it works.
+      expect(supersededOf("prd-a", { ...elsewhere, record: { pid: 11 }, live: true })).toEqual({
+        end: [{ pid: 11, headless: false }],
+        busy: [],
+      });
+    }
+    // One in this project: under the main checkout, or under the record's dir elsewhere.
+    expect(supersededOf("prd-a", facts({ cwdOf: () => "/x/.loops/a/sub" }))).toEqual({
+      end: [{ pid: 11, headless: false }],
+      busy: [],
+    });
+    const inRecordDir = facts({
+      cwdOf: () => "/tmp/wt-a",
+      record: { pid: 99, dir: "/tmp/wt-a" },
+      live: false,
+    });
+    expect(supersededOf("prd-a", inRecordDir)).toEqual({ end: [{ pid: 11, headless: false }], busy: [] });
   });
 
   it("one running a call is busy, not ended; another session's heartbeat is no reading", () => {
