@@ -307,7 +307,7 @@ ${prd_cmd} <command>
 
   Inside a worktree (name or topic defaults to the one you're in)
     serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
-    check [--quick "<why>"]   pnpm check (at most two at once machine-wide; RISA_CHECK_SLOTS), timed in
+    check [--quick "<why>"]   pnpm check (two at once machine-wide, RISA_CHECK_SLOTS; more while the load allows), timed in
                               .loops/.check-times.log, and record that
                               this commit passed; --quick: typecheck, lint, format, every unit test, and the
                               integration and component test files the diff adds or edits, recorded with its
