@@ -759,6 +759,24 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("3\n");
   });
 
+  it("drops the direct importers' tests when they alone pass the cap, and names both counts (RISA-1576)", () => {
+    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(line(5, 1, 1));
+    expect(r.out).toContain(
+      "the 2 tests importing a changed module directly pass the cap too, so it drops them",
+    );
+    expect(r.out).toContain("affected: src/new.test.mjs\n");
+    expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "1" }).out).toBe("1\n");
+    const c = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(c.status, c.err).toBe(0);
+    expect(c.out).toContain(line(6, 1, 2));
+    expect(c.out).toContain("affected: src/c.test.mjs src/new.test.mjs\n");
+    expect(on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" }).out).toContain(
+      "affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n",
+    );
+  });
+
   it("adds the Check files over the cap", () => {
     const r = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3" });
     expect(r.status, r.err).toBe(0);
