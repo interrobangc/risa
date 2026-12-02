@@ -844,6 +844,34 @@ describe("sessions start through the wrapper", () => {
       shown("hotfix-trim", "hotfix", "hotfix-trim"),
     ]);
   });
+  it("pnpm prd hotfix --by records who started it, the prompt reads it back, and a rerun keeps it (RISA-1562)", () => {
+    git(main, "worktree", "add", "-q", "-b", "hotfix/menu", join(loops, "hotfix-menu"), "dev");
+    try {
+      const r = run("prd.sh", ["hotfix", "menu", "--by", "coordinator"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(record("hotfix-menu")).toEqual({ kind: "hotfix", topic: "menu", by: "coordinator" });
+      const text = run("prompt.sh", ["hotfix", "menu"]).stdout;
+      expect(text).toContain("**Run it through: the coordinator started this hotfix, not the user.**");
+      expect(text).not.toContain("PR or local?");
+      // A rerun with no --by keeps the starter; --by sets it again.
+      expect(run("prd.sh", ["hotfix", "menu"]).status).toBe(0);
+      expect(record("hotfix-menu").by).toBe("coordinator");
+      expect(run("prd.sh", ["hotfix", "menu", "--by=user"]).status).toBe(0);
+      expect(record("hotfix-menu").by).toBe("user");
+      expect(run("prompt.sh", ["hotfix", "menu"]).stdout).toContain("PR or local?");
+      // No --by and no record: no terminal here, so an agent started it.
+      rmSync(join(sessions, "hotfix-menu.json"));
+      expect(run("prd.sh", ["hotfix", "menu"]).status).toBe(0);
+      expect(record("hotfix-menu").by).toBe("agent");
+      // An unknown starter is refused.
+      const bad = run("prd.sh", ["hotfix", "menu", "--by", "someone"]);
+      expect(bad.status).not.toBe(0);
+      expect(bad.stderr).toContain("--by user, coordinator, tender, orchestrator or agent");
+    } finally {
+      git(main, "worktree", "remove", "--force", join(loops, "hotfix-menu"));
+    }
+  });
+
   it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", () => {
     // A fake open-session.sh records its arguments, one per line (RISA-1421).
     const fake = scripts("open-session.sh");

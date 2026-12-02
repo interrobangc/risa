@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { root, repo, config, git, commit, landWith, land, branch, useLandRepo } from "./land-fixture.mjs";
+import { writeRecord } from "./sessions.mjs";
 
 useLandRepo();
 // The notice board's directory, which land.sh reads from the environment.
@@ -752,6 +753,36 @@ describe("land.sh's run log", () => {
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("Landed prd/throwaway-x");
   });
+});
+
+describe("a hotfix without --pr or --local (RISA-1562)", () => {
+  // Its record's by (prd.sh hotfix --by), in a records' folder of the test's own.
+  const refusal = (by) => {
+    const dir = join(root, "sessions");
+    if (by) writeRecord(dir, "hotfix-throwaway-y", { kind: "hotfix", topic: "throwaway-y", by });
+    const r = spawnSync("bash", ["loops/land.sh", "hotfix/throwaway-y", "-m", "fix(web): y"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, RISA_SESSIONS_DIR: dir },
+    });
+    expect(r.status).not.toBe(0);
+    return r.stderr;
+  };
+
+  it("names the user as the chooser for one the user started, or with no record", () => {
+    for (const by of [null, "user"])
+      expect(refusal(by)).toContain('the user chooses: ask them "PR or local?", then pass --pr or --local');
+  });
+
+  for (const by of ["coordinator", "tender", "orchestrator", "agent"])
+    it(`names the session as the chooser for one the ${by} started`, () => {
+      const err = refusal(by);
+      expect(err).toContain(`hotfix-throwaway-y's session chooses (started by ${by}, not the user)`);
+      expect(err).toContain(
+        "--local for a docs or tooling-only fix or a one-file fix with green CI, else --pr",
+      );
+      expect(err).not.toContain("PR or local?");
+    });
 });
 
 // The unsynced landing: dev moved on files the branch doesn't touch. A stub
