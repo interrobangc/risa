@@ -13,3 +13,19 @@ This repo is all tooling, so it files fixes by urgency, not by kind (the user, 2
 - **`fixes-perf`** (speed and load) and **`fixes-nit`** (a small tidy users won't notice) stay as they are.
 
 The fixes topics together hold at most the lane cap - 1 lanes, so one stays for other work. Never file into `fixes-tooling` here: it is retiring. Caretook keeps its own. When unsure between two urgencies, take the lower one; the user moves items up.
+
+## Follow-on topics
+
+A new topic made from another topic's leftovers, findings or audit is added held: `hold` with `why=` naming the topic it follows and the marker "waits for the user's pick at its checkpoint". Only the user releases that hold.
+
+**The checkpoint.** At each landing notice and each catch-up, read `risa backlog prd list --json` (`held.why`) for held rows with the marker whose topic is now done (`risa backlog prd show <topic>` for an archived one). For each, write the checkpoint for a reader who has forgotten the topic, with no name the topic invented: what was asked; what was built; solved or not; what the follow-on would build, by item; what is left if it stops. Send it as one `risa ask --waits` question:
+
+- _Stop here_ (recommended when the card's test passes): the row stays held, its `why=` rewritten to the user's stop without the marker, so no second checkpoint is sent.
+- _Continue with all of it_, or _Continue with the items I name_: release the hold; items not picked move to a held "later" row.
+- _Steer_: talk it through with the user in this tab.
+
+A held row without the marker (`planning-gate-later`) gets no checkpoint. A follow-on gets no card of its own unless its scope changed since the checkpoint.
+
+## The test line
+
+At triage, draft a feature ask's test line (how we'll know it's solved) and write it in the item's note. When you can't, ask the user that one question before the item goes to a topic.

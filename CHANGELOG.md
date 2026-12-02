@@ -17,6 +17,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **The card and the checkpoint are rules for Risa's own repo:** a new topic's planner sends a card before the plan, and the backlog session sends a checkpoint before a held follow-on starts (`docs/planner.md`, `docs/backlog.md`). A configured project does nothing.
+
 - **Standing sessions tag their Claude ids:** a backlog, inbox, coordinator or tender session's first hook call under a new Claude id appends a `session-claude` run-log event (`sessionKind`, `name`, `id`, `transcript`), so a rotation or `/clear` is seen. `risa cost --items` counts a row with a `kind` as its own kind, `standing-session`, never as feature cost; `--json` adds it, renaming nothing. A project does nothing (RISA-1546).
 - **`risa metrics escapes` sets common files aside:** a file changed by more than 10% of the landings read (and at least 3) no longer matches a bug by the files rule; reopen and named still match. The report adds a line counting them, and `--json` adds `common`. A project does nothing (RISA-1611).
 - **Every `risa land` refusal after its exit trap names a cause** in the run log's land-end event (stale-head, codex, docs-budget, precondition, resume, skeptic, tier, tip-moved, ci, queue, gh, beside drift, brake, time-gate, fence, usage); `loops/land-causes.test.mjs` fails on a `die` with none. `risa metrics` reads an already logged `other` refusal's cause from its why (`loops/refusal-cause.mjs`) and counts events with no cause field as `before causes`, never `unknown`. A project does nothing (RISA-1663).
