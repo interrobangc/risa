@@ -68,3 +68,66 @@ describe("check_base", () => {
     expect(base("slice")).toBe(left);
   });
 });
+
+describe("slice_own_changes", () => {
+  // The files a slice check lists: check_base's slice base, the diff since it, then
+  // slice_own_changes (prd.sh's check case and check-hook.sh run the same).
+  const listed = () =>
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        'source loops/lib.sh && base=$(check_base "$PWD" slice) && git diff --name-only "$base" HEAD | slice_own_changes "$PWD" "$base"',
+      ],
+      { cwd: repo, encoding: "utf8", env: { ...process.env, TRUNK: "dev" } },
+    ).stdout.trim();
+  const slice = () => {
+    git("checkout", "-qb", "prd/topic", "dev");
+    commit({ "web/p.ts": "1" }, "prd work");
+    git("checkout", "-qb", "slice/topic/1");
+  };
+  const merge = (...more) =>
+    spawnSync("git", ["-C", repo, "merge", "--no-ff", "-q", "-m", "merge dev", ...more, "dev"]);
+
+  it("a slice that merged a trunk commit lists only its own files", () => {
+    slice();
+    commit({ "web/a.ts": "2" }, "slice work");
+    git("checkout", "-q", "dev");
+    commit({ "web/b.ts": "1" }, "trunk work");
+    git("checkout", "-q", "slice/topic/1");
+    expect(merge().status).toBe(0);
+    expect(git("diff", "--name-only", "prd/topic", "HEAD")).toContain("web/b.ts");
+    expect(listed()).toBe("web/a.ts");
+  });
+
+  it("a slice that merged no trunk lists the diff since its base, as before", () => {
+    slice();
+    commit({ "web/a.ts": "2", "web/c.ts": "1" }, "slice work");
+    commit({ "web/c.ts": "2", "web/d.ts": "1" }, "more");
+    expect(listed()).toBe(git("diff", "--name-only", "prd/topic", "HEAD"));
+    expect(listed()).toBe("web/a.ts\nweb/c.ts\nweb/d.ts");
+  });
+
+  it("a conflict resolved in the merge still lists that file", () => {
+    slice();
+    commit({ "web/a.ts": "slice\n" }, "slice work");
+    git("checkout", "-q", "dev");
+    commit({ "web/a.ts": "trunk\n", "web/b.ts": "1" }, "trunk work");
+    git("checkout", "-q", "slice/topic/1");
+    expect(merge().status).not.toBe(0);
+    commit({ "web/a.ts": "both\n" }, "merge dev");
+    expect(listed()).toBe("web/a.ts");
+  });
+
+  it("a merge that edits a file only the trunk changed lists that file", () => {
+    slice();
+    commit({ "web/c.ts": "1" }, "slice work");
+    git("checkout", "-q", "dev");
+    commit({ "web/a.ts": "renamed\n", "web/b.ts": "1" }, "trunk work");
+    git("checkout", "-q", "slice/topic/1");
+    expect(merge("--no-commit").status).toBe(0);
+    commit({ "web/a.ts": "renamed, and the slice's call fixed\n" }, "merge dev");
+    expect(git("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3);
+    expect(listed()).toBe("web/a.ts\nweb/c.ts");
+  });
+});

@@ -181,11 +181,11 @@ describe("a second repo, from risa init to a landing", () => {
       git(repo, "push", "-q", "origin", TRUNK);
       checkConfig();
 
-      // The backlog: an item for the topic, and the topic's row.
+      // The backlog: the topic's row, and an item for it (a topic with no row takes none, RISA-1623).
+      risa(["backlog", "prd", "add", TOPIC]);
       expect(risa(["backlog", "add", "feature", "A ledger export", "--prd", TOPIC])).toContain(
         "added LEDGER-1",
       );
-      risa(["backlog", "prd", "add", TOPIC]);
       const items = JSON.parse(risa(["backlog", "list", "--prd", TOPIC, "--json"]));
       expect(items).toMatchObject([{ id: "LEDGER-1", title: "A ledger export", prd: TOPIC }]);
       expect(JSON.parse(risa(["backlog", "prd", "list", "--json"]))).toMatchObject([{ topic: TOPIC }]);

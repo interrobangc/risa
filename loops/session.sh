@@ -14,7 +14,10 @@
 # name: the one its display name wears when stepped off its hash, else cleared),
 # release (a tender's or coordinator's: this tool folder's package.json version,
 # which a new release's cycle compares, release-cycle.mjs, RISA-1559),
-# clearing rotating, ended and exit; when it exits, ended and exit, but
+# clearing rotating, ended and exit, and handedOff (bye.mjs: the worktrees and
+# branches a session handed off) on a fresh start, not a continued one (claude's
+# --continue or --resume, or --headless --resume), whose hand-off still stands
+# (RISA-1635); when it exits, ended and exit, but
 # only while the record's pid is still this session's (sessions.mjs set
 # --if-pid): a second session opened under the same name keeps its record
 # live, and this one says so on stderr. It exits with the session's code. The
@@ -175,6 +178,14 @@ if [[ $kind == tender || $kind == coordinator ]]; then
   release_field="release=$(node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch {}' "$bin/../package.json" 2> /dev/null || true)"
 fi
 
+# A fresh start clears the record's handedOff (bye.mjs), so a new session under an
+# old name doesn't inherit what the last one handed off; a continued conversation
+# (claude's --continue or --resume; --headless --resume below) keeps it (RISA-1635).
+handed_field=handedOff=
+for a in "$@"; do
+  case $a in --continue | -c | --resume | -r | --resume=*) handed_field="" ;; esac
+done
+
 # The Remote Control name, kept so a rotation reopens under the same one.
 remote="" prev=""
 for a in "$@"; do
@@ -300,7 +311,7 @@ if $headless; then
     kept=(reopened="$(now)")
   else
     launch=(launch "$name" "$kind" --display "${display:-$name}")
-    kept=(model="$model" remote="$remote" reopened= ${persona_field:+"$persona_field"})
+    kept=(model="$model" remote="$remote" reopened= handedOff= ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
   fields=()
@@ -317,9 +328,9 @@ fi
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"' EXIT
 code=0
-bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} &&
-  echo $$ > "${12}" && shift 15 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
-  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$claude_bin" "$@" || code=$?
+bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} &&
+  echo $$ > "${12}" && shift 16 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
+  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then

@@ -50,9 +50,11 @@ unsynced_clear() {
   rm -f "$marker"
 }
 
-# unsynced_verdict DEV TIP → `go<TAB>dev sha<TAB>base<TAB>lint`, or `no<TAB>reason`;
-# the last field is `lint` when the verdict asks for the merge to be linted, else
-# empty. It goes ahead only on `answered && drift && !refusal`; empty or unreadable output from
+# unsynced_verdict DEV TIP → `go<TAB>dev sha<TAB>base<TAB>lint<TAB>markdown`, or
+# `no<TAB>reason`; the fourth field is `lint` when the verdict asks for the merge to
+# be linted, else empty, and the fifth `N first` when the merge takes N Markdown
+# files both sides changed (dev-brought's sharedMarkdown), else empty. Read fields
+# past the third with cut: `read` collapses an empty field between tabs. It goes ahead only on `answered && drift && !refusal`; empty or unreadable output from
 # dev-brought.mjs is a refusal. The tool's path is resolved because its main guard
 # compares it with import.meta.url, which has symlinks resolved.
 unsynced_verdict() {
@@ -65,7 +67,11 @@ unsynced_verdict() {
     if (!v || !v.answered) console.log("no\t" + (v?.refusal ?? "git could not say what dev brought"));
     else if (v.refusal) console.log("no\t" + v.refusal);
     else if (!v.drift) console.log("no\tdev brought nothing to land over");
-    else console.log("go\t" + v.dev + "\t" + v.base + "\t" + (v.lint ? "lint" : ""));
+    else {
+      const md = v.sharedMarkdown ?? [];
+      const mdField = md.length ? md.length + " " + md[0] : "";
+      console.log("go\t" + v.dev + "\t" + v.base + "\t" + (v.lint ? "lint" : "") + "\t" + mdField);
+    }
   ' <<< "$out"
 }
 

@@ -96,7 +96,9 @@
 //   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--anyway]
 //                                            a look-alike prints it and files nothing (exit 3)
 //                                            unless --anyway; ingest always files, and notes them;
-//                                            --details TEXT is --note's other name (inbox add's)
+//                                            --details TEXT is --note's other name (inbox add's);
+//                                            a waiting item into a topic with no PRD row, or a done
+//                                            (retired) one, is refused (RISA-1623; set prd= the same)
 //   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify
 //                                            --note: each item gets the note, in the same commit
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
@@ -1616,19 +1618,19 @@ function position(opts, fallback) {
 }
 
 /**
- * The topic a set's `prd=<topic>` names when the registry (PREAMBLE's, in the new form)
- * has no row for it, else null (RISA-1291).
- * @param {string} preamble @param {string[]} pairs
+ * Refuse filing waiting ITEMS into a topic that can't take them (reg.filingRefusal, RISA-1623):
+ * checked only against a registry in the new form (a backlog with none has nothing to check).
+ * @param {string} preamble @param {import("./format.mjs").Item[]} items
  */
-function topicWithNoRow(preamble, pairs) {
-  const topic = pairs
-    .filter((p) => p.startsWith("prd="))
-    .map((p) => p.slice("prd=".length).trim())
-    .pop();
-  if (!topic) return null;
-  const registry = reg.parseRegistry(preamble);
-  if (registry.format !== "new") return null;
-  return registry.rows.some((r) => r.topic === topic) ? null : topic;
+function refuseFiling(preamble, items) {
+  if (reg.parseRegistry(preamble).format !== "new") return;
+  const rows = reg.rowsOf(preamble);
+  const archived = archivedRows().map((r) => r.topic);
+  for (const it of items) {
+    if (!it.prd || !reg.WAITING.includes(it.status)) continue;
+    const why = reg.filingRefusal(rows, archived, it.prd);
+    if (why) throw new fmt.BacklogError(why);
+  }
 }
 
 /** One locked write of the registry: `edit` gets the rows and returns the new ones. */
@@ -2091,7 +2093,7 @@ function main() {
             const matches = fmt.similarItems(words.join(" "), similarPool(b.items));
             if (matches.length) throw new LookAlikeStop(matches);
           }
-          return fmt.add(b, {
+          const item = fmt.add(b, {
             type,
             title: words.join(" "),
             prd: opts.prd,
@@ -2099,6 +2101,8 @@ function main() {
             note,
             ...ctx(),
           });
+          refuseFiling(b.preamble, [item]);
+          return item;
         },
       );
       return console.log(`added ${it.id}`);
@@ -2112,10 +2116,11 @@ function main() {
       const note = opts.note;
       if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
       const what = `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`;
-      // A topic with no PRD row: the item would wait unseen (RISA-1291). Warned, still set.
-      let noRow = null;
+      // A waiting item into a topic with no PRD row (it would wait unseen, RISA-1291) or a
+      // done one (a retired standing topic restarts with it, RISA-1623): refused.
+      const filing = pairs.some((p) => p.startsWith("prd="));
       write("set", about(list, what), (b, c) => {
-        noRow = topicWithNoRow(b.preamble, pairs);
+        const changed = [];
         for (const id of list) {
           const it = target(b, c, id, opts.archived);
           for (const p of pairs) {
@@ -2132,12 +2137,10 @@ function main() {
               `${id}: status ${it.status} follows from a commit; use ${toolCmd.backlog} done ${id}, or set commit= too, or leave it triaged`,
             );
           if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
+          changed.push(it);
         }
+        if (filing) refuseFiling(b.preamble, changed);
       });
-      if (noRow)
-        console.error(
-          `warning: ${noRow} has no PRD row, so nothing picks ${list.length === 1 ? "this item" : "these items"} up; add one: ${toolCmd.backlog} prd add ${noRow}`,
-        );
       return console.log(`updated ${list.join(", ")}`);
     }
     case "note": {

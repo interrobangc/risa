@@ -27,7 +27,15 @@
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
 //       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
 //       configDirFor's folder. A fresh start (no --continue) first removes the
-//       slice's old hand-off file. Prints `started headless: <name> (<the name
+//       slice's old hand-off file and drops its brief in the private store. With
+//       --continue and no --brief, the brief is the local draft
+//       (<main>/.loops/.briefs/slice-<topic>-<n>.md, `rotate --self --brief-path`'s)
+//       when there, else with an inbox store the store's pending brief (under 24
+//       hours, brief-home.mjs get), and the store's copy is dropped once the session
+//       started. Each store call is capped at 20 s (brief-home.mjs --timeout); one
+//       that fails warns once on stderr and the slice starts anyway. A start that
+//       fails puts a brief it read from the local draft back there (session.sh
+//       removes the draft before its launch), so a --restart still has it. Prints `started headless: <name> (<the name
 //       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
 //       failed: <why>; spawn its agent as usual` and exits 1 (also for a record
 //       that is already live: restart it).
@@ -39,8 +47,17 @@
 //   node slice-session.mjs enabled
 //       exit 0 when the machine config's `headless` lists `slice`, else 1
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { headlessKinds, loadMachineConfig } from "./machine.mjs";
@@ -152,6 +169,59 @@ function modelOf(/** @type {string} */ worktree, /** @type {string} */ topic, /*
   return r.stdout.trim() || "opus";
 }
 
+/** The brief home's cap on each store call, in seconds (the whole call: clone, fetch, push). */
+const STORE_TIMEOUT_S = 20;
+
+/** Where `rotate --self --brief-path` drafts NAME's brief. */
+const draftPath = (/** @type {string} */ main, /** @type {string} */ name) =>
+  join(main, ".loops", ".briefs", `${name}.md`);
+
+/**
+ * The brief home's CLI (brief-home.mjs) from the main checkout, capped at
+ * STORE_TIMEOUT_S: its exit code and its last line.
+ * @param {string} main
+ * @param {string[]} args
+ */
+function briefHome(main, args) {
+  const r = spawnSync("node", [join(HERE, "brief-home.mjs"), ...args, "--timeout", String(STORE_TIMEOUT_S)], {
+    cwd: main,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { code: r.status ?? 1, why: lastLine(`${r.stdout ?? ""}\n${r.stderr ?? ""}`) || `exit ${r.status}` };
+}
+
+/** One warning line about the private store; the launch goes on. */
+const warn = (/** @type {string} */ line) => process.stderr.write(`slice-session: ${line}\n`);
+
+/** Drops NAME's brief in the private store; a failure warns (no store: nothing). */
+function dropStored(/** @type {string} */ main, /** @type {string} */ name, /** @type {string} */ why) {
+  const d = briefHome(main, ["drop", name]);
+  if (d.code !== 0 && d.code !== 2)
+    warn(`couldn't drop ${name}'s brief in the private store (${d.why}); ${why}`);
+}
+
+/**
+ * NAME's pending brief in the private store (under 24 hours), or null: none, no
+ * store, or a store that failed (which warns).
+ * @param {string} main
+ * @param {string} name
+ * @returns {string | null}
+ */
+function storedBrief(main, name) {
+  const tmp = mkdtempSync(join(tmpdir(), "risa-brief-"));
+  try {
+    const out = join(tmp, "brief.md");
+    const g = briefHome(main, ["get", name, "--out", out]);
+    if (g.code === 0) return readFileSync(out, "utf8");
+    if (g.code !== 2 && g.code !== 3)
+      warn(`couldn't read ${name}'s brief from the private store (${g.why}); starting without it`);
+    return null;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 /** `start`: the headless session; returns its line. */
 function start(
   /** @type {string} */ topic,
@@ -161,15 +231,37 @@ function start(
   const w = where(topic, n);
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
   if (liveHeadless(w.sessions, w.name)) throw new Failure(`${w.name} is already live: restart it`);
+  const draft = draftPath(w.main, w.name);
   let brief = null;
+  // Where the brief came from: the local draft (put back on a failed start) or the store (dropped once started).
+  let fromDraft = false;
+  let fromStore = false;
   if (opts.brief) {
     try {
       brief = readFileSync(opts.brief, "utf8");
     } catch {
       throw new Failure(`--brief ${opts.brief}: can't read it`);
     }
+    fromDraft = existsSync(draft) && realpathSync(resolve(opts.brief)) === realpathSync(draft);
+  } else if (opts.continuing) {
+    if (existsSync(draft)) {
+      try {
+        brief = readFileSync(draft, "utf8");
+        fromDraft = true;
+      } catch {
+        brief = null;
+      }
+    }
+    if (brief === null) {
+      brief = storedBrief(w.main, w.name);
+      fromStore = brief !== null;
+    }
   }
-  if (!opts.continuing) rmSync(handoffPath(w.main, topic, n), { force: true });
+  if (!opts.continuing) {
+    rmSync(handoffPath(w.main, topic, n), { force: true });
+    // A brief left from an earlier attempt never leads a later prompt.
+    dropStored(w.main, w.name, "left there, a fresh start never reads it");
+  }
   const p = spawnSync(
     "bash",
     [join(HERE, "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
@@ -199,8 +291,17 @@ function start(
     ],
     { cwd: w.worktree, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
-  if (r.status !== 0)
+  if (r.status !== 0) {
+    // session.sh removed the draft before its launch: a --restart reads it again.
+    if (fromDraft && brief !== null && !existsSync(draft)) {
+      mkdirSync(dirname(draft), { recursive: true });
+      writeFileSync(draft, brief);
+    }
     throw new Failure(lastLine(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}`);
+  }
+  // The fresh session has its brief: the store's copy goes (rotate-into.sh drops its own --brief's).
+  if (opts.continuing && !opts.brief && (fromStore || fromDraft))
+    dropStored(w.main, w.name, "left there, only a --continue start under 24 hours reads it");
   // session.sh gives a slice with no Remote Control name its record name as --name:
   // the name SendMessage reaches it by.
   return `started headless: ${w.name} (${w.name}); spawn no agent for this slice`;
