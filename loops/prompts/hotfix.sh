@@ -12,7 +12,7 @@ if [[ -z $by || $by == user ]]; then
 - Talk a judgement call through first (your handbook), never with numbered question lists. Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so and stop."
   settled="you and the user settle on"
   start_line="Start by reading the code the fix touches and summarising what's there for the user."
-  land_line="- Commit on $hotfix_prefix$topic only when the user asks (Conventional Commits; \`fix(<area>): …\` by default). Land on their word: the tip's CI tier first, with no local quick check before it (\`$prd_cmd tier\` proposes the tier and why; \`$prd_cmd ci run <tier> --wait\` runs it; tier none, docs and tooling only, needs just \`$tooling_tests_cmd\`: $(role_doc orchestrator "The check gate")), then ask the user **\"PR or local?\"** (a PR is reviewed by Codex on GitHub: \`$prd_cmd pr $hotfix_prefix$topic\`, review, then \`land --pr\`; local merges straight into $trunk) and run \`$prd_cmd land $hotfix_prefix$topic --pr\` or \`--local\` with \`-m \"fix(<area>): …\"\`, and \`$prd_cmd rm hotfix-$topic\`. \`--force\` or \`--no-review\` on the user's word takes \`--by-user\`."
+  land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), step by step on the user's word: commit only when they ask, and at the landing ask them **\"PR or local?\"**."
 else
   if [[ $by == orchestrator ]]; then
     asker="the orchestrator that started it (SendMessage), else the coordinator (\`$prd_cmd message $project_name \"<text>\"\`, its mailbox)" told="that orchestrator"
@@ -23,7 +23,7 @@ else
 - Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so to $told and stop."
   settled="you settle on"
   start_line="Start by reading the code the fix touches, then make the fix and run it through to the landing."
-  land_line="- Commit on $hotfix_prefix$topic (Conventional Commits; \`fix(<area>): …\` by default) and land it: the tip's CI tier first, with no local quick check before it (\`$prd_cmd tier\` proposes the tier and why; \`$prd_cmd ci run <tier> --wait\` runs it; tier none, docs and tooling only, needs just \`$tooling_tests_cmd\`: $(role_doc orchestrator "The check gate")). Then pick the path yourself: \`--local\` for a docs or tooling-only fix, or a one-file fix with green CI; \`--pr\` for anything else (\`$prd_cmd pr $hotfix_prefix$topic\`, then Codex's review as an orchestrator takes it: \`$prd_cmd review $hotfix_prefix$topic --wait\`, each finding fixed or filed, \`review --again\` until clean). Run \`$prd_cmd land $hotfix_prefix$topic --pr\` or \`--local\` with \`-m \"fix(<area>): …\"\`, and \`$prd_cmd rm hotfix-$topic\`. \`--force\` or \`--no-review\` takes a land skeptic's go (\`--skeptic <id>\`), never \`--by-user\`."
+  land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), through to the end: at the landing, pick \`--local\` or \`--pr\` yourself by its run-through rule."
 fi
 cat <<EOF
 You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, that lands straight in $trunk.

@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } 
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { roleDoc } from "./doc.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
@@ -1640,11 +1641,6 @@ describe("hotfix", () => {
     // The fixture names no hotfix additions file: the prompt says which one it means.
     expect(text).toContain("into its file, the hotfix role's additions file.");
     expect(text).toContain('**"PR or local?"**');
-    expect(text).toContain("`pnpm prd land hotfix/trim --pr` or `--local`");
-    expect(text).toContain("`pnpm prd pr hotfix/trim`");
-    expect(text).toContain(
-      "`pnpm prd tier` proposes the tier and why; `pnpm prd ci run <tier> --wait` runs it",
-    );
     expect(text).toContain("The fix: Trim the day summary");
     expect(text).not.toContain(RESUME);
   });
@@ -1689,8 +1685,7 @@ describe("hotfix", () => {
       it(`one the ${by} started runs through: it picks --pr or --local and asks the coordinator, never the user`, () => {
         const text = started(by);
         expect(text).toContain(`**Run it through: the ${by} started this hotfix, not the user.**`);
-        expect(text).toContain("Then pick the path yourself: `--local` for a docs or tooling-only fix");
-        expect(text).toContain("`--pr` for anything else (`pnpm prd pr hotfix/trim`, then Codex's review");
+        expect(text).toContain("pick `--local` or `--pr` yourself by its run-through rule");
         expect(text).toContain("a question you can't settle goes to the coordinator");
         expect(text).toContain("never to the user (no AskUserQuestion)");
         expect(text).not.toContain("PR or local?");
@@ -1710,6 +1705,80 @@ describe("hotfix", () => {
         expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
         expect(text).not.toContain("Run it through");
       }
+    });
+  });
+
+  describe("one handbook: the path in the doc, the mode in the prompt (RISA-1683)", () => {
+    const STEPS = [
+      "1. **Open:** `pnpm prd hotfix <name>`",
+      "2. **Read the item**",
+      "3. **Fix it with a named test:**",
+      "4. **Commit** on `hotfix/<name>`",
+      "5. **The CI tier**",
+      "6. **Land:**",
+      "7. **Mark the item done:** `pnpm backlog done <id>`",
+      "8. **Remove it:** `pnpm prd rm hotfix-<name>`",
+    ];
+    const config = {
+      tool: { prd: "pnpm prd", backlog: "pnpm backlog" },
+      roles: { hotfix: { additions: "extra.md" } },
+    };
+    const handbook = () => {
+      const dir = join(root, "hotfix-additions");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "extra.md"),
+        "# The fixture's hotfix additions\n\n- Rebuild the widget cache after a fix.\n",
+      );
+      return roleDoc("hotfix", { config, root: dir });
+    };
+
+    it("the doc lists the steps in order, open to rm, then the project's additions", () => {
+      const text = handbook();
+      expect(text).toMatch(/^# Hotfix handbook\n/);
+      const at = STEPS.map((s) => text.indexOf(s));
+      for (const [i, n] of at.entries()) expect(n, STEPS[i]).toBeGreaterThan(-1);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      expect(text).toContain('ask-first asks the user "PR or local?"');
+      expect(text).toContain(
+        "run-through picks `--local` for a docs or tooling-only fix, or a one-file fix with green CI, and `--pr` for anything else",
+      );
+      const extra = text.indexOf("# The fixture's hotfix additions\n\n- Rebuild the widget cache");
+      expect(extra).toBeGreaterThan(at[at.length - 1]);
+      expect(text.trimEnd()).toMatch(/Rebuild the widget cache after a fix\.$/);
+    });
+
+    it("the prompt keeps the mode and points at the doc, never repeating its steps", () => {
+      const doc = /`pnpm prd doc hotfix`/;
+      const steps = [
+        "`pnpm prd tier`",
+        "ci run <tier>",
+        "land hotfix/trim",
+        "pr hotfix/trim",
+        "review hotfix/trim",
+        "backlog done",
+        "`pnpm prd rm hotfix-trim`",
+      ];
+      const user = ok("hotfix", "trim", "Trim the day summary");
+      expect(user).toContain('at the landing ask them **"PR or local?"**');
+      expect(user).toMatch(new RegExp(`Follow your handbook's path, open to \`rm\` \\(${doc.source}\\)`));
+      const agentDir = join(root, "sessions-1683");
+      mkdirSync(agentDir, { recursive: true });
+      writeFileSync(
+        join(agentDir, "hotfix-trim.json"),
+        JSON.stringify({ kind: "hotfix", topic: "trim", by: "agent" }),
+      );
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "hotfix", "trim", "Trim the day summary"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...process.env, RISA_SESSIONS_DIR: agentDir },
+      });
+      expect(r.status).toBe(0);
+      const agent = r.stdout;
+      expect(agent).toContain("at the landing, pick `--local` or `--pr` yourself by its run-through rule");
+      expect(agent).toMatch(doc);
+      expect(agent).not.toContain("PR or local?");
+      for (const text of [user, agent]) for (const s of steps) expect(text, s).not.toContain(s);
     });
   });
 
