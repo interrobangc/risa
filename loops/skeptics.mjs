@@ -23,7 +23,9 @@
 // trigger that sent it there; a filed `decide` lets a fleet write say
 // `--source fable` (checkFable). A design record is a fresh reviewer's verdict on
 // a `design` topic's plan (RISA-1412): `skeptic record` also writes a go onto the
-// topic's registry row (registry.mjs's review), which a findings or conflict clears.
+// topic's registry row (registry.mjs's review), which a findings or conflict clears. A design
+// record keeps its round (designRound: its findings since the topic's last go, plus one);
+// a third round's findings are the user's, filed by `ask --skeptic <id>` (RISA-1598).
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -177,6 +179,7 @@ export function recordVerdict(dir, input) {
     slice = null,
     trigger = null,
     planHash: hash = null,
+    round = null,
     now,
   } = input;
   validate({ kind, verdict, why, option, tip, action, question, offers, askerClass, topic, slice, trigger });
@@ -195,7 +198,8 @@ export function recordVerdict(dir, input) {
     slice,
     trigger,
     // A design verdict keeps the hash of the plan it judged (the dispatcher's findings line).
-    ...(kind === "design" ? { planHash: hash } : {}),
+    // and its round (designRound), so a third round's findings can go to the user.
+    ...(kind === "design" ? { planHash: hash, round } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   let n = Math.max(0, ...idNumbers(dir)) + 1;
@@ -266,10 +270,10 @@ function checkAsk(record, wanted) {
   if (record.kind === "land")
     return record.verdict === "no" ? { ok: true } : no(`${record.id} is a land go: nothing to ask the user`);
   if (record.kind === "design")
-    return record.verdict === "conflict"
+    return record.verdict === "conflict" || (record.verdict === "findings" && record.round >= DESIGN_ROUNDS)
       ? { ok: true }
       : no(
-          `${record.id} is a design ${record.verdict}: nothing to ask the user (only a conflict, twice, is theirs)`,
+          `${record.id} is a design ${record.verdict}: nothing to ask the user (only a conflict, twice, or a third round's findings are theirs)`,
         );
   if (record.kind === "plan")
     return record.verdict === "send-back"
@@ -381,6 +385,62 @@ export function useRecord(dir, id, wanted, opts) {
     throw new SkepticError(`${id} was already used: each question gets its own skeptic`);
   }
   return { ...record, usedAt: usedAt(dir, id) };
+}
+
+/** A design topic's review rounds before its findings are the user's (RISA-1598). */
+export const DESIGN_ROUNDS = 3;
+
+/**
+ * The design review round a topic is on: its design findings since its last design go,
+ * plus one (a go resets it; a conflict doesn't count). Pure.
+ * @param {object[]} records the topic's records, oldest first (listRecords)
+ * @returns {{ round: number, last: object | null }} last: the latest findings record since the go
+ */
+export function designRound(records) {
+  let findings = [];
+  for (const r of records) {
+    if (r.kind !== "design") continue;
+    if (r.verdict === "go") findings = [];
+    else if (r.verdict === "findings") findings.push(r);
+  }
+  return { round: findings.length + 1, last: findings.at(-1) ?? null };
+}
+
+/** The line a third round's findings print: they're the user's. @param {string} topic @param {string} id */
+export const userFindingsLine = (topic, id) =>
+  `A third design round's findings are the user's: file them with ${toolCmd.prd} ask --topic ${topic} --question "<the findings>" --skeptic ${id}, rather than brief a fourth.`;
+
+/**
+ * May a design brief go out, and what does it print beside it (RISA-1598)? Pure. A brief
+ * past the third round is refused unless an ask on the topic was answered (not defaulted)
+ * since the latest findings, or the user said so (byUser).
+ * @param {{ topic: string, records: object[], asks?: object[], byUser?: boolean }} input
+ *   records: the topic's skeptic records; asks: the asks store's (asks.mjs listAsks)
+ * @returns {{ round: number, lines: string[], refuse: string | null }}
+ */
+export function designRoundCheck({ topic, records, asks = [], byUser = false }) {
+  const { round, last } = designRound(records);
+  const lines = [`${topic}'s design review: round ${round} of ${DESIGN_ROUNDS}.`];
+  if (round === DESIGN_ROUNDS)
+    lines.push(
+      `This is the last round: its findings are the user's (${toolCmd.prd} ask --topic ${topic} --question "<the findings>" --skeptic <its id>), not a fourth brief's.`,
+    );
+  if (round <= DESIGN_ROUNDS || byUser) return { round, lines, refuse: null };
+  const since = Date.parse(last.at);
+  const answered = asks.some(
+    (a) =>
+      a.topic === topic &&
+      a.kind === "question" &&
+      a.answeredAt &&
+      !a.defaulted &&
+      Date.parse(a.answeredAt) > since,
+  );
+  if (answered) return { round, lines, refuse: null };
+  return {
+    round,
+    lines,
+    refuse: `${topic}'s design review is past round ${DESIGN_ROUNDS}: ${last.id}'s findings are the user's. ${userFindingsLine(topic, last.id)} A further brief needs an answered ask on ${topic} since ${last.id}, or --by-user.`,
+  };
 }
 
 /** The records as lines for `skeptic`. */
