@@ -4,7 +4,9 @@
 //
 //   node loops/cost.mjs report [<topic>] [--json]   the table (no topic: one total line per topic)
 //   node loops/cost.mjs report [<topic>] --ci       the CI turns' price, a line per topic
-//   node loops/cost.mjs ledger <topic>              merge what's on disk into the ledger
+//   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
+//   node loops/cost.mjs hub-check                   0: the hub serves the cost rows; 3: no hub
+//                                                   configured; 1: the hub-down line
 //   node loops/cost.mjs report import               put every ledger file's rows on the hub
 //                                                   (importLedgers), the files left as they are
 //
@@ -15,8 +17,11 @@
 // the planning only while no registry row or prd/plan-<topic> branch makes
 // plan-<topic> a topic of its own (isTopic). The projects folder is
 // RISA_CLAUDE_PROJECTS, else $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects
-// (host.mjs's claudeProjects). The ledger, .loops/.cost/<topic>.json, keeps the rows
-// (by message id: model, the four counts, the line) after the transcripts are gone.
+// (host.mjs's claudeProjects). The ledger keeps the rows (by message id: model, the
+// four counts, the line) after the transcripts are gone: the hub's cost rows
+// (hub-cost.mjs, written by `ledger`, which rm runs) under the project's name. The
+// old ledger files, .loops/.cost/<topic>.json, are only read (and `report import`
+// puts them on the hub); nothing writes them any more.
 // Each assistant message counts once, by its id, across every file and the ledger:
 // the last line of a streamed message wins, a --continue copy adds nothing. A row
 // keeps its message's time (`at`, ISO) and the 1-hour part of its cache write
@@ -26,10 +31,12 @@
 // counts its `ci run` and `land` calls; --ci prices them per topic.
 //
 // The pure parts (parseTranscript, attribute, mergeRows, summarise) take what the
-// CLI read; the CLI only reads, and writes only the ledger (a temp file, then a
-// rename). The main checkout is RISA_MAIN, else the first worktree of this repo.
+// CLI read; the CLI only reads, and writes only the hub's cost rows. The hub is
+// RISA_HUB_URL, else the machine config's hub.url (live-backend.mjs hubEnv); with
+// neither, no hub is configured (the git-only mode), which isn't a down hub.
+// The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -37,7 +44,9 @@ import { parseRegistry } from "../backlog/registry.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
 import { branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
-import { putCostRows } from "./hub-cost.mjs";
+import { costTopics, putCostRows } from "./hub-cost.mjs";
+import { hubEnv } from "./live-backend.mjs";
+import { HUB_VAR } from "./machine.mjs";
 import { tokensOf } from "./token-price.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -449,8 +458,8 @@ export function readLedger(/** @type {string} */ main, /** @type {string} */ top
   return Array.isArray(rows) ? rows : [];
 }
 
-/** TOPIC's rows (the ledger's, then the transcripts', attributed) and the malformed count. */
-export function collect(/** @type {string} */ main, /** @type {string} */ topic, env = process.env) {
+/** TOPIC's transcript rows (attributed, one per message id), the malformed count and the files read. */
+export function transcriptRows(/** @type {string} */ main, /** @type {string} */ topic, env = process.env) {
   const kinds = branchKinds();
   const planTopic = isTopic(main, `plan-${topic}`, kinds);
   const parsed = topicFolders(main, topic, claudeProjects(env), kinds, planTopic).flatMap(
@@ -462,21 +471,44 @@ export function collect(/** @type {string} */ main, /** @type {string} */ topic,
     { planTopic },
   );
   return {
-    rows: mergeRows(readLedger(main, topic), fresh),
+    rows: mergeRows(fresh),
     malformed: parsed.reduce((n, p) => n + p.malformed, 0),
     files: parsed.length,
   };
 }
 
-/** Merges what's on disk into TOPIC's ledger (a temp file, then a rename); the row count. */
-export function writeLedger(/** @type {string} */ main, /** @type {string} */ topic, env = process.env) {
-  const { rows } = collect(main, topic, env);
-  const path = ledgerPath(main, topic);
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ topic, rows }, null, 1)}\n`);
-  renameSync(tmp, path);
+/** TOPIC's rows (the ledger file's, then the transcripts', attributed) and the malformed count. */
+export function collect(/** @type {string} */ main, /** @type {string} */ topic, env = process.env) {
+  const t = transcriptRows(main, topic, env);
+  return { ...t, rows: mergeRows(readLedger(main, topic), t.rows) };
+}
+
+/**
+ * Whether ENV configures a hub: RISA_HUB_URL, else the machine config's hub.url
+ * (hubEnv). With neither (the git-only mode) the ledger isn't recorded.
+ */
+export const hubConfigured = (env = process.env) => !!hubEnv(env)[HUB_VAR];
+
+/**
+ * Puts TOPIC's transcript rows on the hub as PROJECT's (a message put again replaces
+ * its row; one with no time keeps the stored time); the row count. Writes no file.
+ * Throws HubDown or HubOld from the put.
+ * @param {string} main @param {string} project @param {string} topic
+ * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
+ */
+export function writeLedger(main, project, topic, { env = process.env, hub } = {}) {
+  const { rows } = transcriptRows(main, topic, env);
+  putCostRows(project, topic, rows, { env: hubEnv(env), hub });
   return rows.length;
+}
+
+/**
+ * Checks the hub serves PROJECT's cost rows (one cost.topics call): throws HubDown or
+ * HubOld when it can't.
+ * @param {string} project @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
+ */
+export function checkHub(project, { env = process.env, hub } = {}) {
+  costTopics(project, { env: hubEnv(env), hub });
 }
 
 /**
@@ -532,7 +564,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--json] [--ci] | cost.mjs report import | cost.mjs ledger <topic>";
+  "usage: cost.mjs report [<topic>] [--json] [--ci] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
 
 function main() {
   const argv = process.argv.slice(2);
@@ -541,9 +573,25 @@ function main() {
   const ci = rest.includes("--ci");
   const args = rest.filter((a) => a !== "--json" && a !== "--ci");
   if (cmd === "-h" || cmd === "--help") return console.log(USAGE);
-  if (args.some((a) => a.startsWith("-")) || args.length > 1 || (cmd !== "report" && cmd !== "ledger")) {
+  if (
+    args.some((a) => a.startsWith("-")) ||
+    args.length > 1 ||
+    !["report", "ledger", "hub-check"].includes(cmd) ||
+    (cmd === "hub-check" && rest.length)
+  ) {
     console.error(USAGE);
     process.exit(2);
+  }
+  if (cmd === "hub-check") {
+    if (!hubConfigured()) process.exit(3);
+    try {
+      checkHub(loadConfigOrExit("cost").config.name);
+    } catch (e) {
+      if (!hubFault(e)) throw e;
+      console.error(hubDownLine(e, "nothing was removed"));
+      process.exit(1);
+    }
+    return;
   }
   const mainDir = mainCheckout();
   const [topic] = args;
@@ -570,8 +618,16 @@ function main() {
       console.error(USAGE);
       process.exit(2);
     }
-    const n = writeLedger(mainDir, topic);
-    return console.log(`cost: ${n} messages in ${ledgerPath(mainDir, topic)}`);
+    const project = loadConfigOrExit("cost").config.name;
+    let n;
+    try {
+      n = writeLedger(mainDir, project, topic);
+    } catch (e) {
+      if (!hubFault(e)) throw e;
+      console.error(hubDownLine(e, `${topic}'s cost rows weren't put`));
+      process.exit(1);
+    }
+    return console.log(`cost: ${n} messages of ${topic} on the hub for ${project}`);
   }
   if (topic) {
     const { rows, malformed, files } = collect(mainDir, topic);
