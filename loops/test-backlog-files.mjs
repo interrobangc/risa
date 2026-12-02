@@ -9,7 +9,10 @@
 //   string literal, followed through loops/ too, since a loops/ module the backlog
 //   imports may import another backlog/ module. A file named in a comment's
 //   `import("./x.mjs")` type counts too: one more file copied, never one missed.
-// - copyBacklog(repo, opts): copies them into REPO/backlog/ (made if missing).
+// - copyBacklog(repo, opts): copies them into REPO/backlog/ (made if missing), and the
+//   loops/ modules the same walk passes through into REPO/loops/ (RISA-1491: a backlog/
+//   module importing loops/hub.mjs failed about 11 fixtures), each only where REPO has
+//   no file of that name, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false leaves REPO's backlog/backlog.mjs alone: a fixture that stubs the
 //   command writes its own before or after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -53,23 +56,34 @@ export function reachable(roots, root = ROOT) {
  * @returns {string[]}
  */
 export function backlogFiles({ roots = ENTRY_POINTS, root = ROOT } = {}) {
-  const backlog = join(root, "backlog") + sep;
-  return [...reachable(roots, root)]
-    .filter((f) => f.startsWith(backlog) && !f.slice(backlog.length).includes(sep))
-    .map((f) => relative(backlog, f))
-    .sort();
+  return inDir(reachable(roots, root), join(root, "backlog"));
 }
 
 /**
+ * The names (sorted) of FILES (absolute paths) directly in DIR.
+ * @param {Iterable<string>} files
+ * @param {string} dir
+ */
+const inDir = (files, dir) =>
+  [...files]
+    .filter((f) => f.startsWith(dir + sep) && !f.slice(dir.length + 1).includes(sep))
+    .map((f) => relative(dir, f))
+    .sort();
+
+/**
  * Copies backlogFiles(opts) into REPO/backlog/; with opts.cli false, all but backlog.mjs.
+ * The loops/ modules the walk reaches go into REPO/loops/, each only if REPO lacks it.
  * @param {string} repo
  * @param {{ roots?: string[], root?: string, cli?: boolean }} [opts]
- * @returns {string[]} the names copied
+ * @returns {string[]} the backlog/ names copied
  */
-export function copyBacklog(repo, { cli = true, ...opts } = {}) {
-  const from = join(opts.root ?? ROOT, "backlog");
+export function copyBacklog(repo, { cli = true, roots = ENTRY_POINTS, root = ROOT } = {}) {
+  const reached = reachable(roots, root);
   mkdirSync(join(repo, "backlog"), { recursive: true });
-  const files = backlogFiles(opts).filter((f) => cli || f !== "backlog.mjs");
-  for (const f of files) copyFileSync(join(from, f), join(repo, "backlog", f));
+  const files = inDir(reached, join(root, "backlog")).filter((f) => cli || f !== "backlog.mjs");
+  for (const f of files) copyFileSync(join(root, "backlog", f), join(repo, "backlog", f));
+  const loops = inDir(reached, join(root, "loops")).filter((f) => !existsSync(join(repo, "loops", f)));
+  if (loops.length) mkdirSync(join(repo, "loops"), { recursive: true });
+  for (const f of loops) copyFileSync(join(root, "loops", f), join(repo, "loops", f));
   return files;
 }
