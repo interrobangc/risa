@@ -10,7 +10,8 @@
 # RISA_FREE_CORES set to the cores the 1-minute load leaves free (at least 1):
 # the script starts no more workers than that. The command runs in a process
 # group of its own; when it ends, fails or is stopped (TERM, INT), that group
-# and every process under the command are killed, then the lease is released.
+# and every process under the command get TERM, then KILL for any left after
+# RISA_LEASE_KILL_WAIT seconds (default 5), then the lease is released.
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
 
 # shellcheck source=lease.sh
@@ -30,14 +31,52 @@ lease_free_cores() {
 
 lease_run_usage() { sed -n '2,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
-# lease_run_stop → kill the command's process group and its tree, once.
+# lease_run_tree PID → PID and every process under it, one per line.
+lease_run_tree() {
+  local c
+  echo "$1"
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do lease_run_tree "$c"; done
+}
+
+# lease_run_left PGID PIDS… → the processes still running (not zombies) in
+# group PGID or among PIDS, one per line.
+lease_run_left() {
+  local g=$1
+  shift
+  ps -A -o pid= -o pgid= -o stat= 2>/dev/null | awk -v g="$g" -v p=" $* " '
+    $3 !~ /^Z/ && ($2 == g || index(p, " " $1 " ")) { print $1 }'
+}
+
+# lease_run_gone PGID PIDS… → wait up to RISA_LEASE_KILL_WAIT seconds (default
+# 5) for the group and PIDS to end; fails if any still run.
+lease_run_gone() {
+  local end
+  end=$(($(date +%s) + ${RISA_LEASE_KILL_WAIT:-5}))
+  while [[ -n $(lease_run_left "$@") ]]; do
+    (($(date +%s) < end)) || return 1
+    sleep 0.1
+  done
+}
+
+# lease_run_stop → TERM the command's tree and process group, once; wait for
+# them (RISA_LEASE_KILL_WAIT), then KILL what is left, so a worker that ignores
+# TERM can't load the machine after the lease is released (RISA-1573). The
+# tree is listed before the TERM: a child whose parent dies goes to init.
 lease_run_child=""
 lease_run_stop() {
-  local c=$lease_run_child
+  local c=$lease_run_child pids p
   [[ -n $c ]] || return 0
   lease_run_child=""
+  pids=$(lease_run_tree "$c")
   lease_kill_tree "$c"
   kill -TERM -- "-$c" 2>/dev/null || true
+  # shellcheck disable=SC2086 # pids is a list
+  lease_run_gone "$c" $pids && return 0
+  kill -KILL -- "-$c" 2>/dev/null || true
+  # shellcheck disable=SC2086
+  for p in $(lease_run_left "$c" $pids); do kill -KILL "$p" 2>/dev/null || true; done
+  # shellcheck disable=SC2086
+  RISA_LEASE_KILL_WAIT=2 lease_run_gone "$c" $pids || true
 }
 
 lease_run_main() {
