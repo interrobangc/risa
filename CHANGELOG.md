@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **BREAKING: `land.batchWindow` is removed:** the batch code (`land-batch`, `land-candidate`, the journal's `batch` step) is gone and one landing path remains; a project setting `land.batchWindow` fails config as an unknown key until it drops the line (RISA-1537).
+- **The landing queue's callers close their gaps:** a PR landing makes its quarantine commit under the queue's lock (RISA-1578); `risa ship`'s merge-back holds its entry to the push (RISA-1579); hot priority applies to the first admission only (RISA-1583); `risa pr` opens a PR on a queued project without a synced branch (RISA-1584); a tier-none landing with a tooling change runs the tooling tests at the head (RISA-1585).
+
 ## v0.6.10
 
 ### Changes a project may need to act on
