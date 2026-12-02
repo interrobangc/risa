@@ -4,7 +4,15 @@
 // budget and exits 1; imported (`risa/loops/docs-budget.mjs`) it only exports BUDGETS
 // and overBudget, so a project can check its role halves add up.
 //   node loops/docs-budget.mjs
-import { readdirSync, realpathSync, statSync } from "node:fs";
+// As Risa's own docBudget hook (RISA-1692) it checks a branch's docs, not this
+// checkout's: exit 1 when the branch grows a doc past its budget (or adds a doc with
+// none), a warning line for a doc already over it that the branch didn't grow, and
+// another code, with a line, when git can't read the refs. The budgets are the
+// branch's own when its loops/docs-budget.mjs exports them (a branch may raise one).
+//   node loops/docs-budget.mjs land <trunk> --head <ref> --repo <dir>
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,7 +27,7 @@ export const BUDGETS = {
   "loop.md": 2600,
   "machinery.md": 2988,
   "orchestration.md": 174,
-  "orchestrator.md": 5162,
+  "orchestrator.md": 5173,
   "planner.md": 5 * KB + 1536,
   "project-config.md": 2 * KB + 140,
   "recovery.md": 5 * KB + 490,
@@ -55,7 +63,96 @@ const isMain = () => {
   }
 };
 
-if (isMain()) {
+/** git ARGS in REPO, its trimmed stdout; throws on a failure. */
+const git = (/** @type {string} */ repo, /** @type {string[]} */ args) =>
+  execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+/** A blob's size at REF (0 when the path is absent there). */
+const sizeAt = (/** @type {string} */ repo, /** @type {string} */ ref, /** @type {string} */ path) => {
+  try {
+    git(repo, ["cat-file", "-e", `${ref}:${path}`]);
+  } catch {
+    return 0;
+  }
+  return Number(git(repo, ["cat-file", "-s", `${ref}:${path}`]));
+};
+
+/** The budgets at HEAD: its loops/docs-budget.mjs's BUDGETS, else this script's. */
+const budgetsAt = async (/** @type {string} */ repo, /** @type {string} */ head) => {
+  if (!sizeAt(repo, head, "loops/docs-budget.mjs")) return BUDGETS;
+  const dir = mkdtempSync(join(tmpdir(), "risa-docs-budget-"));
+  try {
+    const file = join(dir, "docs-budget.mjs");
+    writeFileSync(file, git(repo, ["show", `${head}:loops/docs-budget.mjs`]));
+    const mod = await import(file);
+    return mod.BUDGETS && typeof mod.BUDGETS === "object" ? mod.BUDGETS : BUDGETS;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+/**
+ * The hook form's lines and exit code: HEAD's docs against the budgets, each over
+ * its budget a breach when HEAD grew it past the merge-base with TRUNK.
+ * @param {string} repo @param {string} trunk @param {string} head
+ * @returns {Promise<{ lines: string[], code: number }>}
+ */
+async function landCheck(repo, trunk, head) {
+  git(repo, ["rev-parse", "--verify", "--quiet", `${head}^{commit}`]);
+  const base = git(repo, ["merge-base", trunk, head]);
+  const budgets = /** @type {Record<string, number>} */ (await budgetsAt(repo, head));
+  const atHead = git(repo, ["ls-tree", "--name-only", `${head}:loops/docs`])
+    .split("\n")
+    .filter((f) => f.endsWith(".md"));
+  const lines = [];
+  let code = 0;
+  for (const name of atHead.sort()) {
+    const path = `loops/docs/${name}`;
+    const bytes = sizeAt(repo, head, path);
+    const budget = budgets[name];
+    if (budget === undefined) {
+      lines.push(`${path}: no budget (add one to loops/docs-budget.mjs)`);
+      code = 1;
+    } else if (bytes > budget) {
+      if (bytes > sizeAt(repo, base, path)) {
+        lines.push(`${path}: ${bytes} B, over its ${budget} B`);
+        code = 1;
+      } else lines.push(`${path}: ${bytes} B, over its ${budget} B (a warning: the branch doesn't grow it)`);
+    }
+  }
+  return { lines, code };
+}
+
+/** The hook form's arguments: land <trunk> --head <ref> --repo <dir>. */
+const landArgs = (/** @type {string[]} */ argv) => {
+  const [, trunk, ...rest] = argv;
+  const opts = /** @type {Record<string, string>} */ ({});
+  for (let i = 0; i < rest.length; i += 2) opts[rest[i] ?? ""] = rest[i + 1] ?? "";
+  const head = opts["--head"];
+  const repo = opts["--repo"];
+  if (!trunk || !head || !repo) return null;
+  return { trunk, head, repo };
+};
+
+if (isMain() && process.argv[2] === "land") {
+  const args = landArgs(process.argv.slice(2));
+  if (!args) {
+    console.error("usage: docs-budget.mjs land <trunk> --head <ref> --repo <dir>");
+    process.exit(2);
+  }
+  try {
+    const { lines, code } = await landCheck(args.repo, args.trunk, args.head);
+    for (const line of lines) console.log(line);
+    if (!code) console.log(`docs budget: ${args.head} grows no generic role doc past its budget`);
+    process.exit(code);
+  } catch (e) {
+    const err = /** @type {{ stderr?: string, message?: string }} */ (e);
+    console.error(
+      `docs budget: can't read ${args.head} against ${args.trunk} in ${args.repo}: ${(err.stderr || err.message || "").trim()}`,
+    );
+    process.exit(2);
+  }
+} else if (isMain()) {
   const over = overBudget(DOCS, "loops/docs");
   if (over.length) {
     for (const line of over) console.log(line);
