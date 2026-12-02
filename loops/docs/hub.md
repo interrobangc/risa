@@ -8,14 +8,14 @@ One Postgres the fleet's machines share for state git carries badly: claims, mes
 - **Migrations:** `db/migrations/NNN-<name>.sql`, add-only, each in a transaction under an advisory lock; one headed `-- contract: <version>` waits, with every later one, for every project's pin. Below `LOWEST_SCHEMA`: `HubOld`.
 - **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)` (a child per call) into `loops/hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. A claim's `fence` changes with its holder.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine config's `hub.url`.
-- **Records** (`loops/hub-records.mjs`): digests and machine records are latest-wins `records` rows, lists cached 5 s; answers are numbered `answers` rows.
+- **Records** (`loops/hub-records.mjs`): digests and machine records are latest-wins `records` rows, lists cached 5 s; answers are numbered `answers` rows. Hub-only kinds (`releases`, `pin-bump`, `usage-notice`) skip the marker.
 - **Messages** (`loops/outbox.mjs`): on the hub a send goes to `~/.risa/outbox/<id>.json` and drains (`messages.sync`; unsent dropped after 7 days); hub down: queued, exit 0.
 - **The watcher** reads the marker each loop; on the hub it listens on `messages` and `store`, drains the outbox on a notification, each listen and every 60 s, and fetches the store on `store.moved`, each listen and every 30 s until `claims` and the record kinds are listed.
 - **Tests** run on PGlite; CI's `RISA_TEST_PG_URL` runs races on Postgres.
 
 ## Standing it up
 
-`risa db setup [--dry-run]` (macOS, Homebrew) readies the hub over the local socket, a line per step: start at login, listen on the tailnet address, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, the role and database `fleet`, a restart if a setting changed. It never installs, runs `sudo` or changes what exists. The URL (a generated password) goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file.
+`risa db setup [--dry-run]` readies the hub over the local socket,: start at login, listen on the tailnet address, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, the role and database `fleet`. It never installs, runs `sudo` or changes what exists. The URL goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file.
 
 Elsewhere: Postgres at boot on the tailnet address, that line, no `trust` one;
 `createuser --pwprompt fleet`, `createdb --owner fleet fleet`, restart.
