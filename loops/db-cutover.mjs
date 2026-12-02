@@ -61,7 +61,7 @@ export const FIRST_MESSAGES_RELEASE = "0.7.0";
  * `unreleased` until `risa ship` stamps the version it ships into it (a cutover refuses
  * while it isn't a version).
  */
-export const FIRST_RECORDS_RELEASE = "unreleased";
+export const FIRST_RECORDS_RELEASE = "0.6.8";
 
 /** Whether RELEASE reads as a version. @param {unknown} release */
 const isVersion = (release) => /^v?\d+\.\d+\.\d+/.test(String(release));
