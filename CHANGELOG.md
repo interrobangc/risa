@@ -11,6 +11,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **Release records on the hub:** the hub's records take three hub-only kinds, `releases`, `pin-bump` and `usage-notice`, read and written with no cut-over marker and no git copy (`loops/hub-kinds.mjs`, `loops/releases.mjs`); nothing writes them yet. A project does nothing (RISA-1497).
+- **The watchdog retires reports the state has moved past:** each tick it runs the asks tidy with the trunk check, retiring a landing report whose commit is on `origin/main`, and a landing report naming no commit once a later one on its topic exists; retired reports are dismissed, never deleted. A project does nothing (RISA-1502).
 - **`risa land --hot`:** with the landing queue live, `--hot` and `--by-user` or `--by-coordinator` (whose word it is; `--hot` alone is refused) sends a landing to the front, behind only a head that has begun its merge; the head it passes stops its gate, cancels its run and lands next, and the landing report says `hot lane: by the user` or `by a coordinator`. A landing that loses its place at the head (passed, or dropped at the cap) goes back to the queue rather than failing (RISA-1431).
 - **One rerun for a flake:** when `risa land`'s CI gate would refuse on a flake in the branch's own files (the verdict's kind is `flake`), the landing requests one fresh run itself (`ci run <tier> --ref <branch> --wait`) and reads the gate once more, saying so; a second refusal stands, and the landing report says a rerun happened (`Landed after one rerun for a flake: …`). A red verdict refuses as before, and an infra verdict keeps the one rerun the CI wait already gives it. A project does nothing (RISA-1431).
 
