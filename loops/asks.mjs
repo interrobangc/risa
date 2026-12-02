@@ -39,7 +39,7 @@
 // until a go-between relays it). A report has neither. rankAsks orders the listed asks
 // over gathered facts (sessions, registry rows, the process table): a question's
 // urgency is its `blocks`, raised to `now` when its asker is a live PRD session
-// (`holds a slot`), runs `ask --wait` on it (`its session waits on it`), or a registry
+// (`holds a slot`; a `no` one keeps `no`, the reason shown as context), runs `ask --wait` on it (`its session waits on it`), or a registry
 // row is `after` its topic (`<topic> waits on it`); an asker whose record is no longer
 // live adds `its session has ended`. factsPaths finds those facts from the asks folder.
 //
@@ -424,11 +424,14 @@ export function rankAsks(asks, facts = {}) {
     if (!awaitsAnswer(a)) return { ...a, urgency: null, reasons: [], raised: 0 };
     const s = a.session ? sessions.get(a.session) : undefined;
     const raising = [];
-    if (s?.live && s.kind === "prd") raising.push("holds a slot");
+    /** @type {string[]} */
+    const context = [];
+    // An asker that said `--blocks no` carries on either way: its slot is context, not a raise.
+    if (s?.live && s.kind === "prd") (blocksOf(a) === "no" ? context : raising).push("holds a slot");
     if (s?.live && s.pid && waitsUnder(s.pid, table, a.id)) raising.push("its session waits on it");
     for (const r of rows)
       if (r.topic !== a.topic && (r.after ?? []).includes(a.topic)) raising.push(`${r.topic} waits on it`);
-    const reasons = [...raising];
+    const reasons = [...raising, ...context];
     if (s && !s.live && !DISPATCHER_SESSIONS.includes(a.session)) reasons.push("its session has ended");
     return { ...a, urgency: raising.length ? "now" : blocksOf(a), reasons, raised: raising.length };
   });
