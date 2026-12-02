@@ -1,7 +1,7 @@
 // land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
 // interrupt, a merge a killed landing left, a lease, dirty or missing (land-unsynced-fixture.mjs).
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -115,6 +115,34 @@ describe("land.sh on an unsynced tip", () => {
         timeout: scaledWait(5_000),
       })
       .toBe(false);
+    atTip();
+  });
+
+  // RISA-1513: the restore after the typecheck reset the worktree hard, wiping
+  // edits made there while it ran.
+  it("keeps an edit made in the worktree during the typecheck, and undoes the merge", () => {
+    started();
+    toDev({ "web/dev.ts": "d" });
+    const r = go({ PNPM_FAIL: "1", PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(), OWN))}` });
+    expect(r.status).not.toBe(0);
+    expect(readFileSync(join(wt(), OWN), "utf8")).toBe("edited\n");
+    expect(inWt("diff", "--name-only")).toBe(OWN);
+    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "prd/throwaway-x"));
+    expect(existsSync(join(wt(), "web/dev.ts"))).toBe(false);
+    expect(existsSync(join(inWt("rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))).toBe(false);
+  });
+
+  it("saves and names an edit to a file the merge brought, when it can't be put back", () => {
+    started();
+    toDev({ "web/dev.ts": "d" });
+    const r = go({
+      PNPM_FAIL: "1",
+      PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(), "web/dev.ts"))}`,
+    });
+    expect(r.status).not.toBe(0);
+    const said = /couldn't be put back \(web\/dev\.ts\): saved in (\S+\.patch)/.exec(r.stderr);
+    expect(said, r.stderr).not.toBeNull();
+    expect(readFileSync(said?.[1] ?? "", "utf8")).toContain("+edited");
     atTip();
   });
 

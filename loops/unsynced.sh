@@ -5,8 +5,10 @@
 #   unsynced.sh typecheck DIR TIP DEV [lint]
 #       merge DEV into DIR without committing, run the config's typegen and
 #       typecheck (and with `lint`, its lint: commands.lint), and put DIR back at
-#       TIP on every exit it can catch. land.sh runs it inside a check lease, with
-#       `lint` when dev-brought's verdict asks for it.
+#       TIP on every exit it can catch. Edits made in DIR while it runs are put
+#       back after, or saved as a patch in DIR's git dir and named on stderr
+#       (RISA-1513). land.sh runs it inside a check lease, with `lint` when
+#       dev-brought's verdict asks for it.
 # Exits: 0 passed, 3 the merge conflicts, 4 the typecheck or lint failed (an unset
 # commands.lint fails it), 5 the worktree holds a check or browser lease, 6 the
 # worktree isn't clean at TIP.
@@ -194,9 +196,9 @@ unsynced_commits() {
 
 unsynced_typecheck() {
   # Not local: the EXIT trap runs after this function has returned.
-  dir=$1 tip=$2 dev=$3 child=""
+  dir=$1 tip=$2 dev=$3 child="" merged="" gd=""
   local lint=${4:-}
-  local gd log wt kind
+  local log wt kind
   wt=$(basename "$dir")
   gd=$(git -C "$dir" rev-parse --absolute-git-dir)
   marker=$(unsynced_marker "$dir")
@@ -210,11 +212,24 @@ unsynced_typecheck() {
   [[ $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || return 6
 
   restore() {
+    local edits="" saved files reset=""
     trap - EXIT TERM INT
     [[ -z $child ]] || lease_kill_tree "$child"
+    # Clean at TIP before the merge, so what differs from the merged tree now was
+    # written during the run: the steps' output is ignored, so it's someone's edit
+    # (RISA-1513). Keep it as a patch and put it back after the reset.
+    [[ -z $merged ]] || edits=$(git -C "$dir" diff --binary "$merged" 2>/dev/null) || edits=""
     git -C "$dir" merge --abort 2>/dev/null || true
-    # Clean at TIP before the merge, so this only drops what the steps wrote.
-    [[ $(git -C "$dir" rev-parse HEAD) != "$tip" ]] || git -C "$dir" reset -q --hard "$tip"
+    if [[ $(git -C "$dir" rev-parse HEAD) == "$tip" ]]; then
+      git -C "$dir" reset -q --hard "$tip"
+      reset=1
+    fi
+    if [[ -n $edits ]] && ! { [[ -n $reset ]] && git -C "$dir" apply --binary - <<< "$edits" 2>/dev/null; }; then
+      saved=$gd/$project_name-unsynced-edits-$(date +%Y%m%d%H%M%S)-$$.patch
+      printf '%s\n' "$edits" > "$saved"
+      files=$(git -C "$dir" apply --numstat - <<< "$edits" 2>/dev/null | cut -f3 | paste -sd ' ' -)
+      echo "edits made in $dir during the landing's typecheck couldn't be put back (${files:-see the patch}): saved in $saved (git -C $dir apply $saved)" >&2
+    fi
     rm -f "$marker"
   }
   step() {
@@ -232,6 +247,7 @@ unsynced_typecheck() {
   trap 'restore; exit 130' INT
   : > "$log"
   git -C "$dir" merge --no-commit --no-ff -q "$dev" >> "$log" 2>&1 || return 3
+  merged=$(git -C "$dir" write-tree) || merged=""
   if ! step typegen || ! step typecheck || { [[ $lint == lint ]] && ! step lint; }; then
     tail -30 "$log" >&2
     return 4
