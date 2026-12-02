@@ -56,6 +56,13 @@
 // plan's worktree made on that tick is removed (rm.sh); one line is logged and
 // a later tick tries again. So is one whose new.sh failed after making it.
 //
+// After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender
+// or coordinator whose recorded release is below the target's (cycleTarget: the linked release
+// for an unpinned repo, else launchBin's), and whose role's prompt renders differently there, is
+// ended and reopened in the background, its keep-alive entry given the start grace (a
+// coordinator under a landing is left, its line saying why). Not while paused, draining, away or
+// with the work switch off, and none is ended where no terminal backend can reopen it.
+//
 // Each tick also follows up on managed orchestrators, backlog and inbox sessions that
 // stay over the context limit (dispatch-context.mjs): a nudge, a defaulting
 // question, the rotation. RISA_CONTEXT_NUDGE_MIN (15); RISA_CONTEXT_WATCH=off stops it.
@@ -407,6 +414,7 @@ import {
   writeRecord,
 } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
+import { cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
 import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
@@ -4649,6 +4657,48 @@ export function tick(
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${result(helper)}`);
     }
   }
+
+  // A managed tender or coordinator on an older release whose prompt changed is ended and
+  // reopened on the release this project launches on (RISA-1559; release-cycle.mjs).
+  // Not while the work switch is off (facts.work), as the keep-alive opens nothing then.
+  if (
+    facts.work?.on !== false &&
+    !facts.paused &&
+    drain.state === "normal" &&
+    !homeBlocked &&
+    env.RISA_KEEP_SESSIONS !== "off"
+  )
+    try {
+      const kinds = keptKinds(env, { hub: hubConfigured(env) });
+      const cycled = cycleSessions({
+        main: p.main,
+        // An unpinned repo's: the release the link runs, not this dispatcher's own folder.
+        root: cycleTarget({ main: p.main, fallback: dirname(bin), env }),
+        work: facts.work,
+        // The keep-alive's start grace for a reopened kind; put back when its reopen fails.
+        opening: (kind) => {
+          const before = readState(p.state).keepAlive?.[kind];
+          updateState(p.state, (s) => {
+            s.keepAlive = cycledEntry(s.keepAlive, kind, now);
+          });
+          return () =>
+            updateState(p.state, (s) => {
+              s.keepAlive = { ...s.keepAlive };
+              if (before) s.keepAlive[kind] = before;
+              else delete s.keepAlive[kind];
+            });
+        },
+        sessions: p.sessions,
+        landingDir: p.landing,
+        env,
+        kinds,
+        out,
+        run,
+      });
+      if (cycled.some((a) => a.action === "cycle")) keptActed = true;
+    } catch (e) {
+      out(`release-cycle: ${e instanceof Error ? e.message : String(e)}`);
+    }
 
   if (requested(false)) keptActed = true;
 
