@@ -21,7 +21,9 @@
 # says so. With no slice left, the topic's in-progress items are landed first (backlog
 # prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left
 # (a slice still to run, an inbox or triaged item: RISA-1248) refuses, removing nothing, unless --force (which
-# removes it without marking it done) or --replan; a standing topic never does.
+# removes it without marking it done) or --replan; a standing topic never does. With no slice
+# left and only blocked items left (RISA-1268), it removes it without --force, marking nothing
+# done (`Not marking <topic> done: <ids> blocked`): the row parks until the item unblocks.
 # Not marking done for another reason (a code tail, an unreadable registry or item
 # list, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
@@ -271,15 +273,25 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     else
       # The close-out (RISA-1293): no slice left, so the topic's in-progress items land first; inbox
       # and triaged ones are still work left. A sweep that fails leaves them in-progress, so left.
+      swept_ok=""
       if ! swept=$(cd "$main" && backlog_run prd sweep "$topic" 2>&1); then
         echo "The close-out sweep of $topic failed: ${swept##*$'\n'}"
-      elif swept=${swept##*$'\n'} && [[ $swept == "swept: "* && $swept != "swept: none" ]]; then
-        echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
+      else
+        swept_ok=1
+        swept=${swept##*$'\n'}
+        [[ $swept != "swept: "* || $swept == "swept: none" ]] ||
+          echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
       fi
-      if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-        node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
-        echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
-        [[ -z $items ]] || work_left="$items aren't landed yet"
+      item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || item_json=""
+      if ! items=$(node "$(dirname "$0")/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
+        # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
+        # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
+        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
+          echo "Not marking $topic done: $items blocked"
+        else
+          echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
+          [[ -z $items ]] || work_left="$items aren't landed yet"
+        fi
       else
         mark_done=$topic
       fi
