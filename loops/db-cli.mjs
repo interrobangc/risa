@@ -2,14 +2,16 @@
 //
 //   node db-cli.mjs migrate [--dry-run] [--main <main>]   applies the release's pending
 //       migrations (hub-db.mjs migrate), one line each, or says nothing is pending;
-//       --dry-run lists them and applies nothing. A contract migration is refused while
+//       --dry-run lists them and applies nothing; after a real run, the reader's missing
+//       line while its role is (readerLine). A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
 //       digests name (fleet-budget.mjs digestsNow, the last fetched copy), none with no store;
 //       once the marker lists `digests`, the hub's rows, and a hub that can't serve them is
 //       one line, exit 1, nothing migrated.
 //   node db-cli.mjs status [--main <main>]   the URL (its password masked), reachable or
 //       not, the schema, the lowest this release needs and the pending files; with an
-//       inbox store, the kinds its marker (fleet-live.json) puts on the hub.
+//       inbox store, the kinds its marker (fleet-live.json) puts on the hub; last, the
+//       reader's line (readerLine), ready or missing.
 //   node db-cli.mjs cutover <kind> [--back] [--dry-run] [--main <main>]   moves KIND
 //       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
@@ -63,6 +65,7 @@ import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfig
 import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 import { reader } from "./db-reader.mjs";
+import { readerState } from "./hub-reader.mjs";
 
 const USAGE =
   "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate]";
@@ -161,6 +164,22 @@ function hubUrl(/** @type {Record<string, string | undefined>} */ env) {
 async function appliedOf(/** @type {Awaited<ReturnType<typeof connect>>} */ db) {
   if (!(await schemaOf(db))) return new Set();
   return new Set((await db.query("select n from schema_migrations")).map((r) => Number(r.n)));
+}
+
+/** The line while the reader's role is missing or can't use its schema. */
+export const READER_MISSING = "reader: missing (run risa db reader on the hub's machine)";
+
+/**
+ * The reader's line (hub-readonly) on the hub at URL over DB: `reader: ready` once the role
+ * can use the schema, else READER_MISSING; null while the schema is absent (a hub below the
+ * views' migration), and null on a PGlite hub, which takes no logins, so has no reader.
+ * @param {string} url @param {{ query: (text: string, params?: unknown[]) => Promise<any[]> }} db
+ */
+export async function readerLine(url, db) {
+  if (!/^postgres(ql)?:/i.test(url)) return null;
+  const s = await readerState(db);
+  if (!s.schema) return null;
+  return s.role && s.usable ? "reader: ready" : READER_MISSING;
 }
 
 /**
@@ -325,6 +344,8 @@ export async function dbMain(
       out(`pending: ${pending.length}${pending.length ? ` (${pending.map(fileOf).join(", ")})` : ""}`);
       const marker = markerLine(main, env);
       if (marker) out(marker);
+      const said = await readerLine(hub.url, db);
+      if (said) out(said);
       return 0;
     }
     let got;
@@ -343,6 +364,7 @@ export async function dbMain(
       return 1;
     }
     if (!got.applied.length) out(`nothing pending: schema ${await schemaOf(db)}`);
+    if (!dryRun && (await readerLine(hub.url, db)) === READER_MISSING) out(READER_MISSING);
     return 0;
   } finally {
     await db.end();
