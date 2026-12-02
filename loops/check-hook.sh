@@ -70,6 +70,11 @@
 # RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
 # not just the changed test files.
 #
+# A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no
+# Check field does, the static step then the affected tests under the same cap, with
+# the files changed since the branch's last merge commit (a slice's merge or a sync;
+# none, BASE), and says the wave's CI run runs the rest. Its full check: the hook.
+#
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
@@ -143,15 +148,31 @@ slice_check() {
   files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
 }
+# prd_quick: whether this is a quick check on a branch under the prd prefix
+# (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
+prd_quick() {
+  [[ $mode == quick && -n $prd_prefix && $(git branch --show-current 2>/dev/null) == "$prd_prefix"* ]]
+}
 # affected_check: whether this is a slice check on a slice branch with no Check
-# field and commands.affectedTests set (RISA-1254).
+# field, or a quick check on a prd branch, with commands.affectedTests set
+# (RISA-1254, RISA-1577).
 affected_check() {
   local files
   config_get commands.affectedTests > /dev/null 2>&1 || return 1
+  ! prd_quick || return 0
   files=$(slice_field) || return 1
   [[ -z $files ]]
 }
 top=$(git rev-parse --show-toplevel) || exit
+# On a prd branch a quick check's diff starts at the branch's last merge commit
+# (a slice's merge or a sync; RISA-1577): what came after it is the fix being
+# checked. No merge since the branch left the trunk: BASE, as for a slice.
+if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
+  stop=$(git -C "$top" rev-parse -q --verify "$trunk^{commit}" 2>/dev/null) ||
+    stop=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || stop=""
+  [[ -z $stop ]] || since_merge=$(git -C "$top" rev-list --first-parent --merges -n 1 HEAD --not "$stop" 2>/dev/null)
+  [[ -z ${since_merge:-} ]] || base=$since_merge
+fi
 if ((plan_steps)); then
   if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
@@ -408,8 +429,12 @@ elif affected_check; then
   changed_files
   narrow=1
   while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
-  if ((${#changed[@]})); then
+  if ((${#changed[@]})) && prd_quick; then
+    echo "A quick check on a prd branch runs the project's check without its tests, then the tests its ${#changed[@]} file(s) changed since ${base:0:7} (its last merge, or the trunk) affect (commands.affectedTests); the wave's CI run runs the rest."
+  elif ((${#changed[@]})); then
     echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
+  fi
+  if ((${#changed[@]})); then
     if ((${#named[@]})); then
       echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       own_files+=("${named[@]}")
@@ -427,6 +452,9 @@ elif affected_check; then
       say_capped
       if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
     fi
+  elif prd_quick; then
+    echo "A quick check on a prd branch with no file changed since ${base:0:7}: it runs the project's check without its tests, and no test; the wave's CI run runs the rest."
+    unit=(true)
   else
     echo "The slice has no Check field and changes no file against $base: the slice check runs the project's check without its tests, and no test."
     unit=(true)
