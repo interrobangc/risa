@@ -93,6 +93,10 @@ The dispatcher reads them every tick, so an edit counts at the next one with no 
 `RISA_USAGE_DRAIN` and `RISA_USAGE_STOP` override them, for both windows. Like `hub`, set
 it only once every project on the machine pins a release that reads it.
 
+`usage.notice` (same shape, no default: off when unset, a window left out off) is the
+watchdog's notice line: once per account and window, at or over its line, it pushes you a
+notice, kept on the hub so two machines don't both tell.
+
 ## A first project
 
 In a repo with no config, `risa init --name <slug> [--trunk <branch>] [--check <command>]
