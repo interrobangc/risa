@@ -1182,12 +1182,13 @@ _backlog_lock_taking() { :; }
 # and start time; the holder drops it when CMD ends, and a waiter takes over one
 # whose holder is gone (killed, or a reused pid) under the backlog lock's guard
 # (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
+# The lock is made with _mkdir_excl, never the mkdir command (RISA-1430).
 with_typegen_lock() {
   local dir=$1 lock me said="" status
   shift
   lock="$(git -C "$dir" rev-parse --absolute-git-dir)/$project_name-typegen.lock" || return 1
   me=${BASHPID:-$$}
-  until mkdir "$lock" 2>/dev/null && _typegen_lock_own "$lock" "$me"; do
+  until _mkdir_excl "$lock" && _typegen_lock_own "$lock" "$me"; do
     if [[ -z $said ]]; then
       echo "waiting for the typegen already running in $dir to finish (pid $(_typegen_lock_pid "$lock"); $lock)" >&2
       said=1
@@ -1199,6 +1200,12 @@ with_typegen_lock() {
   rm -rf "$lock"
   return "$status"
 }
+# _mkdir_excl DIR → makes DIR, false when it is there, through mkdir(2) itself
+# (Node's): the mkdir command isn't always exclusive. Ubuntu 26.04's (Rust
+# coreutils) checks first and takes a create that fails on a folder now there as
+# made, so two started at once both "made" one folder and both took the lock
+# (RISA-1430, CI on ubuntu-26.04). A folder already there costs no Node start.
+_mkdir_excl() { [[ ! -e $1 ]] && node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null; }
 # _typegen_lock_own LOCK PID → writes PID and its start time into LOCK.
 _typegen_lock_own() { printf '%s\n%s\n' "$2" "$(ps -p "$2" -o lstart= 2>/dev/null | xargs)" > "$1/holder.tmp" && mv "$1/holder.tmp" "$1/holder"; }
 # _typegen_lock_pid LOCK → the holder's pid, or nothing.
@@ -1226,7 +1233,7 @@ _take_dead_typegen_lock() {
   fi
   if _typegen_lock_dead "$lock"; then
     rm -rf "$lock"
-    if mkdir "$lock" 2>/dev/null && _typegen_lock_own "$lock" "$2"; then taken=0; fi
+    if _mkdir_excl "$lock" && _typegen_lock_own "$lock" "$2"; then taken=0; fi
   fi
   _drop_guard "$guard" "$owner"
   return "$taken"

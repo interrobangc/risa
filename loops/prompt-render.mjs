@@ -76,6 +76,7 @@ export const CASES = [
   ["slice", "T", "1", "--bogus"],
   ["hotfix", "h"],
   ["hotfix", "h", "the menu closes twice"],
+  ["hotfix", "r", "the menu closes twice"],
   ["backlog"],
   ["backlog", "--guide"],
   ["backlog", "--guide", "prd"],
@@ -141,6 +142,12 @@ export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
     // A worktree that exists without a stack wins over the plan's "Stack: yes".
     mkdirSync(join(main, ".loops/W-2"), { recursive: true });
     writeFileSync(join(main, ".loops/W-2/.env.loop"), "SLOT=\nBASE_BRANCH=prd/W\n");
+    // A hotfix the coordinator started (RISA-1562): its record's by renders the run-through.
+    mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
+    writeFileSync(
+      join(main, ".loops/.sessions/hotfix-r.json"),
+      JSON.stringify({ kind: "hotfix", topic: "r", by: "coordinator" }),
+    );
     writeFileSync(join(root, "brief.md"), "What's in hand: one PRD.\n");
     writeFileSync(join(root, "empty.md"), "  \n");
 
