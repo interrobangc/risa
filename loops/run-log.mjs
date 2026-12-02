@@ -33,13 +33,26 @@
 // same values for those fields (a verdict polled again on the same head).
 // A branch gives the topic when none is passed (slice/<t>/<n>, prd/<t>, …).
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { branchKinds } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 
 /** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */
 export const rotateOutcomes = ["opened", "failed", "closed", "replan", "refused"];
 export const noRotation = new Set(["failed", "refused"]);
+
+/**
+ * Where the run log is for ENV and the main checkout MAIN: RISA_RUN_LOG, else
+ * .run-log.jsonl beside the sessions folder (RISA_SESSIONS_DIR: the inbox runs outside a
+ * repo), else <main>/.loops/.run-log.jsonl. The hook's tag writer (heartbeat.mjs) and the
+ * standing sweep (cost-standing.mjs) both find it here.
+ * @param {NodeJS.ProcessEnv} env @param {string} [main]
+ */
+export function runLogPath(env, main) {
+  if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
+  if (env.RISA_SESSIONS_DIR) return join(dirname(env.RISA_SESSIONS_DIR), ".run-log.jsonl");
+  return join(main ?? ".", ".loops/.run-log.jsonl");
+}
 
 /** The topic of a branch: slice/<t>/<n>, prd/<t>, plan/<t> and hotfix/<t> give <t>; others none. */
 export function topicOfBranch(branch) {
