@@ -334,7 +334,9 @@ ${prd_cmd} <command>
     metrics [--since <date>] [--json]   how runs are going: slice and landing durations (count, median,
                               slowest), check times by mode, the flake rate by check and overall, and
                               how many reviewed heads Codex had findings on (out of credits apart),
-                              from .loops/.run-log.jsonl, the check log and the flake log; works anywhere
+                              from .loops/.run-log.jsonl, the check log and the flake log; works anywhere.
+                              metrics escapes [--since <date>] [--json]: the bugs filed within seven days of
+                              each landing (reopening, naming or touching its items' files), and the rate
     sync [--force]            merge dev into this PRD branch when its changes need it (shared or risky
                               files; Markdown isn't shared); --force merges anyway, when you need code
                               another PRD landed. Dev's CI lists always come in (a commit when no merge);
