@@ -61,10 +61,22 @@
 // environment carries no pid of its own), the record's pid when the input's
 // session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
 // conversation, or the daemon's other session, has another id); else none.
+//
+// Standing sessions' Claude ids (tagClaude, on every hook call of the live session,
+// before its heartbeat): a backlog, inbox, coordinator or tender record whose hook
+// input carries a session_id other than the record's `claudeTagged` appends run-log
+// event `session-claude` { sessionKind, name, id, transcript } (once per id) to
+// RISA_RUN_LOG, else .run-log.jsonl beside the sessions folder, then stores the id
+// as `claudeTagged`. A fresh start, a rotation, --continue and /clear each meet a hook
+// under their new id. The event's own `kind` is the event's, so the session's kind is
+// `sessionKind` (a tender or coordinator recorded as kind backlog: its name). A
+// subagent's call tags nothing; a failed append leaves the record, so the next retries.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
 import { claudeInput } from "./host.mjs";
+import { appendEvent, holds, makeEvent } from "./run-log.mjs";
+import { writeRecord } from "./sessions.mjs";
 
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
 const MAX_RUNNING = 20;
@@ -363,6 +375,56 @@ export function sessionPidFor(env, record, input) {
   return id && id === env.RISA_SESSION_ID && id === record.sessionId ? pid : null;
 }
 
+/** The record kinds whose Claude ids are tagged: the standing sessions. */
+const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
+
+/**
+ * The `session-claude` event's fields for a hook INPUT of RECORD (named NAME), or
+ * null when it tags nothing: not a standing kind, a subagent's call, no session id or
+ * transcript, or the id the record has already tagged. Pure.
+ * @param {any} record @param {string} name @param {unknown} input
+ * @returns {{ sessionKind: string, name: string, id: string, transcript: string } | null}
+ */
+export function claudeTag(record, name, input) {
+  if (!record || typeof record !== "object" || !STANDING.has(record.kind)) return null;
+  const c = claudeInput(input);
+  if (!c || c.agent || !c.sessionId || !c.transcript) return null;
+  if (c.sessionId === record.claudeTagged) return null;
+  const sessionKind =
+    record.kind === "backlog" && (name === "tender" || name === "coordinator") ? name : record.kind;
+  return { sessionKind, name, id: c.sessionId, transcript: c.transcript };
+}
+
+/**
+ * Tags the live session's Claude id (claudeTag), for a hook whose pid sessionPidFor
+ * gave: appends the event, then stores `claudeTagged` while the record is still PID's.
+ * Returns whether it stored. Never throws.
+ * @param {unknown} input @param {NodeJS.ProcessEnv} env @param {any} record @param {number} pid
+ */
+export function tagClaude(input, env, record, pid) {
+  try {
+    const name = env.RISA_SESSION_NAME;
+    const sessions = env.RISA_SESSIONS_DIR;
+    if (!name || !sessions) return false;
+    const fields = claudeTag(record, name, input);
+    if (!fields) return false;
+    const log = env.RISA_RUN_LOG || join(dirname(sessions), ".run-log.jsonl");
+    if (!appendEvent(log, "session-claude", fields, { once: ["id"] })) {
+      // Not written: already there (another hook's), else a failed write that stores nothing.
+      let text = "";
+      try {
+        text = readFileSync(log, "utf8");
+      } catch {
+        return false;
+      }
+      if (!holds(text, makeEvent("session-claude", fields), ["id"])) return false;
+    }
+    return !!writeRecord(sessions, name, { claudeTagged: fields.id }, { ifPid: pid });
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The hook's heartbeat write for one input. Returns whether it wrote. Throws on
  * anything unreadable (the caller swallows it).
@@ -374,6 +436,7 @@ export function recordHeartbeat(input, env, now, session) {
   const pid = sessionPidFor(env, session, input);
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !pid || !sessions || !nameOk(name)) return false;
+  tagClaude(input, env, session, pid);
   const event = heartbeatEvent(input, dirname(sessions));
   if (!event) return false;
   const dir = join(heartbeatDirOf(sessions), name);
