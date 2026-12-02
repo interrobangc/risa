@@ -1,11 +1,12 @@
 // land.sh's CI gate (land.test.mjs has the rest): the throwaway repo is land-fixture.mjs's.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { spawnGroup } from "./test-temp.mjs";
 
 useLandRepo();
 
@@ -432,7 +433,7 @@ describe("land.sh's CI gate", () => {
         JSON.stringify({ byCommit: {}, requested: verdict("green") }),
       );
       let out = "";
-      const child = spawn(
+      const child = spawnGroup(
         "bash",
         ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
         {
