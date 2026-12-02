@@ -4,6 +4,36 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.6.10
+
+### Changes a project may need to act on
+
+- **A fixes topic cuts a wave only at the wave minimum:** a non-urgent fixes topic now starts, and rotates into its next wave, only with the wave minimum of items waiting (default 3, was 1); under it the hand-over closes the topic and frees its lane. `fixes-urgent` is exempt. The minimum is the stored `risa dispatch --wave-min <n>` (read every tick, no restart), else `RISA_FIXES_MIN`, else 3. New `risa dispatch --wave-go <topic> --by user|coordinator --why <text>` lets one wave through below the minimum (the start or hand-over spends it and logs who and why; `none` takes it back). A project with fixes topics expects them to wait for three items, or sets the minimum (RISA-1658).
+- **A tier-none landing runs its tooling tests at the queue's head:** with the landing queue live, `risa land` at tier none asks the check plan about the landing's changed files; a tooling change runs `commands.toolingTests` (else the check command) in the branch's worktree on its tip, and a red run refuses as a red CI verdict does (exit 5). A change to Markdown only, or no live queue, runs nothing; a tip moved under its tests is refused. A project may set `commands.toolingTests` (RISA-1585).
+- **`risa pr` opens a PR on an unsynced branch:** where the landing queue is live it no longer demands a synced branch (RISA-1584).
+- **A failed peers install refuses the link:** on a postgres-hub machine a failed peers install refuses `risa install`'s link, and a `HubDown` names `risa install <version>` as the repair (RISA-1678).
+- **A fresh session clears the last one's handed-off list:** a continued session keeps it (RISA-1635).
+- **A filing into a topic with no PRD row, or a done one, is refused,** so a retired topic is not refilled or restarted (RISA-1623).
+- **`risa land` refuses an unsynced tip on a known dev brake before it asks CI** (RISA-1685).
+
+### Other changes
+
+- **Ship finds a finished CI run past GitHub's lagging `--commit` listing:** ship's CI check (on the base and on the release commit) and its CI wait merge the repo's newest runs, kept to the commit, with `gh run list --commit`, which can miss a green run for minutes to hours, so ship no longer says "no CI run" and waits on a run that passed. A project does nothing (RISA-1712).
+- **CI finds a just-started run:** `risa ci run` merges the repo's newest runs, kept to the ref, with GitHub's `--branch` listing, which can miss a run for minutes, so it no longer says "no run started" and `risa land` no longer refuses its gate. A project does nothing (RISA-1700, RISA-1699).
+- **Only sessions the user talks to get the flavor line and rank prefix:** backlog, inbox and user-started hotfix sessions keep them; orchestrator, plan, recover and agent-started hotfix sessions get neither. A project does nothing (RISA-1688).
+- **The ship's merge-back keeps its queue entry:** a hold child renews the entry from enter to leave and a place check before the push waits for the head again or joins again, redoing the fetch and merge. A project does nothing (RISA-1431).
+- **A PR landing's quarantine commit runs under the landing queue's lock:** a resume owing it takes the queue, and a re-entry is never hot. A project does nothing (RISA-1578, RISA-1583).
+- **Hub calls read results past 1 MB:** a project's whole cost ledger no longer kills the hub child and reports a timeout; an overflow is reported as one naming the limit (the buffer is 512 MiB). A project does nothing.
+- **A slice check's expected time comes from the checks nearest it in test files,** so a small one takes the short slot (RISA-1614).
+- **A gated command prints each notice once per session, newest first** (RISA-1627).
+- **A slice check lists only the slice's own changes after it merges the trunk,** and `changed-list.mjs` resolves its files against Vitest's root (RISA-1474).
+- **A slice check runs the prompt tests when a sourced prompt script changes** (RISA-1404).
+- **An account swap unpins the lanes of every repo on the machine** (RISA-1639).
+- **`risa test-db use` and `create` with no name name the worktree they run in** (RISA-1582).
+- **A landed slice's leftover watch action raises no stuck-orchestrator question** (RISA-1581).
+- **The unsynced landing's report names the Markdown files both sides changed** (RISA-1482).
+- **The ship smoke's failure line drops install's unknown-entry notes,** so the cause shows (RISA-1534).
+
 ## v0.6.9
 
 ### Changes a project may need to act on

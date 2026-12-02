@@ -1,10 +1,11 @@
 // The flavor line at the end of the prompts the user talks to (prompt.sh's exit
-// path, flavor.mjs's `line`; RISA-914): backlog (its drawn admiral), orchestrator,
-// plan, hotfix, inbox and recover, each for its session's name; none for slice and
-// tidy, under the `none` flavor, or on a failed render. On a throwaway sample
+// path, flavor.mjs's `line`; RISA-914, RISA-1688): backlog (its drawn admiral),
+// inbox, and a hotfix the user started, each for its session's name; none for
+// orchestrator, plan, recover, an agent-started hotfix, slice and tidy, under the
+// `none` flavor, or on a failed render. On a throwaway sample
 // repo, with the machine config at a temp file or none.
 import { spawnSync } from "node:child_process";
-import { realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine, personaFor } from "./flavor.mjs";
@@ -19,6 +20,9 @@ const PLAN = "# Plan: T\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests:
 makeRepo(main, { files: { "work/plans/T-plan.md": PLAN, "work/plans/T-prd.md": "# PRD: T\n" } });
 const NONE = join(root, "machine-none.json");
 writeFileSync(NONE, JSON.stringify({ flavor: "none", repos: [] }));
+// A hotfix an agent started (its record's by, prd.sh hotfix --by).
+mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
+writeFileSync(join(main, ".loops/.sessions/hotfix-a.json"), JSON.stringify({ kind: "hotfix", by: "agent" }));
 
 /** Run prompt.sh with ARGS; MACHINE is RISA_MACHINE_CONFIG (empty: none). */
 const prompt = (/** @type {string[]} */ args, { machine = "", captain = "" } = {}) =>
@@ -38,12 +42,9 @@ const lineFor = (/** @type {string} */ role, /** @type {string} */ name) =>
   flavorLine(role, personaFor(role, name));
 
 // Each prompt the user talks to: its arguments, and the line it ends with.
-const SIX = [
-  { args: ["orchestrator", "T"], line: lineFor("prd", "prd-T") },
-  { args: ["plan", "T"], line: lineFor("plan", "plan-T") },
+const TALKED_TO = [
   { args: ["hotfix", "h", "the menu closes twice"], line: lineFor("hotfix", "hotfix-h") },
   { args: ["inbox"], line: lineFor("inbox", "inbox") },
-  { args: ["recover"], line: lineFor("recovery", "recover") },
   {
     args: ["backlog"],
     captain: "Janeway",
@@ -53,7 +54,7 @@ const SIX = [
 
 describe("the flavor line in the prompts", () => {
   it("ends each prompt the user talks to with its role's line", () => {
-    for (const { args, line, captain } of SIX) {
+    for (const { args, line, captain } of TALKED_TO) {
       const r = prompt(args, { captain });
       expect(r.status, args.join(" ")).toBe(0);
       expect(line).toMatch(/^- You are \w[\w ]* \w+: /);
@@ -61,13 +62,21 @@ describe("the flavor line in the prompts", () => {
       expect(r.stdout.split(line).length, args.join(" ")).toBe(2);
     }
     expect(prompt(["backlog"], { captain: "Janeway" }).stdout).toContain("- You are Admiral Janeway: ");
-    expect(prompt(["orchestrator", "T"]).stdout).toContain(
-      `- You are Captain ${personaFor("prd", "prd-T")?.name}: `,
+    expect(prompt(["hotfix", "h"]).stdout).toContain(
+      `- You are Lieutenant Commander ${personaFor("hotfix", "hotfix-h")?.name}: `,
     );
   });
 
-  it("gives slice, tidy and the backlog's guide none", () => {
-    for (const args of [["slice", "T", "1"], ["tidy"], ["backlog", "--guide"]]) {
+  it("gives the prompts the user doesn't talk to none (RISA-1688)", () => {
+    for (const args of [
+      ["orchestrator", "T"],
+      ["plan", "T"],
+      ["recover"],
+      ["hotfix", "a", "the menu closes twice"],
+      ["slice", "T", "1"],
+      ["tidy"],
+      ["backlog", "--guide"],
+    ]) {
       const r = prompt(args, { captain: "Janeway" });
       expect(r.status, args.join(" ")).toBe(0);
       expect(r.stdout, args.join(" ")).not.toContain("- You are ");
@@ -80,7 +89,7 @@ describe("the flavor line in the prompts", () => {
   });
 
   it("gives none under the none flavor", () => {
-    for (const { args, captain } of SIX) {
+    for (const { args, captain } of TALKED_TO) {
       const r = prompt(args, { captain, machine: NONE });
       expect(r.status, args.join(" ")).toBe(0);
       expect(r.stdout, args.join(" ")).not.toContain("- You are ");

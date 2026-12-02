@@ -1137,7 +1137,7 @@ describe("pnpm prd context", () => {
     }
   });
 
-  it("--all --json gives each row its flavor label: starfleet's, and null under none", () => {
+  it("--all --json gives each row its flavor label: starfleet's, and null under none or for a session the user doesn't talk to", () => {
     const child = spawn("sleep", ["600"], { stdio: "ignore" });
     try {
       const started = new Date().toISOString();
@@ -1146,6 +1146,7 @@ describe("pnpm prd context", () => {
         JSON.stringify({ pid: child.pid, kind: "backlog", started, remote: "Adm Morrow · backlog (sample)" }),
       );
       writeFileSync(join(sessions, "prd-x.json"), JSON.stringify({ pid: child.pid, kind: "prd", started }));
+      writeFileSync(join(sessions, "inbox.json"), JSON.stringify({ pid: child.pid, kind: "inbox", started }));
       mkdirSync(context);
       writeFileSync(join(context, "prd-x.json"), JSON.stringify({ pid: child.pid, size: 50_000 }));
       const listed = (flavor) => {
@@ -1155,16 +1156,19 @@ describe("pnpm prd context", () => {
         return Object.fromEntries(JSON.parse(out.stdout).map((r) => [r.name, r]));
       };
       const starfleet = listed("starfleet");
-      const prd = label(personaFor("prd", "prd-x", "starfleet"));
-      expect(prd).not.toBe("");
+      const inbox = label(personaFor("inbox", "inbox", "starfleet"));
+      expect(inbox).not.toBe("");
       expect(starfleet.backlog.label).toBe("Admiral Morrow");
-      expect(starfleet["prd-x"].label).toBe(prd);
+      expect(starfleet.inbox.label).toBe(inbox);
+      // No persona for an orchestrator: the user doesn't talk to it (RISA-1688).
+      expect(starfleet["prd-x"].label).toBeNull();
       const none = listed("none");
       expect(none.backlog.label).toBeNull();
-      expect(none["prd-x"].label).toBeNull();
+      expect(none.inbox.label).toBeNull();
       // Every other field the same under either flavor.
       const rest = (/** @type {any} */ r) => ({ ...r, label: undefined });
-      for (const name of ["backlog", "prd-x"]) expect(rest(none[name])).toEqual(rest(starfleet[name]));
+      for (const name of ["backlog", "inbox", "prd-x"])
+        expect(rest(none[name])).toEqual(rest(starfleet[name]));
       expect(starfleet["prd-x"]).toMatchObject({ size: 50_000, limit: 120_000, hard: 225_000, over: false });
     } finally {
       child.kill();

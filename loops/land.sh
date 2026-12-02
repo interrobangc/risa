@@ -117,6 +117,12 @@
 # no queue call, but for a PR landing's quarantine commit still owed (no `quarantined`
 # in the journal): it enters (never hot) at its dev-sync step, makes the commit at the
 # head and leaves. Not live, none of this runs.
+# The tooling gate (tooling_gate; RISA-1585): with the queue live, a tier-none landing
+# whose changed files (against the synced trunk) check-plan's quick mode calls tooling
+# runs the project's tooling tests (commands.toolingTests, else its check) at the head,
+# in the branch's worktree on its tip, in a check lease: green lands (its check line
+# says so), red refuses as a red CI verdict does (exit 5, the command's last lines on
+# stderr), each run a land-tooling run-log line. Docs only, or not live: nothing runs.
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -648,7 +654,10 @@ trunk_needs_sync() {
 # the entry's place first (queue_place): no longer the head, the gate stops the same
 # way and returns with queue_back set, for queue_reenter.
 run_gate() {
-  [[ -n $tier && $tier != none ]] || return 0
+  if [[ -z $tier || $tier == none ]]; then
+    [[ $tier != none ]] || tooling_gate
+    return 0
+  fi
   local out code=0 tip0 key value land_ok="" kind="" ran="" at="" pid every=${RISA_LAND_WATCH:-30} waited=0
   tip0=$(git -C "$main" rev-parse "$branch")
   gate_base=$(git -C "$main" rev-parse "$drift_ref")
@@ -707,6 +716,62 @@ run_gate() {
   [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || die "$branch's tip moved during the gate: nothing landed"
   gate_kind=$kind
   checkline="CI $kind at $ran on ${at:0:7} (run $gate_run)"
+  echo "check: $checkline"
+}
+# tooling_gate → run_gate at tier none (RISA-1585): with the landing queue live (so at
+# its head, after its sync), check-plan.mjs --mode quick reads the landing's changed
+# files against the synced trunk, Markdown left out (it counts loops/docs/*.md as
+# tooling); its tooling line non-zero, the project's tooling tests
+# (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
+# worktree on its tip, in a check lease, once a tip (a re-entry doesn't rerun them).
+# Their exit code is the gate's verdict: green sets the check line; red refuses as a red
+# CI verdict does (exit 5, the command's last lines on stderr; 75 when no check lease
+# came free); a tip that moved meanwhile refuses as the CI gate's does. Each run is a
+# land-tooling run-log line. Docs only, or not live: nothing.
+tooling_tested=""
+tooling_gate() {
+  [[ -n $queue_live ]] || return 0
+  local tip plan cmd log pid changed_files rc=0 started=$SECONDS
+  tip=$(git -C "$main" rev-parse "$branch")
+  [[ $tip != "$tooling_tested" ]] || return 0
+  changed_files=$(git -C "$main" diff --name-only "$drift_ref...$branch") ||
+    die "couldn't read $branch's changed files for its tooling tests: nothing landed"
+  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" || true)
+  [[ -n $changed_files ]] || return 0
+  plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") ||
+    die "check-plan.mjs couldn't read $branch's changed files for its tooling tests: nothing landed"
+  [[ $(sed -n 2p <<< "$plan") != 0 ]] || return 0
+  cmd=$(project_command toolingTests 2>/dev/null) || cmd=$(project_command check) ||
+    die "the config sets neither commands.toolingTests nor commands.check, for $branch's tooling tests: nothing landed"
+  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] ||
+    die "$branch changes tooling, whose tests run in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
+  echo "tier none, and $branch changes tooling: running its tooling tests (\`$cmd\`) on ${tip:0:7} at the landing queue's head"
+  log=$(mktemp "${TMPDIR:-/tmp}/risa-land-tooling.XXXXXX")
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$land_here/lease.sh" run check --label "tooling tests of $branch" -- \
+    bash -c 'cd "$1" && eval "$2"' tooling-tests "$dir" "$cmd") > "$log" 2>&1 &
+  pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$log"; exit 143' TERM INT
+  wait "$pid" || rc=$?
+  trap - TERM INT
+  trap land_log_end EXIT
+  run_log land-tooling "branch=$branch" "tip=$tip" "exit:=$rc" "seconds:=$((SECONDS - started))"
+  if ((rc)); then
+    tail -n 20 "$log" >&2
+    rm -f "$log"
+    refuse_cause=ci
+    if ((rc == 75)); then
+      refuse_why="no check lease came free for $branch's tooling tests (or they exited 75): nothing landed; land again"
+      echo "$refuse_why" >&2
+      exit 75
+    fi
+    refuse_why="the tooling tests (\`$cmd\`) failed on ${tip:0:7} (exit $rc): nothing landed"
+    echo "$refuse_why" >&2
+    exit 5
+  fi
+  rm -f "$log"
+  [[ $(git -C "$main" rev-parse "$branch") == "$tip" ]] || die "$branch's tip moved during the tooling tests: nothing landed"
+  tooling_tested=$tip
+  checkline="tooling tests (\`$cmd\`) passed on ${tip:0:7}"
   echo "check: $checkline"
 }
 # rerun_flake TIP RUN → the one rerun: the gate refused on a flake in the branch's

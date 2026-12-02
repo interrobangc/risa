@@ -50,10 +50,12 @@
 # The parts are sourced, not run: they share this shell's arguments and
 # variables, and a part that exits ends the script.
 # The flavor line (flavor.mjs's `line`, RISA-914) ends each prompt the user talks
-# to: backlog (its admiral, RISA_CAPTAIN), orchestrator, plan, hotfix, inbox and
-# recover, each for its session's name. It goes through this script's exit path,
-# so no part prints it: only on exit 0, and nothing under the `none` flavor or
-# when it doesn't render. Slice, tidy, tender, coordinator, skeptic and the backlog's --guide get none.
+# to (RISA-1688): backlog (its admiral, RISA_CAPTAIN), inbox, and a hotfix the user
+# started (its record's by: user, or none), each for its session's name. It goes
+# through this script's exit path, so no part prints it: only on exit 0, and
+# nothing under the `none` flavor or when it doesn't render. Orchestrator, plan,
+# recover, an agent-started hotfix, slice, tidy, tender, coordinator, skeptic and
+# the backlog's --guide get none.
 # prompt-golden.test.mjs holds every kind's output byte for byte.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -63,10 +65,11 @@ kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy
 flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
-  orchestrator) flavor_role=prd flavor_name=prd-${2:-} ;;
-  plan | hotfix) flavor_role=$kind flavor_name=$kind-${2:-} ;;
+  hotfix)
+    flavor_by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-${2:-}" by 2>/dev/null) || flavor_by=""
+    [[ -n $flavor_by && $flavor_by != user ]] || flavor_role=hotfix flavor_name=hotfix-${2:-}
+    ;;
   inbox) flavor_role=inbox flavor_name=inbox ;;
-  recover) flavor_role=recovery flavor_name=recover ;;
 esac
 flavor_end() {
   local rc=$? line=""

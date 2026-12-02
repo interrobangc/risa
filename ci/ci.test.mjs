@@ -24,7 +24,7 @@ import {
 } from "./ci.mjs";
 import { brakeNotice } from "./blame.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
-import { findTrunkVerdict, isVerdict } from "./ci-runs.mjs";
+import { commitRuns, findTrunkVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
@@ -410,6 +410,47 @@ describe("ci run", () => {
     const w = world({ afterPush: [] });
     expect(await request(w)).toBe(EXIT.unknown);
     expect(w.lines.at(-1)).toMatch(/no run started/);
+  });
+
+  it("finds its run when GitHub's --branch listing lags behind the unfiltered one (RISA-1700)", async () => {
+    const w = world();
+    const gh = w.io.gh;
+    w.io.gh = (args) =>
+      args[1] === "list" && args.includes("--branch") ? { ok: true, out: "[]" } : gh(args);
+    expect(await request(w)).toBe(EXIT.green);
+    expect(w.lines.join("\n")).not.toMatch(/no run started/);
+  });
+
+  it("keeps the unfiltered listing to its own ref", async () => {
+    const w = world({ afterPush: [{ ...running, headBranch: "ci/unit/slice-other-1" }] });
+    const gh = w.io.gh;
+    w.io.gh = (args) =>
+      args[1] === "list" && args.includes("--branch") ? { ok: true, out: "[]" } : gh(args);
+    expect(await request(w)).toBe(EXIT.unknown);
+    expect(w.lines.at(-1)).toMatch(/no run started/);
+  });
+});
+
+describe("the runs on a commit (RISA-1712)", () => {
+  const sha = "a".repeat(40);
+  const run = (/** @type {number} */ id, headSha = sha) => ({ databaseId: id, headSha });
+  /** @param {any} fresh @param {any} filtered */
+  const lister = (fresh, filtered) => (/** @type {any} */ _io, /** @type {string[]} */ args) =>
+    args.includes("--commit") ? filtered : fresh;
+
+  it("merges the repo's newest runs, kept to the commit, with GitHub's --commit listing", () => {
+    const got = commitRuns(
+      /** @type {any} */ ({}),
+      sha,
+      lister([run(3), run(4, "b".repeat(40))], [run(3), run(1)]),
+    );
+    expect(got?.map((r) => r.databaseId)).toEqual([3, 1]);
+  });
+
+  it("is null only when neither listing can be read", () => {
+    expect(commitRuns(/** @type {any} */ ({}), sha, lister(null, null))).toBeNull();
+    expect(commitRuns(/** @type {any} */ ({}), sha, lister(null, [run(1)]))?.length).toBe(1);
+    expect(commitRuns(/** @type {any} */ ({}), sha, lister([run(2)], null))?.length).toBe(1);
   });
 });
 

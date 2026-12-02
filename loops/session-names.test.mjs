@@ -99,16 +99,38 @@ describe("session.sh names the session for the outside", () => {
     expect(record("backlog")).toMatchObject({ kind: "backlog", remote: "Janeway" });
   });
 
-  it("an orchestrator: `Capt <its hashed name> · prd-t (<project>)`, the same on a second start", () => {
-    const shown = `${shortLabel(personaFor("prd", "prd-t"))} · prd-t (${PROJECT})`;
-    expect(shortLabel(personaFor("prd", "prd-t"))).toMatch(/^Capt \S+$/);
+  it("a hotfix the user started: `Lcdr <its hashed name> · hotfix-t (<project>)`, the same on a second start", () => {
+    const shown = `${shortLabel(personaFor("hotfix", "hotfix-t"))} · hotfix-t (${PROJECT})`;
+    expect(shortLabel(personaFor("hotfix", "hotfix-t"))).toMatch(/^Lcdr \S+$/);
     for (let i = 0; i < 2; i++) {
-      const r = wrap("prd-t", ["--remote-control", "prd-t", "x"], { RISA_TAB_TITLE: "always" });
+      const r = wrap("hotfix-t", ["--remote-control", "hotfix-t", "x"], { RISA_TAB_TITLE: "always" });
       expect(after(r.args, "--remote-control")).toBe(shown);
       expect(after(r.args, "--name")).toBe(shown);
       expect(r.stdout).not.toContain("\x1b]0;");
-      expect(record("prd-t").remote).toBe("prd-t");
+      expect(record("hotfix-t").remote).toBe("hotfix-t");
     }
+  });
+
+  it("a session the user doesn't talk to wears no persona (RISA-1688)", () => {
+    for (const name of ["prd-t", "plan-t", "slice-t-1"]) {
+      const r = wrap(name, ["--remote-control", name, "x"]);
+      expect(after(r.args, "--remote-control"), name).toBe(`${name} (${PROJECT})`);
+      expect(after(r.args, "--name"), name).toBe(`${name} (${PROJECT})`);
+    }
+    // A hotfix an agent started (its record's by, prd.sh hotfix --by).
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "hotfix-a.json"),
+      JSON.stringify({ kind: "hotfix", topic: "a", by: "agent" }),
+    );
+    const r = wrap("hotfix-a", ["--remote-control", "hotfix-a", "x"]);
+    expect(after(r.args, "--remote-control")).toBe(`hotfix-a (${PROJECT})`);
+    expect(personaOf({ name: "hotfix-a", kind: "hotfix", by: "coordinator" })).toBeNull();
+    expect(personaOf({ name: "hotfix-a", kind: "hotfix", by: "user" })).toEqual(
+      personaFor("hotfix", "hotfix-a"),
+    );
+    expect(personaOf({ name: "inbox", kind: "inbox" })).toEqual(personaFor("inbox", "inbox"));
+    expect(personaOf({ name: "recover", kind: "recovery" })).toBeNull();
   });
 
   it("a `backlog - <name>` request session gets the project and no persona", () => {
@@ -164,7 +186,7 @@ describe("session.sh names the session for the outside", () => {
       const r = wrap("prd-t", ["--remote-control", "prd-t", flag, "mine", "x"]);
       expect(r.args.filter((a) => a === "--name" || a === "-n")).toEqual([flag]);
       expect(after(r.args, flag)).toBe("mine");
-      expect(after(r.args, "--remote-control")).toMatch(/^Capt \S+ · prd-t \(/);
+      expect(after(r.args, "--remote-control")).toBe(`prd-t (${PROJECT})`);
     }
   });
 
@@ -182,9 +204,9 @@ describe("a display name read back (RISA-1039)", () => {
 
   it("leads with the abbreviated rank: `Adm Morrow · backlog (caretook)`", () => {
     expect(displayName({ ...main, remote: "Morrow" })).toBe("Adm Morrow · backlog (caretook)");
-    const lt = personaFor("slice", "slice-x");
-    expect(displayName({ name: "slice-x", kind: "slice", remote: "slice-x", project: P })).toBe(
-      `${shortLabel(lt)} · slice-x (caretook)`,
+    const lcdr = personaFor("hotfix", "hotfix-x");
+    expect(displayName({ name: "hotfix-x", kind: "hotfix", remote: "hotfix-x", project: P })).toBe(
+      `${shortLabel(lcdr)} · hotfix-x (caretook)`,
     );
   });
 
@@ -331,9 +353,19 @@ describe("a pushed question carries the asking session's label", () => {
     return r.stdout.split("\n")[1];
   };
 
-  it("an orchestrator's push leads with its captain; the ask holds the bare question", () => {
-    const captain = label(personaFor("prd", "prd-t"));
-    expect(ask({ RISA_SESSION_NAME: "prd-t" })).toBe(`Now send a PushNotification: ${captain} · demo: ${Q}`);
+  it("a user-started hotfix's push leads with its persona; the ask holds the bare question", () => {
+    const officer = label(personaFor("hotfix", "hotfix-t"));
+    expect(ask({ RISA_SESSION_NAME: "hotfix-t" })).toBe(
+      `Now send a PushNotification: ${officer} · demo: ${Q}`,
+    );
+  });
+
+  it("an orchestrator's push, or an agent-started hotfix's, has no label (RISA-1688)", () => {
+    const bare = `Now send a PushNotification: demo: ${Q}`;
+    expect(ask({ RISA_SESSION_NAME: "prd-t" })).toBe(bare);
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "hotfix-a.json"), JSON.stringify({ kind: "hotfix", by: "coordinator" }));
+    expect(ask({ RISA_SESSION_NAME: "hotfix-a" })).toBe(bare);
   });
 
   it("the main backlog's leads with its record's admiral", () => {
@@ -346,7 +378,7 @@ describe("a pushed question carries the asking session's label", () => {
 
   it("no label under none, without a session, or for a request session", () => {
     const bare = `Now send a PushNotification: demo: ${Q}`;
-    expect(ask({ RISA_SESSION_NAME: "prd-t", RISA_MACHINE_CONFIG: noneConfig })).toBe(bare);
+    expect(ask({ RISA_SESSION_NAME: "hotfix-t", RISA_MACHINE_CONFIG: noneConfig })).toBe(bare);
     expect(ask()).toBe(bare);
     expect(ask({ RISA_SESSION_NAME: "backlog-triage" })).toBe(bare);
   });
