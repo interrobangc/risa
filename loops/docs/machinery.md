@@ -8,24 +8,24 @@ What runs `{{prd}}` (`loops/`).
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`** ticks per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h; asks tidy retires done topics' reports.
-- **The keep-alive** reopens the inbox and each work repo's backlog session homed here when dead, and cycles a managed tender/coordinator a newer linked release's prompt changed (`release-cycle`).
-- **The tender** (off: `RISA_TENDER=off`) acts on `{{prd}} tend`, files reports, ingests, hands stalls to the coordinator (`{{prd}} coordinator`, hub only).
+- **`{{prd}} dispatch`** ticks per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h; asks tidy (the watchdog's too) retires done topics' and landed reports; `--pause --until RISA-n` lifts on release.
+- **The keep-alive** reopens a dead inbox and the backlog sessions homed here, and cycles a managed tender/coordinator a newer linked release's prompt changed (`release-cycle`).
+- **The tender** (`RISA_TENDER=off`) acts on `{{prd}} tend`, files reports, ingests, hands stalls to `{{prd}} coordinator` (hub only).
 - **Fixes lanes:** 1 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first; idle end.
-- **The stuck watch** asks once per stalled run-through orchestrator: **quiet** (no heartbeat 30 min), an unhandled watch action, or **notified** (notice, no turn 10 min).
-- **The fleet,** at home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed prd/plan lanes rotate/reopen/resume; places offers. `{{prd}} fleet`; `fleet queue`: offers.
+- **The stuck watch** asks once per stalled orchestrator: **quiet** (no heartbeat 30 min), unhandled watch action, or **notified** (notice, no turn 10 min).
+- **The fleet,** at home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed prd/plan lanes rotate/reopen/resume; places offers. `{{prd}} fleet`, `fleet queue`.
 - **A start's account:** most headroom; dry: moves.
-- **The stop mark:** `--stop`, `--restart` mark `stopped` (`.dispatch.json`); ends in `.dispatch.log`; a gone pid unmarked crashed.
+- **The stop mark:** `--stop`, `--restart` mark `stopped` (`.dispatch.json`); ends: `.dispatch.log`; a gone pid unmarked crashed.
 
 ## The load gate
 
-Busy: the 5-min load over `RISA_LOAD_BUSY` (twice the cores; 30 for quick and slice checks, starts). They wait ≤ `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns; dispatch waits. Unread isn't busy; `RISA_LOAD_GATE=off`.
+Busy: the 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for quick and slice checks, starts). They wait ≤ `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns; dispatch waits. Unread isn't busy; `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
 A `session.sh` session has `.loops/.sessions/<name>.json` till its worktree goes; live is its pid. Console mail (not `backlog`): `.loops/.messages-to/<name>/`. `{{prd}} bye` finds the caller's role there (a `slice/` loop only reports), lists what's open (exit 3) or ends it.
 
-**`{{prd}} activity --json`**: live ones' state, commands, subagents, jobs, `userAt`. Headless (`claude --bg`): `loops/headless.mjs`.
+**`{{prd}} activity --json`**: live ones' state, commands, subagents, jobs, `userAt`. Headless (`--bg`): `loops/headless.mjs`.
 
 ### Allowed commands
 

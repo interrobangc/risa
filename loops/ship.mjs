@@ -5,7 +5,8 @@
 // deploys; this module knows nothing of them).
 //
 //   PHASES                       check, ship, smoke, notify, each with its hook
-//                                (shipCheck, ship, shipSmoke, shipNotify). Each hook
+//                                (shipCheck, ship, shipSmoke, shipNotify), then record,
+//                                built in (no hook: recordPhase). Each hook
 //                                is called with the version as its argument and
 //                                RISA_SHIP_VERSION set, through hooks.mjs's startHook.
 //                                RISA_SHIP_AT (RISA-1453): --at's sha for every hook;
@@ -37,6 +38,17 @@
 //                                finished one ends with the hooks' step= facts (stepsOf),
 //                                as the command's output does
 //   shipAtOf(record)             pure: the tip=<sha> fact of RECORD's passed check, or null
+//   previousTag(tags, version)   pure: the highest v<x> tag below v<version>, or null
+//   noticeText(name, version, items)   pure: the message a waiting project gets
+//   recordPhase(version, opts)   the built-in record phase (chore-automation): with a
+//                                v<version> tag, the release's hub record (releases.mjs
+//                                putRelease: the ids in the commit subjects since the
+//                                previous tag; none: the whole history), then one message
+//                                (message.mjs send) to each project an item's `notify`
+//                                names. Facts: release=<project>@<version> (<n> items),
+//                                told=<project> (RISA-n, …). No such tag: it records
+//                                nothing (release=none). A throw (a down hub, a refused
+//                                send) fails the phase with its line.
 //   runShip(version, { dryRun, from, at })   the command; resolves to its exit code
 //
 // CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>] [--no-link]   (prd ship;
@@ -48,20 +60,24 @@
 // shipped, 1 a phase failed, 2 refused (usage, a pre-check, finished, running). One
 // report (topic ship) in the asks when the ship finishes or a phase fails; --dry-run
 // runs only the check phase, writes no record and files no report.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { createAsk } from "./asks.mjs";
 import { isVersion, loadConfigOrExit, toolCmd } from "./config.mjs";
 import { startHook } from "./hooks.mjs";
 import { isMain } from "./is-main.mjs";
+import { compareVersions } from "./link-check.mjs";
+import { itemsBetween, notices, putRelease } from "./releases.mjs";
 
-/** The phases, in order, and each one's hook. */
+/** The phases, in order, and each one's hook (null: built in, run by the runner). */
 export const PHASES = Object.freeze([
   { name: "check", hook: "shipCheck" },
   { name: "ship", hook: "ship" },
   { name: "smoke", hook: "shipSmoke" },
   { name: "notify", hook: "shipNotify" },
+  { name: "record", hook: null },
 ]);
 const NAMES = PHASES.map((p) => p.name);
 /** How many of a failed hook's last output lines the record and report keep. */
@@ -102,15 +118,17 @@ export function nextPhases(record, { from } = {}) {
   return { kept, run: NAMES.slice(kept.length) };
 }
 
+/** The main checkout: RISA_MAIN, else git's first worktree, else the current folder. */
+const mainCheckout = (env = process.env) => {
+  if (env.RISA_MAIN) return env.RISA_MAIN;
+  const r = spawnSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8" });
+  return (r.status === 0 && /^worktree (.+)$/m.exec(r.stdout)?.[1]) || process.cwd();
+};
+
 /** The ships folder: RISA_SHIPS_DIR, else the main checkout's .loops/.ships. */
 export function shipsDir(env = process.env) {
   if (env.RISA_SHIPS_DIR) return env.RISA_SHIPS_DIR;
-  let main = env.RISA_MAIN;
-  if (!main) {
-    const r = spawnSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8" });
-    main = (r.status === 0 && /^worktree (.+)$/m.exec(r.stdout)?.[1]) || process.cwd();
-  }
-  return join(main, ".loops", ".ships");
+  return join(mainCheckout(env), ".loops", ".ships");
 }
 
 const recordPath = (/** @type {string} */ dir, /** @type {string} */ version) => join(dir, `${version}.json`);
@@ -292,6 +310,99 @@ const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
 const warn = (/** @type {string} */ s) => process.stderr.write(`${s}\n`);
 
 /**
+ * The highest v<x> tag below v<VERSION> (by compareVersions), or null when there is none.
+ * @param {string[]} tags
+ * @param {string} version
+ */
+export function previousTag(tags, version) {
+  /** @type {string | null} */
+  let found = null;
+  for (const tag of tags) {
+    const v = /^v(\d+\.\d+\.\d+)$/.exec(tag.trim())?.[1];
+    if (!v || compareVersions(v, version) >= 0) continue;
+    if (!found || compareVersions(found.slice(1), v) < 0) found = `v${v}`;
+  }
+  return found;
+}
+
+/**
+ * The message a project waiting on ITEMS gets: "<name> v<version> carries RISA-n (<title>), …,
+ * which you wait on".
+ * @param {string} name @param {string} version @param {{ id: string, title?: string }[]} items
+ */
+export const noticeText = (name, version, items) =>
+  `${name} v${version} carries ${items.map((i) => (i.title ? `${i.id} (${i.title})` : i.id)).join(", ")}, which you wait on`;
+
+/** The default git: ARGS run in the current folder, stdout returned. @param {string[]} args */
+const runGit = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+/**
+ * The project's backlog items, the archive's too (a release may carry an item already archived).
+ * @param {Record<string, any>} config @param {string} main
+ * @returns {Promise<{ id: string, title: string, notify?: string }[]>}
+ */
+async function backlogItems(config, main) {
+  const fmt = await import("../backlog/format.mjs");
+  return [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
+    t === null ? [] : fmt.parse(t, { lenient: true }).items,
+  );
+}
+
+/**
+ * The built-in record phase: the release's hub record, then each waiting project told.
+ * Every fact is printed as it is made. GIT, ITEMS, SEND, IDS and HUB (putRelease's hub
+ * options) are injected in tests.
+ * @param {string} version
+ * @param {{ project: string, main: string, git?: (args: string[]) => string,
+ *   items: () => Promise<{ id: string, title?: string, notify?: string }[]> | { id: string, title?: string, notify?: string }[],
+ *   send?: (args: { main: string, project: string, text: string, session?: string | null }) => string,
+ *   ids?: any, hub?: import("./hub-kinds.mjs").HubKindOpts, print?: (line: string) => void }} opts
+ * @returns {Promise<PhaseResult>}
+ */
+export async function recordPhase(
+  version,
+  { project, main, git = runGit, items, send, ids, hub = {}, print = say },
+) {
+  /** @type {string[]} */
+  const facts = [];
+  const fact = (/** @type {string} */ f) => (facts.push(f), print(f));
+  const result = (ok = true, tail = /** @type {string[]} */ ([])) => ({
+    name: "record",
+    ok,
+    at: nowIso(),
+    facts,
+    tail,
+  });
+  try {
+    const tag = `v${version}`;
+    const tags = git(["tag", "--list", "v*"]).split("\n").filter(Boolean);
+    if (!tags.includes(tag)) {
+      fact(`release=none (no tag ${tag})`);
+      return result();
+    }
+    const commit = git(["rev-parse", `${tag}^{commit}`]).trim();
+    const carried = itemsBetween(previousTag(tags, version), tag, { git, ...(ids ? { ids } : {}) });
+    const release = { project, version, commit, items: carried };
+    putRelease({ ...release, ...hub });
+    fact(`release=${project}@${version} (${carried.length} ${carried.length === 1 ? "item" : "items"})`);
+    const all = await items();
+    const tell = notices(release, all);
+    if (!tell.length) return result();
+    const sendTo = send ?? (await import("./message.mjs")).send;
+    for (const n of tell) {
+      const named = n.ids.map((id) => all.find((i) => i.id === id) ?? { id });
+      sendTo({ main, project: n.project, text: noticeText(project, version, named), session: "ship" });
+      fact(`told=${n.project} (${n.ids.join(", ")})`);
+    }
+    return result();
+  } catch (e) {
+    const why = `record: ${/** @type {Error} */ (e).message}`;
+    warn(why);
+    return result(false, [...facts, why]);
+  }
+}
+
+/**
  * Runs one phase's hook and prints it; its result. The lock in DIR names the hook
  * while it runs.
  * @returns {Promise<PhaseResult>}
@@ -325,6 +436,13 @@ async function runPhase(
   };
 }
 
+/** The record phase as the command runs it: its line, then recordPhase over this project. */
+async function runRecord(/** @type {string} */ version, /** @type {Record<string, any>} */ config) {
+  say(`ship ${version}: record (built in)`);
+  const main = mainCheckout();
+  return recordPhase(version, { project: config.name, main, items: () => backlogItems(config, main) });
+}
+
 /**
  * The command: resolves to its exit code (0 shipped, 1 a phase failed, 2 refused).
  * @param {string} version
@@ -344,7 +462,7 @@ export async function runShip(version, { dryRun = false, from, at } = {}) {
     const record = readRecord(dir, version);
     if (dryRun) {
       if (record?.doneAt && from === undefined) return refuse(nextPhases(record).refused ?? "");
-      const r = await runPhase(PHASES[0], version, config, dir, at ?? null);
+      const r = await runPhase({ name: "check", hook: "shipCheck" }, version, config, dir, at ?? null);
       say(
         r.ok
           ? `ship ${version}: the checks pass (a dry run: nothing shipped)`
@@ -361,8 +479,12 @@ export async function runShip(version, { dryRun = false, from, at } = {}) {
     if (record && JSON.stringify(record) !== JSON.stringify(rec)) writeRecord(dir, rec);
     const project = { name: config.name, cmd: toolCmd.prd };
     for (const name of next.run) {
-      const phase = /** @type {{ name: string, hook: string }} */ (PHASES.find((p) => p.name === name));
-      const result = await runPhase(phase, version, config, dir, at ?? shipAtOf(rec.phases));
+      const phase = /** @type {{ name: string, hook: string | null }} */ (
+        PHASES.find((p) => p.name === name)
+      );
+      const result = phase.hook
+        ? await runPhase({ name, hook: phase.hook }, version, config, dir, at ?? shipAtOf(rec.phases))
+        : await runRecord(version, config);
       rec.phases.push(result);
       if (!result.ok) {
         writeRecord(dir, rec);

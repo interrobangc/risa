@@ -37,7 +37,7 @@ describe("nextPhases", () => {
   const finished = {
     version: "1.2.3",
     startedAt: AT,
-    phases: ["check", "ship", "smoke", "notify"].map((n) => phase(n)),
+    phases: ["check", "ship", "smoke", "notify", "record"].map((n) => phase(n)),
     doneAt: AT,
   };
 
@@ -47,21 +47,22 @@ describe("nextPhases", () => {
       ["ship", "ship"],
       ["smoke", "shipSmoke"],
       ["notify", "shipNotify"],
+      ["record", null],
     ]);
-    expect(nextPhases(null)).toEqual({ kept: [], run: ["check", "ship", "smoke", "notify"] });
+    expect(nextPhases(null)).toEqual({ kept: [], run: ["check", "ship", "smoke", "notify", "record"] });
   });
 
   it("resumes a failed record at the phase that failed", () => {
     expect(nextPhases(failedAtSmoke)).toEqual({
       kept: failedAtSmoke.phases.slice(0, 2),
-      run: ["smoke", "notify"],
+      run: ["smoke", "notify", "record"],
     });
   });
 
   it("--from drops that phase's result and every later one", () => {
     expect(nextPhases(failedAtSmoke, { from: "ship" })).toEqual({
       kept: failedAtSmoke.phases.slice(0, 1),
-      run: ["ship", "smoke", "notify"],
+      run: ["ship", "smoke", "notify", "record"],
     });
   });
 
@@ -69,7 +70,7 @@ describe("nextPhases", () => {
     expect(nextPhases(finished)).toEqual({ refused: expect.stringMatching(/1\.2\.3 is shipped/) });
     expect(nextPhases(finished, { from: "notify" })).toEqual({
       kept: finished.phases.slice(0, 3),
-      run: ["notify"],
+      run: ["notify", "record"],
     });
   });
 

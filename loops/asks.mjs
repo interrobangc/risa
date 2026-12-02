@@ -90,6 +90,13 @@
 // commit it names (landingCommitOf) is an ancestor of the trunk (the caller's `landed`), or,
 // naming none, it is over STALE_MS old and its topic's row is done or idle. `asks --relay`'s
 // text gives the reports as a count line (formatRelay) unless asked for them (`--reports`).
+//
+// A notice (chore-automation, RISA-1503: the watchdog's usage notice) is a report filed with
+// `notice: true` and `push: "go-between"`: the one report that is pushed. It awaits no answer;
+// until it is told (openNotice) it goes the way of a question's push: relayPlan lists it
+// with the questions (its push line whenever the user isn't there, whatever its urgency),
+// fallbackPushes and handToDispatcher hand it to the dispatcher, and toPush sends it. Once
+// pushed (markPushed) or relayed (markRelayed) it is dismissed (`doneAt`): told, done.
 import { loadConfig, toolCmd } from "./config.mjs";
 import { execFileSync } from "node:child_process";
 import { coordinatorLive } from "./coordinator-live.mjs";
@@ -180,8 +187,10 @@ export function validateAsk({
   chose = null,
   blocks = null,
   for: forWhom = null,
+  notice = false,
 }) {
   if (kind !== "question" && kind !== "report") throw new AskError(`unknown kind ${kind}`);
+  if (notice && kind !== "report") throw new AskError("only a report is a notice");
   if (forWhom != null && kind !== "question") throw new AskError("only a question is addressed to someone");
   if (forWhom != null && !FOR.includes(forWhom))
     throw new AskError(`a question is for one of ${FOR.join(", ")}, not ${forWhom}`);
@@ -224,11 +233,13 @@ export function validateAsk({
  * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
  * for: "tender" for a stall question held for a live tender, "coordinator" for one the tender
  * handed on (heldFor; handToCoordinator sets it with `handedAt`).
+ * notice: a report that is pushed, then dismissed (openNotice).
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
- *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | "coordinator" | null, now?: number }} ask
+ *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | "coordinator" | null, notice?: boolean,
+ *   now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -246,6 +257,7 @@ export function createAsk(
     push = null,
     blocks = null,
     for: forWhom = null,
+    notice = false,
     now,
   },
 ) {
@@ -260,6 +272,7 @@ export function createAsk(
     chose,
     blocks,
     for: forWhom,
+    notice,
   });
   const rec = valid.recommended;
   if (valid.chose != null && skeptic?.verdict !== "decide")
@@ -279,6 +292,7 @@ export function createAsk(
     ...(skeptic ? { skeptic } : {}),
     ...(push ? { push } : {}),
     ...(forWhom ? { for: forWhom } : {}),
+    ...(notice ? { notice: true } : {}),
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
   };
   const settled =
@@ -328,6 +342,13 @@ export function getAsk(dir, id) {
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask) => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;
+
+/** A notice not yet told: a report filed `notice: true`, neither pushed nor dismissed. */
+export const openNotice = (ask) =>
+  ask.kind === "report" && ask.notice === true && !ask.doneAt && !ask.pushedAt;
+
+/** What still waits to reach the user: a question awaiting its answer, or an open notice. */
+const awaitsUser = (ask) => awaitsAnswer(ask) || openNotice(ask);
 
 /** Still shown to the user: an awaiting question, an undismissed report or defaulted question. */
 export const isListed = (ask) =>
@@ -919,20 +940,27 @@ export async function tidyFacts(main, { config = loadConfig().config } = {}) {
   }
 }
 
-/** The asks the dispatcher pushes now: open questions with `push: "dispatcher"` and no `pushedAt`, oldest first. */
+/** The asks the dispatcher pushes now: open questions and notices with `push: "dispatcher"` and no `pushedAt`, oldest first. */
 export const toPush = (/** @type {any[]} */ asks) =>
   asks
-    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsAnswer(a))
+    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a))
     .sort(
       (x, y) =>
         Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
     );
 
-/** Record that the dispatcher pushed an ask (`pushedAt`), under its lock; returns the ask. */
+/** Record that an ask was pushed (`pushedAt`), under its lock, a notice dismissed with it (`doneAt`); returns the ask. */
 export function markPushed(dir, id, at, { lockWaitMs } = {}) {
-  return withAskLock(dir, id, () => save(dir, { ...mustGet(dir, id), pushedAt: nowIso(at) }), {
-    waitMs: lockWaitMs,
-  });
+  return withAskLock(
+    dir,
+    id,
+    () => {
+      const a = mustGet(dir, id);
+      const told = a.kind === "report" && a.notice === true && !a.doneAt ? { doneAt: nowIso(at) } : {};
+      return save(dir, { ...a, pushedAt: nowIso(at), ...told });
+    },
+    { waitMs: lockWaitMs },
+  );
 }
 
 /** How long a go-between has to relay a question before its asker pushes it (RISA_ASK_RELAY_MIN). */
@@ -1000,7 +1028,7 @@ export const relayFrom = (ask, tenderMin = TENDER_MIN, coordinatorMin = COORDINA
     : Date.parse(ask.askedAt) + (ask.for === "tender" ? tenderMin * 60_000 : 0);
 
 /**
- * Whether a question's relay is overdue: it awaits an answer, a go-between took it
+ * Whether a question's relay is overdue: it awaits an answer (or is an open notice), a go-between took it
  * (`push: "go-between"`), nobody relayed or pushed it, and relayMin minutes have passed
  * since it was filed (a held one: since its window's end, relayFrom). Pure.
  */
@@ -1011,7 +1039,7 @@ export const relayOverdue = (
   tenderMin = TENDER_MIN,
   coordinatorMin = COORDINATOR_MIN,
 ) =>
-  awaitsAnswer(ask) &&
+  awaitsUser(ask) &&
   ask.push === "go-between" &&
   !ask.relayedAt &&
   !ask.pushedAt &&
@@ -1038,13 +1066,14 @@ export function relayPlan(
   const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
   const ranked = rankAsks(asks, facts);
   const questions = ranked
-    .filter((a) => awaitsAnswer(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }))
+    .filter((a) => awaitsUser(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }))
     .map((a) => {
-      const push = a.urgency === "now" && a.push === "go-between" && !a.pushedAt && !active;
+      const push =
+        (a.urgency === "now" || openNotice(a)) && a.push === "go-between" && !a.pushedAt && !active;
       return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
     });
   const reports = ranked
-    .filter((a) => a.kind === "report" && isListed(a))
+    .filter((a) => a.kind === "report" && isListed(a) && !openNotice(a))
     .map((a) => (isStale(a, now) ? { ...a, stale: true } : a));
   return { questions, reports };
 }
@@ -1063,7 +1092,7 @@ export function formatRelay({ questions, reports }, now = Date.now(), { reports:
   const parts = questions.map((a) => {
     const why = a.reasons.length ? ` (${a.reasons.join("; ")})` : "";
     const lines = [
-      `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}, blocks ${a.urgency}${why}, push ${a.push ? "yes" : "no"}`,
+      `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}, ${a.urgency ? `blocks ${a.urgency}` : "notice"}${why}, push ${a.push ? "yes" : "no"}`,
     ];
     if (a.defaults) lines[0] += `, ${countdown(a, now)}`;
     for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
@@ -1093,7 +1122,8 @@ export function formatRelay({ questions, reports }, now = Date.now(), { reports:
 
 /**
  * Mark a question relayed (`relayedAt`), under its lock, and pushed (`pushedAt`, through
- * markPushed) when the go-between pushed it too; returns the ask. A report is refused.
+ * markPushed) when the go-between pushed it too; returns the ask. A notice relayed is told,
+ * so dismissed (`doneAt`) as well; any other report is refused.
  * @param {string} dir @param {string} id @param {{ pushed?: boolean, now?: number, lockWaitMs?: number }} [opts]
  */
 export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
@@ -1103,8 +1133,10 @@ export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
     id,
     () => {
       const a = mustGet(dir, id);
-      if (a.kind !== "question") throw new AskError(`${id} is a report: there's nothing to relay`);
-      return save(dir, { ...a, relayedAt: a.relayedAt ?? nowIso(at) });
+      if (a.kind !== "question" && a.notice !== true)
+        throw new AskError(`${id} is a report: there's nothing to relay`);
+      const told = a.kind === "report" && !a.doneAt ? { doneAt: nowIso(at) } : {};
+      return save(dir, { ...a, relayedAt: a.relayedAt ?? nowIso(at), ...told });
     },
     { waitMs: lockWaitMs },
   );
@@ -1157,7 +1189,7 @@ export function fallbackPushes(
   const live = goBetweenLive(facts);
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   return asks.filter((a) => {
-    if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
+    if (!awaitsUser(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
     if (heldFor(a, facts, now, { tenderMin, coordinatorMin })) return false;
     if (live && !relayOverdue(a, now, relayMin, tenderMin, coordinatorMin)) return false;
     if (DISPATCHER_SESSIONS.includes(a.session)) return true;
@@ -1178,7 +1210,7 @@ export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
     id,
     () => {
       const a = mustGet(dir, id);
-      if (!awaitsAnswer(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt)
+      if (!awaitsUser(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt)
         return { handed: false, ask: a };
       return { handed: true, ask: save(dir, { ...a, push: "dispatcher" }) };
     },
