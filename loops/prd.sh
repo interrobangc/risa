@@ -108,9 +108,16 @@ ${prd_cmd} <command>
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
-    cost [<topic>] [--json] [--ci]   tokens by model for a topic's planning, orchestration and each slice, from its
-                              transcripts and its ledger (.loops/.cost/<topic>.json, kept by rm); no topic: a line each;
-                              --ci: the CI turns' tokens, their share, the runs and the tokens per run
+    cost [<topic>] [--json] [--ci] [--since <date>] [--until <date>] [--day <date>] [--by-day]   tokens by model
+                              for a topic's planning, orchestration and each slice, from the hub's cost rows (kept by
+                              rm) and live transcripts; no topic: a line each; --since/--until (UTC days, inclusive)
+                              or --day: that range only; --by-day: a line per day; --ci: the CI turns' tokens, their
+                              share, the runs and the tokens per run; no hub (hub.url) or a down hub: an error
+    cost --items [--since <date>] [--until <date>] [--json]   weighted tokens (priced as Opus 5.5 input) per
+                              landed item, a line per day and kind (fix, design, feature) split into planning,
+                              orchestration and slices, and a total
+    cost import               put each old .loops/.cost/<topic>.json on the hub (dated from transcripts still on
+                              disk), the files left as they are; safe twice
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree), on the testDb hook's
                               port (Risa's :5438, Caretook's :5436)
     db migrate [--dry-run]    bring the fleet hub's schema up to date (safe twice, and from two machines at
