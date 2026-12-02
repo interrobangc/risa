@@ -6,7 +6,9 @@
 //   slice-start  new.sh, creating a slice worktree: name, branch, slice, base
 //   slice-end    rm.sh, removing one: name, branch, merged
 //   land-start   land.sh, once its arguments are read: branch, path
-//   land-end     land.sh, on every exit: branch, path, exit, landed, seconds
+//   land-end     land.sh, on every exit: branch, path, exit, landed, seconds;
+//                a refusal (not landed, exit non-zero) adds cause (drift, ci,
+//                brake, time-gate, fence, usage, other) and why (its first line)
 //   browser      browser.sh, each check's result: check, result (pass, ended,
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        review.sh, Codex's verdict once per PR and head: pr, head,
