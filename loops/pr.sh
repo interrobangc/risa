@@ -81,11 +81,14 @@ fi
 proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || die "unknown tier $tier (none, static, unit, integration, components, full)"
 { read -r proposal; read -r proposal_why; read -r tier_status; } <<< "$proposed"
 tier=${tier:-$proposal}
-[[ $tier_status != refused ]] || die "--tier none skips the gate, and this diff proposes $proposal ($proposal_why)"
+# --tier none, which the diff refuses, opens with --why as a tier below the
+# proposal does: a forced landing at none passes both (RISA-1738).
+[[ $tier_status != refused || -n $why ]] ||
+  die "--tier none skips the gate, and this diff proposes $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
 [[ $tier_status != below || -n $why ]] ||
   die "--tier $tier is below the proposal, $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
 tierline="$tier (proposed $proposal: $proposal_why)"
-[[ $tier_status != below ]] || tierline+="; below the proposal because: $why"
+[[ $tier_status == ok ]] || tierline+="; below the proposal because: $why"
 # The doc budget land will hold it to (RISA-1575): a breach warns here, not late at land.
 doc_budget_note "$branch"
 
