@@ -315,6 +315,9 @@ ${prd_cmd} <command>
     status-trim [topic] [--dry-run] [--next]   keep the plan's _Status_ short (after each landing): move the
                               hand-offs but the latest, and a fixes plan's landed waves (their paragraphs and
                               table rows), to plans/<topic>-history.md, newest first; --next: the next slice number
+    lease run [--expect <s>] [--wait <s>] [--label <l>] -- <cmd>…   run a stress or load script under a
+                              check lease, with RISA_FREE_CORES (the cores the load leaves free) to cap
+                              its workers at; its process group is killed when it ends or is stopped
     wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
                               holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
                               under the harness's ~170 s foreground limit), naming it. Wait on a background check
@@ -489,6 +492,7 @@ case $cmd in
       exec node "$bin/ship.mjs" "$@" ;;
   cost) exec node "$bin/cost.mjs" report "$@" ;;
   ci) exec node "$bin/../ci/ci.mjs" "$@" ;;
+  lease) exec "$bin/lease-run.sh" "$@" ;;
   wait)
     kind=check
     [[ ${1:-} == "" || ${1:-} == -* ]] || { kind=$1; shift; }
