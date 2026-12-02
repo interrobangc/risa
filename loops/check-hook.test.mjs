@@ -543,6 +543,34 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs src/y.test.mjs`]);
   });
 
+  it("runs a prd branch's quick check on what changed since its last merge, and its full check as the hook (RISA-1577)", () => {
+    // topic/t: a merged slice (src/x.mjs, src/y.test.mjs and a deletion), then a fix to one module
+    git("checkout", "-q", "-B", "topic/t", base);
+    git("merge", "-q", "--no-ff", "-m", "merge part/t/4", "part/t/4");
+    writeFileSync(join(aff, "src/old.mjs"), "export const old = 2;\n");
+    git("commit", "-qam", "a review fix");
+    expect(on("topic/t", ["--steps", "quick", base, "0"]).out).toBe("static,unit\n");
+    const r = on("topic/t", ["quick", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("sample check:");
+    expect(r.out).toContain("A quick check on a prd branch");
+    expect(r.out).toContain("the wave's CI run runs the rest");
+    expect(r.out).toContain("static ran\naffected: src/old.mjs\n");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+    expect(r.ran).toEqual([]);
+    // no merge since the trunk: the files since BASE
+    git("checkout", "-q", "-B", "topic/u", base);
+    writeFileSync(join(aff, "src/old.mjs"), "export const old = 3;\n");
+    git("commit", "-qam", "a fix");
+    expect(on("topic/u", ["quick", base, "0"]).out).toContain("affected: src/old.mjs\n");
+    // a full check there runs the hook as now
+    expect(on("topic/t", ["--steps", "full", base, "0"]).out).toBe("check\n");
+    const full = on("topic/t", ["full", base, "0"]);
+    expect(full.status, full.err).toBe(0);
+    expect(full.out).toMatch(/^sample check: full /);
+    expect(full.out).not.toContain("affected:");
+  });
+
   it("runs the hook as now with affectedTests unset", () => {
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
     const { affectedTests: _a, ...commands } = cfg.commands;
