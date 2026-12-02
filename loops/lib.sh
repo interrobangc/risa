@@ -461,10 +461,10 @@ branch_name() {
 # specially escaped, so a name from the config matches only itself.
 re_escape() { printf '%s\n' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
 
-# lease_slot N NAME → atomically claim slot N for NAME (mkdir is the lock).
+# lease_slot N NAME → atomically claim slot N for NAME (_mkdir_excl is the lock).
 lease_slot() {
   mkdir -p "$leases"
-  mkdir "$leases/$1" 2>/dev/null || return 1
+  _mkdir_excl "$leases/$1" || return 1
   echo "$2" > "$leases/$1/name"
 }
 
@@ -1079,7 +1079,7 @@ pr_seam() {
 with_backlog_lock() {
   local lock deadline=$((SECONDS + 20)) status
   lock="$(cd "$main" && cd "$(git rev-parse --git-common-dir)" && pwd)/$project_name-backlog.lock"
-  until mkdir "$lock" 2>/dev/null; do
+  until _mkdir_excl "$lock"; do
     if _lock_older "$lock" 30; then
       _backlog_lock_seen_stale
       if _take_stale_lock "$lock"; then break; fi
@@ -1117,7 +1117,7 @@ _take_stale_lock() {
   if _lock_older "$lock" 30; then
     _backlog_lock_taking
     rm -rf "$lock"
-    if mkdir "$lock" 2>/dev/null; then taken=0; fi
+    if _mkdir_excl "$lock"; then taken=0; fi
   fi
   _drop_guard "$guard" "$owner"
   return "$taken"
