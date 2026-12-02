@@ -74,18 +74,6 @@
 # branch's own files) requests one fresh run (`ci run <tier> --ref <branch> --wait`)
 # and reads the gate once more; a second refusal stands, a watcher's sync doesn't
 # reset the count, and the report says so. Infra isn't rerun here: the CI wait has.
-# The batch (land.batchWindow; land-batch.mjs, land-batch.sh): a synced prd/ landing on
-# the PR path, with a tier to wait for and neither --force nor --fixes, joins the
-# open batch instead of the gate, after every refusal and the skeptic report: the
-# landings already waiting behind a batch in flight, else a new one (the journal's
-# batch step). There is no timed wait: with no batch ahead its oldest live member leads
-# it at once, and one queued behind a batch leads once that settles. Its
-# leader pushes one candidate of every member's merge through one CI run. `land`: it
-# finishes from mark, its check line and report naming the batch, its members, tier
-# and run. `fallback`: nothing landed, the record goes, and it exits 75: run land
-# again, and that tip lands alone through the gate. A batch of one (no other member
-# when it was taken, or none other merged) goes on in the same run to land alone at
-# once (RISA-1340).
 # The landing queue (landing-queue; land-queue-cli.mjs, land-queue-wait.mjs): live
 # wherever the landing check asks the hub (the project's claims are on the hub). After
 # the last refusal that tests nothing (on the PR path, after the PR and Codex's
@@ -93,7 +81,7 @@
 # a `hold` in the background renewing its entry while this process lives. At the head,
 # and only there: dev-sync brings the local trunk up to origin's (under the backlog
 # lock), then the drift check and land_sync, which run with the refusals when the
-# queue isn't live, then the gate. The batch is skipped. A lost lock: at each watcher
+# queue isn't live, then the gate. A lost lock: at each watcher
 # tick while the gate runs (`place`), and at `commit`, which asks the queue for the
 # merge just before the journal starts, a landing no longer the head stops the gate,
 # cancels the tip's run (ci cancel) and goes back to `enter`: passed by a hot entry, it
@@ -1476,7 +1464,6 @@ finish_from() {
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
-  local stamp="" bstate=""
   if [[ ! -e $journal ]]; then
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0
@@ -1486,7 +1473,7 @@ resume_landing() {
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
-      pid) pid=$v ;; noticed) noticed=$v ;; batch) stamp=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
+      pid) pid=$v ;; noticed) noticed=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
     esac
   done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
   if [[ -z $step ]]; then
@@ -1509,14 +1496,8 @@ resume_landing() {
     fi
   fi
   [[ -z $pid || $pid == "$$" ]] || ! kill -0 "$pid" 2>/dev/null || running=1
-  # A batched landing: its batch's outcome, or running, or none (land-batch.mjs resumeState).
-  if [[ -n $stamp ]]; then
-    bstate=$(cd "$main" && node "$(dirname "$0")/land-batch.mjs" outcome "$stamp" "$branch" 2>/dev/null | sed -n 's/^outcome=//p')
-    echo "its batch $stamp: ${bstate:-unknown}"
-  fi
   { read -r action; read -r from; read -r abort; read -r why; } < <(node "$journal_bin" decide "$journal" \
-    --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running" \
-    --batch "$bstate")
+    --merge-head "$mh" --dev-has "$devhas" --origin-has "$originhas" --pr "$prs" --running "$running")
   echo "$action: $why"
   case $action in
     done)
@@ -1529,7 +1510,6 @@ resume_landing() {
         git -C "$main" merge --abort || { echo "couldn't abort the merge in $main; the journal stays: ask the user" >&2; exit 3; }
         echo "aborted the cut-off merge of ${tip:0:7} in $main"
       fi
-      [[ -z $stamp ]] || (cd "$main" && node "$(dirname "$0")/land-batch.mjs" leave "$branch") > /dev/null 2>&1 || true
       journal_drop
       echo "undone: nothing of $branch landed. Land it again with \`${prd_cmd} land\`: every refusal and gate runs again."
       exit 0
@@ -1633,77 +1613,9 @@ pr_ready() {
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 pr_ready
 queue_enter
-# land_in_batch → the batch (the header): returns when this landing doesn't join one, so
-# today's gate and merge go on; else it ends the landing with the batch's outcome.
-reported=""
-land_in_batch() {
-  local batch_bin out stamp ahead said leads=0 k v sha="" run="" btier="" kind="" ran="" sync="" flakes="" merged="" note="" b others=""
-  batch_bin="$(dirname "$0")/land-batch.mjs"
-  [[ -n $tier && $tier != none ]] || return 0
-  (cd "$main" && node "$batch_bin" eligible "$branch" "tip=$tip" "path=$path" "force=$force" "fixes=$fixes" \
-    "unsynced=$unsynced" "throwaway=$([[ ${RISA_PR_THROWAWAY:-} != 1 ]] || echo 1)") > /dev/null 2>&1 || return 0
-  skeptic_report
-  reported=1
-  if ! out=$(cd "$main" && node "$batch_bin" join "$branch" "tip=$tip" "msg=$msg" "tier=$tier" "pr=$number" "pid=$$"); then
-    echo "warning: couldn't join a landing batch: landing alone" >&2
-    return 0
-  fi
-  stamp=$(sed -n 's/^stamp=//p' <<< "$out") ahead=$(sed -n 's/^ahead=//p' <<< "$out")
-  journal_start batch "batch=$stamp"
-  if ((${ahead:-0} > 0)); then
-    echo "joined batch $stamp behind ${ahead} in flight: waiting for its turn and outcome"
-  else
-    echo "joined batch $stamp with no batch ahead: it goes now"
-  fi
-  while :; do
-    said=$(cd "$main" && node "$batch_bin" wait "$branch" "$stamp") || said="fallback the wait for batch $stamp stopped (exit $?)"
-    [[ $said == lead ]] || break
-    leads=$((leads + 1))
-    if ((leads > 3)); then said="fallback its leader stopped $((leads - 1)) times without an outcome"; break; fi
-    echo "leading batch $stamp"
-    bash "$(dirname "$0")/land-batch.sh" lead "$stamp" || echo "warning: batch $stamp's leader exited $?" >&2
-  done
-  if [[ $said != "land $stamp" ]]; then
-    journal_drop
-    (cd "$main" && node "$batch_bin" leave "$branch") > /dev/null 2>&1 || true
-    # Alone when taken (RISA-1292, RISA-1340): this run lands alone at once, as a rerun would.
-    if [[ $said == "fallback a batch of one" ]]; then
-      echo "batch $stamp has no other landing: landing alone through the gate"
-      return 0
-    fi
-    echo "the batch fell back (${said#fallback }): nothing landed; run land again, and it lands alone"
-    refuse_why="the batch fell back (${said#fallback })"
-    exit 75
-  fi
-  while IFS='=' read -r k v; do
-    case $k in
-      sha) sha=$v ;; run) run=$v ;; tier) btier=$v ;; kind) kind=$v ;; ranTier) ran=$v ;;
-      sync) sync=$v ;; flakes) flakes=$v ;; merged) merged=$v ;;
-    esac
-  done < <(cd "$main" && node "$batch_bin" outcome "$stamp")
-  note=$(cd "$main" && node "$batch_bin" outcome "$stamp" "$branch" | sed -n 's/^note=//p') || note=""
-  landed=true
-  gate_kind=$kind gate_run=$run
-  checkline="CI $kind at ${ran:-$btier} on ${sha:0:7} (run $run), in batch $stamp"
-  echo "check: $checkline"
-  # The to-test body again, now with the batch's check line.
-  render_to_test "${url:-}"
-  journal_note "toTest=$to_test_file"
-  for b in $merged; do [[ $b == "$branch" ]] || others+="${others:+, }$b"; done
-  echo
-  echo "Landed $branch in $trunk in batch $stamp with ${others:-no other landing} at ${btier:-$tier} (run $run): $msg"
-  [[ -z $tierline ]] || echo "Landed at $tierline"
-  [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
-  [[ -z $note ]] || echo "batch $stamp: $note"
-  [[ -z $sync ]] || echo "batch $stamp: $sync"
-  [[ -z $flakes ]] || echo "batch $stamp: the flakes were $flakes"
-  finish_from mark
-}
-# With the queue live there is no batch.
-[[ -n $queue_live ]] || land_in_batch
 gate_to_commit
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
-[[ -n $reported ]] || skeptic_report
+skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
   echo "RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push $trunk, then run:"
   printf ' %q' "${merge[@]:1}"; echo # the gh command, without host_cli
