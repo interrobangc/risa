@@ -45,7 +45,7 @@
 // neither, no hub is configured (the git-only mode), which isn't a down hub.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -343,32 +343,89 @@ const isDir = (/** @type {string} */ p) => {
   }
 };
 
+/** The start of SINCE's UTC day in ms, else 0 (no range). */
+const startOf = (/** @type {string | undefined} */ since) => (since ? Date.parse(`${since}T00:00:00Z`) : 0);
+
 /**
- * A projects FOLDER's transcripts for the worktree named WORKTREE, parsed: each
- * session's .jsonl, and each subagents/agent-*.jsonl with its meta.json.
+ * Whether the file at PATH may hold a row on or after FROM (ms, from startOf): it was
+ * last written then or later. A file last written before FROM holds no row after it.
+ * FROM 0 (no range) takes every file.
  */
-export function readFolder(/** @type {string} */ folder, /** @type {string} */ worktree) {
-  const parsed = [];
+const writtenSince = (/** @type {string} */ path, /** @type {number} */ from) => {
+  if (!from) return true;
+  try {
+    return statSync(path).mtimeMs >= from;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A projects FOLDER's transcript files: each session's .jsonl, and each
+ * subagents/agent-*.jsonl with its meta.json's path. With SINCE (YYYY-MM-DD), only
+ * the files last written on or after its UTC day's start (writtenSince).
+ * @param {string} folder @param {{ since?: string }} [opts]
+ * @returns {{ path: string, meta?: string }[]}
+ */
+function transcriptFiles(folder, { since } = {}) {
+  const from = startOf(since);
+  /** @type {{ path: string, meta?: string }[]} */
+  const out = [];
   for (const f of list(folder)) {
     const path = join(folder, f);
-    if (f.endsWith(".jsonl"))
-      parsed.push(parseTranscript(readFileSync(path, "utf8"), { file: path, worktree }));
+    if (f.endsWith(".jsonl") && writtenSince(path, from)) out.push({ path });
     const subs = join(folder, f, "subagents");
     if (!isDir(subs)) continue;
-    for (const s of list(subs).filter((n) => /^agent-.*\.jsonl$/.test(n))) {
-      const meta = readJson(join(subs, s.replace(/\.jsonl$/, ".meta.json"))) ?? {};
-      parsed.push(
-        parseTranscript(readFileSync(join(subs, s), "utf8"), { file: join(subs, s), worktree, meta }),
-      );
-    }
+    for (const s of list(subs).filter((n) => /^agent-.*\.jsonl$/.test(n)))
+      if (writtenSince(join(subs, s), from))
+        out.push({ path: join(subs, s), meta: join(subs, s.replace(/\.jsonl$/, ".meta.json")) });
   }
-  return parsed;
+  return out;
 }
 
-/** The first git branch a FOLDER's session transcripts name, else "". */
+/**
+ * A projects FOLDER's transcripts for the worktree named WORKTREE, parsed: each
+ * session's .jsonl, and each subagents/agent-*.jsonl with its meta.json. With SINCE,
+ * a file last written before its day isn't read (transcriptFiles).
+ * @param {string} folder @param {string} worktree @param {{ since?: string }} [opts]
+ */
+export function readFolder(folder, worktree, { since } = {}) {
+  return transcriptFiles(folder, { since }).map(({ path, meta }) =>
+    parseTranscript(readFileSync(path, "utf8"), {
+      file: path,
+      worktree,
+      ...(meta ? { meta: readJson(meta) ?? {} } : {}),
+    }),
+  );
+}
+
+/** How much of a session file branchOf reads first: its branch is on its first lines. */
+const HEAD_BYTES = 64 * 1024;
+
+/** The first HEAD_BYTES of the file at PATH as text, and whether that is all of it. */
+function headOf(/** @type {string} */ path) {
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const n = readSync(fd, buf, 0, HEAD_BYTES, 0);
+    return { text: buf.toString("utf8", 0, n), whole: n < HEAD_BYTES };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The first git branch a FOLDER's session transcripts name, else "". Each file's head
+ * is read first (a cut last line is only malformed); the whole file only when its head
+ * names none.
+ */
 function branchOf(/** @type {string} */ folder) {
   for (const f of list(folder).filter((n) => n.endsWith(".jsonl"))) {
-    const b = parseTranscript(readFileSync(join(folder, f), "utf8")).branch;
+    const path = join(folder, f);
+    const head = headOf(path);
+    const b =
+      parseTranscript(head.text).branch ||
+      (head.whole ? "" : parseTranscript(readFileSync(path, "utf8")).branch);
     if (b) return b;
   }
   return "";
@@ -377,10 +434,39 @@ function branchOf(/** @type {string} */ folder) {
 const loopsPrefix = (/** @type {string} */ main) => `${projectFolder(join(main, ".loops"))}-`;
 
 /**
- * Whether NAME is a topic in MAIN: a registry row names it, or a prd/<name>
- * branch is there. Never throws: an unreadable registry or repo is no.
+ * MAIN's registry topics (the store's copy with inbox.planning: backlogText, parsed), else
+ * an empty set. Reading it takes about half a second, so a caller asking of many
+ * topics reads it once (registryOnce). Never throws: an unreadable registry is empty.
+ * @param {string} main @returns {Set<string>}
  */
-export function isTopic(/** @type {string} */ main, /** @type {string} */ name, kinds = branchKinds()) {
+export function registryTopics(main) {
+  try {
+    const text = backlogText(loadConfig().config, main);
+    const reg = text === null ? null : parseRegistry(text);
+    return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** MAIN's registryTopics, read on the first call only. */
+export const registryOnce = (/** @type {string} */ main) => {
+  /** @type {Set<string> | undefined} */
+  let topics;
+  return () => (topics ??= registryTopics(main));
+};
+
+/**
+ * Whether NAME is a topic in MAIN: a prd/<name> branch is there, or a registry row
+ * (REGISTRY's topics, read only when there's no branch) names it. Never throws: an
+ * unreadable registry or repo is no.
+ */
+export function isTopic(
+  /** @type {string} */ main,
+  /** @type {string} */ name,
+  kinds = branchKinds(),
+  registry = () => registryTopics(main),
+) {
   try {
     execFileSync(
       "git",
@@ -393,20 +479,15 @@ export function isTopic(/** @type {string} */ main, /** @type {string} */ name, 
   } catch {
     /* no branch */
   }
-  try {
-    const text = backlogText(loadConfig().config, main); // the store's copy with inbox.planning
-    const reg = text === null ? null : parseRegistry(text);
-    return reg?.format === "new" && reg.rows.some((r) => r.topic === name);
-  } catch {
-    return false;
-  }
+  return registry().has(name);
 }
 
 /**
  * The projects folders of TOPIC's worktrees under PROJECTS, each with its
  * worktree's name. A folder whose sessions' branch says it is another kind (a
  * <topic>-<n> folder that is topic <topic>-<n>'s own, say) is left out, and so
- * is the plan-<topic> folder when PLANTOPIC (plan-<topic> is a topic of its own).
+ * is the plan-<topic> folder when PLANTOPIC (plan-<topic> is a topic of its own). With
+ * SINCE, so is a folder with no transcript file written on or after its day.
  */
 export function topicFolders(
   /** @type {string} */ main,
@@ -414,6 +495,7 @@ export function topicFolders(
   /** @type {string} */ projects,
   kinds = branchKinds(),
   planTopic = isTopic(main, `plan-${topic}`, kinds),
+  /** @type {string | undefined} */ since = undefined,
 ) {
   const prefix = loopsPrefix(main);
   const want = projectFolder(topic);
@@ -433,6 +515,7 @@ export function topicFolders(
             ? `${topic}-${slice}`
             : null;
     if (!worktree) continue;
+    if (since && !transcriptFiles(folder, { since }).length) continue;
     const branch = branchOf(folder);
     const s = kinds.sliceOf(branch);
     const theirs = slice ? !!branch && !(s?.topic === topic && s.n === slice) : !!s;
@@ -442,16 +525,22 @@ export function topicFolders(
   return out;
 }
 
-/** The topics with transcripts under PROJECTS, by their sessions' prd or plan branch. */
+/**
+ * The topics with transcripts under PROJECTS, by their sessions' prd or plan branch.
+ * With SINCE (YYYY-MM-DD), only folders with a transcript file written on or after its
+ * day count: a topic with none left has no row in the range.
+ */
 export function findTopics(
   /** @type {string} */ main,
   /** @type {string} */ projects,
   kinds = branchKinds(),
+  /** @type {string | undefined} */ since = undefined,
 ) {
   const found = new Set();
   const prefix = loopsPrefix(main);
   for (const name of list(projects)) {
     if (!name.startsWith(prefix)) continue;
+    if (since && !transcriptFiles(join(projects, name), { since }).length) continue;
     const branch = branchOf(join(projects, name));
     const topic = kinds.nameOf(branch, "prd") ?? kinds.nameOf(branch, "plan");
     if (topic) found.add(topic);
@@ -469,12 +558,18 @@ export function readLedger(/** @type {string} */ main, /** @type {string} */ top
   return Array.isArray(rows) ? rows : [];
 }
 
-/** TOPIC's transcript rows (attributed, one per message id), the malformed count and the files read. */
-export function transcriptRows(/** @type {string} */ main, /** @type {string} */ topic, env = process.env) {
+/**
+ * TOPIC's transcript rows (attributed, one per message id), the malformed count and the
+ * files read. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
+ * REGISTRY gives the registry's topics (registryOnce shares one read across topics).
+ * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} [env]
+ * @param {{ since?: string, registry?: () => Set<string> }} [opts]
+ */
+export function transcriptRows(main, topic, env = process.env, { since, registry } = {}) {
   const kinds = branchKinds();
-  const planTopic = isTopic(main, `plan-${topic}`, kinds);
-  const parsed = topicFolders(main, topic, claudeProjects(env), kinds, planTopic).flatMap(
-    ({ folder, worktree }) => readFolder(folder, worktree),
+  const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
+  const parsed = topicFolders(main, topic, claudeProjects(env), kinds, planTopic, since).flatMap(
+    ({ folder, worktree }) => readFolder(folder, worktree, { since }),
   );
   const fresh = attribute(
     parsed.flatMap((p) => p.rows),
@@ -514,8 +609,9 @@ export function inRange(row, { since, until } = {}) {
  * PROJECT's rows for the report: the hub's (TOPIC's alone with it; costRows, filtered by
  * the range there) merged with the live transcripts of the worktrees not yet removed
  * (TOPIC's, else every topic findTopics sees), filtered by the same range; a message on
- * both counts once. Each row carries its topic. The hub is read first: HubDown or HubOld
- * is thrown before any transcript is read.
+ * both counts once. Each row carries its topic. With SINCE, a transcript file last written
+ * before its day isn't read, nor a topic with none left (RISA-1618). The hub is read
+ * first: HubDown or HubOld is thrown before any transcript is read.
  * @param {string} main @param {string} project
  * @param {{ topic?: string, since?: string, until?: string, env?: NodeJS.ProcessEnv,
  *   hub?: (op: string, args?: any) => any }} [opts]
@@ -524,12 +620,15 @@ export function collect(main, project, { topic, since, until, env = process.env,
   const stored = costRows(project, { topic, since, until }, { env: hubEnv(env), hub });
   let malformed = 0;
   let files = 0;
-  const live = (topic ? [topic] : findTopics(main, claudeProjects(env))).flatMap((t) => {
-    const got = transcriptRows(main, t, env);
-    malformed += got.malformed;
-    files += got.files;
-    return got.rows.filter((r) => inRange(r, { since, until })).map((r) => ({ ...r, topic: t }));
-  });
+  const registry = registryOnce(main);
+  const live = (topic ? [topic] : findTopics(main, claudeProjects(env), branchKinds(), since)).flatMap(
+    (t) => {
+      const got = transcriptRows(main, t, env, { since, registry });
+      malformed += got.malformed;
+      files += got.files;
+      return got.rows.filter((r) => inRange(r, { since, until })).map((r) => ({ ...r, topic: t }));
+    },
+  );
   return { rows: /** @type {(Row & { topic: string })[]} */ (mergeRows(stored, live)), malformed, files };
 }
 
@@ -605,8 +704,9 @@ export function checkHub(project, { env = process.env, hub } = {}) {
 export function importLedgers(main, project, { env = process.env, hub } = {}) {
   const kinds = branchKinds();
   const topics = list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : []));
+  const registry = registryOnce(main);
   return topics.map((topic) => {
-    const planTopic = isTopic(main, `plan-${topic}`, kinds);
+    const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
     /** @type {Map<string, Row>} */
     const seen = new Map();
     for (const { folder, worktree } of topicFolders(main, topic, claudeProjects(env), kinds, planTopic))
