@@ -55,9 +55,9 @@ export const OWN = Object.freeze([
 ]);
 
 /**
- * @typedef {{ name: string, kind: "file" | "dir" | "link", target?: string }} Entry NAME
- *   relative to the folder (`projects/<slug>/memory` for a project's memory); TARGET, a
- *   link's, as readlink gives it
+ * @typedef {{ name: string, kind: "file" | "dir" | "link", target?: string, empty?: true }} Entry
+ *   NAME relative to the folder (`projects/<slug>/memory` for a project's memory); TARGET,
+ *   a link's, as readlink gives it; EMPTY, a project memory folder with nothing in it
  * @typedef {{ dir: string, entries: Entry[] }} Folder
  * @typedef {{ name: string, action: "link" | "linked" | "skip" | "own" | "unknown",
  *   path: string, target?: string, why?: string }} LinkRow PATH, the entry in the
@@ -82,8 +82,8 @@ function entryAt(p, name) {
 }
 
 /**
- * A folder's top-level entries, and each projects/<slug>/memory in it; none when the
- * folder isn't there.
+ * A folder's top-level entries, and each projects/<slug>/memory in it (marked empty when
+ * it is a real folder with nothing in it); none when the folder isn't there.
  * @param {string} dir
  * @returns {Entry[]}
  */
@@ -104,6 +104,7 @@ export function readEntries(dir) {
     for (const slug of readdirSync(join(dir, "projects")).sort()) {
       const name = `projects/${slug}/memory`;
       const e = entryAt(join(dir, name), name);
+      if (e?.kind === "dir" && !readdirSync(join(dir, name)).length) e.empty = true;
       if (e) out.push(e);
     }
   return out;
@@ -113,7 +114,9 @@ export function readEntries(dir) {
  * The link plan: for each shared entry the main folder has (and each of its project
  * memories), `link` when the backup lacks it, `linked` when the backup's is a link to
  * the main one, `skip` when it is anything else (reported, never replaced); for each
- * other entry of the backup's, `own` when it stays per account, else `unknown`. Pure.
+ * other entry of the backup's, `own` when it stays per account, else `unknown`. A main
+ * project memory with nothing in it (a throwaway session's) has nothing to share: no row
+ * (RISA-1535). Pure.
  * @param {{ main: Folder, backup: Folder }} folders
  * @returns {LinkRow[]}
  */
@@ -122,7 +125,8 @@ export function linkPlan({ main, backup }) {
   /** @type {LinkRow[]} */
   const rows = [];
   const shared = main.entries.filter(
-    (e) => SHARED.includes(e.name) || (/^projects\/[^/]+\/memory$/.test(e.name) && e.kind !== "file"),
+    (e) =>
+      SHARED.includes(e.name) || (/^projects\/[^/]+\/memory$/.test(e.name) && e.kind !== "file" && !e.empty),
   );
   for (const m of shared) {
     const path = join(backup.dir, m.name);
