@@ -4,16 +4,7 @@
 // in the repo's .loops/.sessions and a fake osascript that records its script
 // and arguments. Nothing here opens a real iTerm2 tab or starts claude.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -29,6 +20,7 @@ import {
 import { namesOf } from "./flavor.mjs";
 import "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
@@ -40,7 +32,6 @@ const W = `cd /w/.loops/t && ${SESSION_SH} prd-t`;
 const reopenLine = (kind, topic) =>
   `'${carryOnPrompt(kind, topic, { usageLimit: false }).replace(/'/g, "'\\''")}'`;
 
-const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 const plan = (status) => `# Plan: X
@@ -135,22 +126,10 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of [
-    "prd.sh",
-    "lib.sh",
-    "config.mjs",
-    "open-session.sh",
-    "open-session.mjs",
-    "host.mjs",
-    "is-main.mjs",
-    "planner-model.mjs",
-    "sessions.mjs",
-    "captain.mjs",
-    "flavor.mjs",
-    "session-names.mjs",
-    "machine.mjs",
-  ])
-    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main, {
+    roots: ["loops/open-session.mjs", "loops/session-names.mjs"],
+    extra: ["prd.sh", "lib.sh", "open-session.sh"],
+  });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
   writeFileSync(join(main, ".gitignore"), ".loops/\n");

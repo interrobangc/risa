@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -24,25 +25,12 @@ import { BASE, scaledWait } from "./test-limits.mjs";
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "headless.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "account.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
-  "job.mjs",
-  "job-tick.mjs",
-  "job-agent.mjs",
-];
+// The tool's loops/: the job command and what session.sh runs (headless.mjs,
+// session-names.mjs, account.mjs), with the scripts and settings they read.
+const SCRIPTS = {
+  roots: ["loops/job.mjs", "loops/headless.mjs", "loops/session-names.mjs", "loops/account.mjs"],
+  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+};
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists
 // it; `stop` drops it. Each call is logged with the CLAUDE_CONFIG_DIR it ran under.
@@ -134,7 +122,7 @@ describe("risa job agent", () => {
           copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
     }
     mkdirSync(join(tool, "loops"));
-    for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(tool, "loops", f));
+    copyLoops(tool, SCRIPTS);
     cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);

@@ -2,10 +2,11 @@
 // copied in: the plain prompts, the resume and continue variants, and the
 // every-step _Status_ rule. Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -114,7 +115,7 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit
 Another fix text.
 `;
 
-let root, main, loops;
+let root, main, loops, machineBefore;
 const prompt = (...args) => {
   const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
     cwd: main,
@@ -139,19 +140,13 @@ beforeAll(() => {
   loops = join(main, ".loops");
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "plans"), { recursive: true });
-  for (const f of [
-    "prompt.sh",
-    "lib.sh",
-    "config.mjs",
-    "slice-fields.mjs",
-    "slice-brief.mjs",
-    "is-main.mjs",
-    "cross.mjs",
-    "machine.mjs",
-    "flavor.mjs",
-  ]) {
-    copyFileSync(join(HERE, f), join(main, "loops", f));
-  }
+  copyLoops(main, { roots: ["loops/slice-brief.mjs", "loops/cross.mjs"], extra: ["prompt.sh", "lib.sh"] });
+  // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
+  // (flavor.mjs, through captain.mjs) stays off, as every expectation here assumes.
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
+  machineBefore = process.env.RISA_MACHINE_CONFIG;
+  process.env.RISA_MACHINE_CONFIG = machine;
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
@@ -163,7 +158,11 @@ beforeAll(() => {
   git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "chore: init");
 });
 
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => {
+  if (machineBefore === undefined) delete process.env.RISA_MACHINE_CONFIG;
+  else process.env.RISA_MACHINE_CONFIG = machineBefore;
+  rmSync(root, { recursive: true, force: true });
+});
 
 const EVERY_STEP = "Keep the plan's _Status_ section current **at every step**, not only at wave boundaries";
 const RESUME = "**You're taking over after an interruption**";
