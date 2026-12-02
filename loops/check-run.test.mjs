@@ -755,8 +755,13 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
   // failed" and exits 3 (TC_EXIT moves it); a prd worktree (.loops/x, topic/x)
   // and a slice worktree (.loops/x-1, part/x/1), each run through prd.sh check.
   let main, prd, slice;
-  const g = (cwd, ...a) =>
-    execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  const g = (cwd, ...a) => {
+    const r = runGroup("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+      encoding: "utf8",
+    });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout;
+  };
   beforeAll(() => {
     main = join(root, "tc-main");
     makeRepo(main, {

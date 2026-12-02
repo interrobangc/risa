@@ -678,14 +678,25 @@ export function useText(from, to) {
 
 /**
  * The CLI's clearLaneAccounts over this repo's session records (sessions.mjs defaultDir), and
- * a line naming the lanes it unpinned. No records' folder here: nothing.
+ * a line naming the lanes it unpinned. No records' folder here: nothing. Under Vitest a real
+ * checkout's `.loops/.sessions` (sessions.mjs liveDirRefusal) is refused: nothing is cleared,
+ * the refusal goes to stderr and the exit is 1, so a test that forgets RISA_SESSIONS_DIR fails
+ * rather than unpinning live lanes.
  * @param {string} account @param {string} at
  */
 async function unpinLanes(account, at) {
   let dir;
+  let refusal;
   try {
-    dir = (await import("./sessions.mjs")).defaultDir();
+    const sessions = await import("./sessions.mjs");
+    dir = sessions.defaultDir();
+    refusal = sessions.liveDirRefusal(dir);
   } catch {
+    return;
+  }
+  if (refusal) {
+    process.stderr.write(`${refusal}\n`);
+    process.exitCode = 1;
     return;
   }
   const names = clearLaneAccounts(dir, account, at);

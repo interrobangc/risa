@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 let root, repo, calls, state;
 
@@ -1077,7 +1077,7 @@ describe("a failing typecheck fails the quick check with its code (RISA-1601)", 
   // branch with a fix since its trunk, so a quick check with affectedTests set
   // runs the static step (no staticCheck: the typecheck), and without it the hook.
   let tc, base;
-  const git = (...a) => spawnSync("git", ["-C", tc, ...a], { encoding: "utf8" });
+  const git = (...a) => runGroup("git", ["-C", tc, ...a], { encoding: "utf8" });
   const config = (affected) => {
     const cfg = JSON.parse(readFileSync(join(tc, "risa.json"), "utf8"));
     const { affectedTests: _a, staticCheck: _s, ...commands } = cfg.commands;
