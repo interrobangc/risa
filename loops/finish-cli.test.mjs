@@ -358,6 +358,8 @@ describe("the close-out sweep", () => {
       expect(backlog("prd", "add", t).status).toBe(0);
       landedTopic(t, { [`docs/${t}.md`]: `# ${t}\n` });
     }
+    // A topic with no row takes no item (RISA-1623).
+    expect(backlog("prd", "add", "elsewhere").status).toBe(0);
     ids.swp = addItem("swp", "in-progress", "Close-out sweeps this half-done fix");
     ids.other = addItem("elsewhere", "in-progress", "Another topic keeps its own work going");
     ids.triIp = addItem("tri", "in-progress", "Tri topic work underway at close");
