@@ -233,5 +233,30 @@ describe("with_typegen_lock", () => {
     const facts = factsOf(gen, log);
     expect(r.status, facts).toBe(0);
     expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
+    expect(errOf(gen), facts).toContain(`(pid ${process.pid};`);
+  });
+
+  it("waits quietly on a lock whose holder file isn't written yet", () => {
+    const { main, wt, log, lock, gen, runEnv } = fixture();
+    // The lock folder is there with no holder; the releaser drops it once the run says
+    // it waits, so the run takes it free and runs.
+    mkdirSync(lock);
+    const r = runGroup(
+      "bash",
+      [
+        "-c",
+        `err="${gen}/err"; : > "$err"; ` +
+          `(i=0; until grep -q waiting "$err"; do ` +
+          `[ $i -lt ${WAIT * 10} ] || { echo "ran out: a waiting line" >> "${log}"; break; }; ` +
+          `sleep 0.1; i=$((i+1)); done; rm -rf "${lock}") & ${oneRun(main)}; wait`,
+      ],
+      { cwd: wt, encoding: "utf8", env: runEnv, limit: LIMIT },
+    );
+    const facts = factsOf(gen, log);
+    expect(r.status, facts).toBe(0);
+    expect(errOf(gen), facts).not.toContain("No such file or directory");
+    expect(errOf(gen), facts).toContain("holder not recorded yet");
+    expect(errOf(gen), facts).not.toContain("pid ;");
+    expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
   });
 });

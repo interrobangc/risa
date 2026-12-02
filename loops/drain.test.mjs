@@ -29,6 +29,7 @@ import {
   isLanding,
   landingUnder,
   limitActions,
+  planLabel,
   planOf,
   probeAllowed,
   readAllowance,
@@ -605,12 +606,27 @@ describe("the drain line follows the account's plan", () => {
     });
     expect(planOf(account("team", { organizationType: "claude_team" }), env)).toEqual({
       key: "claude_team",
-      label: "claude_team",
+      label: "Team",
+    });
+    // A tier with no PLAN_LABELS entry is named from its key, which stays raw (RISA-1656).
+    expect(planOf(account("ultra", { organizationRateLimitTier: "default_claude_ultra" }), env)).toEqual({
+      key: "default_claude_ultra",
+      label: "Ultra",
     });
     expect(planOf(account("none"), env)).toBeNull();
     expect(planOf(account("blank", {}), env)).toBeNull();
     writeFileSync(join(account("bad"), ".claude.json"), "{ not json");
     expect(planOf(join(tmp, "bad"), env)).toBeNull();
+  });
+
+  it("planLabel: a known key keeps its label; any other is named from the key (RISA-1656)", () => {
+    expect(planLabel("default_claude_max_20x")).toBe("Max 20x");
+    expect(planLabel("default_claude_max_5x")).toBe("Max 5x");
+    expect(planLabel("claude_pro")).toBe("Pro");
+    expect(planLabel("default_claude_ultra")).toBe("Ultra");
+    expect(planLabel("claude_team")).toBe("Team");
+    expect(planLabel("default_claude_max_40x")).toBe("Max 40x");
+    expect(planLabel("default_claude_")).toBe("default_claude_");
   });
 
   it("the default account, as null or as the ~/.claude folder, reads ~/.claude.json", () => {
@@ -645,7 +661,7 @@ describe("the drain line follows the account's plan", () => {
       join(home, ".claude.json"),
       JSON.stringify({ oauthAccount: { organizationType: "claude_fictional" } }),
     );
-    const fictional = { key: "claude_fictional", label: "claude_fictional" };
+    const fictional = { key: "claude_fictional", label: "Fictional" };
     expect(planOf("~/.claude", env)).toEqual(fictional);
     expect(planOf(null, env)).toEqual(fictional);
     // An account folder outside the default still reads its own.

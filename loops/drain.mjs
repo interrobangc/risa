@@ -85,8 +85,8 @@ const percentOf = (/** @type {string | undefined} */ v, /** @type {number} */ d)
 
 /**
  * A plan's name by its key: the account's rate-limit tier (`.claude.json`
- * `oauthAccount.organizationRateLimitTier`), else its organization type. Any other plan is
- * named by its key. The lines no longer follow the plan (RISA-1402): every plan drains and
+ * `oauthAccount.organizationRateLimitTier`), else its organization type. A key with no
+ * entry is named from the key itself (planLabel), so a new tier reads as a plan. The lines no longer follow the plan (RISA-1402): every plan drains and
  * stops at the same lines (drainSettings).
  * @type {Record<string, string>}
  */
@@ -97,6 +97,22 @@ export const PLAN_LABELS = {
   claude_pro: "Pro",
   claude_max: "Max",
 };
+
+/**
+ * A plan key's name: PLAN_LABELS', else the key without a leading `default_` and `claude_`,
+ * `_` as spaces, first letter capitalised (`default_claude_ultra` is "Ultra"); the key when
+ * nothing is left (RISA-1656).
+ * @param {string} key @returns {string}
+ */
+export function planLabel(key) {
+  if (Object.hasOwn(PLAN_LABELS, key)) return PLAN_LABELS[key];
+  const words = key
+    .replace(/^default_/, "")
+    .replace(/^claude_/, "")
+    .replace(/_/g, " ")
+    .trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : key;
+}
 
 /** @typedef {{ key: string, label: string }} Plan an account's plan (planOf) */
 
@@ -131,7 +147,7 @@ export function planOf(account, env = process.env) {
   }
   const key = [o?.organizationRateLimitTier, o?.organizationType].find((v) => typeof v === "string" && v);
   if (!key) return null;
-  return { key, label: Object.hasOwn(PLAN_LABELS, key) ? PLAN_LABELS[key] : key };
+  return { key, label: planLabel(key) };
 }
 
 /** @typedef {{ fiveHour: number, weekly: number }} WindowLines a line per plan window, in percent */
