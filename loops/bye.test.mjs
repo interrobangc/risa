@@ -196,6 +196,30 @@ describe("the verdict", () => {
     expect(jobsOf(table, 100, new Set([208])).map((j) => j.pid)).toEqual([204, 205]);
   });
 
+  it("counts no shell behind the context hook's guard, whatever it runs, but a job naming neither still counts", () => {
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [
+        301,
+        {
+          ppid: 100,
+          args: `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && node "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`,
+        },
+      ],
+      [
+        302,
+        {
+          ppid: 100,
+          args: `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && node "$(dirname "$RISA_CONTEXT_HOOK")/usage.mjs" statusline`,
+        },
+      ],
+      [303, { ppid: 100, args: "bash -c sleep 30" }],
+      [304, { ppid: 100, args: `bash -c echo "$RISA_CONTEXT_HOOK" > /tmp/hook.txt; sleep 30` }],
+      [305, { ppid: 100, args: "bash -c node context-linear.mjs" }],
+    ]);
+    expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([303, 304, 305]);
+  });
+
   it("lists notices to read without blocking, and a slice ends nothing", () => {
     const f = facts({ role: "slice", name: "w-1", notices: [{ id: "n3", session: "prd-x", text: "sync" }] });
     const v = byeVerdict(f);
