@@ -13,11 +13,11 @@ import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { consoleTarget, routeFor } from "./message.mjs";
-import { listMessages, mailboxDir, parseQueue, sessionMailbox, storeFileFor } from "./messages.mjs";
+import { MAX_TEXT, listMessages, mailboxDir, parseQueue, sessionMailbox, storeFileFor } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { processOf } from "./sessions.mjs";
 import { scaledWait } from "./test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message.mjs");
@@ -357,6 +357,121 @@ describe("the CLI", () => {
     expect(run(peer, ["messages"], asPeer).stdout).not.toContain("m2");
     expect(run(peer, ["messages", "--done", "m2"], asPeer).stderr).toContain("no undone message m2");
   }, 60_000);
+});
+
+// RISA-1670: m262, risa's two-part message to caretook, reached its reader as part 2 only.
+// The store's history shows both parts queued (each under MAX_TEXT) and both picked up by
+// the home, so neither a refused long text nor a lost write on the sending side was the
+// cause; these pin the sending side and the listing for a multi-part message.
+describe("a multi-part message to another project (RISA-1670)", () => {
+  /** @type {string} */ let root;
+  /** @type {string} */ let remote;
+  /** @type {string} */ let sender;
+  /** @type {string} */ let peer;
+  /** @type {Record<string, string | undefined>} */ let env;
+
+  const project = (/** @type {string} */ name, inbox) => {
+    const dir = join(root, name);
+    mkdirSync(dir, { recursive: true });
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...fixture, name, ...(inbox ? { inbox } : {}) }));
+    return dir;
+  };
+  const run = (/** @type {string} */ main, /** @type {string[]} */ args, extra = {}) =>
+    runGroup("node", [CLI, ...args, "--main", main], {
+      encoding: "utf8",
+      env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
+    });
+  const asPeer = () => ({ RISA_CONFIG: join(peer, "risa.json"), RISA_MESSAGES_DIR: "" });
+  let probes = 0;
+  const storeQueue = (/** @type {string} */ name) => {
+    const file = storeFileFor(name);
+    const probe = { ...env, RISA_INBOX_STORE: join(root, `probe-${probes++}`) };
+    return parseQueue(storeFor(remote, { env: probe }).read(file), file);
+  };
+
+  beforeAll(() => {
+    root = realpathSync(tempDir("message-parts-"));
+    remote = join(root, "store.git");
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    sender = project("sender", { repo: remote });
+    peer = project("plain", null);
+    mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
+    writeFileSync(
+      join(peer, ".loops", ".sessions", "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
+    );
+    const machineFile = join(root, "machine.json");
+    writeFileSync(machineFile, JSON.stringify({ repos: [{ path: sender }, { path: peer }] }));
+    env = {
+      ...process.env,
+      HOME: join(root, "home"),
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+      RISA_MACHINE_CONFIG: machineFile,
+      RISA_MACHINE_NAME: "mac-a",
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_MESSAGES_DIR: join(root, "sender-box"),
+      RISA_SESSIONS_DIR: join(root, "sessions"),
+      RISA_SESSION: "backlog",
+    };
+    storeFor(remote, { env }).write(
+      HOMES_FILE,
+      () => JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" } }) + "\n",
+      "home: faraway on mac-b",
+      { log: () => {} },
+    );
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("a two-paragraph text shows both paragraphs in the listing and in --wait", () => {
+    const text =
+      "part 1 of 2: the fixture api moved to v2.\n\npart 2 of 2: the sample client follows next week.";
+    const sent = run(sender, ["message", "plain", text]);
+    expect(sent.stderr).toBe("");
+    expect(sent.status).toBe(0);
+    const listed = run(peer, ["messages"], asPeer());
+    expect(listed.status).toBe(0);
+    expect(listed.stdout).toContain("part 1 of 2: the fixture api moved to v2.");
+    expect(listed.stdout).toContain("part 2 of 2: the sample client follows next week.");
+    const waited = run(peer, ["messages", "--wait"], asPeer());
+    expect(waited.status).toBe(0);
+    expect(waited.stdout).toContain("part 1 of 2: the fixture api moved to v2.");
+    expect(waited.stdout).toContain("part 2 of 2: the sample client follows next week.");
+  });
+
+  it("two sends back to back on the local route leave both in the recipient's mailbox", () => {
+    const before = listMessages(mailboxDir(peer)).length;
+    expect(run(sender, ["message", "plain", "local part 1 of 2"]).status).toBe(0);
+    expect(run(sender, ["message", "plain", "local part 2 of 2"]).status).toBe(0);
+    const texts = listMessages(mailboxDir(peer)).map((m) => m.text);
+    expect(texts).toHaveLength(before + 2);
+    expect(texts.slice(-2)).toEqual(["local part 1 of 2", "local part 2 of 2"]);
+  });
+
+  it("two sends back to back on the store route leave both in the recipient's queue", () => {
+    expect(run(sender, ["message", "faraway", "store part 1 of 2"]).status).toBe(0);
+    expect(run(sender, ["message", "faraway", "store part 2 of 2"]).status).toBe(0);
+    expect(storeQueue("faraway").map((m) => m.text)).toEqual(["store part 1 of 2", "store part 2 of 2"]);
+  });
+
+  it("a text over MAX_TEXT exits non-zero naming its length and the limit, sending nothing", () => {
+    const long = "x".repeat(MAX_TEXT + 1);
+    const before = listMessages(mailboxDir(peer)).length;
+    const local = run(sender, ["message", "plain", long]);
+    expect(local.status).not.toBe(0);
+    expect(local.stderr).toContain(String(MAX_TEXT + 1));
+    expect(local.stderr).toContain(String(MAX_TEXT));
+    expect(listMessages(mailboxDir(peer))).toHaveLength(before);
+    const queued = storeQueue("faraway").length;
+    const away = run(sender, ["message", "faraway", long]);
+    expect(away.status).not.toBe(0);
+    expect(away.stderr).toContain(String(MAX_TEXT + 1));
+    expect(away.stderr).toContain(String(MAX_TEXT));
+    expect(storeQueue("faraway")).toHaveLength(queued);
+  });
 });
 
 describe("consoleTarget", () => {
