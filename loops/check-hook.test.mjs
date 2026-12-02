@@ -714,7 +714,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: one prd.sh case\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 7: prd.sh, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
@@ -770,6 +771,11 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       writeFileSync(join(cap, "loops/prd.sh"), changed);
       git("commit", "-qam", branch);
     }
+    // RISA-1689: slice 7 is slice 6 with a Check file and a new test.
+    git("checkout", "-q", "-B", "part/t/7", "part/t/6");
+    writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
+    git("add", "-A");
+    git("commit", "-qm", "part/t/7");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -818,10 +824,35 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(one.status, one.err).toBe(0);
     expect(one.out).toContain(line(6, 1, 1));
     expect(one.out).toContain("affected: loops/gc-run.test.mjs\n");
-    const all = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    const all = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" });
     expect(all.status, all.err).toBe(0);
-    expect(all.out).toContain(line(7, 1, 2));
+    expect(all.out).toContain(line(7, 2, 2));
     expect(all.out).toContain("affected: loops/gc-run.test.mjs loops/stack-run.test.mjs\n");
+  });
+
+  it("drops the tests naming a changed script when they alone pass the cap, and names the count (RISA-1689)", () => {
+    const r = on("part/t/7", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(line(8, 1, 2));
+    expect(r.out).toContain(
+      "(the Check files, the changed tests and those importing a changed module directly; " +
+        "the 2 tests naming changed scripts pass the cap too, so it drops them)",
+    );
+    expect(r.out).toContain("affected: src/c.test.mjs src/new.test.mjs\n");
+    expect(on("part/t/7", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "1" }).out).toBe("2\n");
+    // Fewer than the cap: they run, as before.
+    const kept = on("part/t/7", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" });
+    expect(kept.status, kept.err).toBe(0);
+    expect(kept.out).toContain(line(8, 2, 4));
+    expect(kept.out).not.toContain("so it drops them");
+    expect(kept.out).toContain(
+      "affected: src/c.test.mjs loops/gc-run.test.mjs loops/stack-run.test.mjs src/new.test.mjs\n",
+    );
+    // No Check field: only the changed tests, none here, so no test runs.
+    const bare = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(bare.status, bare.err).toBe(0);
+    expect(bare.out).toContain(line(7, 1, 0));
+    expect(bare.out).not.toContain("affected:");
   });
 
   it("runs the full list as now under the cap, the default 40 or a higher RISA_AFFECTED_CAP", () => {

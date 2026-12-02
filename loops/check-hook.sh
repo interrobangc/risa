@@ -105,7 +105,8 @@
 # when Vitest's list of them passes 40 test files (RISA_AFFECTED_CAP moves it), the
 # unit step runs, through affectedTests, only the Check files, the changed test
 # files, the tests naming changed scripts and the tests importing a changed module
-# directly (those dropped too when they alone pass the cap, RISA-1576), says so
+# directly (each of the last two dropped too when it alone passes the cap,
+# RISA-1576, RISA-1689), says so
 # in one line with the counts, and leaves the rest to the wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
@@ -307,41 +308,75 @@ related_tests() {
   ((!code)) || return 1
   { sed -E 's/^\[[^]]*\] //' <<< "$listed"; printf '%s\n' "$@"; } | { grep -E '\.(test|spec)\.' || true; } | sort -u
 }
-# over_cap FILE…: whether the test files related_tests FILE… lists (FILE…: the
-# Check files and the tests naming changed scripts) pass the cap (RISA-1464): 40,
-# or RISA_AFFECTED_CAP. A change to a widely imported module reaches much of the
-# suite, so past the cap the unit step narrows, into `narrowed`, to FILE…, the
-# changed test files and the tests importing a changed module directly (one hop,
-# importer-tests.mjs), leaving the rest to the wave's CI run. When the direct
-# importers alone pass the cap too (RISA-1576: a module every test imports, as
-# test-temp.mjs, has hundreds), it drops them and keeps FILE… and the changed
-# tests, `importer_count` saying how many it dropped (0 when it kept them).
-# Sets `cap`, `affected_count` and, under the cap, `affected_list`. Returns 1
-# under the cap, 2 with no list to count (an affectedTests that isn't `vitest
-# related`).
+# over_cap FILE…: whether the test files related_tests lists for FILE… (the
+# Check files) and the tests naming changed scripts (`named`) pass the cap
+# (RISA-1464): 40, or RISA_AFFECTED_CAP. A change to a widely imported module
+# reaches much of the suite, so past the cap the unit step narrows, into
+# `narrowed`, to FILE…, `named`, the changed test files and the tests importing a
+# changed module directly (one hop, importer-tests.mjs), leaving the rest to the
+# wave's CI run. When the direct importers alone pass the cap too (RISA-1576: a
+# module every test imports, as test-temp.mjs, has hundreds), it drops them,
+# `importer_count` saying how many (0 when it kept them); when `named` alone
+# passes it (RISA-1689: loops/prd.sh, which most tooling tests run), it drops
+# those as well, `named_count` saying how many (0 when it kept them). FILE… and
+# the changed tests always stay. Sets `cap`, `affected_count` and, under the
+# cap, `affected_list`. Returns 1 under the cap, 2 with no list to count (an
+# affectedTests that isn't `vitest related`).
 over_cap() {
-  local importers f
-  importer_count=0
+  local importers f kept=()
+  importer_count=0 named_count=0
   cap=${RISA_AFFECTED_CAP:-40}
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
-  affected_list=$(related_tests "$@") || return 2
+  affected_list=$(related_tests "$@" ${named[@]+"${named[@]}"}) || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap)) || return 1
   importers=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || return 2
   importer_count=$(wc -w <<< "$importers" | tr -d ' ')
   if ((importer_count > cap)); then importers=; else importer_count=0; fi
+  if ((${#named[@]} > cap)); then named_count=${#named[@]}; else kept=(${named[@]+"${named[@]}"}); fi
   narrowed=()
   # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
-  while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" $(changed_tests) $importers)"
+  while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" ${kept[@]+"${kept[@]}"} $(changed_tests) $importers)"
   return 0
 }
-# say_capped: the one line saying the unit step narrowed (over_cap).
+# narrow_own: past the cap, the tooling step's own files only those the unit step
+# kept (`narrowed`): a dropped test naming a changed script waits for CI there too.
+narrow_own() {
+  local f keep=" ${narrowed[*]-} " out=()
+  for f in ${own_files[@]+"${own_files[@]}"}; do
+    [[ $keep != *" $f "* ]] || out+=("$f")
+  done
+  own_files=(${out[@]+"${out[@]}"})
+}
+# say_capped: the one line saying the unit step narrowed (over_cap): what it
+# kept, and what it dropped for passing the cap alone.
 say_capped() {
-  if ((importer_count)); then
-    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests and the tests naming changed scripts; the $importer_count tests importing a changed module directly pass the cap too, so it drops them), and leaves the rest to the wave's CI run."
+  local kept=("the Check files" "the changed tests") gone=() what drop=""
+  if ((named_count)); then
+    gone+=("the $named_count tests naming changed scripts")
   else
-    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+    kept+=("the tests naming changed scripts")
   fi
+  if ((importer_count)); then
+    gone+=("the $importer_count tests importing a changed module directly")
+  else
+    kept+=("those importing a changed module directly")
+  fi
+  what=$(and_list "${kept[@]}")
+  if ((${#gone[@]} == 1)); then
+    drop="; ${gone[0]} pass the cap too, so it drops them"
+  elif ((${#gone[@]})); then
+    drop="; $(and_list "${gone[@]}") each pass the cap too, so it drops them"
+  fi
+  echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them ($what$drop), and leaves the rest to the wave's CI run."
+}
+# and_list ITEM…: the items joined with commas, the last with "and".
+and_list() {
+  local out=$1
+  shift
+  while (($# > 1)); do out+=", $1"; shift; done
+  (($# == 0)) || out+=" and $1"
+  echo "$out"
 }
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
@@ -352,7 +387,7 @@ count_files() {
     names_files "${entries[@]}" || return 1
     if config_get commands.affectedTests > /dev/null 2>&1; then
       changed_files
-      over_cap "${entries[@]}" ${named[@]+"${named[@]}"}
+      over_cap "${entries[@]}"
       code=$?
       ((code < 2)) || return 1
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
@@ -365,7 +400,7 @@ count_files() {
     if [[ $script_mode == full && $tooling != 0 ]]; then
       list=$(all_tests)
     else
-      over_cap ${named[@]+"${named[@]}"}
+      over_cap
       code=$?
       ((code < 2)) || return 1
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
@@ -433,9 +468,10 @@ if own=$(slice_check); then
       while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" $(live) ${named[@]+"${named[@]}"})"
       echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
       ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
-      if over_cap "${entries[@]}" ${named[@]+"${named[@]}"}; then
+      if over_cap "${entries[@]}"; then
         say_capped
         args=("${narrowed[@]}")
+        narrow_own
       fi
       unit=(run_project affectedTests "${args[@]}")
       failed=("$(config_get commands.affectedTests)")
@@ -473,8 +509,9 @@ elif affected_check; then
     unit=(run_project affectedTests ${live_files[@]+"${live_files[@]}"} ${named[@]+"${named[@]}"})
     # Only deletions no test reaches: no file to give it.
     ((${#live_files[@]} + ${#named[@]})) || unit=(true)
-    if over_cap ${named[@]+"${named[@]}"}; then
+    if over_cap; then
       say_capped
+      narrow_own
       if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
     fi
   elif prd_quick; then
