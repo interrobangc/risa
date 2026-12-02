@@ -1,9 +1,8 @@
 // The project config: .risa/config.json (the folder form) or risa.json at the root of
 // the repo the tooling works on. Everything a repo tells the tooling about itself is in
-// that one file: its name,
-// what the tool's commands are called, its paths, branches, commands, hooks and
-// landing (land.batchWindow: batched landings, land-batch.mjs), and its inbox store
-// (inbox.repo; inbox.planning keeps the backlog and archive there too: planningStore).
+// that one file: its name, what the tool's commands are called, its paths, branches,
+// commands, hooks and inbox store (inbox.repo; inbox.planning keeps the backlog and
+// archive there too: planningStore).
 // This module is the only code that knows where the file lives. Node code calls
 // loadConfig(); bash reads it through lib.sh's config_get, which runs `dump`
 // here once per process and answers every later question from that copy.
@@ -94,10 +93,6 @@ const TYPES = {
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
   count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
-  minutes: {
-    ok: (v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 120,
-    want: "whole minutes from 1 to 120",
-  },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
     want: "a version (1.2.3)",
@@ -250,9 +245,6 @@ export const SHAPE = [
   // The planning store (planningStore, backlog/backlog-home.mjs): true keeps the backlog
   // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
   ["inbox.planning", "flag?"],
-  // Landings: set, prd/ landings batch (none: every landing runs its own CI, as before). The
-  // minutes are only the switch: no landing waits on a timer (RISA-1340).
-  ["land.batchWindow", "minutes?"],
   // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
   // its command (required in a declared service, which service-config.mjs checks), its health
   // check, the prechecks it waits on, its env lines (`NAME=template`, with {port}, {origin},
@@ -681,17 +673,6 @@ export function backlogIds(config = loadConfig().config) {
     num: (id) => Number(normalize(id).slice(prefix.length)),
     normalize,
   };
-}
-
-/**
- * `land.batchWindow`'s minutes, or null when the project doesn't batch. Set, it only
- * turns batching on: no landing waits on a timer (RISA-1340).
- * @param {Record<string, any>} [config] a valid config (default: this repo's)
- * @returns {number | null}
- */
-export function batchWindow(config = loadConfig().config) {
-  const minutes = config.land?.batchWindow;
-  return typeof minutes === "number" ? minutes : null;
 }
 
 /**
