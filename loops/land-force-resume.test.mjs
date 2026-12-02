@@ -181,6 +181,37 @@ describe("land.sh's --force and --no-review", () => {
       expect(git("rev-parse", "origin/dev")).toBe(tip);
       expect(report()).toContain(said);
     });
+
+    // RISA-1530, RISA-1612: GitHub may name the old head for a moment after the push.
+    const lagging = (reads) => {
+      const lag = join(root, "head-lag");
+      writeFileSync(lag, String(reads));
+      const stale = remote();
+      const r = seam(
+        ["--force", "--no-review", "--by-user"],
+        {},
+        { PR_HEAD_REMOTE: "1", PR_HEAD: stale, PR_HEAD_LAG: lag, RISA_LAND_HEAD_SLEEP: "0", ...unseamed },
+      );
+      return { r, stale, left: readFileSync(lag, "utf8").trim() };
+    };
+
+    it("waits for a PR head that lags the push, then lands", () => {
+      const { r, left } = lagging(3);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(left).toBe("0");
+      expect(git("rev-parse", "origin/dev")).toBe(tip);
+    });
+
+    it("still refuses a PR head that never catches up, landing nothing", () => {
+      const dev = git("rev-parse", "origin/dev");
+      const { r, stale, left } = lagging(99);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(
+        `PR #7's head is ${stale.slice(0, 7)} after the push, not prd/throwaway-x's local tip ${tip.slice(0, 7)}: nothing landed; run land again`,
+      );
+      expect(left).toBe("93");
+      expect(git("rev-parse", "origin/dev")).toBe(dev);
+    });
   });
 
   describe("where a go doesn't reach", () => {
