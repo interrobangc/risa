@@ -46,7 +46,7 @@ export const commit = (files, msg) => {
 // (with $PR_HEAD_REMOTE set, origin's prd/throwaway-x, so a push moves it; and with
 // $PR_HEAD_LAG naming a file that holds n, the next n reads after origin's copy moves
 // off $PR_HEAD still answer $PR_HEAD, as GitHub lags a push) and Codex has said nothing ("waiting"), unless $PR_COMMENTS holds its
-// summary comment (a JSON array of comment nodes). A merge is logged to
+// summary comment (a JSON array of comment nodes; $PR_REACTIONS, the PR's reactions). A merge is logged to
 // $GH_MERGE_LOG, and the PR's state (a resume's question) is $GH_PR_STATE, else
 // MERGED once that log has a line, else OPEN.
 const GH = `#!/usr/bin/env bash
@@ -63,7 +63,7 @@ case "$1 $2" in
     if [[ -n "$PR_HEAD_LAG" && $head != "$PR_HEAD" ]] && (( $(cat "$PR_HEAD_LAG") > 0 )); then
       echo $(( $(cat "$PR_HEAD_LAG") - 1 )) > "$PR_HEAD_LAG"; head=$PR_HEAD
     fi
-    printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$head" "\${PR_COMMENTS:-[]}" ;;
+    printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":%s}}}}}' "$head" "\${PR_COMMENTS:-[]}" "\${PR_REACTIONS:-[]}" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;

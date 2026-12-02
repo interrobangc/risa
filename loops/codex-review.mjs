@@ -169,9 +169,13 @@ function running(pr, summary) {
 
 /**
  * When Codex last said it is out of credits, if that is its latest word on the
- * PR, else null: newer than its other comments, its reviews and its 👀. Its
- * summary marks the review it couldn't run "failed" in the same moment (on PR
- * #48, a second before the limit comment), so a failed summary doesn't count.
+ * PR, else null: newer than its other comments and its reviews. Its summary
+ * marks the review it couldn't run "failed" in the same moment (on PR #48, a
+ * second before the limit comment), so a failed summary doesn't count. Nor
+ * does its 👀: Codex puts one on a new push or an `@codex review` before it
+ * finds it has no credits, so a read in between (land's, after it pushes the
+ * tip) would be waiting though no review is coming (RISA-1580); a review that
+ * really starts updates the summary ("running"), which counts.
  */
 export function outOfCreditsAt(pr) {
   const codexComments = nodes(pr.comments).filter((c) => isCodex(c.author?.login));
@@ -188,9 +192,6 @@ export function outOfCreditsAt(pr) {
     ...nodes(pr.reviews)
       .filter((r) => isCodex(r.author?.login))
       .map((r) => String(r.submittedAt ?? "")),
-    ...nodes(pr.reactions)
-      .filter((r) => r.content === "EYES" && isCodex(r.user?.login))
-      .map((r) => String(r.createdAt ?? "")),
   ];
   return other.some((t) => t > limit) ? null : limit;
 }
