@@ -317,6 +317,8 @@ import {
   designNotes,
   formatPick,
   pick,
+  standingMemory,
+  standingRun,
 } from "./dispatch-pick.mjs";
 import { listRecords, planHash } from "./skeptics.mjs";
 import {
@@ -794,7 +796,8 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
  *     every?: number },
  *   stopped?: { pid: number, stoppedAt: string, why: string } | null,
  *   stopRequest?: { pid: number, by: string } | null,
- *   designSent?: Record<string, string> }} DispatchState */
+ *   designSent?: Record<string, string>,
+ *   standing?: Record<string, import("./dispatch-pick.mjs").StandingRun> }} DispatchState */
 
 /** @returns {DispatchState} */
 export function readState(/** @type {string} */ file) {
@@ -1503,11 +1506,15 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       return t && !t.includes("/") ? [t] : [];
     }),
   ]);
+  // The standing starts it remembers (RISA-1569): a topic that closed with nothing runnable stays parked.
+  const memory = standingMemory(state.standing ?? {}, { rows, worktrees });
   return {
     state,
     records,
     gate,
+    standing: memory.runs,
     facts: {
+      parked: memory.parked,
       rows,
       worktrees,
       landed: withItemsLanded(p.main, landedTopics(p.main, [...candidates])),
@@ -3947,6 +3954,9 @@ export function tick(
     // The heartbeat (`status`'s last tick): every tick writes it, paused,
     // limited or not; the stuck watch keeps its own `stuck.lastTickAt`.
     updateState(p.state, (s) => void (s.lastTickAt = now));
+    // The standing memory brought up to this tick's facts (RISA-1569): parked, kept or forgotten.
+    if (JSON.stringify(g.standing) !== JSON.stringify(g.state.standing ?? {}))
+      updateState(p.state, (s) => void (s.standing = g.standing));
     // The pause that lifts when its item ships (--pause --until), before the pick.
     if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
     // The pin bump, after the hold step: a pause lifted this tick bumps the same tick. A
@@ -4955,6 +4965,15 @@ export function tick(
       // The account it opens on (headroomAccount): every launch of the session, rotations
       // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
       if (choice.action === "start") accountOfStart(topic);
+      // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
+      if (choice.action === "start") {
+        const run = standingRun(facts, topic);
+        updateState(p.state, (s) => {
+          s.standing ??= {};
+          if (run) s.standing[topic] = run;
+          else delete s.standing[topic];
+        });
+      }
       if (opensOn) out(`  ${session}: on account ${opensOn.account.name} (${opensOn.why})`);
       // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
       // a headless launch writes its own), so a tab session, the fallback's too, has none.
@@ -4996,6 +5015,8 @@ export function tick(
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
         out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
+        // A start that never ran closed nothing: no parking on it.
+        if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
       }
       break;
     }
