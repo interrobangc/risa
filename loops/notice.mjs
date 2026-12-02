@@ -5,7 +5,8 @@
 //   notices [--json]                                 the live ones, oldest first
 //   notices --done <id>                              withdraw one
 //   gate [--self <session>]   (prd.sh, before check, sync, slice, browser, pr, ready and land)
-//                             other sessions' live notices, five lines at most
+//                             other sessions' live notices, newest first, five lines at most;
+//                             each shown to a session once (none: every call lists them all)
 //   status                    (ls.sh) every live notice under a heading
 //
 // The directory is RISA_NOTICES_DIR (prd.sh sets the main checkout's
@@ -20,8 +21,8 @@ import {
   NoticeError,
   createNotice,
   formatNotices,
-  gateLines,
   listNotices,
+  sessionGateLines,
   statusPart,
   withdrawNotice,
 } from "./notices.mjs";
@@ -96,11 +97,14 @@ const main = (cmd, argv) => {
   if (cmd === "gate") {
     const i = argv.indexOf("--self");
     const self = i >= 0 ? argv[i + 1] || null : null;
-    return quietly((live) =>
-      gateLines(live, self)
-        .map((l) => l + "\n")
-        .join(""),
-    );
+    try {
+      const dir = process.env.RISA_NOTICES_DIR;
+      const lines = dir ? sessionGateLines(dir, self) : [];
+      if (lines.length) process.stdout.write(lines.map((l) => l + "\n").join(""));
+    } catch {
+      /* advisory only */
+    }
+    return;
   }
   if (cmd === "status") return quietly((live) => statusPart(live));
   fail(`notice.mjs: unknown command ${cmd ?? ""} (notice, notices)`);

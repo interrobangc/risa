@@ -880,6 +880,66 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
   });
 });
 
+describe("a slice check's leased times place it in the short slot (RISA-1614)", SLOW, () => {
+  const BUDGET = new URL("./check-budget.mjs", import.meta.url).pathname;
+  // A fictional check log: passing slice checks of the same steps, their seconds
+  // the time each ran under the lease; mostly long ones of 50 test files, and
+  // four short ones of 5, so all slice checks' median is long.
+  const line = (i, secs, files) =>
+    [
+      new Date(Date.UTC(2026, 10, 1, 10, i)).toISOString().replace(/\.000Z$/, "Z"),
+      `fictional-${i}`,
+      `slice/fictional/${i}`,
+      "slice",
+      "slice hand-off",
+      secs,
+      "10",
+      "10",
+      "0",
+      files,
+      "300",
+      "0",
+      "",
+      "",
+      "",
+      "",
+      "ok",
+      `static:20,unit:${secs - 21},tooling:1`,
+    ].join("\t");
+  const expectFor = (log, files) => {
+    const query = "--mode slice --branch slice/other/9 --steps static,unit,tooling".split(" ");
+    const args = [BUDGET, "--expect", "1", ...query, "--log", log, "--files", String(files)];
+    return execFileSync("node", args, { encoding: "utf8" }).trim();
+  };
+
+  it("expects a check of few test files under RISA_LEASE_SHORT and gives it the short slot; a long one waits", async () => {
+    const log = join(root, "short-expect.log");
+    const runs = [...Array(12)].map((_, i) => line(i, 300 + i, 50));
+    runs.push(...[60, 62, 64, 66].map((s, i) => line(20 + i, s, 5)));
+    writeFileSync(log, runs.join("\n") + "\n");
+    const short = expectFor(log, 6);
+    const long = expectFor(log, 50);
+    expect(Number(short)).toBeLessThan(180);
+    expect(Number(long)).toBeGreaterThanOrEqual(180);
+
+    const extra = { [ROOT_VAR]: join(root, "short-expect", "leases") };
+    const held = [
+      await hold("check", "one", { ...extra, [EXPECT_VAR]: long }),
+      await hold("check", "two", { ...extra, [EXPECT_VAR]: long }),
+    ];
+    expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
+    const taker = await hold("check", "small slice", { ...extra, [EXPECT_VAR]: short });
+    expect(taker.n).toBe(3);
+    expect(taker.err).toMatch(/as a short check \(usual \dm\d\ds, under 3m00s\), took check lease 3/);
+    const waiter = start(["hold", "check", "--label", "big slice"], { ...extra, [EXPECT_VAR]: long });
+    await until(() => waiter.err.includes("Expected wait"));
+    await sleep(POLLS);
+    expect(holdLine(waiter)).toBeNull();
+    for (const h of [...held, taker, waiter]) h.child.stdin.end();
+    await Promise.all([...held, taker, waiter].map((h) => h.exit));
+  });
+});
+
 describe("a check takes a load-free slot while the machine has cores to spare (RISA-1614)", SLOW, () => {
   // The stubbed load: 8 cores, load 4 leaves half free; load 4.5 rounds up to 5 busy.
   const IDLE = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.00" };

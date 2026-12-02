@@ -23,6 +23,7 @@ import {
   NoticeError,
   raiseSeq,
   readSeq,
+  sessionGateLines,
   statusPart,
   withdrawNotice,
 } from "./notices.mjs";
@@ -158,13 +159,56 @@ describe("gateLines and statusPart", () => {
     expect(gateLines([notice("n1", "prd-a")], "prd-a", { now: NOW })).toEqual([]);
   });
 
-  it("prints at most five lines, the last counting the rest", () => {
+  it("prints at most five lines, newest first, the last counting the rest", () => {
     const many = Array.from({ length: 8 }, (_, i) => notice(`n${i + 1}`, `prd-t${i}`));
     const lines = gateLines(many, null, { now: NOW });
     expect(lines).toHaveLength(5);
-    expect(lines[3]).toContain("n4");
+    expect(lines.slice(0, 4).map((l) => l.split(" ")[1])).toEqual(["n8", "n7", "n6", "n5"]);
     expect(lines[4]).toBe("… and 4 more: pnpm prd notices");
     expect(gateLines(many.slice(0, 5), null, { now: NOW })).toHaveLength(5);
+  });
+
+  it("shows a session each notice once, newest first; with no session every call lists them", () => {
+    const dir = fresh();
+    const post = (text, session, at) => createNotice(dir, { text, session, topic: "t", now: at });
+    const a = post("first", "prd-y", NOW - 3 * MIN);
+    const b = post("second", "prd-z", NOW - 2 * MIN);
+    post("mine", "prd-x", NOW - MIN);
+    const ids = (lines) => lines.map((l) => l.split(" ")[1]);
+    expect(ids(sessionGateLines(dir, "prd-x", { now: NOW }))).toEqual([b.id, a.id]);
+    expect(sessionGateLines(dir, "prd-x", { now: NOW })).toEqual([]);
+    const c = post("third", "prd-y", NOW + MIN);
+    expect(ids(sessionGateLines(dir, "prd-x", { now: NOW + 2 * MIN }))).toEqual([c.id]);
+    expect(sessionGateLines(dir, "prd-x", { now: NOW + 2 * MIN })).toEqual([]);
+    // Another session keeps its own record; no session keeps today's output.
+    expect(ids(sessionGateLines(dir, "prd-w", { now: NOW + 2 * MIN }))).toHaveLength(4);
+    for (let i = 0; i < 2; i++)
+      expect(ids(sessionGateLines(dir, null, { now: NOW + 2 * MIN }))).toEqual([c.id, "n3", b.id, a.id]);
+    // `notices` still lists every live one.
+    expect(listNotices(dir, { now: NOW + 2 * MIN })).toHaveLength(4);
+  });
+
+  it("counts only unshown notices in the more line, and shows the rest on the next call", () => {
+    const dir = fresh();
+    const posted = Array.from({ length: 8 }, (_, i) =>
+      createNotice(dir, { text: `o${i}`, session: `prd-o${i}`, now: NOW + i * 1000 }),
+    );
+    const first = sessionGateLines(dir, "prd-x", { now: NOW + 10_000 });
+    expect(first.slice(0, 4).map((l) => l.split(" ")[1])).toEqual(
+      posted
+        .slice(4)
+        .reverse()
+        .map((n) => n.id),
+    );
+    expect(first[4]).toBe("… and 4 more: pnpm prd notices");
+    const second = sessionGateLines(dir, "prd-x", { now: NOW + 10_000 });
+    expect(second.map((l) => l.split(" ")[1])).toEqual(
+      posted
+        .slice(0, 4)
+        .reverse()
+        .map((n) => n.id),
+    );
+    expect(sessionGateLines(dir, "prd-x", { now: NOW + 10_000 })).toEqual([]);
   });
 
   it("names the configured command in its messages, not a literal one", () => {
@@ -240,6 +284,17 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     expect(r.stdout).not.toContain("notice");
     expect(r.stderr).toMatch(/^notice n2 from prd-y \(y, \d+s ago\): landed y: sync later$/m);
     expect(r.stderr).not.toContain("my own");
+  });
+
+  it("prints a notice to the session once: the next gated command leaves it out", () => {
+    createNotice(board, { text: "landed y: sync later", session: "prd-y", topic: "y" });
+    expect(prd(["sync"]).stderr).toContain("landed y: sync later");
+    expect(prd(["sync"]).stderr).not.toContain("landed y");
+    createNotice(board, { text: "landed z", session: "prd-z", topic: "z" });
+    const r = prd(["sync"]);
+    expect(r.stderr).toContain("landed z");
+    expect(r.stderr).not.toContain("landed y");
+    expect(prd(["notices"], { cwd: root }).stdout).toMatch(/landed y[\s\S]*landed z/);
   });
 
   it("prints at most five lines", () => {
