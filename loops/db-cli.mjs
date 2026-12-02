@@ -14,6 +14,11 @@
 //       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
 //       MAIN, refuses it.
+//       On the hub's machine (db-dump.mjs isHubHost) it adds after the reachable line, read
+//       before connecting so they show with the hub down too, `last dump:`, `last drill:`
+//       (once recorded) and a line to delete ~/.risa/hub-url while that file is there.
+//   node db-cli.mjs dump   pg_dump of the hub into ~/.risa/hub-dumps, the newest 7 kept
+//       (db-dump.mjs); the tool's line and exit 1 on a failure.
 //   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
 //       (db-setup.mjs), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
@@ -26,11 +31,14 @@
 // `hub.url`. With none, each says so naming both and exits 1; so does a hub that doesn't
 // answer, a refused contract or a failed file. A machine config that doesn't load: 2.
 import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "./config.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { cutover, dispatchersHere } from "./db-cutover.mjs";
+import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import {
   HubDown,
@@ -46,10 +54,10 @@ import { hubCall } from "./hub.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { renderState, stateView } from "./state-view.mjs";
-import { setup } from "./db-setup.mjs";
+import { URL_FILE, setup } from "./db-setup.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run]";
+  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -151,9 +159,19 @@ async function appliedOf(/** @type {Awaited<ReturnType<typeof connect>>} */ db) 
  * Runs one `db` verb; returns the exit code. OUT and ERR take one line each.
  * @param {string[]} argv
  * @param {{ env?: Record<string, string | undefined>, out?: (l: string) => void,
- *   err?: (l: string) => void }} [io]
+ *   err?: (l: string) => void, connect?: typeof connect,
+ *   hubHost?: (url: string) => Promise<boolean> }} [io] CONNECT, HUBHOST: for tests
  */
-export async function dbMain(argv, { env = process.env, out = console.log, err = console.error } = {}) {
+export async function dbMain(
+  argv,
+  {
+    env = process.env,
+    out = console.log,
+    err = console.error,
+    connect: open = connect,
+    hubHost = isHubHost,
+  } = {},
+) {
   const [verb, ...rest] = argv;
   if (verb === "setup") {
     // Before the hub's URL: setup makes the hub, and needs none.
@@ -163,7 +181,7 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
     }
     return setup({ dryRun: rest.includes("--dry-run"), env, out, err });
   }
-  if (verb !== "migrate" && verb !== "status" && verb !== "state" && verb !== "cutover") {
+  if (!["migrate", "status", "state", "cutover", "dump"].includes(verb)) {
     err(USAGE);
     return 2;
   }
@@ -176,7 +194,7 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
   let json = false;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--main" && i + 1 < rest.length) main = rest[++i];
-    else if (rest[i] === "--dry-run" && verb !== "status" && verb !== "state") dryRun = true;
+    else if (rest[i] === "--dry-run" && !["status", "state", "dump"].includes(verb)) dryRun = true;
     else if (rest[i] === "--json" && verb === "state") json = true;
     else if (rest[i] === "--back" && verb === "cutover") back = true;
     else if (verb === "cutover" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
@@ -202,6 +220,15 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
     return 1;
   }
   const shown = maskUrl(hub.url);
+  if (verb === "dump") {
+    const got = dump({ url: hub.url, dir: dumpsDir(env), env });
+    if (!got.ok) {
+      err(`db dump: ${maskUrl(got.line)}`);
+      return 1;
+    }
+    out(got.line);
+    return 0;
+  }
   if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);
   if (verb === "cutover") {
     const store = storeOf(main, env);
@@ -243,13 +270,21 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
       return 1;
     }
   }
+  // Read before connecting, and printed after the reachable line either way: they are read
+  // when the hub is down.
+  const hubLines =
+    verb === "status" && (await hubHost(hub.url))
+      ? statusLines({ dir: dumpsDir(env), urlFile: join(env.HOME || homedir(), URL_FILE) })
+      : [];
   let db;
   try {
-    db = await connect(hub.url);
+    db = await open(hub.url);
   } catch (e) {
     if (!(e instanceof HubDown)) throw e;
-    if (verb === "status") out(`hub: ${shown}\nreachable: no (${maskUrl(e.message)})`);
-    else err(`db migrate: ${maskUrl(e.message)}`);
+    if (verb === "status") {
+      out(`hub: ${shown}\nreachable: no (${maskUrl(e.message)})`);
+      for (const l of hubLines) out(l);
+    } else err(`db migrate: ${maskUrl(e.message)}`);
     return 1;
   }
   try {
@@ -258,6 +293,7 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
       const pending = migrationFiles().filter((f) => !done.has(f.n));
       out(`hub: ${shown}`);
       out("reachable: yes");
+      for (const l of hubLines) out(l);
       out(`schema: ${await schemaOf(db)}`);
       out(`lowest needed: ${LOWEST_SCHEMA}`);
       out(`pending: ${pending.length}${pending.length ? ` (${pending.map(fileOf).join(", ")})` : ""}`);
