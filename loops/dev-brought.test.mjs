@@ -130,6 +130,20 @@ describe("devBrought", () => {
     expect(devBrought(repo, "dev", "branch")).toMatchObject({ drift: true, shared: [], refusal: null });
   });
 
+  // RISA-1482: the landing's report names what the merge took.
+  it("names Markdown both sides changed in sharedMarkdown, not shared", () => {
+    on("branch");
+    commit("docs/a.md", "plans/backlog.md", "mine.ts");
+    on("dev");
+    commit("docs/a.md", "plans/backlog.md");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      drift: true,
+      shared: [],
+      sharedMarkdown: ["docs/a.md"],
+      refusal: null,
+    });
+  });
+
   it("still names code shared beside a shared plan", () => {
     on("branch");
     commit("plans/topic-plan.md", "shared.ts");
