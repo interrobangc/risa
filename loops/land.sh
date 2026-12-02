@@ -34,6 +34,10 @@
 # (one with a marker) until the home landed and its risaVersion names an installed
 # release whose tag carries that landing. --force keeps them; --force --by-user
 # skips them, and the report and the to-test file say so.
+# Then the landing check (land-fence.mjs): with `claims` on the hub, a prd/ branch
+# refuses while another machine's running claim holds its topic, or while the hub
+# can't be asked; --force --by-user skips it as it skips the cross-repo gates. It
+# runs again after the CI gate, before the landing's journal starts.
 # The unsynced landing: when dev's commits since the last sync share no file with
 # the branch and bring no risky one (dev-brought.mjs), land typechecks a temporary
 # merge in the branch's worktree (unsynced.sh, in a check lease; none for a
@@ -145,7 +149,7 @@ use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
-unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped=""
+unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
@@ -293,6 +297,20 @@ land_sync() {
   [[ -z ${pr_read:-} ]] || pr_ready
 }
 
+# land_fence → the landing check (land-fence.mjs): its refusal, unless --force
+# --by-user skips it (echoed, and kept in fence_skipped for the landing report). Run
+# with the other refusals and again after the gate, never after a journal_start: a
+# refusal there would leave a cut-off landing, and a skip would miss the report.
+land_fence() {
+  local rc=0 line skip
+  line=$(node "$land_here/land-fence.mjs" check --branch "$branch" --main "$main" 2>&1) || rc=$?
+  ((rc)) || return 0
+  [[ -n $force && -n $byuser ]] || die "${line:-the landing check (land-fence.mjs) failed (exit $rc)}"
+  skip="the landing check was skipped (--force --by-user): ${line:-exit $rc}"
+  [[ $skip != "$fence_skipped" ]] || return 0
+  fence_skipped=$skip
+  echo "$fence_skipped"
+}
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] ||
@@ -418,6 +436,10 @@ if [[ -z $resume ]]; then
     cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
     echo "$cross_skipped"
   fi
+  # The landing check (land-fence.mjs): with `claims` on the hub, a prd/ branch whose
+  # topic another machine's running claim holds, or a hub that can't be asked, refuses;
+  # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
+  land_fence
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
   # hooks key never skips it: lib.sh refuses a config that doesn't load.)
@@ -677,6 +699,7 @@ render_to_test() {
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
   [[ -z $synced_report ]] || unchecked+=("$synced_report")
   [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
+  [[ -z $fence_skipped ]] || unchecked+=("$fence_skipped")
   [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
   unchecked+=("browser checks: land can't see which ran; the landing report says")
   # The topic's plain title: its PRD's (or plan's) first heading, on the branch (a
@@ -1037,6 +1060,7 @@ resume_landing() {
 
 if [[ $path == local ]]; then
   gate_then_unsynced
+  land_fence
   skeptic_report
   journal_start merge
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" ||
@@ -1173,6 +1197,7 @@ land_in_batch() {
 }
 land_in_batch
 gate_then_unsynced
+land_fence
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")
 [[ -n $reported ]] || skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
