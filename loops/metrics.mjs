@@ -18,11 +18,16 @@
 // are counted and skipped. usualTime answers "how long does this kind of work
 // usually take", for the check budget and the watch.
 //
+// metrics escapes [--since <date>] [--json]: the bugs filed within seven days of each
+// of the trunk's landings, by item and by file overlap (escapes.mjs), a line per
+// landing with escapes, then landings, escapes and the rate.
+//
 // Pure functions over the logs' text; readData and the CLI at the bottom read files.
 import { existsSync, readFileSync } from "node:fs";
 
 import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "./check-times.mjs";
 import { branchKinds } from "./config.mjs";
+import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { projectFolders, readDenials } from "./land-denials.mjs";
@@ -442,6 +447,7 @@ if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let since;
   let json = false;
+  let sub = "";
   /** @type {{ runLog?: string, checkLog?: string, flakeLog?: string, main?: string }} */
   const files = {
     runLog: process.env.RISA_RUN_LOG,
@@ -452,18 +458,42 @@ if (isMain(import.meta.url)) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--since" && args[i + 1]) since = args[++i];
     else if (args[i] === "--json") json = true;
+    else if (args[i] === "escapes" && !sub) sub = args[i];
     else if (args[i] === "--main" && i + 1 < args.length)
       files.main = args[++i]; // empty: no main checkout
     else if (flags[args[i]] && args[i + 1]) files[flags[args[i]]] = args[++i];
     else {
-      console.error(`metrics: unknown argument ${args[i]} (--since <date>, --json)`);
+      console.error(`metrics: unknown argument ${args[i]} (escapes, --since <date>, --json)`);
       process.exit(1);
     }
   }
   try {
     if (since && Number.isNaN(ms(since))) throw new Error(`--since: can't read the date "${since}"`);
-    const s = summarize(readData({ ...files, since }), { since });
-    console.log(json ? JSON.stringify(s, null, 2) : formatSummary(s));
+    if (sub === "escapes") {
+      if (!files.main) throw new Error("metrics escapes: needs the main checkout (--main)");
+      const result = escapes({
+        landings: readLandings(files.main, branchKinds().trunk, since),
+        bugs: await readBugs(files.main),
+        filesOf: filesIn(files.main),
+      });
+      console.log(
+        json
+          ? JSON.stringify(
+              {
+                since: since ?? null,
+                days: 7,
+                ...escapeTotals(result),
+                byLanding: result.filter((l) => l.escapes.length),
+              },
+              null,
+              2,
+            )
+          : formatEscapes(result, since),
+      );
+    } else {
+      const s = summarize(readData({ ...files, since }), { since });
+      console.log(json ? JSON.stringify(s, null, 2) : formatSummary(s));
+    }
   } catch (e) {
     console.error(e.message);
     process.exit(1);
