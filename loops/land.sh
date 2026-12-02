@@ -19,7 +19,8 @@
 #   the local path plan/ branches, and hotfix/ ones with --local: one
 #                  `git merge --no-ff` in the main checkout, as before; pushing
 #                  dev stays the dev keeper's.
-# A hotfix must say which (ask the user "PR or local?"); a prd/ branch takes
+# A hotfix must say which: the user chooses ("PR or local?") only for one they
+# started (prd.sh hotfix --by), its own session otherwise; a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
 #
 # A store topic (inbox.planning, its plan in the inbox store: backlog/plan-home.mjs):
@@ -247,7 +248,15 @@ case $branch in
     ;;
   "$plan_prefix"*) [[ $path != pr ]] || die "a $plan_prefix branch lands locally: drop --pr"; path=local ;;
   "$hotfix_prefix"*)
-    [[ -n $path || -n $resume ]] || die "a hotfix lands through a PR or locally, and the user chooses: ask them \"PR or local?\", then pass --pr or --local"
+    # The user chooses only for a hotfix they started (its record's by: prd.sh hotfix;
+    # none is the user's); any other's session chooses itself (RISA-1562).
+    if [[ -z $path && -z $resume ]]; then
+      hotfix_by=$(node "$land_here/sessions.mjs" get "$name" by 2>/dev/null) || hotfix_by=""
+      if [[ -z $hotfix_by || $hotfix_by == user ]]; then
+        die "a hotfix lands through a PR or locally, and the user chooses: ask them \"PR or local?\", then pass --pr or --local"
+      fi
+      die "a hotfix lands through a PR or locally, and $name's session chooses (started by $hotfix_by, not the user): --local for a docs or tooling-only fix or a one-file fix with green CI, else --pr; ask the user nothing"
+    fi
     ;;
 esac
 [[ -z $noreview || $path == pr ]] || die "--no-review is for the PR path only"

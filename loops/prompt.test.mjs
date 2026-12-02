@@ -1668,6 +1668,50 @@ describe("hotfix", () => {
     expect(line).toContain("`{{prd}} asks --go-between` prints `live`, file it past the skeptic");
   });
 
+  describe("by who started it (RISA-1562)", () => {
+    // Its record's by (prd.sh hotfix --by), in a records' folder of the test's own.
+    const started = (by) => {
+      const dir = join(root, `sessions-${by}`);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "hotfix-trim.json"), JSON.stringify({ kind: "hotfix", topic: "trim", by }));
+      const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "hotfix", "trim", "Trim the day summary"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...process.env, RISA_SESSIONS_DIR: dir },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      return r.stdout;
+    };
+
+    for (const by of ["coordinator", "agent", "tender"])
+      it(`one the ${by} started runs through: it picks --pr or --local and asks the coordinator, never the user`, () => {
+        const text = started(by);
+        expect(text).toContain(`**Run it through: the ${by} started this hotfix, not the user.**`);
+        expect(text).toContain("Then pick the path yourself: `--local` for a docs or tooling-only fix");
+        expect(text).toContain("`--pr` for anything else (`pnpm prd pr hotfix/trim`, then Codex's review");
+        expect(text).toContain("a question you can't settle goes to the coordinator");
+        expect(text).toContain("never to the user (no AskUserQuestion)");
+        expect(text).not.toContain("PR or local?");
+        expect(text).not.toContain("Ask the user before every step");
+        expect(text).not.toContain("on the user's word");
+      });
+
+    it("one an orchestrator started sends its questions to that orchestrator", () => {
+      const text = started("orchestrator");
+      expect(text).toContain("goes to the orchestrator that started it (SendMessage), else the coordinator");
+      expect(text).not.toContain("PR or local?");
+    });
+
+    it("one the user started, or with no record, still asks", () => {
+      for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
+        expect(text).toContain('**"PR or local?"**');
+        expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
+        expect(text).not.toContain("Run it through");
+      }
+    });
+  });
+
   it("leaves the fix out when none is given, and needs a name", () => {
     expect(ok("hotfix", "trim")).not.toContain("The fix:");
     expect(prompt("hotfix").code).not.toBe(0);

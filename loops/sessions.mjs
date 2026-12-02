@@ -1,7 +1,7 @@
 // Session records: .loops/.sessions/<name>.json, one per session started
 // through session.sh: an orchestrator, planner, backlog, hotfix, recovery or inbox
 // session (pid, kind, topic, started, command, model, remote, dir, auto, managed (the dispatcher started it), rotating,
-// persona (one stepped off its hash, captain.mjs's machinePersona), session (a hotfix's Claude conversation id), ended and exit once it has exited, and bye when it signed off with `risa bye`). A record
+// persona (one stepped off its hash, captain.mjs's machinePersona), session (a hotfix's Claude conversation id), by (who started a hotfix: `risa hotfix --by`), ended and exit once it has exited, and bye when it signed off with `risa bye`). A record
 // stays after its session exits and goes with its worktree (rm.sh), so "no
 // live session" is a pid check.
 //
@@ -37,7 +37,9 @@
 //                                             record's pid is PID, else exit 3
 //                                             and leaves it (a wrapper ending a
 //                                             session a newer one replaced)
-//   node sessions.mjs get <name>              the record as JSON (exit 1: none)
+//   node sessions.mjs get <name> [<key>]      the record as JSON, or with KEY that
+//                                             field's value (an empty line when
+//                                             unset; a hotfix's `by`) (exit 1: none)
 //   node sessions.mjs list [--json]           every record, live or ended
 //   node sessions.mjs live <name>             its pid when live (exit 1 if not)
 //   node sessions.mjs ancestor [<pid>]        the ancestor claude's pid (from the
@@ -95,7 +97,7 @@ export function parseEtime(/** @type {string} */ s) {
 /**
  * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
  *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, ended?: string, exit?: number,
- *   bye?: string, persona?: string, session?: string, release?: string }} SessionRecord
+ *   bye?: string, persona?: string, session?: string, release?: string, by?: string }} SessionRecord
  */
 
 /**
@@ -470,7 +472,8 @@ if (isMain(import.meta.url)) {
       case "get": {
         const r = args[0] ? readRecord(dir, args[0]) : null;
         if (!r) fail("");
-        console.log(JSON.stringify(r));
+        if (args[1]) console.log(String(/** @type {Record<string, unknown>} */ (r)[args[1]] ?? ""));
+        else console.log(JSON.stringify(r));
         break;
       }
       case "list": {
