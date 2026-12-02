@@ -4,11 +4,12 @@ One Postgres the fleet's machines share for state git carries badly: claims, mes
 
 ## The code
 
-- **`loops/hub-db.mjs`** alone imports a client (`postgres`, or PGlite for `pglite:<folder>`, lazily); a missing package or silent server is `HubDown`. `listen` reconnects, calling `onListen` each time.
+- **`loops/hub-db.mjs`** alone imports a client (`postgres`, or PGlite for `pglite:<folder>`); a missing package or silent server is `HubDown`. `listen` reconnects, calling `onListen` each time.
 - **Migrations:** `db/migrations/NNN-<name>.sql`, add-only, each in a transaction under an advisory lock; one headed `-- contract: <version>` waits, with every later one, for every project's pin. Below `LOWEST_SCHEMA`: `HubOld`.
-- **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)` (a child per call) into `loops/hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. A claim's `fence` changes with its holder.
+- **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)` into `loops/hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. A claim's `fence` changes with its holder.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine config's `hub.url`.
-- **Records** (`loops/hub-records.mjs`): digests and machine records are latest-wins `records` rows, lists cached 5 s; answers are numbered `answers` rows. Hub-only kinds (`releases`, `pin-bump`, `usage-notice`) skip the marker.
+- **Records** (`loops/hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. Hub-only kinds (`hub-kinds.mjs`) skip the marker.
+- **Cost rows** (`hub-cost.mjs`, migration 009): a row per assistant message, by id; a re-put with no time keeps its time.
 - **Messages** (`loops/outbox.mjs`): on the hub a send goes to `~/.risa/outbox/<id>.json` and drains (`messages.sync`; unsent dropped after 7 days); hub down: queued, exit 0.
 - **The watcher** reads the marker each loop; on the hub it listens on `messages` and `store`, drains the outbox on a notification, each listen and every 60 s, and fetches the store on `store.moved`, each listen and every 30 s until `claims` and the record kinds are listed.
 - **Tests** run on PGlite; CI's `RISA_TEST_PG_URL` runs races on Postgres.
@@ -42,7 +43,7 @@ One per machine (`loops/state-tender.mjs`), started by the watchdog, scans every
 
 ## The landing queue
 
-Where the landing fence asks the hub (`claims` in the marker), every writer to `main` takes one lock (`landing_queue`, `land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back (migrating the hub first), not a backlog-only push, `--resume`, or a forced landing the hub can't answer. Order: a merging head, hot entries, arrival. Only the head syncs, runs CI and merges; a local landing pushes `main` (fast-forward) before leaving. Hot: `risa land --hot --by-user|--by-coordinator`. A head passed or dropped cancels its run (watcher tick or `commit`) and re-enters: passed, second; dropped, last. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s); past `RISA_LAND_QUEUE_CAP` minutes (30) a head is dropped unless merging. The coordinator hears of each drop, and of a head merging past the cap. `risa land --queue` prints it. A down or old hub stops them all: no fallback.
+Where the landing fence asks the hub (`claims` in the marker), every writer to `main` takes one lock (`landing_queue`, `land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back (migrating the hub first), not a backlog-only push, `--resume`, or a forced landing the hub can't answer. Order: a merging head, hot entries, arrival. Only the head syncs, runs CI and merges; a local landing pushes `main` (fast-forward) before leaving. Hot: `risa land --hot --by-user|--by-coordinator`. A head passed (re-enters second) or dropped (last) cancels its run. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s); past `RISA_LAND_QUEUE_CAP` minutes (30) a head is dropped unless merging. The coordinator hears of each drop, and of a head merging past the cap. `risa land --queue` prints it. A down or old hub stops them all: no fallback.
 
 ## Degraded mode
 
