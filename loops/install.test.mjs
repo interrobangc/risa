@@ -318,6 +318,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
   };
   const live = () => true;
   const idle = () => false;
+  const tabs = () => true;
 
   it("cycles a managed tender whose prompt the new release changed, and leaves one whose prompt is the same", () => {
     const f = fixture();
@@ -333,6 +334,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
       env: f.env,
       live,
       landing: idle,
+      tabs,
       out: (l) => void lines.push(l),
     });
     expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "cycle"]]);
@@ -346,12 +348,12 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const same = g.release("1.0.1", { tender: "tend the lanes" });
     const beta = g.repo("beta");
     g.record(beta, "tender", { managed: true, release: "1.0.0" });
-    const kept = cycleSessions({ main: beta, root: same, env: g.env, live, landing: idle });
+    const kept = cycleSessions({ main: beta, root: same, env: g.env, live, landing: idle, tabs });
     expect(kept.map((a) => [a.kind, a.action])).toEqual([["tender", "kept"]]);
     expect(g.calls()).toEqual([]);
     // Moved up, so the next tick renders nothing again.
     expect(readRecord(join(beta, ".loops", ".sessions"), "tender")?.release).toBe("1.0.1");
-    expect(cycleSessions({ main: beta, root: same, env: g.env, live, landing: idle })).toEqual([]);
+    expect(cycleSessions({ main: beta, root: same, env: g.env, live, landing: idle, tabs })).toEqual([]);
   });
 
   it("cycles a managed coordinator whose prompt changed, but leaves one with a landing under way, saying why", () => {
@@ -363,7 +365,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     /** @type {string[]} */
     const lines = [];
     const out = (/** @type {string} */ l) => void lines.push(l);
-    const left = cycleSessions({ main, root: next, env: f.env, live, landing: () => true, out });
+    const left = cycleSessions({ main, root: next, env: f.env, live, landing: () => true, tabs, out });
     expect(left.map((a) => [a.kind, a.action])).toEqual([["coordinator", "left"]]);
     expect(lines).toEqual([
       "release-cycle coordinator: left on v1.0.0 (its prompt changed in v1.1.0, but a landing is under way; cycled once it ends)",
@@ -371,7 +373,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     expect(f.calls()).toEqual([]);
     expect(readRecord(join(main, ".loops", ".sessions"), "coordinator")?.release).toBe("1.0.0");
 
-    const cycled = cycleSessions({ main, root: next, env: f.env, live, landing: idle });
+    const cycled = cycleSessions({ main, root: next, env: f.env, live, landing: idle, tabs });
     expect(cycled.map((a) => [a.kind, a.action])).toEqual([["coordinator", "cycle"]]);
     expect(f.calls()).toEqual(["v1.1.0 end coordinator", "v1.1.0 open coordinator --background"]);
   });
@@ -383,17 +385,19 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const main = f.repo("alpha");
     f.record(main, "tender", { release: "1.0.0" });
     f.record(main, "coordinator", { managed: false, release: "1.0.0" });
-    expect(cycleSessions({ main, root: next, env: f.env, live, landing: idle })).toEqual([]);
+    expect(cycleSessions({ main, root: next, env: f.env, live, landing: idle, tabs })).toEqual([]);
     f.record(main, "tender", { managed: true, release: undefined });
     f.record(main, "coordinator", { managed: true, release: "1.0.0" });
-    expect(cycleSessions({ main, root: next, env: f.env, live: idle, landing: idle })).toEqual([]);
-    expect(cycleSessions({ main, root: next, env: f.env, live, landing: idle }).map((a) => a.kind)).toEqual([
-      "coordinator",
-    ]);
+    expect(cycleSessions({ main, root: next, env: f.env, live: idle, landing: idle, tabs })).toEqual([]);
+    expect(
+      cycleSessions({ main, root: next, env: f.env, live, landing: idle, tabs }).map((a) => a.kind),
+    ).toEqual(["coordinator"]);
     expect(f.calls()).toEqual(["v2.0.0 end coordinator", "v2.0.0 open coordinator --background"]);
   });
 
-  it("after a relink, cycles each machine repo that runs the link, never one pinned to another release", () => {
+  it("after a relink, names each machine repo's session its dispatcher will cycle, ending and opening nothing itself", () => {
+    // The install path ends nothing: pause and usage state are the dispatcher's tick's
+    // to respect, so a paused or draining repo's session is never cycled from here.
     const f = fixture();
     f.release("1.0.0", { tender: "tend" });
     const next = f.release("1.1.0", { tender: "tend better" });
@@ -410,11 +414,69 @@ describe("a new release cycles a managed tender and coordinator on an older prom
       (l) => void lines.push(l),
       {
         live,
-        landing: idle,
       },
     );
-    expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "cycle"]]);
-    expect(f.calls()).toEqual(["v1.1.0 end tender", "v1.1.0 open tender --background"]);
-    expect(lines).toHaveLength(1);
+    expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "left"]]);
+    expect(f.calls()).toEqual([]);
+    expect(lines).toEqual([
+      `release-cycle tender (${alpha}): on v1.0.0; its dispatcher cycles it onto v1.1.0 on its next tick if its prompt changed (not while paused, draining or limited)`,
+    ]);
+    expect(readRecord(join(alpha, ".loops", ".sessions"), "tender")?.release).toBe("1.0.0");
+  });
+
+  it("cycles nothing in a repo whose work switch is off, from the tick or after a relink", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend" });
+    const next = f.release("1.1.0", { tender: "tend better" });
+    const main = f.repo("alpha");
+    f.record(main, "tender", { managed: true, release: "1.0.0" });
+    const machine = join(f.env.HOME, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
+    const env = { ...f.env, RISA_MACHINE_CONFIG: machine };
+    /** @type {string[]} */
+    const lines = [];
+    const out = (/** @type {string} */ l) => void lines.push(l);
+    expect(cycleSessions({ main, root: next, env, live, landing: idle, tabs, out })).toEqual([]);
+    expect(cycleAfterRelink(next, env, out, { live })).toEqual([]);
+    expect(lines).toEqual([]);
+    expect(f.calls()).toEqual([]);
+    // The dispatcher's own switch, passed in, decides the same.
+    expect(
+      cycleSessions({
+        main,
+        root: next,
+        env: f.env,
+        live,
+        landing: idle,
+        tabs,
+        work: { on: false, why: "off" },
+      }),
+    ).toEqual([]);
+    expect(f.calls()).toEqual([]);
+  });
+
+  it("ends nothing where no terminal backend can reopen it, leaving the session running and saying why", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend" });
+    const next = f.release("1.1.0", { tender: "tend better" });
+    const main = f.repo("alpha");
+    f.record(main, "tender", { managed: true, release: "1.0.0" });
+    /** @type {string[]} */
+    const lines = [];
+    const acts = cycleSessions({
+      main,
+      root: next,
+      env: f.env,
+      live,
+      landing: idle,
+      tabs: () => false,
+      out: (l) => void lines.push(l),
+    });
+    expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "left"]]);
+    expect(f.calls()).toEqual([]);
+    expect(lines).toEqual([
+      "release-cycle tender: left on v1.0.0 (its prompt changed in v1.1.0, but no terminal backend here can reopen it; left running)",
+    ]);
+    expect(readRecord(join(main, ".loops", ".sessions"), "tender")?.release).toBe("1.0.0");
   });
 });

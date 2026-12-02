@@ -59,7 +59,8 @@
 // After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender
 // or coordinator whose recorded release is below the one this project launches on (launchBin's),
 // and whose role's prompt renders differently there, is ended and reopened in the background (a
-// coordinator under a landing is left, its line saying why). Not while paused, draining or away.
+// coordinator under a landing is left, its line saying why). Not while paused, draining, away or
+// with the work switch off, and none is ended where no terminal backend can reopen it.
 //
 // Each tick also follows up on managed orchestrators, backlog and inbox sessions that
 // stay over the context limit (dispatch-context.mjs): a nudge, a defaulting
@@ -4658,12 +4659,20 @@ export function tick(
 
   // A managed tender or coordinator on an older release whose prompt changed is ended and
   // reopened on the release this project launches on (RISA-1559; release-cycle.mjs).
-  if (!facts.paused && drain.state === "normal" && !homeBlocked && env.RISA_KEEP_SESSIONS !== "off")
+  // Not while the work switch is off (facts.work), as the keep-alive opens nothing then.
+  if (
+    facts.work?.on !== false &&
+    !facts.paused &&
+    drain.state === "normal" &&
+    !homeBlocked &&
+    env.RISA_KEEP_SESSIONS !== "off"
+  )
     try {
       const kinds = keptKinds(env, { hub: hubConfigured(env) });
       const cycled = cycleSessions({
         main: p.main,
         root: dirname(bin),
+        work: facts.work,
         sessions: p.sessions,
         landingDir: p.landing,
         env,
