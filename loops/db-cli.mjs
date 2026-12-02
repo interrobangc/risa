@@ -14,6 +14,8 @@
 //       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
 //       MAIN, refuses it.
+//   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
+//       (db-setup.mjs), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
 //       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
 //       or JSON; the text ends with a `watchdog:` line when this machine's autostart job
@@ -44,9 +46,10 @@ import { hubCall } from "./hub.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { renderState, stateView } from "./state-view.mjs";
+import { setup } from "./db-setup.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run]";
+  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run]";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -152,6 +155,14 @@ async function appliedOf(/** @type {Awaited<ReturnType<typeof connect>>} */ db) 
  */
 export async function dbMain(argv, { env = process.env, out = console.log, err = console.error } = {}) {
   const [verb, ...rest] = argv;
+  if (verb === "setup") {
+    // Before the hub's URL: setup makes the hub, and needs none.
+    if (rest.some((a) => a !== "--dry-run")) {
+      err(`db setup: unknown argument ${rest.find((a) => a !== "--dry-run")}\n${USAGE}`);
+      return 2;
+    }
+    return setup({ dryRun: rest.includes("--dry-run"), env, out, err });
+  }
   if (verb !== "migrate" && verb !== "status" && verb !== "state" && verb !== "cutover") {
     err(USAGE);
     return 2;
