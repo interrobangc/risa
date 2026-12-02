@@ -724,6 +724,27 @@ export function supersededLanding(ask, asks) {
   );
 }
 
+/**
+ * Why the state has moved past a report (RISA-1703), as the tidy judges it (expireReports: isExpired,
+ * isLandedReport, supersededLanding over ASKS), or null when it hasn't (and for a question). No
+ * rule of its own: the review (`asks --full`, `--show`) leaves these out. Pure (but for `landed`).
+ * @param {any} ask @param {any[]} asks
+ * @param {{ now?: number, days?: number, doneTopics?: Set<string>,
+ *   landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
+ * @returns {string | null}
+ */
+export function movedPastWhy(
+  ask,
+  asks,
+  { now = Date.now(), days = REPORT_DAYS, doneTopics = new Set(), landed, settledTopics } = {},
+) {
+  if (ask.kind !== "report" || ask.doneAt) return null;
+  if (isExpired(ask, now, days, doneTopics)) return "expired (old, or on a done topic)";
+  if (isLandedReport(ask, now, { landed, settledTopics })) return "its wave is in the trunk";
+  if (supersededLanding(ask, asks)) return "a later landing report on its topic supersedes it";
+  return null;
+}
+
 /** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
 export const UPSTREAM_TOPIC = "upstream";
 
@@ -1338,37 +1359,144 @@ export function formatAsksShort(asks, now = Date.now()) {
 }
 
 /**
+ * One ask in full, as the `asks` listing shows it: its header line, its whole text, each option
+ * (the recommendation marked) and, for a defaulted one, who chose what.
+ */
+export function formatAsk(a, now = Date.now()) {
+  const who = a.session ? `, ${a.session}` : "";
+  const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
+  // A plain `now` (the default, nothing said of it) reads as before.
+  if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
+    lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
+  if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
+  for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
+  (a.options ?? []).forEach((o, i) =>
+    lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
+  );
+  if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
+    lines.push(
+      `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,
+    );
+  else if (a.defaulted && a.skeptic?.verdict === "decide")
+    lines.push(
+      `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
+    );
+  else if (a.defaulted)
+    lines.push(
+      `    → took "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago, unanswered`,
+    );
+  return lines.join("\n");
+}
+
+/** A report asking for a hand check: one naming a to-test file or checks to run by hand. */
+const TRY_BY_HAND =
+  /\bto-test\b|\bto test by hand\b|\bby hand\b|\bhand[- ]checks?\b|\bmanual(ly)? (check|test)/i;
+/** A report naming a risk, a skipped review or a forced landing. */
+const RISKY =
+  /\brisk(s|y)?\b|\bskipped (the |its |a |any )?(\w+ )?reviews?\b|\breview(s)? (was |were )?skipped\b|\bwithout (a |the )?review\b|\bforced?\b.{0,20}\bland|\bland\w*\b.{0,20}\b(by force|forced)\b|\bforce-land/i;
+
+/** The review groups `asks --full` shows, in order: [key, heading]. */
+export const REVIEW_GROUPS = [
+  ["needs", "NEEDS YOU"],
+  ["try", "TO TRY BY HAND"],
+  ["risks", "RISKS"],
+  ["routine", "ROUTINE"],
+];
+
+/** Which review group an ask goes under (REVIEW_GROUPS): an open question, a hand check, a risk, else routine. Pure. */
+export function reviewGroup(ask) {
+  if (awaitsAnswer(ask)) return "needs";
+  const text = ask.text ?? "";
+  if (ask.kind === "report" && TRY_BY_HAND.test(text)) return "try";
+  if (ask.kind === "report" && RISKY.test(text)) return "risks";
+  return "routine";
+}
+
+/**
+ * `asks --full` (RISA-1703): the listed asks (rankAsks's order) under REVIEW_GROUPS's headings.
+ * Needs you, to try by hand and risks in full (formatAsk); routine ones one line each, their
+ * whole text folded onto it. LEFT is how many reports the state has moved past (left out).
+ * @param {any[]} asks @param {number} [now] @param {{ left?: number }} [opts]
+ */
+export function formatReview(asks, now = Date.now(), { left = 0 } = {}) {
+  const leftLine = left
+    ? `${left} report${left === 1 ? "" : "s"} left out: the state has moved past ${left === 1 ? "it" : "them"}.`
+    : "None left out.";
+  if (!asks.length) return `No open asks. ${leftLine}`;
+  const parts = [`${asks.length} ask${asks.length === 1 ? "" : "s"} to review. ${leftLine}`];
+  for (const [key, heading] of REVIEW_GROUPS) {
+    const these = asks.filter((a) => reviewGroup(a) === key);
+    if (!these.length) continue;
+    const body =
+      key === "routine"
+        ? these
+            .map(
+              (a) => `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago: ${a.text.replace(/\s+/g, " ").trim()}`,
+            )
+            .join("\n")
+        : these.map((a) => formatAsk(a, now)).join("\n\n");
+    parts.push(`${heading} (${these.length})\n${body}`);
+  }
+  parts.push(
+    `Dismiss this batch: ${toolCmd.prd} asks --done --shown (or a list: ${toolCmd.prd} asks --done a1,a2)`,
+  );
+  return parts.join("\n\n");
+}
+
+/** Where `asks --full` records the ids it showed (`asks --done --shown` reads it). */
+const shownFile = (dir) => join(dir, ".shown.json");
+
+/** Record IDS as the batch last shown. @param {string} dir @param {string[]} ids */
+export function recordShown(dir, ids, { now } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const tmp = tmpName(dir);
+  writeFileSync(tmp, JSON.stringify({ at: nowIso(now), ids }, null, 2) + "\n");
+  renameSync(tmp, shownFile(dir));
+}
+
+/** The ids of the batch last shown, or null when none is recorded. @param {string} dir @returns {string[] | null} */
+export function lastShown(dir) {
+  try {
+    const ids = JSON.parse(readFileSync(shownFile(dir), "utf8")).ids;
+    return Array.isArray(ids) ? ids : null;
+  } catch (e) {
+    if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+/** Forget the batch last shown. @param {string} dir */
+export const clearShown = (dir) => rmSync(shownFile(dir), { force: true });
+
+/**
+ * Dismiss each of IDS (dismissAsk, under its lock), one line each: `<id> dismissed`, or
+ * `<id> not dismissed: <why>` for a missing or already-dismissed one, and the rest go on.
+ * @param {string} dir @param {string[]} ids @returns {{ lines: string[], dismissed: string[] }}
+ */
+export function dismissAsks(dir, ids, { now, lockWaitMs } = {}) {
+  const lines = [];
+  const dismissed = [];
+  for (const id of ids) {
+    try {
+      dismissAsk(dir, id, { now, lockWaitMs });
+      dismissed.push(id);
+      lines.push(`${id} dismissed`);
+    } catch (e) {
+      if (!(e instanceof AskError)) throw e;
+      lines.push(`${id} not dismissed: ${e.message}`);
+    }
+  }
+  return { lines, dismissed };
+}
+
+/**
  * The `asks` listing of asks (as listAsks or rankAsks returns them): open ones, then the
  * defaulted; a ranked question shows its urgency and reasons on its first line (a
  * plain `now` with no reasons, the default, says nothing).
  */
 export function formatAsks(asks, now = Date.now()) {
   if (!asks.length) return "No open asks.";
-  const one = (a) => {
-    const who = a.session ? `, ${a.session}` : "";
-    const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
-    // A plain `now` (the default, nothing said of it) reads as before.
-    if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
-      lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
-    if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
-    for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
-    a.options.forEach((o, i) =>
-      lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
-    );
-    if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
-      lines.push(
-        `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,
-      );
-    else if (a.defaulted && a.skeptic?.verdict === "decide")
-      lines.push(
-        `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
-      );
-    else if (a.defaulted)
-      lines.push(
-        `    → took "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago, unanswered`,
-      );
-    return lines.join("\n");
-  };
+  const one = (a) => formatAsk(a, now);
   const open = asks.filter((a) => !a.defaulted).map(one);
   const decided = asks.filter((a) => a.defaulted).map(one);
   const parts = [...open];

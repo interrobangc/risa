@@ -17,6 +17,7 @@ import {
   factsPaths,
   formatAsks,
   formatAsksShort,
+  formatReview,
   formatRelay,
   getAsk,
   goBetweenLive,
@@ -29,9 +30,11 @@ import {
   listAsks,
   markAskerPush,
   markRelayed,
+  movedPastWhy,
   rankAsks,
   relayOverdue,
   relayPlan,
+  reviewGroup,
   settleAsk,
   settleDue,
   shorten,
@@ -39,7 +42,7 @@ import {
   withAskLock,
 } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const ASKS = new URL("./asks.mjs", import.meta.url).href;
 let dir;
@@ -923,5 +926,146 @@ describe("asks --relay counts the reports; the tidy retires landed waves' report
     expect(getAsk(dir, busy.id).doneAt).toBeNull();
     // With no facts at all (the default), only the age rule of REPORT_DAYS applies.
     expect(tidyAsks(dir, { now: T }).expired).toEqual([]);
+  });
+});
+
+describe("asks as the report-review tool (RISA-1703)", () => {
+  const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
+  const HOUR = 3_600_000;
+  /** `asks <args>` run directly against the temp asks dir, with an empty sessions folder. */
+  const asksCli = (/** @type {string[]} */ ...args) => {
+    const r = runGroup(process.execPath, [ASK_MJS, "asks", ...args], {
+      encoding: "utf8",
+      limit: 60,
+      env: {
+        ...process.env,
+        RISA_ASKS_DIR: dir,
+        RISA_SESSIONS_DIR: join(dir, "..", "sessions"),
+        RISA_CLOCK_FILE: "",
+        RISA_ASK_REPORT_DAYS: "",
+      },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return String(r.stdout);
+  };
+  const LONG =
+    "demo wave 4 landed in main through PR #13; the digest was green, tier unit, and every slice merged clean on its first try.";
+  /** One of each group, and a landing report the later one supersedes. */
+  const batch = () => {
+    const at = Date.now();
+    const q = question({ text: "Land wave 5 now?\nIts check is still running.", now: at - HOUR });
+    const old = createAsk(dir, {
+      kind: "report",
+      topic: "demo",
+      session: "prd-demo",
+      text: "demo wave 3 landed in main through PR #12.",
+      now: at - 3 * HOUR,
+    });
+    const tryIt = createAsk(dir, {
+      kind: "report",
+      topic: "demo",
+      session: "prd-demo",
+      text: "Slice 2 needs a hand check.\nTry plans/demo-to-test.md step 3 in the browser.",
+      now: at - 2 * HOUR,
+    });
+    const forced = createAsk(dir, {
+      kind: "report",
+      topic: "lime",
+      session: "backlog",
+      text: "Forced landing of lime wave 2: CI was red on an unrelated flake.",
+      now: at - 2 * HOUR,
+    });
+    const routine = createAsk(dir, {
+      kind: "report",
+      topic: "demo",
+      session: "prd-demo",
+      text: LONG,
+      now: at - HOUR,
+    });
+    return { q, old, tryIt, forced, routine };
+  };
+
+  it("groups each ask and knows the superseded landing report, by the tidy's own rules", () => {
+    const { q, tryIt, forced, routine } = batch();
+    expect([q, tryIt, forced, routine].map(reviewGroup)).toEqual(["needs", "try", "risks", "routine"]);
+    expect(reviewGroup({ kind: "report", text: "Merged; the review was skipped." })).toBe("risks");
+    const all = listAsks(dir);
+    expect(all.map((a) => movedPastWhy(a, all))).toEqual([
+      null,
+      "a later landing report on its topic supersedes it",
+      null,
+      null,
+      null,
+    ]);
+    expect(movedPastWhy(q, all, { days: 0 })).toBeNull(); // never a question
+  });
+
+  it("--full prints each report whole under its heading, leaves out the superseded one and says so", () => {
+    const { q, old, tryIt, forced, routine } = batch();
+    const out = asksCli("--full");
+    expect(out).toContain("4 asks to review. 1 report left out: the state has moved past it.");
+    const at = (/** @type {string} */ s) => out.indexOf(s);
+    const heads = ["NEEDS YOU (1)", "TO TRY BY HAND (1)", "RISKS (1)", "ROUTINE (1)"].map(at);
+    expect(heads.every((i) => i > 0)).toBe(true);
+    expect([...heads].sort((x, y) => x - y)).toEqual(heads);
+    expect(at(`${q.id}  question  demo`)).toBeGreaterThan(heads[0]);
+    expect(out).toContain(
+      "    Land wave 5 now?\n    Its check is still running.\n    1. yes  (recommended)\n    2. wait for the check",
+    );
+    expect(
+      at("    Slice 2 needs a hand check.\n    Try plans/demo-to-test.md step 3 in the browser."),
+    ).toBeGreaterThan(heads[1]);
+    expect(at(`${tryIt.id}  report`)).toBeGreaterThan(heads[1]);
+    expect(at(`${forced.id}  report  lime`)).toBeGreaterThan(heads[2]);
+    expect(at(`${routine.id}  demo  1h ago: ${LONG}`)).toBeGreaterThan(heads[3]);
+    expect(out).not.toContain(old.text);
+    expect(out).toContain("asks --done --shown");
+    // Nothing is written to the asks themselves.
+    expect(getAsk(dir, old.id).doneAt).toBeNull();
+  });
+
+  it("--show <id> prints one ask in full; a moved-past one is left out, saying so", () => {
+    const { tryIt, old } = batch();
+    expect(asksCli("--show", tryIt.id)).toBe(
+      `${tryIt.id}  report  demo  2h ago, prd-demo\n    Slice 2 needs a hand check.\n    Try plans/demo-to-test.md step 3 in the browser.\n`,
+    );
+    expect(asksCli("--show", old.id)).toBe(
+      `${old.id} left out (1 left out): the state has moved past it (a later landing report on its topic supersedes it).\n`,
+    );
+  });
+
+  it("--done --shown dismisses exactly the batch last shown", () => {
+    const { q, old, tryIt, forced, routine } = batch();
+    asksCli("--full");
+    const late = createAsk(dir, { kind: "report", topic: "demo", text: "Filed after the review." });
+    const out = asksCli("--done", "--shown");
+    const shown = [q, tryIt, forced, routine].map((a) => a.id);
+    expect(out.trim().split("\n").sort()).toEqual(shown.map((id) => `${id} dismissed`).sort());
+    for (const id of shown) expect(getAsk(dir, id).doneAt).not.toBeNull();
+    for (const a of [old, late]) expect(getAsk(dir, a.id).doneAt).toBeNull();
+  });
+
+  it("--done a1,a3 dismisses both, and a missing or dismissed id says so without stopping", () => {
+    const a1 = report();
+    const a2 = report();
+    const a3 = report();
+    dismissAsk(dir, a2.id);
+    expect(asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`)).toBe(
+      [
+        `${a1.id} dismissed`,
+        "a9 not dismissed: no ask a9",
+        `${a2.id} not dismissed: ${a2.id} was already dismissed`,
+        `${a3.id} dismissed`,
+        "",
+      ].join("\n"),
+    );
+    for (const a of [a1, a3]) expect(getAsk(dir, a.id).doneAt).not.toBeNull();
+  });
+
+  it("formatReview with nothing open still says how many it left out", () => {
+    expect(formatReview([], Date.now(), { left: 2 })).toBe(
+      "No open asks. 2 reports left out: the state has moved past them.",
+    );
   });
 });
