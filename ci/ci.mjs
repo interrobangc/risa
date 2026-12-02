@@ -18,7 +18,9 @@
 //       the latest whole-tier verdict for the branch's tip (exits by kind).
 //   ci blame [<branch>] [--json]
 //       splits a file or brake verdict against a run on dev's tip and files dev's
-//       failures: exit 0 all dev's, 2 some the branch's, 5 unknown.
+//       failures: exit 0 all dev's, 2 some the branch's, 5 unknown. A flake verdict's
+//       flaky tests (passed on rerun) are the branch's when it changed their file,
+//       with the slices that did, else dev's; nothing runs or is filed: same exits.
 //   ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push]
 //       files the verdict's flakes (--run: those runs'); a file the branch touched
 //       (against --base, else origin/dev) is the branch's and writes nothing: exit 0,
