@@ -10,11 +10,21 @@
 // id), retrying the next id when another create won. `.seq` keeps the highest
 // id handed out, so an id isn't reused after its notice expires and its file
 // is pruned (a late `--done` can't withdraw someone else's newer notice).
-// Every write and every list deletes the expired files first. Withdrawing a
+// Every write and every list deletes the expired files first. `.seen/` keeps,
+// per session, the ids a gated command has already shown it (sessionGateLines).
+// Withdrawing a
 // notice deletes its file. Nothing blocks on a notice: the claim and the leases
 // do the blocking.
 import { toolCmd } from "./config.mjs";
-import { linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { age } from "./asks.mjs";
 
@@ -201,18 +211,66 @@ export function formatNotices(notices, now = Date.now()) {
 
 /**
  * What a gated command (check, sync, slice, browser, pr, ready, land) prints
- * first: other sessions' live notices, at most `max` lines in all (the last
- * says how many more there are). Nothing when there are none.
- * @param {object[]} notices @param {string | null} self the calling session (its own are left out)
+ * first: other sessions' live notices, newest first, at most `max` lines in all
+ * (the last says how many more there are). Nothing when there are none.
+ * `seen` holds ids already shown to the caller: they are left out, and the
+ * "… and N more" line counts only the unshown ones.
+ * @param {object[]} notices oldest first (listNotices)
+ * @param {string | null} self the calling session (its own are left out)
+ * @param {{ now?: number, max?: number, seen?: Set<string> | null, shown?: string[] }} [opts]
+ *   `shown`, when given, receives the ids the lines print
  */
-export function gateLines(notices, self, { now = Date.now(), max = 5 } = {}) {
-  const others = notices.filter((n) => !self || n.session !== self);
+export function gateLines(notices, self, { now = Date.now(), max = 5, seen = null, shown = [] } = {}) {
+  const others = notices.filter((n) => (!self || n.session !== self) && !seen?.has(n.id)).reverse();
   if (!others.length) return [];
   const line = (n) =>
     `notice ${n.id} from ${n.session ?? "-"} (${n.topic ?? "-"}, ${age(n.postedAt, now)} ago): ${n.text}`;
-  if (others.length <= max) return others.map(line);
-  const shown = others.slice(0, max - 1).map(line);
-  return [...shown, `… and ${others.length - shown.length} more: ${toolCmd.prd} notices`];
+  const printed = others.length <= max ? others : others.slice(0, max - 1);
+  shown.push(...printed.map((n) => n.id));
+  const lines = printed.map(line);
+  if (printed.length === others.length) return lines;
+  return [...lines, `… and ${others.length - printed.length} more: ${toolCmd.prd} notices`];
+}
+
+/** Where the ids shown to each session are kept: `<dir>/.seen/<session>.json`. */
+const SEEN_DIR = ".seen";
+const seenFile = (dir, session) => join(dir, SEEN_DIR, `${encodeURIComponent(session)}.json`);
+
+const readSeen = (file) => {
+  try {
+    const ids = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(ids) ? ids.map(String) : [];
+  } catch (e) {
+    if (e.code === "ENOENT" || e instanceof SyntaxError) return [];
+    throw e;
+  }
+};
+
+/**
+ * The gate lines for a session, printing each notice to it only once: the ids
+ * shown are kept per session in the notices dir, so a later call (another step,
+ * a `job wait` re-attach) leaves them out. Ids are never reused, and the kept
+ * list drops ids no longer live. With no session, every call lists every live
+ * notice (gateLines alone).
+ * @param {string} dir @param {string | null} self
+ * @param {{ now?: number, max?: number }} [opts]
+ */
+export function sessionGateLines(dir, self, { now, max } = {}) {
+  const at = now ?? Date.now();
+  const live = listNotices(dir, { now: at });
+  if (!self) return gateLines(live, null, { now: at, max });
+  const file = seenFile(dir, self);
+  const liveIds = new Set(live.map((n) => n.id));
+  const before = readSeen(file).filter((id) => liveIds.has(id));
+  const shown = [];
+  const lines = gateLines(live, self, { now: at, max, seen: new Set(before), shown });
+  if (shown.length) {
+    mkdirSync(join(dir, SEEN_DIR), { recursive: true });
+    const tmp = tmpName(join(dir, SEEN_DIR));
+    writeFileSync(tmp, JSON.stringify([...before, ...shown]) + "\n");
+    renameSync(tmp, file);
+  }
+  return lines;
 }
 
 /** `status`'s part: the live notices' count, or "" when there are none. */

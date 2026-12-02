@@ -277,7 +277,8 @@ ${prd_cmd} <command>
     notices [--json]          the live ones, oldest first: session, topic, age, time left
     notices --done <id>       withdraw one
                               check, sync, slice, browser, pr, ready and land print other sessions' live
-                              notices first (stderr, five lines at most); status prints the count; a code
+                              notices first (stderr, newest first, five lines at most, each once per
+                              session); status prints the count; a code
                               landing posts "landed …: sync at your next wave boundary" for six hours
 
   Report (a tooling fault or an inefficiency, to a backlog session; from any folder)
@@ -454,9 +455,10 @@ case $cmd in
     done
     ;;
 esac
-# The notice board (notice.mjs): other sessions' live notices on stderr, five
-# lines at most, before the commands that touch shared work. It never fails
-# the command (an unreadable board prints nothing).
+# The notice board (notice.mjs): other sessions' live notices on stderr, newest
+# first, five lines at most and each once per session, before the commands that
+# touch shared work. It never fails the command (an unreadable board prints
+# nothing).
 notices_dir=${RISA_NOTICES_DIR:-$loops/.notices}
 here_session() {
   local h; h=$(here_name)

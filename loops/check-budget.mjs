@@ -117,11 +117,21 @@ export function checkBudget(runs, query) {
 
 /**
  * How long a check about to run is expected to take, for the check lease's
- * queue (lease.sh, RISA_LEASE_EXPECT; RISA-1516): over the budget's samples
- * (the last 20 passing runs of the same mode, branch kind and steps), the median
- * of those of the same topic (prdOf) when it has two, else the median of all
- * when there are three; at least the samples' median seconds a test file times
- * the files it will run. Null when too few samples say.
+ * queue and its short checks' slot (lease.sh, RISA_LEASE_EXPECT; RISA-1516,
+ * RISA-1561). The samples are the budget's: the last 20 passing runs of the same
+ * mode, branch kind and steps, each's seconds the time it ran under the lease
+ * (check-run.sh runs inside it, its load wait left out).
+ * Given the test files it will run and three samples that logged theirs: the
+ * median of the five samples nearest it in test files (by ratio; the newer of
+ * two as near), scaled up by
+ * the files past the largest of them (RISA-1614: a slice check running 6 test
+ * files was expected at all slice checks' median, 126 s, and of the short ones
+ * in the log since 2026-11-30, 32 of 106 were expected over the 180 s cutoff;
+ * the nearest five's median misses 14, calls 13 of 34 long ones short against
+ * 4, and errs by a median 35% against 67%).
+ * Else the median of those of the same topic (prdOf) when it has two, else the
+ * median of all when there are three, at least the samples' median seconds a
+ * test file times the files it will run. Null when too few samples say.
  * @param {import("./check-times.mjs").Run[]} runs
  * @param {{ mode: string, branch: string, worktree?: string, steps?: string[] | null, files?: number | null,
  *   last?: number }} query
@@ -136,6 +146,18 @@ export function expectedSeconds(runs, query) {
     .filter((r) => r.exit === 0 && r.mode === o.mode && branchKind(r.branch) === kind && sameSteps(r))
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .slice(-o.last);
+  const files = Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
+  const counted = samples.filter((r) => r.filesRun > 0);
+  if (files !== null && counted.length >= 3) {
+    const want = Math.max(1, files);
+    const far = (r) => Math.abs(Math.log(r.filesRun / want));
+    const near = [...counted]
+      .reverse()
+      .sort((a, b) => far(a) - far(b))
+      .slice(0, NEAREST);
+    const most = Math.max(...near.map((r) => r.filesRun));
+    return Math.max(1, Math.round(median(near.map((r) => r.seconds)) * Math.max(1, want / most)));
+  }
   const topic = prdOf({ branch: o.branch, worktree: o.worktree ?? "" });
   const own = samples.filter((r) => prdOf(r) === topic);
   const base =
@@ -145,10 +167,12 @@ export function expectedSeconds(runs, query) {
         ? median(samples.map((r) => r.seconds))
         : null;
   if (base === null) return null;
-  const rate = median(samples.filter((r) => r.filesRun > 0).map((r) => r.seconds / r.filesRun));
-  const files = Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
+  const rate = median(counted.map((r) => r.seconds / r.filesRun));
   return Math.max(1, Math.round(Math.max(base, rate !== null && files !== null ? rate * files : 0)));
 }
+
+/** How many samples nearest in test files expectedSeconds takes the median of. */
+const NEAREST = 5;
 
 const m = (s) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
 

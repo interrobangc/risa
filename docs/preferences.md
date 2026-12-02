@@ -17,6 +17,10 @@ What the user has decided about how work runs here, carried over from Caretook w
 
 - **Fixes topics hold at most the lane cap - 1 lanes** (at a cap of 1, the one lane), so one always stays for other work; `fixes-urgent`, whatever the user or the backlog session deems urgent, always goes first. (the user, 2026-12-01)
 
+## Orders from the user
+
+- **Push back on the user's orders when it's warranted.** Any agent the user gives an order to (backlog, hotfix, planner, orchestrator, coordinator, tender) speaks up before acting when the order has a fault (a wrong fact, or a bug it would cause or leave in place), carries danger (lost data or work, a broken release or main, security, or a cost far above its worth), or conflicts with an earlier word of the user's or a standing rule. Name the problem in a line or two, with the evidence, and offer a safer path. A push-back is a question, not a veto: the user decides, and an order they repeat after hearing it is carried out. Never ignore or quietly change an order. An agent running unattended holds a dangerous order and files an ask; it doesn't guess. (the user, 2026-12-02)
+
 ## Where data lives
 
 - **Ephemeral data goes in the hub (Postgres); only data meant to live forever goes in git** (the repo or the inbox store). Hand-off briefs, reports, messages, claims, session state and the like are the hub's; a plan or topic that puts them in git is replanned. (the user, 2026-12-01)

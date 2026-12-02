@@ -1,6 +1,6 @@
 // land.sh's CI gate (land.test.mjs has the rest): the throwaway repo is land-fixture.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -421,6 +421,49 @@ describe("land.sh's CI gate", () => {
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(merged()).toBe(false);
+    });
+
+    // RISA-1685: a known dev brake refused an unsynced landing only after its run; it
+    // refuses before CI is asked now, and the only GitHub reads are dev's brake state.
+    // The branch's own code change needs the merge's typecheck: a stub pnpm passes it.
+    const devCodeMoves = () => {
+      git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
+      commit({ "web/dev.ts": "d" }, "code on dev");
+      git("push", "-q", "origin", "dev");
+      writeFileSync(join(root, "bin", "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
+      chmodSync(join(root, "bin", "pnpm"), 0o755);
+      return git("rev-parse", "dev");
+    };
+    const unsyncedEnv = () => ({
+      ...logged(),
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_LEASE_POLL: "1",
+      RISA_LOAD_GATE: "off",
+      RISA_LAND_WATCH: "off",
+    });
+
+    it("a moved trunk with dev braked, with no verdict yet: CI is never asked", () => {
+      const dev = devCodeMoves();
+      const braked = { ...on(verdict("brake", { commit: dev }), dev), requested: verdict("green") };
+      const r = land(braked, [], unsyncedEnv());
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(
+        new RegExp(
+          `has moved since prd/throwaway-x last synced \\(CI reads a brake on dev's tip ${dev.slice(0, 8)}\\)`,
+        ),
+      );
+      expect(asked()).not.toContain(tip);
+      expect(asked()).not.toContain("--branch");
+      expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
+      expect(merged()).toBe(false);
+    });
+
+    it("a moved trunk with no dev brake asks CI and lands unsynced, as before", () => {
+      devCodeMoves();
+      const r = land({ requested: verdict("green") }, [], unsyncedEnv());
+      expect(r.status, out(r)).toBe(0);
+      expect(asked()).toContain(`--commit ${tip}`);
+      expect(r.stdout).toContain("landed on an unsynced tip");
     });
 
     // RISA-1628: a skip-merge sync took dev's quarantine list as its own commit, and dev

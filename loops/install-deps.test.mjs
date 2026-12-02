@@ -3,7 +3,17 @@
 // network. The release source is a temp repo tagged v9.9.9 whose package.json lists one
 // fictional optional peer and whose loops/machine.mjs passes; HOME is a temp folder.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -155,10 +165,88 @@ describe("install()", () => {
     await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
     expect(calls).toEqual([{ line: COMMAND, cwd: folder }]);
   });
+
+  it("re-runs the peers install on an installed release whose peer is gone (the repair)", async () => {
+    const root = realpathSync(testTempDir("install-deps-"));
+    const src = source(root);
+    const home = join(root, "home");
+    const folder = join(home, ".risa", "releases", "v9.9.9");
+    const { calls, run } = recorder();
+    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    rmSync(join(folder, "loops", "node_modules"), { recursive: true });
+    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    expect(calls).toEqual([
+      { line: COMMAND, cwd: folder },
+      { line: COMMAND, cwd: folder },
+    ]);
+    expect(existsSync(join(folder, "loops", "node_modules", "db-client"))).toBe(true);
+  });
+});
+
+describe("install with a failing peers install (RISA-1678)", () => {
+  /**
+   * `install.mjs install 9.9.9` in a child (a refusal exits), with an npm on PATH that
+   * exits 1 and HOME a temp folder; HUB, when given, is the machine config's hub.url.
+   * @param {string | null} hub
+   */
+  const failing = (hub) => {
+    const root = realpathSync(testTempDir("install-deps-fail-"));
+    const src = source(root);
+    const home = join(root, "home");
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "npm"), "#!/bin/sh\necho 'npm: no registry' >&2\nexit 1\n");
+    chmodSync(join(bin, "npm"), 0o755);
+    if (hub) {
+      mkdirSync(join(home, ".risa"), { recursive: true });
+      writeFileSync(join(home, ".risa", "machine.json"), JSON.stringify({ repos: [], hub: { url: hub } }));
+    }
+    const link = join(home, ".local", "bin", "risa");
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    // The link is named: the test run may set RISA_BIN_LINK empty (no link).
+    const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, RISA_BIN_LINK: link };
+    delete env.RISA_RELEASES_DIR;
+    delete env.RISA_HUB_URL;
+    delete env.RISA_MACHINE_CONFIG;
+    const r = runGroup(
+      process.execPath,
+      [join(ROOT, "loops", "install.mjs"), "install", "9.9.9", "--from", `file://${src}`],
+      { cwd: root, env, encoding: "utf8", limit: 60 },
+    );
+    const linked = (() => {
+      try {
+        return lstatSync(link).isSymbolicLink();
+      } catch {
+        return false;
+      }
+    })();
+    return { r, linked, folder: join(home, ".risa", "releases", "v9.9.9") };
+  };
+
+  it("refuses to link on a machine whose hub is postgres, naming the command, the folder and the rerun", () => {
+    const { r, linked, folder } = failing("postgres://fleet:secret@127.0.0.1:1/fleet");
+    expect(r.status).toBe(2);
+    expect(linked).toBe(false);
+    expect(r.stdout).not.toContain("link=");
+    const line = r.stderr.trim().split("\n").at(-1);
+    expect(line).toContain("nothing linked");
+    expect(line).toContain(`\`${COMMAND}\` in ${folder}`);
+    expect(line).toContain("`risa install 9.9.9`");
+  });
+
+  it("warns and links as before on a machine with no postgres hub", () => {
+    for (const hub of [null, "pglite:/tmp/fleet"]) {
+      const { r, linked, folder } = failing(hub);
+      expect(r.status).toBe(0);
+      expect(r.stderr).toContain(`risa install: warning: the release's optional peers aren't installed`);
+      expect(r.stdout).toContain(`install=${folder}`);
+      expect(linked).toBe(true);
+    }
+  });
 });
 
 describe("hub-db's HubDown", () => {
-  it("names the same command and folder when a copy with no node_modules connects to a postgres URL", () => {
+  it("names `risa install <version>`, then the same command and folder, when a copy with no node_modules connects to a postgres URL", () => {
     const dir = realpathSync(testTempDir("install-deps-bare-"));
     mkdirSync(join(dir, "loops"));
     copyLoops(dir, { roots: ["loops/hub-db.mjs"] });
@@ -172,9 +260,11 @@ describe("hub-db's HubDown", () => {
     });
     const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).peerDependencies.postgres;
     const command = peersCommand([{ name: "postgres", version }]).join(" ");
+    const release = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
     expect(r.status).toBe(0);
+    // `risa install <version>` first: a command an agent may run, which re-runs the peers install.
     expect(r.stdout.trim()).toBe(
-      `HubDown: the postgres package isn't installed: run \`${command}\` in ${dir}/`,
+      `HubDown: the postgres package isn't installed: run \`risa install ${release}\`, or \`${command}\` in ${dir}/`,
     );
   });
 });

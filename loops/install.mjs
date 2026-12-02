@@ -12,8 +12,12 @@
 // the folder's package.json nor its lockfile: the release's git tree stays clean. It
 // runs on a fresh clone and a reused folder alike (the first release with a peer is
 // cloned by an older release's install, which installs nothing, so its own
-// `risa install <same version>` fetches them). A missing npm or a failed run is a
-// warning naming the command and the folder; the install still succeeds.
+// `risa install <same version>` fetches them, and that same command repairs a folder
+// whose peers are gone). A missing npm or a failed run is a warning naming the command
+// and the folder; the install still succeeds, unless this machine's hub is a postgres
+// URL (machine.mjs hubUrlOf), whose driver is the peer: then it refuses (exit 2) before
+// the machine check, naming the command, the folder and the rerun, and links nothing
+// (RISA-1678).
 // Then the new folder's machine check (loops/machine.mjs check: the git floor and the
 // machine config). It prints the folder, then relinks (RISA-1456; link-check.mjs's
 // relink): a missing ~/.local/bin/risa, or one running an older installed release, is
@@ -157,12 +161,47 @@ const hasPeer = (/** @type {string} */ dir, /** @type {string} */ name) =>
   existsSync(join(dir, "node_modules", name)) || existsSync(join(dir, "loops", "node_modules", name));
 
 /**
- * The command line that installs NAME in the release at DIR: its pinned version from
- * DIR's package.json, else the bare name. hub-db.mjs names it.
+ * What fixes NAME missing from the release at DIR, for hub-db.mjs's HubDown: `risa
+ * install <DIR's version>` first (a repair: it re-runs installDeps on the folder, and is
+ * a `risa` command an agent may run; RISA-1678), then the peersCommand line with NAME's
+ * pinned version (else the bare name) and DIR. With no version in DIR's package.json,
+ * the npm line alone.
  * @param {string} dir @param {string} name
  */
-export const peerInstallLine = (dir, name) =>
-  peersCommand([optionalPeers(dir).find((p) => p.name === name) ?? { name, version: "" }]).join(" ");
+export function peerRepairLine(dir, name) {
+  const npm = peersCommand([optionalPeers(dir).find((p) => p.name === name) ?? { name, version: "" }]).join(
+    " ",
+  );
+  const version = releaseVersion(dir);
+  return version ? `run \`risa install ${version}\`, or \`${npm}\` in ${dir}` : `run \`${npm}\` in ${dir}`;
+}
+
+/** DIR's package.json version, or null. @param {string} dir */
+function releaseVersion(dir) {
+  try {
+    const v = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))?.version;
+    return typeof v === "string" && VERSION.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether this machine's hub is a `postgres:` URL (machine.mjs hubUrlOf: RISA_HUB_URL,
+ * else the machine config's hub.url, read with ENV). An unreadable machine config counts
+ * as none: the machine check names it. Loaded here, not at the top, as link-check.mjs is.
+ * @param {Record<string, string | undefined>} env
+ */
+async function usesPostgresHub(env) {
+  const { hubUrlOf, loadMachineConfig } = await import("./machine.mjs");
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch {
+    // An unreadable config: the machine check below says so.
+  }
+  return /^postgres(ql)?:/.test(hubUrlOf(machine, env) ?? "");
+}
 
 /**
  * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, error?: Error & { code?: string } }} DepsRunner
@@ -206,11 +245,13 @@ export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) 
 
 /**
  * The install verb: ARGV are `<version> [--from <url>] [--no-link]`; TOOL is the running tool's
- * folder. HOME and RUN (installDeps' runner) are injected for tests.
+ * folder. HOME, RUN (installDeps' runner) and ENV (the link's and the machine config's,
+ * HOME in it) are injected for tests.
  * @param {string[]} argv @param {string} tool
- * @param {{ home?: string, run?: DepsRunner }} [opts]
+ * @param {{ home?: string, run?: DepsRunner, env?: Record<string, string | undefined> }} [opts]
  */
-export async function install(argv, tool, { home = process.env.HOME || homedir(), run } = {}) {
+export async function install(argv, tool, opts = {}) {
+  const { home = process.env.HOME || homedir(), run } = opts;
   const noLink = argv.includes("--no-link");
   const args = argv.filter((a) => a !== "--no-link");
   const i = args.indexOf("--from");
@@ -274,7 +315,15 @@ export async function install(argv, tool, { home = process.env.HOME || homedir()
       );
     }
   }
-  installDeps(folder, { run });
+  const env = opts.env ?? { ...process.env, HOME: home };
+  // A postgres hub can't run without the driver: a failed peers install links nothing
+  // (RISA-1678); with no postgres hub it stays installDeps' warning.
+  if (installDeps(folder, { run }) === "failed" && (await usesPostgresHub(env))) {
+    const missing = optionalPeers(folder).filter((p) => !hasPeer(folder, p.name));
+    refuse(
+      `risa install: ${tag} is at ${folder} but its optional peers (${missing.map((p) => p.name).join(", ")}) didn't install, and this machine's postgres hub needs them: nothing linked; fix npm, then run \`risa install ${tag.slice(1)}\` again (or \`${peersCommand(missing).join(" ")}\` in ${folder})`,
+    );
+  }
   const check = spawnSync(process.execPath, [join(folder, "loops", "machine.mjs"), "check"], {
     stdio: "inherit",
   });
@@ -291,7 +340,6 @@ export async function install(argv, tool, { home = process.env.HOME || homedir()
   // Loaded here, not at the top: hub-db.mjs imports this file, and a release copy
   // holding only the two (install-deps.test.mjs) must still load.
   const { binLink, relink } = await import("./link-check.mjs");
-  const env = { ...process.env, HOME: home };
   const link = noLink ? null : binLink(env);
   const linked = link ? relink(link, folder, env) : null;
   console.log(`link=${linked ? linked.line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`);
