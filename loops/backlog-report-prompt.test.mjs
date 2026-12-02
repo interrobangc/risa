@@ -3,7 +3,9 @@
 // reopened on a finished one (`backlog reopen`), else added and triaged. In a project
 // other than Risa a Risa fault goes up with `report --risa`, filed nothing; in Risa's
 // own repo (tool.self) it is filed locally. Rendered (prompt-render.mjs) on the sample
-// project and on a copy of its config that sets tool.self, in a temp dir.
+// project and on a copy of its config that sets tool.self, in a temp dir. The watch
+// (self-healing-2): a report's `[signal <key>]` tag is kept word for word, and a finished
+// item a tagged report matches is reopened only when its commit is in the named release.
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -54,5 +56,31 @@ describe("the backlog prompt's receiver rule", () => {
     expect(line).toContain("`risa backlog similar <what>`");
     expect(line).toContain("`risa backlog reopen <id> --why");
     expect(line).toContain("(_Fix topics_ in `risa doc backlog`)");
+  });
+
+  it.each([
+    ["in a project other than Risa", () => sampleOut],
+    ["in Risa's own repo (tool.self)", () => selfOut],
+  ])("%s: a tagged match reopens only when its commit is in the named release, else a note", (_, out) => {
+    const line = reportsLine(out());
+    expect(line).toContain(
+      "on a report tagged `[signal <key>]` only when the item's commit is in the release its evidence names",
+    );
+    expect(line).toContain("`git merge-base --is-ancestor <commit> v<version>`");
+    expect(line).toContain("else it gets a note: the fix hasn't reached that machine yet");
+  });
+
+  it.each([
+    ["in a project other than Risa", () => sampleOut],
+    ["in Risa's own repo (tool.self)", () => selfOut],
+  ])("%s: the signal tag is kept in the title, the note and the reopen's why", (_, out) => {
+    expect(reportsLine(out())).toContain(
+      "Keep a report's `[signal <key>]` tag word for word in a new item's title and its note, in the note on a matched open item and in the reopen's `--why`",
+    );
+  });
+
+  it("keeps the tag in a --risa forward's what only where it forwards (not in Risa's own repo)", () => {
+    expect(reportsLine(sampleOut)).toContain("and in the what of a `--risa` forward.");
+    expect(reportsLine(selfOut)).not.toContain("`--risa` forward");
   });
 });
