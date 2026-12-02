@@ -1,13 +1,35 @@
 // metrics.mjs: the summary, flake rate, find rate and usual time from fictional
 // fixture logs (old flake and check lines included), malformed lines counted and
-// skipped, and --since. The CLI reads only the temp files it's given.
+// skipped, and --since; the landing refusals by cause, with the permission denials
+// land-denials.mjs reads from fictional transcripts, and land.sh's cause on a fixture
+// landing (land-fixture.mjs). The CLI reads only the temp files it's given.
 import { spawnSync } from "node:child_process";
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { branchKind, checkName, formatSummary, loadData, summarize, usualTime } from "./metrics.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { projectFolder } from "./host.mjs";
+import { landDenials, projectFolders, readDenials } from "./land-denials.mjs";
+import { branch as landBranch, commit, git, root, repo, useLandRepo } from "./land-fixture.mjs";
+import {
+  branchKind,
+  checkName,
+  formatSummary,
+  landings,
+  loadData,
+  summarize,
+  usualTime,
+} from "./metrics.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const ev = (time, kind, fields = {}) => JSON.stringify({ time, kind, topic: "garden", ...fields });
 const RUN_LOG = [
@@ -259,6 +281,232 @@ describe("summarize", () => {
     expect(empty).toContain("Codex: 0 heads reviewed, 0 with findings (-)");
     expect(empty).not.toContain("Malformed");
   });
+});
+
+// A fictional transcript: two denied land calls (the classifier's, marked; an older
+// one known only by its wording), an allowed one, a land call that failed on its
+// own, a denied call of another command, and land only in text.
+const call = (time, id, command) =>
+  JSON.stringify({
+    type: "assistant",
+    timestamp: time,
+    message: { role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command } }] },
+  });
+const result = (time, id, content, extra = {}, isError = true) =>
+  JSON.stringify({
+    type: "user",
+    timestamp: time,
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: id, content, is_error: isError }],
+    },
+    ...extra,
+  });
+const CLASSIFIER =
+  "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight].";
+const TRANSCRIPT = [
+  JSON.stringify({
+    type: "assistant",
+    timestamp: "2026-03-02T08:50:00Z",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "Next: risa land garden, once CI is green." }],
+    },
+  }),
+  call("2026-03-02T09:00:00Z", "t1", 'risa land garden -m "feat(garden): beds (B-1)" --no-review --by-user'),
+  result("2026-03-02T09:00:01Z", "t1", CLASSIFIER, {
+    toolDenialKind: "automode-blocked",
+    permissionDecision: { decision: "reject", source: "config" },
+  }),
+  call(
+    "2026-03-02T09:10:00Z",
+    "t2",
+    "cd /tmp/garden && bash loops/prd.sh land hotfix/fence --local 2>&1 | tail -5",
+  ),
+  result("2026-03-02T09:10:01Z", "t2", [{ type: "text", text: "Permission to use Bash has been denied." }]),
+  call("2026-03-02T09:20:00Z", "t3", "risa land garden"),
+  result("2026-03-02T09:25:00Z", "t3", "Landed prd/garden in dev", {}, false),
+  call("2026-03-02T09:30:00Z", "t4", "risa land garden --tier unit"),
+  result("2026-03-02T09:31:00Z", "t4", "Exit code 1\nthe unit gate refused prd/garden: nothing landed"),
+  call("2026-03-02T09:40:00Z", "t5", "rm -rf /tmp/garden/beds"),
+  result("2026-03-02T09:40:01Z", "t5", CLASSIFIER, { toolDenialKind: "automode-blocked" }),
+  call("2026-03-02T09:50:00Z", "t6", 'echo "then: risa land garden"'),
+  result("2026-03-02T09:50:01Z", "t6", CLASSIFIER, { toolDenialKind: "automode-blocked" }),
+  "not json",
+].join("\n");
+const prdBranch = (t) => `prd/${t}`;
+
+describe("landing refusals", () => {
+  it("landDenials finds the denied land calls, with their time and branch", () => {
+    expect(landDenials(TRANSCRIPT, { prdBranch }).map(({ time, branch }) => ({ time, branch }))).toEqual([
+      { time: "2026-03-02T09:00:01Z", branch: "prd/garden" },
+      { time: "2026-03-02T09:10:01Z", branch: "hotfix/fence" },
+    ]);
+  });
+
+  it("landDenials ignores an allowed land call, another command denied, and land in text", () => {
+    const only = (...ids) =>
+      TRANSCRIPT.split("\n")
+        .filter((l) => {
+          const id = /"(?:id|tool_use_id)":"(t\d)"/.exec(l)?.[1];
+          return !id || ids.includes(id);
+        })
+        .join("\n");
+    expect(landDenials(only("t3"), { prdBranch })).toEqual([]);
+    expect(landDenials(only("t4"), { prdBranch })).toEqual([]);
+    expect(landDenials(only("t5", "t6"), { prdBranch })).toEqual([]);
+    expect(landDenials("", { prdBranch })).toEqual([]);
+  });
+
+  it("gives the refusal rate and a count per cause; an old event is unknown, a denial permission", () => {
+    const log = [
+      ev("2026-03-02T08:00:00Z", "land-end", { branch: "prd/garden", exit: 0, landed: true, seconds: 60 }),
+      ev("2026-03-02T08:10:00Z", "land-end", {
+        branch: "prd/garden",
+        exit: 1,
+        landed: false,
+        seconds: 5,
+        cause: "drift",
+        why: "dev has moved since prd/garden last synced",
+      }),
+      ev("2026-03-02T08:20:00Z", "land-end", {
+        branch: "prd/garden",
+        exit: 2,
+        landed: false,
+        seconds: 9,
+        cause: "ci",
+      }),
+      ev("2026-03-03T08:30:00Z", "land-end", { branch: "prd/garden", exit: 1, landed: false, seconds: 3 }),
+    ].join("\n");
+    const t = loadData({ runLog: log, denials: landDenials(TRANSCRIPT, { prdBranch }) });
+    expect(landings(t.events).map((l) => [l.cause, l.why])).toEqual([
+      [null, null],
+      ["drift", "dev has moved since prd/garden last synced"],
+      ["ci", null],
+      [null, null],
+    ]);
+    const r = summarize(t).refusals;
+    expect(r).toMatchObject({
+      attempts: 6,
+      refused: 5,
+      rate: 5 / 6,
+      byCause: { ci: 1, drift: 1, permission: 2, unknown: 1 },
+    });
+    expect(Object.keys(r.byCause)).toEqual(["ci", "drift", "permission", "unknown"]);
+    expect(r.byDay["2026-03-02"]).toMatchObject({ attempts: 5, refused: 4, byCause: { permission: 2 } });
+    expect(r.byDay["2026-03-03"]).toMatchObject({ attempts: 1, refused: 1, byCause: { unknown: 1 } });
+    expect(summarize(t, { since: "2026-03-03" }).refusals).toMatchObject({ attempts: 1, refused: 1 });
+    expect(formatSummary(summarize(t))).toContain(
+      "Refusals: 5 of 6 attempts (83.3%): ci 1, drift 1, permission 2, unknown 1",
+    );
+    expect(formatSummary(summarize(loadData({})))).toContain("Refusals: no landing attempts yet");
+  });
+
+  it("readDenials reads the project's folders (subagents too), and --since", () => {
+    const projects = testTempDir("metrics-projects-");
+    const main = "/work/garden";
+    const own = join(projects, projectFolder(main));
+    const slice = join(projects, projectFolder("/work/garden/.loops/garden-1"), "s1", "subagents");
+    const other = join(projects, projectFolder("/work/gardenia"));
+    for (const d of [own, slice, other]) mkdirSync(d, { recursive: true });
+    const pick = (id) =>
+      TRANSCRIPT.split("\n")
+        .filter((l) => l.includes(`"${id}"`))
+        .join("\n");
+    writeFileSync(join(own, "a.jsonl"), pick("t1"));
+    writeFileSync(join(slice, "agent-b.jsonl"), pick("t2"));
+    writeFileSync(join(other, "c.jsonl"), pick("t1"));
+    const folders = projectFolders(projects, main, projectFolder);
+    expect(folders.sort()).toEqual(
+      [projectFolder(main), projectFolder("/work/garden/.loops/garden-1")].sort(),
+    );
+    expect(readDenials(projects, folders, { prdBranch }).map((d) => d.branch)).toEqual([
+      "prd/garden",
+      "hotfix/fence",
+    ]);
+    expect(
+      readDenials(projects, folders, { since: "2026-03-02T09:05:00Z", prdBranch }).map((d) => d.branch),
+    ).toEqual(["hotfix/fence"]);
+    // A transcript last written before --since isn't read.
+    const old = new Date("2026-03-01T00:00:00Z");
+    utimesSync(join(slice, "agent-b.jsonl"), old, old);
+    expect(readDenials(projects, folders, { since: "2026-03-02", prdBranch })).toHaveLength(1);
+    expect(readDenials(join(projects, "none"), ["x"])).toEqual([]);
+  });
+});
+
+describe("land.sh's refusal cause", () => {
+  useLandRepo();
+  const log = () => join(root, "run-log.jsonl");
+  const ends = () =>
+    existsSync(log())
+      ? readFileSync(log(), "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+          .filter((e) => e.kind === "land-end")
+      : [];
+  const land = (extra = {}) =>
+    runGroup(
+      "bash",
+      [
+        "loops/land.sh",
+        "throwaway-x",
+        "-m",
+        "feat(throwaway-x): t (B-1)",
+        "--force",
+        "--no-review",
+        "--by-user",
+      ],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${join(root, "bin")}:${process.env.PATH}`,
+          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+          RISA_NOTICES_DIR: join(root, "notices"),
+          RISA_RUN_LOG: log(),
+          ...extra,
+        },
+      },
+    );
+  const slow = scaledWait(2 * BASE.testTimeout);
+
+  it(
+    "a landing refused for drift records cause drift and its why",
+    () => {
+      landBranch({ "web/b.ts": "2" });
+      commit({ "web/c.ts": "3" }, "dev work");
+      git("push", "-q", "origin", "dev");
+      const r = land({ RISA_PR_THROWAWAY: "1", RISA_UNSYNCED: "off" });
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      const [end, ...more] = ends();
+      expect(more).toEqual([]);
+      expect(end).toMatchObject({ landed: false, exit: 1, cause: "drift" });
+      expect(end.why).toMatch(
+        /^origin\/dev has moved since prd\/throwaway-x last synced \(RISA_UNSYNCED=off\)/,
+      );
+      expect(end.why.length).toBeLessThanOrEqual(200);
+      expect(end.why).not.toContain("\n");
+    },
+    slow,
+  );
+
+  it(
+    "a landing that lands records no cause",
+    () => {
+      landBranch({ "web/b.ts": "2" });
+      const r = land();
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      const [end, ...more] = ends();
+      expect(more).toEqual([]);
+      expect(end).toMatchObject({ landed: true, exit: 0 });
+      expect(end).not.toHaveProperty("cause");
+      expect(end).not.toHaveProperty("why");
+    },
+    slow,
+  );
 });
 
 describe("usualTime", () => {

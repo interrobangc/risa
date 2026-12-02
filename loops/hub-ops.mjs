@@ -61,6 +61,8 @@
 // - landing.list({ project, now? }): PROJECT's entries in queue order after a sweep at NOW
 //   that writes nothing.
 //   Both answer HubOld on a hub below the landing-queue migration, as the notes do.
+// - cost.put, cost.rows, cost.topics: the cost ledger (loops/hub-cost.mjs COST_OPS), each
+//   answering HubOld on a hub below the cost-rows migration.
 // - store.moved({ store }): notifies the channel `store` with STORE (the inbox store's
 //   identity), so the watchers fetch it.
 //
@@ -73,6 +75,7 @@
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
+import { COST_OPS } from "./hub-cost.mjs";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "./land-queue.mjs";
 import { listFacts, publishFacts } from "./state-facts.mjs";
@@ -643,6 +646,7 @@ export const OPS = {
   "store.moved": storeMoved,
   "landing.edit": editLanding,
   "landing.list": listLanding,
+  ...COST_OPS,
 };
 
 /** An error as the child prints it. */
