@@ -31,6 +31,7 @@ import {
   T0,
   deadRecord,
   useDispatchRepo,
+  CLAUDE,
 } from "./dispatch-fixture.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
@@ -157,7 +158,7 @@ describe("the session-request tick", () => {
   });
 
   it("refuses a live name with a notice, and never takes it again", () => {
-    writeFileSync(join(root, "processes"), "claude-stub --remote-control backlog - busy You are\n");
+    writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
     const r = file("busy");
     expect(ok()).toContain("refused (`backlog - busy` is already live)");
     expect(opensOf("busy")).toEqual([]);
@@ -199,7 +200,7 @@ describe("the session-request tick", () => {
 
   it("the keep-alive never reopens a named session", () => {
     deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
-    writeFileSync(join(root, "processes"), "claude-stub --remote-control backlog You are\n");
+    writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog You are\n`);
     // The tender (queue-tender) is its own kept kind: off here, so every open counts.
     ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
     expect(openCalls()).toEqual([]);
