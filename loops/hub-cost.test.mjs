@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { costRows, costSchema, costTopics, putCostRows } from "./hub-cost.mjs";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
+import { hubCall } from "./hub.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -167,6 +168,23 @@ describe("the cost module through hubCall", () => {
     expect(ids(costRows("bakery", { since: "2026-12-01" }, { env }))).toEqual(["h1"]);
     expect(costTopics("bakery", { env })).toEqual(["rye"]);
   }, 30_000);
+
+  it("reads a ledger past 1 MB whole, and a result past maxBuffer as an overflow, not HubDown", () => {
+    const many = Array.from({ length: 8000 }, (_, i) => row(`big-${i}`, { at: "2026-11-30T08:00:00.000Z" }));
+    expect(putCostRows("mill", "flour", many, { env })).toEqual({ put: 8000 });
+    expect(JSON.stringify(costRows("mill", {}, { env })).length).toBeGreaterThan(1024 * 1024);
+    expect(costRows("mill", {}, { env })).toHaveLength(8000);
+    /** @type {any} */
+    let err;
+    try {
+      hubCall("cost.rows", { project: "mill" }, { env, maxBuffer: 64 * 1024 });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(HubDown);
+    expect(err.message).toMatch(/^the hub call cost\.rows printed over 65536 bytes/);
+  }, 60_000);
 
   it("raises HubDown when the hub is down", () => {
     const dead = { ...env, RISA_HUB_URL: DEAD };
