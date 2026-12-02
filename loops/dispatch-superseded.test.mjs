@@ -161,7 +161,12 @@ describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
     worktree("a", "prd/a");
     deadRecord("prd-a", { kind: "prd", topic: "a" });
     setRows([{ topic: "a", state: "running" }]);
-    const wrapper = spawn("bash", [join(old(), "session.sh"), "prd-a"], { stdio: "ignore", detached: true });
+    // It works in the topic's worktree, as a real session does: one in another project isn't ended (RISA-1506).
+    const wrapper = spawn("bash", [join(old(), "session.sh"), "prd-a"], {
+      cwd: join(loops, "a"),
+      stdio: "ignore",
+      detached: true,
+    });
     spawned.push(/** @type {number} */ (wrapper.pid));
     await until(() => {
       try {

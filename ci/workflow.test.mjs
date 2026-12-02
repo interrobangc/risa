@@ -177,7 +177,7 @@ describe("the CI workflow's jobs", () => {
     const parts = String(scripts.check).split(" && ");
     expect(parts).toContain("pnpm test");
     const without = parts.filter((p) => p !== "pnpm test").join(" && ");
-    expect(steps("static").map(runOf)).toContain(without);
+    expect(steps("static").some((s) => s.includes(`(${without}) 2>&1 | tee "$log"`))).toBe(true);
     expect(steps("static").some((s) => /vitest|pnpm test/.test(s))).toBe(false);
   });
 
@@ -370,6 +370,19 @@ describe("the CI workflow's verdict", () => {
     expect(field(writer, "VERDICT_RERUN")).toBe(landed(field(rerun, "RISA_CI_REPORT") ?? ""));
     expect(field(writer, "VERDICT_REPORT")).not.toBe(field(writer, "VERDICT_RERUN"));
     expect(field(writer, "VERDICT_SHARDS")).toBe("4");
+  });
+
+  it("hands the writer the static job's log, which keeps its checks' exit code (RISA-1541)", () => {
+    const check = stepOf("static", /\| tee "\$log"/);
+    expect(check).toMatch(/log="\$RUNNER_TEMP\/ci-reports\/static\/static\.log"/);
+    expect(check).toMatch(/code=\$\{PIPESTATUS\[0\]\}/);
+    expect(check).toMatch(/exit "\$code"/);
+    const logUpload = stepOf("static", /uses: actions\/upload-artifact@/);
+    expect(field(logUpload, "if")).toBe("always()");
+    expect(field(logUpload, "name")).toMatch(/^reports-/);
+    expect(field(logUpload, "path")).toBe("${{ runner.temp }}/ci-reports/");
+    expect(field(writer, "STATIC_LOG")).toBe("${{ runner.temp }}/ci-reports/static/static.log");
+    expect(field(writer, "TEST_OUTCOME")).toBe("${{ needs.test.result }}");
   });
 
   it("hands the writer a failure when the static job or any shard failed, and the static job's outcome", () => {

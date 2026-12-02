@@ -17,8 +17,11 @@ import {
   fixesShare,
   formatPick,
   hotCollision,
+  parkedBlock,
   pick,
   spentRow,
+  standingMemory,
+  standingRun,
   worktreeKind,
 } from "./dispatch-pick.mjs";
 
@@ -1096,5 +1099,93 @@ describe("rule 10: a design topic starts only on a design review go for its curr
       design: { d: { hash: H } },
     });
     expect(designNotes(waiting.reasons, { d: { hash: H } })).toEqual([]);
+  });
+});
+
+describe("a parked standing topic (RISA-1569)", () => {
+  const med = row("med-intervals-6", "running", { hot: ["loops/land.sh"] });
+  const fixes = (ids, extra = {}) =>
+    row("fixes-bug", "planned", { flags: ["standing"], waiting: ids.length, waitingIds: ids, ...extra });
+  const parked = {
+    "fixes-bug": { items: ["RISA-1420", "RISA-1421"], by: ["med-intervals-6"], parked: true },
+  };
+
+  it("isn't picked while its waiting items all wait on a running topic's hot files; its reason names that topic", () => {
+    const p = go({
+      rows: [med, fixes(["RISA-1420", "RISA-1421"])],
+      ...runningFacts(["med-intervals-6"]),
+      parked,
+    });
+    expect(p.action).toBe("none");
+    const why = p.reasons.find((r) => r.topic === "fixes-bug")?.why;
+    expect(why).toMatch(/^parked: its 2 waiting items wait on med-intervals-6's hot files/);
+  });
+
+  it("is picked with one unblocked item: a new one filed", () => {
+    const p = go({
+      rows: [med, fixes(["RISA-1420", "RISA-1421", "RISA-1700"])],
+      ...runningFacts(["med-intervals-6"]),
+      parked,
+    });
+    expect(p).toMatchObject({ action: "start", topic: "fixes-bug", why: "3 waiting fixes" });
+  });
+
+  it("is picked once the blocking topic ends", () => {
+    const p = go({ rows: [row("med-intervals-6", "done"), fixes(["RISA-1420", "RISA-1421"])], parked });
+    expect(p).toMatchObject({ action: "start", topic: "fixes-bug" });
+  });
+
+  it("parkedBlock: none recorded, not parked, or with no ids more waiting than it had: null", () => {
+    const running = new Set(["med-intervals-6"]);
+    const r = fixes(["RISA-1420"]);
+    expect(parkedBlock(r, undefined, running)).toBeNull();
+    expect(parkedBlock(r, { ...parked["fixes-bug"], parked: false }, running)).toBeNull();
+    expect(parkedBlock(r, parked["fixes-bug"], running)).toEqual(["med-intervals-6"]);
+    const counted = row("fixes-bug", "planned", { flags: ["standing"], waiting: 3 });
+    expect(parkedBlock(counted, parked["fixes-bug"], running)).toBeNull();
+    expect(parkedBlock({ ...counted, waiting: 2 }, parked["fixes-bug"], running)).toEqual([
+      "med-intervals-6",
+    ]);
+  });
+
+  it("standingRun: its waiting ids and the running topics with hot files; none running with hot files: null", () => {
+    const facts = {
+      rows: [med, row("other", "running"), fixes(["RISA-1420"])],
+      ...runningFacts(["med-intervals-6"]),
+    };
+    expect(standingRun(facts, "fixes-bug")).toEqual({ items: ["RISA-1420"], by: ["med-intervals-6"] });
+    expect(standingRun({ rows: [fixes(["RISA-1420"])] }, "fixes-bug")).toBeNull();
+    expect(standingRun(facts, "med-intervals-6")).toBeNull();
+  });
+
+  it("standingMemory: parks a topic that closed with its items untouched; forgets one that did work or got a new item", () => {
+    const run = { items: ["RISA-1420", "RISA-1421"], by: ["med-intervals-6"] };
+    const base = { ...runningFacts(["med-intervals-6"]) };
+    // still running: kept, not parked
+    const open = standingMemory(
+      { "fixes-bug": run },
+      {
+        rows: [med, fixes(["RISA-1420", "RISA-1421"])],
+        worktrees: [prdWt("med-intervals-6"), prdWt("fixes-bug")],
+      },
+    );
+    expect(open).toEqual({ runs: { "fixes-bug": run }, parked: {} });
+    // closed, the same items waiting: parked
+    const closed = standingMemory(
+      { "fixes-bug": run },
+      { rows: [med, fixes(["RISA-1420", "RISA-1421"])], ...base },
+    );
+    expect(closed.parked).toEqual(parked);
+    // closed after landing one: forgotten
+    expect(standingMemory({ "fixes-bug": run }, { rows: [med, fixes(["RISA-1421"])], ...base })).toEqual({
+      runs: {},
+      parked: {},
+    });
+    // parked, one item gone since: still parked; a new item or the blocker's end: forgotten
+    expect(standingMemory(parked, { rows: [med, fixes(["RISA-1421"])], ...base }).parked).toEqual(parked);
+    expect(
+      standingMemory(parked, { rows: [med, fixes(["RISA-1421", "RISA-1700"])], ...base }).parked,
+    ).toEqual({});
+    expect(standingMemory(parked, { rows: [fixes(["RISA-1421"])] }).runs).toEqual({});
   });
 });

@@ -405,11 +405,12 @@ land_fence() {
 # ahead over one (Markdown both sides changed isn't shared; a file on one side and
 # a directory on the other shares no path), and the unsynced typecheck's merge
 # then refused only after the CI gate (RISA-1588). A merge-tree that can't run
-# says nothing: the typecheck's merge still judges it.
+# says nothing: the typecheck's merge still judges it. A conflict on a CI list the
+# branch only took is none, as for sync and pr (merge_conflicts_outside, RISA-1628),
+# but the typecheck's merge and the landing's would still stop on it: it sets
+# merge_taken, and callers sync first (sync takes the trunk's copy).
 merge_conflicts() {
-  local rc=0
-  git -C "$main" merge-tree --write-tree --no-messages "$drift_ref" "$branch" >/dev/null 2>&1 || rc=$?
-  ((rc == 1))
+  merge_conflicts_outside "$drift_ref" "$branch"
 }
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
@@ -524,6 +525,10 @@ if [[ -z $resume ]]; then
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
     ! merge_conflicts || drift_refusal "the merge with $drift_ref conflicts"
+    if [[ -n $merge_taken ]]; then
+      resync_why="$drift_ref changed CI lists $branch took from it ($merge_taken)"
+      return 0
+    fi
     if ! docs_only "$drift_ref" "$branch"; then
       unsynced_tc=1
       [[ -d $dir ]] || drift_refusal "no worktree to typecheck the merge in"
@@ -600,7 +605,11 @@ trunk_needs_sync() {
   if [[ $go == go ]]; then
     # A move whose merge conflicts stops the gate too (watch_conflict: run_gate
     # refuses once the run is cancelled), not after the run (RISA-1588).
-    merge_conflicts || return 1
+    if ! merge_conflicts; then
+      [[ -n $merge_taken ]] || return 1
+      resync_why="$drift_ref changed CI lists $branch took from it ($merge_taken), while CI ran"
+      return 0
+    fi
     watch_conflict=1
     resync_why="the merge with $drift_ref conflicts, while CI ran"
     return 0

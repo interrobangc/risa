@@ -376,6 +376,16 @@ export function isTwin(record, { owner, checkout, cwd, cmd, then, head = null })
 }
 
 /**
+ * An unknown option's refusal: `--timeout` names `job wait`, the one subcommand that
+ * takes it (RISA-1466); any other gives the usage.
+ * @param {string} option @param {string} usage
+ */
+export function unknownOption(option, usage) {
+  if (option === "--timeout") return `unknown option --timeout: --timeout belongs to job wait <id>`;
+  return `unknown option ${option}; ${usage}`;
+}
+
+/**
  * `start`: the record, the detached runner; returns the id once the runner has
  * written its pid (`attached`: a running twin's id instead, nothing started).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
@@ -395,7 +405,7 @@ export function startOrAttach(args, env, cwd) {
       at = parseAt(text, new Date());
       if (!at) throw new JobRefusal(`--at ${text}: give HH:MM, an ISO time or +<n>m`);
     } else if (args[i] === "--rearm") rearm = true;
-    else throw new JobRefusal(`unknown option ${args[i]}; ${USAGE}`);
+    else throw new JobRefusal(unknownOption(args[i], USAGE));
   }
   const cmd = args.slice(i + 1);
   if (i >= args.length || !cmd.length) throw new JobRefusal(`give a command after --; ${USAGE}`);

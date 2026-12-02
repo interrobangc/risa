@@ -33,7 +33,9 @@
 // name as `message` takes it (the config's store name, as report.mjs reportTarget finds it),
 // the report messages left to the tender (the project's own mailbox, messages.mjs
 // ownMailbox: each undone message leftToTender holds with a coordinator live, under
-// REPORT_MIN minutes, RISA_REPORT_MIN) and the inbox lines an ingest would still file
+// REPORT_MIN minutes, RISA_REPORT_MIN), the oldest message there left undone past
+// UNDONE_MIN minutes with a coordinator live (messages.mjs staleUndone, RISA_UNDONE_MIN;
+// not one leftToTender holds) and the inbox lines an ingest would still file
 // (tend-inbox.mjs inboxPending). It reads the dispatcher's files and never writes them.
 //
 // The steps:
@@ -56,6 +58,10 @@
 //     stuck (key `dispatch-stuck:<pid>`, RISA-1461): `line` is `tend --stop-stuck <pid>`,
 //     then `dispatch --restart`; a repeat within a day says "stuck again", and past
 //     RESTART_MAX restarts it goes to the user as a death does. An unknown age is never stuck.
+//   - nudge (RISA-1493): with a coordinator live, the oldest message left undone in the
+//     mailbox past UNDONE_MIN minutes (key `undone:<message id>`), not yet marked: `line` is
+//     the SendMessage text for the coordinator, naming the message. Once per message id: the
+//     tender marks it nudged. None with no coordinator live (keep-alive.mjs reopens a dead one).
 //   - file (agent-roles-tender): one per report the tender owns (key `report:<message id>`),
 //     its `text` the report's: `line` is `messages --done <id>`, run once it is filed. No mark:
 //     it goes when the message is done, or when its window ends (then it is the coordinator's).
@@ -73,7 +79,8 @@ import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.mjs";
 import { isMain } from "./is-main.mjs";
-import { REPORT_MIN, leftToTender, listMessages, ownMailbox } from "./messages.mjs";
+import { COORDINATOR } from "./coordinator-live.mjs";
+import { REPORT_MIN, leftToTender, listMessages, ownMailbox, staleUndone, undoneMinOf } from "./messages.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { lockPid } from "./status-extra.mjs";
@@ -99,11 +106,13 @@ export const INBOX_FETCH_POLLS = 20;
  * @typedef {{ stuck?: Record<string, Stall>, asks?: any[], lock?: { pid: number | null, alive: boolean },
  *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null,
  *   tickAge?: number | null, staleS?: number, coordinator?: boolean, project?: string,
- *   reports?: { id: string, text: string }[], inboxNew?: number }} TendFacts
+ *   reports?: { id: string, text: string }[], undone?: { id: string, sentAt: string }[],
+ *   inboxNew?: number }} TendFacts
  *   `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
  *   seconds (null: unknown); `staleS`: the stale limit; `coordinator`: whether one is live;
  *   `project`: the project's name as `message` takes it; `reports`: the report messages the
- *   tender owns; `inboxNew`: the inbox store's lines not filed yet
+ *   tender owns; `undone`: the mailbox's messages left undone past the limit, oldest first;
+ *   `inboxNew`: the inbox store's lines not filed yet
  * @typedef {{ marks?: Record<string, { mark: string, at: string }>, restarts?: string[] }} TendState
  * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "ingest",
  *   session?: string, askId?: string, line: string, why: string, text?: string }} TendItem
@@ -242,6 +251,20 @@ export function tendPlan(
       );
     }
   }
+  const oldest = facts.coordinator ? facts.undone?.[0] : undefined;
+  if (oldest && !marks[`undone:${oldest.id}`]) {
+    const at = Date.parse(oldest.sentAt);
+    const since = Number.isFinite(at) ? hhmm(at) : "a while";
+    items.push({
+      key: `undone:${oldest.id}`,
+      step: "nudge",
+      session: COORDINATOR,
+      line:
+        `Message ${oldest.id} has waited undone in your mailbox since ${since}. ` +
+        `Read your messages (${cmd} messages) and act on it, or mark it done (${cmd} messages --done ${oldest.id}).`,
+      why: `the coordinator is live but ${oldest.id} has been undone since ${since}, not yet nudged`,
+    });
+  }
   for (const r of facts.reports ?? [])
     items.push({
       key: `report:${r.id}`,
@@ -379,11 +402,19 @@ async function gather(
   }
   const coordinator = coordinatorLive({ sessions });
   let reports = [];
+  /** @type {{ id: string, sentAt: string }[]} */
+  let undone = [];
   try {
     const reportMin = reportMinOf(env);
-    reports = listMessages(ownMailbox(p.main, env), { now })
-      .filter((m) => leftToTender(m, { tender: true, coordinator }, now, reportMin))
-      .map((m) => ({ id: m.id, text: m.text }));
+    const mailbox = listMessages(ownMailbox(p.main, env), { now });
+    const tenders = (/** @type {any} */ m) => leftToTender(m, { tender: true, coordinator }, now, reportMin);
+    reports = mailbox.filter(tenders).map((m) => ({ id: m.id, text: m.text }));
+    if (coordinator)
+      undone = staleUndone(
+        mailbox.filter((m) => !tenders(m)),
+        now,
+        undoneMinOf(env),
+      ).map((m) => ({ id: m.id, sentAt: m.sentAt }));
   } catch {
     // an unreadable mailbox: no reports
   }
@@ -398,6 +429,7 @@ async function gather(
     coordinator,
     project,
     reports,
+    undone,
     inboxNew: await inboxPending(p.main, { fetch }),
   };
   return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
