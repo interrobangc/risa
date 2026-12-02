@@ -100,6 +100,16 @@ describe("the stuck decision", () => {
     expect(asks({ asks: [{ ...question, topic: "y" }] })).toHaveLength(1);
   });
 
+  // RISA-1478: an orchestrator waiting on its slice agent ends its transcript on a notification.
+  it("raises no notified stall while a slice agent of the session is active", () => {
+    const notified = { sessions: [sess({ notifiedAt: Date.parse(ago(15)) })] };
+    const recent = agent({ lastStart: ago(2), lastEnd: ago(2) });
+    expect(asks({ ...notified, heartbeats: [own(), recent] })).toEqual([]);
+    const old = agent({ lastStart: ago(35), lastEnd: ago(35) });
+    const [a] = asks({ ...notified, heartbeats: [own(), old] });
+    expect(a.text).toMatch(/prd-x looks stuck: a notification reached it 15m ago/);
+  });
+
   it("leaves alone a session with no heartbeat ever, or another pid's", () => {
     expect(decide({ heartbeats: [] })).toEqual([]);
     expect(decide({ heartbeats: [own({ pid: 99 })] })).toEqual([]);
