@@ -17,7 +17,9 @@
 //       last decision and attempt; exit 1 when something is off
 //
 // otherRelease (RISA-1436): the installed job when it runs another release's
-// watchdog, for `status --short`, `tend` and `db state` to flag (otherReleaseLine).
+// watchdog, for `status --short`, `tend` and `db state` to flag (otherReleaseLine);
+// jobMainOf (RISA-1463): the job's project dir, for `risa ship`'s notify to reinstall
+// a job it finds on another release once it relinks `risa`.
 //
 // The job: /bin/bash <the tool's own loops/prd.sh> watchdog, in DIR (the tool lives
 // outside the project, so the job runs the release it was installed from), with a PATH of
@@ -239,6 +241,19 @@ export function jobToolOf(/** @type {"launchd" | "systemd"} */ kind, /** @type {
     return m ? m[1].replaceAll("%%", "%").replaceAll("$$", "$").replace(/\\(.)/g, "$1") : null;
   }
   const m = /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text);
+  return m ? unxml(m[1]) : null;
+}
+
+/**
+ * The project dir a job's text runs in (plist's WorkingDirectory, the service's
+ * WorkingDirectory=), or null: what `autostart install --main` was given (RISA-1463). Pure.
+ */
+export function jobMainOf(/** @type {"launchd" | "systemd"} */ kind, /** @type {string} */ text) {
+  if (kind === "systemd") {
+    const m = /^WorkingDirectory=(.+)$/m.exec(text);
+    return m ? m[1].replaceAll("%%", "%") : null;
+  }
+  const m = /<key>WorkingDirectory<\/key>\s*<string>([^<]+)<\/string>/.exec(text);
   return m ? unxml(m[1]) : null;
 }
 

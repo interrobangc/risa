@@ -2,7 +2,7 @@
 // "bye". It works out the calling session's role, gathers what that role may
 // leave open, and either closes the session or lists each open thing.
 //
-//   node bye.mjs [--dry-run] [--json]
+//   node bye.mjs [--dry-run] [--json] [--handed <path-or-branch>]...
 //
 // The role: a slice/ branch is a loop (a subagent, whatever claude it runs
 // under); else the live record of the shell's ancestor claude (prd, plan,
@@ -28,8 +28,13 @@
 //   - a lease whose holder is still running (a check, a browser run): the
 //     worktree's, or one under the session's claude;
 //   - background jobs: shells the session's claude started that are still
-//     running (not this command's own);
+//     running (not this command's own, nor its context hook's: context-link.sh,
+//     context.mjs, which restart under a new pid on each tool call);
 //   - questions it filed that still await an answer.
+// A worktree or branch the user chose to hand off (--handed, repeatable: a path,
+// a worktree folder's name or a branch) is kept in the session's record
+// (handedOff), so later runs leave it out of the open list too; the clean line
+// still names it as handed off (RISA-1507).
 // Notices for its topic from other sessions are listed to read, never blocking
 // (not for a slice: its orchestrator reads them).
 //
@@ -38,15 +43,15 @@
 // (the keep-alive reads that end as clean) and ends the session through
 // end-session.sh. A loop is never ended: it sends its hand-off message.
 // Not clean: it lists each open thing with how to clear it, closes nothing and
-// exits 3; the session asks the user about each (finish, hand off, drop) and
-// runs it again. It never discards work: it removes no file, worktree, branch
+// exits 3; the session asks the user about each (finish, hand off with
+// --handed, drop) and runs it again. It never discards work: it removes no file, worktree, branch
 // or ask. --dry-run only reports; --json prints the facts and the verdict.
 //
 // Env: TRUNK (dev), RISA_SESSIONS_DIR, RISA_ASKS_DIR,
 // RISA_NOTICES_DIR, RISA_LEASE_ROOT (default the main checkout's
 // .loops/…), RISA_CLAUDE_BIN (tests).
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -64,6 +69,9 @@ import {
 } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 
+/** A shell running the session's context hook (loops/context-settings.json: context-link.sh, context.mjs). */
+const CONTEXT_HOOK = /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])/;
+
 /** Exit code when something is open. */
 export const OPEN = 3;
 
@@ -74,7 +82,7 @@ export const OPEN = 3;
  *   role: string, name: string, topic: string, sessionPid: number | null, recorded: boolean,
  *   worktree: { path: string, branch: string, dirty: string[], unpushed: number, stack: boolean,
  *     server: boolean } | null,
- *   left: { worktrees: string[], branches: string[] },
+ *   left: { worktrees: string[], branches: string[] }, handed?: string[],
  *   landing?: { branch: string, kind: string, commits: number, row: "done" | "open" | "none" } | null,
  *   leases: Lease[], jobs: { pid: number, args: string }[],
  *   asks: { id: string, text: string }[], notices: { id: string, session: string | null, text: string }[],
@@ -92,6 +100,20 @@ const short = (/** @type {string} */ s, max = 90) => (s.length > max ? `${s.slic
 export function byeVerdict(f) {
   /** @type {{ what: string, detail: string, clear: string }[]} */
   const open = [];
+  // Handed off (the record's handedOff): a worktree by path or folder name, a branch by name.
+  const given = new Set(f.handed ?? []);
+  /** @type {string[]} */
+  const handed = [];
+  const worktreesOut = f.left.worktrees.filter((t) => {
+    if (!given.has(t) && !given.has(basename(t))) return true;
+    handed.push(t);
+    return false;
+  });
+  const branchesOut = f.left.branches.filter((b) => {
+    if (!given.has(b)) return true;
+    handed.push(b);
+    return false;
+  });
   const w = f.worktree;
   if (w) {
     if (w.dirty.length)
@@ -110,15 +132,19 @@ export function byeVerdict(f) {
     if (w.server)
       open.push({ what: "a dev server running", detail: w.path, clear: `${toolCmd.prd} serve --stop` });
   }
-  for (const t of f.left.worktrees)
+  for (const t of worktreesOut)
     open.push({
       what: "a worktree still out",
       detail: t,
       clear: `finish and land it, then ${toolCmd.prd} rm`,
     });
-  for (const b of f.left.branches)
+  for (const b of branchesOut)
     open.push({ what: "a branch not merged into the trunk", detail: b, clear: "land it, or hand it off" });
-  const l = f.landing;
+  let l = f.landing;
+  if (l && given.has(l.branch)) {
+    handed.push(l.branch);
+    l = null;
+  }
   if (l && l.kind === "docs")
     open.push({
       what: "Markdown past its last landing",
@@ -160,7 +186,7 @@ export function byeVerdict(f) {
       clear: `wait for the answer, or dismiss it (${toolCmd.prd} asks --done ${a.id})`,
     });
   const read = f.notices.map((n) => `${n.id}${n.session ? ` (${n.session})` : ""}: ${short(n.text)}`);
-  return { clean: open.length === 0, open, release, read };
+  return { clean: open.length === 0, open, release, read, handed };
 }
 
 /** Pure: the lines bye prints for a verdict. */
@@ -179,13 +205,14 @@ export function byeLines(
     lines.push(`bye: ${who} has ${count(v.open.length, "open thing")}; nothing was closed:`);
     v.open.forEach((o, i) => lines.push(`  ${i + 1}. ${o.what}: ${o.detail} (${o.clear})`));
     lines.push(
-      `Ask the user about each, one at a time: finish it, hand it off or drop it (only on their word). Then run ${toolCmd.prd} bye again.`,
+      `Ask the user about each, one at a time: finish it, hand it off or drop it (only on their word); a worktree or branch handed off: ${toolCmd.prd} bye --handed <path-or-branch>. Then run ${toolCmd.prd} bye again.`,
     );
     return lines;
   }
   const released = v.release.length ? `; released ${count(v.release.length, "lease")}` : "";
+  const handed = v.handed?.length ? `; handed off: ${v.handed.join(", ")}` : "";
   lines.push(
-    `bye: ${who} is clean: nothing open${dryRun ? " (dry run: nothing released or ended)" : released}.`,
+    `bye: ${who} is clean: nothing open${handed}${dryRun ? " (dry run: nothing released or ended)" : released}.`,
   );
   if (f.role === "slice")
     lines.push(
@@ -293,6 +320,26 @@ function descendants(
 
 const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 
+/**
+ * Background jobs: shells directly under the session's claude SESSIONPID, not in MINE (this
+ * command's own chain) and not running the session's context hook (RISA-1507).
+ */
+export function jobsOf(
+  /** @type {Map<number, { ppid: number, args: string }>} */ table,
+  /** @type {number} */ sessionPid,
+  /** @type {Set<number>} */ mine = new Set(),
+) {
+  return [...table]
+    .filter(
+      ([pid, row]) =>
+        row.ppid === sessionPid &&
+        !mine.has(pid) &&
+        SHELL.test(row.args.split(/\s+/)[0]) &&
+        !CONTEXT_HOOK.test(row.args),
+    )
+    .map(([pid, row]) => ({ pid, args: row.args }));
+}
+
 /** The files a backlog session may leave uncommitted in the main checkout. */
 export const BACKLOG_FILES = ["plans/backlog.md", "plans/backlog-archive.md", "plans/inbox.md"];
 
@@ -370,7 +417,11 @@ async function landingOf(
 }
 
 /** @returns {Promise<Facts>} */
-export async function gather({ cwd = process.cwd(), env = process.env } = {}) {
+export async function gather({
+  cwd = process.cwd(),
+  env = process.env,
+  handed = /** @type {string[]} */ ([]),
+} = {}) {
   const main = mainCheckout();
   const loops = join(main, ".loops");
   const trunk = env.TRUNK || "dev";
@@ -489,14 +540,11 @@ export async function gather({ cwd = process.cwd(), env = process.env } = {}) {
   // Background jobs: shells directly under the session's claude, not this command's own chain.
   const mine = new Set();
   for (let p = process.pid; p && p > 1 && !mine.has(p); p = table.get(p)?.ppid ?? 0) mine.add(p);
-  const jobs =
-    sessionPid && role !== "slice"
-      ? [...table]
-          .filter(
-            ([pid, row]) => row.ppid === sessionPid && !mine.has(pid) && SHELL.test(row.args.split(/\s+/)[0]),
-          )
-          .map(([pid, row]) => ({ pid, args: row.args }))
-      : [];
+  const jobs = sessionPid && role !== "slice" ? jobsOf(table, sessionPid, mine) : [];
+
+  // Handed off: the record's (a slice's record is its orchestrator's: not its own), and this run's.
+  const recorded = role !== "slice" && Array.isArray(rec?.record?.handedOff) ? rec.record.handedOff : [];
+  const handedOff = [...new Set([...recorded.map(String), ...handed])];
 
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name);
@@ -515,6 +563,7 @@ export async function gather({ cwd = process.cwd(), env = process.env } = {}) {
     recorded: Boolean(rec),
     worktree,
     left,
+    handed: handedOff,
     landing,
     leases,
     jobs,
@@ -528,7 +577,24 @@ function escape(/** @type {string} */ s) {
 }
 
 if (isMain(import.meta.url)) {
-  const args = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  /** @type {string[]} */
+  const args = [];
+  /** @type {string[]} */
+  const handed = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const m = /^--handed(?:=(.*))?$/.exec(a);
+    if (!m) args.push(a);
+    else if (m[1] || (i + 1 < argv.length && !argv[i + 1].startsWith("--"))) {
+      const v = m[1] || argv[++i];
+      // A path that is there counts by its full path (as git lists worktrees); else as given.
+      handed.push(existsSync(v) ? realpathSync(v) : v.replace(/\/+$/, ""));
+    } else {
+      console.error("bye: --handed takes a worktree path or a branch");
+      process.exit(1);
+    }
+  }
   const dryRun = args.includes("--dry-run");
   const json = args.includes("--json");
   if (args.some((a) => a === "-h" || a === "--help")) {
@@ -541,16 +607,25 @@ if (isMain(import.meta.url)) {
   }
   const unknown = args.find((a) => !["--dry-run", "--json"].includes(a));
   if (unknown) {
-    console.error(`bye: unknown option ${unknown} (--dry-run, --json)`);
+    console.error(`bye: unknown option ${unknown} (--dry-run, --json, --handed <path-or-branch>)`);
     process.exit(1);
   }
   let facts;
   try {
-    facts = await gather();
+    facts = await gather({ handed });
   } catch (e) {
     console.error(`bye: couldn't gather the facts: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
   }
+  // The hand-off is kept in the session's record, so a later run leaves it out too.
+  if (handed.length && facts.recorded && facts.role !== "slice" && !dryRun)
+    try {
+      writeRecord(defaultDir(), facts.name, { handedOff: facts.handed });
+    } catch (e) {
+      console.error(
+        `bye: couldn't record the hand-off in ${facts.name}'s record: ${e instanceof Error ? e.message : e}`,
+      );
+    }
   const verdict = byeVerdict(facts);
   if (json) console.log(JSON.stringify({ facts, verdict }, null, 2));
   else for (const line of byeLines(facts, verdict, { dryRun })) console.log(line);

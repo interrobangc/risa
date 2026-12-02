@@ -220,6 +220,23 @@ describe("tendPlan", () => {
     ]);
   });
 
+  it("a live coordinator with a message undone past the limit gets one nudge naming it; none after the mark, none with no coordinator", () => {
+    const undone = [
+      { id: "m3", sentAt: new Date(NOW - 50 * MIN).toISOString() },
+      { id: "m5", sentAt: new Date(NOW - 35 * MIN).toISOString() },
+    ];
+    const f = { coordinator: true, undone };
+    const items = tendPlan(f, {}, NOW);
+    expect(items).toEqual([
+      expect.objectContaining({ key: "undone:m3", step: "nudge", session: "coordinator" }),
+    ]);
+    expect(items[0].line).toMatch(/Message m3 has waited undone/);
+    expect(items[0].line).toContain("risa messages --done m3");
+    // The tender marks it nudged: the next pass sends none.
+    expect(tendPlan(f, markState({}, "undone:m3", "nudged", NOW), NOW + 5 * MIN)).toEqual([]);
+    expect(tendPlan({ ...f, coordinator: false }, {}, NOW)).toEqual([]);
+  });
+
   it("no input ever gives rotate it now", () => {
     const states = [{}, marked(KEY, "nudged", 1), marked(KEY, "nudged", 30), marked(KEY, "restarted", 1)];
     const factsList = [
@@ -267,6 +284,7 @@ describe("tend through prd.sh", () => {
     };
     delete env.RISA_TENDER_NUDGE_MIN;
     delete env.RISA_REPORT_MIN;
+    delete env.RISA_UNDONE_MIN;
   });
   afterEach(() => {
     for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
@@ -350,6 +368,27 @@ describe("tend through prd.sh", () => {
       env,
     });
     expect(done.status, done.stderr).toBe(0);
+    expect(json().items).toEqual([]);
+  });
+
+  it("tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN", () => {
+    const old = createMessage(join(loops, ".messages"), {
+      from: { project: "demo-app", machine: "studio" },
+      to: "demo-app",
+      text: "A plain note for the backlog session",
+      sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
+    });
+    send("A fresh note");
+    expect(json().items).toEqual([]);
+    liveCoordinator();
+    const items = json().items;
+    expect(items).toEqual([
+      expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
+    ]);
+    const mark = run(["--mark", `undone:${old.id}`, "nudged"]);
+    expect(mark.status, mark.stderr).toBe(0);
+    expect(json().items).toEqual([]);
+    env.RISA_UNDONE_MIN = "60";
     expect(json().items).toEqual([]);
   });
 

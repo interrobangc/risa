@@ -45,6 +45,11 @@
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
 //      for the next fixes hand-over, which closes to give it that lane (rotate.mjs standingClose).
+//      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
+//      nothing runnable, its waiting items all left for running topics' hot files. The pick can't
+//      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
+//      (standingMemory): it stays parked while every topic that held hot files at its start still
+//      runs and no new item is filed; its reason names those topics.
 //   6. A `to-write` topic with waiting items, or a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), may be `plan`ned, in row order, when every
@@ -100,9 +105,9 @@ export const SHARE_WHY = "fixes topics hold";
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
- *   state: string, waiting?: number, open?: number, review?: { hash: string } }} PickRow
+ *   state: string, waiting?: number, waitingIds?: string[], open?: number, review?: { hash: string } }} PickRow
  *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
- *   counted, and open ones (triaged or in-progress; none given: waiting)
+ *   counted (and their ids), and open ones (triaged or in-progress; none given: waiting)
  * @typedef {{ name: string, branch: string }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
@@ -118,8 +123,12 @@ export const SHARE_WHY = "fixes topics hold";
  *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
- *   design?: Record<string, DesignFact> }} PickFacts
- *   design: each planned `design` row's plan hash and whether its latest design review found findings
+ *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun> }} PickFacts
+ *   design: each planned `design` row's plan hash and whether its latest design review found findings;
+ *   parked: the standing topics that closed with nothing runnable (standingMemory)
+ * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
+ *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
+ *   running topics that held hot files then; parked: it closed with those items untouched
  * @typedef {{ hash: string | null, findings?: boolean }} DesignFact
  *   hash: the plan text's (skeptics.mjs planHash; null: no plan text); findings: the topic's latest design
  *   record is findings for this plan (designFindings)
@@ -226,6 +235,84 @@ export function designNotes(reasons, design = {}, sent = {}) {
       : `${topic} is a design topic waiting only on its design review (plan ${hash}): have a fresh Opus reviewer, never its planner, run ${toolCmd.prd} prompt skeptic design --topic ${topic} --evidence <file>, and record its verdict with the --hash the brief prints.`;
     return [{ topic, key, text }];
   });
+}
+
+/** The topics running in FACTS: a prd/ worktree's, or a row whose state is `running`. @param {PickFacts} facts */
+export function runningTopics(facts) {
+  return new Set([
+    ...(facts.worktrees ?? []).flatMap((w) => {
+      const k = worktreeKind(w.branch);
+      return k?.kind === "prd" ? [k.topic] : [];
+    }),
+    ...(facts.rows ?? []).filter((r) => r.state === "running").map((r) => r.topic),
+  ]);
+}
+
+/**
+ * What the dispatcher remembers of starting standing TOPIC (RISA-1569): its waiting items' ids
+ * and the other running topics with hot files. Null when it isn't standing or none of those runs:
+ * then no item of it can wait on a hot file.
+ * @param {PickFacts} facts the facts the pick started it on @param {string} topic @returns {StandingRun | null}
+ */
+export function standingRun(facts, topic) {
+  const rows = facts.rows ?? [];
+  const row = rows.find((r) => r.topic === topic);
+  if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
+  const running = runningTopics(facts);
+  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && (r.hot ?? []).some(Boolean));
+  return by.length ? { items: [...row.waitingIds], by: by.map((r) => r.topic) } : null;
+}
+
+/**
+ * The dispatcher's memory of its standing starts, brought up to FACTS (RISA-1569): RUNS (topic →
+ * StandingRun) as they stay, and the parked ones the pick reads. A run whose prd/ worktree is
+ * still there stays as it is. One whose worktree is gone is parked when it closed with nothing
+ * runnable: the same items waiting, none claimed or new, and every `by` topic still running. A
+ * parked one stays parked while every `by` topic runs and no new item is filed; anything else
+ * is forgotten, so the next start is the pick's as before.
+ * @param {Record<string, StandingRun>} runs @param {PickFacts} facts
+ * @returns {{ runs: Record<string, StandingRun>, parked: Record<string, StandingRun> }}
+ */
+export function standingMemory(runs = {}, facts) {
+  const running = runningTopics(facts);
+  const hasWorktree = new Set(
+    (facts.worktrees ?? []).flatMap((w) => {
+      const k = worktreeKind(w.branch);
+      return k?.kind === "prd" ? [k.topic] : [];
+    }),
+  );
+  /** @type {Record<string, StandingRun>} */
+  const kept = {};
+  /** @type {Record<string, StandingRun>} */
+  const parked = {};
+  for (const [topic, run] of Object.entries(runs)) {
+    if (hasWorktree.has(topic)) {
+      kept[topic] = { items: run.items, by: run.by };
+      continue;
+    }
+    const row = (facts.rows ?? []).find((r) => r.topic === topic);
+    const ids = row?.waitingIds;
+    if (!row || !ids?.length || !run.by.length || !run.by.every((t) => running.has(t))) continue;
+    const had = new Set(run.items);
+    if (!ids.every((id) => had.has(id))) continue;
+    if (!run.parked && ids.length !== had.size) continue;
+    kept[topic] = parked[topic] = { items: run.items, by: run.by, parked: true };
+  }
+  return { runs: kept, parked };
+}
+
+/**
+ * The topics PARKED standing ROW waits on (RISA-1569), or null when it may start: none recorded,
+ * a `by` topic no longer running, or a waiting item it didn't have (a new one; with no ids, more
+ * waiting than it had).
+ * @param {PickRow} row @param {StandingRun | undefined} run @param {Set<string>} running @returns {string[] | null}
+ */
+export function parkedBlock(row, run, running) {
+  if (!run?.parked || !(row.flags ?? []).includes("standing") || !run.by.length) return null;
+  if (!run.by.every((t) => running.has(t))) return null;
+  const had = new Set(run.items);
+  const fresh = row.waitingIds ? row.waitingIds.some((id) => !had.has(id)) : (row.waiting ?? 0) > had.size;
+  return fresh ? null : run.by;
 }
 
 /** @param {PickFacts} facts @returns {Pick} */
@@ -390,6 +477,11 @@ export function pick(facts) {
     for (const o of runningRows) {
       const hot = hotCollision(r.hot, o.hot);
       if (hot) return `shares ${hot} with ${o.topic}`;
+    }
+    const by = parkedBlock(r, facts.parked?.[r.topic], running);
+    if (by) {
+      const n = r.waiting ?? 0;
+      return `parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files (it closed with nothing runnable; a new item or ${by.length === 1 ? `${by[0]} ending` : "one of them ending"} starts it)`;
     }
     return null;
   };

@@ -8,8 +8,10 @@
 #                                      backlog or recovery session (main checkout)
 #                                      or the inbox session (its own directory)
 #                                      or the tender (main checkout)
-#   open-session.sh --command <line> --title <title> [--print] [--background]
-#                                      any command line in a new tab (rotation's)
+#   open-session.sh --command <line> --title <title> [--session <name>] [--print] [--background]
+#                                      any command line in a new tab (rotation's);
+#                                      --session names the session it starts, to
+#                                      wait for as a named one's (hotfix --open's)
 #
 # open-session.mjs chooses the command, started through session.sh so it is
 # recorded: `claude --continue --remote-control <session>` when the worktree has
@@ -48,6 +50,15 @@
 # `headless reopen failed (<its line>); opened in a tab`, the record's headless
 # fields (headless, sessionId, bgId, configDir, settingsFile) cleared first.
 #
+# A tab opened for a named session (or --command with --session; not an attach to a
+# live headless one) is checked (RISA-1470): the opener writes the line into a tab
+# whose shell may still be starting, and the line can be lost (the tab sits at an
+# empty prompt). So it waits up to RISA_OPEN_START_WAIT seconds (default 20; 0: no
+# wait) for the session's record to show a new live pid (sessions.mjs live); none,
+# and it opens the tab once more and waits again, then exits 1 saying the tab opened
+# but no session started, naming the tab's title. --print and the no-terminal path
+# print as before.
+#
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
 # layer's (host.mjs), the saved conversations' folder among them.
@@ -57,7 +68,7 @@ source "$(dirname "$0")/lib.sh"
 bin=$(dirname "$0")
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-name="" print=0 background=0 command="" title="" carry=() failed=""
+name="" print=0 background=0 command="" title="" carry=() failed="" wait_for=""
 while (($#)); do
   case $1 in
     --print) print=1 ;;
@@ -65,7 +76,8 @@ while (($#)); do
     --carry-on) carry=(--carry-on) ;;
     --command) command=${2:?--command <line>}; shift ;;
     --title) title=${2:?--title <title>}; shift ;;
-    -h | --help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --session) wait_for=${2:?--session <name>}; shift ;;
+    -h | --help) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--print, --background, --carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -76,6 +88,7 @@ if [[ -n $command ]]; then
   session=${title:-session} how="its command" title=""
 else
   [[ -n $name ]] || die "usage: ${prd_cmd} open <name> [--print] [--background]"
+  [[ -z $wait_for ]] || die "open: --session goes with --command"
   dir=$loops/$name
   if [[ -d $dir ]]; then
     choice=$(node "$bin/open-session.mjs" "$dir" ${carry[@]+"${carry[@]}"}) || exit 1
@@ -87,6 +100,8 @@ else
   # The tab's title: the choice's (the main backlog session's captain), else the session's name.
   title=$(field title)
   [[ $title != "$session" ]] || title=""
+  # An attach starts no session: nothing new to wait for.
+  [[ $mode == attach ]] || wait_for=$session
   case $mode in
     continue) how="continuing its saved conversation" ;;
     attach) how="attaching to its headless session" ;;
@@ -119,11 +134,38 @@ tab_line() {
   if [[ $1 =~ ^(cd [^\&]+ \&\& )(.*)$ ]]; then echo "${BASH_REMATCH[1]}exec ${BASH_REMATCH[2]}"; else echo "exec $1"; fi
 }
 
+# started PRIOR → whether WAIT_FOR's record shows a live pid other than PRIOR within
+# RISA_OPEN_START_WAIT seconds (RISA-1470).
+started() {
+  local prior=$1 pid end=$((SECONDS + start_wait))
+  while :; do
+    pid=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || pid=""
+    [[ -z $pid || $pid == "$prior" ]] || return 0
+    ((SECONDS < end)) || return 1
+    sleep 0.5
+  done
+}
+
 if ((print == 0)); then
+  start_wait=${RISA_OPEN_START_WAIT:-20}
+  [[ $start_wait =~ ^[0-9]+$ ]] || die "open: RISA_OPEN_START_WAIT must be a whole number of seconds, not '$start_wait'"
+  ((start_wait > 0)) || wait_for=""
+  prior=""
+  [[ -z $wait_for ]] || prior=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
   # The host layer (host.mjs) opens the tab and prints its kind: exit 3 is no tab here
   # (it prints where it looked).
-  rc=0
-  out=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
+  rc=0 tries=0
+  while :; do
+    tries=$((tries + 1)) rc=0
+    out=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
+    ((rc == 0)) && [[ -n $wait_for ]] || break
+    ! started "$prior" || break
+    if ((tries == 1)); then
+      echo "open: the tab titled ${title:-$session} opened, but $wait_for didn't start within ${start_wait}s; opening it once more." >&2
+      continue
+    fi
+    die "open: the tab titled ${title:-$session} opened (twice), but no session started: $wait_for's record shows no new live pid within ${start_wait}s. Look at that tab, or run the command yourself: $command"
+  done
   if ((rc == 0)); then
     bg=""
     ((background == 0)) || bg="background "

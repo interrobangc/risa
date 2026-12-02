@@ -282,6 +282,8 @@ beforeAll(() => {
     STUB_STATE: state,
     STUB_PID: String(pidB),
     RISA_HEADLESS_WAIT: "2",
+    // The fake tabs start nothing: no wait for a session (RISA-1470).
+    RISA_OPEN_START_WAIT: "0",
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
     delete env[k];
