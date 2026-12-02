@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { alive, removeTemp, runGroup, sweep, tempDir, testTempDir } from "./test-temp.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, sweep, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -128,6 +128,23 @@ describe("runGroup", () => {
       expect(r.stdout).toBe("7\n");
     });
   });
+});
+
+describe("spawnGroup", () => {
+  it("returns the running child, and its watchdog kills the group past its limit", async () => {
+    const dir = testTempDir("risa-temp-spawn-");
+    const file = join(dir, "pid");
+    const child = spawnGroup("bash", ["-c", `trap '' TERM; sleep 300 & echo $! > "${file}"; wait`], {
+      limit: 1,
+      stdio: "ignore",
+    });
+    const exit = new Promise((r) => child.once("exit", (code, signal) => r(signal)));
+    expect(await until(() => existsSync(file) && readFileSync(file, "utf8").trim() !== "")).toBe(true);
+    const worker = Number(readFileSync(file, "utf8").trim());
+    expect(alive(child.pid)).toBe(true);
+    expect(await exit).toBe("SIGKILL");
+    expect(await until(() => !alive(worker))).toBe(true);
+  }, 15_000);
 });
 
 it("tags its dirs in the OS temp folder", () => {

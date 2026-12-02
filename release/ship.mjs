@@ -31,6 +31,12 @@
 //                     done (the merge-back finished when main lacks it); a release branch
 //                     already on origin with the release commit is reused, committing
 //                     nothing. Prints tag=v<version>, commit=<sha> and merge=<sha>.
+//                     Where the landing queue is live (shipQueue, landing-queue), the
+//                     merge-back first migrates the hub (migrateForQueue), then runs
+//                     between the queue's enter (kind ship) and leave, commit before the
+//                     push; its refusals say to run the ship again and print no push, and
+//                     a conflict is merged by hand on merge-back/v<version>, which the
+//                     next run pushes (queuedMergeBack).
 //   smoke <version>   installs the tag at $HOME/.risa/releases/v<version> (git worktree
 //                     add --detach, as the README does; one already at the tag is
 //                     reused, one at another commit refused), then runs from it, here:
@@ -89,7 +95,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { listRuns, requestRun } from "../ci/ci-runs.mjs";
@@ -97,8 +103,18 @@ import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
-import { maskUrl } from "../loops/db-cli.mjs";
-import { connect, schemaOf } from "../loops/hub-db.mjs";
+import { maskUrl, storePins } from "../loops/db-cli.mjs";
+import { connect, migrate, migrationFiles, schemaOf } from "../loops/hub-db.mjs";
+import {
+  QueueDown,
+  QueueRefused,
+  commit as queueCommit,
+  defaultCall,
+  enter,
+  leave,
+  queueLive,
+} from "../loops/land-queue-wait.mjs";
+import { thisMachine } from "../loops/live-backend.mjs";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
 import { storeNameOf } from "../loops/peers.mjs";
@@ -490,6 +506,201 @@ function mergeBack(/** @type {string} */ commit, /** @type {string} */ version, 
   say(`merge=${must(["rev-parse", "HEAD"], "reading the merge", dir)}`);
 }
 
+/** The migrate steps' line with no hub URL here. */
+const NO_HUB_LINE =
+  "migrate: no hub URL on this machine (RISA_HUB_URL or the machine config's hub.url): skipped; run risa db migrate where there is one before machines take the release";
+
+/** The branch a merge-back made by hand goes on (landing-queue): cut from origin's trunk. */
+export const handBranch = (/** @type {string} */ version) => `merge-back/v${version}`;
+
+/** The run-again line of a merge-back that didn't land with the queue live: no line that pushes. */
+const unmergedQueued = (/** @type {string} */ version, /** @type {string} */ why) =>
+  `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): run risa ship ${version} again`;
+
+/** The queue-live conflict line: the merge by hand on handBranch, never on the local trunk. */
+const conflicted = (/** @type {string} */ version, /** @type {string} */ why) =>
+  `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): ` +
+  `make the merge by hand on its own branch, never on the local ${TRUNK}: ` +
+  `git switch -c ${handBranch(version)} origin/${TRUNK}, then git merge --no-ff v${version} ` +
+  `(resolve and commit, then switch off the branch), and run risa ship ${version} again`;
+
+/** The conflicted files in DIR, the merge aborted: the why of a refusal. */
+const abortMerge = (/** @type {string} */ dir, /** @type {{ err: string }} */ merged) => {
+  const files = git(["diff", "--name-only", "--diff-filter=U"], dir).out.split("\n").filter(Boolean);
+  git(["merge", "--abort"], dir);
+  return files.length ? `a conflict in ${files.join(", ")}` : merged.err || "the merge failed";
+};
+
+/**
+ * The queue a ship's merge-back takes (landing-queue): live where the landing fence is
+ * (the main checkout CWD's own config, never RISA_CONFIG's), or RISA_LAND_QUEUE_FILE set.
+ * OVER (the tests) replaces any field.
+ * @param {string} cwd @param {Record<string, any>} [over]
+ */
+export function shipQueue(cwd, over = {}) {
+  const env = over.env ?? process.env;
+  /** @type {Record<string, any> | null} */
+  let config = null;
+  try {
+    const path = configIn(cwd);
+    config = path ? loadConfig({ path, env }).config : null;
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+  }
+  return {
+    env,
+    live: config ? queueLive({ config, env }) : Boolean(env.RISA_LAND_QUEUE_FILE),
+    project: config ? storeNameOf(config) : basename(cwd),
+    machine: thisMachine(env),
+    call: defaultCall(env),
+    cwd,
+    ...over,
+  };
+}
+
+/**
+ * Before a queued merge-back (landing-queue): the hub migrated, in this process, from the
+ * release worktree DIR's db/migrations (its own `bin/risa db migrate` has no node_modules
+ * there), with the pins risa db migrate reads. No hub URL: migrateHub's skip line. A hub
+ * still below the queue's migration after it (down, a failed file, a refused contract)
+ * stops the ship, the tag kept, saying to run it again.
+ * @param {string} dir @param {string} version @param {ReturnType<typeof shipQueue>} q
+ */
+export async function migrateForQueue(dir, version, q, out = say) {
+  /** @type {string | null} */
+  let url = null;
+  try {
+    url = hubUrlOf(loadMachineConfig({ env: q.env }), q.env);
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    refuse(`the machine config doesn't load: ${e.problems.join("; ")}`);
+  }
+  if (!url) return void out(NO_HUB_LINE);
+  const shown = maskUrl(url);
+  const folder = join(dir, "db", "migrations");
+  const needed = migrationFiles(folder).find((f) => f.name === "landing-queue")?.n ?? 0;
+  const stop = (/** @type {string} */ why) =>
+    refuse(
+      `v${version} is tagged, but the hub at ${shown} could not be migrated to the landing queue's schema ${needed} (${maskUrl(why)}): run risa ship ${version} again once it answers`,
+    );
+  /** @type {Awaited<ReturnType<typeof connect>> | null} */
+  let db = null;
+  try {
+    const pins = storePins(q.cwd, q.env, { log: () => {} });
+    db = await connect(url);
+    const { applied, refused } = await migrate(db, { dir: folder, pins });
+    for (const a of applied) out(`migrate: applied ${String(a.n).padStart(3, "0")}-${a.name}`);
+    if (refused) out(`migrate: ${refused.n}-${refused.name} waits for ${refused.below.join(", ")}`);
+    const schema = await schemaOf(db);
+    if (schema < needed) stop(`its schema is ${schema}`);
+    out(`migrate: the hub at ${shown} is at schema ${schema} (the landing queue needs ${needed})`);
+  } catch (e) {
+    if (e instanceof Refusal) throw e;
+    stop(e instanceof Error ? e.message : String(e));
+  } finally {
+    await db?.end().catch(() => {});
+  }
+}
+
+/** How often a merge-back joins again after losing the lock at commit. */
+const REJOINS = 5;
+
+/**
+ * The merge-back with the queue live (landing-queue): the hub migrated, then fetch,
+ * merge and push between enter (kind ship) and leave, commit before the push. A hand
+ * merge on handBranch is used in place of its own: origin's trunk merged in when it
+ * moved since, its tip pushed, the branch deleted. Every refusal says to run the ship
+ * again; none prints a push. The local trunk never moves.
+ * @param {string} commit @param {string} version @param {string} dir
+ * @param {ReturnType<typeof shipQueue>} q
+ */
+async function queuedMergeBack(commit, version, dir, q) {
+  await migrateForQueue(dir, version, q);
+  const branch = releaseBranch(version);
+  const hand = handBranch(version);
+  const base = { project: q.project, env: q.env, call: q.call, live: true };
+  const down = (/** @type {unknown} */ e) =>
+    refuse(
+      `v${version} is tagged, but the landing queue could not be taken (${maskUrl(
+        e instanceof Error ? e.message : String(e),
+      )}): run risa ship ${version} again once the hub answers`,
+    );
+  /** @type {number | null} */
+  let id = null;
+  try {
+    for (let tries = 0; ; tries++) {
+      try {
+        ({ id } = await enter({ ...base, branch, kind: "ship", machine: q.machine, log: q.log }));
+      } catch (e) {
+        if (e instanceof QueueDown) down(e);
+        if (e instanceof QueueRefused) refuse(unmergedQueued(version, e.message));
+        throw e;
+      }
+      fetchTrunk(dir);
+      const trunk = must(["rev-parse", `origin/${TRUNK}`], `reading origin/${TRUNK}`, dir);
+      if (git(["merge-base", "--is-ancestor", commit, trunk], dir).ok) {
+        say(`${TRUNK} has ${branch} already`);
+        return;
+      }
+      const tip = git(["rev-parse", "--verify", "-q", `refs/heads/${hand}^{commit}`], dir);
+      if (tip.ok) {
+        if (!git(["merge-base", "--is-ancestor", commit, tip.out], dir).ok)
+          refuse(conflicted(version, `${hand} doesn't hold v${version}'s release commit`));
+        must(["checkout", "-q", "--detach", tip.out], `checking out ${hand}`, dir);
+        if (!git(["merge-base", "--is-ancestor", trunk, tip.out], dir).ok) {
+          const merged = git(
+            ["merge", "-q", "--no-ff", "-m", `chore(release): merge ${TRUNK} into ${hand}`, trunk],
+            dir,
+          );
+          if (!merged.ok) refuse(conflicted(version, abortMerge(dir, merged)));
+        }
+      } else {
+        must(["checkout", "-q", "--detach", trunk], `checking out origin/${TRUNK}`, dir);
+        const merged = git(
+          ["merge", "-q", "--no-ff", "-m", `chore(release): merge ${branch} into ${TRUNK}`, commit],
+          dir,
+        );
+        if (!merged.ok) refuse(conflicted(version, abortMerge(dir, merged)));
+      }
+      let held;
+      try {
+        held = await queueCommit({ ...base, id: /** @type {number} */ (id) });
+      } catch (e) {
+        if (e instanceof QueueDown) down(e);
+        throw e;
+      }
+      if (!held.ok) {
+        if (tries + 1 >= REJOINS)
+          refuse(unmergedQueued(version, `the landing queue's lock was lost: ${held.refused}`));
+        say(`${branch} lost the landing queue's lock (${held.refused}): joining again`);
+        continue;
+      }
+      const pushed = git(["push", "-q", "origin", `HEAD:refs/heads/${TRUNK}`], dir);
+      if (!pushed.ok)
+        refuse(unmergedQueued(version, `origin refused the push: ${pushed.err || "no reason given"}`));
+      say(`merge=${must(["rev-parse", "HEAD"], "reading the merge", dir)}`);
+      if (tip.ok) {
+        const gone = git(["branch", "-D", hand], dir);
+        say(gone.ok ? `deleted ${hand}` : `${hand} is merged; delete it once you are off it (${gone.err})`);
+      }
+      return;
+    }
+  } finally {
+    if (id != null) await leave({ ...base, id }).catch(() => {});
+  }
+}
+
+/** The merge-back, through the landing queue where it is live; else mergeBack as ever. */
+async function landBack(
+  /** @type {string} */ commit,
+  /** @type {string} */ version,
+  /** @type {string} */ dir,
+  /** @type {ReturnType<typeof shipQueue>} */ q,
+) {
+  if (!q.live) return mergeBack(commit, version, dir);
+  return queuedMergeBack(commit, version, dir, q);
+}
+
 /** Runs FN in a temporary worktree of CWD detached at AT, removed on every exit (a signal too). */
 async function inWorktree(
   /** @type {string} */ cwd,
@@ -519,7 +730,12 @@ async function inWorktree(
 }
 
 /** What ship reaches GitHub, the tier data and the checkout through (the test fakes it). */
-const SHIP_DEPS = { ...CI_DEPS, cwd: () => process.cwd() };
+const SHIP_DEPS = {
+  ...CI_DEPS,
+  cwd: () => process.cwd(),
+  /** The landing queue's fields shipQueue takes over (the tests). @type {Record<string, any> | undefined} */
+  queue: undefined,
+};
 
 /** The ship verb. */
 export async function ship(/** @type {string} */ version, /** @type {typeof SHIP_DEPS} */ deps = SHIP_DEPS) {
@@ -538,7 +754,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
     say(`tag=${tag}`);
     say(`commit=${tagged}`);
     if (git(["merge-base", "--is-ancestor", tagged, `origin/${TRUNK}`], cwd).ok) return;
-    await inWorktree(cwd, tagged, (dir) => mergeBack(tagged, version, dir));
+    await inWorktree(cwd, tagged, (dir) => landBack(tagged, version, dir, shipQueue(cwd, deps.queue)));
     return;
   }
   requireAbove(version, tags);
@@ -590,7 +806,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
     must(["push", "-q", "origin", `refs/tags/${tag}`], `pushing ${tag}`, dir);
     say(`tag=${tag}`);
     say(`commit=${commit}`);
-    mergeBack(commit, version, dir);
+    await landBack(commit, version, dir, shipQueue(cwd, deps.queue));
   });
 }
 
@@ -688,9 +904,7 @@ export async function migrateHub(dir, version, deps = {}) {
     refuse(`the machine config doesn't load: ${e.problems.join("; ")}`);
   }
   if (!url) {
-    out(
-      "migrate: no hub URL on this machine (RISA_HUB_URL or the machine config's hub.url): skipped; run risa db migrate where there is one before machines take the release",
-    );
+    out(NO_HUB_LINE);
     return;
   }
   const shown = maskUrl(url);

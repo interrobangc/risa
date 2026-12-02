@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  EVERY_FAULT,
   SLICE_SIZE_RULE,
   SkepticError,
   TRIGGERS,
@@ -496,9 +497,11 @@ describe("the brief", () => {
       "**go**",
       "**findings**",
       "**conflict**",
-      "the plan section, the problem, the fix it would take",
+      "the plan section, the problem and the fix it would take",
       'reruns this review on Fable (`model: "fable"`)',
       "a second conflict goes to the user",
+      "Judge the design only: modules, interfaces, data, the slice breakdown, risks",
+      "Naming, build detail and test mechanics are the slice's",
       "`go | findings | conflict`",
     ])
       expect(brief).toContain(word);
@@ -512,6 +515,36 @@ describe("the brief", () => {
     expect(() => skepticBrief("land", { evidence: "x", rules: rules(), plan })).toThrow(/only a design/);
     expect(skepticBrief("land", { evidence: "x", rules: rules() })).not.toContain("standing preferences");
     expect(planHash(plan.text)).toBe(regPlanHash(plan.text));
+  });
+
+  it("a plan or design review lists every fault in one round, and a later round carries the last one's findings (RISA-1551)", () => {
+    const plan = { topic: "d", text: "# d plan\n\nPLAN-LINE\n" };
+    const briefs = {
+      plan: (earlier) => skepticBrief("plan", { evidence: "x", rules: rules(), earlier }),
+      design: (earlier) => skepticBrief("design", { evidence: "x", rules: rules(), plan, earlier }),
+    };
+    expect(EVERY_FAULT).toContain("before you choose a verdict");
+    expect(EVERY_FAULT).toContain("don't stop at the first fault");
+    expect(EVERY_FAULT).toContain("every fault you find, worst first");
+    for (const brief of Object.values(briefs)) {
+      const first = brief();
+      // Said once, in the answer, and no last round on a first one.
+      expect(first.split(EVERY_FAULT)).toHaveLength(2);
+      expect(first.indexOf(EVERY_FAULT)).toBeGreaterThan(first.indexOf("## Your answer"));
+      expect(first).not.toContain("## The last round");
+      const later = brief("- FINDING-1: a stale premise\n- FIX-1: reread the code\n");
+      expect(later).toContain("## The last round");
+      expect(later).toContain("Report only what those fixes missed or broke, no new small points");
+      expect(first).not.toContain("no new small points");
+      expect(later).toContain("- FINDING-1: a stale premise\n- FIX-1: reread the code");
+      expect(later.indexOf("## The last round")).toBeLessThan(later.indexOf("## Your answer"));
+    }
+    for (const kind of ["ask", "land", "stall", "hard"]) {
+      expect(skepticBrief(kind, { evidence: "x", rules: rules() })).not.toContain(EVERY_FAULT);
+      expect(() => skepticBrief(kind, { evidence: "x", rules: rules(), earlier: "y" })).toThrow(
+        /only a plan or design brief/,
+      );
+    }
   });
 
   it("refuses an empty evidence or another kind", () => {
@@ -704,6 +737,14 @@ describe("a design review end to end (RISA-1412)", () => {
     expect(brief.out).toContain("## Slice 1: a thing");
     expect(brief.out).toContain(`hash ${planHash(PLAN)}`);
     expect(run("brief", "design", "--evidence", evidence).err).toMatch(/--topic/);
+    const earlier = join(dir, "earlier.md");
+    writeFileSync(earlier, "EARLIER-FINDING, fixed\n");
+    const later = run("brief", "design", "--topic", "d", "--evidence", evidence, "--earlier", earlier);
+    expect(later.out).toContain("## The last round");
+    expect(later.out).toContain("EARLIER-FINDING, fixed");
+    expect(run("brief", "design", "--topic", "d", "--evidence", evidence, "--earlier", "/nope").err).toMatch(
+      /can't read the earlier round's file/,
+    );
 
     const design = ["record", "--kind", "design", "--topic", "d"];
     expect(brief.out).toContain(`--hash ${planHash(PLAN)}`);

@@ -6,7 +6,7 @@
 // The tests `pnpm test:tooling` runs (tooling-tests.mjs), without its lint (the
 // check's static steps linted everything) and without the check plan (decided).
 //
-//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]…
+//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE]
 //
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
@@ -20,6 +20,15 @@
 // ran in full and passed in the hook: they're skipped, in one line, so a full
 // check of Risa's own repo, whose `pnpm check` runs its tooling tests, runs them once.
 //
+// With --diff BASE (check-hook.sh, after a slice's Check field that is a command, as
+// `pnpm docs:budget`: no Check files to narrow to; RISA-1515), only the tooling
+// tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
+// changed module's importers (one hop, importer-tests.mjs), a changed script's tests
+// (check-plan.mjs's runsScript; help lines and case arms alone in loops/prd.sh, the
+// tests reading its help or naming the commands they changed, prd-commands.mjs), the
+// guard tests listing a changed file's folder; Markdown none. A change it can't place (a module no test imports, a
+// script no test runs, any other file) or a diff it can't read runs them all, as before.
+//
 // No tooling tests in the config (testProjects.tooling unset): the project has
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
 // project-data check (project-check.mjs): its failure fails the step with its
@@ -29,9 +38,95 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { GUARD_TESTS, guardTests, prdTests, runsScript } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
+import { importerTests } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
+import { PRD_SH, repoPrdChange } from "./prd-commands.mjs";
 import { testLoad } from "./test-limits.mjs";
+
+export { diffHunks, helpCommands, namesCommand, prdChange } from "./prd-commands.mjs";
+
+/** A test file. */
+const TEST_FILE = /\.(test|spec)\.[^/]*$/;
+/** A module: its tests import it. */
+const MODULE = /\.[cm]?[jt]sx?$/;
+/** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
+const SCRIPT_DIRS = ["loops", "ci", "bin"];
+/**
+ * The tooling tests a slice's diff reaches (RISA-1515), for a slice check with no Check
+ * files to narrow its tooling step to: each changed test file; a changed module's
+ * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript), and
+ * for prd.sh changed only in its help lines and case arms (`prd`: the commands
+ * prd-commands.mjs's prdChange read, null for any other change) only the tests naming
+ * those commands (check-plan.mjs's prdTests, RISA-1570); the
+ * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. A deleted
+ * module or script goes the same way, its importers still naming it, and a deleted test
+ * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
+ * place (a module no test imports, a script no test runs, any other
+ * file): the whole tooling tests run.
+ * @param {string[]} changed files changed against the base, deleted ones too
+ * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, guards?: { test: string, reads: RegExp }[] }} [opts]
+ * @returns {{ mode: "narrow", tests: string[] } | { mode: "full", unplaced: string[] }}
+ */
+export function diffTests(changed, tests, { prd = null, guards = GUARD_TESTS } = {}) {
+  /** @type {Set<string>} */
+  const picked = new Set();
+  /** @type {string[]} */
+  const unplaced = [];
+  const have = new Set(tests.map((t) => t.file));
+  for (const f of changed) {
+    if (f.endsWith(".md")) continue;
+    /** @type {string[]} */
+    let hits;
+    if (TEST_FILE.test(f)) {
+      if (have.has(f)) picked.add(f);
+      continue;
+    }
+    if (MODULE.test(f)) hits = importerTests([f], tests);
+    else if (f === PRD_SH && prd) hits = prdTests(tests, prd).map((t) => t.file);
+    else if (SCRIPT_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/"))
+      hits = tests.filter((t) => runsScript(t, f)).map((t) => t.file);
+    else hits = [];
+    if (!hits.length) unplaced.push(f);
+    for (const h of hits) picked.add(h);
+  }
+  if (unplaced.length) return { mode: "full", unplaced };
+  for (const g of guardTests(
+    changed.filter((f) => !f.endsWith(".md")),
+    [...have],
+    guards,
+  ))
+    picked.add(g);
+  return { mode: "narrow", tests: [...picked].sort() };
+}
+
+/**
+ * diffTests on ROOT's diff against BASE (`BASE...HEAD`, as check-hook.sh reads it) and
+ * its tracked test files; null when git can't tell, so every tooling test runs.
+ * @param {string} root
+ * @param {string} base
+ * @returns {ReturnType<typeof diffTests> | null}
+ */
+export function repoDiffTests(root, base) {
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+  const diff = git("diff", "--name-only", "--no-renames", `${base}...HEAD`);
+  const ls = git("ls-files", "-z");
+  if (diff.status !== 0 || ls.status !== 0) return null;
+  const changed = diff.stdout.split("\n").filter(Boolean);
+  const prd = changed.includes(PRD_SH) ? repoPrdChange(root, base) : null;
+  /** @type {{ file: string, text: string }[]} */
+  const tests = [];
+  for (const file of ls.stdout.split("\0").filter((f) => TEST_FILE.test(f)))
+    try {
+      tests.push({ file, text: readFileSync(join(root, file), "utf8") });
+    } catch {
+      // deleted in the working tree
+    }
+  return diffTests(changed, tests, { prd });
+}
 
 /**
  * The failed test files of a Vitest JSON report, relative to cwd, sorted; none
@@ -354,14 +449,36 @@ if (isMain(import.meta.url)) {
       "The project config names no tooling tests (testProjects.tooling): the tooling step has none to run.",
     );
   } else {
-    process.exitCode = await toolingStep({
-      root: root || process.cwd(),
-      projects,
-      files,
-      ran: files.length > 0 && args.includes("--ran"),
-      hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
-      state,
-      rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
-    });
+    const base = opt("--diff");
+    const picked = base && !files.length ? repoDiffTests(root || process.cwd(), base) : null;
+    if (base && !files.length) {
+      if (!picked)
+        console.log(`tooling: can't read the slice's diff against ${base}, so the whole tooling tests run`);
+      else if (picked.mode === "full")
+        console.log(
+          `tooling: no test can be placed for ${picked.unplaced.join(" ")}, so the whole tooling tests run`,
+        );
+      else if (!picked.tests.length)
+        console.log(
+          "tooling: the slice's diff reaches no tooling test (Markdown alone), so no Vitest starts",
+        );
+      else
+        console.log(
+          `tooling: the slice's diff reaches ${picked.tests.length} tooling test file(s), and the step runs only those: ${picked.tests.join(" ")}`,
+        );
+    }
+    if (picked?.mode === "narrow") files.push(...picked.tests);
+    process.exitCode =
+      picked?.mode === "narrow" && !picked.tests.length
+        ? 0
+        : await toolingStep({
+            root: root || process.cwd(),
+            projects,
+            files,
+            ran: files.length > 0 && args.includes("--ran"),
+            hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
+            state,
+            rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
+          });
   }
 }

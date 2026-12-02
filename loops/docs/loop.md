@@ -24,11 +24,12 @@ Each turn costs its whole context:
 ## Loop rules
 
 - Work from your prompt's slice section; open the plan for gaps. Read its `Reads` docs.
-- **Long exploration:** past about 10 reads in unfamiliar code, hand it to one Explore helper (`model: "haiku"` for a plain search, `"sonnet"` for judgement); keep only its conclusion. Long logs: a haiku helper.
+- **Long exploration:** past ~10 reads in unfamiliar code, hand off to one Explore helper (haiku to search, sonnet to judge); keep its conclusion. Long logs: a haiku helper.
 - **Past 175k context** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
 - **Format** changed files before each check (your prompt's command); commit.
 - **Background** all past 2 min (the check too): `{{prd}} job run --label <what> -- <cmd>` (`run_in_background`; a repeat attaches); re-attach: `{{prd}} job wait <id>` (`job list --mine`), backgrounded, till its notification; if a tool moves or cuts off a foreground call, `--timeout 160` steps, rerun on 75. Never end your turn before the hand-off.
+- **Load tests** run via `{{prd}} lease run -- <cmd>`: at most `$RISA_FREE_CORES` workers, killed by an EXIT trap.
 - **Hand off** after `{{prd}} stack down`, then wait: a CI failure may come back.
 - **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye`; send your orchestrator what it lists.
-- **A fix request is only:** your prompt's steps, one `--no-ff` merge of `prd/<topic>`, a new commit, `{{prd}} check --quick "slice fix"`, a new hand-off line.
+- **A fix request is only:** your prompt's steps: one `--no-ff` merge of `prd/<topic>`, a new commit, its check, a new hand-off.
 - **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, write a brief and run `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off.

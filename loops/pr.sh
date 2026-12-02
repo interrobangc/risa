@@ -22,7 +22,9 @@
 #      (RISA_PR_RETRY_SLEEP sets the backoff's seconds; the tests' 0); before
 #      each new create it looks for the PR again, so a create that succeeded
 #      despite its error is reused, never doubled. Any other error stops at once.
-# It prints the PR's URL. Codex reviews each push by itself: then
+# Before the push it runs the project's docBudget hook as land does (lib.sh,
+# doc_budget_note): a breach prints the hook's lines and a "trim it before land"
+# warning, and the PR still opens. It prints the PR's URL. Codex reviews each push by itself: then
 # `review <topic> --wait`.
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
@@ -72,6 +74,8 @@ tier=${tier:-$proposal}
   die "--tier $tier is below the proposal, $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
 tierline="$tier (proposed $proposal: $proposal_why)"
 [[ $tier_status != below ]] || tierline+="; below the proposal because: $why"
+# The doc budget land will hold it to (RISA-1575): a breach warns here, not late at land.
+doc_budget_note "$branch"
 
 repo=$(gh_repo) || die "gh couldn't name origin's repository (gh auth status?)"
 if [[ ${RISA_PR_THROWAWAY:-} != 1 ]]; then push_trunk; fi

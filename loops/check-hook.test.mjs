@@ -379,7 +379,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: a named script\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 7: deletions\n\nStack: no · Reads: a · Tests: unit\n";
   let aff, base;
   const git = (...a) => spawnSync("git", ["-C", aff, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -391,6 +392,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
         "src/x.mjs": "export const x = 1;\n",
         "src/gone.mjs": "export const gone = 1;\n",
         "loops/land.test.mjs": "// drives land.sh\n",
+        "src/old.mjs": "export const old = 1;\n",
+        "src/old.test.mjs": 'import { old } from "./old.mjs";\n',
       },
     });
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
@@ -417,6 +420,10 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       writeFileSync(join(aff, script), `${readFileSync(join(aff, script), "utf8")}# changed\n`);
       git("commit", "-qam", `slice ${n}`);
     }
+    // Slice 7 deletes a script a test names and a module a test imports (RISA-1574).
+    git("checkout", "-q", "-B", "part/t/7", base);
+    git("rm", "-q", "loops/land.sh", "src/old.mjs");
+    git("commit", "-qm", "slice 7");
     mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
     chmodSync(join(aff, "node_modules/.bin/vitest"), 0o755);
@@ -474,6 +481,15 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
   });
 
+  it("keeps a deleted script and module: their naming and importing tests run, not the deleted files (RISA-1574)", () => {
+    const r = on("part/t/7", ["slice", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("its 2 changed file(s) affect");
+    expect(r.out).toContain("which no import reaches: loops/land.test.mjs src/old.test.mjs.");
+    expect(r.out).toContain("affected: loops/land.test.mjs src/old.test.mjs\n");
+    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs src/old.test.mjs`]);
+  });
+
   it("runs the whole tooling tests for a changed script no test names", () => {
     const r = on("part/t/6", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
@@ -525,6 +541,34 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.out).not.toContain("test file:");
     expect(r.out).toContain("affected: loops/a.test.mjs src/x.mjs src/y.test.mjs\n");
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs src/y.test.mjs`]);
+  });
+
+  it("runs a prd branch's quick check on what changed since its last merge, and its full check as the hook (RISA-1577)", () => {
+    // topic/t: a merged slice (src/x.mjs, src/y.test.mjs and a deletion), then a fix to one module
+    git("checkout", "-q", "-B", "topic/t", base);
+    git("merge", "-q", "--no-ff", "-m", "merge part/t/4", "part/t/4");
+    writeFileSync(join(aff, "src/old.mjs"), "export const old = 2;\n");
+    git("commit", "-qam", "a review fix");
+    expect(on("topic/t", ["--steps", "quick", base, "0"]).out).toBe("static,unit\n");
+    const r = on("topic/t", ["quick", base, "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).not.toContain("sample check:");
+    expect(r.out).toContain("A quick check on a prd branch");
+    expect(r.out).toContain("the wave's CI run runs the rest");
+    expect(r.out).toContain("static ran\naffected: src/old.mjs\n");
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+    expect(r.ran).toEqual([]);
+    // no merge since the trunk: the files since BASE
+    git("checkout", "-q", "-B", "topic/u", base);
+    writeFileSync(join(aff, "src/old.mjs"), "export const old = 3;\n");
+    git("commit", "-qam", "a fix");
+    expect(on("topic/u", ["quick", base, "0"]).out).toContain("affected: src/old.mjs\n");
+    // a full check there runs the hook as now
+    expect(on("topic/t", ["--steps", "full", base, "0"]).out).toBe("check\n");
+    const full = on("topic/t", ["full", base, "0"]);
+    expect(full.status, full.err).toBe(0);
+    expect(full.out).toMatch(/^sample check: full /);
+    expect(full.out).not.toContain("affected:");
   });
 
   it("runs the hook as now with affectedTests unset", () => {
@@ -668,7 +712,9 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   // src/mid.mjs, and adds a test.
   const PLAN =
     "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
-    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 5: one prd.sh case\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
@@ -693,6 +739,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
         "src/c.test.mjs": "// the Check file\n",
         "src/z.test.mjs": "// hub.mjs, mentioned only\n",
+        "loops/gc-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "gc"]);\n',
+        "loops/stack-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);\n',
       },
     });
     const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
@@ -711,6 +759,17 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("add", "-A");
     git("commit", "-qm", "the slice");
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
+    // RISA-1570: slice 5 changes prd.sh's gc arm alone, slice 6 a line outside its cases.
+    const prd = readFileSync(join(cap, "loops/prd.sh"), "utf8");
+    for (const [branch, changed] of [
+      ["part/t/5", prd.replace(/^ {2}gc\) (.*)$/m, "  gc) $1 # the arm")],
+      ["part/t/6", prd.replace(/^agent_model=opus$/m, "agent_model=opus # the top")],
+    ]) {
+      expect(changed, branch).not.toBe(prd);
+      git("checkout", "-q", "-B", branch, base);
+      writeFileSync(join(cap, "loops/prd.sh"), changed);
+      git("commit", "-qam", branch);
+    }
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -728,12 +787,41 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("3\n");
   });
 
+  it("drops the direct importers' tests when they alone pass the cap, and names both counts (RISA-1576)", () => {
+    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(line(5, 1, 1));
+    expect(r.out).toContain(
+      "the 2 tests importing a changed module directly pass the cap too, so it drops them",
+    );
+    expect(r.out).toContain("affected: src/new.test.mjs\n");
+    expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "1" }).out).toBe("1\n");
+    const c = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(c.status, c.err).toBe(0);
+    expect(c.out).toContain(line(6, 1, 2));
+    expect(c.out).toContain("affected: src/c.test.mjs src/new.test.mjs\n");
+    expect(on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" }).out).toContain(
+      "affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n",
+    );
+  });
+
   it("adds the Check files over the cap", () => {
     const r = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3" });
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain(line(6, 3, 4));
     expect(r.out).toContain("affected: src/c.test.mjs src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
     expect(on("part/t/3", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("4\n");
+  });
+
+  it("narrows named to the tests naming one changed prd.sh case's command, and to every test running it outside its cases (RISA-1570)", () => {
+    const one = on("part/t/5", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(one.status, one.err).toBe(0);
+    expect(one.out).toContain(line(6, 1, 1));
+    expect(one.out).toContain("affected: loops/gc-run.test.mjs\n");
+    const all = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(all.status, all.err).toBe(0);
+    expect(all.out).toContain(line(7, 1, 2));
+    expect(all.out).toContain("affected: loops/gc-run.test.mjs loops/stack-run.test.mjs\n");
   });
 
   it("runs the full list as now under the cap, the default 40 or a higher RISA_AFFECTED_CAP", () => {
@@ -760,6 +848,104 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       expect(r.out).toContain("affected: src/hub.mjs src/new.test.mjs\n");
     } finally {
       writeFileSync(join(cap, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+});
+
+describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
+  // A sample repo whose docBudget hook stands in for a project's: in land mode it
+  // measures docs/ at --head against <base>, a 20 B budget, and exits 1 for a doc
+  // over it and bigger than at the base, naming it; a doc over and not grown only
+  // warns. Slice 1 grows docs/x.md past it; slice 2 leaves docs/big.md, already
+  // over, as it was.
+  const BUDGET = [
+    "#!/bin/sh",
+    'echo "$*" >> budget-calls',
+    'base=$2 head=$4 code=0 cap="${STUB_BUDGET:-20}"',
+    'for f in $(git ls-tree -r --name-only "$head" docs); do',
+    '  size=$(git cat-file -s "$head:$f"); was=$(git cat-file -s "$base:$f" 2>/dev/null || echo 0)',
+    '  [ "$size" -gt "$cap" ] || continue',
+    '  if [ "$size" -gt "$was" ]; then echo "$f: $size B, over its $cap B (was $was B)" >&2; code=1',
+    '  else echo "doc budget: $f: $size B, over its $cap B (a warning: not grown)"; fi',
+    "done",
+    "exit ${STUB_BUDGET_EXIT:-$code}",
+    "",
+  ].join("\n");
+  let dir, base;
+  const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  const setHook = (cmd) => {
+    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    if (cmd) cfg.hooks.docBudget = cmd;
+    else delete cfg.hooks.docBudget;
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
+  };
+  beforeAll(() => {
+    dir = join(root, "budget");
+    makeRepo(dir, {
+      files: {
+        ...sampleData(),
+        "budget.sh": BUDGET,
+        "docs/x.md": "# X\n",
+        "docs/big.md": "# Big\n\nAlready over its budget.\n",
+      },
+    });
+    writeFileSync(join(dir, ".git/info/exclude"), "budget-calls\n", { flag: "a" });
+    setHook("sh budget.sh");
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/1", base);
+    writeFileSync(join(dir, "docs/x.md"), "# X\n\nGrown past its budget here.\n");
+    git("commit", "-qam", "slice 1");
+    git("checkout", "-q", "-B", "part/t/2", base);
+    writeFileSync(join(dir, "docs/x.md"), "# X, a\n");
+    git("commit", "-qam", "slice 2");
+  });
+  const on = (n, mode = "slice", extra = {}) => {
+    git("checkout", "-q", `part/t/${n}`);
+    rmSync(join(dir, "budget-calls"), { force: true });
+    return hook([mode, base, "0"], extra, dir, dir);
+  };
+  const calls = () =>
+    existsSync(join(dir, "budget-calls")) ? readFileSync(join(dir, "budget-calls"), "utf8").trim() : "";
+
+  it("fails a slice that grows a doc past its budget, naming the doc, its size and budget, before any step", () => {
+    const r = on(1);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain("The slice grows a doc past its budget");
+    expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
+    expect(r.out).not.toContain("sample check:");
+    expect(r.times).toEqual([]);
+    expect(calls()).toBe(`land ${base} --head HEAD --repo ${dir}`);
+  });
+
+  it("only warns for a doc already over that the slice didn't grow, and runs the check", () => {
+    const r = on(2);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("doc budget: docs/big.md: 32 B, over its 20 B (a warning: not grown)\n");
+    expect(r.out).toContain("sample check: slice ");
+    expect(r.err).not.toContain("past its budget");
+  });
+
+  it("fails on a hook that didn't run, telling it from a breach", () => {
+    const r = on(2, "slice", { STUB_BUDGET_EXIT: "3" });
+    expect(r.status).toBe(3);
+    expect(r.err).toContain("the config's docBudget hook) failed to run (exit 3)");
+    expect(r.err).not.toContain("past its budget");
+  });
+
+  it("runs no budget in a quick or full check, nor with no docBudget hook", () => {
+    expect(on(1, "quick")).toMatchObject({ status: 0 });
+    expect(calls()).toBe("");
+    setHook(null);
+    try {
+      const r = on(1);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toMatch(/^sample check: slice /);
+      expect(r.err).not.toContain("past its budget");
+      expect(calls()).toBe("");
+    } finally {
+      setHook("sh budget.sh");
     }
   });
 });

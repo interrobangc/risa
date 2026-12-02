@@ -366,6 +366,24 @@ run_hook() {
 # skipped, not failed (RISA-973).
 has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 
+# doc_budget_note BRANCH → the doc budget land would hold BRANCH to, ahead of the
+# landing (RISA-1575: `risa pr` and `risa ready`): with hooks.docBudget set, runs it
+# as land.sh does (`land TRUNK --head BRANCH --repo MAIN`) and prints its lines (the
+# doc, its bytes, its budget), then a one-line warning on a breach (exit 1) or a
+# hook that didn't run. Never fails: land is where it refuses. No hook: nothing.
+doc_budget_note() {
+  has_hook docBudget || return 0
+  local out rc=0
+  out=$(run_hook docBudget land "$trunk" --head "$1" --repo "$main" 2>&1) || rc=$?
+  [[ -z $out ]] || printf '%s\n' "$out"
+  if ((rc == 1)); then
+    echo "warning: $1 grows a doc past its budget (the config's docBudget hook): trim it before land"
+  elif ((rc)); then
+    echo "warning: the doc budget (the config's docBudget hook) failed to run (exit $rc): fix it before land"
+  fi
+  return 0
+}
+
 # stack_hook NAME [ARG…] → run_hook from the main checkout of the repo the
 # project's config is in (on the trunk), even when the config is a worktree's
 # own, not the checkout the shell is in: a worktree made from an older branch may

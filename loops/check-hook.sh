@@ -27,6 +27,10 @@
 #   writes no `projects`, and its tooling step runs as before.
 # With no hook set the check fails (exit 2): a project with no check can't pass one.
 #
+# The doc budget (RISA-1512): before any step, a slice check runs the config's
+# docBudget hook as land.sh does (`land BASE --head HEAD --repo TOP`) and fails on
+# its breach (exit 1), naming what the hook names; below, where it runs.
+#
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
 # slice names test files (its `Check:` field, slice-fields.mjs) in a config that
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
@@ -36,7 +40,8 @@
 # in the checkout nor a test file's path, as `pnpm docs:budget`) is a command:
 # the unit step runs it, as written, from the checkout's top in testFile's place,
 # and a failure goes into `failed` as the command's text; the tooling step then
-# has no Check files to narrow to and runs as for a slice with none. No such
+# has no Check files to narrow to and runs only the tooling tests the slice's diff
+# reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). No such
 # field or no testFile: the hook, as above. The full check stays at the wave's
 # gate. With commands.affectedTests set too (RISA-1404), a Check field of files
 # runs, as its `unit` step, affectedTests with the Check files and the changed
@@ -60,8 +65,15 @@
 # imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
 # shell script; RISA-1284) adds the test files that run it (check-plan.mjs
 # --script-tests, one pass over the tests' text; RISA-1440: named for it, or spawning,
-# sourcing or copying it, a mere mention left to CI); one that no test runs makes the
-# tooling step run the whole tooling tests, not just the changed test files.
+# sourcing or copying it, a mere mention left to CI; loops/prd.sh changed only in its
+# help lines and case arms, only those of its tests naming the commands they touch,
+# RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
+# not just the changed test files.
+#
+# A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no
+# Check field does, the static step then the affected tests under the same cap, with
+# the files changed since the branch's last merge commit (a slice's merge or a sync;
+# none, BASE), and says the wave's CI run runs the rest. Its full check: the hook.
 #
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
@@ -92,8 +104,8 @@
 # when Vitest's list of them passes 40 test files (RISA_AFFECTED_CAP moves it), the
 # unit step runs, through affectedTests, only the Check files, the changed test
 # files, the tests naming changed scripts and the tests importing a changed module
-# directly, says so in one line with both counts, and leaves the rest to the
-# wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
+# directly (those dropped too when they alone pass the cap, RISA-1576), says so
+# in one line with the counts, and leaves the rest to the wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
 # check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
@@ -136,15 +148,31 @@ slice_check() {
   files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
 }
+# prd_quick: whether this is a quick check on a branch under the prd prefix
+# (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
+prd_quick() {
+  [[ $mode == quick && -n $prd_prefix && $(git branch --show-current 2>/dev/null) == "$prd_prefix"* ]]
+}
 # affected_check: whether this is a slice check on a slice branch with no Check
-# field and commands.affectedTests set (RISA-1254).
+# field, or a quick check on a prd branch, with commands.affectedTests set
+# (RISA-1254, RISA-1577).
 affected_check() {
   local files
   config_get commands.affectedTests > /dev/null 2>&1 || return 1
+  ! prd_quick || return 0
   files=$(slice_field) || return 1
   [[ -z $files ]]
 }
 top=$(git rev-parse --show-toplevel) || exit
+# On a prd branch a quick check's diff starts at the branch's last merge commit
+# (a slice's merge or a sync; RISA-1577): what came after it is the fix being
+# checked. No merge since the branch left the trunk: BASE, as for a slice.
+if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
+  stop=$(git -C "$top" rev-parse -q --verify "$trunk^{commit}" 2>/dev/null) ||
+    stop=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || stop=""
+  [[ -z $stop ]] || since_merge=$(git -C "$top" rev-list --first-parent --merges -n 1 HEAD --not "$stop" 2>/dev/null)
+  [[ -z ${since_merge:-} ]] || base=$since_merge
+fi
 if ((plan_steps)); then
   if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
@@ -177,32 +205,51 @@ names_files() {
     [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
   done
 }
-# changed_files: the files the slice changed against BASE (deleted ones dropped)
-# into `changed`, and the tests naming the scripts among them, which no import
-# reaches (RISA-1284), into `named`; `script_mode` is full when one is a script no
-# test names, `unnamed` those scripts.
+# changed_files: the files the slice changed against BASE into `changed`, deleted
+# ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
+# them, which no import reaches (RISA-1284), and those importing a deleted module,
+# which `vitest related` can't follow, into `named`; `script_mode` is full when one
+# is a script no test names, `unnamed` those scripts.
 changed_files() {
-  local diff f scripts script_tests
-  diff=$(git -C "$top" diff --name-only --diff-filter=d "$base...HEAD") || {
+  local diff f scripts script_tests importers
+  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
     echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
     exit 2
   }
-  changed=() named=() script_mode="" unnamed=""
-  while IFS= read -r f; do [[ -z $f ]] || changed+=("$f"); done <<< "$diff"
+  changed=() gone=() named=() script_mode="" unnamed=""
+  while IFS= read -r f; do
+    [[ -z $f ]] || changed+=("$f")
+    [[ -z $f || -e $top/$f ]] || gone+=("$f")
+  done <<< "$diff"
   ((${#changed[@]})) || return 0
-  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top") || {
+  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top" --base "$base") || {
     echo "The slice check can't tell which tests name the scripts the slice changed." >&2
     exit 2
   }
   { read -r script_mode; read -r script_tests; read -r unnamed; } <<< "$scripts"
   [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
+  ((${#gone[@]})) || return 0
+  importers=$(printf '%s\n' "${gone[@]}" | node "$here/importer-tests.mjs" --repo "$top") || {
+    echo "The slice check can't tell which tests import the modules the slice deleted." >&2
+    exit 2
+  }
+  # shellcheck disable=SC2086 # importers: test paths, one a word
+  [[ -z $importers ]] || read -r -a named <<< "$(dedup ${named[@]+"${named[@]}"} $importers | tr '\n' ' ')"
 }
-# changed_tests: the changed files that are tests.
-changed_tests() {
+# live: the changed files still in the checkout, one per line: the deleted ones
+# are no test to run nor a file to give affectedTests.
+live() {
   local f
   for f in ${changed[@]+"${changed[@]}"}; do
-    [[ $f != *.test.* && $f != *.spec.* ]] || echo "$f"
+    [[ ! -e $top/$f ]] || echo "$f"
   done
+}
+# changed_tests: the changed files that are tests, deleted ones left out.
+changed_tests() {
+  local f
+  while IFS= read -r f; do
+    [[ -z $f || ($f != *.test.* && $f != *.spec.*) ]] || echo "$f"
+  done <<< "$(live)"
 }
 # dedup ENTRY…: each entry once, in its first place.
 dedup() {
@@ -240,17 +287,24 @@ related_tests() {
 # or RISA_AFFECTED_CAP. A change to a widely imported module reaches much of the
 # suite, so past the cap the unit step narrows, into `narrowed`, to FILE…, the
 # changed test files and the tests importing a changed module directly (one hop,
-# importer-tests.mjs), leaving the rest to the wave's CI run. Sets `cap`,
-# `affected_count` and, under the cap, `affected_list`. Returns 1 under the cap,
-# 2 with no list to count (an affectedTests that isn't `vitest related`).
+# importer-tests.mjs), leaving the rest to the wave's CI run. When the direct
+# importers alone pass the cap too (RISA-1576: a module every test imports, as
+# test-temp.mjs, has hundreds), it drops them and keeps FILE… and the changed
+# tests, `importer_count` saying how many it dropped (0 when it kept them).
+# Sets `cap`, `affected_count` and, under the cap, `affected_list`. Returns 1
+# under the cap, 2 with no list to count (an affectedTests that isn't `vitest
+# related`).
 over_cap() {
   local importers f
+  importer_count=0
   cap=${RISA_AFFECTED_CAP:-40}
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
   affected_list=$(related_tests "$@") || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap)) || return 1
   importers=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || return 2
+  importer_count=$(wc -w <<< "$importers" | tr -d ' ')
+  if ((importer_count > cap)); then importers=; else importer_count=0; fi
   narrowed=()
   # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
   while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" $(changed_tests) $importers)"
@@ -258,7 +312,11 @@ over_cap() {
 }
 # say_capped: the one line saying the unit step narrowed (over_cap).
 say_capped() {
-  echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+  if ((importer_count)); then
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests and the tests naming changed scripts; the $importer_count tests importing a changed module directly pass the cap too, so it drops them), and leaves the rest to the wave's CI run."
+  else
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them (the Check files, the changed tests, the tests naming changed scripts and those importing a changed module directly), and leaves the rest to the wave's CI run."
+  fi
 }
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
@@ -296,9 +354,33 @@ if ((plan_files)); then
   count_files
   exit
 fi
+# The doc budget (RISA-1512): a slice check runs the project's docBudget hook as
+# `risa land` does (land.sh), from BASE to HEAD, so a slice that grows a doc past
+# its budget fails here, not at the landing a wave later. Exit 1 is a breach: the
+# check fails with the hook's lines (the doc, its size, its budget). A doc already
+# over and not grown passes the hook, its lines a warning. Any other exit is a
+# hook that didn't run, and fails the check as it refuses a landing. No hook: none.
+if [[ $mode == slice ]] && config_get hooks.docBudget > /dev/null 2>&1; then
+  budget_rc=0
+  budget_out=$(run_hook docBudget land "$base" --head HEAD --repo "$top" 2>&1) || budget_rc=$?
+  if ((budget_rc == 1)); then
+    {
+      echo "The slice grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit 1
+  elif ((budget_rc)); then
+    {
+      echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit "$budget_rc"
+  fi
+  [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
-narrow=0 own_files=() unit=()
+narrow=0 by_diff=0 own_files=() unit=()
 if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"
   if names_files "${entries[@]}"; then
@@ -322,9 +404,10 @@ if own=$(slice_check); then
       own_files=()
       while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$uniq"
       args=()
-      while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" ${changed[@]+"${changed[@]}"} ${named[@]+"${named[@]}"})"
+      # shellcheck disable=SC2046 # live: repo paths, one a word
+      while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" $(live) ${named[@]+"${named[@]}"})"
       echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
-      ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       if over_cap "${entries[@]}" ${named[@]+"${named[@]}"}; then
         say_capped
         args=("${narrowed[@]}")
@@ -340,26 +423,38 @@ if own=$(slice_check); then
     echo "The slice's Check field is a command, $own: the slice check runs the project's check without its tests, then that command."
     unit=(eval "$own")
     failed=("$own")
+    by_diff=1
   fi
 elif affected_check; then
   changed_files
   narrow=1
   while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
-  if ((${#changed[@]})); then
+  if ((${#changed[@]})) && prd_quick; then
+    echo "A quick check on a prd branch runs the project's check without its tests, then the tests its ${#changed[@]} file(s) changed since ${base:0:7} (its last merge, or the trunk) affect (commands.affectedTests); the wave's CI run runs the rest."
+  elif ((${#changed[@]})); then
     echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
+  fi
+  if ((${#changed[@]})); then
     if ((${#named[@]})); then
-      echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       own_files+=("${named[@]}")
     fi
     if [[ $script_mode == full ]]; then
       narrow=0
       echo "No test names $unnamed, so the tooling step runs the whole tooling tests."
     fi
-    unit=(run_project affectedTests "${changed[@]}" ${named[@]+"${named[@]}"})
+    live_files=()
+    while IFS= read -r f; do [[ -z $f ]] || live_files+=("$f"); done <<< "$(live)"
+    unit=(run_project affectedTests ${live_files[@]+"${live_files[@]}"} ${named[@]+"${named[@]}"})
+    # Only deletions no test reaches: no file to give it.
+    ((${#live_files[@]} + ${#named[@]})) || unit=(true)
     if over_cap ${named[@]+"${named[@]}"}; then
       say_capped
       if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
     fi
+  elif prd_quick; then
+    echo "A quick check on a prd branch with no file changed since ${base:0:7}: it runs the project's check without its tests, and no test; the wave's CI run runs the rest."
+    unit=(true)
   else
     echo "The slice has no Check field and changes no file against $base: the slice check runs the project's check without its tests, and no test."
     unit=(true)
@@ -394,6 +489,8 @@ if ((narrow)); then
   echo "The tooling step runs only the slice's own test file(s) among the tooling tests, those the unit step didn't run: ${own_files[*]}."
   for f in "${own_files[@]}"; do only+=(--file "$f"); done
   only+=(--ran)
+elif ((by_diff)); then
+  only+=(--diff "$base")
 elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/projects ]]; then
   # The hook ran: the projects it ran and passed aren't run again (RISA-1273).
   hook_ran=()

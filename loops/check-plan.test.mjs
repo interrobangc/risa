@@ -756,11 +756,16 @@ describe("parseArgs", () => {
     });
   });
 
-  it("takes --script-tests with --repo alone", () => {
+  it("takes --script-tests with --repo and --base alone", () => {
     expect(parseArgs(["--script-tests", "--repo", "d"])).toEqual({
       ok: true,
       propose: false,
       opts: { scriptTests: "1", repo: "d" },
+    });
+    expect(parseArgs(["--script-tests", "--repo", "d", "--base", "b"])).toEqual({
+      ok: true,
+      propose: false,
+      opts: { scriptTests: "1", repo: "d", base: "b" },
     });
   });
 
