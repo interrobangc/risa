@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
-import { handOffLine, laneAccountStep } from "./account.mjs";
+import { clearLaneAccounts, handOffLine, laneAccountStep } from "./account.mjs";
 import { hookDecision, swapNotice } from "./context.mjs";
+import { claudeChoiceFor } from "./host.mjs";
 import { processOf } from "./sessions.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -260,5 +261,79 @@ describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
     expect(recordOf("prd-dawn")).toMatchObject({ account: "lantern", topic: "dawn" });
     expect(Date.parse(recordOf("prd-dawn").accountAt)).toBeGreaterThan(0);
     expect(recordOf("prd-dusk").account).toBe("lantern");
+  });
+});
+
+describe("a swap unpins the lanes stamped before it (clearLaneAccounts, RISA-1508)", () => {
+  const PEOPLE = [
+    { name: "personal", dir: "/acct/personal" },
+    { name: "work", dir: "/acct/work" },
+  ];
+  let root, sessions, env;
+  beforeAll(() => {
+    root = tempDir("lane-account-swap-");
+    const repo = join(root, "repo");
+    sessions = join(repo, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    mkdirSync(join(root, "home"), { recursive: true });
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }], accounts: PEOPLE }));
+    env = {
+      PATH: process.env.PATH,
+      HOME: join(root, "home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: join(root, "account.json"),
+      RISA_SESSIONS_DIR: sessions,
+    };
+  });
+  afterAll(() => removeTemp(root));
+
+  const recordOf = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
+
+  it("clears a lane stamped with the old account before the swap, and keeps one stamped after", () => {
+    const swapAt = "2026-03-04T12:00:00.000Z";
+    const lane = { kind: "prd", topic: "dawn", managed: true, pid: 1 };
+    writeFileSync(
+      join(sessions, "prd-dawn.json"),
+      JSON.stringify({ ...lane, account: "personal", accountAt: "2026-03-04T11:00:00.000Z" }),
+    );
+    writeFileSync(
+      join(sessions, "prd-dusk.json"),
+      JSON.stringify({ ...lane, topic: "dusk", account: "personal", accountAt: "2026-03-04T12:30:00.000Z" }),
+    );
+    writeFileSync(
+      join(sessions, "prd-noon.json"),
+      JSON.stringify({ ...lane, topic: "noon", account: "work" }),
+    );
+    const choice = (/** @type {string} */ session) =>
+      claudeChoiceFor({ main: join(root, "repo"), role: "orchestrator", session, env });
+    // Before the swap the stamp wins: the reopen would take personal's folder.
+    writeFileSync(
+      env.RISA_ACCOUNT_STATE,
+      JSON.stringify({ account: "personal", at: "2026-03-04T09:00:00.000Z" }),
+    );
+    expect(choice("prd-dawn")?.dir).toBe("/acct/personal");
+    // The swap to work (`account swap`'s state, then its unpinning).
+    writeFileSync(
+      env.RISA_ACCOUNT_STATE,
+      JSON.stringify({ account: "work", from: "personal", at: swapAt, why: "by hand", auto: false }),
+    );
+    expect(clearLaneAccounts(sessions, "work", swapAt)).toEqual(["prd-dawn"]);
+    const dawn = recordOf("prd-dawn");
+    expect(dawn).toMatchObject({ kind: "prd", topic: "dawn", managed: true });
+    expect(dawn).not.toHaveProperty("account");
+    expect(dawn).not.toHaveProperty("accountAt");
+    expect(choice("prd-dawn")).toEqual({ dir: "/acct/work", from: "the current account (work)" });
+    // Moved after the swap: its own account still holds.
+    expect(recordOf("prd-dusk").account).toBe("personal");
+    expect(choice("prd-dusk")?.dir).toBe("/acct/personal");
+    // Already on the new account: left as it is.
+    expect(recordOf("prd-noon").account).toBe("work");
+  });
+
+  it("does nothing without a records' folder", () => {
+    expect(clearLaneAccounts(join(root, "nowhere"), "work", "2026-03-04T12:00:00.000Z")).toEqual([]);
+    expect(clearLaneAccounts(null, "work", "2026-03-04T12:00:00.000Z")).toEqual([]);
   });
 });

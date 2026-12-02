@@ -17,6 +17,10 @@
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
 //
+// A swap or `use` (the CLI) unpins this repo's lanes (clearLaneAccounts, RISA-1508): a session
+// record stamped with another account before it loses `account` and `accountAt`, so its
+// reopen takes the new current account rather than the stamp.
+//
 // The current account: the state file ~/.risa/account.json (RISA_ACCOUNT_STATE; empty:
 // none) holds { account, from, at, why, auto, resetsAt?, left? }, written atomically (a temp
 // file renamed in). Missing, or naming an account no longer listed: the first account.
@@ -44,7 +48,7 @@
 //                                        on the old one are told to hand off by the context
 //                                        hook (context.mjs, handOffLine), and a rotation or a
 //                                        new start opens on the new one
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -100,6 +104,43 @@ export function writeAccountState(file, state) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(tmp, file);
+}
+
+/**
+ * After a swap or `use` made ACCOUNT current at AT (RISA-1508): drop `account` and `accountAt`
+ * from each session record in DIR (this repo's `.loops/.sessions`) stamped with another
+ * account, unless its `accountAt` is newer than AT (the lane moved after the swap). Without
+ * this a record's account outranks the current one (host.mjs claudeChoiceFor), and the lane
+ * reopens on the old account. Each record rewritten atomically. The names cleared.
+ * @param {string | null} dir @param {string} account @param {string} at an ISO time
+ * @returns {string[]}
+ */
+export function clearLaneAccounts(dir, account, at) {
+  if (!dir || !existsSync(dir)) return [];
+  const swapAt = Date.parse(at);
+  /** @type {string[]} */
+  const cleared = [];
+  for (const f of readdirSync(dir).sort()) {
+    if (!f.endsWith(".json") || f.startsWith(".")) continue;
+    const file = join(dir, f);
+    let rec;
+    try {
+      rec = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (!rec || typeof rec !== "object" || typeof rec.account !== "string" || rec.account === account)
+      continue;
+    const stamped = typeof rec.accountAt === "string" ? Date.parse(rec.accountAt) : NaN;
+    if (Number.isFinite(stamped) && Number.isFinite(swapAt) && stamped > swapAt) continue;
+    delete rec.account;
+    delete rec.accountAt;
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(rec, null, 2)}\n`);
+    renameSync(tmp, file);
+    cleared.push(f.slice(0, -5));
+  }
+  return cleared;
 }
 
 /**
@@ -635,6 +676,25 @@ export function useText(from, to) {
   ].join("\n");
 }
 
+/**
+ * The CLI's clearLaneAccounts over this repo's session records (sessions.mjs defaultDir), and
+ * a line naming the lanes it unpinned. No records' folder here: nothing.
+ * @param {string} account @param {string} at
+ */
+async function unpinLanes(account, at) {
+  let dir = null;
+  try {
+    dir = (await import("./sessions.mjs")).defaultDir();
+  } catch {
+    return;
+  }
+  const names = clearLaneAccounts(dir, account, at);
+  if (names.length)
+    process.stdout.write(
+      `Lanes unpinned from their old account, to reopen on ${account}: ${names.join(", ")}.\n`,
+    );
+}
+
 /** The CLI: `status` (the default), as text or --json; `setup <name>`; `use <name>`; `swap [<name>] [--why <text>]`. */
 async function main() {
   const args = process.argv.slice(2);
@@ -683,6 +743,7 @@ async function main() {
     }
     writeAccountState(file, r.state);
     process.stdout.write(useText(current, r.account));
+    await unpinLanes(r.account.name, /** @type {string} */ (r.state.at));
     return;
   }
   const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./usage.mjs");
@@ -710,15 +771,11 @@ async function main() {
       process.exit(1);
     }
     const why = swap.why ?? "by hand";
-    writeAccountState(file, {
-      account: r.account.name,
-      from: current.name,
-      at: new Date(now).toISOString(),
-      why,
-      auto: false,
-    });
+    const at = new Date(now).toISOString();
+    writeAccountState(file, { account: r.account.name, from: current.name, at, why, auto: false });
     const { swapGraceMs } = await import("./drain.mjs");
     process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
+    await unpinLanes(r.account.name, at);
     return;
   }
   const { planOf, drainSettings } = await import("./drain.mjs");
