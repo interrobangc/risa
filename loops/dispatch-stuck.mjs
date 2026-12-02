@@ -311,11 +311,19 @@ export function stallOf(
       };
   }
   if (!own) return null;
+  // A slice agent of it with a heartbeat inside the limit: the session waits on it.
+  const agentRecent = beats.some((h) => {
+    if (!h.agent) return false;
+    const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
+    return t !== null && f.now - t < f.limitMs;
+  });
   // A notification after its turn ended, and nothing since: no busy command or open
-  // question explains that (RISA-1033).
+  // question explains that (RISA-1033). An active slice agent does: a waiting
+  // orchestrator's transcript ends on a notification, often its agent's (RISA-1478).
   const turn = latest([own.lastStart, own.lastEnd, own.stoppedAt]);
   if (
     typeof s.notifiedAt === "number" &&
+    !agentRecent &&
     own.stoppedAt &&
     !Object.keys(own.running ?? {}).length &&
     (turn === null || s.notifiedAt > turn)
@@ -333,11 +341,6 @@ export function stallOf(
   );
   if (f.busy || f.job || calls.length || f.openAsk) return null;
   const last = f.eff(latest([own.lastStart, own.lastEnd, own.stoppedAt]));
-  const agentRecent = beats.some((h) => {
-    if (!h.agent) return false;
-    const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
-    return t !== null && f.now - t < f.limitMs;
-  });
   if (last !== null && !agentRecent && f.now - last >= f.limitMs)
     return {
       kind: "quiet",
