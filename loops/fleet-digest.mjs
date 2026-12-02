@@ -11,7 +11,7 @@
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
 // (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
-// the tick gave (null with none), which another project's unblock pass reads to tell a
+// the tick gave, archived ones included (`all`, RISA-1763; null with none), which another project's unblock pass reads to tell a
 // finished item from an unknown one; a blocked row keeps its `waits`. The cut keeps both.
 //
 // `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
@@ -131,10 +131,11 @@ const CLOSED = new Set(["done", "live", "dropped"]);
  *   now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
  *   usage?: Record<string, any> | null, items?: Record<string, any>[] | null,
  *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null,
- *   prefix?: string | null }} input
+ *   prefix?: string | null, all?: Record<string, any>[] | null }} input
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
  *   merged reading (usage.mjs mergeReadings); items: `backlog list --json`'s rows; charter:
- *   charter.md's text; offer: the home's offer (homeStep); prefix: the id prefix, no dash
+ *   charter.md's text; offer: the home's offer (homeStep); prefix: the id prefix, no dash;
+ *   all: every item, archived included (`list --all --json`), for `max` (else ITEMS)
  * @returns {Digest}
  */
 export function digestOf({
@@ -150,6 +151,7 @@ export function digestOf({
   charter,
   offer,
   prefix = null,
+  all = null,
 }) {
   const rows = (facts.rows ?? [])
     .filter((/** @type {any} */ r) => r.state !== "done")
@@ -212,7 +214,7 @@ export function digestOf({
     asks,
     items: {
       prefix: prefix || null,
-      max: maxIdOf(items ?? [], prefix),
+      max: maxIdOf(all ?? items ?? [], prefix),
       counts,
       list: open.map((i) => ({
         id: i.id,
