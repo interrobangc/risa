@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Create an isolated worktree in .loops/:
 #
-#   new.sh prd <topic>          .loops/<topic>        prd/<topic>        from dev            stack
+#   new.sh prd <topic>          .loops/<topic>        prd/<topic>        from the trunk      stack
 #   new.sh slice <topic> <n>    .loops/<topic>-<n>    slice/<topic>/<n>  from prd/<topic>    plan's Stack field
-#   new.sh plan <topic>         .loops/plan-<topic>   plan/<topic>       from dev            no stack
-#   new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from dev            no stack
+#   new.sh plan <topic>         .loops/plan-<topic>   plan/<topic>       from the trunk      no stack
+#   new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from the trunk      no stack
 #
 # Options (before the kind): --slot N (pin a slot), --stack / --no-stack
 # (override the default), --base B (branch from B instead), --plan-file F (a
