@@ -42,6 +42,7 @@ echo "$(git rev-parse HEAD) $PWD" >> "$TOOLING_LOG"
 [[ ! -e "$RISA_LAND_QUEUE_FILE" ]] || cp "$RISA_LAND_QUEUE_FILE" "$TOOLING_QUEUE"
 echo "tooling suite: 1 test ran"
 [[ \${TOOLING_RC:-0} == 0 ]] || echo "tooling suite: fixture-tool.test.mjs failed"
+[[ -z \${TOOLING_COMMIT:-} ]] || { echo moved >> loops/throwaway-tool.sh; git commit -qam "moved under the tests"; }
 exit "\${TOOLING_RC:-0}"
 `;
 
@@ -144,8 +145,20 @@ describe("land.sh's tooling gate at tier none", () => {
     expect(runLog("land-end").at(-1)).toMatchObject({ landed: false, cause: "ci" });
   });
 
-  it("a Markdown-only landing runs none", () => {
-    prdBranch({ "docs/throwaway.md": "# Throwaway\n" });
+  it("a tip that moves under the tooling tests refuses: nothing merged, the queue left", () => {
+    prdBranch(TOOL);
+    const dev = originDev();
+    const r = land({ TOOLING_COMMIT: "1" });
+    expect(r.status, out(r)).toBe(1);
+    expect(ran()).toHaveLength(1);
+    expect(r.stderr).toContain("prd/throwaway-x's tip moved during the tooling tests: nothing landed");
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(dev);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a Markdown-only landing runs none, Markdown under loops/ too", () => {
+    prdBranch({ "docs/throwaway.md": "# Throwaway\n", "loops/docs/throwaway.md": "# Throwaway doc\n" });
     const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(ran()).toEqual([]);

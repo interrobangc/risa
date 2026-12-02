@@ -712,20 +712,25 @@ run_gate() {
 }
 # tooling_gate → run_gate at tier none (RISA-1585): with the landing queue live (so at
 # its head, after its sync), check-plan.mjs --mode quick reads the landing's changed
-# files against the synced trunk; its tooling line non-zero, the project's tooling tests
+# files against the synced trunk, Markdown left out (it counts loops/docs/*.md as
+# tooling); its tooling line non-zero, the project's tooling tests
 # (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
 # worktree on its tip, in a check lease, once a tip (a re-entry doesn't rerun them).
 # Their exit code is the gate's verdict: green sets the check line; red refuses as a red
 # CI verdict does (exit 5, the command's last lines on stderr; 75 when no check lease
-# came free). Each run is a land-tooling run-log line. Docs only, or not live: nothing.
+# came free); a tip that moved meanwhile refuses as the CI gate's does. Each run is a
+# land-tooling run-log line. Docs only, or not live: nothing.
 tooling_tested=""
 tooling_gate() {
   [[ -n $queue_live ]] || return 0
-  local tip plan cmd log pid rc=0 started=$SECONDS
+  local tip plan cmd log pid changed_files rc=0 started=$SECONDS
   tip=$(git -C "$main" rev-parse "$branch")
   [[ $tip != "$tooling_tested" ]] || return 0
-  plan=$(git -C "$main" diff --name-only "$drift_ref...$branch" |
-    node "$land_here/check-plan.mjs" --mode quick --repo "$main") ||
+  changed_files=$(git -C "$main" diff --name-only "$drift_ref...$branch") ||
+    die "couldn't read $branch's changed files for its tooling tests: nothing landed"
+  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" || true)
+  [[ -n $changed_files ]] || return 0
+  plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") ||
     die "check-plan.mjs couldn't read $branch's changed files for its tooling tests: nothing landed"
   [[ $(sed -n 2p <<< "$plan") != 0 ]] || return 0
   cmd=$(project_command toolingTests 2>/dev/null) || cmd=$(project_command check) ||
@@ -756,6 +761,7 @@ tooling_gate() {
     exit 5
   fi
   rm -f "$log"
+  [[ $(git -C "$main" rev-parse "$branch") == "$tip" ]] || die "$branch's tip moved during the tooling tests: nothing landed"
   tooling_tested=$tip
   checkline="tooling tests (\`$cmd\`) passed on ${tip:0:7}"
   echo "check: $checkline"
