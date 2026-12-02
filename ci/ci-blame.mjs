@@ -1,5 +1,5 @@
-// ci-blame.mjs: part of `ci` (ci.mjs has the map). `ci blame`: a file or
-// brake verdict split against a run on the trunk's tip (the config's
+// ci-blame.mjs: part of `ci` (ci.mjs has the map). `ci blame`: a flake verdict's
+// flaky tests placed by the branch's files, and a file or brake verdict split against a run on the trunk's tip (the config's
 // branches.trunk; "dev" in names and JSON fields), the trunk's failures filed and
 // their brake notices posted or withdrawn (the pure rules are blame.mjs). The gate
 // shares splitAgainstDev.
@@ -322,8 +322,53 @@ const slicesNote = (/** @type {{ slices: number[], why: string | null }} */ { sl
       : "";
 
 /**
+ * A flake verdict's blame (RISA-1566): each flaky test, which passed on its rerun,
+ * is the branch's when the branch changed its file against the trunk (named with
+ * the slices whose merges changed that file), else the trunk's. Nothing runs on the
+ * trunk and nothing is filed (`ci file` files flakes). Exit 2 when some flake is the
+ * branch's (the gate refuses those), 0 when all are the trunk's, 5 when it can't tell.
+ * @param {{ branch: string, sha: string, verdict: any, json: boolean }} request
+ * @param {Io} io
+ * @param {Io} realLog
+ */
+function blameFlakes({ branch, sha, verdict, json }, io, realLog) {
+  const trunk = trunkBranch();
+  /** @type {import("./blame.mjs").Failure[]} */ const flaky = verdict.flaky ?? [];
+  if (!flaky.length) return unknown(realLog, "the flake verdict names no flaky test");
+  if (!io.git(["fetch", "--quiet", "origin", trunk]).ok) return unknown(realLog, `could not fetch ${trunk}`);
+  const devSha = io.git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${trunk}^{commit}`]).out;
+  if (!devSha) return unknown(realLog, `no origin/${trunk}`);
+  const diff = io.git(["diff", "--name-only", `${devSha}...${sha}`]);
+  if (!diff.ok) return unknown(realLog, `could not read what ${branch} changed against ${trunk}`);
+  const touched = new Set(diff.out ? diff.out.split("\n") : []);
+  const ownsAny = flaky.some((f) => f.file && touched.has(f.file));
+  const merges = ownsAny ? branchMerges(io, devSha, sha) : [];
+  const flakes = flaky.map((f) => {
+    const owner = f.file && touched.has(f.file) ? "branch" : "trunk";
+    /** @type {Set<number>} */ const near = new Set();
+    for (const m of owner === "branch" ? merges : []) {
+      const n = /\(slice (\d+)/.exec(m.subject)?.[1];
+      if (n && m.files.includes(/** @type {string} */ (f.file))) near.add(Number(n));
+    }
+    return { ...f, owner, slices: [...near].sort((a, b) => a - b) };
+  });
+  if (json) realLog.log(JSON.stringify({ branch, commit: sha, dev: devSha, kind: "flake", flakes }));
+  else {
+    io.log(`blame: ${branch} at ${sha.slice(0, 8)} against ${trunk} ${devSha.slice(0, 8)}: a flake verdict`);
+    for (const f of flakes)
+      logFailure(
+        io,
+        `  ${f.owner === "branch" ? "the branch's" : `${trunk}'s`} flake (passed on rerun): ${failureLabel(f)}${slicesNote({ slices: f.slices, why: null })}`,
+        f,
+      );
+  }
+  return ownsAny ? 2 : 0;
+}
+
+/**
  * `ci blame`: split the latest file or brake verdict against the trunk's tip, or,
- * with none on the tip, the verdict behind only docs, tooling or CI lists.
+ * with none on the tip, the verdict behind only docs, tooling or CI lists. A flake
+ * verdict's flaky tests go to the branch or the trunk by its files (blameFlakes).
  * @param {{ branch: string, sha: string, json?: boolean, waitMin?: number }} request
  * @param {Io} realLog
  */
@@ -344,8 +389,9 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
   if (found === null) return unknown(realLog, "GitHub can't be reached");
   const { verdict, run } = found;
   if (!verdict) return unknown(realLog, `no verdict for ${tip.slice(0, 8)}`);
+  if (verdict.kind === "flake") return blameFlakes({ branch, sha, verdict, json }, io, realLog);
   if (verdict.kind !== "file" && verdict.kind !== "brake")
-    return unknown(realLog, `blame reads a file or brake verdict; this one is ${verdict.kind}`);
+    return unknown(realLog, `blame reads a file, brake or flake verdict; this one is ${verdict.kind}`);
   const trunk = trunkBranch();
   /** The branch's merges since the trunk, read once (with patches when any read needs them). */
   /** @type {{ patches: boolean, merges: ReturnType<typeof branchMerges> } | null} */ let read = null;
