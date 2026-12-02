@@ -149,26 +149,6 @@ if [[ -z $force && $branch == "$prd_prefix"* ]]; then
       echo "slice worktree $(basename "$d") still exists (remove it first, or pass --force)" >&2; exit 1; }
   done
 fi
-# A prd/ or plan/ worktree's cost ledger goes to the hub (below), so the hub is checked
-# now, before anything is removed: a down (or too old) hub refuses with its line. No hub
-# configured at all (no hub.url, no RISA_HUB_URL: the git-only mode) isn't a down hub:
-# rm goes on, the ledger not recorded.
-case $branch in
-  "$prd_prefix"*) cost_topic=${branch#"$prd_prefix"} ;;
-  "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
-  *) cost_topic="" ;;
-esac
-if [[ -z $gone && -n $cost_topic ]]; then
-  hub_rc=0
-  hub_out=$(node "$(dirname "$0")/cost.mjs" hub-check 2>&1) || hub_rc=$?
-  if [[ $hub_rc == 3 ]]; then
-    echo "cost ledger: no hub configured, not recorded" >&2
-    cost_topic=""
-  elif [[ $hub_rc != 0 ]]; then
-    why=$(grep -m1 '^cost: ' <<<"$hub_out" || true)
-    die "${why:-cost: the hub check failed, and nothing was removed (${hub_out:-exit $hub_rc})}"
-  fi
-fi
 
 # Run from inside the worktree it removes, the caller's shell would be left in
 # a deleted directory, where the harness runs no more commands (B-812). Its own
@@ -238,6 +218,26 @@ if [[ $branch == "$prd_prefix"* ]] && home_plan=$(plan_of "$home_topic"); then
   done <<<"$side_list"
 fi
 
+# A prd/ or plan/ worktree's cost ledger goes to the hub (below), so the hub is checked
+# now, before anything is removed: a down (or too old) hub refuses with its line. No hub
+# configured at all (no hub.url, no RISA_HUB_URL: the git-only mode) isn't a down hub:
+# rm goes on, the ledger not recorded.
+case $branch in
+  "$prd_prefix"*) cost_topic=${branch#"$prd_prefix"} ;;
+  "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
+  *) cost_topic="" ;;
+esac
+if [[ -z $gone && -n $cost_topic ]]; then
+  hub_rc=0
+  hub_out=$(node "$(dirname "$0")/cost.mjs" hub-check 2>&1) || hub_rc=$?
+  if [[ $hub_rc == 3 ]]; then
+    echo "cost ledger: no hub configured, not recorded"
+    cost_topic=""
+  elif [[ $hub_rc != 0 ]]; then
+    why=$(grep -m1 '^cost: ' <<<"$hub_out" || true)
+    die "${why:-cost: the hub check failed, and nothing was removed (${hub_out:-exit $hub_rc})}"
+  fi
+fi
 # Whether a finished PRD marks its topic done: decided now, while its plan (and
 # this script's own checkout, maybe the worktree) is still here. A branch with
 # commits past its last landing in dev (B-431: the orchestrator's 'landed'
