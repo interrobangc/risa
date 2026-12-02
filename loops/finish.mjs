@@ -10,7 +10,9 @@
 //                rm.sh's done check reads them; the why names it, and the
 //                dispatcher reopens the topic rather than finishing it. With no
 //                slice left, an in-progress item isn't left (RISA-1293): rm's
-//                close-out sweep lands it; inbox and triaged ones still are
+//                close-out sweep lands it; inbox and triaged ones still are. Nor
+//                is a blocked one (RISA-1268): the topic closes (finish removes
+//                its worktree) but isn't marked done, and the why names them
 //       clean    landed, and nothing is left: no worktree, no slot, its row done
 //       wait     a recorded session is busy (a running call in any of its
 //                heartbeat records, or an event in the last idle minutes), or a
@@ -67,6 +69,7 @@ import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
 import {
+  blockedOf,
   doneFlags,
   inProgressOf,
   itemsLeft,
@@ -105,6 +108,8 @@ export const IDLE_MIN = 10;
  * @property {string[] | null} [itemsLeft]   the topic's items not landed (null: unreadable); left out: none
  * @property {string[]} [itemsInProgress]   those of them in-progress, which rm's close-out sweep
  *   lands once no slice is left (RISA-1293); left out: none
+ * @property {string[]} [itemsBlocked]   those of them blocked (RISA-1268): with no slice left, not
+ *   work left, but the topic isn't marked done; left out: none
  * @property {{ name: string, pid: number, heartbeats: Heartbeat[] }[]} [sessions]   the recorded live ones
  * @property {number[]} [unrecorded]     live claude pids in the worktree no record names
  * @property {{ branch: string, step?: string } | null} [journal]
@@ -201,8 +206,18 @@ export function finishDecision(facts) {
   if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (rm.sh), not work left (RISA-1293).
-  const items = workItemsLeft(facts.itemsLeft ?? [], facts.itemsInProgress, facts.slicesLeft);
+  // Nor blocked ones (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
+  const items = workItemsLeft(
+    facts.itemsLeft ?? [],
+    facts.itemsInProgress,
+    facts.slicesLeft,
+    facts.itemsBlocked,
+  );
   if (items.length) left.push(`${items.join(", ")} aren't landed yet`);
+  const blockedIds = new Set(facts.itemsBlocked ?? []);
+  const blocked =
+    facts.slicesLeft?.length === 0 ? (facts.itemsLeft ?? []).filter((id) => blockedIds.has(id)) : [];
+  const notDone = blocked.length ? `; ${blocked.join(", ")} blocked: not marked done` : "";
   if (left.length)
     return {
       kind: "running",
@@ -269,14 +284,20 @@ export function finishDecision(facts) {
         why: `its slot ${facts.slot} is left with no worktree`,
         line: `${toolCmd.prd} tidy --yes`,
       });
-    const flags = facts.row ? doneFlags([facts.row], topic) : null;
+    // A blocked item keeps the row from done (RISA-1268): no line offers to mark it.
+    const flags = facts.row && !blocked.length ? doneFlags([facts.row], topic) : null;
     if (flags && "flags" in flags)
       reasons.push({
         reason: "row",
         why: `its registry row isn't done`,
         line: `${toolCmd.backlog} prd set ${topic} flags=${flags.flags.join(",")}`,
       });
-    if (!reasons.length) return { kind: "clean", topic, why: "landed, and nothing is left" };
+    if (!reasons.length)
+      return {
+        kind: "clean",
+        topic,
+        why: blocked.length ? `landed${notDone}` : "landed, and nothing is left",
+      };
   }
   if (reasons.length) {
     const key = reportKey(
@@ -291,7 +312,7 @@ export function finishDecision(facts) {
   return {
     kind: "act",
     topic,
-    why: `landed${facts.tail && facts.tail !== "merged" ? ` (a ${facts.tail} tail)` : ""}, and ${end.length ? `${end.join(", ")} ${end.length === 1 ? "is" : "are"} idle` : "no session is live"}`,
+    why: `landed${facts.tail && facts.tail !== "merged" ? ` (a ${facts.tail} tail)` : ""}, and ${end.length ? `${end.join(", ")} ${end.length === 1 ? "is" : "are"} idle` : "no session is live"}${notDone}`,
     end,
     rm: true,
   };
@@ -407,6 +428,7 @@ export function gatherFinish(topic, opts) {
       slicesLeft: planLeft(main, branch, trunk, planAt(main, branch, topic, planning)),
       itemsLeft: items && itemsLeft(items),
       itemsInProgress: inProgressOf(items ?? []),
+      itemsBlocked: blockedOf(items ?? []),
     };
   }
 

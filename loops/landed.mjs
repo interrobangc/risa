@@ -42,11 +42,14 @@
 //   - itemsOf(repo, topic): that list ({ id, status }), run as a child in REPO;
 //     null when it can't be read. itemsLeftOf(repo, topic): itemsLeft of it.
 //   - inProgressOf(items): the ids of the in-progress ones.
-//   - workItemsLeft(left, inProgress, slicesLeft): the item ids truly left
+//   - blockedOf(items): the ids of the blocked ones (status blocked: waiting on
+//     another item, RISA-1268).
+//   - workItemsLeft(left, inProgress, slicesLeft, blocked): the item ids truly left
 //     (RISA-1308), what finish's decision and the dispatcher's guard both read:
 //     LEFT (itemsLeft), less INPROGRESS once no slice is left (slicesLeft is
-//     []): rm's close-out sweep lands those (RISA-1293). Inbox and triaged
-//     items stay left.
+//     []): rm's close-out sweep lands those (RISA-1293); less BLOCKED then too:
+//     a topic left with only blocked items frees its lane, never marked done
+//     (itemsLeft still lists them). Inbox and triaged items stay left.
 //   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
 //     landedTopics reads it ("" when missing).
 //
@@ -61,6 +64,10 @@
 //       --json`; prints the flags to set (exit 0), or why not (exit 1)
 //   node landed.mjs items-left        stdin: the items' JSON; prints the ids
 //                                      left (exit 1), or nothing (exit 0)
+//   node landed.mjs work-left         stdin: the items' JSON; prints the ids of
+//                                      work left with no slice left, blocked and
+//                                      in-progress ones left out (exit 1), or
+//                                      nothing (exit 0)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -314,16 +321,22 @@ export function inProgressOf(items) {
   return items.filter((i) => i.status === "in-progress").map((i) => i.id);
 }
 
+/** The ids of the blocked items (RISA-1268). @param {{ id: string, status: string }[]} items */
+export function blockedOf(items) {
+  return items.filter((i) => i.status === "blocked").map((i) => i.id);
+}
+
 /**
  * The item ids truly left of a topic's work (RISA-1308): LEFT (itemsLeft), less INPROGRESS when the
- * plan has no slice left (SLICES_LEFT is []), since rm's close-out sweep lands those (RISA-1293).
+ * plan has no slice left (SLICES_LEFT is []), since rm's close-out sweep lands those (RISA-1293),
+ * and less BLOCKED then too: a topic left with only blocked items is closed, not done (RISA-1268).
  * A slice left, or no table to read (null), keeps them left.
  * @param {string[]} left @param {string[] | undefined} inProgress
- * @param {string[] | null | undefined} slicesLeft
+ * @param {string[] | null | undefined} slicesLeft @param {string[]} [blocked]
  */
-export function workItemsLeft(left, inProgress, slicesLeft) {
-  const sweeps = new Set(slicesLeft?.length === 0 ? (inProgress ?? []) : []);
-  return left.filter((id) => !sweeps.has(id));
+export function workItemsLeft(left, inProgress, slicesLeft, blocked = []) {
+  const out = new Set(slicesLeft?.length === 0 ? [...(inProgress ?? []), ...blocked] : []);
+  return left.filter((id) => !out.has(id));
 }
 
 /**
@@ -387,9 +400,16 @@ if (isMain(import.meta.url)) {
       console.log(left.join(", "));
       process.exit(1);
     }
+  } else if (cmd === "work-left") {
+    const items = JSON.parse(readFileSync(0, "utf8"));
+    const left = workItemsLeft(itemsLeft(items), inProgressOf(items), [], blockedOf(items));
+    if (left.length) {
+      console.log(left.join(", "));
+      process.exit(1);
+    }
   } else {
     console.error(
-      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | items-left",
+      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | items-left | work-left",
     );
     process.exit(2);
   }
