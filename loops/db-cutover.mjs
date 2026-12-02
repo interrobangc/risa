@@ -1,7 +1,12 @@
-// `risa db cutover` (fleet-state, RISA-1325; messages: fleet-state-2, RISA-1329): moves one
-// kind of fleet state between git (the inbox store's files) and the hub, and back. KINDS
-// holds each kind: `claims` (the store's claims file) and `messages` (every project's
-// `<project>.messages.json` queue), each with the first release that reads it on the hub.
+// `risa db cutover` (fleet-state, RISA-1325; messages: fleet-state-2, RISA-1329; digests,
+// machines, answers: fleet-state-2-2, RISA-1344): moves one kind of fleet state between git
+// (the inbox store's files) and the hub, and back. KINDS holds each kind: `claims` (the
+// store's claims file), `messages` (every project's `<project>.messages.json` queue),
+// `digests` (every `<project>.status.json`), `machines` (every `<machine>.machine.json`) and
+// `answers` (every `<project>.answers.json`), each with the first release that reads it on
+// the hub. The last three are one-way (no `export`: `--back` refuses, naming the kind) and
+// need `claims` on the hub first (`needs`): a forward run refuses while the marker lacks
+// it, and `claims --back` refuses while the marker lists one of them.
 //
 // cutover({ store, kind, back, dryRun, digests, hub, dispatcherLive, … }) returns the exit
 // code (0 done or nothing to do, 1 refused or failed, 2 an unknown kind); OUT and ERR take
@@ -9,11 +14,15 @@
 //
 // - Forward: refuses, changing nothing, while a dispatcher runs on this machine
 //   (dispatcherLive: the main checkouts whose `.loops/.dispatch.lock` holds a live pid),
-//   while any project's digest pins a release below the kind's first release, names none,
-//   or names one that isn't a version (each project named, with its pin), while the hub
+//   while the kind's first release isn't a version (its code is in no release yet), while
+//   any project's digest pins a release below it, names none, or names one that isn't a
+//   version (each project named, with its pin), while the pins or the other machines'
+//   records can't be read off a hub that is down or too old (digestsNow, machinesNow,
+//   through RECORDS: { hub, env, log }), while the hub
 //   doesn't answer (HUB: a function connecting to it) or has pending migrations. Then it
 //   imports the kind's git files into the hub (claims.import: every claim a new fence;
-//   messages.sync: every queued record, those the hub lacks) and adds the kind to the
+//   messages.sync: every queued record, those the hub lacks; records.import: every digest
+//   or machine record; answers.import: every answers file, its n and seq kept) and adds the kind to the
 //   marker (live-backend.mjs) in one store write, which also checks the git files are
 //   still what was imported (else: a dispatcher or sender wrote one; stop it and rerun;
 //   the marker isn't written, so git stays live). The git files are left as they are.
@@ -31,8 +40,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digestsNow } from "./fleet-budget.mjs";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "./fleet-claims.mjs";
-import { machinesNow } from "./fleet-machine.mjs";
-import { HubDown, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
+import { parseAnswers } from "./fleet-asks.mjs";
+import { STATUS_SUFFIX, parseDigest } from "./fleet-digest.mjs";
+import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "./fleet-machine.mjs";
+import { ANSWERS_SUFFIX } from "./fleet.mjs";
+import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.mjs";
 import { parseQueue, renderQueue, storeFileFor } from "./messages.mjs";
@@ -43,6 +55,16 @@ import { parseQueue, renderQueue, storeFileFor } from "./messages.mjs";
  * actually ships them.
  */
 export const FIRST_MESSAGES_RELEASE = "0.7.0";
+
+/**
+ * The first release that reads digests, machine records and answers on the hub: the word
+ * `unreleased` until `risa ship` stamps the version it ships into it (a cutover refuses
+ * while it isn't a version).
+ */
+export const FIRST_RECORDS_RELEASE = "unreleased";
+
+/** Whether RELEASE reads as a version. @param {unknown} release */
+const isVersion = (release) => /^v?\d+\.\d+\.\d+/.test(String(release));
 
 /** Whether PID is a live process (EPERM: alive, someone else's). */
 const pidAlive = (/** @type {number} */ pid) => {
@@ -83,8 +105,7 @@ export function tooOld(digests, first = FIRST_MARKER_RELEASE) {
     .flatMap(([project, d]) => {
       const release = d?.release;
       if (!release) return [`${project} (no release in its digest)`];
-      if (!/^v?\d+\.\d+\.\d+/.test(String(release)))
-        return [`${project} (pins ${JSON.stringify(release)}, not a version)`];
+      if (!isVersion(release)) return [`${project} (pins ${JSON.stringify(release)}, not a version)`];
       return versionBelow(release, first) ? [`${project} (pins ${release})`] : [];
     });
 }
@@ -108,7 +129,8 @@ const plural = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${
  * and its two moves: `read(store)` the git side (a GitSide; throws on a file it can't
  * parse), `import(db, value)` it onto the hub, `imported(db)` what the done line adds,
  * `shown(texts)` the git files named in the lines, and `export(db, store)` the hub's rows
- * as the git files' new texts ({ n, files }).
+ * as the git files' new texts ({ n, files }); a kind with no `export` is one-way. `needs`
+ * names the kinds the marker must list first; `writer` what still writes its files.
  */
 export const KINDS = {
   claims: {
@@ -151,8 +173,7 @@ export const KINDS = {
     import: (/** @type {any} */ db, /** @type {any[]} */ records) =>
       OPS["messages.sync"](db, { entries: records }),
     imported: async () => "",
-    shown: (/** @type {Record<string, string | null>} */ texts) =>
-      Object.keys(texts).length ? `queue files (${Object.keys(texts).join(", ")})` : "queue files (none)",
+    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("queue files", texts),
     async export(/** @type {any} */ db, /** @type {any} */ store) {
       const projects = new Set(queueFiles(store).map((f) => f.slice(0, -QUEUE_SUFFIX.length)));
       for (const r of await db.query("select distinct to_project from messages where taken_at is null"))
@@ -168,15 +189,102 @@ export const KINDS = {
       return { n, files };
     },
   },
+  digests: {
+    firstRelease: FIRST_RECORDS_RELEASE,
+    reads: "digests on the hub",
+    noun: "digest",
+    needs: ["claims"],
+    writer: "dispatcher",
+    read: (/** @type {any} */ store) =>
+      recordsSide(store, STATUS_SUFFIX, (text, file) => {
+        const d = parseDigest(text, file);
+        return { record: d, at: d.at };
+      }),
+    import: (/** @type {any} */ db, /** @type {any[]} */ rows) =>
+      OPS["records.import"](db, { kind: "digest", rows }),
+    imported: async () => "",
+    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("digest files", texts),
+  },
+  machines: {
+    firstRelease: FIRST_RECORDS_RELEASE,
+    reads: "machine records on the hub",
+    noun: "machine record",
+    needs: ["claims"],
+    writer: "dispatcher",
+    read: (/** @type {any} */ store) =>
+      recordsSide(store, MACHINE_SUFFIX, (text, file) => {
+        const r = parseMachineRecord(text, file);
+        return { record: r, at: r.at };
+      }),
+    import: (/** @type {any} */ db, /** @type {any[]} */ rows) =>
+      OPS["records.import"](db, { kind: "machine", rows }),
+    imported: async () => "",
+    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("machine record files", texts),
+  },
+  answers: {
+    firstRelease: FIRST_RECORDS_RELEASE,
+    reads: "answers on the hub",
+    noun: "answer",
+    needs: ["claims"],
+    writer: "risa fleet answer",
+    read(/** @type {any} */ store) {
+      /** @type {Record<string, string | null>} */
+      const texts = {};
+      const files = [];
+      let n = 0;
+      for (const file of filesOf(store, ANSWERS_SUFFIX)) {
+        const text = store.read(file, { fetch: false });
+        texts[file] = text ?? null;
+        if (text === null || text === undefined) continue;
+        const { seq, answers } = parseAnswers(text, file);
+        for (const e of answers)
+          if (!Number.isSafeInteger(e?.n) || Number.isNaN(Date.parse(e?.at)))
+            throw new Error(`${file}: an entry without its n or time`);
+        files.push({ project: file.slice(0, -ANSWERS_SUFFIX.length), seq, answers });
+        n += answers.length;
+      }
+      return { n, texts, value: files };
+    },
+    import: (/** @type {any} */ db, /** @type {any[]} */ files) => OPS["answers.import"](db, { files }),
+    imported: async () => "",
+    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("answers files", texts),
+  },
 };
+
+/** The store's files ending in SUFFIX, from the last fetched copy. @param {any} store @param {string} suffix @returns {string[]} */
+const filesOf = (store, suffix) =>
+  store.names({ fetch: false }).filter((/** @type {string} */ f) => f.endsWith(suffix) && f !== suffix);
+
+/** WHAT with the files read named: "digest files (a.status.json, …)". */
+const filesShown = (/** @type {string} */ what, /** @type {Record<string, string | null>} */ texts) =>
+  `${what} (${Object.keys(texts).join(", ") || "none"})`;
+
+/**
+ * The git side of a records kind: every store file ending in SUFFIX, parsed by PARSE (which
+ * throws naming the file), as records.import's rows keyed by the file's name less SUFFIX.
+ * @param {any} store @param {string} suffix
+ * @param {(text: string, file: string) => { record: any, at?: unknown }} parse
+ * @returns {GitSide}
+ */
+function recordsSide(store, suffix, parse) {
+  /** @type {Record<string, string | null>} */
+  const texts = {};
+  const rows = [];
+  for (const file of filesOf(store, suffix)) {
+    const text = store.read(file, { fetch: false });
+    texts[file] = text ?? null;
+    if (text === null || text === undefined) continue;
+    const { record, at } = parse(text, file);
+    const time = typeof at === "string" && !Number.isNaN(Date.parse(at)) ? at : undefined;
+    rows.push({ key: file.slice(0, -suffix.length), record, ...(time ? { at: time } : {}) });
+  }
+  return { n: rows.length, texts, value: rows };
+}
 
 const QUEUE_SUFFIX = storeFileFor("");
 
 /** The store's queue files, from the last fetched copy. @param {any} store @returns {string[]} */
-const queueFiles = (store) =>
-  store
-    .names({ fetch: false })
-    .filter((/** @type {string} */ f) => f.endsWith(QUEUE_SUFFIX) && f !== QUEUE_SUFFIX);
+const queueFiles = (store) => filesOf(store, QUEUE_SUFFIX);
 
 /**
  * Run one cutover; the exit code.
@@ -186,7 +294,8 @@ const queueFiles = (store) =>
  *   digests?: Record<string, { release?: string | null }>,
  *   hub: () => Promise<any>, hubShown?: string,
  *   dispatcherLive?: string[] | boolean,
- *   machine?: string, now?: number,
+ *   machine?: string, now?: number, first?: string,
+ *   records?: { hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void },
  *   out?: (line: string) => void, err?: (line: string) => void,
  * }} opts
  */
@@ -201,6 +310,8 @@ export async function cutover({
   dispatcherLive = [],
   machine = thisMachine(),
   now = Date.now(),
+  first,
+  records = {},
   out = console.log,
   err = console.error,
 }) {
@@ -213,7 +324,11 @@ export async function cutover({
     err(`db cutover: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})`);
     return 2;
   }
-  const K = KINDS[/** @type {keyof typeof KINDS} */ (kind)];
+  /** @type {Record<string, any>} */
+  const table = KINDS;
+  const K = table[kind];
+  if (back && !K.export)
+    return refuse(`${kind} is one-way: its cutover has no --back (move the hub whole instead)`);
   const live = Array.isArray(dispatcherLive) ? dispatcherLive : dispatcherLive ? ["this machine"] : [];
   if (live.length)
     return refuse(
@@ -230,11 +345,40 @@ export async function cutover({
     out(`${kind} already live on ${back ? "git" : "the hub"} (${MARKER_FILE}): nothing to do`);
     return 0;
   }
-  if (!back) {
-    const old = tooOld(digests ?? digestsNow({ store }), K.firstRelease);
+  /** The refusal for a hub that can't serve WHAT, else E rethrown. */
+  const unserved = (/** @type {unknown} */ e, /** @type {string} */ what) => {
+    if (!(e instanceof HubDown || e instanceof HubOld)) throw e;
+    return refuse(
+      `the hub is down or too old, so ${what} could not be read from it: ${redact(e instanceof Error ? e.message : String(e))}`,
+    );
+  };
+  if (back) {
+    const after = kinds.filter((k) => table[k]?.needs?.includes(kind)).sort();
+    if (after.length)
+      return refuse(
+        `${after.join(", ")} ${after.length === 1 ? "is" : "are"} on the hub and need${after.length === 1 ? "s" : ""} ${kind} there`,
+      );
+  } else {
+    const lacking = (K.needs ?? []).filter((/** @type {string} */ k) => !kinds.includes(k));
+    if (lacking.length)
+      return refuse(
+        `${kind} needs ${lacking.join(", ")} on the hub first (risa db cutover ${lacking[0]}), and ${MARKER_FILE} doesn't list ${lacking.join(", ")}`,
+      );
+    const release = first ?? K.firstRelease;
+    if (!isVersion(release))
+      return refuse(
+        `the code that reads ${K.reads} is not in a release yet (its first release is ${JSON.stringify(release)}): ship it, then rerun`,
+      );
+    let pins;
+    try {
+      pins = digests ?? digestsNow({ store, ...records });
+    } catch (e) {
+      return unserved(e, "the pins (the digests' releases)");
+    }
+    const old = tooOld(pins, release);
     if (old.length)
       return refuse(
-        `every project must pin ${K.firstRelease} or later, the first release that reads ${K.reads}: ${old.join(", ")}`,
+        `every project must pin ${release} or later, the first release that reads ${K.reads}: ${old.join(", ")}`,
       );
   }
 
@@ -258,7 +402,13 @@ export async function cutover({
         );
     }
 
-    const others = Object.keys(machinesNow({ store, now }))
+    let machines;
+    try {
+      machines = machinesNow({ store, now, ...records });
+    } catch (e) {
+      return unserved(e, "the other machines' records");
+    }
+    const others = Object.keys(machines)
       .filter((m) => m !== machine)
       .sort();
     if (others.length)
@@ -312,7 +462,7 @@ export async function cutover({
           const moved = read.find((f) => (texts[f] ?? null) !== side.texts[f]);
           if (moved)
             throw new Error(
-              `the store's ${moved} changed after the import: a ${kind === "claims" ? "dispatcher" : "sender"} still writes it; stop it and rerun`,
+              `the store's ${moved} changed after the import: a ${K.writer ?? (kind === "claims" ? "dispatcher" : "sender")} still writes it; stop it and rerun`,
             );
           return {
             ...Object.fromEntries(read.map((f) => [f, null])),

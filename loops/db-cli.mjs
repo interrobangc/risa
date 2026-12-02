@@ -208,6 +208,7 @@ export async function dbMain(argv, { env = process.env, out = console.log, err =
       hubShown: shown,
       dispatcherLive: dispatchersHere(mainsOf(main, env)),
       machine: thisMachine(env),
+      records: { env },
       out,
       err,
     });
