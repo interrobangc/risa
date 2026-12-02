@@ -1,17 +1,21 @@
 // Where `pnpm prd check` starts (lib.sh: check_base). A throwaway repo with lib.sh
 // copied in; the record is written by hand, as `pnpm prd check` would write it, so
 // no check runs here.
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { sharedNames } from "./config.mjs";
+import { ROOT } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 let repo;
-const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+const git = (...a) => {
+  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+};
 const commit = (files, msg) => {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -39,7 +43,7 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 describe("check_base", () => {
   const base = (asked) =>
-    spawnSync("bash", ["-c", `source loops/lib.sh && check_base "$PWD" ${asked}`], {
+    runGroup("bash", ["-c", `source loops/lib.sh && check_base "$PWD" ${asked}`], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, TRUNK: "dev" },
@@ -73,7 +77,7 @@ describe("slice_own_changes", () => {
   // The files a slice check lists: check_base's slice base, the diff since it, then
   // slice_own_changes (prd.sh's check case and check-hook.sh run the same).
   const listed = () =>
-    spawnSync(
+    runGroup(
       "bash",
       [
         "-c",
@@ -87,7 +91,7 @@ describe("slice_own_changes", () => {
     git("checkout", "-qb", "slice/topic/1");
   };
   const merge = (...more) =>
-    spawnSync("git", ["-C", repo, "merge", "--no-ff", "-q", "-m", "merge dev", ...more, "dev"]);
+    runGroup("git", ["-C", repo, "merge", "--no-ff", "-q", "-m", "merge dev", ...more, "dev"]);
 
   it("a slice that merged a trunk commit lists only its own files", () => {
     slice();
@@ -129,5 +133,43 @@ describe("slice_own_changes", () => {
     commit({ "web/a.ts": "renamed, and the slice's call fixed\n" }, "merge dev");
     expect(git("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3);
     expect(listed()).toBe("web/a.ts\nweb/c.ts");
+  });
+});
+
+describe("changed-list.mjs", () => {
+  // check-hook.sh's related_tests for a slice that merged the trunk: a real
+  // `vitest list --changed <list> --experimental.vcsProvider` run in the fixture.
+  it("a changed module in the list selects the tests importing it, and no other", () => {
+    copyLoops(repo, { roots: ["loops/changed-list.mjs"] });
+    commit(
+      {
+        "src/m.mjs": "export const m = 1;\n",
+        "src/m.test.mjs":
+          'import { m } from "./m.mjs";\nimport { test } from "vitest";\ntest("m", () => {});\n',
+        "src/other.mjs": "export const o = 1;\n",
+        "src/other.test.mjs":
+          'import { o } from "./other.mjs";\nimport { test } from "vitest";\ntest("o", () => {});\n',
+        "vitest.config.mjs": "export default {};\n",
+      },
+      "modules",
+    );
+    const list = join(repo, "changed.txt");
+    writeFileSync(list, "src/m.mjs\n");
+    const vitest = join(ROOT, "node_modules", "vitest", "vitest.mjs");
+    const r = runGroup(
+      process.execPath,
+      [
+        vitest,
+        "list",
+        "--filesOnly",
+        "--changed",
+        list,
+        "--experimental.vcsProvider",
+        join(repo, "loops", "changed-list.mjs"),
+      ],
+      { cwd: repo, encoding: "utf8", limit: 60 },
+    );
+    expect(r.stderr).not.toMatch(/Error/);
+    expect(r.stdout.trim().split("\n")).toEqual(["src/m.test.mjs"]);
   });
 });
