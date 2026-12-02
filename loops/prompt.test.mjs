@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -1674,7 +1674,7 @@ describe("hotfix", () => {
       const dir = join(root, `sessions-${by}`);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "hotfix-trim.json"), JSON.stringify({ kind: "hotfix", topic: "trim", by }));
-      const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "hotfix", "trim", "Trim the day summary"], {
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "hotfix", "trim", "Trim the day summary"], {
         cwd: main,
         encoding: "utf8",
         env: { ...process.env, RISA_SESSIONS_DIR: dir },

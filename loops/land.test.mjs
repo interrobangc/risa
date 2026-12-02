@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { root, repo, config, git, commit, landWith, land, branch, useLandRepo } from "./land-fixture.mjs";
 import { writeRecord } from "./sessions.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
 // The notice board's directory, which land.sh reads from the environment.
@@ -760,7 +761,7 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
   const refusal = (by) => {
     const dir = join(root, "sessions");
     if (by) writeRecord(dir, "hotfix-throwaway-y", { kind: "hotfix", topic: "throwaway-y", by });
-    const r = spawnSync("bash", ["loops/land.sh", "hotfix/throwaway-y", "-m", "fix(web): y"], {
+    const r = runGroup("bash", ["loops/land.sh", "hotfix/throwaway-y", "-m", "fix(web): y"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, RISA_SESSIONS_DIR: dir },
