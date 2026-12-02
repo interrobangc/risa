@@ -92,8 +92,8 @@
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
 // shipBase (RISA_SHIP_AT's commit, else releaseBase),
-// ciOn (CI's conclusion on a commit, through ci-runs.mjs's listRuns, filtered to
-// WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
+// ciOn (CI's conclusion on a commit, through ci-runs.mjs's commitRuns: the repo's newest
+// runs merged with --commit, RISA-1712; filtered to WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -108,7 +108,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
-import { listRuns, requestRun } from "../ci/ci-runs.mjs";
+import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
@@ -327,7 +327,7 @@ export async function requireCi(
   /** @type {string} */ version,
   /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
 ) {
-  const v = ciVerdict(deps.listRuns(deps.io(), ["--commit", sha]), sha);
+  const v = ciVerdict(commitRuns(deps.io(), sha, deps.listRuns), sha);
   if (v.ok) return;
   if (!v.cancelled) refuse(v.why);
   const { branch, tier } = releaseRef(version, deps);
@@ -348,7 +348,7 @@ export async function requireReleaseCi(
   /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
 ) {
   const short = sha.slice(0, 8);
-  if (ciVerdict(deps.listRuns(deps.io(), ["--commit", sha]), sha).ok) {
+  if (ciVerdict(commitRuns(deps.io(), sha, deps.listRuns), sha).ok) {
     say(`CI already passed on the release commit ${short}`);
     return;
   }

@@ -66,6 +66,26 @@ export function branchRuns(/** @type {Io} */ io, /** @type {string} */ branch) {
   return runs.filter((r, i) => runs.findIndex((o) => o.databaseId === r.databaseId) === i);
 }
 
+/**
+ * The runs on a commit. GitHub's `--commit` listing lags as `--branch` does: a run
+ * finished minutes ago can be missing from it (RISA-1712). So both are read and merged,
+ * as branchRuns does: the filtered one for older runs, the newest runs of the repo,
+ * kept to this commit, for fresh ones. Null only when neither can be read. LIST is
+ * listRuns (a test fakes it).
+ * @returns {Run[] | null}
+ */
+export function commitRuns(
+  /** @type {Io} */ io,
+  /** @type {string} */ sha,
+  list = /** @type {(io: Io, filter: string[]) => Run[] | null} */ (listRuns),
+) {
+  const fresh = list(io, []);
+  const filtered = list(io, ["--commit", sha]);
+  if (fresh === null && filtered === null) return null;
+  const runs = [...(fresh ?? []).filter((r) => r.headSha === sha), ...(filtered ?? [])];
+  return runs.filter((r, i) => runs.findIndex((o) => o.databaseId === r.databaseId) === i);
+}
+
 /** The verdict file's version this reader knows. The project's CI writes the file. */
 export const VERDICT_VERSION = 1;
 

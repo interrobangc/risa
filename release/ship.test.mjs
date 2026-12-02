@@ -30,6 +30,7 @@ import {
   releaseMessage,
   releaseReport,
   requireCi,
+  requireReleaseCi,
   ship,
 } from "./ship.mjs";
 
@@ -288,6 +289,53 @@ describe("the helpers", () => {
         expect(f.requests).toEqual([expect.objectContaining({ tier: "full" })]);
         expect(out.join("")).toMatch(/\(tier full\)/);
       });
+    });
+  });
+
+  describe("a lagging --commit listing (RISA-1712)", () => {
+    const sha = "c".repeat(40);
+    const green = { databaseId: 3, headSha: sha, status: "completed", conclusion: "success", createdAt: "3" };
+    /** GitHub's --commit listing lags: only the unfiltered newest runs show the green run. */
+    const lagging = () => {
+      /** @type {any[]} */
+      const requests = [];
+      const deps = /** @type {any} */ ({
+        io: () => ({ log: () => {} }),
+        tiers: () => ["unit", "full"],
+        listRuns: (/** @type {any} */ _io, /** @type {string[]} */ args) =>
+          args.includes("--commit") ? [] : [green, { ...green, databaseId: 4, headSha: "d".repeat(40) }],
+        requestRun: async (/** @type {any} */ request) => {
+          requests.push(request);
+          return 1;
+        },
+      });
+      return { deps, requests };
+    };
+    /** @type {any} */
+    let write;
+    beforeEach(() => {
+      write = process.stdout.write;
+      process.stdout.write = /** @type {any} */ (() => true);
+    });
+    afterEach(() => {
+      process.stdout.write = write;
+    });
+
+    it("requireCi finds the green run among the repo's newest", async () => {
+      const f = lagging();
+      await expect(requireCi(sha, "0.2.8", f.deps)).resolves.toBeUndefined();
+      expect(f.requests).toEqual([]);
+    });
+
+    it("requireReleaseCi passes it without asking for a run", async () => {
+      const f = lagging();
+      await expect(requireReleaseCi(sha, "0.2.8", f.deps)).resolves.toBeUndefined();
+      expect(f.requests).toEqual([]);
+    });
+
+    it("keeps the newest runs to the commit: another commit's green run doesn't count", async () => {
+      const f = lagging();
+      await expect(requireCi("e".repeat(40), "0.2.8", f.deps)).rejects.toThrow(/no CI run on e{8}/);
     });
   });
 
