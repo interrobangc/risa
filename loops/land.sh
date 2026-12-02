@@ -400,6 +400,17 @@ land_fence() {
   fence_skipped=$skip
   echo "$fence_skipped"
 }
+# merge_conflicts → whether merging the trunk (drift_ref) into the branch stops on
+# a conflict (git merge-tree: no worktree touched). Dev-brought's verdict can go
+# ahead over one (Markdown both sides changed isn't shared; a file on one side and
+# a directory on the other shares no path), and the unsynced typecheck's merge
+# then refused only after the CI gate (RISA-1588). A merge-tree that can't run
+# says nothing: the typecheck's merge still judges it.
+merge_conflicts() {
+  local rc=0
+  git -C "$main" merge-tree --write-tree --no-messages "$drift_ref" "$branch" >/dev/null 2>&1 || rc=$?
+  ((rc == 1))
+}
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] ||
@@ -423,6 +434,16 @@ if [[ -z $resume ]]; then
     esac
   fi
   (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || die "nothing to land: $branch has no commits that $drift_ref lacks"
+  # The project's doc budget (the config's docBudget hook; none set: no budget).
+  # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
+  # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
+  # the refusals that read the branch, so none waits on or asks CI (RISA-1588).
+  if config_get hooks.docBudget >/dev/null 2>&1; then
+    budget_rc=0
+    run_hook docBudget land "$trunk" --head "$branch" --repo "$main" || budget_rc=$?
+    ((budget_rc != 1)) || die "$branch grows a doc that is over its budget: trim it, then land"
+    ((budget_rc == 0)) || die "the doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then land"
+  fi
   # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
   # for the report; anything else refuses, naming both ways.
   authorize() {
@@ -501,6 +522,8 @@ if [[ -z $resume ]]; then
     if [[ -n $fixes ]]; then resync_why="a landing with --fixes lands only synced"; return 0; fi
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
+    # Refused now, not after the CI wait: a merge that conflicts lands only synced.
+    ! merge_conflicts || drift_refusal "the merge with $drift_ref conflicts"
     if ! docs_only "$drift_ref" "$branch"; then
       unsynced_tc=1
       [[ -d $dir ]] || drift_refusal "no worktree to typecheck the merge in"
@@ -513,7 +536,15 @@ if [[ -z $resume ]]; then
   # A merge a killed landing left would read as uncommitted changes.
   if [[ -d $dir ]]; then unsynced_clear "$dir"; fi
   # With the queue live the drift check and its sync wait for the head (queue_head).
-  if [[ -z $queue_live && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+  # Before the queue's wait, only a drift it can't fix: a merge that conflicts where
+  # no sync of land's would run (the verdict goes ahead), as judge_unsynced refuses it.
+  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+    if [[ -z $queue_live ]]; then
+      judge_unsynced
+    elif [[ -z $fixes && $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
+      drift_refusal "the merge with $drift_ref conflicts"
+    fi
+  fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || die "uncommitted changes in $dir"
   fi
@@ -533,15 +564,6 @@ if [[ -z $resume ]]; then
   # topic another machine's running claim holds, or a hub that can't be asked, refuses;
   # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
   land_fence
-  # The project's doc budget (the config's docBudget hook; none set: no budget).
-  # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
-  # hooks key never skips it: lib.sh refuses a config that doesn't load.)
-  if config_get hooks.docBudget >/dev/null 2>&1; then
-    budget_rc=0
-    run_hook docBudget land "$trunk" --head "$branch" --repo "$main" || budget_rc=$?
-    ((budget_rc != 1)) || die "$branch grows a doc that is over its budget: trim it, then land"
-    ((budget_rc == 0)) || die "the doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then land"
-  fi
   if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
     proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || die "unknown tier $tier (none, static, unit, integration, components, full)"
     { read -r proposal; read -r proposal_why; read -r tier_status; } <<< "$proposed"
@@ -562,7 +584,7 @@ fi
 # trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
 # a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
 # drift is measured against origin.
-watch_seen=""
+watch_seen="" watch_conflict=""
 trunk_needs_sync() {
   local now go why
   if [[ $drift_ref == origin/* ]]; then git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null || return 1; fi
@@ -575,14 +597,22 @@ trunk_needs_sync() {
     return 0
   fi
   IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
-  [[ $go != go ]] || return 1
+  if [[ $go == go ]]; then
+    # A move whose merge conflicts stops the gate too (watch_conflict: run_gate
+    # refuses once the run is cancelled), not after the run (RISA-1588).
+    merge_conflicts || return 1
+    watch_conflict=1
+    resync_why="the merge with $drift_ref conflicts, while CI ran"
+    return 0
+  fi
   resync_why="$why, while CI ran"
 }
 # run_gate → the CI gate on the tip, just before the merge. A refusal exits with
 # the verdict's code; nothing has landed. The watcher: while the gate waits, a look
 # at the trunk every RISA_LAND_WATCH seconds (30; off for none); a move only a sync
 # fixes stops the gate, cancels the tip's run (ci cancel) and returns with
-# resync_why set, for land_sync and a fresh run. In the landing queue each tick asks
+# resync_why set, for land_sync and a fresh run; a move whose merge conflicts
+# stops it the same way, then refuses (watch_conflict). In the landing queue each tick asks
 # the entry's place first (queue_place): no longer the head, the gate stops the same
 # way and returns with queue_back set, for queue_reenter.
 run_gate() {
@@ -616,6 +646,7 @@ run_gate() {
         echo "$drift_ref moved under the gate ($resync_why): stopping its run"
       fi
       (cd "$main" && node "$ci_bin" cancel "$tip0") || echo "warning: couldn't cancel every run of ${tip0:0:7}" >&2
+      [[ -z $watch_conflict ]] || drift_refusal "the merge with $drift_ref conflicts"
       return 0
     done
   fi
