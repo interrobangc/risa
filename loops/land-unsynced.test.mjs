@@ -340,8 +340,14 @@ exit 0
         "moved",
       ]);
       execFileSync("git", ["-C", other, "push", "-q", "origin", "dev"]);
-      git("fetch", "-q", "origin", "dev");
-      git("merge", "-q", "--ff-only", "origin/dev");
+      // Local dev takes the move (land's sync merges it) without touching
+      // origin/dev: land's watcher alone fetches that ref, and a fetch of it here
+      // raced the watcher's ("cannot lock ref", RISA-1509). By path, not by the
+      // remote's name, so git updates no remote-tracking ref; into a ref of the
+      // test's own, not FETCH_HEAD, which the watcher's fetch rewrites.
+      const moved = "refs/test/moved";
+      git("fetch", "-q", "--no-write-fetch-head", join(root, "origin.git"), `dev:${moved}`);
+      git("merge", "-q", "--ff-only", moved);
       expect(await code, out).toBe(0);
       expect(out).toContain("moved under the gate");
       expect(out).toContain("cancelled run 902 on ci/components/prd-throwaway-x");
