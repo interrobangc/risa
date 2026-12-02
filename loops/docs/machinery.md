@@ -11,7 +11,7 @@ What runs `{{prd}}` (`loops/`).
 - **`{{prd}} dispatch`** ticks per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, session requests, context, stuck follow-ups, pickup, `tidy` per 6 h; asks tidy (the watchdog's too) retires done topics' and landed reports; `--pause --until RISA-n` lifts on release.
 - **The keep-alive** reopens a dead inbox and the backlog sessions homed here, and cycles a managed tender/coordinator a newer linked release's prompt changed (`release-cycle`).
 - **The tender** (`RISA_TENDER=off`) acts on `{{prd}} tend`, files reports, ingests, hands stalls to `{{prd}} coordinator` (hub only).
-- **Fixes lanes:** 1 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (a lone urgent item opens a `hotfix-urgent-<n>`, which holds a lane; `--wave-go fixes-urgent` forces a wave); idle end.
+- **Fixes lanes:** 1 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (a lone item: a `hotfix-urgent-<n>` lane; `--wave-go` forces a wave); idle end.
 - **The stuck watch** asks once per stalled orchestrator: **quiet** (no heartbeat 30 min), unhandled watch action, or **notified** (notice, no turn 10 min).
 - **The fleet,** at home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed prd/plan lanes rotate/reopen/resume; places offers. `{{prd}} fleet`, `fleet queue`.
 - **A start's account:** most headroom; dry: moves.
