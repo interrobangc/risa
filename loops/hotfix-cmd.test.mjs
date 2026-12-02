@@ -7,7 +7,7 @@
 // item refuses, and so does one a hotfix whose worktree still lives claimed; once that
 // worktree is gone, another hotfix re-takes it. From the check to the claim the item is
 // reserved (RISA-1735): a start whose reservation names a live pid refuses another, a
-// dead one's is taken over, and any end lets it go. A given brief starts with the item's
+// dead one's is taken over under a lock (RISA-1742), and any end lets it go. A given brief starts with the item's
 // id (RISA-1736). A throwaway repo with the fixture backlog, new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
@@ -20,6 +20,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -177,13 +178,28 @@ describe("prd.sh hotfix: the name check and --item", () => {
     rmSync(join(loops, ".hotfix-items/B-3"));
   });
 
-  it("takes over a dead start's reservation; a given brief starts with the item id (RISA-1735, RISA-1736)", () => {
+  it("takes over a dead start's reservation only under the takeover lock (RISA-1742)", () => {
     symlinkSync("999999 other", join(loops, ".hotfix-items/B-3"));
+    // Another start is taking it over: this one refuses, leaving the dead link to it.
+    const lock = join(loops, ".hotfix-items/B-3.takeover");
+    mkdirSync(lock);
+    const r = prd("v", "--item", "B-3", "--by", "agent", "--open");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("B-3 is being taken by another start: nothing made");
+    expect(existsSync(join(loops, "hotfix-v"))).toBe(false);
+    // A lock its maker left past 10 s goes: the next test's start takes the item over.
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+  });
+
+  it("takes over a dead start's reservation; a given brief starts with the item id (RISA-1735, RISA-1736)", () => {
+    expect(existsSync(join(loops, ".hotfix-items/B-3.takeover"))).toBe(true);
     const r = prd("v", "--item", "B-3", "--by", "agent", "--open", "Keep the draft on blur");
     expect(r.status, r.out).toBe(0);
     expect(opened()).toContain(` hotfix v ${quoted("B-3: Keep the draft on blur")})"`);
     expect(show("B-3")).toContain("Hotfix hotfix-v opened by agent");
     expect(reserved("B-3")).toBe(false);
+    expect(existsSync(join(loops, ".hotfix-items/B-3.takeover"))).toBe(false);
   });
 
   it("re-takes the item once the first hotfix's worktree is gone", () => {

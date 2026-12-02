@@ -117,6 +117,21 @@ describe("homeStep: the home's start", () => {
     expect(step({ choice: null, offered }).offer).toBeNull();
   });
 
+  it("a lone urgent item's hotfix waits on a full lane cap or a busy machine, never offered or claimed (RISA-1743)", () => {
+    const c = claimer();
+    const hotfix = { action: "hotfix", topic: "fixes-urgent" };
+    const full = step({ choice: hotfix, laneRoom: { cap: 2, running: 2 }, claim: c.claim });
+    expect(full).toMatchObject({ start: false, offer: null, lines: [] });
+    expect(full.why).toBe("the machine's lane cap is full (2 of 2): its hotfix waits for a lane here");
+    expect(step({ choice: hotfix, gate: { busy: true }, claim: c.claim }).start).toBe(false);
+    expect(step({ choice: hotfix, laneRoom: { cap: 2, running: 1 }, claim: c.claim })).toMatchObject({
+      start: true,
+      offer: null,
+      lines: [],
+    });
+    expect(c.calls).toEqual([]);
+  });
+
   it("a refused claim skips the start, naming the holder", () => {
     const r = step({ claim: claimer({ holder: AWAY }).claim });
     expect(r).toMatchObject({ start: false, offer: null });

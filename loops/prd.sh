@@ -746,9 +746,20 @@ case $cmd in
         if [[ -n $holder ]] && kill -0 "${holder%% *}" 2>/dev/null; then
           die "hotfix: $1 is being taken by another start (hotfix-${holder#* }, pid ${holder%% *}): nothing made"
         fi
-        # Its start died before the claim: stale, taken over (unless another start just did).
+        # Its start died before the claim: stale, taken over under a lock (RISA-1742), so
+        # two starts meeting one dead holder can't both remove it and link their own: the
+        # second finds the first's link and refuses. A lock its maker left past 10 s goes.
+        local lock=$res.takeover
+        if ! _mkdir_excl "$lock"; then
+          _lock_older "$lock" 10 && rmdir "$lock" 2>/dev/null && _mkdir_excl "$lock" ||
+            die "hotfix: $1 is being taken by another start: nothing made"
+        fi
         [[ $(readlink "$res" 2>/dev/null) != "$holder" ]] || rm -f "$res"
-        ln -s "$$ $name" "$res" 2>/dev/null || die "hotfix: $1 is being taken by another start: nothing made"
+        if ! ln -s "$$ $name" "$res" 2>/dev/null; then
+          rmdir "$lock" 2>/dev/null || true
+          die "hotfix: $1 is being taken by another start: nothing made"
+        fi
+        rmdir "$lock" 2>/dev/null || true
       fi
       reserved=$res
       trap release_item EXIT
