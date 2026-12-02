@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **BREAKING: `land.batchWindow` is removed:** the batch code (`land-batch`, `land-candidate`, the journal's `batch` step) is gone and one landing path remains; a project setting `land.batchWindow` fails config as an unknown key until it drops the line (RISA-1537).
+- **`risa ship`'s merge-back holds its place in the landing queue:** a hold child renews its entry until the push, and a merge-back passed or dropped before its push rejoins and merges again. A project does nothing (RISA-1579).
+
 ## v0.6.10
 
 ### Changes a project may need to act on
