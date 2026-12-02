@@ -167,6 +167,34 @@ describe("deaths and the reopen ask", () => {
     expect(dstate()).toMatchObject({ reopens: {}, asked: {} });
     expect(openCalls()).toHaveLength(3);
   });
+
+  // RISA-1571: rm marks the record (removing) before its teardown; a session that ended with its
+  // worktree still there was closed on purpose, not a death.
+  it("a session ended through rm (its record marked removing, the worktree still there) is never reopened or asked about; one dead without it is", () => {
+    worktree("a", "prd/a");
+    worktree("b", "prd/b");
+    deadRecord("prd-a", { removing: "2026-01-01T00:59:00Z" });
+    deadRecord("prd-b");
+    setRows([
+      { topic: "a", state: "running" },
+      { topic: "b", state: "running" },
+    ]);
+    const first = ok();
+    expect(first).toMatch(
+      /a: its orchestrator ended through .* rm, its worktree left: not reopened \(.* rm a finishes it\)/,
+    );
+    expect(first).toContain("reopen prd-b: prd-b died (reopen 1 of 2)");
+    ok();
+    expect(ok()).toContain("filed ask a1");
+    expect(openCalls().slice(0, 2)).toEqual([
+      ["b", "--background"],
+      ["b", "--background"],
+    ]);
+    expect(askFile("a1")).toMatchObject({ topic: "b" });
+    expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
+    expect(dstate().reopens).toEqual({ "prd-b": 2 });
+    expect(ok()).toMatch(/a: its orchestrator ended through .* rm/);
+  });
 });
 
 describe("defaults on silence", () => {

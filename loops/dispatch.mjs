@@ -1525,6 +1525,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
         ...(r.record.bye ? { bye: r.record.bye } : {}),
+        ...(r.record.removing ? { removing: r.record.removing } : {}),
         ...(psFailed ? { unknown: true } : {}),
       })),
       asks: listAsks(p.asks),

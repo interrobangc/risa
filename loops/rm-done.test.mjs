@@ -4,7 +4,18 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { git, plan, MERGED, root, main, loops, run, backlog, useRotateRepo } from "./rotate-fixture.mjs";
+import {
+  git,
+  plan,
+  MERGED,
+  root,
+  main,
+  loops,
+  sessions,
+  run,
+  backlog,
+  useRotateRepo,
+} from "./rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -363,5 +374,25 @@ Intro.
     const rows = JSON.parse(backlog("prd", "list", "--json"));
     expect(rows.find((r) => r.topic === "fin").flags).toEqual(["hold"]);
     expect(rows.find((r) => r.topic === "fixes-x").hot).toEqual(["loops/", "docs/"]);
+  });
+
+  // RISA-1571: rm marks its session record before any teardown, so a session that ends while the
+  // worktree is still here (here, a removal git refuses) reads to the dispatcher as closed, not dead.
+  it("marks the topic's session record removing before its teardown, kept when the removal stops", () => {
+    prdWorktree("lck");
+    git(main, "worktree", "lock", join(loops, "lck"));
+    mkdirSync(sessions, { recursive: true });
+    const record = join(sessions, "prd-lck.json");
+    writeFileSync(record, JSON.stringify({ pid: 999_999, started: "2026-01-01T00:00:00Z", managed: true }));
+    const r = run("rm.sh", ["lck", "--force"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("locked");
+    expect(existsSync(join(loops, "lck"))).toBe(true);
+    const after = JSON.parse(readFileSync(record, "utf8"));
+    expect(after).toMatchObject({ pid: 999_999, managed: true });
+    expect(after.removing).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    git(main, "worktree", "unlock", join(loops, "lck"));
+    expect(run("rm.sh", ["lck", "--force"]).status).toBe(0);
+    expect(existsSync(record)).toBe(false);
   });
 });
