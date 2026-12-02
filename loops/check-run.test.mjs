@@ -5,11 +5,22 @@
 // finished quick or slice check (a fake clock and load, a fixture config with
 // the local measure armed). The slice's own check (check-hook.sh, RISA-1005): on
 // a slice branch of a sample repo whose plan names a slice's Check file, only that
-// file through the config's testFile. And the lease's default of two check slots.
+// file through the config's testFile. prd.sh check --quick on a failing typecheck
+// (RISA-1601): its code, and no passing line or record. And the lease's default of
+// two check slots.
 // The checks run in a throwaway repo on a named branch, never this checkout, whose
 // branch is empty on a detached one (a GitHub pull_request run, RISA-1085).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { parseLog } from "./check-times.mjs";
@@ -735,6 +746,81 @@ describe("the slice's own check (check-hook.sh)", () => {
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("sample check: slice HEAD\n");
       expect(r.stdout).not.toContain("test file:");
+    }
+  });
+});
+
+describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
+  // A sample repo whose check hook runs its typecheck, which prints "typecheck
+  // failed" and exits 3 (TC_EXIT moves it); a prd worktree (.loops/x, topic/x)
+  // and a slice worktree (.loops/x-1, part/x/1), each run through prd.sh check.
+  let main, prd, slice;
+  const g = (cwd, ...a) =>
+    execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    main = join(root, "tc-main");
+    makeRepo(main, {
+      files: {
+        "ci/tier-data.mjs": readFileSync(join(HERE, "../ci/tier-data.mjs"), "utf8"),
+        "tools/typecheck.sh": 'echo "typecheck failed"; exit "${TC_EXIT:-3}"\n',
+        "tools/tc-hook.sh": 'sh tools/typecheck.sh || exit\necho "hook tests ran"\n',
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
+    cfg.commands.typecheck = "sh tools/typecheck.sh";
+    cfg.hooks.check = "sh tools/tc-hook.sh";
+    writeFileSync(join(main, "risa.json"), `${JSON.stringify(cfg, null, 2)}\n`);
+    g(main, "commit", "-qam", "the typecheck hook");
+    prd = join(main, ".loops/x");
+    slice = join(main, ".loops/x-1");
+    g(main, "worktree", "add", "-q", "-b", "topic/x", prd);
+    g(main, "worktree", "add", "-q", "-b", "part/x/1", slice, "topic/x");
+  });
+  const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...base } = process.env;
+  const check = (cwd, extra = {}) =>
+    runGroup("bash", [join(main, "loops/prd.sh"), "check", "--quick", "tc"], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...base,
+        RISA_MACHINE_CONFIG: "",
+        RISA_CHECK_LOG: join(root, "tc-log"),
+        RISA_LEASE_ROOT: join(root, "tc-leases"),
+        RISA_LOAD_FILE: loadFile,
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_POLL: "0.02",
+        RISA_CHECK_LIMIT: "",
+        RISA_CHECK_SILENCE: "",
+        RISA_CHECK_BUDGET_LOAD: "1",
+        RISA_CLOCK_FILE: "",
+        TC_EXIT: "",
+        ...extra,
+      },
+    });
+  const record = (dir) => join(g(dir, "rev-parse", "--absolute-git-dir").trim(), "sample-checked");
+  const tcRuns = () => parseLog(readFileSync(join(root, "tc-log"), "utf8")).runs;
+
+  it("exits with the typecheck's code and writes no passing line or record, in a slice and a prd worktree", () => {
+    for (const dir of [slice, prd]) {
+      writeFileSync(record(dir), "a stale record\n");
+      const r = check(dir);
+      expect(r.status, r.stderr).toBe(3);
+      expect(r.stdout).toContain("typecheck failed\n");
+      expect(r.stdout).not.toContain("hook tests ran");
+      expect(r.stdout + r.stderr).not.toMatch(/check passed/);
+      expect(r.stderr).toMatch(/check failed \(exit 3\) on [0-9a-f]+: no passing record written/);
+      expect(existsSync(record(dir))).toBe(false);
+      expect(tcRuns().at(-1)).toMatchObject({ exit: 3 });
+    }
+  });
+
+  it("writes the passing line and record once the typecheck passes", () => {
+    for (const dir of [slice, prd]) {
+      const r = check(dir, { TC_EXIT: "0" });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("hook tests ran\n");
+      expect(r.stdout).toMatch(/^quick check passed on /m);
+      expect(readFileSync(record(dir), "utf8")).toMatch(/ quick /);
     }
   });
 });
