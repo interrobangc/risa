@@ -31,6 +31,10 @@
 // `sentAt`, the time createMessage stamps or, for a report from another machine, the
 // sender's clock: one picked up late may so be the coordinator's at once. One owner at a
 // time: while leftToTender holds the report is the tender's, after it the coordinator's.
+//
+// Any message left undone past UNDONE_MIN minutes (staleUndone, RISA_UNDONE_MIN) while a
+// coordinator is live is one the coordinator isn't reading: the tender nudges it once
+// per message (tend.mjs).
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,
@@ -369,6 +373,32 @@ export const leftToTender = (message, { tender, coordinator }, now = Date.now(),
   !!tender &&
   !!coordinator &&
   now < reportWindowEnd(message, reportMin);
+
+// ---- messages left undone too long ----
+
+/** How long a message may wait undone before the tender nudges a live coordinator, in minutes (RISA_UNDONE_MIN). */
+export const UNDONE_MIN = 30;
+
+/** The undone limit, in minutes: RISA_UNDONE_MIN (0 or more), else UNDONE_MIN. @param {NodeJS.ProcessEnv} [env] */
+export function undoneMinOf(env = process.env) {
+  const v = env.RISA_UNDONE_MIN;
+  const n = v == null || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : UNDONE_MIN;
+}
+
+/**
+ * The undone messages older than min minutes since their `sentAt`, oldest first
+ * (RISA-1493: a live coordinator not reading its mailbox). Pure.
+ * @template {{ id: string, sentAt: string, doneAt?: string | null }} M
+ * @param {M[]} messages @param {number} [now] @param {number} [min]
+ * @returns {M[]}
+ */
+export const staleUndone = (messages, now = Date.now(), min = UNDONE_MIN) =>
+  messages
+    .filter(
+      (m) => !m.doneAt && Number.isFinite(Date.parse(m.sentAt)) && now - Date.parse(m.sentAt) > min * 60_000,
+    )
+    .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt) || idOf(a) - idOf(b));
 
 /** Mark an undone message done; returns it. @param {string} dir @param {string} id @param {number} [now] */
 export function markDone(dir, id, now = Date.now()) {
