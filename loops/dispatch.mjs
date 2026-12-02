@@ -276,6 +276,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   rmdirSync,
   statSync,
   unlinkSync,
@@ -377,10 +378,13 @@ import {
   keepAnswerAction,
   keptKinds,
   hubConfigured,
+  workOffWhy,
 } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.mjs";
-import { listReleases } from "./releases.mjs";
+import { listReleases, newestRelease } from "./releases.mjs";
+import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
+import { PIN_BUMP_KIND, pinBumpBrief, pinBumpDue, pinMarkKey, pinRequestName } from "./pin-bump.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
@@ -403,6 +407,7 @@ import { archivedRowsOf, heldText } from "../backlog/registry.mjs";
 import { archiveText } from "../backlog/backlog-home.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
+  createRequest,
   readRequests,
   requestDecision,
   requestLine,
@@ -2823,6 +2828,96 @@ function holdStep(
   if (!r.ok) out(`pause lifted, but filing its report failed: ${(r.err || r.out).split("\n").pop()}`);
 }
 
+// ---- the pin bump ---------------------------------------------------------------
+
+/**
+ * @typedef {{ list: (opts: { env: NodeJS.ProcessEnv }) => { key: string, record: any }[],
+ *   put: (args: { key: string, record: any, at: string, env: NodeJS.ProcessEnv }) => unknown }} PinMarks
+ *   the hub's `pin-bump` marks, read and written (injected in tests)
+ */
+
+/** The hub's `pin-bump` marks, through loops/hub-kinds.mjs. @type {PinMarks} */
+const hubPinMarks = {
+  list: ({ env }) => listHubRecords({ kind: PIN_BUMP_KIND, env }),
+  put: ({ key, record, at, env }) => putHubRecord({ kind: PIN_BUMP_KIND, key, record, at, env }),
+};
+
+/**
+ * A project pinning `risaVersion` below the newest Risa release on the hub, with no mark for
+ * that version: files a `backlog pin-v<x>-<y>-<z>` session request with the bump's brief, then
+ * marks it on the hub. Nothing filed (the work switch off, a refused request): no mark, so a
+ * later tick tries again. A down hub (or any failed read) logs one line and skips the step.
+ */
+function pinStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   list: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[], marks: PinMarks }} */ {
+    env,
+    out,
+    list,
+    marks,
+  },
+) {
+  let config;
+  try {
+    config = loadConfig({ env }).config;
+  } catch {
+    return;
+  }
+  const pin = config.risaVersion ? String(config.risaVersion) : null;
+  const self = config.tool?.self === true;
+  if (!pin || self) return;
+  const project = projectName(env);
+  let version;
+  try {
+    const newest = newestRelease("risa", list({ env }));
+    version = pinBumpDue({
+      project,
+      pin,
+      newest: newest?.version ?? null,
+      marks: newest ? marks.list({ env }).map((r) => r.key) : [],
+      self,
+    });
+  } catch (e) {
+    out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
+    return;
+  }
+  if (!version || !project) return;
+  const name = pinRequestName(version);
+  const workOff = workOffWhy(g.facts.work);
+  if (workOff) {
+    out(`pin bump to v${version} not filed: ${workOff}`);
+    return;
+  }
+  const tmp = join(p.loops, `.pin-brief-${process.pid}-${Date.now()}.md`);
+  let request;
+  try {
+    writeFileSync(tmp, pinBumpBrief(version, pin));
+    request = createRequest(p.requests, { name, brief: tmp, from: null, now: g.facts.now });
+  } catch (e) {
+    out(`pin bump to v${version} not filed: ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+  const at = new Date(g.facts.now).toISOString();
+  try {
+    marks.put({
+      key: pinMarkKey(project, version),
+      record: { project, version, from: pin, request: request.id, at },
+      at,
+      env,
+    });
+  } catch (e) {
+    out(
+      `pin bump: request ${request.id} filed, but its mark wasn't written (${e instanceof Error ? e.message : String(e)})`,
+    );
+    return;
+  }
+  out(`pin bump: request ${request.id} filed (backlog ${name}: ${pin} to ${version})`);
+}
+
 // ---- the resume after a limit -----------------------------------------------------
 
 /** Files one report under the drain's session. Returns whether it was filed. */
@@ -3802,6 +3897,7 @@ export function tick(
     releases = /** @type {(opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[]} */ (
       listReleases
     ),
+    pinMarks = hubPinMarks,
   } = {},
 ) {
   const lines = [];
@@ -3825,6 +3921,10 @@ export function tick(
     updateState(p.state, (s) => void (s.lastTickAt = now));
     // The pause that lifts when its item ships (--pause --until), before the pick.
     if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
+    // The pin bump, after the hold step: a pause lifted this tick bumps the same tick. A
+    // machine with no hub (none configured, nothing injected) has no releases to read.
+    if (releases !== listReleases || hubConfigured(env))
+      pinStep(p, g, { env, out, list: releases, marks: pinMarks });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
     let settled = [];

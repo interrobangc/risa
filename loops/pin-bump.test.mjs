@@ -1,0 +1,169 @@
+// The pin bump (chore-automation slice 7, RISA-1500): the pure pinBumpDue, pinBumpBrief and
+// pinRequestName, and a dispatcher tick in this process over dispatch-fixture.mjs's repo
+// with an injected release listing and pin-bump marks. Projects and releases are fictional.
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sampleFoldersConfig } from "./config-fixture.mjs";
+import { HubDown } from "./hub-db.mjs";
+import { pinBumpBrief, pinBumpDue, pinMarkKey, pinRequestName } from "./pin-bump.mjs";
+import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+describe("pinBumpDue", () => {
+  const facts = { project: "bakery", pin: "0.1.0", newest: "0.2.0", marks: [], self: false };
+
+  it("names the newest version when it is above the pin and unmarked", () => {
+    expect(pinBumpDue(facts)).toBe("0.2.0");
+    expect(pinBumpDue({ ...facts, pin: "0.9.1", newest: "v0.10.0" })).toBe("0.10.0");
+    expect(pinBumpDue({ ...facts, marks: ["pantry@0.2.0", "bakery@0.1.5"] })).toBe("0.2.0");
+  });
+
+  it("is null for Risa's own repo, no pin and no release", () => {
+    expect(pinBumpDue({ ...facts, self: true })).toBeNull();
+    expect(pinBumpDue({ ...facts, pin: null })).toBeNull();
+    expect(pinBumpDue({ ...facts, newest: null })).toBeNull();
+  });
+
+  it("is null for a pin equal to or newer than the newest release", () => {
+    expect(pinBumpDue({ ...facts, pin: "0.2.0" })).toBeNull();
+    expect(pinBumpDue({ ...facts, pin: "0.3.0" })).toBeNull();
+  });
+
+  it("is null once the hub has a mark for the project and version", () => {
+    expect(pinBumpDue({ ...facts, marks: [pinMarkKey("bakery", "0.2.0")] })).toBeNull();
+  });
+});
+
+describe("pinBumpBrief and pinRequestName", () => {
+  it("the brief names the version, the pin and risaVersion", () => {
+    const brief = pinBumpBrief("0.2.0", "0.1.0");
+    expect(brief).toContain("risa install 0.2.0");
+    expect(brief).toContain("`risaVersion`");
+    expect(brief).toContain("~/.risa/releases/v0.2.0/CHANGELOG.md");
+    expect(brief).toContain("0.1.0");
+  });
+
+  it("names the request with dashes only", () => {
+    expect(pinRequestName("0.2.0")).toBe("pin-v0-2-0");
+    expect(pinRequestName("v1.10.3")).toBe("pin-v1-10-3");
+    expect(pinRequestName("1.0.0-rc.1")).toBe("pin-v1-0-0-rc-1");
+  });
+});
+
+describe("a dispatcher tick files the pin bump", () => {
+  useDispatchRepo();
+
+  // The tick reads some facts through process.env and the current folder, as a dispatcher
+  // in the fixture's main checkout would (dispatch-hold.test.mjs does the same).
+  /** @type {NodeJS.ProcessEnv} */
+  let saved = {};
+  let cwd = "";
+  let config = "";
+  beforeEach(() => {
+    saved = { ...process.env };
+    // The fixture project, pinning 0.1.0.
+    config = sampleFoldersConfig(testTempDir("pin-bump-config-"));
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    writeFileSync(config, `${JSON.stringify({ ...raw, risaVersion: "0.1.0" }, null, 2)}\n`);
+    Object.assign(process.env, env, { RISA_CONFIG: config });
+    cwd = process.cwd();
+    process.chdir(main);
+  });
+  afterEach(() => {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+
+  const requestsDir = () => join(loops, ".requests");
+  const requests = () =>
+    existsSync(requestsDir())
+      ? readdirSync(requestsDir())
+          .filter((f) => /^r\d+\.json$/.test(f))
+          .map((f) => JSON.parse(readFileSync(join(requestsDir(), f), "utf8")))
+      : [];
+  const rel = (/** @type {string} */ version, project = "risa") => ({
+    project,
+    version,
+    commit: `c0ffee${version.replace(/\D/g, "")}`,
+    items: [],
+  });
+
+  /** An in-memory hub of pin-bump marks. */
+  const hub = () => {
+    /** @type {Map<string, any>} */
+    const rows = new Map();
+    return {
+      rows,
+      list: () => [...rows].map(([key, record]) => ({ key, record })),
+      put: (/** @type {{ key: string, record: any }} */ { key, record }) => void rows.set(key, record),
+    };
+  };
+
+  /** One tick in this process; its lines. */
+  const tickWith = async (
+    /** @type {() => any[]} */ releases,
+    /** @type {ReturnType<typeof hub>} */ marks,
+    extra = {},
+  ) => {
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const e = { ...env, RISA_CONFIG: config, ...extra };
+    return tick(pathsOf(main, e), { env: e, say: () => {}, releases, pinMarks: marks }).lines.join("\n");
+  };
+
+  it("files one pin-v0-2-0 request and one mark, then none on later ticks", async () => {
+    const marks = hub();
+    const lines = await tickWith(() => [rel("0.2.0"), rel("0.1.0"), rel("9.0.0", "pantry")], marks);
+    expect(lines).toMatch(/pin bump: request r\d+ filed \(backlog pin-v0-2-0: 0\.1\.0 to 0\.2\.0\)/);
+    const filed = requests();
+    expect(filed).toHaveLength(1);
+    expect(filed[0].name).toBe("pin-v0-2-0");
+    expect(existsSync(join(requestsDir(), `${filed[0].id}.json`))).toBe(true);
+    expect(readFileSync(filed[0].brief, "utf8")).toContain("risa install 0.2.0");
+    expect([...marks.rows.keys()]).toEqual(["fixture@0.2.0"]);
+    expect(readdirSync(loops).filter((f) => f.startsWith(".pin-brief-"))).toEqual([]);
+
+    // The next tick: marked, so nothing more.
+    expect(await tickWith(() => [rel("0.2.0")], marks)).not.toContain("pin bump");
+    expect(requests()).toHaveLength(1);
+
+    // The request deleted (as a settled one is after a day): the mark still holds.
+    rmSync(requestsDir(), { recursive: true, force: true });
+    await tickWith(() => [rel("0.2.0")], marks);
+    expect(requests()).toHaveLength(0);
+    expect(marks.rows.size).toBe(1);
+  }, 60_000);
+
+  it("files nothing and writes no mark with the work switch off, then files once it is on", async () => {
+    const marks = hub();
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
+    const lines = await tickWith(() => [rel("0.2.0")], marks, { RISA_MACHINE_CONFIG: machine });
+    expect(lines).toContain("pin bump to v0.2.0 not filed: the work switch is off");
+    expect(requests()).toHaveLength(0);
+    expect(marks.rows.size).toBe(0);
+
+    await tickWith(() => [rel("0.2.0")], marks);
+    expect(requests().map((r) => r.name)).toEqual(["pin-v0-2-0"]);
+    expect(marks.rows.size).toBe(1);
+  }, 60_000);
+
+  it("files nothing for a pin at the newest release", async () => {
+    const marks = hub();
+    expect(await tickWith(() => [rel("0.1.0")], marks)).not.toContain("pin bump");
+    expect(requests()).toHaveLength(0);
+    expect(marks.rows.size).toBe(0);
+  }, 60_000);
+
+  it("skips the step with one line when the hub is down", async () => {
+    const marks = hub();
+    const lines = await tickWith(() => {
+      throw new HubDown("the hub can't serve the releases");
+    }, marks);
+    expect(lines.split("\n").filter((l) => l.startsWith("pin bump"))).toEqual([
+      "pin bump skipped: couldn't read the hub (the hub can't serve the releases)",
+    ]);
+    expect(requests()).toHaveLength(0);
+  }, 60_000);
+});
