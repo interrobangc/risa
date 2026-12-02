@@ -330,11 +330,13 @@ export function publishedIn(main, topic, env = process.env) {
 
 /**
  * The queue and the machine records from the store's last fetched copy (no network).
- * Throws the records' own errors (a claims or ranks file that can't be read).
- * @param {{ store: ReadStore, env?: Record<string, string | undefined>, now: number }} opts
+ * Throws the records' own errors (a claims or ranks file that can't be read), and the
+ * HubDown of digests on a hub that can't serve them (LOG takes its one line).
+ * @param {{ store: ReadStore, env?: Record<string, string | undefined>, now: number,
+ *   log?: (line: string) => void }} opts
  */
-export function queueNow({ store, env = process.env, now }) {
-  const digests = digestsNow({ store });
+export function queueNow({ store, env = process.env, now, log }) {
+  const digests = digestsNow({ store, env: /** @type {NodeJS.ProcessEnv} */ (env), log });
   const ranks = ranksNow({ store, env });
   const claims = claimsNow({ store });
   const records = machinesNow({ store, now });
