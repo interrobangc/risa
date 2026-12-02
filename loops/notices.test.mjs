@@ -297,6 +297,27 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     expect(prd(["notices"], { cwd: root }).stdout).toMatch(/landed y[\s\S]*landed z/);
   });
 
+  it("gate prints nothing on a slice branch and leaves the notice for the PRD's session (RISA-1479)", () => {
+    const slice = join(main, ".loops", "x-1");
+    if (!existsSync(slice)) git(main, "worktree", "add", "-q", "-b", "slice/x/1", slice, "prd/x");
+    createNotice(board, { text: "landed y: sync at your next wave boundary", session: "prd-y", topic: "y" });
+    const gate = (cwd) =>
+      spawnSync(process.execPath, [join(main, "loops/notice.mjs"), "gate", "--self", "prd-x"], {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, RISA_NOTICES_DIR: board },
+      });
+    const s = gate(slice);
+    expect(s.status, s.stderr).toBe(0);
+    expect(s.stdout).toBe("");
+    const p = gate(wt);
+    expect(p.status, p.stderr).toBe(0);
+    expect(p.stdout).toMatch(
+      /^notice n1 from prd-y \(y, \d+s ago\): landed y: sync at your next wave boundary\n$/,
+    );
+    expect(gate(wt).stdout).toBe("");
+  });
+
   it("prints at most five lines", () => {
     for (let i = 0; i < 7; i++) createNotice(board, { text: `other ${i}`, session: `prd-o${i}` });
     const r = prd(["sync"]);

@@ -6,7 +6,9 @@
 //   notices --done <id>                              withdraw one
 //   gate [--self <session>]   (prd.sh, before check, sync, slice, browser, pr, ready and land)
 //                             other sessions' live notices, newest first, five lines at most;
-//                             each shown to a session once (none: every call lists them all)
+//                             each shown to a session once (none: every call lists them all);
+//                             from a slice branch nothing: notices are for top-level
+//                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
 //   status                    (ls.sh) every live notice under a heading
 //
 // The directory is RISA_NOTICES_DIR (prd.sh sets the main checkout's
@@ -15,7 +17,8 @@
 // --here-topic. `gate` and `status` never fail: whatever goes wrong (an
 // unreadable directory, a broken file), they print nothing and exit 0, so they
 // can't change the exit code of the command they decorate.
-import { toolCmd } from "./config.mjs";
+import { execFileSync } from "node:child_process";
+import { branchKinds, toolCmd } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 import {
   NoticeError,
@@ -79,6 +82,29 @@ function notices(argv) {
   console.log(opts.json ? JSON.stringify(live, null, 2) : formatNotices(live));
 }
 
+// Whether the checkout in the current directory is on a slice branch (the
+// config's slice prefix, `slice/` when it can't be read): a slice's own commands
+// print no notices, which only its orchestrator can act on (RISA-1479).
+function onSliceBranch() {
+  let branch = "";
+  try {
+    branch = execFileSync("git", ["branch", "--show-current"], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return false;
+  }
+  let prefix = "slice/";
+  try {
+    prefix = branchKinds().prefixes.slice || prefix;
+  } catch {
+    /* the default */
+  }
+  return branch !== "" && branch.startsWith(prefix);
+}
+
 // Never fails: prints what it can, else nothing.
 function quietly(fn) {
   try {
@@ -98,6 +124,7 @@ const main = (cmd, argv) => {
     const i = argv.indexOf("--self");
     const self = i >= 0 ? argv[i + 1] || null : null;
     try {
+      if (onSliceBranch()) return;
       const dir = process.env.RISA_NOTICES_DIR;
       const lines = dir ? sessionGateLines(dir, self) : [];
       if (lines.length) process.stdout.write(lines.map((l) => l + "\n").join(""));
