@@ -19,7 +19,11 @@
 //   SHLVL takes itself for an ssh session and sources ~/.bashrc, which can rewrite
 //   PATH. The wrapper runs with --norc --noprofile, and the env gets SHLVL=1 unless
 //   the caller's env sets it.
-import { spawnSync } from "node:child_process";
+// - spawnGroup(cmd, args, opts): the same, but spawn's: returns the running child
+//   (child.stopGroup() kills its group), the group killed when the test that made
+//   it finishes, at this process's exit, or by the watchdog at opts.limit seconds
+//   (default 120) when this process was killed first (RISA-1572).
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -115,6 +119,36 @@ export function runGroup(cmd, args = [], opts = {}) {
   if (hold && pgid) groups.add(pgid);
   else stopGroup();
   return Object.assign(r, { stopGroup });
+}
+
+/**
+ * spawn CMD ARGS detached in a process group of its own; returns the child. The
+ * group is killed at opts.limit seconds by a watchdog inside it, when the running
+ * test finishes, at this process's exit, or by child.stopGroup().
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {import("node:child_process").SpawnOptions & { limit?: number }} [opts]
+ */
+export function spawnGroup(cmd, args = [], opts = {}) {
+  const { limit = 120, env = process.env, ...rest } = opts;
+  const child = spawn(
+    "bash",
+    ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit), cmd, ...args],
+    {
+      ...rest,
+      env: env.SHLVL === undefined ? { ...env, SHLVL: "1" } : env,
+      detached: true,
+    },
+  );
+  const pgid = child.pid;
+  if (pgid) groups.add(pgid);
+  const stopGroup = () => pgid && killGroup(pgid);
+  try {
+    onTestFinished(stopGroup);
+  } catch {
+    // Not inside a test: the exit hook and the watchdog stand.
+  }
+  return Object.assign(child, { stopGroup });
 }
 
 process.on("exit", () => {
