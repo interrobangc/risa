@@ -1,6 +1,6 @@
 # Rules for every fix slice
 
-For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-test`, `fixes-perf`, `fixes-nit`; docs/backlog.md says which takes what). Each fix slice's `Reads` field names this file. Carried over from Caretook's with B-543 (2026-11-27), without its screen and browser-check rules.
+For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-test`, `fixes-perf`, `fixes-nit`; docs/backlog.md says which takes what). Each fix slice's `Reads` field names this file.
 
 ## Shape
 
@@ -13,6 +13,7 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 
 - A fix gets a test beside the module it changes (`*.test.mjs`), on the sample or fixture project or a throwaway git repo in the OS temp dir, never this checkout's own config or files.
 - Acceptance criteria name the tests ("unit test: …").
+- **A shell lock takes its folder with `_mkdir_excl` (`loops/lib.sh`), never the `mkdir` command:** CI's ubuntu-26.04 `mkdir` (uutils) isn't exclusive, so two racers both succeed; macOS can't reproduce it (RISA-1430, RISA-1593).
 
 ## Checks
 

@@ -51,8 +51,10 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * link (link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
  * services file (service-config.mjs's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
- * path in its child's env (RISA-1364); no tailscale (NO_TAILSCALE); none of a session's state variables. Everything
- * else passes through.
+ * path in its child's env (RISA-1364); no hub (machine.mjs hubUrlOf's RISA_HUB_URL empty:
+ * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
+ * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
+ * session's state variables. Everything else passes through.
  */
 export function hermeticEnv(env) {
   const out = {};
@@ -66,6 +68,7 @@ export function hermeticEnv(env) {
   out.RISA_CLAUDE_CONFIG = NO_CLAUDE_STATE;
   out.RISA_BIN_LINK = "";
   out.RISA_SERVICES_CONFIG = "";
+  out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
   return out;
 }
