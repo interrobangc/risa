@@ -157,7 +157,7 @@ describe("scaledWait", () => {
 
   // RISA-994: their waits failed under load on fixed clocks.
   it.each([
-    "land-unsynced.test.mjs",
+    "land-unsynced-fixture.mjs",
     "rotate.test.mjs",
     "rotate-standing.test.mjs",
     "rotate-into.test.mjs",
@@ -172,6 +172,20 @@ describe("scaledWait", () => {
     // A multiple of the base is still the scaled limit: land-unsynced's landings
     // take twice it, for the load a run builds after the file is collected (RISA-1219).
     expect(src).toMatch(/vi\.setConfig\(\{\s*testTimeout: scaledWait\((\d \* )?BASE\.testTimeout\)/);
+    expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
+  });
+
+  // RISA-1587: land-unsynced's tests split by theme take their limits from the
+  // fixture above (useUnsyncedRepo), and set no fixed clock of their own.
+  it.each([
+    "land-unsynced.test.mjs",
+    "land-unsynced-sync.test.mjs",
+    "land-unsynced-brake.test.mjs",
+    "land-unsynced-worktree.test.mjs",
+  ])("%s takes the fixture's scaled limits", (file) => {
+    const src = readFileSync(new URL(file, import.meta.url), "utf8");
+    expect(src).toMatch(/^useUnsyncedRepo\(\);$/m);
+    expect(src).not.toMatch(/setConfig|testTimeout|hookTimeout/);
     expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
   });
 });
