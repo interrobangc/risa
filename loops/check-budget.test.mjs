@@ -331,4 +331,26 @@ describe("expectedSeconds (the check lease's queue, RISA-1516)", () => {
     expect(expectedSeconds(r, { ...q, files: 40 })).toBe(280);
     expect(expectedSeconds(r, { ...q, files: 2 })).toBe(70);
   });
+  it("with three samples that logged their test files, is the median of the five nearest in files (RISA-1614)", () => {
+    const steps = (s) => [
+      { step: "static", seconds: 20 },
+      { step: "unit", seconds: s - 20 },
+    ];
+    const big = [300, 310, 320, 330, 340, 350, 360].map((s, i) =>
+      run(s, { branch: `slice/big/${i}`, filesRun: 50, stepTimes: steps(s) }),
+    );
+    const small = [40, 50, 60, 70].map((s, i) =>
+      run(s, { branch: `slice/small/${i}`, filesRun: 5, stepTimes: steps(s) }),
+    );
+    const all = [...big, ...small];
+    const sq = { ...q, steps: ["static", "unit"] };
+    // all slice checks' median is long; the nearest five (four of 5 files, one of 50) are short
+    expect(expectedSeconds(all, sq)).toBe(310);
+    expect(expectedSeconds(all, { ...sq, files: 6 })).toBe(60);
+    expect(expectedSeconds(all, { ...sq, files: 50 })).toBe(340);
+    // the newest of equally near ones; past the largest sample, scaled by the files
+    expect(expectedSeconds(all, { ...sq, files: 100 })).toBe(680);
+    // no files to run counts as one
+    expect(expectedSeconds(all, { ...sq, files: 0 })).toBe(60);
+  });
 });
