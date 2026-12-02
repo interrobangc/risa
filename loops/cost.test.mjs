@@ -1,6 +1,7 @@
 // cost.mjs: the pure parser, attribution, merge and summary, and the CLI against a
-// temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and, for the
-// ledger, a `pglite:` hub folder (RISA_HUB_URL). Every transcript here is made up.
+// temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one
+// `pglite:` hub folder for the file (RISA_HUB_URL), which the report and the ledger
+// read and write; a dead port stands in for a down hub. Every transcript here is made up.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,21 +9,37 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CI_COMMAND, attribute, formatCi, mergeRows, parseTranscript, summarise } from "./cost.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
-import { costRows } from "./hub-cost.mjs";
+import { costRows, putCostRows } from "./hub-cost.mjs";
 import { connect, migrate } from "./hub-db.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
+// Nothing listens on port 1.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 
-/** An assistant line of message ID. */
+// The file's one hub.
+const hubRoot = tempDir("cost-hub-");
+const HUB = `pglite:${hubRoot}`;
+beforeAll(async () => {
+  const db = await connect(HUB);
+  try {
+    await migrate(db);
+  } finally {
+    await db.end();
+  }
+}, 60_000);
+afterAll(() => removeTemp(hubRoot));
+
+/** An assistant line of message ID (at time AT when given). */
 const reply = (
   id,
-  { model = OPUS, input = 1, output = 2, read = 3, write = 4, branch = "", bash = [] } = {},
+  { model = OPUS, input = 1, output = 2, read = 3, write = 4, branch = "", bash = [], at = "" } = {},
 ) =>
   JSON.stringify({
     type: "assistant",
+    ...(at ? { timestamp: at } : {}),
     ...(branch ? { gitBranch: branch } : {}),
     message: {
       id,
@@ -173,7 +190,12 @@ describe("the CI turns", () => {
       mkdirSync(folder, { recursive: true });
       mkdirSync(main, { recursive: true });
       writeFileSync(join(folder, "s.jsonl"), jsonl(user("go", "prd/demo"), fixture));
-      const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: join(root, "projects") };
+      const env = {
+        ...process.env,
+        RISA_MAIN: main,
+        RISA_CLAUDE_PROJECTS: join(root, "projects"),
+        RISA_HUB_URL: HUB,
+      };
       const run = (...args) =>
         spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", ...args], { encoding: "utf8", env });
       const line = "demo: CI turns 20 (50%), 1 run, 20 per run\n";
@@ -292,20 +314,12 @@ describe("cost.mjs report and ledger", () => {
     return r.stdout;
   };
 
-  beforeAll(async () => {
+  beforeAll(() => {
     root = tempDir("cost-");
     main = join(root, "main.repo");
     projects = join(root, "projects");
     mkdirSync(main, { recursive: true });
-    const hub = join(root, "hub");
-    mkdirSync(hub);
-    const db = await connect(`pglite:${hub}`);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
-    env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: `pglite:${hub}` };
+    env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: HUB };
     const orch = folderOf("demo");
     // The orchestrator's session and its --continue copy, with a malformed line.
     put(join(orch, "s1.jsonl"), jsonl(user("start", "prd/demo"), reply("o1", { input: 10 }), "{oops"));
@@ -331,7 +345,7 @@ describe("cost.mjs report and ledger", () => {
     put(join(folderOf("plan-demo"), "p.jsonl"), jsonl(user("plan", "plan/demo"), reply("p1", { input: 7 })));
     // Another topic whose name is demo-<n>: not demo's slice 3.
     put(join(folderOf("demo-3"), "x.jsonl"), jsonl(user("other", "prd/demo-3"), reply("x1")));
-  }, 60_000);
+  });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   const expected = {
@@ -428,7 +442,7 @@ ${topics.map((t) => `| \`${t}\` | — | — | — | notes |`).join("\n")}
       mkdirSync(folderOf(w), { recursive: true });
       writeFileSync(join(folderOf(w), file), text);
     }
-    const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects };
+    const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: HUB };
     return (topic) => {
       const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", topic, "--json"], {
         encoding: "utf8",
@@ -456,5 +470,133 @@ ${topics.map((t) => `| \`${t}\` | — | — | — | notes |`).join("\n")}
   it("a plain planning worktree plan-a for topic a still counts as a's planning", () => {
     const report = setup("plain", "plan/a", { rows: ["a"] });
     expect(report("a")).toEqual({ planning: 1, orchestration: 1 });
+  });
+});
+
+describe("risa cost by day and by range, from the hub", () => {
+  const root = tempDir("cost-range-");
+  const main = join(root, "main.repo");
+  const projects = join(root, "projects");
+  /** @type {NodeJS.ProcessEnv} */
+  let env;
+  afterAll(() => removeTemp(root));
+  const run = (/** @type {string[]} */ args, e = env) =>
+    spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", ...args], { encoding: "utf8", env: e });
+  const cli = (/** @type {string[]} */ ...args) => {
+    const r = run(args);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return r.stdout;
+  };
+  const json = (/** @type {string[]} */ ...args) => JSON.parse(cli(...args, "--json"));
+  const row = (/** @type {string} */ id, /** @type {number} */ input, /** @type {string | null} */ at) => ({
+    id,
+    line: "orchestration",
+    model: OPUS,
+    input,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    at,
+  });
+
+  beforeAll(() => {
+    env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: HUB, HOME: root };
+    const project = loadConfig({ env }).config.name;
+    // The hub: tally's rows on three days and one undated.
+    putCostRows(
+      project,
+      "tally",
+      [
+        row("h1", 1, "2026-11-20T10:00:00.000Z"),
+        row("h2", 10, "2026-11-21T23:59:59.000Z"),
+        row("h3", 100, "2026-11-22T00:00:00.000Z"),
+        row("u1", 1000, null),
+      ],
+      { env },
+    );
+    // tally's live orchestrator: h2 again (on the hub too) and a new row on the 22nd.
+    const folder = join(projects, projectFolder(join(main, ".loops", "tally")));
+    mkdirSync(folder, { recursive: true });
+    const live = (/** @type {string} */ id, /** @type {number} */ input, /** @type {string} */ at) =>
+      reply(id, { input, output: 0, read: 0, write: 0, at });
+    writeFileSync(
+      join(folder, "s.jsonl"),
+      jsonl(
+        user("go", "prd/tally"),
+        live("h2", 10, "2026-11-21T23:59:59.000Z"),
+        live("l1", 10000, "2026-11-22T05:00:00.000Z"),
+      ),
+    );
+    // Ledger files: tally's (its rows on the hub) and stale's (never imported).
+    mkdirSync(join(main, ".loops/.cost"), { recursive: true });
+    for (const t of ["tally", "stale"])
+      writeFileSync(join(main, ".loops/.cost", `${t}.json`), JSON.stringify({ topic: t, rows: [] }));
+  }, 60_000);
+
+  const input = (/** @type {any} */ report) => report.total.models[OPUS]?.input ?? 0;
+
+  it("--day and --since/--until give exactly the matching rows' totals", () => {
+    expect(input(json("tally", "--day", "2026-11-21"))).toBe(10);
+    expect(input(json("tally", "--since", "2026-11-21", "--until", "2026-11-22"))).toBe(10110);
+    expect(input(json("tally", "--since", "2026-11-22"))).toBe(10100);
+    expect(input(json("tally", "--day", "2026-11-19"))).toBe(0);
+  }, 60_000);
+
+  it("counts a live transcript row and a hub row with the same id once", () => {
+    const all = json("tally");
+    expect(all.total.messages).toBe(5);
+    expect(input(all)).toBe(11111);
+  }, 60_000);
+
+  it("counts undated rows with no range, and in none with one", () => {
+    expect(input(json("tally"))).toBe(11111);
+    expect(input(json("tally", "--until", "2026-11-20"))).toBe(1);
+    expect(input(json("tally", "--since", "2026-11-20"))).toBe(10111);
+  }, 60_000);
+
+  it("--by-day prints one line per day in order, the undated last, then the not-imported line", () => {
+    const lines = cli("tally", "--by-day").trimEnd().split("\n");
+    expect(lines).toEqual([
+      expect.stringMatching(/^tally 2026-11-20: 1 messages; claude-opus-5-5 input 1,/),
+      expect.stringMatching(/^tally 2026-11-21: 1 messages; claude-opus-5-5 input 10,/),
+      expect.stringMatching(/^tally 2026-11-22: 2 messages; claude-opus-5-5 input 10100,/),
+      expect.stringMatching(/^tally undated: 1 messages; claude-opus-5-5 input 1000,/),
+      "not in the hub yet: stale (risa cost import)",
+    ]);
+    // Every topic in total, in a range: the dated days only.
+    const days = json("--by-day", "--since", "2026-11-20", "--until", "2026-11-22");
+    expect(days.days.map((/** @type {any} */ d) => [d.day, d.total.messages])).toEqual([
+      ["2026-11-20", 1],
+      ["2026-11-21", 1],
+      ["2026-11-22", 2],
+    ]);
+    expect(days.notImported).toEqual(["stale"]);
+  }, 60_000);
+
+  it("names a ledger file whose topic has no hub rows on the last line, not an imported one", () => {
+    const lines = cli().trimEnd().split("\n");
+    expect(lines.at(-1)).toBe("not in the hub yet: stale (risa cost import)");
+    expect(lines.some((l) => l.startsWith("tally: 5 messages;"))).toBe(true);
+    expect(json("tally").notImported).toEqual(["stale"]);
+  }, 60_000);
+
+  it("a dead hub: non-zero exit, the hub-down line, no table", () => {
+    for (const args of [["tally"], ["--by-day"]]) {
+      const r = run(args, { ...env, RISA_HUB_URL: DEAD });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toBe("");
+      expect(r.stderr.trim()).toMatch(/^cost: the hub is down, and nothing was reported: .+$/);
+    }
+  }, 60_000);
+
+  it("no hub configured: says it needs one, exit non-zero", () => {
+    const r = run(["tally"], { ...env, RISA_HUB_URL: "" });
+    expect(r).toMatchObject({ status: 1, stdout: "", stderr: "risa cost needs a hub (hub.url)\n" });
+  });
+
+  it("refuses a bad date and --day with --since", () => {
+    expect(run(["--day", "2026-13-01"]).status).toBe(2);
+    expect(run(["--day", "2026-11-20", "--since", "2026-11-20"]).status).toBe(2);
   });
 });
