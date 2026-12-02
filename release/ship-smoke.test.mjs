@@ -181,6 +181,46 @@ describe("smoke", () => {
     expect(r.out).not.toMatch(/install=/);
     git("worktree", "remove", "--force", installDir(BROKEN, home));
   }, 60_000);
+
+  /** The machine config with ACCOUNTS (and the shipping repo), as JSON. */
+  const withAccounts = (/** @type {unknown[]} */ accounts) =>
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: repo }], accounts }));
+
+  it("passes an install that stops only on this machine's account links, naming the problem (RISA-1521)", () => {
+    const main = join(home, ".claude");
+    const backup = join(home, ".claude-personal");
+    mkdirSync(join(main, "projects", "-x", "memory"), { recursive: true });
+    writeFileSync(join(main, "projects", "-x", "memory", "MEMORY.md"), "- a fictional memory\n");
+    // A real memory folder where the link goes: a skip, which the machine check fails on.
+    mkdirSync(join(backup, "projects", "-x", "memory"), { recursive: true });
+    writeFileSync(join(backup, "projects", "-x", "memory", "MEMORY.md"), "- its own fictional memory\n");
+    writeFileSync(join(backup, "daemon.log"), "");
+    withAccounts([
+      { name: "main", dir: main },
+      { name: "personal", dir: backup },
+    ]);
+    const dir = installDir(VERSION, home);
+    const r = smoke(VERSION);
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    const notes = r.out.split("\n").filter((l) => l.startsWith("note: "));
+    expect(notes).toEqual([
+      expect.stringMatching(
+        /^note: this machine's account links, not the release's: accounts: personal: skip {2}.*\/projects\/-x\/memory: a real folder, not replaced/,
+      ),
+    ]);
+    expect(r.out).toContain(`install=${dir}\n`);
+    git("worktree", "remove", "--force", dir);
+  }, 60_000);
+
+  it("still fails on a machine check failure other than account links", () => {
+    withAccounts([{ name: "not a name!", dir: join(home, ".claude") }]);
+    const r = smoke(VERSION);
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(`v${VERSION}'s loops/install.mjs install failed (exit 2)`);
+    expect(r.out).not.toMatch(/install=|note: /);
+    git("worktree", "remove", "--force", installDir(VERSION, home));
+  }, 60_000);
 });
 
 describe("notify", () => {
