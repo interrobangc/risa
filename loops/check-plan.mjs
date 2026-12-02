@@ -1,8 +1,9 @@
 // What `check` runs (the mode, the test files the diff itself adds or
 // edits, whether the tooling tests join) and the CI tier a landing should wait
 // for. Pure: changed files in, a plan out. The CLI at the bottom reads them from stdin,
-// or for --propose with --base computes them (git diff base...head). It checks its
-// flags before reading anything, so a wrong call exits 2 at once.
+// or for --propose with --base computes them (git diff base...head, from base's origin
+// copy when that is ahead, less the files head holds as the trunk had them: newerTrunk,
+// trunkOwned). It checks its flags before reading anything, so a wrong call exits 2 at once.
 //   node check-plan.mjs --mode slice|quick|full
 //   → three lines: mode, tooling (2 with the browser harness test, 1 without, 0
 //     for none), the diff's own integration and component test files (space-separated)
@@ -1169,6 +1170,58 @@ async function capped(wave, { repo, head, branch, standing }) {
   return waveProposal({ wave, whole, last, standing, waveTier });
 }
 
+/**
+ * The trunk ref a proposal measures from: BASE, or its upstream (else origin/BASE) when
+ * that is ahead of it, so a local trunk lagging the origin's a sync merged never counts
+ * the merged commits as the branch's own (RISA-1615).
+ * @param {(...a: any[]) => import("node:child_process").SpawnSyncReturns<string>} git
+ * @param {string} base
+ */
+function newerTrunk(git, base) {
+  if (git("show-ref", "--verify", "--quiet", `refs/heads/${base}`).status !== 0) return base;
+  for (const up of [`${base}@{upstream}`, `refs/remotes/origin/${base}`]) {
+    const r = git("rev-parse", "-q", "--verify", `${up}^{commit}`);
+    const sha = r.status === 0 ? r.stdout.trim() : "";
+    if (sha && git("merge-base", "--is-ancestor", base, sha).status === 0) return sha;
+  }
+  return base;
+}
+
+/**
+ * CHANGED less the files the branch holds as the trunk had them at some commit since
+ * their merge base: a copy taken from the trunk (sync's "take dev's CI lists", or a
+ * list a merge took dev's side of) is the trunk's change, not the branch's, so it
+ * raises no tier (RISA-1615).
+ * @param {(...a: any[]) => import("node:child_process").SpawnSyncReturns<string>} git
+ * @param {string[]} changed
+ * @param {{ mb: string, trunk: string, head: string }} refs
+ */
+function trunkOwned(git, changed, { mb, trunk, head }) {
+  const log = git("log", "--format=%x00%H", "--name-only", "--no-renames", `${mb}..${trunk}`);
+  if (log.status !== 0 || !changed.length) return changed;
+  /** @type {Map<string, string[]>} the trunk's commits touching each file */
+  const touched = new Map();
+  for (const entry of log.stdout.split("\0").filter(Boolean)) {
+    const [sha, ...files] = entry.split("\n").filter(Boolean);
+    for (const f of files) touched.set(f, [...(touched.get(f) ?? []), /** @type {string} */ (sha)]);
+  }
+  const both = changed.filter((f) => touched.has(f));
+  if (!both.length) return changed;
+  const asks = both.flatMap((f) => [`${head}:${f}`, ...(touched.get(f) ?? []).map((c) => `${c}:${f}`)]);
+  const r = git("cat-file", "--batch-check", { input: `${asks.join("\n")}\n` });
+  if (r.status !== 0) return changed;
+  const ids = r.stdout.split("\n").map((l) => (l.endsWith(" missing") ? "missing" : l.split(" ")[0]));
+  let at = 0;
+  const taken = new Set();
+  for (const f of both) {
+    const n = (touched.get(f) ?? []).length;
+    const mine = ids[at];
+    if (ids.slice(at + 1, at + 1 + n).includes(mine)) taken.add(f);
+    at += 1 + n;
+  }
+  return changed.filter((f) => !taken.has(f));
+}
+
 /** The CLI, after its arguments are checked. @param {{ propose: boolean, opts: Record<string, string> }} args */
 async function cli({ propose, opts }) {
   const repo = opts.repo || ".";
@@ -1190,15 +1243,22 @@ async function cli({ propose, opts }) {
   if (propose && base) {
     // The diff itself (base...head: from their merge base), so a proposal never
     // depends on what was piped in; the package.json contents compare from there too.
-    const git = (/** @type {string[]} */ ...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
-    const mb = git("merge-base", base, head);
+    /** @param {any[]} a git's arguments, then optionally spawnSync's options */
+    const git = (...a) => {
+      const o = typeof a.at(-1) === "object" ? a.pop() : {};
+      return spawnSync("git", ["-C", repo, ...a], { encoding: "utf8", ...o });
+    };
+    const trunkRef = newerTrunk(git, base);
+    const mb = git("merge-base", trunkRef, head);
     const diff = mb.status === 0 ? git("diff", "--name-only", "--no-renames", mb.stdout.trim(), head) : mb;
     if (diff.status !== 0) {
       console.error(diff.stderr.trim() || `can't diff ${base}...${head}`);
       process.exit(1);
     }
     base = mb.stdout.trim();
-    text = diff.stdout;
+    text = trunkOwned(git, diff.stdout.split("\n").filter(Boolean), { mb: base, trunk: trunkRef, head }).join(
+      "\n",
+    );
   } else {
     if (process.stdin.isTTY) {
       console.error(`pipe the changed files in${propose ? ", or pass --base" : ""}\n${USAGE}`);
