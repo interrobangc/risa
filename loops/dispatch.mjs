@@ -415,6 +415,7 @@ import {
   settleRequest,
 } from "./session-requests.mjs";
 import {
+  cwdOf,
   isLive,
   processOf,
   processTable,
@@ -1280,20 +1281,33 @@ function endSession(
 
 /**
  * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
- * the record is live, and every live claude under `session.sh <session>` (a reopen the
- * record doesn't name, or one left running after its worktree went). One running a call
- * (finish.mjs idleOf) is `busy`: never ended mid-call, the launch waits a tick. Pure.
+ * the record is live, and every live claude under `session.sh <session>` working in this
+ * project's checkout (a reopen the record doesn't name, or one left running after its
+ * worktree went): its cwd under the record's dir or MAIN (the main checkout, its `.loops/`
+ * worktrees within), so another project's session of the same name is never ended
+ * (RISA-1506). One running a call (finish.mjs idleOf) is `busy`: never ended mid-call, the
+ * launch waits a tick. Pure.
  * @param {string} session
  * @param {{ record: Record<string, any> | null, live: boolean,
  *   table: Map<number, { ppid: number, args: string }>, claude: string,
+ *   cwdOf: (pid: number) => string | null, main: string,
  *   heartbeats: { session: string, pid: number, running?: Record<string, { tool?: string }> }[] }} facts
  * @returns {{ end: { pid: number, headless: boolean }[], busy: { pid: number, tool: string }[] }}
  */
-export function supersededOf(session, { record, live, table, claude, heartbeats }) {
+export function supersededOf(session, { record, live, table, claude, cwdOf, main, heartbeats }) {
   const headless = live && (record?.headless === true || record?.headless === "true");
   const pids = new Set(live && Number(record?.pid) > 0 ? [Number(record?.pid)] : []);
+  const roots = [record?.dir, main]
+    .filter((d) => typeof d === "string" && d)
+    .map((d) => /** @type {string} */ (d).replace(/\/+$/, ""))
+    .filter(Boolean);
+  const ours = (/** @type {number} */ pid) => {
+    const cwd = cwdOf(pid);
+    return !!cwd && roots.some((r) => cwd === r || cwd.startsWith(`${r}/`));
+  };
   for (const pid of table.keys())
-    if (runs(table.get(pid)?.args ?? "", claude) && wrappedAs(pid, table, claude) === session) pids.add(pid);
+    if (runs(table.get(pid)?.args ?? "", claude) && wrappedAs(pid, table, claude) === session && ours(pid))
+      pids.add(pid);
   /** @type {{ pid: number, headless: boolean }[]} */ const end = [];
   /** @type {{ pid: number, tool: string }[]} */ const busy = [];
   for (const pid of pids) {
@@ -1328,7 +1342,21 @@ function endSuperseded(
     /* ps refused: the record alone */
   }
   const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
-  const { end, busy } = supersededOf(session, { record, live, table, claude: claudeName(env), heartbeats });
+  let main = p.main;
+  try {
+    main = realpathSync(p.main);
+  } catch {
+    /* gone: its path as given */
+  }
+  const { end, busy } = supersededOf(session, {
+    record,
+    live,
+    table,
+    claude: claudeName(env),
+    cwdOf,
+    main,
+    heartbeats,
+  });
   if (busy.length) {
     const calls = busy.map((b) => `pid ${b.pid} is running ${b.tool}`).join("; ");
     out(`  ${session}: waits a tick: the earlier ${session} is mid-call (${calls})`);
