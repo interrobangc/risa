@@ -114,6 +114,12 @@
 //   backlog refresh [--no-fetch]        write the derived statuses (landed, staging, live)
 //   backlog commit [message]            commit hand edits of the files (backlog.md normalised)
 //   backlog doctor [--fix]              check the backlog; exit 1 on findings; --fix the safe ones
+//   backlog unblock [--dry-run] [--json] [--tell]   each blocked item whose wait landed (staging,
+//                                            live; another project's: finished there) or was dropped
+//                                            to triaged, waits cleared, with a note, in one commit
+//                                            (backlog/unblock.mjs); other projects' items from the fleet's
+//                                            digests; one it can't read stays blocked; --tell: one message
+//                                            to the project's backlog session naming the flipped items
 //   backlog archive [B-n…]              move landed, staging, live and dropped items to the archive
 //                                            (with ids only those; one that isn't finished refuses all)
 //   backlog path
@@ -214,6 +220,16 @@ const machineOf = process.argv[2] === "to-store" ? (await import("../loops/home.
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
 // Loaded only for the prefs commands.
 const prefsCopy = process.argv[2] === "prefs" ? await import("./prefs-copy.mjs") : null;
+// Loaded only for unblock: the pass, the fleet's digest reader and the message sender.
+const unblocking =
+  process.argv[2] === "unblock"
+    ? {
+        ...(await import("./unblock.mjs")),
+        fleetOf: (await import("../loops/fleet.mjs")).fleetOf,
+        send: (await import("../loops/message.mjs")).send,
+        storeNameOf: (await import("../loops/peers.mjs")).storeNameOf,
+      }
+    : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
 
@@ -282,6 +298,8 @@ function parseArgs(argv) {
         "keep",
         "new",
         "push",
+        "dry-run",
+        "tell",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -1987,6 +2005,114 @@ function usageLines(cmd) {
   return entries.flat();
 }
 
+// ---- unblock ----------------------------------------------------------------
+
+/**
+ * Other projects' digests, through the fleet's reader (whatever serves them); none when
+ * no blocked item waits on another project. A reader that fails, no store, or no digest
+ * for a waited-on project (a store that couldn't be fetched reads as none): one warning,
+ * and those waits stay unknown.
+ * @param {{ waits?: string, status: string }[]} items
+ * @returns {{ digests: Record<string, any>, warning: string | null }}
+ */
+function fleetDigests(items) {
+  const u = /** @type {NonNullable<typeof unblocking>} */ (unblocking);
+  const prefixes = [
+    ...new Set(
+      items
+        .filter((i) => i.status === "blocked" && i.waits && u.crossProject(i.waits, fmt.IDS.prefix))
+        .map((i) => String(i.waits).replace(/-\d+$/, "")),
+    ),
+  ];
+  if (!prefixes.length) return { digests: {}, warning: null };
+  const unknown = "other projects' waits stay unknown";
+  let fleet;
+  try {
+    fleet = u.fleetOf({ main: mainCheckout });
+  } catch (e) {
+    const why = String(e instanceof Error ? e.message : e).split("\n")[0];
+    return { digests: {}, warning: `the fleet's digests can't be read (${why}): ${unknown}` };
+  }
+  if (fleet.store === null) return { digests: {}, warning: `no inbox store: ${unknown}` };
+  const seen = new Set(Object.values(fleet.projects).map((d) => u.prefixOf(d?.items?.prefix)));
+  const missing = prefixes.filter((p) => !seen.has(p));
+  const warning = missing.length
+    ? `no fleet digest names ${missing.join(", ")} (the store ${fleet.store} couldn't be read, or that project writes none): their waits stay unknown`
+    : null;
+  return { digests: fleet.projects, warning };
+}
+
+/** The items, archive included, with their derived statuses, for waitState's `own`. */
+function ownWithStatuses(items) {
+  const all = [...items, ...(readArchive({ lenient: true })?.items ?? [])];
+  const status = containment(false);
+  status.prime(all);
+  return all.map((i) => ({ id: i.id, status: status(i) }));
+}
+
+/**
+ * `unblock`: every blocked item whose wait is met or dropped to triaged, with its note,
+ * in one write; nothing to flip writes nothing. `--tell`, once the write committed: one
+ * message to the project's backlog session naming them.
+ * @param {Record<string, any>} opts
+ */
+function unblock(opts) {
+  const u = /** @type {NonNullable<typeof unblocking>} */ (unblocking);
+  const before = read().items;
+  const { digests, warning } = fleetDigests(before);
+  if (warning) console.error(`backlog: unblock: ${warning}`);
+  const planOf = (/** @type {import("./format.mjs").Item[]} */ items) =>
+    u.unblockPlan(items, { own: ownWithStatuses(items), digests, prefix: fmt.IDS.prefix });
+  let plan = planOf(before);
+  if (plan.flips.length && !opts["dry-run"]) {
+    plan = write(
+      "unblock",
+      (p) => ({ ids: p.flips.map((f) => f.id), text: `unblock ${amend.idList(p.flips.map((f) => f.id))}` }),
+      (b) => {
+        // Again under the lock: what changed since the first read counts.
+        const p = planOf(b.items);
+        const date = today();
+        const by = who();
+        for (const f of p.flips) {
+          const it = fmt.find(b, f.id);
+          fmt.setField(it, "status", "triaged");
+          fmt.addNote(it, { text: /** @type {string} */ (f.note), by, date });
+        }
+        return p;
+      },
+    );
+  }
+  const flipped = opts["dry-run"] ? [] : plan.flips;
+  let told = null;
+  if (opts.tell && flipped.length) {
+    const text = `unblocked ${flipped.length === 1 ? "item" : "items"}, back to triaged: ${flipped
+      .map((f) => `${f.id} (${/** @type {string} */ (f.note).replace(/^unblocked: /, "")})`)
+      .join(", ")}`;
+    try {
+      told = u.send({ main: mainCheckout, project: u.storeNameOf(config), text, session: "backlog" });
+    } catch (e) {
+      console.error(`backlog: unblock: not told: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  if (opts.json)
+    return console.log(
+      JSON.stringify({
+        dryRun: !!opts["dry-run"],
+        items: plan.items.map(({ flip, ...r }) => ({ ...r, flipped: flip && !opts["dry-run"] })),
+        warning,
+        told,
+      }),
+    );
+  const verb = opts["dry-run"] ? "would unblock" : "unblocked";
+  for (const f of plan.flips)
+    console.log(`${f.id} ${verb}: ${/** @type {string} */ (f.note).replace(/^unblocked: /, "")}`);
+  if (!plan.flips.length) {
+    const held = plan.items.length;
+    console.log(`nothing to unblock${held ? ` (${held} still blocked)` : ""}`);
+  }
+  if (told) console.log(told);
+}
+
 /** Prints the usage (one command's, when it has lines) on stdout. */
 function printUsage(cmd) {
   const lines = (cmd && usageLines(cmd).length && usageLines(cmd)) || usageLines();
@@ -2001,6 +2127,7 @@ const FLAGS = {
   add: ["prd", "status", "note", "details", "anyway"],
   set: ["note", "archived"],
   note: ["archived"],
+  unblock: ["dry-run", "json", "tell"],
 };
 
 /** Refuses a `--flag` that `cmd` doesn't take (exit 2, with its usage lines). */
@@ -2313,6 +2440,8 @@ function main() {
       return plans(pos, opts);
     case "prefs":
       return prefs(pos, opts);
+    case "unblock":
+      return unblock(opts);
     case "archive": {
       const wanted = pos.length ? ids(pos) : [];
       const moved = write(

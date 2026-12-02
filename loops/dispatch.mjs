@@ -448,7 +448,7 @@ import {
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { backlogIds, branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -3566,6 +3566,15 @@ function releaseOf(main, config) {
   }
 }
 
+/** The project's id prefix with no dash (`SAMPLE`), or null when its config names none. */
+const idPrefixOf = (/** @type {Record<string, any>} */ config) => {
+  try {
+    return backlogIds(config).prefix.replace(/-$/, "");
+  } catch {
+    return null;
+  }
+};
+
 /**
  * The tick's digest step: the project's store and name, and a build that gathers the
  * account, the release, the usage reading, the open items and the charter, only when
@@ -3597,6 +3606,7 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, of
       items: JSON.parse(listed.out),
       charter: fleet.charterOf(p.main, config),
       offer,
+      prefix: idPrefixOf(config),
     });
   };
   const r = fleet.digestStep({
