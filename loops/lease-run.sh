@@ -7,8 +7,8 @@
 # minute to ten across every lane. So a load test takes a check lease first (it
 # waits its turn like a check; --expect S gives the queue its expected seconds,
 # as RISA_LEASE_EXPECT does, else the queue's rules stand), and runs with
-# RISA_FREE_CORES set to the cores the 1-minute load leaves free (at least 1):
-# the script starts no more workers than that. The command runs in a process
+# RISA_FREE_CORES set to the cores the 1-minute load leaves free (at least 1;
+# lease.sh's lease_free_cores): the script starts no more workers than that. The command runs in a process
 # group of its own; when it ends, fails or is stopped (TERM, INT), that group
 # and every process under the command get TERM, then KILL for any left after
 # RISA_LEASE_KILL_WAIT seconds (default 5), then the lease is released.
@@ -16,18 +16,6 @@
 
 # shellcheck source=lease.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lease.sh"
-
-# lease_free_cores → the cores minus the 1-minute load, rounded up; at least 1.
-lease_free_cores() {
-  local cores l1 busy
-  cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 1)
-  [[ $cores =~ ^[0-9]+$ ]] || cores=1
-  read -r l1 _ <<< "$(load_avg)"
-  busy=${l1%%.*}
-  [[ $busy =~ ^[0-9]+$ ]] || busy=0
-  [[ $l1 == *.* && ${l1#*.} =~ [1-9] ]] && busy=$((busy + 1))
-  echo $((cores - busy > 0 ? cores - busy : 1))
-}
 
 lease_run_usage() { sed -n '2,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
