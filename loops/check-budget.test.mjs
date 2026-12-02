@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { budgetBasis, checkBudget, describeBudget, hardLimit } from "./check-budget.mjs";
+import { budgetBasis, checkBudget, describeBudget, expectedSeconds, hardLimit } from "./check-budget.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -314,5 +314,21 @@ describe("check-budget.mjs CLI", () => {
       RISA_CHECK_SILENCE: "60",
     });
     expect(r.stdout.split("\n")[0]).toBe("300 60");
+  });
+});
+
+describe("expectedSeconds (the check lease's queue, RISA-1516)", () => {
+  const q = { mode: "slice", branch: "slice/short/4", worktree: "short-4" };
+  it("is the median of the same topic's passing runs when it has two, else of all with three, else null", () => {
+    const long = runs([300, 320, 340], { branch: "slice/long/1" });
+    expect(expectedSeconds(long, q)).toBe(320);
+    expect(expectedSeconds([...long, ...runs([60, 80], { branch: "slice/short/2" })], q)).toBe(70);
+    expect(expectedSeconds(long.slice(0, 2), q)).toBeNull();
+    expect(expectedSeconds(runs([60, 80], { exit: 1, branch: "slice/short/2" }), q)).toBeNull();
+  });
+  it("is at least the samples' seconds a test file times the files to run", () => {
+    const r = runs([60, 80], { branch: "slice/short/2", filesRun: 10 });
+    expect(expectedSeconds(r, { ...q, files: 40 })).toBe(280);
+    expect(expectedSeconds(r, { ...q, files: 2 })).toBe(70);
   });
 });
