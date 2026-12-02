@@ -24,7 +24,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installPlan, tagCommit } from "./install.mjs";
 import { relink } from "./link-check.mjs";
-import { cycleAfterRelink, cycleSessions } from "./release-cycle.mjs";
+import { keepAliveDecision } from "./keep-alive.mjs";
+import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { readRecord, writeRecord } from "./sessions.mjs";
 
@@ -287,7 +288,10 @@ describe("a new release cycles a managed tender and coordinator on an older prom
           .join(" ")} *) exit 1 ;; esac`,
       );
       script("end-session.sh", `echo "v${version} end $*" >> "$CYCLE_LOG"; echo "Ending $1."`);
-      script("open-session.sh", `echo "v${version} open $*" >> "$CYCLE_LOG"; echo "Opened $1."`);
+      script(
+        "open-session.sh",
+        `echo "v${version} open $*" >> "$CYCLE_LOG"; [ -z "$CYCLE_OPEN_FAIL" ] || exit 1; echo "Opened $1."`,
+      );
       return folder;
     };
     /** A main checkout under DIR named NAME, pinning PIN when given; its path. */
@@ -478,5 +482,75 @@ describe("a new release cycles a managed tender and coordinator on an older prom
       "release-cycle tender: left on v1.0.0 (its prompt changed in v1.1.0, but no terminal backend here can reopen it; left running)",
     ]);
     expect(readRecord(join(main, ".loops", ".sessions"), "tender")?.release).toBe("1.0.0");
+  });
+  it("targets the release the link runs for an unpinned repo, the fallback for a pinned one or no link", () => {
+    // A release changing only shell prompts never re-execs the dispatcher, so its own
+    // folder (the fallback) would stay the old release.
+    const f = fixture();
+    const old = f.release("1.0.0", { tender: "tend" });
+    const next = f.release("1.1.0", { tender: "tend better" });
+    mkdirSync(join(next, "bin"), { recursive: true });
+    writeFileSync(join(next, "bin", "risa"), "#!/usr/bin/env bash\n");
+    const alpha = f.repo("alpha");
+    const pinned = f.repo("pinned", "1.0.0");
+    const link = join(f.env.HOME, "link-risa");
+    const env = { ...f.env, RISA_BIN_LINK: link };
+    expect(cycleTarget({ main: alpha, fallback: old, env })).toBe(old);
+    symlinkSync(join(next, "bin", "risa"), link);
+    expect(cycleTarget({ main: alpha, fallback: old, env })).toBe(realpathSync(next));
+    expect(cycleTarget({ main: pinned, fallback: old, env })).toBe(old);
+    expect(cycleTarget({ main: alpha, fallback: old, env: { ...f.env, RISA_BIN_LINK: "" } })).toBe(old);
+  });
+
+  it("gives a cycled kind the start grace, so an immediate tick opens no second one; a failed reopen puts it back", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend" });
+    const next = f.release("1.1.0", { tender: "tend better" });
+    const main = f.repo("alpha");
+    const now = Date.parse("2026-11-01T12:00:00Z");
+    const earlier = { deaths: 0, openedAt: now - 3_600_000 };
+    /** @type {Record<string, any>} */
+    let keep = { tender: earlier };
+    const opening = (/** @type {string} */ kind) => {
+      const before = keep[kind];
+      keep = cycledEntry(keep, kind, now);
+      return () => void (keep = { ...keep, [kind]: before });
+    };
+    f.record(main, "tender", { managed: true, release: "1.0.0" });
+    const acts = cycleSessions({ main, root: next, env: f.env, live, landing: idle, tabs, opening });
+    expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "cycle"]]);
+    expect(keep.tender).toEqual({ deaths: 0, openedAt: now });
+    // The next tick, before the new tab wrote a live record: nothing more opens.
+    const tick = keepAliveDecision({
+      kinds: ["tender"],
+      sessions: [],
+      processes: [],
+      keep,
+      now: now + 5_000,
+    });
+    expect(tick.map((d) => [d.action, d.why])).toEqual([["none", "just opened"]]);
+
+    f.record(main, "tender", { managed: true, release: "1.0.0" });
+    keep = { tender: earlier };
+    const failed = cycleSessions({
+      main,
+      root: next,
+      env: { ...f.env, CYCLE_OPEN_FAIL: "1" },
+      live,
+      landing: idle,
+      tabs,
+      opening,
+    });
+    expect(failed.map((a) => [a.kind, a.action])).toEqual([["tender", "failed"]]);
+    expect(keep.tender).toEqual(earlier);
+    // Its grace long gone, the keep-alive reopens the ended session.
+    const after = keepAliveDecision({
+      kinds: ["tender"],
+      sessions: [],
+      processes: [],
+      keep,
+      now: now + 5_000,
+    });
+    expect(after.map((d) => d.action)).toEqual(["open"]);
   });
 });

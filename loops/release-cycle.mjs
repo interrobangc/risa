@@ -19,8 +19,13 @@
 // ended where no terminal backend can reopen it (host.mjs canOpenTabs): open-session.sh
 // would only print its command, so the session is left running and its line says why.
 //
-// One caller cycles: the dispatcher's tick (target: launchBin's folder, the release the
-// project launches on), not while paused, draining, limited or away from the home.
+// One caller cycles: the dispatcher's tick (target: cycleTarget, the release the `risa`
+// link runs for an unpinned repo, else launchBin's folder, the pinned release), not while
+// paused, draining, limited or away from the home. The link, not the dispatcher's own
+// folder: a release that changes only shell prompts never re-execs the dispatcher (its
+// code hash reads .mjs files), so its own folder would stay the old release. Each cycled
+// kind gets the keep-alive's start grace (OPENING: its keepAlive entry's openedAt), so
+// a tick before the new tab writes its record opens no second one.
 // install.mjs, once it relinked the machine's `risa` link to the new release, only says
 // (cycleAfterRelink): for each machine repo that runs the link (its pin unset or the new
 // release) and has its work switch on, each managed session on an older release, which
@@ -29,14 +34,21 @@
 //   cycleSessions({ main, root, … })   one line per kind it acted on or left; the acts
 //   cycleAfterRelink(folder, env, out)  a line per session the dispatcher will cycle
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "./config.mjs";
 import { landingUnder } from "./drain.mjs";
 import { canOpenTabs } from "./host.mjs";
 import { COORDINATOR_KIND, TENDER_KIND } from "./keep-alive.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
-import { compareVersions, machineRepos, releasesDir, versionParts } from "./link-check.mjs";
+import {
+  binLink,
+  compareVersions,
+  linkedVersion,
+  machineRepos,
+  releasesDir,
+  versionParts,
+} from "./link-check.mjs";
 import { workSwitch } from "./machine.mjs";
 import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions.mjs";
 
@@ -84,6 +96,39 @@ export function behind(record, live, target) {
 }
 
 /**
+ * The tool folder a cycle targets for MAIN: for a repo whose config pins no risaVersion,
+ * the folder the machine's `risa` link runs (its bin/risa's parent), when that resolves to
+ * a release; else FALLBACK (launchBin's folder: the pinned release, or the dispatcher's).
+ * @param {{ main: string, fallback: string, env?: Record<string, string | undefined> }} opts
+ */
+export function cycleTarget({ main, fallback, env = process.env }) {
+  try {
+    const path = configIn(main);
+    if (!path || loadConfig({ path, env }).config.risaVersion) return fallback;
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    return fallback;
+  }
+  const link = binLink(env);
+  if (!link || !linkedVersion(link)) return fallback;
+  try {
+    const folder = dirname(dirname(realpathSync(link)));
+    return releaseOf(folder) ? folder : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * KEEP (the dispatcher's keepAlive state) with KIND's entry marked opened at NOW, its
+ * deaths kept: a cycled session's start grace, as a keep-alive open sets. Pure.
+ * @param {Record<string, any> | undefined} keep @param {string} kind @param {number} now
+ */
+export function cycledEntry(keep, kind, now) {
+  return { ...keep, [kind]: { ...keep?.[kind], deaths: keep?.[kind]?.deaths ?? 0, openedAt: now } };
+}
+
+/**
  * MAIN's work switch (machine.mjs workSwitch), with MAIN's own config; off when that
  * config doesn't load.
  * @param {string} main @param {Record<string, string | undefined>} env
@@ -105,12 +150,15 @@ export function workOf(main, env) {
  * target tool folder). The rest are injected for tests: LIVE (a record's liveness),
  * LANDING (whether a pid runs a landing), RENDER (a release folder's prompt for a role,
  * or null when it can't be read), RUN (end-session.sh and open-session.sh), WORK (the
- * repo's work switch; off, nothing) and TABS (whether a terminal backend can reopen one).
+ * repo's work switch; off, nothing), TABS (whether a terminal backend can reopen one) and
+ * OPENING (called with a kind just before its reopen; the function it returns, if any,
+ * is called when that reopen fails).
  * @param {{ main: string, root: string, env?: Record<string, string | undefined>,
  *   sessions?: string, landingDir?: string, kinds?: string[], out?: (line: string) => void,
  *   run?: CycleRunner, live?: (record: any) => boolean, landing?: (pid: number) => boolean,
  *   render?: (root: string, role: string) => string | null,
- *   work?: { on: boolean, why: string }, tabs?: () => boolean }} opts
+ *   work?: { on: boolean, why: string }, tabs?: () => boolean,
+ *   opening?: (kind: string) => (() => void) | void }} opts
  * @returns {CycleAct[]}
  */
 export function cycleSessions({
@@ -127,6 +175,7 @@ export function cycleSessions({
   render,
   work,
   tabs = () => canOpenTabs(env),
+  opening = () => {},
 }) {
   const target = releaseOf(root);
   /** @type {CycleAct[]} */
@@ -204,10 +253,12 @@ export function cycleSessions({
       });
       continue;
     }
+    const undo = opening(kind);
     const opened = run("bash", [join(bin, "open-session.sh"), kind, "--background"], {
       cwd: main,
       env: cmdEnv,
     });
+    if (!opened.ok && typeof undo === "function") undo();
     act({
       kind,
       action: opened.ok ? "cycle" : "failed",
