@@ -12,6 +12,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa hotfix` refuses bad names and takes an item:** a reserved word (`list`, `help`, `rm`, `show`, `status`) or a name outside `^[a-z0-9][a-z0-9-]*$` refuses before any worktree; new `--item RISA-<n>` briefs from the item and claims it once the session opens, refusing an item done or held by a live hotfix. `loops/docs/hotfix.md` names the branch through a new `{{hotfix}}` placeholder (the project's `branches.prefixes.hotfix`), and with `roles.hotfix.replacement` the prompt carries the landing rule itself. A project does nothing (RISA-1654, RISA-1727, RISA-1728).
 - **A denied command ends that line of work:** the loop and orchestrator handbooks now say a command the permissions deny is reported (what, and what for) in the hand-off or to the orchestrator, coordinator or user, never reached another way (another tool or command, an exact path after a denied wildcard); only a command refused for chaining steps is split. An orchestrator briefs its slice agents the same. A project does nothing (RISA-1702).
 
+### Other changes
+
+- **`risa metrics escapes` sets common files aside:** a file changed by more than 10% of the landings read (and at least 3) no longer matches a bug by the files rule; reopen and named still match. The report adds a line counting them, and `--json` adds `common`. A project does nothing (RISA-1611).
+- **Every `risa land` refusal after its exit trap names a cause** in the run log's land-end event (stale-head, codex, docs-budget, precondition, resume, skeptic, tier, tip-moved, ci, queue, gh, beside drift, brake, time-gate, fence, usage); `loops/land-causes.test.mjs` fails on a `die` with none. A project does nothing (RISA-1663).
+- **One token weighting:** `node loops/token-price.mjs --weights [--json]` prints each model's input, output, cache-write and cache-read weights as fractions of Opus 5.5 input; `risa cost` and the analyses take theirs from it (a cache read weighs 0.05 on Opus 5.5). A project does nothing (RISA-1666).
+
 ## v0.6.10
 
 ### Changes a project may need to act on
