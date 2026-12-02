@@ -36,8 +36,9 @@
 //      all landed but its row stayed planned, RISA-1040) is never started; its reason says to mark it done
 //      or add items. The dispatcher never marks it done itself.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
-//      items (1 by default: no minimum, the user's word on RISA-1193; a gate, not
-//      a preference, when RISA_FIXES_MIN sets one). Two may run at once when rule 4 lets them (RISA-1032),
+//      items: the wave minimum (wave-min.mjs, RISA-1658; 3 by default), a gate, not a
+//      preference. Its go (facts.waveGo: `dispatch --wave-go`, the user's or the coordinator's)
+//      lets it start below the minimum. Two may run at once when rule 4 lets them (RISA-1032),
 //      but all fixes topics together hold at most fixesShare lanes: the lane cap - 1, or the one
 //      lane at a cap of 1, so a lane always stays for other work (the user, 2026-12-01). A start
 //      waits while they hold that many; nothing running ends (a reopen keeps its lane).
@@ -83,6 +84,7 @@
 import { awaitsAnswer } from "./asks.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { WORK_VAR } from "./machine.mjs";
+import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 
 /** A managed session that died is reopened this many times; the next death is an ask. */
 export const MAX_REOPENS = 2;
@@ -94,8 +96,8 @@ export const DISPATCH_SESSION = "dispatch";
 export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
-/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, RISA_FIXES_MIN. */
-export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: 1 };
+/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (wave-min.mjs). */
+export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
 /** The fixes topic that goes before all other work (rule 5): whatever the user or the backlog session deems urgent. */
 export const URGENT_TOPIC = "fixes-urgent";
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. @param {number} prds */
@@ -125,9 +127,11 @@ export const SHARE_WHY = "fixes topics hold";
  *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
- *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun> }} PickFacts
+ *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
+ *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo> }} PickFacts
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
- *   parked: the standing topics that closed with nothing runnable (standingMemory)
+ *   parked: the standing topics that closed with nothing runnable (standingMemory);
+ *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs)
  * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
  *   running topics that held hot files then; parked: it closed with those items untouched
@@ -497,7 +501,8 @@ export function pick(facts) {
     (r) => r.state === "planned" && !running.has(r.topic) && !landedWhy(r.topic) && !spent(r),
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
-  const short = (/** @type {PickRow} */ r) => standing(r) && !urgent(r) && (r.waiting ?? 0) < caps.fixesMin;
+  const short = (/** @type {PickRow} */ r) =>
+    standing(r) && !urgent(r) && (r.waiting ?? 0) < caps.fixesMin && !facts.waveGo?.[r.topic];
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
   const startPick = strong.find(urgent) ?? strong[0] ?? null;
@@ -560,7 +565,8 @@ export function pick(facts) {
     else if (r.state === "planned") {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
-      if (!why && short(r)) why = `${r.waiting ?? 0} waiting, under the fixes minimum of ${caps.fixesMin}`;
+      if (!why && short(r))
+        why = `${r.waiting ?? 0} waiting, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${startPick?.topic} starts first`;
@@ -587,7 +593,11 @@ export function pick(facts) {
           ? "flagged replan"
           : `${r.waiting} waiting, no plan yet`
         : flags(r).includes("standing")
-          ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}`
+          ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
+              !urgent(r) && (r.waiting ?? 0) < caps.fixesMin && facts.waveGo?.[r.topic]
+                ? `, under the wave minimum of ${caps.fixesMin} on ${goText(facts.waveGo[r.topic])}`
+                : ""
+            }`
           : "planned, and nothing stops it";
     return { action: chosen.action, topic: r.topic, why, reasons };
   }

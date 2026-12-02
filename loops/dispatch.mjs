@@ -23,6 +23,12 @@
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; drain.mjs drainHolds)
+//   dispatch --wave-min <n>|default  the wave minimum (wave-min.mjs, RISA-1658), read every tick: a
+//                                           non-urgent fixes topic starts, or cuts its next wave, only
+//                                           with N waiting
+//   dispatch --wave-go <topic> --by user|coordinator --why <text>   one wave of TOPIC below the
+//                                           wave minimum, logged with who and why; --wave-go <topic>
+//                                           none takes it back
 //
 // The actions:
 //   - start: `new.sh prd <topic>`, then a managed, run-through orchestrator
@@ -205,7 +211,8 @@
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
 //
-// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (1):
+// Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
+// a stored --wave-min, .loops/.wave-min, wins over it):
 // the pick's caps; RISA_LOAD_* (load-gate.mjs); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR; RISA_ITERM_APP (the host layer's, host.mjs: where iTerm2 is);
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.mjs); RISA_CLOCK_FILE (tests: epoch
@@ -370,7 +377,17 @@ import {
 } from "./finish.mjs";
 import { doneFlags, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
-import { briefProblem } from "./rotate.mjs";
+import { belowWave, briefProblem } from "./rotate.mjs";
+import {
+  GO_BY,
+  MAX_WAVE_MIN,
+  goText,
+  readGoes,
+  spendGo,
+  storeWaveMin,
+  waveMinOf,
+  writeGo,
+} from "./wave-min.mjs";
 import {
   START_GRACE_MS,
   clearKeepStops,
@@ -748,6 +765,8 @@ export function pathsOf(/** @type {string} */ main, env = process.env) {
     notices: env.RISA_NOTICES_DIR || join(loops, ".notices"),
     cap: join(loops, ".prd-cap"),
     allow: join(loops, ".drain-allow"),
+    waveMin: join(loops, ".wave-min"),
+    waveGo: join(loops, ".wave-go"),
     watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
     usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
     landing: env.RISA_LANDING_DIR || join(loops, ".landing"),
@@ -1535,8 +1554,9 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       caps: {
         prds: prdCapOf(p.cap, env).cap,
         planners: positive(env.RISA_MAX_PLANNERS, 1),
-        fixesMin: positive(env.RISA_FIXES_MIN, 1),
+        fixesMin: waveMinOf(p.waveMin, env).min,
       },
+      waveGo: readGoes(p.waveGo),
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
@@ -4973,6 +4993,10 @@ export function tick(
       // included, takes the record's (host.mjs claudeChoiceFor). None: today's choice.
       if (choice.action === "start") accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
+      // A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why.
+      const go = choice.action === "start" && belowWave(facts, topic) ? facts.waveGo?.[topic] : undefined;
+      if (go && spendGo(p.waveGo, topic))
+        out(`  ${topic}: below the wave minimum on ${goText(go)}; the go is spent`);
       if (choice.action === "start") {
         const run = standingRun(facts, topic);
         updateState(p.state, (s) => {
@@ -5022,8 +5046,9 @@ export function tick(
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
         out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
-        // A start that never ran closed nothing: no parking on it.
+        // A start that never ran closed nothing: no parking on it, and its go stays.
         if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
+        if (go) writeGo(p.waveGo, topic, go);
       }
       break;
     }
@@ -5130,6 +5155,10 @@ export function parse(
     restarted: /** @type {string | null} */ (null),
     cap: /** @type {string | null} */ (null),
     allow: /** @type {string | null} */ (null),
+    waveMin: /** @type {string | null} */ (null),
+    waveGo: /** @type {string | null} */ (null),
+    by: /** @type {string | null} */ (null),
+    why: /** @type {string | null} */ (null),
     reexec: /** @type {string | null} */ (null),
   };
   for (let i = 0; i < argv.length; i++) {
@@ -5162,15 +5191,36 @@ export function parse(
       const v = argv[++i] ?? "";
       if (v !== "none" && !allowableTopic(v)) throw new Error("--allow takes a topic, or none");
       o.allow = v;
+    } else if (a === "--wave-min") {
+      const v = argv[++i] ?? "";
+      if (v !== "default" && !(/^[1-9][0-9]?$/.test(v) && Number(v) <= MAX_WAVE_MIN))
+        throw new Error(`--wave-min takes a number from 1 to ${MAX_WAVE_MIN}, or default`);
+      o.waveMin = v;
+    } else if (a === "--wave-go") {
+      const v = argv[++i] ?? "";
+      if (!allowableTopic(v)) throw new Error("--wave-go takes a topic");
+      o.waveGo = v;
+      if (argv[i + 1] === "none") o.why = argv[++i];
+    } else if (a === "--by") {
+      const v = argv[++i] ?? "";
+      if (!GO_BY.includes(v)) throw new Error(`--by takes ${GO_BY.join(" or ")}`);
+      o.by = v;
+    } else if (a === "--why") {
+      o.why = (argv[++i] ?? "").trim();
+      if (!o.why) throw new Error("--why takes a reason");
     } else if (a === "--reexec") o.reexec = argv[++i] ?? "";
     // (internal: the old code's hash, passed by the re-exec)
     else if (a === "-h" || a === "--help") o.help = true;
     else
       throw new Error(
-        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --pause [<why>] [--until <id>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none)`,
+        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --pause [<why>] [--until <id>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
       );
   }
   if (o.until !== null && o.pause === null) throw new Error("--until goes with --pause");
+  if ((o.by !== null || o.why !== null) && o.waveGo === null)
+    throw new Error("--by and --why go with --wave-go");
+  if (o.waveGo !== null && o.why !== "none" && (o.by === null || o.why === null))
+    throw new Error("--wave-go takes --by user|coordinator and --why <text> (or none, to take it back)");
   return o;
 }
 
@@ -5236,6 +5286,35 @@ async function main() {
           : `${after.cap - running} more may start`
       }; ${holder ? `the dispatcher (pid ${holder}) reads it on its next tick` : "no dispatcher is running"}.`,
     );
+    return;
+  }
+  if (o.waveMin !== null) {
+    const now = nowOf();
+    const before = waveMinOf(p.waveMin);
+    mkdirSync(p.loops, { recursive: true });
+    storeWaveMin(p.waveMin, o.waveMin);
+    const after = waveMinOf(p.waveMin);
+    const line = `wave minimum ${after.min} (${after.from}; was ${before.min})`;
+    log([line], now);
+    const holder = lockHolder(p.lock);
+    console.log(
+      `${line}: a non-urgent fixes topic starts, or cuts its next wave, with ${after.min} waiting; ${holder ? `the dispatcher (pid ${holder}) reads it on its next tick` : "no dispatcher is running"}.`,
+    );
+    return;
+  }
+  if (o.waveGo !== null) {
+    const now = nowOf();
+    const topic = o.waveGo;
+    let line;
+    if (o.why === "none")
+      line = `${topic}: ${spendGo(p.waveGo, topic) ? "its wave go is taken back" : "had no wave go"}`;
+    else {
+      const go = { by: /** @type {string} */ (o.by), why: /** @type {string} */ (o.why), at: stamp(now) };
+      writeGo(p.waveGo, topic, go);
+      line = `${topic}: one wave below the wave minimum (${waveMinOf(p.waveMin).min}) on ${goText(go)}`;
+    }
+    log([line], now);
+    console.log(`${line}.`);
     return;
   }
   if (o.allow !== null) {

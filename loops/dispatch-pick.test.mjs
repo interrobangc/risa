@@ -481,7 +481,7 @@ describe("rule 5: fixes topics", () => {
       go({ rows: [run("fixes-a"), fixes("fixes-c", 5)], ...runningFacts(["fixes-a"]), caps: { prds: 3 } }),
     ).toMatchObject({ action: "start", topic: "fixes-c" });
     // A cap of 1: a fixes topic may take the one lane.
-    expect(go({ rows: [fixes("fixes-c", 1)], caps: { prds: 1 } }).topic).toBe("fixes-c");
+    expect(go({ rows: [fixes("fixes-c", 3)], caps: { prds: 1 } }).topic).toBe("fixes-c");
     const two = go({
       rows: [run("fixes-a"), fixes("fixes-c", 5)],
       ...runningFacts(["fixes-a"]),
@@ -542,9 +542,24 @@ describe("rule 5: fixes topics", () => {
     expect(whyOf(counted, "fixes-b")).toBe("fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)");
   });
 
-  it("by default one waiting starts: no minimum (RISA-1193)", () => {
-    expect(DEFAULT_CAPS.fixesMin).toBe(1);
-    expect(go({ rows: [fixes("fixes-ui", 1)] })).toMatchObject({ action: "start", why: "1 waiting fixes" });
+  it("by default three waiting start: the wave minimum (RISA-1658)", () => {
+    expect(DEFAULT_CAPS.fixesMin).toBe(3);
+    expect(go({ rows: [fixes("fixes-ui", 3)] })).toMatchObject({ action: "start", why: "3 waiting fixes" });
+    expect(go({ rows: [fixes("fixes-ui", 2)] }).action).toBe("none");
+  });
+
+  it("a go starts one below the wave minimum, and its why names who and why (RISA-1658)", () => {
+    const waveGo = { "fixes-ui": { by: "coordinator", why: "a stuck release", at: "2027-01-15T08:00:00Z" } };
+    expect(go({ rows: [fixes("fixes-ui", 1)], waveGo })).toMatchObject({
+      action: "start",
+      topic: "fixes-ui",
+      why: "1 waiting fixes, under the wave minimum of 3 on the coordinator's go (a stuck release)",
+    });
+    // Another topic's go lets nothing through; at the minimum the why says nothing of it.
+    expect(go({ rows: [fixes("fixes-ui", 1)], waveGo: { "fixes-bug": waveGo["fixes-ui"] } }).action).toBe(
+      "none",
+    );
+    expect(go({ rows: [fixes("fixes-ui", 3)], waveGo }).why).toBe("3 waiting fixes");
   });
 
   it("fewer than a set minimum waiting never starts, even when nothing else may (RISA-1193)", () => {
@@ -552,21 +567,27 @@ describe("rule 5: fixes topics", () => {
     const rows = [fixes("fixes-ui", 2), row("a", "planned")];
     const p = go({ rows, caps });
     expect(p.topic).toBe("a");
-    expect(whyOf(p, "fixes-ui")).toBe("2 waiting, under the fixes minimum of 3");
+    expect(whyOf(p, "fixes-ui")).toBe(
+      "2 waiting, under the wave minimum of 3 (a go: pnpm prd dispatch --wave-go fixes-ui)",
+    );
 
     const none = go({ rows: [fixes("fixes-ui", 2), row("a", "planned", { after: ["z"] })], caps });
     expect(none.action).toBe("none");
-    expect(whyOf(none, "fixes-ui")).toBe("2 waiting, under the fixes minimum of 3");
+    expect(whyOf(none, "fixes-ui")).toBe(
+      "2 waiting, under the wave minimum of 3 (a go: pnpm prd dispatch --wave-go fixes-ui)",
+    );
 
     const one = go({ rows: [fixes("fixes-ui", 1)], caps: { fixesMin: 2 } });
     expect(one.action).toBe("none");
-    expect(whyOf(one, "fixes-ui")).toBe("1 waiting, under the fixes minimum of 2");
+    expect(whyOf(one, "fixes-ui")).toBe(
+      "1 waiting, under the wave minimum of 2 (a go: pnpm prd dispatch --wave-go fixes-ui)",
+    );
     expect(go({ rows: [fixes("fixes-ui", 2)], caps: { fixesMin: 2 } }).topic).toBe("fixes-ui");
   });
 
   it("enough waiting starts in row order", () => {
-    expect(go({ rows: [fixes("fixes-ui", 1), row("a", "planned")] }).topic).toBe("fixes-ui");
-    expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 1)] }).topic).toBe("a");
+    expect(go({ rows: [fixes("fixes-ui", 3), row("a", "planned")] }).topic).toBe("fixes-ui");
+    expect(go({ rows: [row("a", "planned"), fixes("fixes-ui", 3)] }).topic).toBe("a");
   });
 
   it("the minimum is a setting", () => {
@@ -1153,7 +1174,11 @@ describe("a parked standing topic (RISA-1569)", () => {
   });
 
   it("is picked once the blocking topic ends", () => {
-    const p = go({ rows: [row("med-intervals-6", "done"), fixes(["RISA-1420", "RISA-1421"])], parked });
+    const p = go({
+      rows: [row("med-intervals-6", "done"), fixes(["RISA-1420", "RISA-1421"])],
+      parked,
+      caps: { fixesMin: 2 },
+    });
     expect(p).toMatchObject({ action: "start", topic: "fixes-bug" });
   });
 
