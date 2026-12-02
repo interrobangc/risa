@@ -623,12 +623,19 @@ const lookAlikeWords = (s) =>
   );
 
 /**
+ * A signal's tag, `[signal <key>]`: the link from a machine signal's report to
+ * its item (a local copy of the signal module's pattern).
+ */
+const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
+
+/**
  * The items most like `text`, best first: the same words, or at least two
  * shared content words making up SIMILAR_THRESHOLD of both, paths counted by
  * their base names. A long bullet is also compared by the title it would be
- * filed under.
+ * filed under. Text carrying a `[signal <key>]` tag matches an item whose
+ * title or notes carry the same tag exactly (score 1).
  * @param {string} text
- * @param {(Pick<Item, "id" | "status" | "prd" | "title"> & { archived?: boolean })[]} items
+ * @param {(Pick<Item, "id" | "status" | "prd" | "title"> & { notes?: string, archived?: boolean })[]} items
  * @returns {{ id: string, status: string, topic: string, title: string, archived: boolean, score: number }[]}
  */
 export function similarItems(text, items) {
@@ -636,11 +643,15 @@ export function similarItems(text, items) {
   if (!exact) return [];
   const words = lookAlikeWords(text);
   const titleWords = lookAlikeWords(titleFromBullet(text));
+  const key = SIGNAL_TAG.exec(text)?.[1];
+  const tag = key && `[signal ${key}]`;
   return items
     .map((it) => {
       const other = lookAlikeWords(it.title);
       const score =
-        foldedText(it.title) === exact ? 1 : Math.max(likeness(words, other), likeness(titleWords, other));
+        foldedText(it.title) === exact || (tag && (it.title.includes(tag) || (it.notes ?? "").includes(tag)))
+          ? 1
+          : Math.max(likeness(words, other), likeness(titleWords, other));
       return {
         id: it.id,
         status: it.status,
