@@ -20,7 +20,8 @@
 //                     value), turns CHANGELOG.md's `## Unreleased` into `## v<version>`
 //                     under a new empty one, stamps the version into each
 //                     FIRST_<NAME>_RELEASE constant of loops/db-cutover.mjs still
-//                     "unreleased" (stampFirstReleases), commits `chore(release): v<version>` and
+//                     "unreleased" (stampFirstReleases), refuses one set above <version>
+//                     (firstReleasesAbove), commits `chore(release): v<version>` and
 //                     pushes the branch. CI runs on that commit (requireReleaseCi: on
 //                     ci/<top tier>/release-v<version>, unless it passed already); red
 //                     tags nothing. Then the annotated tag on that same commit is made and
@@ -388,6 +389,27 @@ export const STAMPED = "loops/db-cutover.mjs";
  */
 export function stampFirstReleases(/** @type {string} */ text, /** @type {string} */ version) {
   return text.replace(/^(export const FIRST_[A-Z0-9_]+_RELEASE = ")unreleased(";)$/gm, `$1${version}$2`);
+}
+
+/**
+ * Each `FIRST_<NAME>_RELEASE` constant in TEXT holding a version above VERSION, as
+ * `FIRST_<NAME>_RELEASE = "<its version>"` (RISA-1475): a hand-set first release past the
+ * one shipping would make its cutover refuse every project pinning this release. One at or
+ * below VERSION, or still `unreleased`, passes.
+ */
+export function firstReleasesAbove(/** @type {string} */ text, /** @type {string} */ version) {
+  return [...text.matchAll(/^export const (FIRST_[A-Z0-9_]+_RELEASE) = "([^"]*)";$/gm)]
+    .filter(([, , v]) => versionParts(v) && compareVersions(v, version) > 0)
+    .map(([, name, v]) => `${name} = "${v}"`);
+}
+
+/** Refuses when TEXT sets a first release above VERSION (firstReleasesAbove). */
+export function requireFirstReleases(/** @type {string} */ text, /** @type {string} */ version) {
+  const above = firstReleasesAbove(text, version);
+  if (above.length)
+    refuse(
+      `${STAMPED} sets ${above.join(", ")}, above ${version}, the version shipping: set it to the release that ships it`,
+    );
 }
 
 /** CHANGELOG.md's text with `## Unreleased` become `## v<version>` under a new empty one. */
@@ -786,6 +808,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
       if (existsSync(cut)) {
         const was = readFileSync(cut, "utf8");
         const now = stampFirstReleases(was, version);
+        requireFirstReleases(now, version);
         if (now !== was) {
           writeFileSync(cut, now);
           staged.push(STAMPED);

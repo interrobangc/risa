@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { STAMPED, stampFirstReleases } from "./ship.mjs";
+import { Refusal, STAMPED, firstReleasesAbove, requireFirstReleases, stampFirstReleases } from "./ship.mjs";
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 const CONSTANT = /^export const FIRST_[A-Z0-9_]+_RELEASE = "([^"]*)";$/gm;
@@ -41,5 +41,30 @@ describe("stampFirstReleases", () => {
     const values = [...stampFirstReleases(real, "1.2.3").matchAll(CONSTANT)].map((m) => m[1]);
     expect(values.length).toBeGreaterThan(0);
     for (const v of values) expect(v).toMatch(VERSION);
+  });
+});
+
+describe("firstReleasesAbove (RISA-1475)", () => {
+  const text = (/** @type {string} */ v) =>
+    `// a sample module\nexport const FIRST_SAMPLE_RELEASE = "${v}";\nconst other = "9.9.9";\n`;
+
+  it("names a constant above the version shipping", () => {
+    expect(firstReleasesAbove(text("0.7.0"), "0.6.9")).toEqual(['FIRST_SAMPLE_RELEASE = "0.7.0"']);
+  });
+
+  it("returns nothing for one below, equal to or still unreleased", () => {
+    expect(firstReleasesAbove(text("0.6.1"), "0.6.9")).toEqual([]);
+    expect(firstReleasesAbove(text("0.6.9"), "0.6.9")).toEqual([]);
+    expect(firstReleasesAbove(text("unreleased"), "0.6.9")).toEqual([]);
+  });
+
+  it("the ship step refuses on such text, naming the constant and its version", () => {
+    expect(() => requireFirstReleases(text("0.7.0"), "0.6.9")).toThrow(Refusal);
+    expect(() => requireFirstReleases(text("0.7.0"), "0.6.9")).toThrow(
+      /FIRST_SAMPLE_RELEASE = "0\.7\.0".*0\.6\.9/,
+    );
+    expect(() =>
+      requireFirstReleases(stampFirstReleases(text("unreleased"), "0.6.9"), "0.6.9"),
+    ).not.toThrow();
   });
 });
