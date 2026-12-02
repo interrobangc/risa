@@ -86,7 +86,7 @@ function notices(argv) {
 // config's slice prefix, `slice/` when it can't be read): a slice's own commands
 // print no notices, which only its orchestrator can act on (RISA-1479).
 function onSliceBranch() {
-  let branch = "";
+  let branch;
   try {
     branch = execFileSync("git", ["branch", "--show-current"], {
       cwd: process.cwd(),
