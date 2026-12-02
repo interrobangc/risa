@@ -193,8 +193,9 @@ export function useLandRepo({ queue = false } = {}) {
 }
 
 // What buildTemplate copies from this checkout, beside this file's own code:
-// loops/ and ci/ without their tests, and the backlog/ modules but the command (a stub).
-const TEMPLATE_DIRS = ["loops", "ci"];
+// loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
+// queue's operations read on a live hub), and the backlog/ modules but the command (a stub).
+const TEMPLATE_DIRS = ["loops", "ci", "db"];
 const TEMPLATE_BACKLOG = backlogFiles().filter((f) => f !== "backlog.mjs");
 const copied = (src) => !src.endsWith(".test.mjs");
 const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;
