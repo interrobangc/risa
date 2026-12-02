@@ -8,8 +8,9 @@
 //   passed (it doubles from SCAN_SEC to BACKOFF_MAX_SEC and resets on a publish); else
 //   `wait`. With SCHEMA below FACTS_SCHEMA it never publishes. LINE is the hub state's
 //   change (publishing, hub down, hub old), once per change, null otherwise.
-// - tenderFacts({ machine, env, now, cache }): the facts: the `tender` fact (this release,
-//   this pid, when it started, SCAN_SEC), the sessions (state-scan.mjs scanSessions) and the
+// - tenderFacts({ machine, env, now, cache, hubNext, hubNow }): the facts: the `tender` fact
+//   (this release, this pid, when it started, SCAN_SEC, and hubNext and hubNow, the staged
+//   and current hub passwords' fingerprints, each left out when null), the sessions (state-scan.mjs scanSessions) and the
 //   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller).
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
@@ -17,8 +18,14 @@
 //   holder's lock is taken over, a live one's is not (message-pickup.mjs takeWatchLock).
 // - run({ env, connect, now, collect, sleep, once, rounds }): no hub URL (as hubEnv resolves
 //   it for hubCall) is one log line and 0; a held lock is 0; else the loop: collect, step,
-//   act, sleep SCAN_SEC. One hub connection; any hub error closes it and counts as down; a
-//   collect error is logged and the last facts kept. SIGTERM and SIGINT remove the lock,
+//   act, sleep SCAN_SEC. One hub connection, its URL resolved afresh (hubEnv) at each
+//   connect attempt, so a reconnect after a rotation uses the promoted `hub.url`; any hub
+//   error closes it and counts as down; a collect error is logged and the last facts kept.
+//   At each connect it puts its lasting row (records kind TENDER_KIND, key the machine's
+//   name, { release }); each scan while connected, unless its start-up ENV sets RISA_HUB_URL,
+//   it lists the hub's NEXT_KIND rows and hands them to stageFromHub (hub-rotate.mjs) with
+//   `hub.url` read at that scan, and its tender fact carries the hubNext and hubNow returned.
+//   Either failing is logged (URLs redacted) and never stops it. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
 //   Each round, on the hub's host (db-dump.mjs isHubHost), when nightlyDue says so from
 //   the dumps folder's state file, it starts `db-dump.mjs nightly` detached (START), the
@@ -41,7 +48,9 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn, loadConfig } from "./config.mjs";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "./db-dump.mjs";
-import { connect as connectHub, schemaOf } from "./hub-db.mjs";
+import { connect as connectHub, redact, schemaOf } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { NEXT_KIND, TENDER_KIND, stageFromHub } from "./hub-rotate.mjs";
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { hubEnv } from "./live-backend.mjs";
@@ -162,10 +171,27 @@ function reposOf(machine, env) {
 }
 
 /**
+ * FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure.
+ * @param {Fact[]} facts @param {{ hubNext?: string | null, hubNow?: string | null }} hub
+ * @returns {Fact[]}
+ */
+export function withHubFacts(facts, { hubNext = null, hubNow = null } = {}) {
+  return facts.map((f) => {
+    if (f.kind !== "tender") return f;
+    const { hubNext: _n, hubNow: _w, ...fact } = f.fact ?? {};
+    return {
+      ...f,
+      fact: { ...fact, ...(hubNext ? { hubNext } : {}), ...(hubNow ? { hubNow } : {}) },
+    };
+  });
+}
+
+/**
  * This machine's facts: the tender's, then one per session, then one per account.
  * @param {{ machine?: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
  *   now?: number, cache?: Map<string, any>, pid?: number, startedAt?: string,
- *   sessions?: (opts: any) => any[], accounts?: (opts: any) => any[] }} [opts]
+ *   sessions?: (opts: any) => any[], accounts?: (opts: any) => any[],
+ *   hubNext?: string | null, hubNow?: string | null }} [opts]
  *   sessions, accounts: the scans (scanSessions, scanAccounts), for tests
  * @returns {Fact[]}
  */
@@ -178,14 +204,19 @@ export function tenderFacts({
   startedAt = STARTED_AT,
   sessions = scanSessions,
   accounts = scanAccounts,
+  hubNext = null,
+  hubNow = null,
 } = {}) {
   const found = sessions({ machine, repos: reposOf(machine, env), now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
-  return [
-    { kind: "tender", key: "tender", fact: { release: releaseOf(), pid, startedAt, scanSec: SCAN_SEC } },
-    ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
-    ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
-  ];
+  return withHubFacts(
+    [
+      { kind: "tender", key: "tender", fact: { release: releaseOf(), pid, startedAt, scanSec: SCAN_SEC } },
+      ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
+      ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
+    ],
+    { hubNext, hubNow },
+  );
 }
 
 // ---- the lock -------------------------------------------------------------------
@@ -268,11 +299,16 @@ export function releaseLock(file, pid = process.pid) {
 
 // ---- the loop -------------------------------------------------------------------
 
-const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+/** TEXT with every URL's password masked (redact, anywhere in it). @param {string} text */
+const scrub = (text) => String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@/gi, (u) => redact(u));
+
+/** An error's message for the log, every URL in it redacted: a driver's may name one whole. */
+const message = (/** @type {unknown} */ e) => scrub(e instanceof Error ? e.message : String(e));
 
 /**
  * The tender: returns its exit code (0) once ROUNDS are done (ONCE: one); for ever otherwise.
- * @param {{ env?: Record<string, string | undefined>, connect?: (url: string) => Promise<any>,
+ * @param {{ env?: Record<string, string | undefined>,
+ *   connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>,
  *   now?: () => number, collect?: () => Fact[] | Promise<Fact[]>, sleep?: (ms: number) => Promise<any>,
  *   once?: boolean, rounds?: number, start?: (env: Record<string, string | undefined>) => number,
  *   hubHost?: (url: string) => Promise<boolean> }} [opts]
@@ -299,8 +335,11 @@ export async function run({
       /* the log is best effort */
     }
   };
-  const url = String(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? "");
-  if (!url) {
+  // The hub URL as hub calls get it, read afresh at each use: a rotation changes `hub.url`.
+  const hubUrl = () => String(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? "");
+  // Set by hand at start-up: never staged or promoted (the tool can't rewrite it).
+  const pinned = env[HUB_VAR] !== undefined;
+  if (!hubUrl()) {
     log("no hub URL on this machine: the state tender has nothing to publish to");
     return 0;
   }
@@ -343,7 +382,7 @@ export async function run({
 
   // The try's time is the state file's, never this loop's: a restarted tender starts none.
   const nightlyIfDue = async () => {
-    if (!(await hubHost(url))) return;
+    if (!(await hubHost(hubUrl()))) return;
     const dumps = dumpsDir(env);
     const s = nightlyState(dumps);
     const at = now();
@@ -354,6 +393,49 @@ export async function run({
     writeState(dumps, { ...s.state, try: { at: new Date(at).toISOString(), pid: 0 } });
     log(`started the nightly dump (pid ${start(env)})`);
   };
+
+  /** @type {{ hubNext: string | null, hubNow: string | null }} */
+  let hub = { hubNext: null, hubNow: null };
+  let hubFault = "";
+  /** The hub's NEXT_KIND rows staged and promoted from, `hub.url` read now; never throws. */
+  const scanHub = async () => {
+    if (pinned || !db) return;
+    let secret = "";
+    try {
+      const rows = await OPS["records.list"](db, { kind: NEXT_KIND });
+      const row = rows.find((/** @type {any} */ r) => typeof r?.record?.password === "string");
+      secret = row?.record?.password ?? "";
+      let current = null;
+      try {
+        current = loadMachineConfig({ env })?.hub?.url ?? null;
+      } catch {
+        current = null;
+      }
+      const next = stageFromHub({ rows, url: current, env });
+      if (next.hubNext && next.hubNext !== hub.hubNext)
+        log(`staged the hub's next password (fingerprint ${next.hubNext})`);
+      if (next.hubNow && hub.hubNow && next.hubNow !== hub.hubNow)
+        log(`switched hub.url to the staged password (fingerprint ${next.hubNow})`);
+      hub = next;
+      hubFault = "";
+    } catch (e) {
+      const text = message(e);
+      const line = `the hub's next password couldn't be read or staged: ${secret ? text.split(secret).join("***") : text}`;
+      // Once per change: a hub below the records migration would say it every scan.
+      if (line !== hubFault) log(line);
+      hubFault = line;
+    }
+  };
+  /** The lasting row saying this machine's tender holds the hub URL; never throws. */
+  const putTender = async () => {
+    try {
+      await OPS["records.put"](db, { kind: TENDER_KIND, key: machine, record: { release: releaseOf() } });
+    } catch (e) {
+      log(`the tender's row couldn't be put on the hub: ${message(e)}`);
+    }
+  };
+  /** The facts published: the tender fact carrying the hub's fingerprints. */
+  const shown = (/** @type {Fact[] | null} */ f) => (f && !pinned ? withHubFacts(f, hub) : f);
 
   /** @type {Fact[] | null} */
   let facts = null;
@@ -379,16 +461,19 @@ export async function run({
           await close();
         }
       }
-      let step = tenderStep(state, { now: now(), facts, connected: !!db, schema });
+      if (db && schema !== null && schema >= FACTS_SCHEMA) await scanHub();
+      let step = tenderStep(state, { now: now(), facts: shown(facts), connected: !!db, schema });
       state = step.state;
       if (step.line) log(state.hub === "down" && why ? `${step.line}: ${why}` : step.line);
       if (step.action === "connect") {
         try {
-          db = await connect(url);
+          db = await connect(hubUrl(), { env });
           schema = await schemaOf(db);
           why = "";
+          await putTender();
+          await scanHub();
           // Connected: publish in this round, not the next.
-          step = tenderStep(state, { now: now(), facts, connected: true, schema });
+          step = tenderStep(state, { now: now(), facts: shown(facts), connected: true, schema });
           state = step.state;
           if (step.line) log(step.line);
         } catch (e) {
@@ -398,7 +483,7 @@ export async function run({
       }
       if (step.action === "publish" && db && facts) {
         try {
-          await publishFacts(db, { machine, facts, ttlSec: TTL_SEC });
+          await publishFacts(db, { machine, facts: /** @type {Fact[]} */ (shown(facts)), ttlSec: TTL_SEC });
         } catch (e) {
           why = message(e);
           await close();

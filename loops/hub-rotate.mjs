@@ -18,7 +18,17 @@
 //   equals `hub.url`. Every other key and the file's mode are kept; two-space JSON written
 //   beside the file's real path and renamed onto it, so a symlinked config stays a symlink
 //   and racing promotions leave a valid file. Returns whether it changed anything.
-// Neither looks at RISA_HUB_URL: hub calls' children get it from `hub.url` (hubEnv), and
+// - NEXT_KIND / NEXT_KEY: the hub's `records` row that carries a rotation (`hub-next`,
+//   `fleet`): { password, fingerprint } while staging, { rotated: <fingerprint> } once the
+//   role's password changed, {} after a rotation that didn't finish. TENDER_KIND: each
+//   tender's lasting row, keyed by machine, { release }.
+// - stageFromHub({ rows, url, env }): ROWS, records.list's result for NEXT_KIND. A `fleet` row
+//   holding a string password whose fingerprint differs from the staged file's is staged
+//   against URL (default `hub.url`; a URL that isn't postgres is never staged); then a
+//   `rotated` equal to the staged fingerprint promotes. Returns { hubNext, hubNow }: the
+//   fingerprints of the staged file's and of `hub.url`'s passwords, null where there is
+//   none. A row of {}, no row or a malformed one changes nothing.
+// Neither stage nor promote looks at RISA_HUB_URL: hub calls' children get it from `hub.url` (hubEnv), and
 // connect (hub-db.mjs) passes the URL it tried as REFUSED. Passwords are never printed.
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -38,6 +48,12 @@ import { urlParts } from "./pg-tools.mjs";
 
 /** The staged file, under the home. */
 export const NEXT_URL_FILE = join(".risa", "hub-url-next");
+
+/** The hub's row carrying a rotation: its kind and key. */
+export const NEXT_KIND = "hub-next";
+export const NEXT_KEY = "fleet";
+/** Each tender's lasting row's kind, keyed by machine. */
+export const TENDER_KIND = "tender";
 
 /** @typedef {Record<string, string | undefined>} Env */
 
@@ -162,4 +178,43 @@ export function promote({ env = process.env, refused } = {}) {
   const next = { ...m.raw, hub: { ...m.raw.hub, url: staged.url } };
   writeAtomic(real, `${JSON.stringify(next, null, 2)}\n`, mode);
   return true;
+}
+
+/** The fingerprint of URL's password, or null (none, not a URL). @param {string | null} url */
+function passwordFingerprint(url) {
+  if (!url) return null;
+  try {
+    const { password } = urlParts(url);
+    return password ? fingerprintOf(password) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isPostgres = (/** @type {unknown} */ url) =>
+  typeof url === "string" && /^postgres(ql)?:\/\//i.test(url);
+
+/**
+ * Stage and promote from the hub's NEXT_KIND rows (the module's rule above).
+ * @param {{ rows?: { key: string, record: any }[] | null, url?: string | null, env?: Env }} opts
+ * @returns {{ hubNext: string | null, hubNow: string | null }}
+ */
+export function stageFromHub({ rows, url, env = process.env }) {
+  const row = (Array.isArray(rows) ? rows : []).find((r) => r?.key === NEXT_KEY)?.record;
+  if (row && typeof row === "object" && !Array.isArray(row)) {
+    const { password, rotated } = row;
+    const base = url ?? hubUrlIn(readMachine(env)?.raw);
+    if (
+      typeof password === "string" &&
+      password &&
+      isPostgres(base) &&
+      fingerprintOf(password) !== stagedFingerprint({ env })
+    )
+      stage({ url: /** @type {string} */ (base), password, env });
+    if (typeof rotated === "string" && rotated && rotated === stagedFingerprint({ env })) promote({ env });
+  }
+  return {
+    hubNext: stagedFingerprint({ env }),
+    hubNow: passwordFingerprint(hubUrlIn(readMachine(env)?.raw)),
+  };
 }
