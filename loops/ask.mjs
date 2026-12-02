@@ -118,7 +118,6 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   ARCHIVE_DAYS,
@@ -138,7 +137,6 @@ import {
   clock,
   createAsk,
   dismissAsk,
-  doneTopicsOf,
   factsPaths,
   formatAsks,
   formatAsksShort,
@@ -163,6 +161,7 @@ import {
   span,
   tenderLive,
   tidyAsks,
+  tidyFacts,
   validateAsk,
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
@@ -543,74 +542,6 @@ async function openRows(main) {
   const reg = text === null ? null : parseRegistry(text);
   if (reg?.format !== "new") return [];
   return reg.rows.filter((r) => !r.flags.includes("done")).map((r) => ({ topic: r.topic, after: r.after }));
-}
-
-/**
- * What `asks --tidy` retires reports on, from MAIN: doneTopics (asks.mjs doneTopicsOf: the
- * registry rows flagged done and the archive's rows), settledTopics (those and the rows the
- * registry's stateOf calls idle: standing, no prd worktree, no triaged item) and landed (a
- * commit is an ancestor of the local trunk or its origin copy). The backlog is read
- * in-process through its home with no fetch, as the bye check reads it; a missing or
- * unreadable backlog gives no topics, and a commit git can't place is not landed.
- * @param {string} main the project's main checkout
- * @returns {Promise<{ doneTopics: Set<string>, settledTopics: Set<string>, landed: (sha: string) => boolean }>}
- */
-async function tidyFacts(main) {
-  const config = loadConfig().config;
-  const trunk = config.branches.trunk;
-  const git = (/** @type {string[]} */ args) =>
-    execFileSync("git", ["-C", main, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  const seen = new Map();
-  const landed = (/** @type {string} */ sha) => {
-    if (!seen.has(sha))
-      seen.set(
-        sha,
-        [trunk, `origin/${trunk}`].some((ref) => {
-          try {
-            git(["merge-base", "--is-ancestor", sha, ref]);
-            return true;
-          } catch {
-            return false;
-          }
-        }),
-      );
-    return seen.get(sha);
-  };
-  try {
-    const reg = await import("../backlog/registry.mjs");
-    const { parse: parseBacklog } = await import("../backlog/format.mjs");
-    const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
-    const text = backlogText(config, main, { fetch: false });
-    const parsed = text === null ? null : reg.parseRegistry(text);
-    const rows = parsed?.format === "new" ? parsed.rows : [];
-    const doneTopics = doneTopicsOf(
-      rows,
-      reg.archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
-    );
-    const prd = config.branches.prefixes.prd;
-    let worktrees = new Set();
-    try {
-      worktrees = new Set(
-        [...git(["worktree", "list", "--porcelain"]).matchAll(/^branch refs\/heads\/(.+)$/gm)]
-          .map((m) => m[1])
-          .filter((b) => b.startsWith(prd))
-          .map((b) => b.slice(prd.length)),
-      );
-    } catch {
-      // no git: no worktrees
-    }
-    const waiting = new Map();
-    try {
-      for (const i of parseBacklog(text ?? "", { lenient: true }).items)
-        if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
-    } catch {
-      // no items section: none waiting
-    }
-    const idle = rows.filter((r) => reg.stateOf(r, { plans: new Set(), worktrees, waiting }) === "idle");
-    return { doneTopics, settledTopics: new Set([...doneTopics, ...idle.map((r) => r.topic)]), landed };
-  } catch {
-    return { doneTopics: new Set(), settledTopics: new Set(), landed }; // no backlog (or no backlog/ beside loops/)
-  }
 }
 
 async function asks(argv) {

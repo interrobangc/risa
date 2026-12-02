@@ -36,6 +36,9 @@
 // 75 means another one runs: no failure. State: .loops/.watchdog.json. It prints
 // a line only when its decision changes (launchd's log, .loops/.watchdog.log),
 // and it never fails: a reading or write that breaks is logged and it exits 0.
+// After deciding, unless --dry-run, it retires the reports the state has moved past
+// (retireReports: the asks tidy with the trunk check, RISA-1502), logging a count when
+// it retires any; a failed tidy is one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
 // (state-tender-start.mjs ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
@@ -44,7 +47,8 @@
 // lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain.mjs),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
-// RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_STATE_TENDER (off: no state tender),
+// RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
+// RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch-tick.mjs).
 import { toolCmd } from "./config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -236,7 +240,36 @@ export function pathsOf(/** @type {string} */ main, env = process.env) {
     intent: join(loops, ".dispatch-intent.json"),
     sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
     usage: env.RISA_USAGE_DIR || join(loops, ".usage"),
+    asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
   };
+}
+
+const daysKnob = (/** @type {string | undefined} */ v, /** @type {number} */ fallback) => {
+  const n = Number(v);
+  return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
+/**
+ * Retire the reports the state has moved past (RISA-1502): the asks tidy (asks.mjs tidyAsks)
+ * on MAIN's asks folder with `risa asks --tidy`'s facts (tidyFacts: the trunk check, the done
+ * and settled topics), so a landing report whose commit is on the trunk, or that a later
+ * landing report on its topic supersedes, is dismissed. CONFIG (tests) else MAIN's. Returns
+ * how many reports it retired.
+ * @param {string} main @param {NodeJS.ProcessEnv} [env] @param {{ config?: any, now?: number }} [opts]
+ */
+export async function retireReports(main, env = process.env, { config, now } = {}) {
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("./asks.mjs");
+  const { configPath, loadConfig } = await import("./config.mjs");
+  const facts = await tidyFacts(main, {
+    config: config ?? loadConfig({ path: configPath(env, main), env }).config,
+  });
+  const { expired } = tidyAsks(pathsOf(main, env).asks, {
+    now: now ?? nowOf(env),
+    ...facts,
+    reportDays: daysKnob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
+    archiveDays: daysKnob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
+  });
+  return expired.length;
 }
 
 /**
@@ -331,6 +364,13 @@ async function main() {
   }
   const line = `${d.action}: ${d.reason}`;
   if (line !== facts.state.lastLine || d.action === "recover") console.log(`${stamp(facts.now)} ${line}`);
+  // The asks tidy (RISA-1502); its failure is one line and never stops the recover decision.
+  try {
+    const n = await retireReports(mainDir, env);
+    if (n) console.log(`${stamp(nowOf(env))} asks: ${n} reports retired`);
+  } catch (e) {
+    console.log(`${stamp(nowOf(env))} couldn't tidy the asks: ${e instanceof Error ? e.message : String(e)}`);
+  }
   let code = null;
   // A stuck dispatcher: keep the intent to reopen (recover's own file), then stop it, so
   // recover reopens one and there are never two. One that won't stop is a failed recover.
