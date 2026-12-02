@@ -108,6 +108,8 @@ describe("land.sh on a store topic", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("unsaved edits (plan)");
     expect(r.stderr).toContain("plans save throwaway-x");
+    // The exit trap's queue_leave is defined before this early refusal (RISA-1722).
+    expect(r.stderr).not.toContain("command not found");
     expect(git("log", "-1", "--format=%s", "dev")).toBe("the stub backlog");
   });
 
