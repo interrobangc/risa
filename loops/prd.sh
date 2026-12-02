@@ -517,7 +517,15 @@ case $cmd in
     [[ ${1:-} == "" || ${1:-} == -* ]] || { kind=$1; shift; }
     exec "$bin/lease.sh" wait "$kind" "$@"
     ;;
-  test-db | testdb) stack_hook testDb "$@"; exit $? ;;
+  test-db | testdb)
+    # The hook runs from the main checkout, so `use`/`create` with no name name the
+    # .loops worktree the shell is in (RISA-1582).
+    if [[ $# -eq 1 && ($1 == use || $1 == create) ]]; then
+      here=$(here_name)
+      [[ -z $here ]] || set -- "$1" "$here"
+    fi
+    stack_hook testDb "$@"; exit $?
+    ;;
   prompt)
     # A design brief counts its round from the skeptic records and the asks (RISA-1598).
     RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
@@ -796,6 +804,12 @@ case $cmd in
     # A plan that fails (its line is above) or gives no mode runs no check.
     changed=$(git -C "$dir" diff --name-only "$base" HEAD) ||
       die "check: git couldn't list the changes since $base, so no check ran"
+    # A slice's own changes, not the trunk's it merged (lib.sh: slice_own_changes,
+    # RISA-1474); check-hook.sh lists them the same way.
+    if [[ $asked == slice ]]; then
+      changed=$(slice_own_changes "$dir" "$base" <<< "$changed") ||
+        die "check: git couldn't list the slice's own changes since $base, so no check ran"
+    fi
     plan=$(node "$bin/check-plan.mjs" --mode "$asked" --repo "$dir" --base "$base" --head HEAD <<< "$changed") ||
       die "check: the check plan (check-plan.mjs) failed, so no check ran"
     pmode="" ptooling="" pown=""

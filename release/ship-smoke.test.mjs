@@ -32,6 +32,7 @@ const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const VERSION = "9.9.9";
 const BROKEN = "9.9.8";
+const NOISY = "9.9.7";
 const BACKLOG = "# Backlog\n\n## Topics\n\n## Items\n\n### SAM-1 · bug · A sample item\n\n- status: ready\n";
 
 let root = "",
@@ -127,6 +128,17 @@ beforeAll(() => {
   writeFileSync(join(clone, "bin", "risa"), "#!/usr/bin/env bash\necho 'risa: broken' >&2\nexit 3\n");
   c("commit", "-qam", "chore: a broken risa");
   c("tag", "-a", `v${BROKEN}`, "-m", `v${BROKEN}`);
+  // A release whose bin/risa prints six account link notes before its cause (RISA-1534).
+  c("checkout", "-q", "-B", "noisy", "main");
+  const notes = [1, 2, 3, 4, 5, 6]
+    .map((n) => `echo 'accounts: work: unknown  /tmp/x/stray-${n}: not an entry setup knows; left alone' >&2`)
+    .join("\n");
+  writeFileSync(
+    join(clone, "bin", "risa"),
+    `#!/usr/bin/env bash\n${notes}\necho 'risa: the real cause' >&2\nexit 3\n`,
+  );
+  c("commit", "-qam", "chore: a noisy broken risa");
+  c("tag", "-a", `v${NOISY}`, "-m", `v${NOISY}`);
   // The shipping repo: a sample project with no pin, holding the clone's tags.
   repo = sample(join(root, "ship"), "sample-ship", null);
   git("fetch", "-q", clone, "refs/tags/*:refs/tags/*");
@@ -180,6 +192,14 @@ describe("smoke", () => {
     expect(r.err).toMatch(`v${BROKEN}'s bin/risa --root failed (exit 3): risa: broken`);
     expect(r.out).not.toMatch(/install=/);
     git("worktree", "remove", "--force", installDir(BROKEN, home));
+  }, 60_000);
+
+  it("shows a failed step's cause, not the account link notes before it (RISA-1534)", () => {
+    const r = smoke(NOISY);
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(`v${NOISY}'s bin/risa --root failed (exit 3): risa: the real cause`);
+    expect(r.err).not.toMatch(/stray-|left alone/);
+    git("worktree", "remove", "--force", installDir(NOISY, home));
   }, 60_000);
 
   /** The machine config with ACCOUNTS (and the shipping repo), as JSON. */

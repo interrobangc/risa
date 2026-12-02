@@ -17,9 +17,10 @@
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
 //
-// A swap or `use` (the CLI) unpins this repo's lanes (clearLaneAccounts, RISA-1508): a session
-// record stamped with another account before it loses `account` and `accountAt`, so its
-// reopen takes the new current account rather than the stamp.
+// A swap or `use` (the CLI) unpins the lanes of this repo and of every repo the machine config
+// lists but one pinned by its own claudeConfigDir (clearLaneAccounts, RISA-1508; unpinFolders,
+// RISA-1639): a session record stamped with another account before it loses `account` and
+// `accountAt`, so its reopen takes the new current account rather than the stamp.
 //
 // The current account: the state file ~/.risa/account.json (RISA_ACCOUNT_STATE; empty:
 // none) holds { account, from, at, why, auto, resetsAt?, left? }, written atomically (a temp
@@ -48,10 +49,18 @@
 //                                        on the old one are told to hand off by the context
 //                                        hook (context.mjs, handOffLine), and a rotation or a
 //                                        new start opens on the new one
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
@@ -677,33 +686,74 @@ export function useText(from, to) {
 }
 
 /**
- * The CLI's clearLaneAccounts over this repo's session records (sessions.mjs defaultDir), and
- * a line naming the lanes it unpinned. No records' folder here: nothing. Under Vitest a real
- * checkout's `.loops/.sessions` (sessions.mjs liveDirRefusal) is refused: nothing is cleared,
- * the refusal goes to stderr and the exit is 1, so a test that forgets RISA_SESSIONS_DIR fails
- * rather than unpinning live lanes.
- * @param {string} account @param {string} at
+ * The records' folders a swap or `use` unpins (RISA-1639): this repo's (DIR, sessions.mjs
+ * defaultDir) first, then each repo the machine config lists (its main checkout's
+ * `.loops/.sessions`, sessions.mjs sessionsDirOf), the account being machine-wide. A repo
+ * whose own claudeConfigDir pins it doesn't follow the swap, and one with no records' folder
+ * has nothing to unpin: both skipped. Under Vitest (ENV.VITEST, the signal sessions.mjs
+ * liveDirRefusal reads) only a listed repo inside the OS temp dir joins; RISA_SESSIONS_DIR,
+ * which every Risa session exports (session.sh), changes nothing here. Each `{ repo, dir }`, REPO the listed path (null for this
+ * repo's folder when the machine config doesn't list it). Pure but for the folders' existence.
+ * @param {{ dir: string, machine: import("./machine.mjs").Machine | null,
+ *   dirOf: (main: string) => string, env?: Record<string, string | undefined>, tmp?: string }} facts
+ * @returns {{ repo: string | null, dir: string }[]}
  */
-async function unpinLanes(account, at) {
-  let dir;
-  let refusal;
+export function unpinFolders({ dir, machine, dirOf, env = process.env, tmp = tmpdir() }) {
+  const key = (/** @type {string} */ d) => {
+    try {
+      return realpathSync(d);
+    } catch {
+      return resolve(d);
+    }
+  };
+  const t = key(tmp);
+  const inTemp = (/** @type {string} */ d) => key(d).startsWith(t.endsWith(sep) ? t : t + sep);
+  /** @type {{ repo: string | null, dir: string }[]} */
+  const out = [{ repo: null, dir }];
+  for (const r of machine?.repos ?? []) {
+    const d = dirOf(r.path);
+    if (key(d) === key(dir)) {
+      out[0].repo = r.path;
+      continue;
+    }
+    if (r.claudeConfigDir || !existsSync(d)) continue;
+    if (env.VITEST && !inTemp(d)) continue;
+    if (out.some((o) => key(o.dir) === key(d))) continue;
+    out.push({ repo: r.path, dir: d });
+  }
+  return out;
+}
+
+/**
+ * The CLI's clearLaneAccounts over each folder unpinFolders names, and a line per repo naming
+ * the lanes it unpinned. No records' folder: nothing. Under Vitest a real checkout's
+ * `.loops/.sessions` (sessions.mjs liveDirRefusal) is refused, each folder checked before any
+ * is cleared: nothing is cleared, the refusal goes to stderr and the exit is 1, so a test that
+ * forgets RISA_SESSIONS_DIR fails rather than unpinning live lanes.
+ * @param {string} account @param {string} at @param {import("./machine.mjs").Machine | null} machine
+ */
+async function unpinLanes(account, at, machine) {
+  let folders;
+  let refusals;
   try {
     const sessions = await import("./sessions.mjs");
-    dir = sessions.defaultDir();
-    refusal = sessions.liveDirRefusal(dir);
+    folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
+    refusals = folders.map((f) => sessions.liveDirRefusal(f.dir)).filter(Boolean);
   } catch {
     return;
   }
-  if (refusal) {
-    process.stderr.write(`${refusal}\n`);
+  if (refusals.length) {
+    process.stderr.write(`${refusals.join("\n")}\n`);
     process.exitCode = 1;
     return;
   }
-  const names = clearLaneAccounts(dir, account, at);
-  if (names.length)
-    process.stdout.write(
-      `Lanes unpinned from their old account, to reopen on ${account}: ${names.join(", ")}.\n`,
-    );
+  for (const { repo, dir } of folders) {
+    const names = clearLaneAccounts(dir, account, at);
+    if (names.length)
+      process.stdout.write(
+        `Lanes unpinned from their old account, to reopen on ${account}${repo ? ` (${repo})` : ""}: ${names.join(", ")}.\n`,
+      );
+  }
 }
 
 /** The CLI: `status` (the default), as text or --json; `setup <name>`; `use <name>`; `swap [<name>] [--why <text>]`. */
@@ -754,7 +804,7 @@ async function main() {
     }
     writeAccountState(file, r.state);
     process.stdout.write(useText(current, r.account));
-    await unpinLanes(r.account.name, /** @type {string} */ (r.state.at));
+    await unpinLanes(r.account.name, /** @type {string} */ (r.state.at), machine);
     return;
   }
   const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./usage.mjs");
@@ -786,7 +836,7 @@ async function main() {
     writeAccountState(file, { account: r.account.name, from: current.name, at, why, auto: false });
     const { swapGraceMs } = await import("./drain.mjs");
     process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
-    await unpinLanes(r.account.name, at);
+    await unpinLanes(r.account.name, at, machine);
     return;
   }
   const { planOf, drainSettings } = await import("./drain.mjs");

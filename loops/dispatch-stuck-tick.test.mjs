@@ -23,6 +23,7 @@ import {
   askFile,
   until,
   useDispatchRepo,
+  worktree,
 } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
@@ -197,6 +198,9 @@ describe("the stuck tick", () => {
       join(loops, ".watch", "x", "state.json"),
       JSON.stringify({ actions: { 2: { action: "restart", since: iso(T0 - 35 * 60) } } }),
     );
+    // Slice 2's worktree gone (its wave landed): the action left behind is no one's (RISA-1581).
+    expect(ok()).not.toContain("stuck:");
+    worktree("x-2", "slice/x/2");
     expect(ok()).toContain("stuck: prd-x asked");
     expect(stuckAsks()[0].text).toContain("slice 2's watch action (restart)");
   });

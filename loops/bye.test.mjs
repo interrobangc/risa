@@ -11,10 +11,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createAsk, dismissAsk, getAsk } from "./asks.mjs";
 import { byeLines, byeVerdict, jobsOf } from "./bye.mjs";
 import { createNotice } from "./notices.mjs";
+import { writeRecord } from "./sessions.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
@@ -235,11 +236,19 @@ echo "$?" > "$STUB_STATE/code"
 let root, main, origin, loops, state, stub, env, leaseRoot, asksDir, noticesDir;
 const scripts = (f) => join(main, "loops", f);
 
-/** Runs the stub to its end: the bye output, its exit code (null when the session was ended) and whether it was ended. */
-function bye(extra = {}) {
+/**
+ * Runs the stub to its end: the bye output, its exit code (null when the session was ended) and whether it was ended.
+ * With VIA (session.sh's args: the name, its options, `--`, claude's), session.sh starts the stub as its claude.
+ */
+function bye(extra = {}, via = null) {
   // end-session.sh's TERM-to-KILL wait: 5 s, scaled, so a stub slow to run its TERM trap isn't killed first.
   const endWait = String(Math.round(scaledWait(5_000) / 1000));
-  const child = spawn(stub, [], { env: { ...env, RISA_END_WAIT: endWait, ...extra }, stdio: "ignore" });
+  const [cmd, args] = via ? ["bash", [scripts("session.sh"), ...via]] : [stub, []];
+  const child = spawn(cmd, args, {
+    cwd: main,
+    env: { ...env, RISA_END_WAIT: endWait, ...extra },
+    stdio: "ignore",
+  });
   return new Promise((resolve) =>
     child.on("close", () => {
       const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : null);
@@ -278,7 +287,11 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  copyLoops(main, { roots: ["loops/bye.mjs"], extra: ["prd.sh", "lib.sh", "end-session.sh"] });
+  // With session.sh's entry points, for the runs it starts.
+  copyLoops(main, {
+    roots: ["loops/bye.mjs", ...SESSION_SH.roots],
+    extra: ["prd.sh", "end-session.sh", ...SESSION_SH.extra],
+  });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
@@ -489,6 +502,28 @@ describe("pnpm prd bye", () => {
     } finally {
       git(main, "worktree", "remove", "--force", wt);
       git(main, "branch", "-q", "-D", "slice/w/5");
+    }
+  });
+
+  it("a new session under the name drops the last one's hand-off; a continued one keeps it (RISA-1635)", async () => {
+    const wt = join(loops, "w-6");
+    git(main, "worktree", "add", "-q", "-b", "slice/w/6", wt, "dev");
+    try {
+      const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_ARGS: "--dry-run" };
+      const handOff = () => writeRecord(join(loops, ".sessions"), "prd-w", { kind: "prd", handedOff: [wt] });
+      handOff();
+      const fresh = await bye(session, ["prd-w", "--", "a prompt"]);
+      expect(fresh.code, fresh.out).toBe("3");
+      expect(fresh.out).toContain(`a worktree still out: ${wt}`);
+
+      handOff();
+      rmSync(state, { recursive: true, force: true });
+      const continued = await bye(session, ["prd-w", "--", "--continue", "carry on"]);
+      expect(continued.code, continued.out).toBe("0");
+      expect(continued.out).toContain(`is clean: nothing open; handed off: ${wt} (dry run`);
+    } finally {
+      git(main, "worktree", "remove", "--force", wt);
+      git(main, "branch", "-q", "-D", "slice/w/6");
     }
   });
 

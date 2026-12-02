@@ -5,10 +5,10 @@
 // is a temp, fictional one.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
-import { clearLaneAccounts, handOffLine, laneAccountStep } from "./account.mjs";
+import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";
 import { hookDecision, swapNotice } from "./context.mjs";
 import { claudeChoiceFor } from "./host.mjs";
 import { processOf } from "./sessions.mjs";
@@ -335,5 +335,94 @@ describe("a swap unpins the lanes stamped before it (clearLaneAccounts, RISA-150
   it("does nothing without a records' folder", () => {
     expect(clearLaneAccounts(join(root, "nowhere"), "work", "2026-03-04T12:00:00.000Z")).toEqual([]);
     expect(clearLaneAccounts(null, "work", "2026-03-04T12:00:00.000Z")).toEqual([]);
+  });
+});
+
+describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RISA-1639)", () => {
+  const PEOPLE = [
+    { name: "personal", dir: "/acct/personal" },
+    { name: "work", dir: "/acct/work" },
+  ];
+  const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
+
+  it("unpins each listed repo's lanes, keeps a pinned repo's stamp, and skips one with no records' folder", () => {
+    const root = testTempDir("lane-account-machine-");
+    const before = "2026-03-04T11:00:00.000Z";
+    /** A repo at NAME with a lane stamped personal before the swap; its record's path. */
+    const repo = (/** @type {string} */ name) => {
+      const sessions = join(root, name, ".loops", ".sessions");
+      mkdirSync(sessions, { recursive: true });
+      const f = join(sessions, "prd-dawn.json");
+      writeFileSync(
+        f,
+        JSON.stringify({ kind: "prd", topic: "dawn", managed: true, account: "personal", accountAt: before }),
+      );
+      return f;
+    };
+    const here = repo("harbor");
+    const other = repo("lantern");
+    const pinned = repo("quarry");
+    mkdirSync(join(root, "bare"), { recursive: true });
+    const machine = join(root, "machine.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [
+          { path: join(root, "harbor") },
+          { path: join(root, "lantern") },
+          { path: join(root, "quarry"), claudeConfigDir: "/acct/quarry-own" },
+          { path: join(root, "bare") },
+        ],
+        accounts: PEOPLE,
+      }),
+    );
+    const state = join(root, "account.json");
+    writeFileSync(state, JSON.stringify({ account: "personal", at: "2026-03-04T09:00:00.000Z" }));
+    mkdirSync(join(root, "usage"), { recursive: true });
+    const env = {
+      PATH: process.env.PATH,
+      HOME: join(root, "home"),
+      VITEST: "true",
+      TMPDIR: process.env.TMPDIR,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_USAGE_DIR: join(root, "usage"),
+      RISA_SESSIONS_DIR: join(root, "harbor", ".loops", ".sessions"),
+    };
+    const r = runGroup(process.execPath, [ACCOUNT, "swap", "work"], { encoding: "utf8", env });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    const read = (/** @type {string} */ f) => JSON.parse(readFileSync(f, "utf8"));
+    for (const f of [here, other]) {
+      expect(read(f)).toEqual({ kind: "prd", topic: "dawn", managed: true });
+    }
+    expect(read(pinned)).toMatchObject({ account: "personal", accountAt: before });
+    const lines = String(r.stdout)
+      .split("\n")
+      .filter((l) => l.startsWith("Lanes unpinned"));
+    expect(lines).toEqual([
+      `Lanes unpinned from their old account, to reopen on work (${join(root, "harbor")}): prd-dawn.`,
+      `Lanes unpinned from their old account, to reopen on work (${join(root, "lantern")}): prd-dawn.`,
+    ]);
+  });
+
+  it("includes a listed repo outside the temp dir with RISA_SESSIONS_DIR set and no test signal", () => {
+    const root = testTempDir("lane-account-folders-");
+    const here = join(root, "harbor", ".loops", ".sessions");
+    const far = join(root, "lantern");
+    for (const d of [here, join(far, ".loops", ".sessions")]) mkdirSync(d, { recursive: true });
+    const machine = /** @type {any} */ ({ repos: [{ path: far }] });
+    const dirOf = (/** @type {string} */ main) => join(main, ".loops", ".sessions");
+    // TMP elsewhere: the listed repo stands outside the temp dir, as a real checkout does.
+    const tmp = join(root, "elsewhere");
+    const facts = { dir: here, machine, dirOf, tmp };
+    // A Risa session exports RISA_SESSIONS_DIR (session.sh): the other repo still joins.
+    expect(unpinFolders({ ...facts, env: { RISA_SESSIONS_DIR: here } })).toEqual([
+      { repo: null, dir: here },
+      { repo: far, dir: dirOf(far) },
+    ]);
+    // Under Vitest only a temp repo joins.
+    expect(unpinFolders({ ...facts, env: { RISA_SESSIONS_DIR: here, VITEST: "true" } })).toEqual([
+      { repo: null, dir: here },
+    ]);
   });
 });

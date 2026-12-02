@@ -1,10 +1,10 @@
 // The backlog CLI end to end, against a throwaway repo: a "main checkout" on
 // dev plus a prd/ worktree, like the real layout.
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config.mjs";
 
@@ -1076,5 +1076,83 @@ describe("backlog CLI: help and usage (RISA-1346)", () => {
 
   it("names risa backlog help in an unknown command's error", () => {
     expect(cliFails(main, "frobnicate")).toMatch(/unknown command "frobnicate" \(.*backlog help/);
+  });
+});
+
+// A filing into a topic with no PRD row (removed, or never made) or a done (retired) one is
+// refused (RISA-1623): a retired standing topic's row came back to life with each item filed.
+describe("filing into a topic", () => {
+  let r5, m5;
+  beforeAll(() => {
+    r5 = realpathSync(tempDir("backlog-filing-"));
+    m5 = join(r5, "repo");
+    runGroup("git", ["init", "-q", "-b", "dev", m5]);
+    git(m5, "config", "user.email", "test@example.com");
+    git(m5, "config", "user.name", "Test");
+    git(m5, "config", "commit.gpgsign", "false");
+    mkdirSync(join(m5, "plans"), { recursive: true });
+    writeFileSync(
+      join(m5, "plans/backlog.md"),
+      [
+        "# Backlog",
+        "",
+        "## PRDs",
+        "",
+        "| PRD | Flags | After | Hot files | Doc and notes |",
+        "| --- | ----- | ----- | --------- | ------------- |",
+        "| `fixes-bug` | standing | — | — | standing fixes |",
+        "| `fixes-old` | standing, done | — | — | retired |",
+        "",
+        "## Items",
+        "",
+        "### B-1 · bug · Something",
+        "",
+        "- status: inbox",
+        "",
+      ].join("\n"),
+    );
+    git(m5, "add", ".");
+    git(m5, "commit", "-q", "-m", "init");
+  });
+  afterAll(() => removeTemp(r5));
+
+  const backlog5 = (...a) => runGroup("node", [CLI, ...a], { cwd: m5, encoding: "utf8", env });
+  const text5 = () => readFileSync(join(m5, "plans/backlog.md"), "utf8");
+
+  it("add --prd for a topic with no row is refused, naming the topic and the fix topics doc", () => {
+    const head = git(m5, "rev-parse", "HEAD");
+    const r = backlog5("add", "bug", "A wombat bug", "--prd", "fixes-gone");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/fixes-gone has no PRD row/);
+    expect(r.stderr).toMatch(/doc backlog/);
+    expect(r.stderr).toMatch(/prd add fixes-gone/);
+    expect(git(m5, "rev-parse", "HEAD")).toBe(head);
+    expect(text5()).not.toContain("A wombat bug");
+  });
+
+  it("add --prd for a done (retired) topic is refused the same", () => {
+    const r = backlog5("add", "bug", "A koala bug", "--prd", "fixes-old");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/fixes-old is done or retired: .*doc backlog/);
+    expect(text5()).not.toContain("A koala bug");
+  });
+
+  it("add --prd for an existing topic is accepted", () => {
+    const r = backlog5("add", "bug", "A platypus bug", "--prd", "fixes-bug");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toMatch(/^added B-\d+$/);
+    expect(text5()).toContain("A platypus bug");
+  });
+
+  it("set prd= to a topic with no row or a done one is refused; to a row, set", () => {
+    for (const topic of ["fixes-gone", "fixes-old"]) {
+      const r = backlog5("set", "B-1", `prd=${topic}`, "status=triaged");
+      expect(r.status, topic).not.toBe(0);
+      expect(r.stderr).toContain(topic);
+    }
+    expect(text5()).toMatch(/### B-1 · bug · Something\n\n- status: inbox\n/);
+    const ok = backlog5("set", "B-1", "prd=fixes-bug", "status=triaged");
+    expect(ok.status).toBe(0);
+    expect(text5()).toMatch(/### B-1 · bug · Something\n\n- status: triaged\n- prd: fixes-bug/);
   });
 });
