@@ -15,11 +15,11 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 - **The stuck watch** asks once per stalled orchestrator: **quiet** (no heartbeat 30 min), unhandled watch action, or **notified** (notice, no turn 10 min).
 - **The fleet,** at home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed prd/plan lanes rotate/reopen/resume; places offers. `{{prd}} fleet`, `fleet queue`.
 - **A start's account:** most headroom; dry: moves.
-- **The stop mark:** `--stop`, `--restart` mark `stopped` (`.dispatch.json`); ends: `.dispatch.log`; a gone unmarked pid: crashed.
+- **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); ends: `.dispatch.log`; a gone unmarked pid: crashed.
 
 ## The load gate
 
-Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for quick/slice checks, starts), which wait ≤ `RISA_LOAD_WAIT` (600 s); `{{prd}} start` warns, dispatch waits. Unread: not busy. `RISA_LOAD_GATE=off`.
+Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for quick/slice checks, starts), which wait ≤ `RISA_LOAD_WAIT` (600 s); start warns, dispatch waits. Unread: not busy. `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
@@ -35,6 +35,6 @@ A `session.sh` session has `.loops/.sessions/<name>.json` till its worktree goes
 
 - **`{{prd}} tidy`** sorts leftovers **safe**/**ask**; `--yes` removes the safe (not dirty/unmerged work, main, sessions).
 - `rm.sh <name>` removes worktree, stack, DB, slot, merged branch (dirty: `--force`).
-- **A cross-repo side**: worktrees `<home>-<topic>[-<n>]`; slices note the home's backlog; the home's `rm` ends both.
-- **`{{prd}} cost [<topic>]`**: hub tokens per slice (`--by-day`); analyses weight by `node loops/token-price.mjs --weights`.
+- **Cross-repo side**: worktrees `<home>-<topic>[-<n>]`; slices note the home's backlog; the home's `rm` ends both.
+- **`{{prd}} cost [<topic>]`**: hub tokens per slice (`--by-day`), rows' `kind`, `subagent`; weights: `node loops/token-price.mjs --weights`.
 - **`RISA_TEST_PG_URL`**: the hub's races on real Postgres (CI; locally `risa test-db`).
