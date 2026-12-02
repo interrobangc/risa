@@ -24,10 +24,17 @@
 //
 // machinesNow reads every machine's record from the store's last fetched copy; one whose
 // `at` is over 60 minutes old (its machine is off or cut off) is left out, as is one that
-// doesn't parse. parseMachineRecord refuses a file that isn't JSON or carries another `v`,
+// doesn't parse.
+//
+// On the hub (fleet-state-2-2: `machines` in the store's marker, live-backend.mjs), the
+// step writes the record as the `records` row of kind `machine` keyed by the machine
+// (hub-records.mjs putRecord), with no store commit; a hub that can't serve is the failed
+// write's line, the state unchanged. machinesNow reads the rows (listRecords) and filters
+// them as the files; a hub that can't serve throws HubDown (no fallback). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { listRecords, putRecord } from "./hub-records.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 
 /** The record's format version. */
@@ -39,7 +46,12 @@ export const HEARTBEAT_MS = 30 * 60_000;
 /** A record older than this is left out by machinesNow. */
 export const STALE_MS = 60 * 60_000;
 
-const SUFFIX = ".machine.json";
+/** A machine record file's suffix: `<machine>.machine.json`. */
+export const MACHINE_SUFFIX = ".machine.json";
+const SUFFIX = MACHINE_SUFFIX;
+/** The marker kind of the machine records, and their `records` kind on the hub. */
+const MARKER_KIND = "machines";
+const RECORD_KIND = "machine";
 
 /** A record that can't be read: not JSON, not an object, or another version. */
 export class MachineRecordError extends Error {
@@ -151,10 +163,13 @@ export function machineDue(state, record, now) {
  * run, a store failure and no write: the state as it was).
  * @param {{ store: { write: (file: string, edit: (t: string | null) => string | null, message: string,
  *   opts?: { log?: (l: string) => void }) => string | null }, machine: string,
- *   state?: MachineState, build: () => MachineRecord, now: number, dryRun?: boolean }} opts
+ *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, machine: string,
+ *   state?: MachineState, build: () => MachineRecord, now: number, dryRun?: boolean,
+ *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
+ *   hub, env, log: the hub call, its env and the hub's log line (hub-records.mjs), defaulted
  * @returns {{ lines: string[], state: MachineState }}
  */
-export function machineStep({ store, machine, state = {}, build, now, dryRun = false }) {
+export function machineStep({ store, machine, state = {}, build, now, dryRun = false, hub, env, log }) {
   const since = typeof state.at === "number" ? now - state.at : Infinity;
   if (since < CHANGED_MS) return { lines: [], state };
   const record = build();
@@ -164,8 +179,20 @@ export function machineStep({ store, machine, state = {}, build, now, dryRun = f
   const text = machineText(record);
   const what = `${file} (${why})`;
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
+  let where = "";
   try {
-    store.write(file, () => text, `fleet: ${machine}'s machine record (${why})`, { log: () => {} });
+    const put = putRecord({
+      store,
+      markerKind: MARKER_KIND,
+      kind: RECORD_KIND,
+      key: machine,
+      record,
+      at: record.at,
+      ...hubOpts({ hub, env, log }),
+    });
+    if ("backend" in put)
+      store.write(file, () => text, `fleet: ${machine}'s machine record (${why})`, { log: () => {} });
+    else where = " on the hub";
   } catch (e) {
     return {
       lines: [
@@ -174,21 +201,40 @@ export function machineStep({ store, machine, state = {}, build, now, dryRun = f
       state,
     };
   }
-  return { lines: [`fleet: wrote ${what}`], state: { at: now, hash: machineHash(record) } };
+  return { lines: [`fleet: wrote ${what}${where}`], state: { at: now, hash: machineHash(record) } };
 }
 
+/** The hub options given, without the ones left unset (hub-records.mjs defaults them). */
+const hubOpts = (/** @type {Record<string, any>} */ o) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
 /**
- * Every machine's record in the store's last fetched copy, by machine; one over STALE_MS
- * old, without a readable `at`, or that doesn't parse is left out.
+ * Every machine's record, by machine: the hub's rows when the marker lists `machines`
+ * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
+ * over STALE_MS old, without a readable `at`, or that doesn't parse is left out.
  * @param {{ store: { names: (o?: { fetch?: boolean }) => string[],
- *   read: (file: string, o?: { fetch?: boolean }) => string | null }, now: number }} opts
+ *   read: (file: string, o?: { fetch?: boolean }) => string | null }, now: number,
+ *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
  * @returns {Record<string, MachineRecord>}
  */
-export function machinesNow({ store, now }) {
+export function machinesNow({ store, now, hub, env, log }) {
+  const listed = listRecords({
+    store,
+    markerKind: MARKER_KIND,
+    kind: RECORD_KIND,
+    ...hubOpts({ hub, env, log }),
+  });
+  /** @type {{ file: string, text: string | null }[]} */
+  const texts =
+    "rows" in listed
+      ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
+      : store
+          .names({ fetch: false })
+          .filter((n) => n.endsWith(SUFFIX))
+          .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
   /** @type {Record<string, MachineRecord>} */
   const out = {};
-  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(SUFFIX))) {
-    const text = store.read(file, { fetch: false });
+  for (const { file, text } of texts) {
     if (text === null) continue;
     let r;
     try {

@@ -27,7 +27,11 @@
 // claims live on the hub (live-backend.mjs), both go to the hub, the view falling back to
 // the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
 // offered starts across projects in placement's order, each with this machine's verdict
-// (fleet-queue.mjs), from the store's last fetched copy.
+// (fleet-queue.mjs), from the store's last fetched copy. Once the marker lists `digests`
+// (fleet-state-2-2), the view, the brief and `answer` read the digests from the hub
+// (hub-records.mjs listRecords), a status file left in the store ignored; a hub that can't
+// serve them is one line, exit 1 (FleetError), and so is any other HubDown or HubOld the
+// command meets (the queue's reads).
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
@@ -71,7 +75,14 @@ import {
   parseClaims,
   stale as staleClaim,
 } from "./fleet-claims.mjs";
-import { DigestError, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.mjs";
+import {
+  DigestError,
+  STATUS_SUFFIX,
+  askTextOf,
+  digestsFromRows,
+  parseDigest,
+  statusFileFor,
+} from "./fleet-digest.mjs";
 import {
   LEDGER_FILE,
   RANKS_FILE,
@@ -91,11 +102,18 @@ import {
   setRank,
   settingsOf,
 } from "./fleet-records.mjs";
-import { STALE_MS as MACHINE_STALE_MS, MachineRecordError, parseMachineRecord } from "./fleet-machine.mjs";
+import {
+  MACHINE_SUFFIX,
+  STALE_MS as MACHINE_STALE_MS,
+  MachineRecordError,
+  machineFileFor,
+  parseMachineRecord,
+} from "./fleet-machine.mjs";
 import { machineName } from "./home.mjs";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "./is-main.mjs";
 import { HubDown, HubOld } from "./hub-db.mjs";
+import { listRecords } from "./hub-records.mjs";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "./live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { readyCli } from "./ready.mjs";
@@ -104,8 +122,8 @@ import { checkFable, getRecord } from "./skeptics.mjs";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;
-/** A status file's suffix: `<project>.status.json`. */
-const STATUS_SUFFIX = ".status.json";
+/** A status file's suffix: `<project>.status.json` (fleet-digest.mjs). */
+export { STATUS_SUFFIX };
 /** The records' files, read into the fleet when the store has them. */
 const RECORD_FILES = [RANKS_FILE, LEDGER_FILE, BUDGET_FILE];
 /** An answers file's suffix: `<project>.answers.json` (fleet-asks.mjs). */
@@ -217,6 +235,49 @@ function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @t
   return [...new Set(out)].sort();
 }
 
+/** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
+const unserved = (e) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+
+/**
+ * The hub's lines (live-backend.mjs viaHub's, on a change of its state), kept rather than
+ * printed: the one line a command fails with carries the last one's why.
+ * @type {string[]}
+ */
+const hubLines = [];
+const hubLog = (/** @type {string} */ line) => void hubLines.push(line);
+
+/** Why the hub can't serve: its last line's text, else E's message. @param {unknown} e */
+const hubWhy = (e) => {
+  const last = hubLines.at(-1);
+  const why = last?.match(/^fleet: the hub can't serve the \w+ \((.*)\): [^()]*$/)?.[1];
+  return why ?? (e instanceof Error ? e.message : String(e));
+};
+
+/** The one line for a hub that can't serve the digests. @param {unknown} e */
+const digestsDown = (e) => new FleetError(`the hub is down, and the digests are read from it (${hubWhy(e)})`);
+
+/**
+ * The digests' hub rows when the store's marker lists `digests`, else null (the store's
+ * files are read). A hub that can't serve them: the FleetError digestsDown gives.
+ * @param {ReturnType<typeof storeFor>} store @param {Record<string, string | undefined>} env
+ */
+function hubDigests(store, env) {
+  try {
+    const listed = listRecords({
+      store,
+      markerKind: "digests",
+      kind: "digest",
+      env: /** @type {NodeJS.ProcessEnv} */ (env),
+      log: hubLog,
+    });
+    return "backend" in listed ? null : digestsFromRows(listed.rows);
+  } catch (e) {
+    if (unserved(e)) throw digestsDown(e);
+    throw e;
+  }
+}
+
 /**
  * @typedef {import("./fleet-digest.mjs").Digest} Digest
  * @typedef {{ store: string | null, projects: Record<string, Digest>, problems: string[],
@@ -227,7 +288,9 @@ function outsideOf(/** @type {Record<string, string | undefined>} */ env, /** @t
 
 /**
  * The fleet: the store's digests by project, a line per file that doesn't read, and the
- * machine config's repos with no inbox store. `store` null: there is none.
+ * machine config's repos with no inbox store. `store` null: there is none. With `digests`
+ * on the hub, the digests are its rows (a bad one a line under its file's name), and a hub
+ * that can't serve them throws a FleetError of one line.
  * @param {{ main: string, env?: Record<string, string | undefined>, fetch?: boolean }} opts
  * @returns {Fleet}
  */
@@ -258,7 +321,12 @@ export function fleetOf({ main, env = process.env, fetch = true }) {
       problems.push(e.message);
     }
   }
-  for (const file of names.filter((n) => n.endsWith(STATUS_SUFFIX))) {
+  const onHub = hubDigests(store, env);
+  if (onHub) {
+    Object.assign(projects, onHub.digests);
+    problems.push(...onHub.problems);
+  }
+  for (const file of onHub ? [] : names.filter((n) => n.endsWith(STATUS_SUFFIX))) {
     const text = store.read(file, { fetch: false });
     if (text === null) continue;
     try {
@@ -513,7 +581,8 @@ export function formatFleet(fleet, { now = Date.now(), project = null } = {}) {
 // ---- CLI ---------------------------------------------------------------------
 
 class UsageError extends Error {}
-class FleetError extends Error {}
+/** A refusal the command prints as one line, exit 1. */
+export class FleetError extends Error {}
 
 /**
  * The view: `[--json] [--no-fetch] [<project>]`.
@@ -605,13 +674,22 @@ function answer({ main, args, env }) {
     );
   const store = storeFor(repo, { env });
   const statusFile = statusFileFor(project);
-  const text = store.read(statusFile);
+  /** @type {Record<string, any> | null} */
   let digest = null;
-  try {
-    digest = text === null ? null : parseDigest(text, statusFile);
-  } catch (e) {
-    if (!(e instanceof DigestError)) throw e;
-    throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
+  // Fetched first, as the store read below does, so the marker is the tip's.
+  const text = store.read(statusFile);
+  const onHub = hubDigests(store, env);
+  if (onHub) {
+    const bad = onHub.problems.find((p) => p.startsWith(`${statusFile}:`));
+    if (bad) throw new FleetError(`not filed: ${project}'s digest can't be read: ${bad}`);
+    digest = onHub.digests[project] ?? null;
+  } else {
+    try {
+      digest = text === null ? null : parseDigest(text, statusFile);
+    } catch (e) {
+      if (!(e instanceof DigestError)) throw e;
+      throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
+    }
   }
   const by = {
     machine: machineName(env),
@@ -1119,15 +1197,49 @@ function viewOptions(/** @type {string} */ verb, /** @type {string[]} */ args) {
  *   problem: string | null }} MachineFile
  */
 
-/** Every machine record file in the store, read or with its problem, by file name. */
-export function machineFiles(
-  /** @type {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} */ store,
-  /** @type {boolean} */ fetch,
-) {
+/**
+ * Every machine record, read or with its problem, by file name: before the cutover the
+ * store's files (FETCH: fetch first); with `machines` in the marker the hub's rows, each
+ * under the file name it would have. A hub that can't serve is a FleetError naming it.
+ * OPTS inject the hub call, its env and log (hub-records.mjs).
+ * @param {{ names: (o?: { fetch?: boolean }) => string[], read: (f: string, o?: { fetch?: boolean }) => string | null }} store
+ * @param {boolean} fetch
+ * @param {{ hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv,
+ *   log?: (line: string) => void, fresh?: number }} [opts]
+ * @returns {MachineFile[]}
+ */
+export function machineFiles(store, fetch, opts = {}) {
+  const names = store.names({ fetch });
+  /** @type {ReturnType<typeof listRecords>} */
+  let listed;
+  try {
+    listed = listRecords({
+      store,
+      markerKind: "machines",
+      kind: "machine",
+      ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
+    });
+  } catch (e) {
+    if (
+      e instanceof HubDown ||
+      e instanceof HubOld ||
+      ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name)
+    )
+      throw new FleetError(
+        `the hub is down, and the machine records are read from it (${e instanceof Error ? e.message : e})`,
+      );
+    throw e;
+  }
+  /** @type {{ file: string, text: string | null }[]} */
+  const texts =
+    "rows" in listed
+      ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
+      : names
+          .filter((n) => n.endsWith(MACHINE_SUFFIX))
+          .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
   /** @type {MachineFile[]} */
   const out = [];
-  for (const file of store.names({ fetch }).filter((n) => n.endsWith(".machine.json"))) {
-    const text = store.read(file, { fetch: false });
+  for (const { file, text } of texts) {
     if (text === null) continue;
     try {
       out.push({ file, record: parseMachineRecord(text, file), problem: null });
@@ -1193,7 +1305,7 @@ export function formatMachines(files, { now }) {
 function machines({ main, args, env }) {
   const { json, fetch, rest } = viewOptions("fleet machines", args);
   if (rest.length) throw new UsageError(`fleet machines: unexpected ${rest.join(" ")}`);
-  const files = machineFiles(viewStore(main, env), fetch);
+  const files = machineFiles(viewStore(main, env), fetch, { env });
   if (json)
     console.log(
       JSON.stringify(
@@ -1342,7 +1454,7 @@ function queue({ main, args, env }) {
   const now = Date.now();
   let got;
   try {
-    got = queueNow({ store, env, now });
+    got = queueNow({ store, env, now, log: hubLog });
   } catch (e) {
     if (e instanceof ClaimsError || e instanceof RecordError) throw new FleetError(e.message);
     throw e;
@@ -1418,6 +1530,7 @@ if (isMain(import.meta.url)) {
       e instanceof ConfigError
     )
       fail(/** @type {Error} */ (e).message);
+    if (unserved(e)) fail(`the hub is down or too old (${hubWhy(e)})`);
     throw e;
   }
 }
