@@ -86,9 +86,13 @@ const tenderRecord = (m, record = { release: RELEASE }) =>
  * stages, switches }; a stager publishes the row's fingerprint as hubNext, a switcher its
  * rotated one as hubNow). EVENTS: each put of the hub-next row ({ put, hubUrl: machine.json's
  * at the time }) and each runner call ({ run }), in order. DOWN: every open fails as a hub
- * that doesn't answer.
+ * that doesn't answer. FAIL_CLEARS: that many of the first {} puts of the row fail.
  */
-function world(env, { accept = [hubUrlIn(env)], machines = {}, down = false, runFails = false } = {}) {
+function world(
+  env,
+  { accept = [hubUrlIn(env)], machines = {}, down = false, runFails = false, failClears = 0 } = {},
+) {
+  let clearsLeft = failClears;
   const events = [];
   const runs = [];
   /** @type {Record<string, { next?: string, now?: string }>} */
@@ -109,8 +113,14 @@ function world(env, { accept = [hubUrlIn(env)], machines = {}, down = false, run
         throw Object.assign(new Error('password authentication failed for user "fleet"'), { code: "28P01" });
       return {
         query: async (text, params) => {
-          if (params?.[0] === NEXT_KIND && params.length > 1)
-            events.push({ put: JSON.parse(params[2]), hubUrl: hubUrlIn(env) });
+          if (params?.[0] === NEXT_KIND && params.length > 1) {
+            const record = JSON.parse(params[2]);
+            if (clearsLeft > 0 && Object.keys(record).length === 0) {
+              clearsLeft -= 1;
+              throw Object.assign(new Error("connection reset by the hub"), { code: "ECONNRESET" });
+            }
+            events.push({ put: record, hubUrl: hubUrlIn(env) });
+          }
           return db.query(text, params);
         },
         exec: (s) => db.exec(s),
@@ -302,6 +312,44 @@ describe("risa db rotate", () => {
       "not rotated: waiting on attic, cellar (rerun risa db rotate; --without <machine> leaves one out)",
     );
     expect(w.out).toEqual(["waiting: attic (tender on 0.9.0)", "waiting: cellar (no tender)"]);
+  });
+
+  it("waits on a machine seen once by a live tender fact that then expires, and changes nothing", async () => {
+    const m = hubHome();
+    await machineRecord("galley");
+    const w = world(m.env, { machines: { galley: { stages: true, switches: true } } });
+    await w.tick();
+    await publishFacts(db, {
+      machine: "attic",
+      ttlSec: 60,
+      facts: [{ kind: "tender", key: "tender", fact: { release: RELEASE } }],
+    });
+    const sleep = async (ms) => {
+      w.clock += ms;
+      // The attic's fact expires after the first poll; it never staged.
+      await db.query("delete from machine_facts where machine = $1", ["attic"]);
+      await w.tick();
+    };
+    expect(await go(m.env, w, { sleep })).toBe(1);
+    expect(w.out).toContain("staged: galley");
+    expect(w.out).toContain("waiting: attic (tender on 0.9.0)");
+    expect(w.err).toContain(
+      "not rotated: waiting on attic (rerun risa db rotate; --without <machine> leaves one out)",
+    );
+    expect(w.runs).toEqual([]);
+    expect(hubUrlIn(m.env)).toBe(URL1);
+    expect(await nextRow()).toEqual({});
+  });
+
+  it("a failed put emptying the row is retried on the way out: the row ends {}, exit 1", async () => {
+    const m = hubHome();
+    await machineRecord("larder");
+    const w = world(m.env, { machines: { larder: {} }, failClears: 1 });
+    expect(await go(m.env, w, { wait: 10 })).toBe(1);
+    expect(w.err.join("\n")).toMatch(/connection reset by the hub/);
+    expect(w.runs).toEqual([]);
+    expect(await nextRow()).toEqual({});
+    expect(puts(w).at(-1)).toEqual({});
   });
 
   it("a staged file the hub accepts while hub.url holds the old one: promotes, makes no new password, runs nothing", async () => {

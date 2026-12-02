@@ -19,7 +19,8 @@
 //    POLL_MS until every machine's tender fact carries the fingerprint as `hubNext`, or the
 //    wait is over. The machines: the keys of the `tender` records (less those marked
 //    { retired: true }) and of the `machine` records (less the retired), joined with the
-//    machines of the live tender facts, less WITHOUT. `staged: <machine>` as each stages;
+//    machines of the live tender facts, less WITHOUT; every machine seen during the wait
+//    stays one to wait on, with its last-known release. `staged: <machine>` as each stages;
 //    at the end of the wait `waiting: <machine> (tender on <release>)` (`no tender`
 //    without a fact; a release below RELEASE adds the `risa autostart install` hint), then
 //    `not rotated: waiting on …`, exit 1.
@@ -214,8 +215,8 @@ export async function rotate({
   let holding = false;
   const clear = async () => {
     if (!holding) return;
-    holding = false;
     await put({});
+    holding = false;
   };
   /** @type {[string, () => void][]} */
   const handlers = Object.entries(SIGNALS).map(([sig, code]) => [
@@ -240,10 +241,15 @@ export async function rotate({
       await put({ password, fingerprint });
       /** @type {Set<string>} */
       const done = new Set();
+      // Every machine seen during the wait, with its last-known fact: one whose fact
+      // expires mid-wait still has to stage.
       /** @type {Map<string, any>} */
-      let seen;
+      const seen = new Map();
       for (;;) {
-        seen = await machinesOn(db, left);
+        for (const [m, f] of await machinesOn(db, left)) {
+          const was = seen.get(m);
+          seen.set(m, was && f.release === null ? { ...f, release: was.release } : f);
+        }
         for (const [m, f] of seen)
           if (f.hubNext === fingerprint && !done.has(m)) {
             done.add(m);
@@ -252,7 +258,7 @@ export async function rotate({
         if ([...seen.keys()].every((m) => done.has(m)) || now() >= deadline) break;
         await sleep(POLL_MS);
       }
-      const missing = [...seen.keys()].filter((m) => !done.has(m));
+      const missing = [...seen.keys()].sort((a, b) => a.localeCompare(b)).filter((m) => !done.has(m));
       if (missing.length) {
         await clear();
         for (const m of missing) {
@@ -271,7 +277,7 @@ export async function rotate({
           `not rotated: waiting on ${listOf(missing)} (rerun risa db rotate; --without <machine> leaves one out)`,
         );
       }
-      names = [...seen.keys()];
+      names = [...seen.keys()].sort((a, b) => a.localeCompare(b));
       // 3. The password leaves the row before the role changes.
       await clear();
       // 4. The change.
