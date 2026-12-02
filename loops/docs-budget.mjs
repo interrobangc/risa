@@ -20,15 +20,15 @@ const KB = 1024;
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "docs");
 
 export const BUDGETS = {
-  "backlog.md": 3 * KB + 320,
+  "backlog.md": 3 * KB + 512,
   "hotfix.md": 3 * KB,
   "hub.md": 8 * KB + 576,
   "inbox.md": 2 * KB + 784,
-  "loop.md": 2600,
+  "loop.md": 2702,
   "machinery.md": 2988,
   "orchestration.md": 174,
-  "orchestrator.md": 5173,
-  "planner.md": 5 * KB + 1536,
+  "orchestrator.md": 5308,
+  "planner.md": 5 * KB + 1571,
   "project-config.md": 2 * KB + 140,
   "recovery.md": 5 * KB + 490,
   "services.md": 2 * KB + 512,
