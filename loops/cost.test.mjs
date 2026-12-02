@@ -3,10 +3,19 @@
 // `pglite:` hub folder for the file (RISA_HUB_URL), which the report and the ledger
 // read and write; a dead port stands in for a down hub. Every transcript here is made up.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CI_COMMAND, attribute, formatCi, mergeRows, parseTranscript, summarise } from "./cost.mjs";
+import {
+  CI_COMMAND,
+  attribute,
+  collect,
+  formatCi,
+  isTopic,
+  mergeRows,
+  parseTranscript,
+  summarise,
+} from "./cost.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
 import { costRows, putCostRows } from "./hub-cost.mjs";
@@ -598,5 +607,97 @@ describe("risa cost by day and by range, from the hub", () => {
   it("refuses a bad date and --day with --since", () => {
     expect(run(["--day", "2026-13-01"]).status).toBe(2);
     expect(run(["--day", "2026-11-20", "--since", "2026-11-20"]).status).toBe(2);
+  });
+});
+
+describe("collect with a range skips transcripts last written before it (RISA-1618)", () => {
+  const root = tempDir("cost-since-");
+  const main = join(root, "main.repo");
+  const projects = join(root, "projects");
+  const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects };
+  /** No hub rows: only the transcripts count. */
+  const hub = () => [];
+  const OLD = new Date("2026-11-20T12:00:00Z");
+  const NEW = new Date("2026-11-25T12:00:00Z");
+  const put = (/** @type {string} */ path, /** @type {string} */ text, /** @type {Date} */ mtime) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, text);
+    utimesSync(path, mtime, mtime);
+  };
+  const live = (/** @type {string} */ id, /** @type {number} */ input, /** @type {string} */ at) =>
+    reply(id, { input, output: 0, read: 0, write: 0, at });
+  afterAll(() => removeTemp(root));
+
+  beforeAll(() => {
+    mkdirSync(main, { recursive: true });
+    const folder = join(projects, projectFolder(join(main, ".loops", "keep")));
+    // Last written on the 20th, yet holding a row dated the 25th: read, it would count.
+    put(join(folder, "old.jsonl"), jsonl(user("go", "prd/keep"), live("o1", 1, "2026-11-25T01:00:00Z")), OLD);
+    // A subagent of the old session, also last written on the 20th.
+    put(
+      join(folder, "old", "subagents", "agent-a.jsonl"),
+      jsonl(user("help"), live("s1", 10, "2026-11-25T02:00:00Z")),
+      OLD,
+    );
+    // Written on the 25th: a row on the 19th (before any range here) and one on the 24th.
+    put(
+      join(folder, "new.jsonl"),
+      jsonl(
+        user("again", "prd/keep"),
+        live("n1", 100, "2026-11-19T00:00:00Z"),
+        live("n2", 1000, "2026-11-24T00:00:00Z"),
+      ),
+      NEW,
+    );
+    // A topic whose one transcript was last written on the 20th.
+    put(
+      join(projects, projectFolder(join(main, ".loops", "gone")), "g.jsonl"),
+      jsonl(user("go", "prd/gone"), live("g1", 10000, "2026-11-20T00:00:00Z")),
+      OLD,
+    );
+  });
+
+  const ids = (/** @type {{ rows: { id: string }[] }} */ got) => got.rows.map((r) => r.id).sort();
+  const input = (/** @type {{ rows: { input: number }[] }} */ got) =>
+    got.rows.reduce((n, r) => n + r.input, 0);
+
+  it("with --since, leaves out a file written before it and reads one written after", () => {
+    const got = collect(main, "p", { topic: "keep", since: "2026-11-21", env, hub });
+    expect(got.files).toBe(1);
+    expect(ids(got)).toEqual(["n2"]);
+    expect(input(got)).toBe(1000);
+  });
+
+  it("with no topic, a topic with no file written since isn't read at all", () => {
+    const got = collect(main, "p", { since: "2026-11-21", env, hub });
+    expect(got.files).toBe(1);
+    expect(ids(got)).toEqual(["n2"]);
+  });
+
+  it("a file written on the since day itself is read", () => {
+    const got = collect(main, "p", { since: "2026-11-25", env, hub });
+    expect(got.files).toBe(1);
+    expect(ids(got)).toEqual([]); // n1 and n2 are dated before the 25th; o1's file wasn't read
+  });
+
+  it("with no range, reads every file", () => {
+    expect(collect(main, "p", { topic: "keep", env, hub })).toMatchObject({ files: 3 });
+    const all = collect(main, "p", { env, hub });
+    expect(all.files).toBe(4);
+    expect(ids(all)).toEqual(["g1", "n1", "n2", "o1", "s1"]);
+  });
+
+  it("isTopic reads the registry it is given (collect shares one read across topics) for a name with no prd branch", () => {
+    let reads = 0;
+    const registry = () => (reads++, new Set(["keep"]));
+    expect(isTopic(main, "keep", undefined, registry)).toBe(true);
+    expect(isTopic(main, "gone", undefined, registry)).toBe(false);
+    expect(reads).toBe(2);
+  });
+
+  it("with --until alone, still reads every file", () => {
+    const got = collect(main, "p", { topic: "keep", until: "2026-11-24", env, hub });
+    expect(got.files).toBe(3);
+    expect(ids(got)).toEqual(["n1", "n2"]);
   });
 });
