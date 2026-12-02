@@ -682,6 +682,32 @@ check_base() {
   git -C "$dir" merge-base "$trunk" HEAD
 }
 
+# slice_own_changes DIR BASE → of the files a slice check's diff lists (stdin, one a
+# line: `git diff --name-only` from BASE, check_base's slice base), those the slice's
+# own work changed (RISA-1474). A slice that merged the trunk takes in all the files
+# the trunk's commits changed, and a slice check would size its tests on them. Its own
+# work: the files of its own commits since BASE that the trunk doesn't hold, and of
+# its merges' conflict resolutions; the rule for a merge is git's combined diff
+# (`log --cc`): a file whose merged copy differs from every parent's, which no clean
+# merge makes. A file both sides changed and git merged cleanly is in the slice's
+# own commits already. Kept only while it still differs from BASE (the diff given),
+# in the diff's order. A slice that merged no trunk commit past BASE (or no trunk to
+# tell): the diff as given.
+slice_own_changes() {
+  local dir=$1 base=$2 diff own fork
+  diff=$(cat)
+  if [[ -z $diff ]] || ! git -C "$dir" rev-parse -q --verify "$trunk^{commit}" > /dev/null ||
+    ! fork=$(git -C "$dir" merge-base "$trunk" HEAD 2> /dev/null) ||
+    git -C "$dir" merge-base --is-ancestor "$fork" "$base" 2> /dev/null; then
+    [[ -z $diff ]] || printf '%s\n' "$diff"
+    return 0
+  fi
+  own=$(git -C "$dir" log --cc --no-renames --name-only --format= "$base..HEAD" "^$trunk") || return
+  own=$(grep -v '^$' <<< "$own" | sort -u)
+  [[ -n $own ]] || return 0
+  grep -Fx -f <(printf '%s\n' "$own") <<< "$diff" || true
+}
+
 # The record is one line: `<sha> full`, or `<sha> quick <base> <why>` for a
 # `check --quick` (typecheck, lint, format and the tests related to
 # the diff since <base>). A bare `<sha>` (older records) reads as full.

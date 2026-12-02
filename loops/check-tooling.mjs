@@ -6,7 +6,7 @@
 // The tests `pnpm test:tooling` runs (tooling-tests.mjs), without its lint (the
 // check's static steps linted everything) and without the check plan (decided).
 //
-//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE]
+//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE [--diff-files FILE]]
 //
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
@@ -28,6 +28,8 @@
 // tests reading its help or naming the commands they changed, prd-commands.mjs), the
 // guard tests listing a changed file's folder; Markdown none. A change it can't place (a module no test imports, a
 // script no test runs, any other file) or a diff it can't read runs them all, as before.
+// With --diff-files FILE too, the diff is FILE's files, one a line: a slice's own
+// changes when it merged the trunk (lib.sh: slice_own_changes, RISA-1474).
 //
 // No tooling tests in the config (testProjects.tooling unset): the project has
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
@@ -104,18 +106,27 @@ export function diffTests(changed, tests, { prd = null, guards = GUARD_TESTS } =
 
 /**
  * diffTests on ROOT's diff against BASE (`BASE...HEAD`, as check-hook.sh reads it) and
- * its tracked test files; null when git can't tell, so every tooling test runs.
+ * its tracked test files; null when git can't tell, so every tooling test runs. With
+ * LIST (a file's path), its files, one a line, stand for the diff (RISA-1474).
  * @param {string} root
  * @param {string} base
+ * @param {string} [list]
  * @returns {ReturnType<typeof diffTests> | null}
  */
-export function repoDiffTests(root, base) {
+export function repoDiffTests(root, base, list) {
   const git = (/** @type {string[]} */ ...args) =>
     spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  const diff = git("diff", "--name-only", "--no-renames", `${base}...HEAD`);
+  let listed;
+  if (list)
+    try {
+      listed = readFileSync(list, "utf8");
+    } catch {
+      return null;
+    }
+  const diff = listed === undefined ? git("diff", "--name-only", "--no-renames", `${base}...HEAD`) : null;
   const ls = git("ls-files", "-z");
-  if (diff.status !== 0 || ls.status !== 0) return null;
-  const changed = diff.stdout.split("\n").filter(Boolean);
+  if ((diff && diff.status !== 0) || ls.status !== 0) return null;
+  const changed = (listed ?? diff?.stdout ?? "").split("\n").filter(Boolean);
   const prd = changed.includes(PRD_SH) ? repoPrdChange(root, base) : null;
   /** @type {{ file: string, text: string }[]} */
   const tests = [];
@@ -450,7 +461,8 @@ if (isMain(import.meta.url)) {
     );
   } else {
     const base = opt("--diff");
-    const picked = base && !files.length ? repoDiffTests(root || process.cwd(), base) : null;
+    const picked =
+      base && !files.length ? repoDiffTests(root || process.cwd(), base, opt("--diff-files")) : null;
     if (base && !files.length) {
       if (!picked)
         console.log(`tooling: can't read the slice's diff against ${base}, so the whole tooling tests run`);
