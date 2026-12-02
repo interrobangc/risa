@@ -841,8 +841,10 @@ describe("sessions start through the wrapper", () => {
       "--permission-mode",
       "acceptEdits",
       "--remote-control",
-      shown("hotfix-trim", "hotfix", "hotfix-trim"),
+      // No tty when it was first opened: an agent's hotfix, with no persona (RISA-1688).
+      `hotfix-trim (${loadConfig().config.name})`,
     ]);
+    expect(record("hotfix-trim").by).toBe("agent");
   });
   it("pnpm prd hotfix --by records who started it, the prompt reads it back, and a rerun keeps it (RISA-1562)", () => {
     // Its child processes in a group of their own (runGroup), so none outlives a killed test.

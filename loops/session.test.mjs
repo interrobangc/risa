@@ -144,13 +144,13 @@ describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
 });
 
 describe("session.sh's first record (RISA-1064)", () => {
-  it("carries the persona its display name wears when stepped off its hash; one on its hash keeps none", () => {
-    const name = "prd-harbor-docks";
-    const hashed = /** @type {{ name: string }} */ (personaFor("prd", name)).name;
-    // The tool repo's live session of the same name holds the hashed captain.
+  it("a user-started hotfix carries the persona its display name wears when stepped off its hash; one on its hash keeps none", () => {
+    const name = "hotfix-harbor-docks";
+    const hashed = /** @type {{ name: string }} */ (personaFor("hotfix", name)).name;
+    // The tool repo's live session of the same name holds the hashed officer.
     const self = processOf(process.pid);
     const started = new Date(self?.startedMs ?? Date.now()).toISOString();
-    writeRecord(join(tool, ".loops/.sessions"), name, { kind: "prd", pid: process.pid, started });
+    writeRecord(join(tool, ".loops/.sessions"), name, { kind: "hotfix", pid: process.pid, started });
     const run = (/** @type {string} */ n) =>
       spawnSync("bash", [join(tool, "loops/session.sh"), n, "--", "--remote-control", n, "a prompt"], {
         cwd: project,
@@ -163,13 +163,15 @@ describe("session.sh's first record (RISA-1064)", () => {
     const rec = JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
     expect(rec.persona).toBeTruthy();
     expect(rec.persona).not.toBe(hashed);
-    expect(readFileSync(join(state, "args"), "utf8")).toContain(`Capt ${rec.persona} · ${name} (project)`);
+    expect(readFileSync(join(state, "args"), "utf8")).toContain(`Lcdr ${rec.persona} · ${name} (project)`);
     // Nothing held: the hash, and no persona kept.
-    expect(run("prd-lantern-wicks").status).toBe(0);
-    const plain = JSON.parse(readFileSync(join(project, ".loops/.sessions/prd-lantern-wicks.json"), "utf8"));
+    expect(run("hotfix-lantern-wicks").status).toBe(0);
+    const plain = JSON.parse(
+      readFileSync(join(project, ".loops/.sessions/hotfix-lantern-wicks.json"), "utf8"),
+    );
     expect(plain.persona).toBeUndefined();
     expect(readFileSync(join(state, "args"), "utf8")).toContain(
-      `Capt ${personaFor("prd", "prd-lantern-wicks")?.name} · prd-lantern-wicks (project)`,
+      `Lcdr ${personaFor("hotfix", "hotfix-lantern-wicks")?.name} · hotfix-lantern-wicks (project)`,
     );
   });
 });
