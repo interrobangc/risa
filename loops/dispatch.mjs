@@ -1946,13 +1946,19 @@ function stuckStep(
     } catch {
       /* no jobs folder: no jobs */
     }
-  /** @type {Record<string, { state: any, marks: { slice: string, at: string }[] }>} */
+  /** @type {Record<string, { state: any, marks: { slice: string, at: string }[], live: string[] }>} */
   const watch = {};
+  const kinds = branchKinds();
   for (const s of watched) {
     const dir = join(p.watch, /** @type {string} */ (s.topic));
     watch[/** @type {string} */ (s.topic)] = {
       state: readJson(join(dir, "state.json")),
       marks: watchMarks(join(dir, "marks.jsonl")),
+      // The topic's slices with a worktree: a landed one's action raises no stall (RISA-1581).
+      live: g.facts.worktrees.flatMap((w) => {
+        const sl = kinds.sliceOf(w.branch);
+        return sl && sl.topic === s.topic ? [sl.n] : [];
+      }),
     };
   }
   const entries = prev.sessions ?? {};
