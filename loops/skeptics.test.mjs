@@ -733,7 +733,7 @@ describe("a design review end to end (RISA-1412)", () => {
     const evidence = join(dir, "evidence.md");
     writeFileSync(evidence, "the planner's notes\n");
     const brief = run("brief", "design", "--topic", "d", "--evidence", evidence);
-    expect(brief.err).toBe("");
+    expect(brief.err).toBe("d's design review: round 1 of 3.\n");
     expect(brief.out).toContain("## Slice 1: a thing");
     expect(brief.out).toContain(`hash ${planHash(PLAN)}`);
     expect(run("brief", "design", "--evidence", evidence).err).toMatch(/--topic/);
@@ -774,6 +774,69 @@ describe("a design review end to end (RISA-1412)", () => {
       verdict: "findings",
       planHash: planHash(PLAN),
     });
+  });
+
+  it("a third round's findings are the user's, a fourth brief refuses, a go resets the count and --by-user lets one through (RISA-1598)", () => {
+    const evidence = join(dir, "evidence.md");
+    writeFileSync(evidence, "the planner's notes\n");
+    const brief = (...more) => run("brief", "design", "--topic", "d", "--evidence", evidence, ...more);
+    const record = (verdict, ...more) =>
+      run("record", ...["--kind", "design", "--verdict", verdict, "--why", "a gap", "--topic", "d"], ...more);
+    expect(record("findings").err).toBe("");
+    expect(record("findings").err).toBe("");
+    // Two findings since the last go: the third round's brief names the user hand-off.
+    const third = brief();
+    expect(third.code).toBe(0);
+    expect(third.err).toMatch(/round 3 of 3/);
+    expect(third.err).toMatch(/last round: its findings are the user's .*ask --topic d .*--skeptic/);
+    const s3 = record("findings");
+    expect(s3.out.trim()).toBe("s3");
+    expect(s3.err).toMatch(/third design round's findings are the user's: file them with .*--skeptic s3/);
+    expect(getRecord(dir, "s3")).toMatchObject({ verdict: "findings", round: 3 });
+    // The third round's findings may be filed as a question; the first's may not.
+    const want = { use: "ask", topic: "d", questionHash: "x", askerClass: "waits" };
+    expect(checkRecord(getRecord(dir, "s3"), want).ok).toBe(true);
+    expect(checkRecord(getRecord(dir, "s1"), want).reason).toMatch(/third round's findings/);
+    // A fourth brief refuses; --by-user lets it through.
+    const fourth = brief();
+    expect(fourth.code).toBe(1);
+    expect(fourth.out).toBe("");
+    expect(fourth.err).toMatch(/past round 3: s3's findings are the user's/);
+    const byUser = brief("--by-user");
+    expect(byUser.code).toBe(0);
+    expect(byUser.err).toMatch(/round 4 of 3/);
+    expect(byUser.out).toContain("## The plan");
+    // An answered ask on the topic since the last findings lets it through too; a defaulted one doesn't.
+    const asks = join(root, ".asks-" + Date.now());
+    mkdirSync(asks);
+    const askFile = (id, over) =>
+      writeFileSync(
+        join(asks, `${id}.json`),
+        JSON.stringify({
+          id,
+          kind: "question",
+          topic: "d",
+          text: "q",
+          options: [],
+          askedAt: new Date().toISOString(),
+          ...over,
+        }),
+      );
+    const later = new Date(Date.now() + 1000).toISOString();
+    askFile("a1", { answer: "x", answeredAt: later, defaulted: true });
+    const withAsks = (...a) => {
+      const env = { ...process.env, RISA_SKEPTIC_DIR: dir, RISA_ASKS_DIR: asks, BACKLOG_BY: "" };
+      return spawnSync(process.execPath, [SKEPTIC, ...a], { cwd: repo, encoding: "utf8", env });
+    };
+    const args = ["brief", "design", "--topic", "d", "--evidence", evidence];
+    expect(withAsks(...args).status).toBe(1);
+    askFile("a2", { answer: "x", answeredAt: later });
+    expect(withAsks(...args).status).toBe(0);
+    // A go resets the count.
+    expect(record("go", "--hash", planHash(PLAN)).err).toBe("");
+    const after = brief();
+    expect(after.code).toBe(0);
+    expect(after.err).toBe("d's design review: round 1 of 3.\n");
   });
 
   it("refuses a go on a topic with no plan, and records nothing", () => {

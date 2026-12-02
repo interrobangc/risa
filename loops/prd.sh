@@ -241,7 +241,9 @@ ${prd_cmd} <command>
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
     prompt skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its
-                              planner; a conflict reruns on Fable, a second goes to the user)
+                              planner; a conflict reruns on Fable, a second goes to the user); prints its
+                              round; a third's findings are the user's, a fourth brief refused without an
+                              answered ask since, or --by-user
                               plan, design: --earlier <file> on a later round (the last one's findings, fixes)
     skeptic record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
@@ -499,7 +501,10 @@ case $cmd in
     exec "$bin/lease.sh" wait "$kind" "$@"
     ;;
   test-db | testdb) stack_hook testDb "$@"; exit $? ;;
-  prompt) exec "$bin/prompt.sh" "$@" ;;
+  prompt)
+    # A design brief counts its round from the skeptic records and the asks (RISA-1598).
+    RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
+      exec "$bin/prompt.sh" "$@" ;;
   doc) exec node "$bin/doc.mjs" "$@" ;;
   project-check) exec node "$bin/project-check.mjs" "$@" ;;
   queue) work_switch queue; exec node "$bin/queue.mjs" "$@" ;;
