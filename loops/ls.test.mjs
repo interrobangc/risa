@@ -4,16 +4,9 @@
 // the fixture config without its stack and test database hooks: nothing here
 // touches real containers, slots or worktrees.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  cpSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -56,11 +49,8 @@ const repoAt = (/** @type {string} */ dir) => {
   // The scripts, the config reader, pin.mjs and the backlog CLI: status-extra.mjs and
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
-  mkdirSync(join(dir, "loops"));
-  // pin.mjs and what it imports (config.mjs, machine.mjs and its flavor.mjs).
-  const mjs = new Set(["config.mjs", "pin.mjs", "machine.mjs", "flavor.mjs"]);
-  for (const f of readdirSync(HERE).filter((f) => f.endsWith(".sh") || mjs.has(f)))
-    copyFileSync(join(HERE, f), join(dir, "loops", f));
+  // pin.mjs and what it imports, with every script.
+  copyLoops(dir, { roots: ["loops/pin.mjs"], extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")) });
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {
     recursive: true,
     filter: (src) => !/\.test\.mjs$/.test(src),

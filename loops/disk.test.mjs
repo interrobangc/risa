@@ -7,7 +7,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -19,6 +18,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -93,10 +93,10 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of readdirSync(HERE).filter(
-    (f) => f.endsWith(".sh") || f === "slice-fields.mjs" || f === "config.mjs" || f === "is-main.mjs",
-  ))
-    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main, {
+    roots: ["loops/slice-fields.mjs", "loops/config.mjs", "loops/is-main.mjs"],
+    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+  });
   // The stack hooks (serve among them, which browser.sh calls to start and build
   // the check server) on the sample project's stub, logging to FAKE_LOG.
   env.RISA_CONFIG = stubHookConfig(main);

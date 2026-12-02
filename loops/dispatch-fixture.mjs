@@ -8,6 +8,7 @@
 // no worktrees, branches, records, asks or dispatcher state, the clock at T0.
 // Nothing here starts a real claude, opens a tab or reads the real load.
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -96,6 +97,13 @@ case \${STUB_PICKUP:-same} in
 esac
 `;
 
+/**
+ * The stub claude's name, the fixture's own (RISA-1483): a tick reads the machine's whole
+ * process table for a claude under `session.sh <session>`, so a name every fixture shared
+ * let one test file's stand-in (dispatch-superseded's claude under `session.sh prd-a`),
+ * or another checkout's running the same tests, read as this tick's earlier session.
+ */
+export const CLAUDE = `claude-stub-${randomBytes(4).toString("hex")}`;
 export let root, main, loops, sessions, asks, state, env, clock, rowsFile, inboxDir, claudeConfig;
 export const scripts = (f) => join(main, "loops", f);
 export const calls = (f) => {
@@ -193,11 +201,11 @@ export function useDispatchRepo() {
     rowsFile = join(root, "rows.json");
     const bin = join(root, "bin");
     mkdirSync(bin);
-    writeFileSync(join(bin, "claude-stub"), "#!/usr/bin/env bash\nexit 0\n");
+    writeFileSync(join(bin, CLAUDE), "#!/usr/bin/env bash\nexit 0\n");
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     // Each run once here: macOS checks a new executable on its first run, a second or
     // more under load, which the test whose tick first runs it would pay (RISA-1262).
-    for (const f of ["claude-stub", "osascript"]) {
+    for (const f of [CLAUDE, "osascript"]) {
       chmodSync(join(bin, f), 0o755);
       execFileSync(join(bin, f));
     }
@@ -231,7 +239,7 @@ export function useDispatchRepo() {
     env = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      RISA_CLAUDE_BIN: join(bin, "claude-stub"),
+      RISA_CLAUDE_BIN: join(bin, CLAUDE),
       RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_SESSIONS_DIR: "",
       RISA_ASKS_DIR: "",

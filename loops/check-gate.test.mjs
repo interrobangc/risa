@@ -2,14 +2,14 @@
 // copied in; the record is written by hand, as `pnpm prd check` would write it, so
 // no check runs here.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { sharedNames } from "./config.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
 let repo;
 const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 const commit = (files, msg) => {
@@ -31,7 +31,7 @@ beforeEach(() => {
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
   mkdirSync(join(repo, "loops"), { recursive: true });
-  for (const f of ["lib.sh", "config.mjs"]) copyFileSync(join(HERE, f), join(repo, "loops", f));
+  copyLoops(repo, { roots: ["loops/config.mjs"], extra: ["lib.sh"] });
   commit({ "web/a.ts": "1", "README.md": "r" }, "base");
   git("checkout", "-qb", "feature");
 });

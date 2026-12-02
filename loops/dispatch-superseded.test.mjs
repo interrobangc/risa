@@ -2,13 +2,15 @@
 // topic whose earlier orchestrator is still live (its worktree gone, or a claude its dead
 // record no longer names) ends that one first, and waits a tick while it is mid-call.
 // Ticks on dispatch-fixture.mjs's throwaway repo; the earlier "claude" is a node process
-// named as the fixture's claude (claude-stub), so nothing real is started or ended.
-import { spawn } from "node:child_process";
+// named as the fixture's claude (CLAUDE), so nothing real is started or ended.
+// A test waits for that process's end on its exit event, not by polling its pid (RISA-1487).
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import {
+  CLAUDE,
   calls,
   deadRecord,
   loops,
@@ -21,6 +23,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 useDispatchRepo();
 
@@ -32,6 +35,32 @@ const alive = (/** @type {number} */ pid) => {
     return false;
   }
 };
+/** The process table's lines for PIDS (state, age, command), for a wait's failure. */
+const psOf = (/** @type {number[]} */ pids) =>
+  spawnSync("ps", ["-o", "pid=,ppid=,stat=,etime=,command=", "-p", pids.join(",")], {
+    encoding: "utf8",
+  }).stdout.trim() || "(none in the process table)";
+/**
+ * Waits for CHILD's exit event (node reaps it first, so no zombie lingers), within 10 s
+ * scaled for the load (test-limits.mjs), else fails with what the process table shows.
+ * For a wrapper, PID is the process it waits on: the wrapper exits only once that has.
+ */
+const ended = async (
+  /** @type {import("node:child_process").ChildProcess} */ child,
+  /** @type {number} */ pid = /** @type {number} */ (child.pid),
+) => {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const bound = scaledWait(10_000);
+  /** @type {NodeJS.Timeout | undefined} */ let timer;
+  const exited = new Promise((r) => child.once("exit", () => r(true)));
+  const late = new Promise((r) => (timer = setTimeout(() => r(false), bound)));
+  const done = await Promise.race([exited, late]);
+  clearTimeout(timer);
+  if (!done)
+    throw new Error(
+      `pid ${pid} hadn't ended ${bound} ms after the TERM (wrapper ${child.pid}):\n${psOf([pid, /** @type {number} */ (child.pid)])}`,
+    );
+};
 /** @type {number[]} */
 let spawned = [];
 const old = () => join(root, "old");
@@ -42,10 +71,10 @@ beforeEach(() => {
   rmSync(heartbeats(), { recursive: true, force: true });
   mkdirSync(old(), { recursive: true });
   // Named as the fixture's claude (RISA_CLAUDE_BIN's basename), so the process table reads it as one.
-  writeFileSync(join(old(), "claude-stub"), "setInterval(() => {}, 1000);\n");
+  writeFileSync(join(old(), CLAUDE), "setInterval(() => {}, 1000);\n");
   writeFileSync(
     join(old(), "session.sh"),
-    `node "${join(old(), "claude-stub")}" &\necho $! > "${join(old(), "child")}"\nwait\n`,
+    `node "${join(old(), CLAUDE)}" &\necho $! > "${join(old(), "child")}"\nwait\n`,
   );
 });
 afterEach(() => {
@@ -57,9 +86,9 @@ afterEach(() => {
     }
 });
 
-/** A live earlier session: a claude, its pid recorded in prd-a's live record. */
+/** A live earlier session: a claude (its process returned), its pid recorded in prd-a's live record. */
 const liveRecorded = () => {
-  const c = spawn("node", [join(old(), "claude-stub")], { stdio: "ignore", detached: true });
+  const c = spawn("node", [join(old(), CLAUDE)], { stdio: "ignore", detached: true });
   spawned.push(/** @type {number} */ (c.pid));
   mkdirSync(sessions, { recursive: true });
   writeFileSync(
@@ -73,7 +102,7 @@ const liveRecorded = () => {
       dir: join(loops, "a"),
     }),
   );
-  return /** @type {number} */ (c.pid);
+  return c;
 };
 /** A heartbeat of SESSION's PID, mid-call when TOOL is given. */
 const heartbeat = (/** @type {number} */ pid, /** @type {string | null} */ tool) => {
@@ -92,13 +121,14 @@ const liveForA = () =>
 describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
   it("a start of a topic whose earlier orchestrator is live and idle ends it, records its end, and opens one", async () => {
     setRows([{ topic: "a", state: "planned" }]);
-    const pid = liveRecorded();
+    const claude = liveRecorded();
+    const pid = /** @type {number} */ (claude.pid);
     heartbeat(pid, null);
     expect(liveForA()).toHaveLength(1);
 
     const out = ok();
     expect(out).toContain(`prd-a: ended the earlier prd-a (pid ${pid}, TERM): superseded by this launch`);
-    await until(() => !alive(pid));
+    await ended(claude);
     const record = JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8"));
     expect(record).toMatchObject({ exit: "superseded", managed: true, topic: "a" });
     expect(record.ended).toBeTruthy();
@@ -110,7 +140,8 @@ describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
 
   it("a busy earlier session isn't ended that tick: the launch waits, then goes once it is idle", async () => {
     setRows([{ topic: "a", state: "planned" }]);
-    const pid = liveRecorded();
+    const claude = liveRecorded();
+    const pid = /** @type {number} */ (claude.pid);
     heartbeat(pid, "Bash");
 
     const out = ok();
@@ -121,7 +152,7 @@ describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
 
     heartbeat(pid, null);
     expect(ok()).toContain(`ended the earlier prd-a (pid ${pid}, TERM)`);
-    await until(() => !alive(pid));
+    await ended(claude);
     expect(calls("new")).toEqual(["prd a"]);
     expect(openCalls()).toHaveLength(1);
   });
@@ -144,7 +175,9 @@ describe("a launch ends the earlier session it supersedes (RISA-1249)", () => {
 
     const out = ok();
     expect(out).toContain(`prd-a: ended the earlier prd-a (pid ${child}, TERM)`);
-    await until(() => !alive(child));
+    // The wrapper's `wait` returns, and the wrapper exits, only once the claude has ended.
+    await ended(wrapper, child);
+    expect(alive(child)).toBe(false);
     expect(openCalls()).toEqual([["a", "--background"]]);
     // The dead record keeps its own pid: the ended mark is written only for the pid it names.
     expect(JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8")).exit).toBeUndefined();

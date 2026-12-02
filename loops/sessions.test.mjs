@@ -6,7 +6,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -46,6 +45,7 @@ const INBOX_SETTINGS = expect.stringMatching(
 );
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
@@ -354,24 +354,18 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of [
-    "prd.sh",
-    "lib.sh",
-    "config.mjs",
-    "session.sh",
-    "sessions.mjs",
-    "host.mjs",
-    "is-main.mjs",
-    "captain.mjs",
-    "flavor.mjs",
-    "session-names.mjs",
-    "machine.mjs",
-    "end-session.sh",
-    "prompt.sh",
-    "planner-model.mjs",
-    "inbox-settings.json",
-  ])
-    copyFileSync(join(HERE, f), scripts(f));
+  copyLoops(main, {
+    roots: [
+      "sessions.mjs",
+      "session-names.mjs",
+      "captain.mjs",
+      "host.mjs",
+      "machine.mjs",
+      "config.mjs",
+      "planner-model.mjs",
+    ].map((f) => `loops/${f}`),
+    extra: ["prd.sh", "lib.sh", "session.sh", "end-session.sh", "prompt.sh", "inbox-settings.json"],
+  });
   cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });

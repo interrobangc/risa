@@ -23,25 +23,23 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./open-session.mjs";
 import { writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-const SCRIPTS = [
-  "lib.sh",
-  "config.mjs",
-  "session.sh",
-  "sessions.mjs",
-  "host.mjs",
-  "is-main.mjs",
-  "captain.mjs",
-  "flavor.mjs",
-  "session-names.mjs",
-  "machine.mjs",
-  "inbox-settings.json",
-  "context-settings.json",
+const SCRIPT_ROOTS = [
+  "loops/config.mjs",
+  "loops/sessions.mjs",
+  "loops/host.mjs",
+  "loops/is-main.mjs",
+  "loops/captain.mjs",
+  "loops/flavor.mjs",
+  "loops/session-names.mjs",
+  "loops/machine.mjs",
 ];
+const SCRIPT_EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
@@ -65,7 +63,7 @@ beforeAll(() => {
     if (existsSync(join(FIXTURE_CONFIG, "..", f)))
       copyFileSync(join(FIXTURE_CONFIG, "..", f), join(project, f));
   mkdirSync(join(project, "loops"));
-  for (const f of SCRIPTS) copyFileSync(join(HERE, f), join(project, "loops", f));
+  copyLoops(project, { roots: SCRIPT_ROOTS, extra: SCRIPT_EXTRA });
   cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);

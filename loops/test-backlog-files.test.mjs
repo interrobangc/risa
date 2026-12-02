@@ -3,6 +3,7 @@
 // throwaway tree of fictional modules in the OS temp dir.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ROOT, backlogFiles, copyBacklog, relativeImports } from "./test-backlog-files.mjs";
@@ -69,6 +70,53 @@ describe("backlogFiles", () => {
     expect(readFileSync(join(repo, "backlog/backlog.mjs"), "utf8")).toBe(
       readFileSync(join(ROOT, "backlog/backlog.mjs"), "utf8"),
     );
+  });
+});
+
+describe("copyBacklog's loops/ modules", () => {
+  it("copies the loops/ modules a backlog/ module imports, and theirs, so the command imports (RISA-1491)", async () => {
+    const root = testTempDir("backlog-files-loops-");
+    tree(root, {
+      "backlog/backlog.mjs": 'import { box } from "./inbox-box.mjs";\nexport const ok = box;\n',
+      "backlog/inbox-box.mjs": 'import { hub } from "../loops/hubbub.mjs";\nexport const box = hub + 1;\n',
+      "loops/hubbub.mjs": 'import { wire } from "./wire.mjs";\nexport const hub = wire + 1;\n',
+      "loops/wire.mjs": "export const wire = 40;\n",
+      "loops/unused.mjs": "export const u = 0;\n",
+    });
+    const repo = testTempDir("backlog-files-loops-repo-");
+    expect(copyBacklog(repo, { root, roots: ["backlog/backlog.mjs"] })).toEqual([
+      "backlog.mjs",
+      "inbox-box.mjs",
+    ]);
+    expect(readdirSync(join(repo, "loops")).sort()).toEqual(["hubbub.mjs", "wire.mjs"]);
+    const mod = await import(pathToFileURL(join(repo, "backlog/backlog.mjs")).href);
+    expect(mod.ok).toBe(42);
+  });
+
+  it("leaves a loops/ stub the fixture wrote first", () => {
+    const root = testTempDir("backlog-files-stub-");
+    tree(root, {
+      "backlog/backlog.mjs": 'import "../loops/hubbub.mjs";\n',
+      "loops/hubbub.mjs": 'import "./wire.mjs";\n',
+      "loops/wire.mjs": "export const wire = 40;\n",
+    });
+    const repo = testTempDir("backlog-files-stub-repo-");
+    tree(repo, { "loops/hubbub.mjs": "// stub\n" });
+    copyBacklog(repo, { root, roots: ["backlog/backlog.mjs"] });
+    expect(readFileSync(join(repo, "loops/hubbub.mjs"), "utf8")).toBe("// stub\n");
+    expect(existsSync(join(repo, "loops/wire.mjs"))).toBe(true);
+  });
+
+  it("copies this checkout's loops/ modules its backlog/ graph reaches", () => {
+    const repo = testTempDir("backlog-files-real-");
+    copyBacklog(repo);
+    const loops = join(ROOT, "loops");
+    for (const f of backlogFiles())
+      for (const spec of relativeImports(join(ROOT, "backlog", f))) {
+        const rel = relative(loops, join(ROOT, "backlog", spec));
+        if (!rel.startsWith("..") && existsSync(join(loops, rel)))
+          expect(existsSync(join(repo, "loops", rel)), `${f} imports loops/${rel}`).toBe(true);
+      }
   });
 });
 

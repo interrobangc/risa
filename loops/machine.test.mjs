@@ -4,6 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -381,8 +382,7 @@ describe("the bash side", () => {
     const home = join(tmp, "rel-home");
     const release = join(home, ".risa/releases/v9.9.9");
     mkdirSync(join(release, "loops"), { recursive: true });
-    for (const file of ["lib.sh", "config.mjs", "machine.mjs", "flavor.mjs"])
-      cpSync(join(HERE, file), join(release, "loops", file));
+    copyLoops(release, { roots: ["loops/machine.mjs"], extra: ["lib.sh"] });
     cpSync(join(HERE, "fixture-project/risa.json"), join(release, "risa.json"));
     const project = join(tmp, "rel-project");
     cpSync(join(HERE, "fixture-project"), project, { recursive: true });
