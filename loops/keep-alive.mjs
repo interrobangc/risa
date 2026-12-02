@@ -98,7 +98,8 @@ export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | unde
 /**
  * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean }} KeepEntry
  * @typedef {Record<string, KeepEntry>} KeepState
- * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null }} KeepSession
+ * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null,
+ *   bye?: number | string | null }} KeepSession bye: when the session signed off with `risa bye` (its record's `bye`)
  * @typedef {{ kind: string, action: "open" | "ask" | "none", why: string, deaths?: number,
  *   reset?: boolean, text?: string, options?: string[] }} KeepDecision
  */
@@ -205,8 +206,17 @@ export function keepAliveDecision({
     const sinceOpen = e.openedAt === undefined ? Infinity : now - e.openedAt;
     if ((e.deaths ?? 0) < MAX_QUICK_DEATHS && sinceOpen < START_GRACE_MS) return none("just opened");
 
+    // A sign-off with `risa bye` since the last open is a clean end, not a death, and ends the run (RISA-1494).
+    const byeAt = asTime(s?.bye);
+    const signedOff = !Number.isNaN(byeAt) && byeAt >= (e.openedAt ?? -Infinity);
     const deaths =
-      (e.deaths ?? 0) >= MAX_QUICK_DEATHS ? e.deaths : sinceOpen < QUICK_DEATH_MS ? (e.deaths ?? 0) + 1 : 0;
+      (e.deaths ?? 0) >= MAX_QUICK_DEATHS
+        ? e.deaths
+        : signedOff
+          ? 0
+          : sinceOpen < QUICK_DEATH_MS
+            ? (e.deaths ?? 0) + 1
+            : 0;
     if (/** @type {number} */ (deaths) >= MAX_QUICK_DEATHS)
       return {
         kind,
@@ -218,7 +228,9 @@ export function keepAliveDecision({
       };
     const why = deaths
       ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
-      : `no live ${kind} session`;
+      : signedOff
+        ? `${kind} signed off (risa bye)`
+        : `no live ${kind} session`;
     return {
       kind,
       action: /** @type {const} */ ("open"),
