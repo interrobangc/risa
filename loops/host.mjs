@@ -1002,11 +1002,22 @@ export function claudeInput(input) {
 
 // ---- the command line ------------------------------------------------------------
 
+/** A line of gh's stderr that is only noise, dropped on its way to ours (RISA-1451). */
+export function ghNoiseLine(/** @type {string} */ line) {
+  return /Event subscriptions are in preview/i.test(line);
+}
+
+/** The exit of a child that ended with CODE or SIGNAL, as runCli gives it. */
+const exitOf = (/** @type {number | null} */ code, /** @type {string | null} */ signal) =>
+  signal ? 128 + (osConstants.signals[/** @type {NodeJS.Signals} */ (signal)] ?? 0) : (code ?? 1);
+
 /**
  * CLI ARGS run with this process's stdio: its exit, 127 when it can't start,
- * 128 + the signal's number when one ended it.
+ * 128 + the signal's number when one ended it. gh's stderr is relayed line by line
+ * as it comes, its noise (ghNoiseLine) dropped, so its exit comes as a promise.
  * @param {string} cli claude, codex or gh
  * @param {string[]} args
+ * @returns {number | Promise<number>}
  */
 function runCli(cli, args, env = process.env) {
   let run = env;
@@ -1016,13 +1027,45 @@ function runCli(cli, args, env = process.env) {
     console.error(`host: ${e instanceof Error ? e.message : String(e)}`);
     return 2;
   }
+  if (cli === GH) return relayGh(args, run);
   const r = spawnSync(cli === CLAUDE ? claudeBin(env) : cli, args, { stdio: "inherit", env: run });
   if (r.error) {
     console.error(`host: ${cli}: ${r.error.message}`);
     return 127;
   }
-  if (r.signal) return 128 + (osConstants.signals[r.signal] ?? 0);
-  return r.status ?? 1;
+  return exitOf(r.status, r.signal);
+}
+
+/** gh ARGS with stdin and stdout inherited and its stderr relayed whole lines at a time, its noise dropped. */
+function relayGh(/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) {
+  return new Promise((resolve) => {
+    let rest = "";
+    let done = false;
+    const pass = (/** @type {string} */ line) => {
+      if (!ghNoiseLine(line)) process.stderr.write(line);
+    };
+    const end = (/** @type {number} */ code) => {
+      if (done) return;
+      done = true;
+      if (rest) pass(rest);
+      rest = "";
+      resolve(code);
+    };
+    const child = spawn(GH, args, { stdio: ["inherit", "inherit", "pipe"], env });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (/** @type {string} */ chunk) => {
+      rest += chunk;
+      for (let i = rest.indexOf("\n"); i >= 0; i = rest.indexOf("\n")) {
+        pass(rest.slice(0, i + 1));
+        rest = rest.slice(i + 1);
+      }
+    });
+    child.on("error", (e) => {
+      console.error(`host: ${GH}: ${e.message}`);
+      end(127);
+    });
+    child.on("close", (code, signal) => end(exitOf(code, signal)));
+  });
 }
 
 /** The main checkout of DIR's repo (its first worktree), or null outside one. */
@@ -1070,8 +1113,12 @@ if (isMain(import.meta.url)) {
     );
     process.exit(2);
   };
-  if (cmd && CLIS.includes(cmd)) process.exit(runCli(cmd, process.argv.slice(3)));
-  if (cmd === "claude-session") {
+  if (cmd && CLIS.includes(cmd)) {
+    const code = runCli(cmd, process.argv.slice(3));
+    // exitCode, not exit, for gh: its relayed stderr reaches a pipe before the process ends.
+    if (typeof code === "number") process.exit(code);
+    code.then((c) => (process.exitCode = c));
+  } else if (cmd === "claude-session") {
     if (!line || !title || rest.length) usage();
     try {
       // exitCode, not exit: the lines reach a pipe before the process ends.

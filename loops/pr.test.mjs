@@ -15,8 +15,10 @@ useLandRepo();
 // The open PR is $PR_NUMBER (none when empty); create and edit log their call to
 // $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body. The
 // first $CREATE_FAILS creates fail with $CREATE_ERR; with $CREATE_LEAVES a failed
-// create still leaves PR #9 open.
+// create still leaves PR #9 open. With $GH_NOISE each call first prints gh's
+// event-subscriptions preview warning on stderr.
 const GH = `#!/usr/bin/env bash
+[[ -z \${GH_NOISE:-} ]] || echo "Event subscriptions are in preview and may not be enabled for your account" >&2
 keep() { echo "$1 $2" >> "$GH_LOG"; while (($#)); do case $1 in --title) printf '%s' "$2" > "$GH_LOG.title" ;; --body) printf '%s' "$2" > "$GH_LOG.body" ;; esac; shift; done; }
 case "$1 $2" in
   "repo view") echo o/r ;;
@@ -146,6 +148,23 @@ describe("pr.sh", () => {
       `pushed prd/throwaway-x (${git("rev-parse", "--short", "prd/throwaway-x")})`,
       "opened https://example.test/pr/8",
     ]);
+  });
+
+  // RISA-1451: gh's own preview warning never reaches pr.sh's stderr; its errors still do.
+  it("drops gh's event-subscriptions warning and still shows a gh failure's own line", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({ GH_NOISE: "1" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(r.stderr).not.toMatch(/Event subscriptions/);
+    expect(r.stderr).toBe("");
+    const failed = pr(
+      { GH_NOISE: "1", CREATE_FAILS: "3", CREATE_ERR: "pull request create failed: a gh failure" },
+      "throwaway-x",
+    );
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain("pull request create failed: a gh failure");
+    expect(failed.stderr).not.toMatch(/Event subscriptions/);
   });
 
   it("refuses a plan/ branch: it lands locally", () => {
