@@ -1,27 +1,27 @@
 # The fleet hub
 
-One Postgres the fleet's machines share for state git carries badly: claims, messages, digests, machine records, answers, machine facts. With no hub and no marker, every path runs on git.
+One Postgres the fleet's machines share for state git carries badly: claims, messages, digests, machine records, answers, facts. No hub and no marker: every path runs on git.
 
 ## The code
 
 - **`loops/hub-db.mjs`** alone imports a client (`postgres`, or PGlite for `pglite:<folder>`); a missing package or silent server is `HubDown`.
 - **Migrations:** `db/migrations/NNN-<name>.sql`, add-only, each in a transaction under an advisory lock; one headed `-- contract: <version>` waits, with every later one, for every project's pin. Below `LOWEST_SCHEMA`: `HubOld`.
 - **The bridge:** sync callers use `loops/hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`.
-- **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine config's `hub.url`.
+- **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. Hub-only kinds (`hub-kinds.mjs`) skip the marker. Cost rows: `hub-cost.mjs`.
 - **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent dropped after 7 days); hub down: queued, exit 0.
-- **The watcher** listens on `messages` and `store`: it drains the outbox on a notification and every 60 s, and fetches the store on `store.moved`.
+- **The watcher** listens on `messages` and `store`: drains the outbox on a notification and every 60 s, fetches the store on `store.moved`.
 
 ## Standing it up
 
-`risa db setup [--dry-run]` readies the hub over the local socket: start at login, listen on the tailnet address, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, the role and database `fleet`. It never installs or runs `sudo`. The URL goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file. Once a rotation has run, a new machine's URL is the hub machine's `hub.url`.
+`risa db setup [--dry-run]` readies the hub over the local socket: start at login, listen on the tailnet address, `host fleet fleet 100.64.0.0/10 scram-sha-256` in `pg_hba.conf`, the role and database `fleet`. It never installs or `sudo`s. The URL goes to `~/.risa/hub-url` (0600): put it in each machine's `hub.url`, `risa db migrate`, delete the file. After a rotation, a new machine's URL is the hub machine's `hub.url`.
 
 Elsewhere: Postgres at boot on the tailnet address, that line, no `trust` one;
 `createuser --pwprompt fleet`, `createdb --owner fleet fleet`, restart.
 
 ## The state tender
 
-One per machine (`loops/state-tender.mjs`), started by the watchdog, scans every 5 s and publishes `tender`, `session` and `account` facts to `machine_facts` on a change and every 20 s (expiring in 60 s). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
+One per machine (`loops/state-tender.mjs`), started by the watchdog, scans every 5 s and publishes `tender`, `session` and `account` facts to `machine_facts` on a change and every 20 s (expire in 60 s). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 
@@ -35,17 +35,17 @@ One per machine (`loops/state-tender.mjs`), started by the watchdog, scans every
 
 - **`risa db cutover claims [--dry-run]`**, every dispatcher stopped: refused while one runs here, the hub is down or behind, or a project pins below 0.6.0; imports `fleet-claims.json`, lists `claims`. `--back` exports and unlists, refused while a kind below is listed.
 - **`messages [--back]`**: the same, from `FIRST_MESSAGES_RELEASE`; `--back` writes untaken rows back. Run it with the outboxes empty.
-- **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub can't answer; `--force --by-user` skips it.
-- **The re-claim:** each tick the dispatcher re-claims a topic it runs: stop a lane before `risa fleet claims drop`.
-- **`digests`, `machines`, `answers`**: one-way, needing `claims` listed and every project pinned to `FIRST_RECORDS_RELEASE`. Each imports the store's files (they stay, unread) and lists the kind.
+- **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub is down; `--force --by-user` skips it.
+- **The re-claim:** each tick the dispatcher re-claims its topics: stop a lane before `risa fleet claims drop`.
+- **`digests`, `machines`, `answers`**: one-way, needing `claims` listed and every project pinned to `FIRST_RECORDS_RELEASE`. Each imports the store's files (kept, unread), lists the kind.
 
 ## The landing queue
 
-With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back, not a backlog-only push or `--resume` (bar a quarantine commit). Order: a merging head, hot entries (`risa land --hot --by-user|--by-coordinator`), arrival. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s); past `RISA_LAND_QUEUE_CAP` minutes (30) a head not merging is dropped, the coordinator told. `risa land --queue` prints it. A down or old hub stops them all.
+With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back, not a backlog-only push or `--resume` (bar a quarantine commit). Order: a merging head, hot entries (`risa land --hot --by-user|--by-coordinator`), arrival (hot on first admission only). Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s) by a `hold` child, the ship's too; past `RISA_LAND_QUEUE_CAP` minutes (30) a head not merging is dropped, the coordinator told. `risa land --queue` prints it. A down or old hub stops them all.
 
 ## Degraded mode
 
-On `HubDown` or `HubOld` a send queues, a claim wrapper writes nothing, `claimsNow` answers from a cache, and for 30 s calls answer down untried. Records and answers have no fallback: a write retries next due tick, a read fails. Landings and merge-backs wait for it.
+On `HubDown` or `HubOld` a send queues, a claim wrapper writes nothing, `claimsNow` answers from a cache; for 30 s calls answer down untried. Records and answers have no fallback: a write retries next tick, a read fails. Landings and merge-backs wait for it.
 
 ## Dumps and the drill
 
