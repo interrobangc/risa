@@ -226,8 +226,19 @@ describe("backlog prd", () => {
     );
     writeFileSync(join(main, "plans/backlog.md"), rows);
     git(main, "commit", "-q", "-am", "chore(backlog): after cells by hand");
-    cli(prd, "add", "bug", "Orphan", "--prd", "nowhere");
-    cli(prd, "add", "bug", "Late", "--prd", "alpha");
+    // Items in a topic with no row and in a done one: `add` refuses both (RISA-1623), so they
+    // are filed into gamma and moved by hand.
+    cli(prd, "add", "bug", "Orphan", "--prd", "gamma");
+    cli(prd, "add", "bug", "Late", "--prd", "gamma");
+    const moved = Object.entries({ "B-4": "nowhere", "B-5": "alpha" }).reduce(
+      (text, [id, topic]) =>
+        text
+          .replace(new RegExp(`(\\| ${id} \\| bug \\| triaged \\| )gamma`), `$1${topic}`)
+          .replace(new RegExp(`(### ${id} [^\\n]*\\n\\n- status: triaged\\n- prd: )gamma`), `$1${topic}`),
+      file(),
+    );
+    writeFileSync(join(main, "plans/backlog.md"), moved);
+    git(main, "commit", "-q", "-am", "chore(backlog): items moved by hand");
     const expected = [
       'alpha  comes after "ghost", which has no row in the PRD table',
       "gamma  is in a cycle of After: gamma → delta → gamma",
