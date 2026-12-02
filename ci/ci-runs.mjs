@@ -136,7 +136,7 @@ export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @
  * @param {Io} io
  */
 export function cancelRuns({ sha }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return unknown(io, "GitHub can't be reached");
   let failed = 0;
   for (const run of runs) {
@@ -339,7 +339,7 @@ export function latestVerdict({ sha }, io) {
  * @returns {{ verdict: any, run: Run | null } | null}
  */
 export function findVerdict({ sha, accept = () => true }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return null;
   const ours = runs
     .filter((r) => r.headSha === sha && ciTiers().parseCiRef(r.headBranch ?? ""))
@@ -367,7 +367,7 @@ export function findVerdict({ sha, accept = () => true }, io) {
  * @returns {{ verdict: any, run: Run | null } | null}
  */
 export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds().trunk }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return null;
   const ours = runs
     .filter((r) => r.headSha === sha && r.headBranch === trunk)
@@ -392,7 +392,7 @@ export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds
  * @returns {{ verdict: any, run: Run | null, going: Run | null } | null}
  */
 export function findTipVerdict({ sha, tier }, io) {
-  const runs = listRuns(io, ["--commit", sha]);
+  const runs = commitRuns(io, sha);
   if (runs === null) return null;
   const needed = ciTiers().TIERS.indexOf(/** @type {any} */ (tier));
   const ours = runs
