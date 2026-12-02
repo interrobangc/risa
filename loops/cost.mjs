@@ -14,6 +14,10 @@
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature) and
 //     a total (cost-items.mjs): the same rows, the trunk's landings and the registry's kinds
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
+//   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
+//                                                   tagged backlog, inbox, coordinator and tender
+//                                                   transcripts changed since its last run; quiet
+//                                                   with nothing to put or no hub configured
 //   node loops/cost.mjs hub-check                   0: the hub serves the cost rows; 3: no hub
 //                                                   configured; 1: the hub-down line
 //   node loops/cost.mjs report import               put every ledger file's rows on the hub
@@ -55,6 +59,7 @@ import { parse as parseBacklog } from "../backlog/format.mjs";
 import { backlogIds, branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds } from "./cost-items.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
+import { sweepStanding } from "./cost-standing.mjs";
 import { costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
@@ -748,7 +753,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
+  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing | cost.mjs hub-check";
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
@@ -867,9 +872,32 @@ function report(
   out(all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"]);
 }
 
+/** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
+function standing(/** @type {string} */ mainDir) {
+  if (!hubConfigured()) return;
+  const project = loadConfigOrExit("cost").config.name;
+  let got;
+  try {
+    got = sweepStanding({ main: mainDir, project });
+  } catch (e) {
+    if (!hubFault(e)) throw e;
+    console.error(hubDownLine(e, "the standing rows weren't put (the next sweep retries)"));
+    process.exit(1);
+  }
+  if (got.status === "running") console.log("cost: sweep running");
+  else if (got.status === "put")
+    console.log(
+      `cost: ${got.rows} standing messages from ${got.files} transcripts on the hub for ${project}`,
+    );
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === "-h" || cmd === "--help") return console.log(USAGE);
+  if (cmd === "ledger" && rest.includes("--standing")) {
+    if (rest.length > 1) usage("ledger --standing takes nothing else");
+    return standing(mainCheckout());
+  }
   if (!["report", "ledger", "hub-check"].includes(cmd)) usage();
   const { flags, words, report: reportOnly } = parseArgs(rest);
   if (words.length > 1 || (cmd !== "report" && (reportOnly || flags.json || flags.ci))) usage();

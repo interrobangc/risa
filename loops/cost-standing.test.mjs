@@ -1,0 +1,467 @@
+// cost-standing.mjs (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
+// sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and a `pglite:` hub folder for
+// this file (a dead port stands in for a down hub, a hub migrated short of cost-kinds for
+// an old one), `cost.mjs ledger --standing`, and session.sh starting it for standing
+// kinds only. Every session, transcript and event here is made up.
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { loadConfig } from "./config.mjs";
+import { STALE_LOCK_MS, standingTranscripts, sweepPaths, sweepStanding } from "./cost-standing.mjs";
+import { costKindsSchema, costRows } from "./hub-cost.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { hubCall } from "./hub.mjs";
+import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout * 6) });
+
+const HERE = new URL(".", import.meta.url).pathname;
+const OPUS = "claude-opus-5-5";
+// Nothing listens on port 1.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+
+// The file's one hub.
+const hubRoot = tempDir("cost-standing-hub-");
+const HUB = `pglite:${hubRoot}`;
+beforeAll(async () => {
+  const db = await connect(HUB);
+  try {
+    await migrate(db);
+  } finally {
+    await db.end();
+  }
+});
+afterAll(() => removeTemp(hubRoot));
+
+/** An assistant line of message ID. */
+const reply = (/** @type {string} */ id, input = 1) =>
+  JSON.stringify({
+    type: "assistant",
+    timestamp: "2026-12-01T10:00:00.000Z",
+    message: {
+      id,
+      model: OPUS,
+      role: "assistant",
+      usage: {
+        input_tokens: input,
+        output_tokens: 2,
+        cache_read_input_tokens: 3,
+        cache_creation_input_tokens: 4,
+      },
+    },
+  });
+const user = (/** @type {string} */ text) =>
+  JSON.stringify({ type: "user", message: { role: "user", content: text } });
+const jsonl = (/** @type {string[]} */ ...lines) => `${lines.join("\n")}\n`;
+const put = (/** @type {string} */ path, /** @type {string} */ text) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+};
+/** An hour ago, so a run's own start is never on a file's mtime. */
+const age = (/** @type {string} */ path) => {
+  const t = new Date(Date.now() - 3_600_000);
+  utimesSync(path, t, t);
+};
+const event = (
+  /** @type {string} */ sessionKind,
+  /** @type {string} */ id,
+  /** @type {string} */ transcript,
+) =>
+  JSON.stringify({
+    time: "2026-12-01T09:00:00.000Z",
+    kind: "session-claude",
+    sessionKind,
+    name: sessionKind,
+    id,
+    transcript,
+  });
+
+describe("standingTranscripts", () => {
+  const b = "/fixture/projects/-fixture-main/b1.jsonl";
+  const t = "/fixture/projects/-fixture-main/t1.jsonl";
+  const sub = "/fixture/projects/-fixture-main/t1/subagents/agent-x.jsonl";
+  const events = [
+    { kind: "session-claude", sessionKind: "backlog", name: "backlog", id: "b1", transcript: b },
+    { kind: "rotate", name: "backlog" },
+    { kind: "session-claude", sessionKind: "tender", name: "tender", id: "t1", transcript: t },
+    // A second hook's event for the same id: the path is read once.
+    { kind: "session-claude", sessionKind: "tender", name: "tender", id: "t1", transcript: t },
+  ];
+  const files = new Map([
+    [b, 1000],
+    [t, 2000],
+    [sub, 3000],
+    ["/fixture/projects/-fixture-main/t1/subagents/agent-x.meta.json", 3000],
+    ["/fixture/projects/-fixture-main/untagged.jsonl", 3000],
+  ]);
+
+  it("gives each tagged transcript and its subagents' files, with kinds and marks, one per path", () => {
+    expect(standingTranscripts(events, { since: null, files })).toEqual([
+      { path: b, kind: "backlog", subagent: false },
+      { path: t, kind: "tender", subagent: false },
+      { path: sub, kind: "tender", subagent: true },
+    ]);
+  });
+
+  it("leaves out files older than since, and files that don't exist", () => {
+    expect(standingTranscripts(events, { since: 5000, files })).toEqual([]);
+    expect(standingTranscripts(events, { since: 2500, files })).toEqual([
+      { path: sub, kind: "tender", subagent: true },
+    ]);
+    expect(standingTranscripts(events, { since: null, files: new Map([[t, 1]]) })).toEqual([
+      { path: t, kind: "tender", subagent: false },
+    ]);
+  });
+});
+
+/** A checkout with a run log tagging a backlog and a tender transcript (the tender with one subagent). */
+function fixture(hub = HUB) {
+  const root = testTempDir("cost-standing-");
+  const main = join(root, "main");
+  const projects = join(root, "projects");
+  const folder = join(projects, "-fixture-main");
+  const files = {
+    backlog: join(folder, "b1.jsonl"),
+    tender: join(folder, "t1.jsonl"),
+    sub: join(folder, "t1", "subagents", "agent-x.jsonl"),
+  };
+  put(files.backlog, jsonl(user("hello"), reply("sb-b1", 10), reply("sb-b2", 20)));
+  put(files.tender, jsonl(user("tend"), reply("sb-t1", 30)));
+  put(files.sub, jsonl(user("look"), reply("sb-x1", 40)));
+  put(join(folder, "t1", "subagents", "agent-x.meta.json"), JSON.stringify({ description: "look" }));
+  // A transcript no event tags stays out.
+  put(join(folder, "manual.jsonl"), jsonl(user("mine"), reply("sb-m1")));
+  for (const f of [...Object.values(files), join(folder, "manual.jsonl")]) age(f);
+  const log = join(main, ".loops", ".run-log.jsonl");
+  put(log, jsonl(event("backlog", "b1", files.backlog), "{oops", event("tender", "t1", files.tender)));
+  const env = {
+    ...process.env,
+    RISA_MAIN: main,
+    RISA_CLAUDE_PROJECTS: projects,
+    RISA_RUN_LOG: log,
+    RISA_HUB_URL: hub,
+  };
+  delete env.RISA_SESSIONS_DIR;
+  return {
+    root,
+    main,
+    files,
+    log,
+    env,
+    stamp: sweepPaths(main, env).stamp,
+    lock: sweepPaths(main, env).lock,
+  };
+}
+
+let projects = 0;
+const project = () => `standing-${++projects}`;
+const shape = (/** @type {any[]} */ rows) =>
+  rows.map((r) => [r.id, r.topic, r.kind, r.subagent, r.line, r.input]).sort();
+
+describe("sweepStanding", () => {
+  it("puts the tagged rows with kinds; a second run puts nothing new and the totals match", () => {
+    const fx = fixture();
+    const p = project();
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+      status: "put",
+      rows: 4,
+      files: 3,
+    });
+    const rows = costRows(p, {}, { env: fx.env });
+    expect(shape(rows)).toEqual([
+      ["sb-b1", "backlog", "backlog", false, "orchestration", 10],
+      ["sb-b2", "backlog", "backlog", false, "orchestration", 20],
+      ["sb-t1", "tender", "tender", false, "orchestration", 30],
+      ["sb-x1", "tender", "tender", true, "subagent", 40],
+    ]);
+    const stamped = JSON.parse(readFileSync(fx.stamp, "utf8")).since;
+    expect(Number.isFinite(Date.parse(stamped))).toBe(true);
+    expect(existsSync(fx.lock)).toBe(false);
+
+    const calls = [];
+    const hub = (/** @type {string} */ op, /** @type {any} */ a) => (
+      calls.push(op),
+      hubCall(op, a, { env: fx.env })
+    );
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "nothing" });
+    expect(calls).toEqual([]);
+    expect(costRows(p, {}, { env: fx.env })).toEqual(rows);
+    expect(JSON.parse(readFileSync(fx.stamp, "utf8")).since).toBe(stamped);
+  });
+
+  it("with no events, or no hub configured, exits quietly: no hub call, no stamp", () => {
+    const fx = fixture();
+    const calls = [];
+    const hub = (/** @type {string} */ op) => (calls.push(op), { put: 0 });
+    writeFileSync(fx.log, "");
+    expect(sweepStanding({ main: fx.main, project: project(), env: fx.env, hub })).toEqual({
+      status: "nothing",
+    });
+    const none = fixture("");
+    expect(sweepStanding({ main: none.main, project: project(), env: none.env, hub })).toEqual({
+      status: "no-hub",
+    });
+    expect(calls).toEqual([]);
+    expect(existsSync(fx.stamp) || existsSync(none.stamp)).toBe(false);
+    for (const env of [fx.env, none.env]) {
+      const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+        encoding: "utf8",
+        env,
+      });
+      expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    }
+    expect(existsSync(fx.stamp) || existsSync(none.stamp)).toBe(false);
+  });
+
+  it("reads a transcript written after its start but before its end on the next run", () => {
+    const fx = fixture();
+    const p = project();
+    let wrote = false;
+    const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+      if (!wrote) appendFileSync(fx.files.backlog, `${reply("sb-b3", 50)}\n`);
+      wrote = true;
+      return hubCall(op, a, { env: fx.env });
+    };
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toMatchObject({
+      status: "put",
+      rows: 4,
+    });
+    expect(costRows(p, { topic: "backlog" }, { env: fx.env }).map((r) => r.id)).toEqual(["sb-b1", "sb-b2"]);
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+      status: "put",
+      rows: 3,
+      files: 1,
+    });
+    expect(costRows(p, { topic: "backlog" }, { env: fx.env }).map((r) => r.id)).toEqual([
+      "sb-b1",
+      "sb-b2",
+      "sb-b3",
+    ]);
+  });
+
+  it("a down hub fails the sweep and leaves the stamp; ledger --standing exits non-zero", () => {
+    const fx = fixture(DEAD);
+    put(fx.stamp, `${JSON.stringify({ since: "2026-01-01T00:00:00.000Z" })}\n`);
+    const before = readFileSync(fx.stamp, "utf8");
+    expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
+      expect.objectContaining({ name: "HubDown" }),
+    );
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+      encoding: "utf8",
+      env: fx.env,
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^cost: the hub is down, and the standing rows weren't put/);
+    expect(readFileSync(fx.stamp, "utf8")).toBe(before);
+    expect(existsSync(fx.lock)).toBe(false);
+  });
+
+  it("a hub below cost-kinds refuses the put with HubOld and leaves no stamp", async () => {
+    const dir = testTempDir("cost-standing-old-migrations-");
+    for (const f of migrationFiles())
+      if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+    const folder = testTempDir("cost-standing-old-hub-");
+    const db = await connect(`pglite:${folder}`);
+    try {
+      await migrate(db, { dir });
+    } finally {
+      await db.end();
+    }
+    const fx = fixture(`pglite:${folder}`);
+    expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
+      expect.objectContaining({ name: "HubOld" }),
+    );
+    expect(existsSync(fx.stamp)).toBe(false);
+  });
+
+  it("a fresh held lock exits 0 with no put; a lock older than 10 minutes is taken", () => {
+    const fx = fixture();
+    const calls = [];
+    const hub = (/** @type {string} */ op, /** @type {any} */ a) => (
+      calls.push(op),
+      hubCall(op, a, { env: fx.env })
+    );
+    mkdirSync(fx.lock, { recursive: true });
+    const p = project();
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "running" });
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+      encoding: "utf8",
+      env: fx.env,
+    });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "cost: sweep running\n", ""]);
+    expect(calls).toEqual([]);
+    expect(existsSync(fx.stamp)).toBe(false);
+    expect(existsSync(fx.lock)).toBe(true);
+    const old = new Date(Date.now() - STALE_LOCK_MS - 60_000);
+    utimesSync(fx.lock, old, old);
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toMatchObject({
+      status: "put",
+      rows: 4,
+    });
+    expect(calls).toEqual(["cost.put", "cost.put"]);
+    expect(existsSync(fx.lock)).toBe(false);
+  });
+
+  it("finds the hooks' run log beside RISA_SESSIONS_DIR (the inbox's), outside main; the lock beside it, the stamp in main", () => {
+    const fx = fixture();
+    const home = join(fx.root, "inbox-home");
+    const sessions = join(home, ".sessions");
+    const log = join(home, ".run-log.jsonl");
+    put(log, readFileSync(fx.log, "utf8"));
+    writeFileSync(fx.log, "");
+    const env = { ...fx.env, RISA_SESSIONS_DIR: sessions };
+    delete env.RISA_RUN_LOG;
+    expect(sweepPaths(fx.main, env)).toEqual({
+      log,
+      stamp: join(fx.main, ".loops", ".cost-sweep.json"),
+      lock: join(home, ".cost-sweep.lock"),
+    });
+    const p = project();
+    let lockHeld = false;
+    const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+      lockHeld ||= existsSync(join(home, ".cost-sweep.lock"));
+      return hubCall(op, a, { env });
+    };
+    expect(sweepStanding({ main: fx.main, project: p, env, hub })).toEqual({
+      status: "put",
+      rows: 4,
+      files: 3,
+    });
+    expect(lockHeld).toBe(true);
+    expect(existsSync(fx.stamp)).toBe(true);
+    expect(existsSync(join(home, ".cost-sweep.json"))).toBe(false);
+    expect(costRows(p, { topic: "backlog" }, { env }).map((r) => r.id)).toEqual(["sb-b1", "sb-b2"]);
+    // With neither variable, the main checkout's own.
+    const bare = { ...env };
+    delete bare.RISA_SESSIONS_DIR;
+    expect(sweepPaths(fx.main, bare).log).toBe(join(fx.main, ".loops", ".run-log.jsonl"));
+  });
+
+  it("ledger --standing puts the rows under the checkout's project", () => {
+    const fx = fixture();
+    const name = loadConfig({ env: fx.env }).config.name;
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+      encoding: "utf8",
+      env: fx.env,
+    });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toBe(`cost: 4 standing messages from 3 transcripts on the hub for ${name}\n`);
+    expect(
+      costRows(name, { topic: "tender" }, { env: fx.env }).map((x) => [x.id, x.kind, x.subagent]),
+    ).toEqual([
+      ["sb-t1", "tender", false],
+      ["sb-x1", "tender", true],
+    ]);
+  });
+});
+
+describe("session.sh starts the sweep", () => {
+  const STUB = `#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
+`;
+  let root, tool, state, env, transcript;
+
+  beforeAll(() => {
+    root = realpathSync(tempDir("cost-standing-session-"));
+    tool = join(root, "tool");
+    state = join(root, "state");
+    mkdirSync(tool, { recursive: true });
+    mkdirSync(state);
+    runGroup("git", ["init", "-q", "-b", "dev", tool]);
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(tool, "risa.json"), JSON.stringify({ ...config, name: "tool" }, null, 2));
+    copyLoops(tool, {
+      roots: [...SESSION_SH.roots, "loops/cost.mjs", "loops/hub-ops.mjs"],
+      extra: SESSION_SH.extra,
+    });
+    copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/hub-ops.mjs"] });
+    symlinkSync(join(ROOT, "node_modules"), join(tool, "node_modules"));
+    const stub = join(root, "claude-stub");
+    writeFileSync(stub, STUB);
+    chmodSync(stub, 0o755);
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: tool, claudeConfigDir: "/acct/tool" }] }));
+    transcript = join(root, "projects", "-fixture-tool", "c1.jsonl");
+    put(transcript, jsonl(user("hi"), reply("ss-c1")));
+    const log = join(root, "run-log.jsonl");
+    put(log, jsonl(event("backlog", "c1", transcript)));
+    env = {
+      ...process.env,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_CLAUDE_BIN: stub,
+      STUB_STATE: state,
+      RISA_RUN_LOG: log,
+      RISA_HUB_URL: DEAD,
+    };
+    for (const k of [
+      "RISA_CONFIG",
+      "RISA_CONFIG_FOUND",
+      "RISA_MAIN",
+      "RISA_SESSIONS_DIR",
+      "CLAUDE_CONFIG_DIR",
+    ])
+      delete env[k];
+  });
+
+  const sessionLog = (/** @type {string} */ name) => join(tool, ".loops", ".sessions", `${name}.log`);
+  const start = (/** @type {string} */ name) =>
+    runGroup("bash", [join(tool, "loops/session.sh"), name, "--", "a prompt"], {
+      cwd: tool,
+      encoding: "utf8",
+      env: { ...env, RISA_SESSION_NAME_STUB: name },
+      hold: true,
+    });
+  const until = async (/** @type {() => boolean} */ ok, ms = scaledWait(30_000)) => {
+    const end = Date.now() + ms;
+    while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    return ok();
+  };
+
+  it("for a backlog session: the sweep runs (and fails on the dead hub), and the session starts", async () => {
+    const r = start("backlog");
+    try {
+      expect(r.status).toBe(0);
+      expect(readFileSync(join(state, "args-backlog"), "utf8")).toContain("a prompt");
+      const record = JSON.parse(readFileSync(join(tool, ".loops", ".sessions", "backlog.json"), "utf8"));
+      expect(record).toMatchObject({ kind: "backlog", exit: 0 });
+      expect(
+        await until(
+          () =>
+            existsSync(sessionLog("backlog")) &&
+            /hub is down/.test(readFileSync(sessionLog("backlog"), "utf8")),
+        ),
+      ).toBe(true);
+    } finally {
+      r.stopGroup();
+    }
+  });
+
+  it("not for a slice, prd or hotfix session", async () => {
+    for (const name of ["slice-demo-1", "prd-demo", "hotfix-demo"]) {
+      const r = start(name);
+      try {
+        expect(r.status).toBe(0);
+        expect(readFileSync(join(state, `args-${name}`), "utf8")).toContain("a prompt");
+        await new Promise((res) => setTimeout(res, 300));
+        expect(existsSync(sessionLog(name))).toBe(false);
+      } finally {
+        r.stopGroup();
+      }
+    }
+  });
+});
