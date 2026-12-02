@@ -13,7 +13,8 @@
 //   (STEPS; a kind with none is `not drilled: <kind>`, a failure), then `facts` and `dump`.
 //   A step that throws is one failed line. Every database made is dropped in a `finally`
 //   (DROPDB), and only a name beginning `fleet_drill_` ever is.
-// - STEPS: { claims, messages, facts, dump }, each async (ctx) => { ok, line }:
+// - STEPS: { claims, messages, digests, machines, answers, facts, dump } (a key for each of
+//   db-cutover.mjs KINDS, then ALWAYS), each async (ctx) => { ok, line }:
 //   claims: for each checkout the machine config names with an inbox store, the topics it
 //     runs here (fleet-claims.mjs runningHere over its worktrees, dispatch.mjs worktreesOf,
 //     and its PRD rows, `backlog prd list --json`) are claimed into the scratch database
@@ -22,6 +23,13 @@
 //     runningHere names must be in the scratch list, this machine's and running.
 //   messages: the outbox's entries (outbox.mjs entries, read only) through messages.sync
 //     into the scratch database; each id must be there.
+//   digests, machines (recordsStep): the live hub's records of the kind (digest, machine;
+//     hub-ops.mjs records.list) imported into the scratch database (records.import, as the
+//     cutover does) and listed back; every key and record must match, else the first key
+//     that differs is named.
+//   answers: for each checkout's project, its answers on the live hub (answers.list)
+//     imported into the scratch database (answers.import) and listed back, compared the
+//     same way.
 //   facts: the tender's facts (state-tender.mjs tenderFacts) published once (facts.publish);
 //     this machine's `tender` fact must be listed.
 //   dump: the newest dump (db-dump.mjs dumpsOf) restored into
@@ -293,6 +301,74 @@ async function messagesStep(ctx) {
   };
 }
 
+/** VALUE as JSON with every object's keys sorted, so equal documents compare equal. @param {any} value @returns {string} */
+const canonical = (value) =>
+  JSON.stringify(value, (_k, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]]),
+        )
+      : v,
+  );
+
+/**
+ * The first key of WANT whose value GOT lacks or holds otherwise (or GOT's first extra key),
+ * else null. @param {Map<string, any>} want @param {Map<string, any>} got
+ */
+function firstDiffering(want, got) {
+  for (const [k, v] of want) if (!got.has(k) || canonical(got.get(k)) !== canonical(v)) return k;
+  for (const k of got.keys()) if (!want.has(k)) return k;
+  return null;
+}
+
+/**
+ * The step NAME for the records of KIND: the live hub's rows imported into the scratch
+ * database and listed back, compared by key and record.
+ * @param {string} name @param {string} kind @returns {Step}
+ */
+export function recordsStep(name, kind) {
+  return async (ctx) => {
+    const rows = await ctx.ops["records.list"](ctx.live, { kind });
+    await ctx.ops["records.import"](ctx.scratch, {
+      kind,
+      rows: rows.map((/** @type {any} */ r) => ({ key: r.key, record: r.record, at: r.record?.at })),
+    });
+    const back = await ctx.ops["records.list"](ctx.scratch, { kind });
+    const key = firstDiffering(
+      new Map(rows.map((/** @type {any} */ r) => [r.key, r.record])),
+      new Map(back.map((/** @type {any} */ r) => [r.key, r.record])),
+    );
+    if (key !== null) return { ok: false, line: `${name}: failed: ${key} differs in the scratch database` };
+    return { ok: true, line: `${name}: ok (${rows.length} records)` };
+  };
+}
+
+/** @type {Step} */
+async function answersStep(ctx) {
+  let n = 0;
+  for (const project of new Set(ctx.checkouts.map((c) => c.project))) {
+    const file = (await ctx.ops["answers.list"](ctx.live, { project }))[project] ?? {
+      v: 1,
+      seq: 0,
+      answers: [],
+    };
+    if (file.answers.length)
+      await ctx.ops["answers.import"](ctx.scratch, {
+        files: [{ project, seq: file.seq, answers: file.answers }],
+      });
+    const back = (await ctx.ops["answers.list"](ctx.scratch, { project }))[project]?.answers ?? [];
+    const key = firstDiffering(
+      new Map(file.answers.map((/** @type {any} */ e) => [`${project} ${e.n}`, e])),
+      new Map(back.map((/** @type {any} */ e) => [`${project} ${e.n}`, e])),
+    );
+    if (key !== null) return { ok: false, line: `answers: failed: ${key} differs in the scratch database` };
+    n += file.answers.length;
+  }
+  return { ok: true, line: `answers: ok (${n} answers)` };
+}
+
 /** @type {Step} */
 async function factsStep(ctx) {
   await ctx.ops["facts.publish"](ctx.scratch, { machine: ctx.machine, facts: ctx.facts(), ttlSec: TTL_SEC });
@@ -329,6 +405,9 @@ async function dumpStep(ctx) {
 export const STEPS = /** @type {Record<string, Step>} */ ({
   claims: claimsStep,
   messages: messagesStep,
+  digests: recordsStep("digests", "digest"),
+  machines: recordsStep("machines", "machine"),
+  answers: answersStep,
   facts: factsStep,
   dump: dumpStep,
 });
