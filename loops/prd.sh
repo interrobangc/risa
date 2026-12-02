@@ -117,6 +117,12 @@ ${prd_cmd} <command>
                               needs and the pending files; with no hub (machine.json hub.url, RISA_HUB_URL): exit 1
     db state [--json]         the fleet's machines from the hub's facts: each tender's release and age, its sessions
                               and accounts, logins shared across machines, and the problems; no facts table: exit 1
+    db setup [--dry-run]      ready this Mac's Homebrew Postgres as the hub (start at login, the tailnet address,
+                              the pg_hba.conf line, the fleet role and database), changing nothing already right;
+                              the URL goes to ~/.risa/hub-url, never the terminal; --dry-run says what it would do
+    db dump                   pg_dump the hub into ~/.risa/hub-dumps, the newest 7 kept (nightly on the hub's machine)
+    db drill                  on the hub's machine: rebuild this machine's state in a scratch database and restore
+                              the newest dump into another, both dropped; a line per step, exit 1 on any failure
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background
