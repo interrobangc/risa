@@ -487,6 +487,13 @@ export function answerAction(/** @type {string | null | undefined} */ answer) {
   return null;
 }
 
+/** The unblock pass's period (RISA-1268): landings and drops are minutes apart. */
+export const UNBLOCK_EVERY_MS = 10 * 60_000;
+
+/** Whether this tick runs the unblock pass: none yet, or the last UNBLOCK_EVERY_MS ago or more. */
+export const unblockDue = (/** @type {{ lastUnblock?: number }} */ state, /** @type {number} */ now) =>
+  typeof state.lastUnblock !== "number" || now - state.lastUnblock >= UNBLOCK_EVERY_MS;
+
 /** The pickup's period in ms from RISA_PICKUP_EVERY (seconds), or null when it is off. */
 export function pickupEvery(/** @type {string | undefined} */ value) {
   if (value === "off") return null;
@@ -3576,6 +3583,12 @@ const idPrefixOf = (/** @type {Record<string, any>} */ config) => {
 };
 
 /**
+ * `list --json`'s rows from `list --all --json`'s (RISA-1763): no archived, live or dropped
+ * item. Pure. @param {Record<string, any>[]} all
+ */
+export const listedOf = (all) => all.filter((i) => !i.archived && !["live", "dropped"].includes(i.status));
+
+/**
  * The tick's digest step: the project's store and name, and a build that gathers the
  * account, the release, the usage reading, the open items and the charter, only when
  * the step calls it. Writes the step's state (not on a dry run); returns its lines.
@@ -3589,11 +3602,14 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, of
   const target = fleet.targetOf(config, env);
   if (!target) return [];
   const build = () => {
-    const listed = backlog(p.main, ["list", "--json"]);
+    // Archived items too (RISA-1763): the highest id may be an archived one; the list
+    // itself stays `list --json`'s (no archived, live or dropped item).
+    const listed = backlog(p.main, ["list", "--json", "--all"]);
     if (!listed.ok)
       throw new Error(
         `${toolCmd.backlog} list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
       );
+    const all = JSON.parse(listed.out);
     return fleet.digestOf({
       project: target.project,
       machine,
@@ -3603,7 +3619,8 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, of
       facts: g.facts,
       choice,
       usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
-      items: JSON.parse(listed.out),
+      items: listedOf(all),
+      all,
       charter: fleet.charterOf(p.main, config),
       offer,
       prefix: idPrefixOf(config),
@@ -3619,6 +3636,42 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, of
   });
   if (!dryRun && r.state !== g.state.fleet) updateState(p.state, (s) => void (s.fleet = r.state));
   return r.lines;
+}
+
+/**
+ * The unblock pass (RISA-1268): `backlog unblock --tell --json` from the main checkout,
+ * at most once every UNBLOCK_EVERY_MS (`lastUnblock` in the state, stamped on a try, a
+ * failed one too); a dry run passes `--dry-run` and stamps nothing. Its lines: each item
+ * flipped (or that would be), its warning, its tell; a failure is one line.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
+ * @returns {string[]}
+ */
+export function unblockStep(p, g, { dryRun, env, now }) {
+  if (!unblockDue(g.state, now)) return [];
+  if (!dryRun) updateState(p.state, (s) => void (s.lastUnblock = now));
+  const r = run(
+    "node",
+    [join(HERE, "../backlog/backlog.mjs"), "unblock", "--tell", "--json", ...(dryRun ? ["--dry-run"] : [])],
+    { cwd: p.main, env },
+  );
+  const last = (/** @type {string} */ t) => t.split("\n").filter(Boolean).pop() ?? "";
+  if (!r.ok) return [`unblock: failed (exit ${r.code ?? "timeout"}): ${last(r.err || r.out)}`];
+  /** @type {{ items?: { id: string, flip?: boolean, flipped?: boolean, note?: string | null }[], warning?: string | null, told?: string | null }} */
+  let res;
+  try {
+    res = JSON.parse(r.out);
+  } catch {
+    return [`unblock: failed: its output isn't JSON: ${last(r.out)}`];
+  }
+  const verb = dryRun ? "would unblock" : "unblocked";
+  return [
+    ...(res.items ?? [])
+      .filter((i) => (dryRun ? i.note : i.flipped))
+      .map((i) => `unblock: ${i.id} ${verb}: ${String(i.note ?? "").replace(/^unblocked: /, "")}`),
+    ...(res.warning ? [`unblock: ${res.warning}`] : []),
+    ...(res.told ? [`unblock: ${res.told}`] : []),
+  ];
 }
 
 /**
@@ -4663,6 +4716,14 @@ export function tick(
     } catch (e) {
       out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
+  // The unblock pass (RISA-1268): only where the digest is written, the home held here, or
+  // anywhere for a project with no inbox, so one machine a project flips and tells.
+  try {
+    if ((home && holds === true) || (holds === null && !inboxStore(loadConfig({ env }).config)))
+      lines.push(...unblockStep(p, g, { dryRun, env, now }));
+  } catch (e) {
+    out(`unblock: failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
 
   // The lane's account (account.mjs laneAccountStep): a lane whose own account runs dry moves.
   try {
